@@ -1,27 +1,72 @@
-//! C20c client replay capture: query the immutable receipt left by the real blessing-death row.
+//! Capture the immutable protection receipt after the live blessing-death journey.
 
 use super::*;
+use oteryn_dev_client::{DevClientSession, native_session::GatedCommandResult};
 use oteryn_protocol_oteryn::death_protection::{
     CAPABILITY_DEATH_PROTECTION_V1, COMMAND_TYPE_DEATH_PROTECTION_QUERY, DeathProtectionReply,
 };
+use sha2::{Digest, Sha256};
+use std::io::Write;
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    let result = verdict::observe(capture(clients)).await;
-    let (status, evidence_value) = match result {
-        Ok(visible) => ("PASS", visible),
-        Err(error) => ("FAIL", error.to_string()),
+pub(super) async fn run_packet(
+    death_verified: Option<bool>,
+    journey: impl std::future::Future<Output = bool>,
+) {
+    let death_verified = match death_verified {
+        Some(verified) => verified,
+        None => journey.await,
     };
-    evidence(&format!(
-        "SEAM_EVIDENCE e2e_all scenario=C20c.client status={status} evidence={evidence_value}"
-    ));
+    if !death_verified {
+        evidence("e2e_all scenario=C20c.client status=FAIL evidence=blessing-death-journey-required");
+    } else if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_some() {
+        evidence("e2e_capture scenario=C20c.client status=CAPTURED");
+    } else {
+        evidence("e2e_all scenario=C20c.client status=PASS evidence=fresh-twist-receipt");
+    }
 }
 
-async fn capture(clients: &SeamClients<'_>) -> TestResult<String> {
-    // full_e2ef6 leaves Character 1's latest receipt at the Twist-only PvP death.
-    let mut client = connect_character(clients, 0xc2, 1).await?;
-    let result = client
+pub(super) fn capture(
+    client: &DevClientSession,
+    result: &GatedCommandResult,
+    frame: &[u8],
+    visible: &str,
+) -> TestResult {
+    let binding = format!(
+        "session={} command={} sequence={} frame_sha256={} payload_sha256={} expected_sha256={}",
+        uuid_text(client.join_snapshot().game_session_id.as_bytes()),
+        result.command_id,
+        result.server_sequence,
+        oteryn_world_bundle::npc::hex(&Sha256::digest(frame)),
+        oteryn_world_bundle::npc::hex(&Sha256::digest(&result.payload)),
+        oteryn_world_bundle::npc::hex(&Sha256::digest(visible.as_bytes())),
+    );
+    if let Some(directory) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
+        let directory = Path::new(&directory);
+        for (name, bytes) in [
+            ("c20c-command-result.bin", frame),
+            ("c20c-death-protection.bin", result.payload.as_slice()),
+            ("c20c-expected.txt", visible.as_bytes()),
+            ("c20c-binding.txt", binding.as_bytes()),
+        ] {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(directory.join(name))?
+                .write_all(bytes)?;
+        }
+    }
+    evidence(&format!(
+        "C20c_CHECK packet-and-fresh-admission PASS {binding}"
+    ));
+    Ok(())
+}
+
+pub(super) async fn read_protection(
+    client: &mut DevClientSession,
+) -> TestResult<(DeathProtectionReply, GatedCommandResult, Vec<u8>)> {
+    let (result, frame) = client
         .session_mut()
-        .gated_command(
+        .gated_command_with_frame(
             CAPABILITY_DEATH_PROTECTION_V1,
             COMMAND_TYPE_DEATH_PROTECTION_QUERY,
             &[],
@@ -32,24 +77,5 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     let reply = DeathProtectionReply::decode(&result.payload)
         .ok_or("death-protection server payload was not canonical")?;
-    let receipt = reply.0.ok_or("death-protection server returned no latest death")?;
-    let visible = receipt.consumed.join("\n");
-    if visible != "oteryn:blessing.twist_of_fate" {
-        return Err(format!("latest real death consumed unexpected protection: {visible}").into());
-    }
-
-    if let Some(directory) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        let directory = Path::new(&directory);
-        for (name, bytes) in [
-            ("c20c-death-protection.bin", result.payload.as_slice()),
-            ("c20c-expected.txt", visible.as_bytes()),
-        ] {
-            if let Err(error) = std::fs::write(directory.join(name), bytes) {
-                evidence(&format!(
-                    "SEAM_EVIDENCE e2e_all scenario=C20c.client status=CAPTURE-WRITE-ERROR evidence={name}:{error}"
-                ));
-            }
-        }
-    }
-    Ok(visible)
+    Ok((reply, result, frame))
 }

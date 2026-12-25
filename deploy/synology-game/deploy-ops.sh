@@ -15,7 +15,8 @@ ROOT_UID=0 # plain variable, never read from the environment; only test-preprod-
 WORLD_UID=1001 # owner of the staged World Bundle: the service user (same rule: plain variable, tests only)
 WORLD_GID=1001
 WORLD_MODE=644
-WORLD_BUNDLE_FORMAT="OTERYN_WORLD_BUNDLE/v8" # crates/world-bundle FORMAT; the digest covers FORMAT, a NUL byte, then the body
+WORLD_BUNDLE_FORMAT="OTERYN_WORLD_BUNDLE/v9" # crates/world-bundle FORMAT; the digest covers FORMAT, a NUL byte, then the body
+WORLD_BUNDLE_LEGACY_FORMAT="OTERYN_WORLD_BUNDLE/v8" # LEGACY_FORMAT: used when the header version (bytes 4..6) is 8
 WORLD_BUNDLE_MAX=1073741824 # bytes; a larger incoming file is refused
 RUNNER_UID=1001 # the runner user that calls this wrapper; stage-world refuses directories it could write (tests only)
 
@@ -48,6 +49,10 @@ not_placeholder() { # <label> <value>
 }
 mv_() { local v; v="$(m "$1" "$2")"; not_placeholder "[$1] $2" "$v"; printf '%s' "$v"; } # manifest value, no placeholder
 token_ok() { [[ "$2" =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || fail "manifest: invalid token $1"; }
+# The database rule for profile and starter tokens (game_character_interpretations). The ruleset and content tokens
+# must equal the readiness ones, so token_ok bounds those.
+character_token='[A-Za-z0-9][A-Za-z0-9._:-]{0,127}'
+character_token_ok() { [[ "$2" =~ ^$character_token$ ]] || fail "manifest: invalid token $1"; }
 private_ipv4() { # exactly four decimal octets 0-255 (no leading zeros) in 10/8, 172.16/12 or 192.168/16
   local o
   [[ "$1" =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]] || fail "manifest: $2 is not a dotted IPv4 address"
@@ -75,9 +80,11 @@ regular_file() { [[ -f "$1" && ! -L "$1" ]] || fail "missing or not a regular fi
 # bundle_digest <file>: prints the bundle's own digest, sha256(FORMAT 0x00 body) over every byte but the
 # 32-byte trailer, and fails unless that equals the trailer (format document section 6).
 bundle_digest() {
-  local f="$1" got trailer
+  local f="$1" format="$WORLD_BUNDLE_FORMAT" got trailer
   [[ "$(stat -c %s "$f")" -ge 33 ]] || return 1
-  got="$({ printf '%s\0' "$WORLD_BUNDLE_FORMAT"; head -c -32 "$f"; } | sha256sum | cut -d ' ' -f 1)"
+  # Same choice as crates/world-bundle digest_of.
+  [[ "$(head -c -32 "$f" | od -An -v -tx1 -j 4 -N 2 | tr -d ' \n')" != 0800 ]] || format="$WORLD_BUNDLE_LEGACY_FORMAT"
+  got="$({ printf '%s\0' "$format"; head -c -32 "$f"; } | sha256sum | cut -d ' ' -f 1)"
   trailer="$(tail -c 32 "$f" | od -An -v -tx1 | tr -d ' \n')"
   [[ "$got" = "$trailer" ]] || return 1
   printf '%s' "$got"
@@ -216,7 +223,8 @@ topology_check() {
   mv_ route route_version >/dev/null
   [[ "$(mv_ certificates platform_internal_san)" = "$peer" ]] || fail "manifest: platform_internal_san differs from platform peer_name"
   [[ "$(mv_ certificates node_gameplay_san)" = "$(mv_ route tls_server_name)" ]] || fail "manifest: node_gameplay_san differs from route tls_server_name"
-  for k in profile_revision ruleset_revision content_revision starter_template_revision; do token_ok "interpretation $k" "$(mv_ interpretation "$k")"; done
+  for k in profile_revision starter_template_revision; do character_token_ok "interpretation $k" "$(mv_ interpretation "$k")"; done
+  for k in ruleset_revision content_revision; do token_ok "interpretation $k" "$(mv_ interpretation "$k")"; done
   [[ "$(mv_ interpretation ruleset_revision)" = "$(mv_ readiness ruleset_revision)" && "$(mv_ interpretation content_revision)" = "$(mv_ readiness content_revision)" ]] ||
     fail "manifest: interpretation and readiness ruleset/content revisions differ"
 
@@ -243,6 +251,34 @@ topology_check() {
   report_identity_ok scope list "$node_id" || fail "report.toml: [[scope]] node_identities differs from the manifest node identity"
 }
 
+# interpretation_check: the four [interpretation] tokens of the manifest equal the interpretation active in the
+# database, or none is active yet. Saved characters are bound to the active tokens, so a difference is refused.
+# It runs from `issue`, not from check-setup: ops connects only when the database has exactly its own migrations,
+# and check-setup runs before the deploy migrates.
+interpretation_check() {
+  local out line want k
+  local token='[A-Za-z0-9._:-]{1,64}'
+  regular_root_file "$MANIFEST"
+  want=""
+  for k in profile ruleset content starter; do
+    case "$k" in starter) line=starter_template_revision ;; *) line="${k}_revision" ;; esac
+    line="$(mv_ interpretation "$line")"
+    case "$k" in profile | starter) character_token_ok "interpretation $k" "$line" ;; *) token_ok "interpretation $k" "$line" ;; esac
+    want+=" $k=$line"
+  done
+  out="$("$OPS" --config "$CONFIG" character active-interpretation)" ||
+    fail "interpretation_unreadable: cannot read the active character interpretation; nothing was issued"
+  line="$(grep '^character_interpretation=' <<< "$out" || true)"
+  if [[ "$line" = "character_interpretation=none" ]]; then
+    echo "deploy-ops: no active character interpretation yet"
+    return 0
+  fi
+  [[ "$line" =~ ^character_interpretation=active\ revision=[0-9]{1,18}(\ profile=$character_token\ ruleset=$token\ content=$token\ starter=$character_token)$ ]] ||
+    fail "interpretation_unreadable: unexpected answer about the active character interpretation; nothing was issued"
+  [[ "${BASH_REMATCH[1]}" = "$want" ]] ||
+    fail "interpretation_mismatch: the database runs${BASH_REMATCH[1]} but the manifest has$want; keep the active tokens (README, Revision tokens); nothing was issued"
+}
+
 # Sourced only by test-preprod-topology.sh: define the functions and stop before the root-only commands.
 if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then return 0; fi
 
@@ -257,6 +293,7 @@ case "$command" in
     check "$number" "$1"; check "$number" "$2"
     args=(authorization issue --file "launch-$1-$2.json" --binding "preprod-$1-$2")
     if [[ $# -eq 3 ]]; then check "$uuid" "$3"; args+=(--supersedes "$3"); fi
+    interpretation_check
     ;;
   assign)
     # assign <assign|replace> <run-id> <attempt> <node-id> <revision>

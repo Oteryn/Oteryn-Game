@@ -70,9 +70,16 @@ pub(super) fn build(
         ))
         .id();
     if panel.pending || !panel.selected {
-        commands.entity(search).insert(InteractionDisabled);
+        commands.entity(search).try_insert(InteractionDisabled);
     }
     commands.entity(window).add_child(search);
+    commands.spawn((
+        ChildOf(window),
+        Notice,
+        Text::new(""),
+        source::font(skin.font.clone(), false),
+        TextColor(source::TEXT_COLOR),
+    ));
     label(
         commands,
         skin,
@@ -302,7 +309,7 @@ fn button(
         .observe(activate)
         .id();
     if disabled {
-        commands.entity(button).insert(InteractionDisabled);
+        commands.entity(button).try_insert(InteractionDisabled);
     }
     let caption = commands
         .spawn(source::button_caption(caption, skin.font.clone()))

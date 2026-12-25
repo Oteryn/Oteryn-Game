@@ -114,6 +114,7 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         request: NpcTradeRequest,
         source_position: (u16, u16, i8),
+        weights: &dyn super::super::item_transfer::ItemWeightLookup,
     ) -> Result<NpcTradeOutcome> {
         if !matches(&request) || source_position != POSITION {
             return Err(NpcTradeError::InvalidInput);
@@ -125,6 +126,7 @@ impl DurabilityRoot {
             request,
             TradeCommitOptions {
                 yeo_position: Some(source_position),
+                weights: Some(weights),
                 ..TradeCommitOptions::default()
             },
         )

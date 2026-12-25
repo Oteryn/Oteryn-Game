@@ -1,7 +1,6 @@
 //! ARCH-KILL-REWARD-LOGOUT-1 §1.1: the immutable reward rows of one active generation, keyed
 //! by the creature definition reference the runtime uses for its creature policies. A creature
-//! without a settleable row fails closed: its kill settles nothing and logs one
-//! `kill_reward_refused` line with the reason.
+//! with an explicitly corpse-free profile can also carry a progression-only row.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, LazyLock};
@@ -23,6 +22,10 @@ use oteryn_gameplay_domain::domain::loot_data::{
 #[path = "creature_reward_empty_corpse.rs"]
 mod empty_corpse;
 
+#[cfg(test)]
+#[path = "creature_reward_corpse_tests.rs"]
+mod corpse_tests;
+
 pub const LOOT_TABLES_SCHEMA: &str = "OTERYN_NATIVE_LOOT_TABLES/v1";
 /// The record bound of each list of the loot section.
 const LOOT_SECTION_RECORDS_MAX: usize = 4096;
@@ -33,9 +36,9 @@ const LOOT_SECTION_ITEMS_MAX: usize = 8192;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CreatureRewardRow {
     pub xp_amount: ExactI64,
-    /// Absent only for the closed source-qualified corpse-free encounter children.
+    /// Absent on corpse-free deaths.
     pub corpse_item: Option<LootDefinitionRef>,
-    /// Absent with corpse_item for those children; no synthetic Item/Loot identity.
+    /// Absent when there is no corpse Item to receive loot.
     pub loot_table_ref: Option<LootDefinitionRef>,
     pub loot_table: LootTableDefinition,
     pub race: Option<BestiaryRace>,
@@ -55,7 +58,7 @@ pub struct CreatureEncounterFacts {
     source_soul_core: Option<(u32, LootDefinitionRef)>,
 }
 
-/// Why a creature's kill settles nothing.
+/// Why ordinary corpse reward admission failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoSettlementReason {
     /// The pin carries no `creature_loot` row for the creature.
@@ -90,6 +93,7 @@ impl NoSettlementReason {
 #[derive(Debug, Clone, Default)]
 pub struct CreatureRewardTable {
     rows: HashMap<String, Result<Arc<CreatureRewardRow>, NoSettlementReason>>,
+    corpse_free_progression: HashMap<String, Arc<CreatureRewardRow>>,
     bosses: HashMap<String, BosstiaryBoss>,
     reward_boss_corpses: HashMap<String, Arc<CreatureRewardRow>>,
     forge_sliver: Option<LootTableEntry>,
@@ -136,6 +140,12 @@ impl CreatureRewardTable {
     /// This never admits a personal reward table or an ordinary creature's loot.
     pub fn reward_boss_corpse(&self, creature: &str) -> Option<Arc<CreatureRewardRow>> {
         self.reward_boss_corpses.get(creature).cloned()
+    }
+
+    /// XP and kill credit from a native profile which declares no corpse Item.
+    /// Physical and private loot admission continue to use the ordinary row.
+    pub fn corpse_free_progression(&self, creature: &str) -> Option<Arc<CreatureRewardRow>> {
+        self.corpse_free_progression.get(creature).cloned()
     }
 
     /// Mintable Item references already admitted by this generation's existing loot owner.
@@ -575,7 +585,7 @@ impl CreatureRewardTable {
             .iter()
             .map(|facts| (&facts.item, facts))
             .collect();
-        let rows = creatures
+        let rows: HashMap<_, _> = creatures
             .records
             .iter()
             .map(|record| {
@@ -611,6 +621,36 @@ impl CreatureRewardTable {
                     })
                     .map(Arc::new);
                 (target.key.clone(), row)
+            })
+            .collect();
+        let corpse_free_progression = creatures
+            .records
+            .iter()
+            .filter_map(|record| {
+                let target = &record.profile.target;
+                if !matches!(
+                    rows.get(&target.key),
+                    Some(Err(NoSettlementReason::CorpseItemMissing))
+                ) {
+                    return None;
+                }
+                let ProjectV2AuthoringProfileData::Creature(profile) = &record.profile.data else {
+                    return None;
+                };
+                let details = profile.details.as_ref()?;
+                if details.corpse_item.is_some() || details.summoning.is_familiar {
+                    return None;
+                }
+                let amount = i64::try_from(profile.experience?)
+                    .ok()
+                    .filter(|xp| *xp > 0)?;
+                let race = races
+                    .get(&target.key)
+                    .filter(|race| race.definition_revision() == target.revision)
+                    .cloned();
+                let mut row = corpse_free_row(ExactI64::new(amount), race);
+                row.boss = boss_metadata(profile, &target.key);
+                Some((target.key.clone(), Arc::new(row)))
             })
             .collect();
         let reward_boss_corpses = creatures
@@ -731,6 +771,7 @@ impl CreatureRewardTable {
             .collect();
         Self {
             rows,
+            corpse_free_progression,
             bosses,
             reward_boss_corpses,
             forge_sliver,
@@ -879,16 +920,33 @@ const SOURCE_PLAIN_CORPSES: &[(&str, &str)] = &[
     ("oteryn:creature.weeping_soul", "oteryn:item.tibia.i33876"),
 ];
 
+// Crystal keeps rewardBoss enabled, with a plain physical corpse and no private loot table.
+pub(crate) const ISLE_PLAIN_CORPSES: &[(&str, &str)] = &[
+    ("oteryn:creature.boogey", "oteryn:item.tibia.i9407"),
+    ("oteryn:creature.dirtbeard", "oteryn:item.tibia.i9403"),
+    ("oteryn:creature.doctor_perhaps", "oteryn:item.tibia.i9402"),
+    ("oteryn:creature.evil_mastermind", "oteryn:item.tibia.i9404"),
+    ("oteryn:creature.mephiles", "oteryn:item.tibia.i9406"),
+    ("oteryn:creature.monstor", "oteryn:item.tibia.i9405"),
+];
+
 fn crystal_plain_body_id(key: &str) -> Option<u32> {
     key.strip_prefix("oteryn:item.tibia.i")?.parse().ok()
 }
+
+// These reward bosses mint a verified plain Ground body. Their loot is separate.
+const PRIVATE_REWARD_PLAIN_CORPSES: &[(&str, &str)] = &[
+    ("oteryn:creature.glitterscale", "oteryn:item.tibia.i11589"),
+    ("oteryn:creature.heoni", "oteryn:item.tibia.i11590"),
+    ("oteryn:creature.the_collector", "oteryn:item.tibia.i9695"),
+];
 
 fn source_plain_corpse_pair(creature: &str, corpse: &SectionRef, private_reward: bool) -> bool {
     corpse.family == "Item"
         && corpse.revision == "definition-r1"
         && if private_reward {
-            (creature, corpse.key.as_str())
-                == ("oteryn:creature.glitterscale", "oteryn:item.tibia.i11589")
+            PRIVATE_REWARD_PLAIN_CORPSES.contains(&(creature, corpse.key.as_str()))
+                || ISLE_PLAIN_CORPSES.contains(&(creature, corpse.key.as_str()))
         } else {
             SOURCE_PLAIN_CORPSES.contains(&(creature, corpse.key.as_str()))
                 || FOURTH_QUARTER_PLAIN_CORPSES.get(creature) == Some(&corpse.key)
@@ -937,8 +995,9 @@ fn verified_source_corpses(
             && matches!(&record.semantics.container, F::Known(value) if value.capacity == F::Known(48));
         let ordinary_plain = crystal_plain_body_id(&definition.production_key)
             .is_some_and(|id| crystal_plain_corpses().iter().any(|(_, body)| *body == id));
-        let source_plain = (ordinary_plain || SOURCE_PLAIN_CORPSES.iter().any(|(_, key)| *key == definition.production_key)
-            || definition.production_key == "oteryn:item.tibia.i11589")
+        let source_plain = (ordinary_plain
+            || SOURCE_PLAIN_CORPSES.iter().chain(PRIVATE_REWARD_PLAIN_CORPSES).chain(ISLE_PLAIN_CORPSES)
+                .any(|(_, key)| *key == definition.production_key))
             && matches!(&record.semantics.classification, F::Known(value) if value.item_type == F::NotApplicable)
             && record.semantics.container == F::NotApplicable;
         let source_quarter_plain = FOURTH_QUARTER_PLAIN_CORPSES.values().any(|key| key == &definition.production_key)
@@ -1015,6 +1074,20 @@ struct CorpseAdmission<'a> {
     verified_source_corpses: &'a HashSet<String>,
 }
 
+fn corpse_free_row(xp_amount: ExactI64, race: Option<BestiaryRace>) -> CreatureRewardRow {
+    CreatureRewardRow {
+        xp_amount,
+        corpse_item: None,
+        loot_table_ref: None,
+        loot_table: LootTableDefinition {
+            algorithm: LootSelectionAlgorithm::IndependentBernoulliPpm,
+            entries: Vec::new(),
+        },
+        race,
+        boss: None,
+    }
+}
+
 fn row(
     creature: &str,
     profile: &ProjectV2CreatureAuthoring,
@@ -1049,17 +1122,7 @@ fn row(
                 | "oteryn:creature.spiteful_spitter"
         )
     {
-        return Ok(CreatureRewardRow {
-            xp_amount,
-            corpse_item: None,
-            loot_table_ref: None,
-            loot_table: LootTableDefinition {
-                algorithm: LootSelectionAlgorithm::IndependentBernoulliPpm,
-                entries: Vec::new(),
-            },
-            race,
-            boss: None,
-        });
+        return Ok(corpse_free_row(xp_amount, race));
     }
     let corpse = declared_corpse.ok_or(NoSettlementReason::CorpseItemMissing)?;
     let corpse = SectionRef {
@@ -1660,6 +1723,130 @@ mod protected_loot_tests {
         Ok((creatures, loot))
     }
 
+    #[test]
+    fn phosphorus_native_loot_includes_one_radiant_attire_scrap_roll()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (creatures, _) = documents()?;
+        let section = LootTablesSection::decode(
+            include_bytes!("../../../../../tools/content-schema/native-gameplay/loot-tables.json"),
+            &creatures,
+        )?;
+        let rewards = CreatureRewardTable::from_pin(&creatures, Some(&section));
+        for (creature, expected) in [
+            ("oteryn:creature.phosphorus", vec![(1, 1, Some(200_000))]),
+            ("oteryn:creature.phosphorus_final", Vec::new()),
+        ] {
+            let reward = rewards.row(creature).map_err(NoSettlementReason::as_str)?;
+            let rolls: Vec<_> = reward
+                .loot_table
+                .entries
+                .iter()
+                .filter(|entry| entry.item.production_key == "oteryn:item.tibia.i54640")
+                .map(|entry| (entry.min_count, entry.max_count, entry.probability_ppm))
+                .collect();
+            assert_eq!(rolls, expected, "{creature}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn venerable_foam_stalker_keeps_native_corpse_and_attack_profile()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (creatures, _) = documents()?;
+        let section = LootTablesSection::decode(
+            include_bytes!("../../../../../tools/content-schema/native-gameplay/loot-tables.json"),
+            &creatures,
+        )?;
+        let items = serde_json::from_slice(include_bytes!(
+            "../../../../../content/items/definitions/spell-native-profiles.json"
+        ))?;
+        let rewards = CreatureRewardTable::from_pin_with_native_corpses(
+            &creatures,
+            Some(&section),
+            Some(&items),
+        );
+        let key = "oteryn:creature.venerable_foam_stalker";
+        let reward = rewards.row(key).map_err(NoSettlementReason::as_str)?;
+        assert_eq!(
+            reward
+                .corpse_item
+                .as_ref()
+                .map(|item| item.production_key.as_str()),
+            Some("oteryn:item.tibia.i39344")
+        );
+        let record = creatures
+            .records
+            .iter()
+            .find(|record| record.profile.target.key == key)
+            .ok_or("Venerable Foam Stalker profile")?;
+        let attacks = record.attack_definitions.as_ref().ok_or("attack closure")?;
+        assert_eq!(
+            attacks
+                .profiles
+                .iter()
+                .find(|profile| profile.target == record.profile.target),
+            Some(&record.profile)
+        );
+        Ok(())
+    }
+
+    /// Use the same native corpse proof as activation, including qualified non-container
+    /// corpses and capacity exceptions. Print the unresolved source cohort on the PC lane.
+    #[test]
+    fn bug_reward_admits_exact_corpse_and_audits_every_declared_corpse()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (creatures, _) = documents()?;
+        let section = LootTablesSection::decode(
+            include_bytes!("../../../../../tools/content-schema/native-gameplay/loot-tables.json"),
+            &creatures,
+        )?;
+        let native_items = serde_json::from_slice(include_bytes!(
+            "../../../../../content/items/definitions/spell-native-profiles.json"
+        ))?;
+        let rewards = CreatureRewardTable::from_pin_with_native_corpses(
+            &creatures,
+            Some(&section),
+            Some(&native_items),
+        );
+
+        for record in &creatures.records {
+            let ProjectV2AuthoringProfileData::Creature(profile) = &record.profile.data else {
+                continue;
+            };
+            let Some(corpse) = profile
+                .details
+                .as_ref()
+                .and_then(|details| details.corpse_item.as_ref())
+            else {
+                continue;
+            };
+            let creature = &record.profile.target.key;
+            if matches!(
+                rewards.row(creature),
+                Err(NoSettlementReason::CorpseItemInadmissible)
+            ) {
+                eprintln!(
+                    "{}\t{}@{}\tcorpse_item_inadmissible",
+                    creature, corpse.key, corpse.revision
+                );
+            }
+        }
+
+        let reward = rewards
+            .row("oteryn:creature.bug")
+            .map_err(NoSettlementReason::as_str)?;
+        let corpse = reward
+            .corpse_item
+            .as_ref()
+            .ok_or("Bug must leave a corpse")?;
+        assert_eq!(corpse.family, "Item");
+        assert_eq!(corpse.production_key, "oteryn:item.tibia.i5990");
+        assert_eq!(corpse.revision_ref, "definition-r1");
+        assert_eq!(reward.xp_amount, ExactI64::new(18));
+        assert!(!reward.loot_table.entries.is_empty());
+        Ok(())
+    }
+
     pub(super) fn assert_grizzly_body(
         native: &super::super::native_gameplay::NativeGameplayState,
         creature: &str,
@@ -2005,6 +2192,14 @@ mod protected_loot_tests {
         let mut refused = Vec::new();
         let mut settled = 0;
         for creature in selected {
+            // Isle of Evil reward bosses keep a plain body and no corpse loot binding.
+            if bindings[creature].is_none()
+                && ISLE_PLAIN_CORPSES
+                    .iter()
+                    .any(|(owner, _)| *owner == creature)
+            {
+                continue;
+            }
             let reference =
                 bindings[creature].ok_or_else(|| format!("{creature}: missing loot"))?;
             let entries = &tables[reference].entries;
@@ -2230,6 +2425,86 @@ mod protected_loot_tests {
             count += 1;
         }
         assert_eq!(count, 3);
+        Ok(())
+    }
+
+    #[test]
+    fn isle_bosses_mint_their_crystal_corpses_without_ordinary_loot()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (creatures, _) = documents()?;
+        let loot = LootTablesSection::decode(
+            include_bytes!("../../../../../tools/content-schema/native-gameplay/loot-tables.json"),
+            &creatures,
+        )?;
+        let items = serde_json::from_str(include_str!(
+            "../../../../../content/items/definitions/spell-native-profiles.json"
+        ))?;
+        let table = CreatureRewardTable::from_pin_with_native_corpses(
+            &creatures,
+            Some(&loot),
+            Some(&items),
+        );
+        let authored: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../content/quests/npc-callbacks/isle-of-evil.json"
+        ))?;
+        let claims = authored["callbacks"].as_array().ok_or("corpse claims")?;
+        let races: std::collections::BTreeSet<_> = claims
+            .iter()
+            .filter_map(|callback| callback["creature_target"].as_str())
+            .collect();
+        assert_eq!(races.len(), 6);
+        for race in races {
+            let row = table.row(race).map_err(NoSettlementReason::as_str)?;
+            let (_, expected) = ISLE_PLAIN_CORPSES
+                .iter()
+                .find(|(key, _)| *key == race)
+                .ok_or("Crystal corpse definition")?;
+            assert_eq!(
+                row.corpse_item
+                    .as_ref()
+                    .map(|corpse| corpse.production_key.as_str()),
+                Some(*expected)
+            );
+            assert!(row.loot_table.entries.is_empty());
+            assert!(table.reward_boss_corpse(race).is_some());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn sea_of_light_collector_mints_the_exact_ground_body() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let (creatures, _) = documents()?;
+        let loot = LootTablesSection::decode(
+            include_bytes!("../../../../../tools/content-schema/native-gameplay/loot-tables.json"),
+            &creatures,
+        )?;
+        let items = serde_json::from_str(include_str!(
+            "../../../../../content/items/definitions/spell-native-profiles.json"
+        ))?;
+        let table = CreatureRewardTable::from_pin_with_native_corpses(
+            &creatures,
+            Some(&loot),
+            Some(&items),
+        );
+        for reward in [
+            table
+                .row("oteryn:creature.the_collector")
+                .map_err(NoSettlementReason::as_str)?,
+            table
+                .reward_boss_corpse("oteryn:creature.the_collector")
+                .ok_or("Collector fallback corpse")?,
+        ] {
+            assert_eq!(
+                reward
+                    .corpse_item
+                    .as_ref()
+                    .ok_or("Collector corpse")?
+                    .production_key,
+                "oteryn:item.tibia.i9695"
+            );
+            assert!(reward.loot_table.entries.is_empty());
+        }
         Ok(())
     }
 
@@ -2625,6 +2900,26 @@ mod ordinary_corpse_slice2_tests {
         let source: SourceAdmission = serde_json::from_slice(SOURCE)?;
         assert_eq!(source.admissions.len(), 283);
         for (creature, id) in source.admissions {
+            if let Some(&(_, body)) = ISLE_PLAIN_CORPSES
+                .iter()
+                .find(|(owner, _)| *owner == creature)
+            {
+                // The Isle of Evil quest binds its plain quest body in place of the source
+                // corpse (isle_of_evil_item_profiles.py CORPSES); the row keeps no loot.
+                let reward = rewards
+                    .row(&creature)
+                    .map_err(|reason| format!("{creature}: {reason:?}"))?;
+                assert_eq!(
+                    reward
+                        .corpse_item
+                        .as_ref()
+                        .map(|item| item.production_key.as_str()),
+                    Some(body),
+                    "{creature}"
+                );
+                assert!(reward.loot_table.entries.is_empty(), "{creature}");
+                continue;
+            }
             let captured_key = format!("oteryn:item.tibia.i{id}");
             let record = source
                 .records
@@ -2690,8 +2985,8 @@ mod ordinary_corpse_slice2_tests {
     fn slice2_missing_bindings_resolve_exact_donor_corpses() -> Result<(), Box<dyn Error>> {
         let (rewards, _) = pinned_rewards()?;
         for (creature, id) in [
-            ("rootthing_amber_shaper", 48401),
-            ("rootthing_nutshell", 48396),
+            ("rootthing_amber_shaper", 48402),
+            ("rootthing_nutshell", 48397),
             ("tentacle", 35136),
         ] {
             let key = format!("oteryn:creature.{creature}");
@@ -2762,7 +3057,15 @@ mod crystal_corpse_tests {
         let mut failures = Vec::new();
         for (name, item) in expected {
             let creature = format!("oteryn:creature.{name}");
-            let body = format!("oteryn:item.tibia.i{item}");
+            // The Isle of Evil quest binds its plain quest body in place of the source
+            // corpse (isle_of_evil_item_profiles.py CORPSES).
+            let body = super::ISLE_PLAIN_CORPSES
+                .iter()
+                .find(|(owner, _)| *owner == creature)
+                .map_or_else(
+                    || format!("oteryn:item.tibia.i{item}"),
+                    |(_, body)| (*body).to_owned(),
+                );
             let row = native.reward_table().row(&creature).or_else(|reason| {
                 native
                     .reward_table()

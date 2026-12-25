@@ -21,6 +21,7 @@ use std::collections::BTreeMap;
 // Crystal 201189f8 data-global/npc/messenger_of_santa.lua:62.
 pub(super) const BAG_ID: u32 = 6506;
 const BUNDLES_TO_BUY: u32 = 2;
+const MESSENGER_WANDER_RADIUS: u32 = 2;
 const MESSENGER_NAME: &str = "Messenger of Santa";
 
 fn progress(started: std::time::Instant, step: &str, detail: std::fmt::Arguments<'_>) {
@@ -179,15 +180,32 @@ fn route_to_messenger(
         })
         .filter(|&anchor| world.enterable(anchor))
         .collect();
-    (!anchors.is_empty())
-        .then(|| {
-            route(world, from, |at| {
-                anchors
-                    .iter()
-                    .any(|&anchor| in_placement_talk_range(at, anchor))
-            })
-        })
-        .flatten()
+    if anchors.is_empty() {
+        return None;
+    }
+    messenger_approach(|range| {
+        find_route(
+            from,
+            |at| anchors.iter().any(|anchor| {
+                at.floor == anchor.floor
+                    && u32::from(at.x.abs_diff(anchor.x).max(at.y.abs_diff(anchor.y))) <= range
+            }),
+            |at, direction| {
+                let next = destination(world, at, direction)?;
+                // A rat hunt can end more than two floors below the street.
+                map_journey::in_town(TilePos { floor: from.floor, ..next }, from).then_some(next)
+            },
+        ).ok()
+    })
+}
+
+// The shop counter can prevent a wander-proof approach. Use the legal talk
+// range as a fallback and require the live NPC to be in range before TALK.
+fn messenger_approach(
+    mut route_within: impl FnMut(u32) -> Option<Vec<StepDirection>>,
+) -> Option<Vec<StepDirection>> {
+    (npc::TALK_RANGE_TILES.saturating_sub(MESSENGER_WANDER_RADIUS)..=npc::TALK_RANGE_TILES)
+        .find_map(&mut route_within)
 }
 
 async fn quote(
@@ -422,7 +440,7 @@ pub(super) async fn acquire_bundles(
         request_fixture_control(session, "--profile", "w19a-shop".to_owned())
             .await
             .map_err(|error| format!("step 1: fenced shop funding refused: {error}"))?;
-        let (result, detail, _, _) = logout_retrying_busy(&mut client).await?;
+        let (result, detail, _, _) = fixture_logout_retrying_busy(&mut client).await?;
         if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
             return Err(format!("step 1: shop funding LOGOUT refused: {detail}").into());
         }
@@ -460,21 +478,34 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let (mut client, purchase_sequence) = acquire_bundles(client, clients).await?;
     let before_refusal = quantities(&client)?;
     let position = client.world_spatial().actor_position;
-    let source = bag_handle(&client)?;
-    let refused = use_intent(
-        &mut client,
-        use_wire::UseIntent {
-            target: use_wire::UseTarget::Item(source),
-            use_with: None,
-            use_with_map_item: None,
-            use_with_position: Some(oteryn_protocol_oteryn::actor_spell::SpellTargetPosition {
-                x: position.x,
-                y: position.y,
-                floor: position.floor,
-            }),
-        },
-    )
-    .await?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let refused = loop {
+        let source = bag_handle(&client)?;
+        let reply = use_intent(
+            &mut client,
+            use_wire::UseIntent {
+                target: use_wire::UseTarget::Item(source),
+                use_with: None,
+                use_with_map_item: None,
+                use_with_position: Some(oteryn_protocol_oteryn::actor_spell::SpellTargetPosition {
+                    x: position.x,
+                    y: position.y,
+                    floor: position.floor,
+                }),
+            },
+        )
+        .await?;
+        // A busy server rejects the USE before it decides anything; press it again. The proof
+        // stays the exact NothingToUse answer.
+        if reply.1 != use_wire::UseDisposition::Rejected
+            || quantities(&client)? != before_refusal
+            || tokio::time::Instant::now() >= deadline
+        {
+            break reply;
+        }
+        evidence("W19a_RETRY step=3 use-with refused before a decision");
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     if refused.0 != CommandStatus::Accepted
         || refused.1 != use_wire::UseDisposition::NothingToUse
         || quantities(&client)? != before_refusal
@@ -501,7 +532,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         })
         .collect::<TestResult<_>>()?;
     client.take_events();
-    let committed = client.use_item(bag_handle(&client)?).await?;
+    // A Rejected reply that left the inventory as it was is a busy owner, not an outcome.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    let committed = loop {
+        let reply = client.use_item(bag_handle(&client)?).await?;
+        if reply.status != CommandStatus::Rejected
+            || reply.disposition != use_wire::UseDisposition::Rejected
+            || quantities(&client)? != before_refusal
+            || tokio::time::Instant::now() >= deadline
+        {
+            break reply;
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     if committed.status != CommandStatus::Accepted
         || committed.disposition != use_wire::UseDisposition::Committed
     {
@@ -689,6 +732,18 @@ mod tests {
         assert!(route(&world.bundle, TOWN, |at| approaches.contains(&at)).is_some());
         Ok(())
     }
+
+    #[test]
+    fn messenger_can_be_approached_from_the_public_street() {
+        let street_distance = 3;
+        assert_eq!(
+            messenger_approach(|range| {
+                (street_distance <= range).then(|| vec![StepDirection::North])
+            }),
+            Some(vec![StepDirection::North])
+        );
+    }
+
 
     #[test]
     fn quote_selects_a_wandering_messenger_within_talk_range() -> TestResult {

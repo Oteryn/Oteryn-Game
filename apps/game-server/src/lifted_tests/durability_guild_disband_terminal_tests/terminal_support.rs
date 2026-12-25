@@ -14,9 +14,9 @@ where
         initial_guild(h, 1, 0).await?;
         guard(h).await?;
         assert_eq!(guild_job_start(h, 1).await?, GuildDeadlineOutcome::Started);
-        // Negative schema-presence input: no fake release/payout implementation or witness.
+        // Negative schema-presence input only: an unknown Hall owner without its release proof.
         h.pool
-            .execute("CREATE TABLE game_guild_bank_balances(guild_id UUID PRIMARY KEY)")
+            .execute("CREATE TABLE game_guildhall_unreleased(guild_id UUID PRIMARY KEY)")
             .await?;
         body(h).await
     })

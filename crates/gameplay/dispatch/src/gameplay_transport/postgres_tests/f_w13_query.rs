@@ -3,22 +3,19 @@ use super::fixture::{Harness, debug, id, run};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session, resume_same_session};
 use super::kill_reward_e2e_fixtures::scenario_thread;
 use super::{Dependencies, TestResult, prepare_current_session, reset};
-use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, MessageType, decode_wire_envelope};
+use crate::foundation::{ChannelContentPin, ChannelRuntimeV1};
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
-    AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted,
+    AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority,
 };
-use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+use crate::gameplay_transport::tcp_tls::read_frame;
+use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::daily_boost as wire;
-use oteryn_protocol_oteryn::{
-    ClientCommandValue, CommandStatus, decode_command_result, encode_client_command,
-};
 #[path = "client_e2e/w13.rs"]
 mod client_e2e;
 
-use std::{io::ErrorKind, time::Duration};
-use tokio::io::AsyncWriteExt;
+use std::time::Duration;
 
 #[derive(Clone, Copy)]
 enum Case {
@@ -203,7 +200,10 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             sqlx::query("ALTER TABLE game_world_daily_boosts RENAME TO w13_unavailable_boosts")
                 .execute(&h.pool)
                 .await?;
-            assert_query_closes_without_result(&owner, admitted).await?;
+            // A failed read is refused without a payload and keeps the command stream
+            // open (connection/routing/daily_boost.rs).
+            let (status, payload) = support::exchange(&owner, &mut admitted, 2, kind, &[]).await?;
+            assert_eq!((status, payload), (CommandStatus::Rejected, Vec::new()));
             assert_eq!(login_info(&owner, admitted).await?, None);
             let epochs: Vec<String> = sqlx::query_scalar(
                 "SELECT reset_epoch::text FROM w13_unavailable_boosts ORDER BY reset_epoch",
@@ -267,53 +267,6 @@ async fn login_info(
     let reply = wire::login::decode_reply(&frame).ok_or("login info reply")?;
     assert_eq!(reply.world_id, world);
     Ok(reply.info)
-}
-
-async fn assert_query_closes_without_result(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: AdmittedSession,
-) -> TestResult {
-    let (mut server, mut client) = tokio::io::duplex(8192);
-    let serving = async move { serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await };
-    let driving = async {
-        loop {
-            let frame = read_frame(&mut client).await?;
-            if decode_wire_envelope(&frame).map_err(debug)?.message_type()
-                == MessageType::SnapshotCommit
-            {
-                break;
-            }
-        }
-        let command = encode_client_command(
-            admitted.continuity.connection_generation,
-            &ClientCommandValue {
-                command_id: 2,
-                command_type: wire::COMMAND_TYPE_DAILY_BOOST_QUERY,
-                payload: &[],
-            },
-        )
-        .map_err(debug)?;
-        write_frame(&mut client, &command).await?;
-        loop {
-            match read_frame(&mut client).await {
-                Ok(frame) => {
-                    let envelope = decode_wire_envelope(&frame).map_err(debug)?;
-                    if envelope.message_type() == MessageType::CommandResult {
-                        let reply = decode_command_result(envelope.payload()).map_err(debug)?;
-                        return Err(
-                            format!("unavailable query published a result: {reply:?}").into()
-                        );
-                    }
-                }
-                Err(error) if error.kind() == ErrorKind::UnexpectedEof => break,
-                Err(error) => return Err(error.into()),
-            }
-        }
-        client.shutdown().await?;
-        TestResult::Ok(())
-    };
-    let (_, result) = super::fixture::join_two(serving, driving).await;
-    result
 }
 
 async fn reconnect(

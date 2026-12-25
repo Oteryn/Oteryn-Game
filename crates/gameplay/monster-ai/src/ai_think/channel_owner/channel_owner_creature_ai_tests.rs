@@ -221,6 +221,7 @@ impl Channel {
             position: self.position(self.player),
             eligible: true,
             invisible: false,
+            recifar_disguise: false,
             health: 100,
             damage: 0,
         }
@@ -510,6 +511,7 @@ fn the_swing_goes_at_the_think_target_and_not_a_nearer_player() {
         position: channel.position(actor),
         eligible: true,
         invisible: false,
+        recifar_disguise: false,
         health: 100,
         damage: 0,
     };
@@ -624,6 +626,17 @@ fn three_hundred_rats_are_censused_in_slot_order_think_in_one_pass_and_the_dead_
     assert_eq!(newer.actor_local_id(), dead.actor_local_id());
     assert!(in_slot_order(&channel.runtime));
     assert_eq!(channel.table.len(), RATS);
+
+    // An earlier rat of the slot is still found by its own reference after the next one left.
+    assert!(channel.runtime.kill_creature_for_test(newer));
+    channel.runtime.remove_test_actor(newer).expect("despawn");
+    let newest = channel.admit(at(199, 300), 0);
+    assert_eq!(newest.actor_local_id(), newer.actor_local_id());
+    assert!(channel.table.remove(newest));
+    assert!(!channel.table.remove(newest));
+    assert!(channel.table.state(newer).is_some());
+    assert!(channel.table.remove(newer));
+    assert_eq!(channel.table.len(), RATS - 1);
 }
 
 /// SPAWN-CEILINGS-1 (Codex 4243189401): 1,500 rats due at once think 1,024 in the first owner
@@ -710,6 +723,7 @@ fn the_bounded_think_selection_equals_the_full_sort_and_reports_the_next_think()
         position: channel.position(channel.player),
         eligible: true,
         invisible: false,
+        recifar_disguise: false,
         health: 100,
         damage: 0,
     }];

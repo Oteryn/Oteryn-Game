@@ -11,9 +11,27 @@ use std::collections::BTreeMap;
 pub(super) async fn install(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
+    h: &Harness,
     stage_ready: bool,
+    horizons: bool,
 ) -> TestResult {
     let canonical = owner.quest_catalogue.clone().ok_or("catalogue")?;
+    if horizons {
+        // The production catalogue binds these tracks to their quests' own routes,
+        // so prior progress is arranged as saved state.
+        return seed(
+            h,
+            owner,
+            admitted,
+            &[
+                ("oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline".into(), 4),
+                ("oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline".into(), 17),
+                ("oteryn:quest-progress/quest/u8_54/children_of_the_revolution/mission04".into(), 5),
+            ],
+            106,
+        )
+        .await;
+    }
     let callbacks = oteryn_gameplay_quests::quest::reward_callbacks::offered_for(&canonical)?;
     let mut tracks = BTreeMap::new();
     let mut transitions = BTreeMap::new();
@@ -87,21 +105,7 @@ pub(super) async fn install(
                     .ok_or("foreign prerequisite")?,
             );
         }
-        let t = QuestTransition {
-            world_change: None,
-            key: format!("oteryn:quest-transition/m39-tomes-fixture/{key}"),
-            quest: format!("oteryn:quest.{quest}"),
-            effects: values
-                .into_iter()
-                .map(|(track, value)| QuestEffect {
-                    track,
-                    from: QuestComparison::Any,
-                    effect: QuestEffectKind::Set(value),
-                })
-                .collect(),
-            completes: false,
-            experience: None,
-        };
+        let t = transition(key, quest, values);
         transitions.insert(t.key.clone(), t);
     }
     owner.quest_catalogue = Some(std::sync::Arc::new(
@@ -118,7 +122,70 @@ pub(super) async fn install(
     Ok(())
 }
 
-pub(super) async fn apply(
+pub(super) async fn frontier_ready(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    horizons: bool,
+) -> TestResult {
+    if horizons {
+        return seed(h, owner, admitted, &[(format!("{FRONTIER}mission08"), 2)], 107).await;
+    }
+    apply(owner, admitted, "frontier-ready", 18_000).await
+}
+
+pub(super) async fn frontier_finished(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    horizons: bool,
+) -> TestResult {
+    if horizons {
+        let values = [
+            (format!("{FRONTIER}questline"), 27),
+            (format!("{FRONTIER}mission09_1"), 2),
+        ];
+        return seed(h, owner, admitted, &values, 108).await;
+    }
+    apply(owner, admitted, "frontier-finished", 18_005).await
+}
+
+async fn seed(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    values: &[(String, i64)],
+    occurrence: u8,
+) -> TestResult {
+    super::super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h, owner, admitted, values, occurrence,
+    )
+    .await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    Ok(())
+}
+
+fn transition(key: &str, quest: &str, values: Vec<(String, i64)>) -> QuestTransition {
+    QuestTransition {
+        world_change: None,
+        key: format!("oteryn:quest-transition/m39-tomes-fixture/{key}"),
+        quest: format!("oteryn:quest.{quest}"),
+        effects: values
+            .into_iter()
+            .map(|(track, value)| QuestEffect {
+                track,
+                from: QuestComparison::Any,
+                effect: QuestEffectKind::Set(value),
+            })
+            .collect(),
+        completes: false,
+        experience: None,
+    }
+}
+
+async fn apply(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     key: &str,

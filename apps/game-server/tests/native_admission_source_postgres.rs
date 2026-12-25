@@ -538,11 +538,20 @@ fn wrong_pairings_fail_and_signing_key_switch_cannot_reset_floor()
                     "kid-2",
                     1,
                 );
-                assert!(matches!(
-                    root.accept_native_source_observation(&node, key_two_lower)
-                        .await,
-                    Err(DurabilityError::Unavailable)
-                ));
+                // A late observation of another key is no error. It is kept for its own key,
+                // because it may be a revocation, and the floor of the set stays.
+                root.accept_native_source_observation(&node, key_two_lower)
+                    .await?;
+                let mut connection = sqlx::PgConnection::connect(&database_url).await?;
+                let (floor, kept): (String, i64) = sqlx::query_as(
+                    "SELECT (SELECT source_revision::text FROM game_durability_native_source_floors), \
+                       (SELECT count(*) FROM game_durability_native_source_observation_history \
+                         WHERE signing_key_id = 'kid-2' AND source_revision = 1)",
+                )
+                .fetch_one(&mut connection)
+                .await?;
+                connection.close().await?;
+                assert_eq!((floor.as_str(), kept), ("10", 1));
                 let key_two_newer = signing_observation(
                     NativeSourceOperation::ReadFreshSigningTrustV1,
                     FRESH_ISSUER,
@@ -1509,6 +1518,56 @@ fn recovery_clock_is_sampled_after_registration_wait() -> Result<(), Box<dyn std
         }.await;
         cleanup_database(&admin_url,&name).await?;result
     })
+}
+
+/// A recovery reads the custody. It shares the registration row with every other reader, so a
+/// second recovery and an observation being checked do not wait for each other.
+#[test]
+fn recovery_shares_the_registration_with_another_reader() -> Result<(), Box<dyn std::error::Error>>
+{
+    if !configured() {
+        skipped();
+        return Ok(());
+    }
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let (admin_url, name, url) = create_database("recovery_shared").await?;
+            let result = async {
+                migrate_canonical_postgres(&url).await?;
+                let root = ready_root(&url).await?;
+                let node = register_node(&root, 1).await?;
+                issued_initialize(&root, &node, provenance(), descriptor(1, 1, 10)).await?;
+                let now = recovery_now()?;
+                root.accept_native_source_observation(&node, recovery_account(1, now, true))
+                    .await?;
+                root.accept_native_source_observation(&node, recovery_trust(1, now, "recovery-1"))
+                    .await?;
+                let current = recovery_bindings()?;
+                let subject = RecoveryEvidenceSubject::new(ACCOUNT_ID, "recovery-1")?;
+                let token = recovery_token("recovery-1", now);
+                let mut reader = sqlx::PgConnection::connect(&url).await?;
+                sqlx::query("BEGIN").execute(&mut reader).await?;
+                sqlx::query(
+                    "SELECT registration_id FROM game_durability_native_source_registration \
+                     WHERE registration_id=1 FOR SHARE",
+                )
+                .execute(&mut reader)
+                .await?;
+                // An exclusive lock would wait here until the pass gives up with an error.
+                let verified = root
+                    .verify_registered_recovery(&node, &subject, &token, &current)
+                    .await?;
+                assert!(verified.is_ok());
+                sqlx::query("COMMIT").execute(&mut reader).await?;
+                reader.close().await?;
+                Ok::<(), Box<dyn std::error::Error>>(())
+            }
+            .await;
+            cleanup_database(&admin_url, &name).await?;
+            result
+        })
 }
 
 #[test]

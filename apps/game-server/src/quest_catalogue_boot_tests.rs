@@ -104,6 +104,32 @@ fn the_boot_catalogue_is_the_served_content_revision() -> TestResult {
 }
 
 #[test]
+fn the_boot_catalogue_admits_world_contribution_callbacks() -> TestResult {
+    use oteryn_gameplay_quests::quest::{reward_callbacks, world_callbacks, world_contributions};
+
+    let (catalogue, _) = boot_catalogue()?;
+    let pumps = world_callbacks::load_for(&catalogue)?;
+    for direction in ["north", "middle", "south"] {
+        let key = format!("oteryn:quest-callback/authored-awash-pump-{direction}");
+        assert!(catalogue.transition(&key).is_some(), "{key}");
+        let pump = pumps
+            .iter()
+            .find(|callback| callback.key == key)
+            .ok_or(key)?;
+        assert_eq!(world_contributions::pump_coal(pump), Some(1));
+    }
+    let donation = "oteryn:quest-reward/authored/steamship/donation";
+    let rewards = reward_callbacks::offered_for(&catalogue)?;
+    assert!(catalogue.transition(donation).is_some(), "{donation}");
+    let reward = rewards
+        .iter()
+        .find(|callback| callback.key == donation)
+        .ok_or(donation)?;
+    assert_eq!(world_contributions::ship_coal(reward), Some(1));
+    Ok(())
+}
+
+#[test]
 fn the_boot_catalogue_registers_guarded_quest_dialogue_topics() -> TestResult {
     use oteryn_gameplay_quests::quest::reward_callbacks;
 
@@ -252,7 +278,14 @@ fn computed_transitions_refuse_and_the_event_line_counts_them() -> TestResult {
                     .as_str()
                     .is_some_and(|track| grizzly_tracks.iter().any(|owned| owned == track))
             });
-        assert_eq!(not_supported, computed || grizzly_fragment, "{key}");
+        // A native death rule may refine a SOURCE-computed transition into an exact one.
+        let refined = oteryn_gameplay_quests::quest::source_deaths::rule(key)
+            .is_some_and(|rule| rule.refines_computed());
+        assert_eq!(
+            not_supported,
+            (computed && !refined) || grizzly_fragment,
+            "{key}"
+        );
     }
     assert!(refused > 0 && explicit > 0 && inexact_effects > 0);
     assert_eq!(

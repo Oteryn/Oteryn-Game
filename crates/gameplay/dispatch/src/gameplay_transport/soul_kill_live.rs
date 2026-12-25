@@ -51,6 +51,12 @@ impl SoulKills {
         }
     }
 
+    fn pending_for(&self, character: CharacterId) -> bool {
+        self.0
+            .lock()
+            .is_ok_and(|marked| marked.contains_key(&character))
+    }
+
     /// An eligible open hook stays queued until promotion can be observed.
     fn take_change_with(
         &self,
@@ -82,9 +88,21 @@ pub(super) fn soul_hook(outcome: &ExperienceCommitOutcome) -> Option<(CharacterI
     let ExperienceCommitOutcome::Committed(award) = outcome else {
         return None;
     };
-    let facts =
-        AppliedKillSoulFacts::new(award.level_before, award.experience_awarded.get()).ok()?;
-    Some((award.character_id, soul_kill_participant(facts).hook()))
+    kill_hook(
+        award.character_id,
+        award.level_before,
+        award.experience_awarded.get(),
+    )
+}
+
+/// The hook of a kill that gave `amount` to a Character of `level`.
+pub(super) fn kill_hook(
+    character: CharacterId,
+    level: u32,
+    amount: i64,
+) -> Option<(CharacterId, SoulKillHook)> {
+    let facts = AppliedKillSoulFacts::new(level, amount).ok()?;
+    Some((character, soul_kill_participant(facts).hook()))
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -106,10 +124,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Ok(character) = CharacterId::from_bytes(*lease.character_id().as_bytes()) else {
                 return;
             };
-            // A pending cast commit installs its own successor; the hook waits for the next tick.
-            if states.has_pending_spell_commit(actor, session) {
+            if !self.states.soul_kills.pending_for(character)
+                || states.has_pending_spell_commit(actor, session)
+            {
                 return;
             }
+            // A receipt parked by field damage can be newer than the live
+            // state. Keep the hook queued until the lane can install it.
+            let Some(lane) = self.spell_lane.try_acquire_unparked() else {
+                return;
+            };
             let Some(state) = states.get_mut(&runtime, actor, session) else {
                 return;
             };
@@ -131,6 +155,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // the next tick. On success, recheck the live binding before taking the hook.
             drop(states);
             drop(runtime);
+            drop(lane);
             let Ok(promoted) = self
                 .root
                 .read_character_promotion(self.character, character)

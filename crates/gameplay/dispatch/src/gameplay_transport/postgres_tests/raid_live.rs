@@ -1,8 +1,15 @@
 //! Real durable raid claim -> current Bundle/Item read -> live native actors.
-//! The terrain fixture is explicitly open; catalogue coordinates, counts,
+//! Most scenarios use an open terrain fixture; the Hare uses pinned Kazordoon tiles.
+//! Catalogue coordinates, counts,
 //! delays, creatures and end policy are the unmodified source selection.
 #[path = "raid_live/cake.rs"]
 mod cake;
+#[path = "raid_live/defence.rs"]
+mod defence;
+#[path = "raid_live/operator_trigger.rs"]
+mod operator_trigger;
+#[path = "raid_live/salgadora.rs"]
+mod salgadora;
 
 use super::fixture::{Harness, debug, id};
 use super::{Dependencies, TestResult, prepare_current_session};
@@ -18,6 +25,26 @@ use oteryn_gameplay_encounter_rules::raid::{
 use oteryn_gameplay_entities::carrier::RaidSpawnOutcome;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 
+const HALLOWEEN_HARE: &str = "oteryn:raid.kazordoon_raids.the_halloween_hare";
+
+#[test]
+fn w05d_hare_spawns_once_when_the_kazordoon_landmark_is_occupied() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run_case_with_admin(admin, "w05d_hare_dispatch", HALLOWEEN_HARE, 1, false)
+}
+
+#[test]
+fn q115_gaz_haragoth_raid_boss_death_records_world_epoch() -> TestResult {
+    run_case(
+        "q115_gaz_haragoth_opening",
+        "raid:roshamuul.gaz_haragoth_opening",
+        1,
+        true,
+    )
+}
+
 #[test]
 fn world_src_postgres_flower_month_places_canonical_dryads_and_replays_once() -> TestResult {
     run_case(
@@ -31,6 +58,21 @@ fn world_src_postgres_flower_month_places_canonical_dryads_and_replays_once() ->
 #[test]
 fn raids_global_postgres_badger_map_runtime_e2e() -> TestResult {
     run_case("raids_global_badger_e2e", "raid:badger", 100, false)
+}
+
+#[test]
+fn salgadora_spawns_a_juggernaut_during_the_second_native_defence_wave() -> TestResult {
+    run_case("salgadora_scheduled_defence", salgadora::KEY, 5, false)
+}
+
+#[test]
+fn pocaro_accepts_a_nonlethal_hit_only_against_the_scheduled_juggernaut() -> TestResult {
+    run_case("salgadora_native_hit", salgadora::KEY, 5, false)
+}
+
+#[test]
+fn raid_query_observes_running_wave_before_same_instant_completion() -> TestResult {
+    run_case("raid_running_projection", "raid:badger", 100, false)
 }
 
 #[test]
@@ -68,8 +110,19 @@ fn run_case(name: &'static str, key: &'static str, expected: usize, boss: bool) 
         eprintln!("RAIDS_GLOBAL POSTGRES_CASE_COMPLETED {name} route_less=true");
         return Ok(());
     };
+    run_case_with_admin(admin, name, key, expected, boss)
+}
+
+fn run_case_with_admin(
+    admin: String,
+    name: &'static str,
+    key: &'static str,
+    expected: usize,
+    boss: bool,
+) -> TestResult {
+    let stack = if key == salgadora::KEY { 256 } else { 64 } << 20;
     let result = std::thread::Builder::new()
-        .stack_size(64 << 20)
+        .stack_size(stack)
         .spawn(move || {
             let run = || -> TestResult {
                 crate::bestiary_postgres_harness::runtime()?.block_on(async {
@@ -84,6 +137,9 @@ fn run_case(name: &'static str, key: &'static str, expected: usize, boss: bool) 
                         expected,
                         boss,
                         name == "nbhold_raid_publication",
+                        name == operator_trigger::CASE,
+                        name == "salgadora_native_hit",
+                        name == "raid_running_projection",
                     )
                     .await;
                     harness.root.close_test_pools().await;
@@ -109,20 +165,62 @@ async fn seed(
     firing: [u8; 16],
     digest: [u8; 32],
     contention: bool,
-) -> TestResult {
-    let content = owner.runtime.lock().await.content_pin().clone();
-    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,'raid-test-map',$3,$4,$5,'TIBIA_SERVER_SAVE_BERLIN_06',1,to_timestamp(0),'1970-01')")
-        .bind(owner.world_id.as_bytes().as_slice())
-        .bind(digest.as_slice())
-        .bind(content.server_artifact_digest().as_slice())
-        .bind(content.client_artifact_digest().as_slice())
-        .bind(content.frame_binding_digest().as_slice())
-        .execute(&harness.pool)
+) -> TestResult<i64> {
+    seed_reset(harness, owner, digest).await?;
+    if key.as_str() == "raid:roshamuul.gaz_haragoth_opening" {
+        use crate::durability::raid_schedule::{RaidScheduleCandidate, RaidSchedulerCheck};
+        let catalogue = RaidCatalogue::embedded().map_err(debug)?;
+        let opening = catalogue.get(key).ok_or("Dreamcatcher Hill raid")?;
+        let prison_key = ProductionKey::new("raid:roshamuul.gaz_haragoth").map_err(debug)?;
+        let prison = catalogue.get(&prison_key).ok_or("prison raid")?;
+        let mut request = RaidSchedulerCheck {
+            world: owner.world_id,
+            channel: owner.channel_id,
+            generation: ScopeOwnershipGeneration::new(1).map_err(debug)?,
+            reset_epoch: 1,
+            now_ms: 0,
+            bundle_digest: digest,
+            candidates: vec![
+                RaidScheduleCandidate {
+                    key: key.clone(),
+                    definition: selected.definition.clone(),
+                    eligible: true,
+                    calendar: None,
+                    firing_id: firing,
+                    global_margin_ms: 43_200_000,
+                    lua: None,
+                    calendar_window: None,
+                    defeat_gate: opening.defeat_gate.clone(),
+                },
+                RaidScheduleCandidate {
+                    key: prison_key,
+                    definition: prison.select(digest, id(92)).map_err(debug)?.definition,
+                    eligible: true,
+                    calendar: None,
+                    firing_id: id(92),
+                    global_margin_ms: 43_200_000,
+                    lua: None,
+                    calendar_window: None,
+                    defeat_gate: prison.defeat_gate.clone(),
+                },
+            ],
+        };
+        let check = |request| {
+            harness.root.check_raid_schedules(owner.character, &harness.node, request)
+        };
+        assert!(check(request.clone()).await?.firings.is_empty());
+        request.now_ms = oteryn_gameplay_encounter_rules::raid::CHECK_INTERVAL_MS;
+        assert_eq!(check(request.clone()).await?.firings, [(firing, key.clone())]);
+        assert!(check(request.clone()).await?.firings.is_empty());
+        let prison_schedules: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_world_raid_schedules WHERE raid_key=$1",
+        )
+        .bind(request.candidates[1].key.as_str())
+        .fetch_one(&harness.pool)
         .await?;
-    sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)")
-        .bind(owner.world_id.as_bytes().as_slice())
-        .execute(&harness.pool)
-        .await?;
+        assert_eq!(prison_schedules, 0, "prison raid remains locked");
+        return Ok(request.now_ms);
+    }
     sqlx::query("INSERT INTO game_world_raid_schedules VALUES(encode($1,'hex')::uuid,$2,2,1,1,2,60000,0,NULL,false)")
         .bind(owner.world_id.as_bytes().as_slice()).bind(key.as_str()).execute(&harness.pool).await?;
     let raid_duration_ms = i64::from(
@@ -153,17 +251,43 @@ async fn seed(
         .await?;
     sqlx::query("INSERT INTO game_world_raid_targets VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1)")
         .bind(firing.as_slice()).bind(owner.channel_id.as_bytes().as_slice()).execute(&harness.pool).await?;
+    Ok(0)
+}
+
+async fn seed_reset(
+    harness: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    digest: [u8; 32],
+) -> TestResult {
+    let content = owner.runtime.lock().await.content_pin().clone();
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,'raid-test-map',$3,$4,$5,'TIBIA_SERVER_SAVE_BERLIN_06',1,to_timestamp(0),'1970-01')")
+        .bind(owner.world_id.as_bytes().as_slice())
+        .bind(digest.as_slice())
+        .bind(content.server_artifact_digest().as_slice())
+        .bind(content.client_artifact_digest().as_slice())
+        .bind(content.frame_binding_digest().as_slice())
+        .execute(&harness.pool)
+        .await?;
+    sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)")
+        .bind(owner.world_id.as_bytes().as_slice())
+        .execute(&harness.pool)
+        .await?;
     Ok(())
 }
 
+// One scenario driver; each flag selects one raid path the cases below prove.
+#[allow(clippy::too_many_arguments)]
 async fn scenario(
     harness: &Harness,
     key: &str,
     expected: usize,
     boss: bool,
     contention: bool,
+    operator_trigger: bool,
+    defence: bool,
+    running_projection: bool,
 ) -> TestResult {
-    prepare_current_session(harness).await?;
+    let fresh = prepare_current_session(harness).await?;
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
         .root
@@ -181,8 +305,11 @@ async fn scenario(
     let digest = active.identity().server_artifact_digest();
     let firing = id(91);
     let key = ProductionKey::new(key).map_err(debug)?;
+    let salgadora = key.as_str() == salgadora::KEY;
     let phased_boss = key.as_str() == "raid:venore.dracola";
+    let gaz_opening = key.as_str() == "raid:roshamuul.gaz_haragoth_opening";
     let token_raid = key.as_str() == "raid:svargrond.zushuka";
+    let hare = key.as_str() == HALLOWEEN_HARE;
     let flower = key.as_str() == "oteryn:raid.raid.dryad_invasion";
     let catalogue = RaidCatalogue::embedded().map_err(debug)?;
     let selected = catalogue
@@ -202,6 +329,8 @@ async fn scenario(
         selected.areas.len(),
         if flower {
             4
+        } else if salgadora {
+            3
         } else if phased_boss {
             2
         } else {
@@ -218,19 +347,50 @@ async fn scenario(
     }
     assert_eq!(area.from.floor, area.to.floor);
     if flower { assert_eq!(selected.definition.announcements.len(), 4); }
+    else if salgadora {
+        assert_eq!(selected.definition.announcements.len(), 1);
+    }
     else if key.as_str() == "raid:porthope.stampede" {
         assert_eq!(selected.definition.announcements.len(), 1);
         assert_eq!(selected.definition.announcements[0].delay_ms, 1_000);
         assert_eq!(selected.definition.announcements[0].text,
             "Stampede! The Ape God has stirred up Tiquanda's elephants again!");
-    } else {
+    } else if !hare {
         assert!(selected.definition.announcements.is_empty());
     }
-    let margin = i32::from(token_raid);
-    let from = (u16::try_from(area.from.x - margin)?, u16::try_from(area.from.y - margin)?);
+    let margin = i32::from(token_raid || gaz_opening);
+    let from = if salgadora {
+        (34094, 32521)
+    } else {
+        (u16::try_from(area.from.x - margin)?, u16::try_from(area.from.y - margin)?)
+    };
     let to = (u16::try_from(area.to.x + margin)?, u16::try_from(area.to.y + margin)?);
     let native_floor = i8::try_from(area.from.floor.checked_neg().ok_or("native floor")?)?;
-    let world = crate::map::spell_tiles::tests::movement_arena::rectangle(from, to, native_floor);
+    // The archived Kazordoon mapper coordinate is the centre of the authored
+    // area and the exact tile the player occupies in this regression.
+    let hare_landmark = (32624, 32018);
+    let (world, entry) = if hare {
+        let at = oteryn_gameplay_quests::quest::world_callbacks::Position {
+            x: hare_landmark.0,
+            y: hare_landmark.1,
+            floor: native_floor,
+        };
+        (super::qc_pinned_world::crop(native, at, &[at])?, hare_landmark)
+    } else if salgadora {
+        use oteryn_gameplay_quests::quest::world_callbacks::Position;
+        let mut sites = vec![Position { x: to.0, y: to.1, floor: native_floor }];
+        if defence {
+            let crate::map::overlay::TilePos { x, y, floor } = defence::MAYOR_APPROACH;
+            sites.push(Position { x, y, floor });
+        }
+        (super::qc_pinned_world::crop(
+            native,
+            Position { x: from.0, y: from.1, floor: native_floor },
+            &sites,
+        )?, from)
+    } else {
+        (crate::map::spell_tiles::tests::movement_arena::rectangle(from, to, native_floor), from)
+    };
     deps.room = activated.qualified_room().clone();
     let cells = world
         .movement_cells(deps.room.movement_cells())
@@ -257,8 +417,8 @@ async fn scenario(
             world.frame_binding_digest(deps.admitted.world_id),
             world.map_revision_digest(),
             crate::content::NativeEntryStart {
-                x: i32::from(from.0),
-                y: i32::from(from.1),
+                x: i32::from(entry.0),
+                y: i32::from(entry.1),
                 floor: area.from.floor,
             },
         )
@@ -270,7 +430,7 @@ async fn scenario(
         active.identity().client_artifact_digest(),
         room.frame_binding().digest(),
         room.map_revision_digest(),
-        (i32::from(from.0), i32::from(from.1), area.from.floor),
+        (i32::from(entry.0), i32::from(entry.1), area.from.floor),
     );
     let mut runtime = ChannelRuntimeV1::from_committed_assignment(
         deps.admitted.world_id,
@@ -280,7 +440,7 @@ async fn scenario(
         1,
         1,
         "runtime-scope-assignment:1",
-        expected + 1 + usize::from(token_raid),
+        expected + 1 + usize::from(token_raid) + 2 * usize::from(defence),
         pin,
     )
     .map_err(debug)?;
@@ -296,6 +456,18 @@ async fn scenario(
         .map_err(debug)?;
     deps.runtime = tokio::sync::Mutex::new(runtime);
     deps.combat_room = Some(room);
+    let premium = defence.then(|| {
+        use crate::gameplay_transport::spell_premium_coordinator::{
+            SpellPremiumCoordinator, purchase_fixture,
+        };
+        let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+        SpellPremiumCoordinator::new(
+            consumer,
+            Some(clock),
+            Some(activation),
+            Some(harness.root.clone()),
+        )
+    });
     let mut owner = deps.owner(harness, &authority);
     owner.active_generation = Some(active);
     owner.movement_cells = (&cells).into();
@@ -303,10 +475,167 @@ async fn scenario(
         super::questpc7_tokens_fixtures::prepare_earned_journey(&owner, harness).await?;
     }
     owner.reset_epoch = 1;
-    seed(
+    if operator_trigger {
+        return operator_trigger::commit_and_observe(
+            harness, &owner, &key, &catalogue, &selected, firing, bundle_digest,
+        ).await;
+    }
+    if salgadora {
+        let mut admitted = deps.admitted;
+        let mayor = if defence {
+            owner.premium_coordinator = premium.as_ref();
+            owner.admit_premium(id(40), admitted.game_session_id);
+            assert!(owner.session_premium_gate(admitted.game_session_id).await.premium_current());
+            let quests =
+                oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+                    .map_err(debug)?;
+            // The defence ends with the live Quest Log, which has no source without its content.
+            owner.quest_log_content = Some(
+                crate::gameplay_transport::quest_log::QuestLogLines::new(
+                    oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&quests)?
+                        .content,
+                )
+                .ok_or("quest log content")?,
+            );
+            owner.quest_catalogue = Some(std::sync::Arc::new(quests.catalogue().clone()));
+            admitted.runtime_actor = Some(deps.actor);
+            admitted.first_entry = super::FirstEntryOutcome::Positioned;
+            defence::initialize_combat(&mut owner, &mut admitted, harness, &deps, fresh.operation())
+                .await?;
+            Some(defence::enlist(&mut owner, &admitted, harness).await?)
+        } else {
+            None
+        };
+        return salgadora::exercise(
+            harness, &mut owner, &catalogue, bundle_digest, mayor.map(|mayor| (&mut admitted, mayor)),
+        ).await;
+    }
+    let fired_at = seed(
         harness, &owner, &key, &selected, firing, bundle_digest, contention,
     )
     .await?;
+    if hare {
+        let occupied = crate::foundation::MovementLocalPosition {
+            x: i32::from(hare_landmark.0),
+            y: i32::from(hare_landmark.1),
+            floor: area.from.floor,
+        };
+        {
+            let runtime = deps.runtime.lock().await;
+            assert_eq!(runtime.read_actor_position(deps.actor).map_err(debug)?.position(), occupied);
+            assert!(!runtime.native_summon_cell_free(occupied));
+        }
+        let session = deps.admitted.game_session_id;
+        let messages = &owner.states.server_messages;
+        assert!(messages.join(session, 1));
+        let mut progress = crate::gameplay_transport::raid_live::RaidEffectProgress::default();
+        owner
+            .drive_raid_firing(firing, &key, &catalogue, bundle_digest, 0, &mut progress)
+            .await
+            .map_err(|_| "Hare effects at the save tick")?;
+        assert_eq!(
+            messages.take(session, 1),
+            Some(oteryn_protocol_oteryn::zones_nologout::ServerMessage::Advance(
+                "Beware, beware the halloween hare.".into(),
+            )),
+        );
+        let mut retry = crate::gameplay_transport::raid_live::RaidEffectProgress::default();
+        owner
+            .drive_raid_firing(firing, &key, &catalogue, bundle_digest, 60_000, &mut retry)
+            .await
+            .map_err(|_| "Hare effects on replay")?;
+        assert_eq!(messages.take(session, 1), None);
+        let runtime = deps.runtime.lock().await;
+        let actors = runtime.raid_creatures(firing).map_err(debug)?;
+        let [status] = actors.as_slice() else {
+            return Err("expected exactly one Hare spawn".into());
+        };
+        let RaidSpawnOutcome::Placed(actor) = status.outcome else {
+            return Err("Hare placement refused".into());
+        };
+        assert!(status.alive);
+        let at = runtime.read_actor_position(actor).map_err(debug)?.position();
+        assert_ne!(at, occupied);
+        assert!(first_area.contains(RaidPosition { x: at.x, y: at.y, floor: at.floor }));
+        assert_eq!(
+            runtime.companion_snapshot(actor).map_err(debug)?.state.policy.definition_key,
+            selected.definition.waves[0].entries[0].creature.as_str(),
+        );
+        drop(runtime);
+        let placed: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_world_raid_creature_placements WHERE placed",
+        )
+        .fetch_one(&harness.pool)
+        .await?;
+        assert_eq!(placed, 1);
+        return Ok(());
+    }
+    if running_projection {
+        use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
+        use oteryn_protocol_oteryn::raid_schedule::decode_raid_schedule_state;
+        use std::time::Duration;
+
+        assert!(selected.definition.despawn_after_ms.is_none());
+        assert_eq!(selected.definition.waves.len(), 1);
+        let wave = &selected.definition.waves[0];
+        let creature_count: u32 = wave
+            .entries
+            .iter()
+            .map(|entry| u32::from(entry.count))
+            .sum();
+        // Both actions are due at the single wave's deadline. Capture the two
+        // input times while paused and resume before issuing any SQL passes.
+        tokio::time::pause();
+        let clock = tokio::time::Instant::now();
+        tokio::time::advance(Duration::from_millis(u64::from(wave.delay_ms))).await;
+        let due = i64::try_from(clock.elapsed().as_millis()).map(|due| fired_at + due);
+        tokio::time::advance(Duration::from_millis(100)).await;
+        let next = i64::try_from(clock.elapsed().as_millis()).map(|next| fired_at + next);
+        tokio::time::resume();
+        let fence = super::fixture::fence(1)?.item_fence();
+        let query = async |command_id| -> TestResult<_> {
+            let bytes = owner
+                .raid_schedule(UseCommand {
+                    game_session_id: deps.admitted.game_session_id,
+                    command_id,
+                    item_fence: Some(fence),
+                })
+                .await
+                .ok_or("raid query unavailable")?
+                .map_err(|_| "raid query refused")?;
+            decode_raid_schedule_state(&bytes).map_err(|error| format!("{error:?}").into())
+        };
+
+        let mut progress = crate::gameplay_transport::raid_live::RaidEffectProgress::default();
+        // The first poll claims the run. The claim window closes at the wave's own deadline.
+        owner
+            .drive_raid_firing(firing, &key, &catalogue, bundle_digest, fired_at, &mut progress)
+            .await
+            .map_err(|_| "claim the Badger raid")?;
+        owner
+            .drive_raid_firing(firing, &key, &catalogue, bundle_digest, due?, &mut progress)
+            .await
+            .map_err(|_| "drive the due Badger wave")?;
+        let running = query(1).await?;
+        assert!(
+            running.running,
+            "the first pass must publish the running wave"
+        );
+        assert_eq!(running.raid_key, key.as_str());
+        assert_eq!(running.committed_steps, 1);
+        assert_eq!(running.active_creatures, creature_count);
+
+        owner
+            .drive_raid_firing(firing, &key, &catalogue, bundle_digest, next?, &mut progress)
+            .await
+            .map_err(|_| "drive the due Badger completion")?;
+        let completed = query(2).await?;
+        assert!(!completed.running);
+        assert_eq!(completed.raid_key, running.raid_key);
+        assert_eq!(completed.committed_steps, running.committed_steps + 1);
+        assert_eq!(completed.active_creatures, running.active_creatures);
+        return Ok(());
+    }
     if contention {
         use crate::durability::{DB_PASS_DEADLINE, DurabilityRoot, ROOT_RECOVERY_WINDOW};
         use std::time::Duration;
@@ -401,7 +730,7 @@ async fn scenario(
         return Ok(());
     }
     let generation = ScopeOwnershipGeneration::new(1).map_err(debug)?;
-    let now = i64::from(selected.definition.waves.first().ok_or("wave")?.delay_ms);
+    let now = fired_at + i64::from(selected.definition.waves.first().ok_or("wave")?.delay_ms);
     if token_raid || key.as_str() == "raid:badger" {
         // These persistent raids have a single wave due at the claim cutoff.
         assert!(
@@ -820,6 +1149,17 @@ async fn scenario(
             .await?
             .is_empty()
     );
+    if gaz_opening {
+        let proof: (String, Vec<u8>) = sqlx::query_as(
+            "SELECT reset_epoch::text,uuid_send(firing_id) FROM game_world_raid_first_defeats
+             WHERE world_id=encode($1,'hex')::uuid AND raid_key=$2",
+        )
+        .bind(owner.world_id.as_bytes().as_slice())
+        .bind(key.as_str())
+        .fetch_one(&harness.pool)
+        .await?;
+        assert_eq!(proof, ("1".to_owned(), firing.to_vec()));
+    }
     let result = harness.root.query_raid_schedule(owner.channel_id).await?;
     assert!(!result.running);
     assert_eq!(result.active_creatures, 0);

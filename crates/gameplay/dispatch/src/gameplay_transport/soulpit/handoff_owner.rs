@@ -227,8 +227,16 @@ impl NativeSoulpitHandoff {
             || admission.owner_now().get(),
         )
         .await;
-        self.drive_soulpit_locked(admission, now_micros, global_tick, cycle)
-            .await
+        self.drive_soulpit_locked(
+            admission,
+            now_micros,
+            global_tick,
+            cycle,
+            &mut crate::durability::activity_handoff::soulpit::SoulpitHolderRetry::new(
+                "source_fixture",
+            ),
+        )
+        .await
     }
 
     pub(super) async fn drive_soulpit_locked(
@@ -237,6 +245,7 @@ impl NativeSoulpitHandoff {
         now_micros: u64,
         global_tick: bool,
         _cycle: tokio::sync::MutexGuard<'_, ()>,
+        holder_retry: &mut crate::durability::activity_handoff::soulpit::SoulpitHolderRetry,
     ) -> Result<SoulpitWake, SoulpitOwnerPassFailure> {
         let (channel, fence) = {
             let runtime = admission.runtime.lock().await;
@@ -279,8 +288,16 @@ impl NativeSoulpitHandoff {
             let (bindings, first_due) = admission
                 .root
                 .with_background_operation(async {
-                    let bindings = owner
-                        .active_soulpits(admission.character, admission.holder, world, after)
+                    // Discovery must yield the holder on SQL contention even when there are no rooms.
+                    let bindings = admission
+                        .root
+                        .with_periodic_lock_budget(owner.active_soulpits_with_retry(
+                            admission.character,
+                            admission.holder,
+                            world,
+                            after,
+                            holder_retry,
+                        ))
                         .await
                         .map_err(|error| {
                             SoulpitOwnerPassFailure::new(
@@ -471,14 +488,17 @@ async fn return_shared_soulpit<'a, 'f, 's>(
     let owner = ActivityHandoffOwner::new(admission.root.clone());
     let retry = AdmissionRetryBudget::for_command(admission.root);
     let mut after = None;
+    let mut holder_retry =
+        crate::durability::activity_handoff::soulpit::SoulpitHolderRetry::new("return_command");
     let binding = loop {
         let bindings = read_with_budget(&retry, async || {
             owner
-                .active_soulpits(
+                .active_soulpits_with_retry(
                     admission.character,
                     admission.holder,
                     admitted.world_id,
                     after,
+                    &mut holder_retry,
                 )
                 .await
         })
@@ -510,20 +530,20 @@ async fn return_shared_soulpit<'a, 'f, 's>(
         .activity_runtimes
         .get(binding.scope, binding.generation.get())
         .ok_or(())?;
-    super::owner_runtime::leave_registered(
-        &admission,
-        &registered,
-        super::runtime::SoulpitActivityBinding {
-            handoff_id: binding.handoff_id,
-            scope: binding.scope,
-            generation: binding.generation,
-        },
-        &members,
-        member.slot,
-        admission.owner_now().get(),
-    )
-    .await
-    .map_err(|_| ())?;
+    admission
+        .runtime_view(&registered)
+        .leave_soulpit(
+            super::runtime::SoulpitActivityBinding {
+                handoff_id: binding.handoff_id,
+                scope: binding.scope,
+                generation: binding.generation,
+            },
+            &members,
+            *member,
+            admission.owner_now().get(),
+        )
+        .await
+        .map_err(|_| ())?;
     match admission
         .return_native_activity(admitted, command_id, ActivityReturnReason::Exit)
         .await?
@@ -735,11 +755,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     source: member_fence,
                     destination_game_session_id: SecureIdentifiers.game_session_id().ok_or(())?,
                     destination_transport: Some(SecureIdentifiers.transport_ref().ok_or(())?),
-                    selected_capabilities: member
-                        .continuity
-                        .selected_capabilities
-                        .as_slice()
-                        .to_vec(),
+                    selected_capabilities: member.continuity.selected_capabilities.to_vec(),
                     source_position: source.record,
                     source_position_write_sequence: source.write_sequence,
                     destination_cell: LastPositionCell {

@@ -8,8 +8,15 @@ use std::sync::OnceLock;
 #[path = "r4a3_offer_entries.rs"]
 mod r4a3_offer_entries;
 
-// Bound the composed catalogue, including the 771 offers in the Shaman test overlay.
-const MAX_OFFERS: usize = 784;
+// Bound the composed catalogue, including the offers in the Shaman test overlay
+// (the q115 offers, the 31 Gravedigger of Drefia offers and the 12 Dark Trails
+// offers among them). q115 train 2 adds 32: 14 Threatened Dreams, 14 shared reward,
+// 2 Frosty and 2 Within the Tides offers. Recounted on the train merged with
+// origin/staging 06e9e18eed.
+// Gunther adds two Podzilla offers; q115 train 6 adds the Dream Master offer.
+// q115 train 4 adds 3 Rookie Guard offers (m09-rookie).
+// JQ adds two Dream Master offers for the post-report pledge.
+const MAX_OFFERS: usize = 921;
 // Each Phase B key may publish a shard. Bound their combined rows separately
 // from the existing sources, which already use nearly all of MAX_OFFERS.
 const MAX_ENTRY_OFFERS: usize = oteryn_gameplay_quests::quest::authored_bindings::MAX_BOUND_QUESTS;
@@ -26,6 +33,8 @@ const SOURCES: &[&str] = &[
     include_str!("../../../../../../../content/quests/npc-offers/emael-catalysts.json"),
     include_str!("../../../../../../../content/quests/npc-offers/explorer-society.json"),
     include_str!("../../../../../../../content/quests/npc-offers/frosty-sleighs.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/horse-station.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/gravedigger-of-drefia.json"),
     include_str!("../../../../../../../content/quests/npc-offers/l6-stories.json"),
     include_str!("../../../../../../../content/quests/npc-offers/m09-rookie.json"),
     include_str!("../../../../../../../content/quests/npc-offers/m16-targuna-marker.json"),
@@ -33,10 +42,13 @@ const SOURCES: &[&str] = &[
     include_str!("../../../../../../../content/quests/npc-offers/qc-programmes.json"),
     include_str!("../../../../../../../content/quests/npc-offers/qc-twenty-miles.json"),
     include_str!("../../../../../../../content/quests/npc-offers/nomads-land.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/podzilla-rathleton.json"),
     include_str!("../../../../../../../content/quests/npc-offers/qd-steal-from-thieves.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/q115-pits.json"),
     include_str!("../../../../../../../content/quests/npc-offers/qnpcfx-koshei.json"),
     include_str!("../../../../../../../content/quests/npc-offers/qnpcfx-m10.json"),
     include_str!("../../../../../../../content/quests/npc-offers/rookgaard-exchanges.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/spirithunters.json"),
     include_str!("../../../../../../../content/quests/npc-offers/stampor.json"),
     include_str!("../../../../../../../content/quests/npc-offers/threatened-dreams.json"),
     include_str!("../../../../../../../content/quests/npc-offers/classic-missions.json"),
@@ -49,6 +61,8 @@ const SOURCES: &[&str] = &[
     include_str!("../../../../../../../content/quests/npc-offers/travora-tickets.json"),
     include_str!("../../../../../../../content/quests/npc-offers/unnatural-selection-journey.json"),
     include_str!("../../../../../../../content/quests/npc-offers/vampire-hunter.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/within-the-tides.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/world-contributions.json"),
     include_str!("../../../../../../../content/quests/npc-offers/wrath-city.json"),
 ];
 
@@ -157,10 +171,13 @@ fn matches_phrase(offer: &Offer) -> bool {
 fn valid(offers: &[Offer], capacity: usize) -> bool {
     offers.len() <= capacity
         && !offers.iter().any(|offer| {
-            // Only the two Explorer Society leaders share these source offers.
-            offer.shared_with.as_deref().is_some_and(|other| {
-                offer.npc != "oteryn:npc.angus" || other != "oteryn:npc.mortimer"
-            }) || !offer.valid_travora_sharing()
+            // Only Rashid's offers follow a weekday. Only the two Explorer
+            // Society leaders share these source offers.
+            (offer.weekday.is_some() && offer.npc != "oteryn:npc.rashid")
+                || offer.shared_with.as_deref().is_some_and(|other| {
+                    offer.npc != "oteryn:npc.angus" || other != "oteryn:npc.mortimer"
+                })
+                || !offer.valid_travora_sharing()
                 || offer.requires.len() > 8
                 || offer.inventory.len() > 8
                 || offer.inventory.iter().any(|rule| {
@@ -191,6 +208,32 @@ mod tests {
             .ok_or("train 9 offer catalogue exceeds its budget")?;
         let live = embedded().ok_or("registered quest offers")?;
         assert!(composed.offers.len() > live.offers.len());
+        Ok(())
+    }
+
+    #[test]
+    fn rookie_guard_opens_with_yes_or_mission_before_confirmation() -> Result<(), String> {
+        let registered = embedded().ok_or("registered quest offers")?;
+        let openings: Vec<_> = registered
+            .offers
+            .iter()
+            .filter(|offer| {
+                offer.matches_npc("oteryn:npc.vascalir")
+                    && offer.matches_topic(0)
+                    && offer.next_topic == 2
+            })
+            .collect();
+        assert_eq!(openings.len(), 2);
+        for offer in &openings {
+            assert!(offer.matches_keyword("yes"));
+            assert!(offer.matches_keyword("mission"));
+        }
+        assert!(
+            openings
+                .iter()
+                .any(|offer| offer.maximum_level == Some(5) && !offer.failure_reply.is_empty())
+        );
+        assert!(openings.iter().any(|offer| offer.maximum_level.is_none()));
         Ok(())
     }
 

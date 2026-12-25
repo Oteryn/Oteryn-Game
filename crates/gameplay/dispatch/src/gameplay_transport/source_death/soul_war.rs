@@ -43,12 +43,12 @@ impl SoulWarAction {
         begin: &SourceCreatureDeathSeal,
         index: usize,
         now_us: u64,
-    ) -> Result<Option<Self>, ()> {
+    ) -> Result<Option<Self>, SourceDeathHold> {
         let boss = match begin.events().get(index).ok_or(())?.name() {
             "SoulWarBossesDeath" => {
                 let boss = SoulWarBoss::from_creature(begin.definition_key()).ok_or(())?;
                 if boss == SoulWarBoss::Megalomania {
-                    return Err(());
+                    return Err(SourceDeathHold(None));
                 }
                 boss
             }
@@ -58,7 +58,7 @@ impl SoulWarAction {
         if SoulWarBoss::from_creature(begin.definition_key()) != Some(boss)
             || !begin.current_for(runtime)
         {
-            return Err(());
+            return Err(SourceDeathHold(None));
         }
         let census = runtime.positioned_actor_census().map_err(|_| ())?;
         let mut killers = Vec::new();
@@ -88,7 +88,7 @@ impl SoulWarAction {
                 .bound_attacker_lease(share.actor, session)
                 .map_err(|_| ())?;
             if lease.character_id() != share.character {
-                return Err(());
+                return Err(SourceDeathHold(None));
             }
             killers.push(Killer {
                 actor: share.actor,
@@ -106,8 +106,9 @@ impl SoulWarAction {
                 .kills()
                 .source_drop_refusal(runtime, begin)?
                 .is_none()
+            && !kill_settlement_ended(runtime, begin)
         {
-            return Err(());
+            return Err(SourceDeathHold(Some("kill_record_absent")));
         }
         let actors = killers.iter().map(|killer| killer.actor).collect();
         Ok(Some(Self(Arc::new(Retained {
@@ -184,7 +185,9 @@ impl SoulWarAction {
         let Some((entry, rates)) = &self.0.reward else {
             return Ok(());
         };
-        super::super::kill_reward::prepare_source_boss_victory(owner, entry).await?;
+        if !super::super::kill_reward::prepare_source_boss_victory(owner, entry).await? {
+            return Ok(());
+        }
         let mut prepared = entry.clone();
         super::super::kill_reward::prepare_experience(owner, &mut prepared, *rates).await?;
         let settled = owner

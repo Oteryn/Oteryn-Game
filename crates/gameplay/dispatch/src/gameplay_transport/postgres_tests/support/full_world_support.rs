@@ -2,7 +2,9 @@
 
 pub(super) use super::fixture::{Harness, debug, id, run};
 
-pub(super) use super::{Dependencies, TestResult, prepare_current_session, reset, track};
+pub(super) use super::{
+    Dependencies, TestResult, prepare_current_session, reset, track_with_lease,
+};
 
 pub(super) use crate::content::channel_content_pin::ChannelContentPin;
 
@@ -26,7 +28,8 @@ pub(super) use crate::gameplay_transport::ComposedFreshAdmission;
 pub(super) use crate::gameplay_transport::capabilities::SelectedCapabilities;
 
 pub(super) use crate::gameplay_transport::connection::{
-    FirstEntryOutcome, FreshAdmissionAuthority, LogoutReply, UseCommand,
+    AdmittedSession, ControllerBinding, FirstEntryOutcome, FreshAdmissionAuthority, LogoutReply,
+    SessionContinuity, UseCommand,
 };
 
 pub(super) use crate::gameplay_transport::item_ref_admission::{
@@ -194,7 +197,11 @@ pub(super) async fn publish_pvp_field_policy(
         .next()
         .flatten()
         .ok_or("movement runtime guard")?;
-    let AdmissionAuthorityGuardStateV1::Runtime { ready: true, world_policy_revision, .. } = guard.state
+    let AdmissionAuthorityGuardStateV1::Runtime {
+        ready: true,
+        world_policy_revision,
+        ..
+    } = guard.state
     else {
         return Err("ready movement runtime guard required".into());
     };
@@ -359,7 +366,9 @@ pub(super) async fn successor_request(
         .rows
         .iter()
         .find_map(|row| match &row.state {
-            State::Character { lease_generation, .. } => Some(*lease_generation),
+            State::Character {
+                lease_generation, ..
+            } => Some(*lease_generation),
             _ => None,
         })
         .ok_or("current Character lease generation")?;
@@ -410,7 +419,8 @@ pub(super) async fn refresh_login_security(
         AdmissionAuthorityGuardKeyV1 as Key, AdmissionAuthorityGuardStateV1 as State,
         AdmissionAuthorityPublicationV1, AdmissionPublicationPreconditionV1,
     };
-    let mut refresh = super::fresh_fixture::fresh::Source::with_current(now, source.current.clone())?;
+    let mut refresh =
+        super::fresh_fixture::fresh::Source::with_current(now, source.current.clone())?;
     refresh.rows = source
         .rows
         .iter()
@@ -441,13 +451,24 @@ pub(super) async fn refresh_login_security(
 
 // Shared lexical fixture: the controller, authority and owner borrow each other. Keeping
 // their setup in one macro preserves those lifetimes without copying setup into each case.
+pub(super) fn default_world_cast_facts() -> crate::spell::cast::CharacterCastFacts {
+    crate::spell::cast::CharacterCastFacts {
+        vocation: crate::spell::Vocation::Monk,
+        // Minimum fist damage stays above the rat's defence and armor.
+        level: 50,
+        ..crate::gameplay_transport::actor_spell::tests::FACTS
+    }
+}
+
 macro_rules! world_scenario {
-    ($tag:literal, $(forge_at: $forge_at:expr,)? |$h:ident, $request:ident, $seal:ident, $authority:ident, $world_id:ident, $native:ident, $world:ident, $cells:ident, $room:ident, $pin:ident, $deps:ident, $actor:ident, $session:ident, $owner:ident, $fence:ident, $admitted:ident| $body:block) => {{
+    ($tag:literal, $(configure = $configure:expr,)? $(forge_at: $forge_at:expr,)? $(actor_capacity: $capacity:expr, cast_facts: $facts:expr,)? |$h:ident, $request:ident, $seal:ident, $authority:ident, $world_id:ident, $native:ident, $world:ident, $cells:ident, $room:ident, $pin:ident, $deps:ident, $actor:ident, $session:ident, $owner:ident, $fence:ident, $admitted:ident| $body:block $(, $book_text:expr)?) => {{
         use $crate::gameplay_transport::monk_save::postgres_tests::full_world_support::*;
         run(async |admin| {
         use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
         // These scenarios assert ordinary combat awards independently of the live calendar.
         let _event_clock = test_clock::set(Schedule::default(), 0);
+        let (actor_capacity, cast_facts) = (4, default_world_cast_facts());
+        $(let (actor_capacity, cast_facts) = { let _ = (actor_capacity, cast_facts); ($capacity, $facts) };)?
         reset();
         let $h = Harness::create_with_admission_seed(admin, $tag, false, false).await?;
         let version: String = sqlx::query_scalar("SHOW server_version").fetch_one(&$h.pool).await?;
@@ -523,6 +544,22 @@ macro_rules! world_scenario {
         };
         sector.tiles.extend((8..=12).map(|x| grass(x, 0)));
         sector.tiles.extend((6..=12).map(|x| grass(x, 1)));
+        $(
+            use oteryn_world_bundle::bundle::{Family, PaletteEntry};
+            use oteryn_world_bundle::sector::{Attrs, Item};
+            let key = "oteryn:item.tibia.i11441";
+            let palette = u32::try_from(bundle.manifest.palette.len())?;
+            bundle.manifest.palette.push(PaletteEntry {
+                key: key.into(), family: Family::Item, id: wire_id(key)?, terrain: None,
+            });
+            for (x, text) in [(9, $book_text), (11, "Observations about sea creatures")] {
+                sector.tiles.iter_mut().find(|tile| (tile.x, tile.y) == (x, 1))
+                    .ok_or("training book tile")?.items.push(Item {
+                        palette, depth: 0, attrs: Attrs { text: Some(text.into()), ..Attrs::default() },
+                    });
+            }
+        )?
+        $(($configure)(sector);)?
         sector.tiles.sort_by_key(|tile| (tile.y, tile.x));
         $(
             if let Some(forge_at) = $forge_at {
@@ -600,7 +637,7 @@ macro_rules! world_scenario {
             1,
             1,
             "runtime-scope-assignment:1",
-            4,
+            actor_capacity,
             $pin.clone(),
         )
         .map_err(debug)?;
@@ -658,6 +695,12 @@ macro_rules! world_scenario {
                     .map_err(debug)?,
                 )
                 .map_err(debug)?;
+            // Only a Monk owns Harmony and forced Serene time.
+            let monk = if cast_facts.vocation == $crate::spell::Vocation::Monk {
+                (3, 7_000_000)
+            } else {
+                (0, 0)
+            };
             let mut states = $owner.states.spell_states.lock().await;
             assert!(
                 states
@@ -665,19 +708,14 @@ macro_rules! world_scenario {
                         &runtime,
                         $actor,
                         $session,
-                        crate::spell::cast::CharacterCastFacts {
-                            vocation: crate::spell::Vocation::Monk,
-                            // Minimum fist damage stays above the rat's defence and armor.
-                            level: 50,
-                            ..crate::gameplay_transport::actor_spell::tests::FACTS
-                        },
-                        (3, 7_000_000),
+                        cast_facts,
+                        monk,
                         $owner.owner_now(),
                     )
                     .is_some()
             );
         }
-        track(&$owner, &$deps)?;
+        track_with_lease(&$owner, &$deps, $fence.character_lease_generation)?;
         let mut $admitted = $deps.$admitted;
         $admitted.first_entry = FirstEntryOutcome::Positioned;
         $admitted.item_fence = Some($fence);
@@ -799,3 +837,426 @@ macro_rules! world_scenario {
 }
 
 pub(super) use world_scenario;
+
+/// Wait for the session's actual query limiter to make room for a LOG command.
+pub(super) async fn await_quest_log_slot(admitted: &super::AdmittedSession) -> TestResult {
+    use crate::gameplay_transport::quest_log::QUEST_LOG_QUERY_WINDOW;
+
+    let window = admitted.continuity.quest_log.queries;
+    let mut poll = tokio::time::interval(Duration::from_millis(10));
+    tokio::time::timeout(2 * QUEST_LOG_QUERY_WINDOW, async {
+        loop {
+            poll.tick().await;
+            let mut candidate = window;
+            if candidate.admit(tokio::time::Instant::now()) {
+                break;
+            }
+        }
+    })
+    .await?;
+    Ok(())
+}
+
+pub(super) async fn journey_quest_line(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &super::AdmittedSession,
+    quest: &str,
+) -> TestResult<(
+    u32,
+    Option<oteryn_gameplay_quests::quest::log::ProjectedLine>,
+)> {
+    use crate::gameplay_transport::quest_log::QuestLogObservation;
+    use oteryn_gameplay_quests::quest::{
+        loader::load_embedded_quest_state, log::loader::load_embedded_quest_log,
+    };
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    let QuestLogObservation::Changed(copy) = owner
+        .quest_log_observation(
+            admitted.runtime_actor.ok_or("journey actor")?,
+            admitted.game_session_id,
+            None,
+        )
+        .await
+    else {
+        return Err("journey quest log copy".into());
+    };
+    let state = load_embedded_quest_state("content-1").map_err(debug)?;
+    let journal = load_embedded_quest_log(&state)?.content;
+    let index = u32::try_from(
+        journal
+            .active()
+            .quests()
+            .iter()
+            .position(|entry| entry.key == quest)
+            .ok_or("journey quest log entry")?,
+    )?;
+    Ok((index, journal.line(&*copy.copy, index)))
+}
+
+pub(super) async fn journey_log(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut super::AdmittedSession,
+    query: oteryn_protocol_oteryn::quest_log::QuestLogQuery,
+) -> TestResult<oteryn_protocol_oteryn::quest_log::QuestLogView> {
+    use crate::gameplay_transport::connection::ConnectionEnd;
+    use oteryn_protocol_oteryn::quest_log::{
+        COMMAND_TYPE_QUEST_LOG_QUERY, QuestLogQuery, STATE_DOMAIN_QUEST_LOG, decode_quest_log,
+        encode_quest_log_query,
+    };
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, CommandStatus, MessageType, decode_command_result, decode_state_delta,
+        decode_wire_envelope, encode_client_command,
+    };
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    await_quest_log_slot(admitted).await?;
+    let command_id = admitted.continuity.next_command_id;
+    let command = encode_client_command(
+        admitted.continuity.connection_generation,
+        &ClientCommandValue {
+            command_id,
+            command_type: COMMAND_TYPE_QUEST_LOG_QUERY,
+            payload: &encode_quest_log_query(&query).map_err(debug)?,
+        },
+    )
+    .map_err(debug)?;
+    let mut framed = u32::try_from(command.len())?.to_be_bytes().to_vec();
+    framed.extend(command);
+    let (end, output) = super::weather_wire_fixtures::fixture_access::serve_input_session(
+        owner, *admitted, &framed,
+    )
+    .await?;
+    let ConnectionEnd::AdmittedThenDisconnected(next) = end else {
+        return Err(format!("journey LOG transport ended with {end:?}").into());
+    };
+    *admitted = next;
+    let mut output = output.as_slice();
+    let mut accepted = false;
+    let mut view = None;
+    while !output.is_empty() {
+        let frame = crate::gameplay_transport::tcp_tls::read_frame(&mut output).await?;
+        let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+        match envelope.message_type() {
+            MessageType::CommandResult => {
+                let result = decode_command_result(envelope.payload()).map_err(debug)?;
+                assert_eq!(result.command_id, command_id);
+                assert_eq!(result.status, CommandStatus::Accepted);
+                accepted = true;
+                if query == QuestLogQuery::ListOnly {
+                    view = decode_quest_log(result.payload).map_err(debug)?.view;
+                }
+            }
+            MessageType::StateDelta => {
+                let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+                if delta.domain_id == STATE_DOMAIN_QUEST_LOG && query != QuestLogQuery::ListOnly {
+                    view = decode_quest_log(delta.payload).map_err(debug)?.view;
+                }
+            }
+            _ => {}
+        }
+    }
+    assert!(accepted, "LOG command must be accepted");
+    view.ok_or_else(|| "LOG command omitted its quest view".into())
+}
+
+pub(super) async fn reopen_journey_session(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut super::AdmittedSession,
+    pool: &sqlx::PgPool,
+    wire_logout: bool,
+) -> TestResult<crate::durability::character_progression::CurrentCharacterGameplayFence> {
+    use crate::gameplay_transport::connection::{ControllerBinding, SessionContinuity};
+    use crate::gameplay_transport::last_position::AdmissionPosition;
+    use oteryn_protocol_oteryn::logout::{
+        COMMAND_TYPE_LOGOUT_INTENT, LogoutResult, decode_logout_result,
+    };
+
+    let old_session = admitted.game_session_id;
+    let old_actor = admitted.runtime_actor.ok_or("original actor")?;
+    let old = owner
+        .current_quest_fence(old_session)
+        .await
+        .map_err(debug)?
+        .ok_or("original gameplay fence")?;
+    let account_id = admitted.controller.ok_or("original controller")?.account_id;
+    let last = position(owner, old_actor).await?;
+    // This source fixture drives the owner clock. Advance past the in-fight cooldown.
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(120))
+        .ok_or("owner clock")?;
+    assert!(owner.track_restored(old_session, old_actor, &AdmissionPosition::FirstLogin, old));
+    if wire_logout {
+        let command = admitted.continuity.next_command_id;
+        let reply = super::quest_world_callbacks_fixtures::wire(
+            owner,
+            admitted,
+            command,
+            COMMAND_TYPE_LOGOUT_INTENT,
+            Vec::new(),
+        )
+        .await?;
+        assert_eq!(
+            decode_logout_result(&reply).map_err(debug)?,
+            LogoutResult::Accepted
+        );
+    } else {
+        assert_eq!(
+            owner.logout_session(*admitted).await,
+            LogoutReply::Result(LogoutResult::Accepted)
+        );
+    }
+    let (session, _) = relogin_from(
+        pool,
+        owner.root,
+        *old.character_id.as_bytes(),
+        account_id,
+        id(110),
+        None,
+    )
+    .await?;
+    assert_ne!(session, old_session);
+    let current = FreshAdmissionStore::from_root(owner.root.clone())
+        .current_session(session)
+        .await?;
+    let fence = owner
+        .current_quest_fence(session)
+        .await
+        .map_err(debug)?
+        .ok_or("successor gameplay fence")?;
+    assert_eq!(fence.character_id, old.character_id);
+    assert_eq!(
+        fence.character_lease_generation,
+        old.character_lease_generation
+            .checked_add(1)
+            .ok_or("successor lease")?,
+    );
+    let saved = owner.read_admission_position(fence).await.map_err(debug)?;
+    assert!(matches!(saved, AdmissionPosition::Stored(_)));
+    let actor = {
+        let mut runtime = owner.runtime.lock().await;
+        let reserved = runtime.reserve_fresh_session(session).map_err(debug)?;
+        let actor = runtime.commit_fresh_session(reserved).map_err(debug)?;
+        runtime
+            .bind_attacker_lease(actor, session, current.current_character_lease())
+            .map_err(debug)?;
+        owner
+            .initialize_admitted_position(&mut runtime, actor, session, &saved)
+            .await
+            .map_err(debug)?;
+        actor
+    };
+    assert_ne!(actor, old_actor);
+    assert!(owner.track_restored(session, actor, &saved, fence));
+    *admitted = super::AdmittedSession {
+        game_session_id: session,
+        runtime_actor: Some(actor),
+        first_entry: FirstEntryOutcome::Positioned,
+        controller: Some(ControllerBinding {
+            transport: current.current_transport().ok_or("successor controller")?,
+            account_id,
+        }),
+        item_fence: Some(fence.item_fence()),
+        continuity: SessionContinuity {
+            connection_generation: current.current_connection_generation().get(),
+            selected_capabilities: admitted.continuity.selected_capabilities,
+            ..SessionContinuity::FRESH
+        },
+        ..*admitted
+    };
+    assert_eq!(position(owner, actor).await?, last);
+    owner.admit_premium(account_id, session);
+    owner.admit_progression_session(admitted).await;
+    owner.admit_quest_session(admitted).await;
+    Ok(fence)
+}
+
+/// End the admitted session, then restore the same character under the next durable lease.
+pub(super) async fn relog_quest_journey(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    let previous_session = admitted.game_session_id;
+    let previous_actor = admitted.runtime_actor.ok_or("journey actor")?;
+    let last = position(owner, previous_actor).await?;
+    let previous = owner
+        .current_quest_fence(previous_session)
+        .await
+        .map_err(|()| "journey logout fence")?
+        .ok_or("journey logout session")?;
+    assert!(owner.track_restored(
+        previous_session,
+        previous_actor,
+        &AdmissionPosition::FirstLogin,
+        previous
+    ));
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(Duration::from_secs(120))
+        .ok_or("journey logout clock")?;
+    assert_eq!(
+        owner.logout_session(*admitted).await,
+        LogoutReply::Result(LogoutResult::Accepted)
+    );
+
+    let session = relogin(h).await?;
+    assert_ne!(session, previous_session);
+    let current = FreshAdmissionStore::from_root(h.root.clone())
+        .current_session(session)
+        .await?;
+    let fence = owner
+        .current_quest_fence(session)
+        .await
+        .map_err(|()| "journey relog fence")?
+        .ok_or("journey relog session")?;
+    assert_eq!(fence.character_id, previous.character_id);
+    assert_eq!(
+        fence.character_lease_generation,
+        previous.character_lease_generation + 1
+    );
+    let saved = owner
+        .read_admission_position(fence)
+        .await
+        .map_err(|()| "journey stored position")?;
+    assert!(matches!(saved, AdmissionPosition::Stored(_)));
+    let actor = {
+        let mut runtime = owner.runtime.lock().await;
+        let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
+        let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+        runtime
+            .bind_attacker_lease(actor, session, current.current_character_lease())
+            .map_err(debug)?;
+        owner
+            .initialize_admitted_position(&mut runtime, actor, session, &saved)
+            .await
+            .map_err(debug)?;
+        actor
+    };
+    assert!(owner.track_restored(session, actor, &saved, fence));
+    *admitted = AdmittedSession {
+        game_session_id: session,
+        runtime_actor: Some(actor),
+        first_entry: crate::gameplay_transport::connection::FirstEntryOutcome::Positioned,
+        item_fence: Some(fence.item_fence()),
+        controller: Some(ControllerBinding {
+            transport: current
+                .current_transport()
+                .ok_or("journey relog controller")?,
+            account_id: id(40),
+        }),
+        continuity: SessionContinuity {
+            selected_capabilities: admitted.continuity.selected_capabilities,
+            connection_generation: current.current_connection_generation().get(),
+            ..SessionContinuity::FRESH
+        },
+        ..*admitted
+    };
+    owner.admit_progression_session(admitted).await;
+    owner.admit_quest_session(admitted).await;
+    assert_eq!(position(owner, actor).await?, last);
+    Ok(())
+}
+
+pub(super) async fn venore_journey_log(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    command: &mut u64,
+    quest_index: u32,
+    completed: Option<bool>,
+) -> TestResult<Option<oteryn_protocol_oteryn::quest_log::QuestLine>> {
+    use oteryn_protocol_oteryn::quest_log::{
+        COMMAND_TYPE_QUEST_LOG_QUERY, QuestLogQuery, QuestLogView, decode_quest_log,
+        encode_quest_log_query,
+    };
+
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    // All queries share the live client's sliding rate window, including ListOnly.
+    // Poll a copy so the actual command still owns admission to the window.
+    let deadline = tokio::time::Instant::now()
+        + 2 * crate::gameplay_transport::quest_log::QUEST_LOG_QUERY_WINDOW;
+    loop {
+        let now = tokio::time::Instant::now();
+        let mut window = admitted.continuity.quest_log.queries;
+        if window.admit(now) {
+            break;
+        }
+        assert!(now < deadline, "quest log query window stayed full");
+        tokio::task::yield_now().await;
+    }
+    let query = match completed {
+        Some(_) => QuestLogQuery::Quest { quest_index },
+        None => QuestLogQuery::ListOnly,
+    };
+    let payload = encode_quest_log_query(&query).map_err(debug)?;
+    let Some(completed) = completed else {
+        let reply = super::quest_world_callbacks_fixtures::wire(
+            owner,
+            admitted,
+            *command,
+            COMMAND_TYPE_QUEST_LOG_QUERY,
+            payload,
+        )
+        .await?;
+        *command += 1;
+        let Some(QuestLogView::List(entries)) = decode_quest_log(&reply).map_err(debug)?.view
+        else {
+            return Err("missing initial quest log list".into());
+        };
+        assert!(entries.iter().all(|entry| entry.quest_index != quest_index));
+        return Ok(None);
+    };
+
+    use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, MessageType, decode_state_delta, decode_wire_envelope,
+        encode_client_command,
+    };
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let frame = encode_client_command(
+        admitted.continuity.connection_generation,
+        &ClientCommandValue {
+            command_id: *command,
+            command_type: COMMAND_TYPE_QUEST_LOG_QUERY,
+            payload: &payload,
+        },
+    )
+    .map_err(debug)?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    client
+        .write_all(&u32::try_from(frame.len())?.to_be_bytes())
+        .await?;
+    client.write_all(&frame).await?;
+    client.shutdown().await?;
+    let end = serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS).await;
+    drop(server);
+    let ConnectionEnd::AdmittedThenDisconnected(next) = end else {
+        return Err(format!("journey journal connection: {end:?}").into());
+    };
+    *admitted = next;
+    *command += 1;
+    let mut output = Vec::new();
+    client.read_to_end(&mut output).await?;
+    let mut frames = output.as_slice();
+    while !frames.is_empty() {
+        let frame = crate::gameplay_transport::tcp_tls::read_frame(&mut frames).await?;
+        let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+        if envelope.message_type() == MessageType::StateDelta {
+            let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+            if delta.domain_id == oteryn_protocol_oteryn::quest_log::STATE_DOMAIN_QUEST_LOG
+                && let Some(QuestLogView::Line(line)) =
+                    decode_quest_log(delta.payload).map_err(debug)?.view
+            {
+                assert_eq!(line.quest_index, quest_index);
+                assert_eq!(line.completed, completed);
+                return Ok(Some(line));
+            }
+        }
+    }
+    Err(format!("missing production journal line {quest_index}, completed={completed}").into())
+}

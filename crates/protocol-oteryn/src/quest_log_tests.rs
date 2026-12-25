@@ -324,6 +324,10 @@ fn queries_round_trip_within_62_bytes_and_fail_closed() {
         QuestLogQuery::Quest {
             quest_index: u32::MAX,
         },
+        QuestLogQuery::FirstUnfinishedMission { quest_index: 0 },
+        QuestLogQuery::FirstUnfinishedMission {
+            quest_index: u32::MAX,
+        },
         QuestLogQuery::Track {
             quest_indexes: Vec::new(),
         },
@@ -370,8 +374,8 @@ fn queries_round_trip_within_62_bytes_and_fail_closed() {
         vec![0x1a, 0x03, 0x0a, 0x01, 0x05],
         vec![0x0a, 0x02, 0x08, 0x01],
         vec![0x12, 0x02, 0x10, 0x01],
-        vec![0x2a, 0x00], // a tracked mission requires a one-mission line
-        vec![0x32, 0x00], // unknown field
+        vec![0x2a, 0x02, 0x10, 0x01], // a mission lookup requires a quest index field
+        vec![0x32, 0x00],             // unknown field
         vec![0x22, 0x02, 0x08, 0x01],
     ] {
         assert_eq!(
@@ -600,4 +604,48 @@ fn mission_tracking_codec_checks_distinct_pairs_and_the_premium_bound() {
         encode_quest_mission_track(&over),
         Err(QuestLogWireError::LimitExceeded)
     );
+}
+
+#[test]
+fn mission_tracking_refusal_codec_requires_a_canonical_cap_field() {
+    for cap in [5, 20] {
+        let refusal = QuestMissionTrackRefusal::TrackingCapReached { cap };
+        assert_eq!(refusal.encode(), [8, cap as u8]);
+        assert_eq!(
+            QuestMissionTrackRefusal::decode(&refusal.encode()),
+            Ok(refusal)
+        );
+    }
+    for malformed in [
+        &[][..],
+        &[8],
+        &[8, 0x94, 0],
+        &[8, 20, 8, 20],
+        &[16, 20],
+        &[8, 25],
+    ] {
+        assert!(QuestMissionTrackRefusal::decode(malformed).is_err());
+    }
+}
+
+#[test]
+fn quest_mission_tracker_refusals_fit_the_registered_result_bound() -> Result<(), serde_json::Error>
+{
+    let protocol: Value = serde_json::from_str(PROTOCOL_REGISTRY)?;
+    let bound = protocol["command_types"]
+        .as_array()
+        .and_then(|commands| {
+            commands
+                .iter()
+                .find(|entry| entry["id"] == COMMAND_TYPE_QUEST_MISSION_TRACK)
+        })
+        .and_then(|entry| entry["max_result_payload_bytes"].as_u64());
+    for cap in [MAX_FREE_TRACKED_MISSIONS, MAX_PREMIUM_TRACKED_MISSIONS] {
+        let payload = QuestMissionTrackRefusal::TrackingCapReached { cap: cap as u32 }.encode();
+        assert!(
+            bound.is_some_and(|bound| payload.len() as u64 <= bound),
+            "{payload:?} exceeds {bound:?}"
+        );
+    }
+    Ok(())
 }

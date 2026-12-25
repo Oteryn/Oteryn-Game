@@ -87,6 +87,9 @@ fn middle_third_spawn_anchors_are_realized_by_the_world_loader() -> Result<(), B
     // Includes Crystal 201189f8 Shard of Corruption from world-monster.xml:190614–190616.
     // Includes Crystal 201189f8 Koshei from world-monster.xml:155927–155929.
     // Includes the fixed Renegade Orc at (33059, 31299, 7).
-    assert_eq!(report.points, 88_889);
+    // Includes the five q115 Pirate lighthouse Spectral Scum points.
+    // q115 train 2 adds the Marapur Wedding Venerable Foam Stalker at (33762, 32776, 9).
+    // Includes the Yalahar Cemetery Corrupted Ghost and Corrupted Skeleton (Crystal a9d2094).
+    assert_eq!(report.points, 88_904);
     Ok(())
 }

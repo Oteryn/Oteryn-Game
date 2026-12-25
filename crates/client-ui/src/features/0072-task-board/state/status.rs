@@ -14,6 +14,8 @@ pub enum TaskBoardStatus {
     SessionEnded,
     TalismanSelectionRequired,
     TalismanAtMaximum,
+    /// The request has no answer; the text says what became of it.
+    Dropped(&'static str),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,6 +66,7 @@ impl TaskBoardPanel {
                 "Refresh the board and select a talisman path"
             }
             TaskBoardStatus::TalismanAtMaximum => "Maximum talisman level reached",
+            TaskBoardStatus::Dropped(text) => text,
         })
     }
 }

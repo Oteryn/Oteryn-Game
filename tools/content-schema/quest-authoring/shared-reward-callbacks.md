@@ -60,7 +60,8 @@ Kroox's later armor delivery remains a separate quest stage.
 
 L1 adds Warmaster Serpent/Tribal Crest hand-ins (Cael), Wayfarer Old Cape/Sedge
 Hat hand-ins (Cranky Lizard Crone), and Yalaharian base/side-exclusive addons.
-Palimuth keeps the Vampiric Crest: this is `present`, never `take` plus a new MINT.
+Palimuth takes the Vampiric Crest with the addon (Crystal 86818a4; the earlier pin kept it):
+this is `take`, never a new MINT.
 Warmaster's completed New Frontier predicate preserves the parent quest's ownership.
 Each independent addon has its own immutable once-only quest progress guard.
 
@@ -171,7 +172,8 @@ Kroox's later armor delivery remains a separate quest stage.
 
 L1 adds Warmaster Serpent/Tribal Crest hand-ins (Cael), Wayfarer Old Cape/Sedge
 Hat hand-ins (Cranky Lizard Crone), and Yalaharian base/side-exclusive addons.
-Palimuth keeps the Vampiric Crest: this is `present`, never `take` plus a new MINT.
+Palimuth takes the Vampiric Crest with the addon (Crystal 86818a4; the earlier pin kept it):
+this is `take`, never a new MINT.
 Warmaster's completed New Frontier predicate preserves the parent quest's ownership.
 Each independent addon has its own immutable once-only quest progress guard.
 
@@ -322,7 +324,8 @@ Kroox's later armor delivery remains a separate quest stage.
 
 L1 adds Warmaster Serpent/Tribal Crest hand-ins (Cael), Wayfarer Old Cape/Sedge
 Hat hand-ins (Cranky Lizard Crone), and Yalaharian base/side-exclusive addons.
-Palimuth keeps the Vampiric Crest: this is `present`, never `take` plus a new MINT.
+Palimuth takes the Vampiric Crest with the addon (Crystal 86818a4; the earlier pin kept it):
+this is `take`, never a new MINT.
 Warmaster's completed New Frontier predicate preserves the parent quest's ownership.
 Each independent addon has its own immutable once-only quest progress guard.
 
@@ -476,7 +479,8 @@ Kroox's later armor delivery remains a separate quest stage.
 
 L1 adds Warmaster Serpent/Tribal Crest hand-ins (Cael), Wayfarer Old Cape/Sedge
 Hat hand-ins (Cranky Lizard Crone), and Yalaharian base/side-exclusive addons.
-Palimuth keeps the Vampiric Crest: this is `present`, never `take` plus a new MINT.
+Palimuth takes the Vampiric Crest with the addon (Crystal 86818a4; the earlier pin kept it):
+this is `take`, never a new MINT.
 Warmaster's completed New Frontier predicate preserves the parent quest's ownership.
 Each independent addon has its own immutable once-only quest progress guard.
 

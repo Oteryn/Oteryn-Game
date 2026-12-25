@@ -81,6 +81,45 @@ fn all_225_limit_transitions_round_trip_both_registered_type2_tuples() -> Result
 }
 
 #[test]
+fn historical_limit_raise_remains_readable_after_global_cutover() -> Result<(), AuditError> {
+    let mut historical = value(11);
+    historical.ruleset_revision = "D1230".into();
+    historical.before = Some(OneForgeDustBalanceV1 {
+        balance: 36,
+        dust_limit: 320,
+    });
+    historical.after = Some(OneForgeDustBalanceV1 {
+        balance: 0,
+        dust_limit: 340,
+    });
+    let wire = encode_forge_dust_limit_event(identity(), historical.clone(), Type2EventTuple::V1)?;
+    let (_, decoded) = decode_forge_dust_limit_envelope(&wire)?;
+    assert_eq!(decoded, historical);
+    historical.ruleset_revision = "global-forge-v2".into();
+    assert_eq!(
+        check_forge_dust_limit(&historical),
+        Err(AuditError::InvalidInput)
+    );
+    historical.before = Some(OneForgeDustBalanceV1 {
+        balance: 25,
+        dust_limit: 100,
+    });
+    historical.after = Some(OneForgeDustBalanceV1 {
+        balance: 0,
+        dust_limit: 101,
+    });
+    historical.dust_burned = 25;
+    let wire = encode_forge_dust_limit_event(identity(), historical.clone(), Type2EventTuple::V1)?;
+    assert_eq!(decode_forge_dust_limit_envelope(&wire)?.1, historical);
+    historical.ruleset_revision = DUST_LIMIT_RULESET_REVISION.into();
+    assert_eq!(
+        check_forge_dust_limit(&historical),
+        Err(AuditError::InvalidInput)
+    );
+    Ok(())
+}
+
+#[test]
 fn closed_limit_shape_rejects_arithmetic_identity_binding_and_missing_fields() {
     for mutation in 0..23 {
         let mut changed = value(0);

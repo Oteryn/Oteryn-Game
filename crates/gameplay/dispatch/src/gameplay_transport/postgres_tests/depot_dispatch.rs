@@ -17,6 +17,8 @@ mod retrieve_cases;
 mod rotation_receipts;
 #[path = "depot_dispatch/stash_cases.rs"]
 mod stash_cases;
+use super::targuna_tasks;
+use oteryn_gameplay_quests::quest::committed_actions::CommittedAction;
 #[path = "depot_dispatch/write_text_depot_session.rs"]
 mod write_text_depot_session;
 #[path = "depot_dispatch/write_text_ground_movement.rs"]
@@ -53,6 +55,29 @@ const SCENARIO_LIVENESS: LivenessPolicy = LivenessPolicy {
     interval: std::time::Duration::from_secs(600),
     missed_limit: 3,
 };
+
+/// The connection repeats a move that ended before its commit, with the same command. A scenario
+/// that calls the owner directly does the same, within the holder's recovery window.
+async fn settled_loop_move(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    command: UseCommand,
+    request: crate::gameplay_transport::item_move::LoopMove,
+) -> crate::gameplay_transport::item_move::LoopMoveResult {
+    use crate::gameplay_transport::item_move::LoopMoveResult;
+    let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+    loop {
+        let result = owner.move_loop_item(actor, command, request).await;
+        if !matches!(
+            result,
+            LoopMoveResult::Retry | LoopMoveResult::HolderBusy(_)
+        ) || tokio::time::Instant::now() >= deadline
+        {
+            return result;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+}
 
 #[test]
 fn depot_session_dispatch_opens_deposits_browses_withdraws_and_replays() -> TestResult {
@@ -199,6 +224,25 @@ fn run_inbox_case(mode: Mode) -> TestResult {
         })?
         .join()
         .map_err(|_| "inbox container e2e panicked")?
+        .map_err(Into::into)
+}
+
+#[test]
+fn royal_mailbox_requires_postman_completion_even_when_premium_expires() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(|| {
+            scenario_with_premium(
+                false, false, false, false, false, Some(EntitlementState::Expired),
+                Mode::RoyalMail,
+            )
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "royal mailbox scenario panicked")?
         .map_err(Into::into)
 }
 
@@ -352,6 +396,7 @@ enum Mode {
     StashEligibility,
     StashStackMaximum,
     StashSuspendedCapacity,
+    TargunaTasks,
     ManagedContainerMove,
     ManagedArmor,
     StashContainer,
@@ -367,10 +412,13 @@ enum Mode {
     MailPostCapacity,
     ManualSort,
     Retrieve,
+    RoyalMail,
     StashActions(stash_cases::ActionCase),
     StashFailure(stash_cases::FailureCase),
     StashReceiptIdentity,
     StashCommitLoss { read_fails: bool },
+    StashCommitRollback(stash_cases::Rollback),
+    StashCommitRace,
 }
 
 #[test]
@@ -438,6 +486,33 @@ fn stash_receipt_probe_requires_exact_wire_and_original_fence() -> TestResult {
 }
 
 #[test]
+fn channel_stash_rolled_back_commit_refuses_the_original_on_resume() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    for rollback in [stash_cases::Rollback::Withdraw, stash_cases::Rollback::LootAdd, stash_cases::Rollback::Retrieve] {
+        super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+            "stash-commit-rollback",
+            256 << 20,
+            move || scenario_with_premium(true, false, false, false, false, None, Mode::StashCommitRollback(rollback)),
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn channel_stash_receipt_waits_for_the_in_flight_writer_commit() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "stash-commit-race",
+        256 << 20,
+        || scenario_with_premium(true, false, false, false, false, None, Mode::StashCommitRace),
+    )
+}
+
+#[test]
 fn channel_stash_post_commit_ack_loss_replays_once() -> TestResult {
     run_stash_commit_loss(false)
 }
@@ -462,6 +537,19 @@ fn run_stash_failure(case: stash_cases::FailureCase) -> TestResult {
         256 << 20,
         move || scenario_with_premium(true, false, false, false, false, None, Mode::StashFailure(case)),
     )
+}
+
+#[test]
+fn targuna_stash_tasks_credit_only_committed_deposit_and_withdrawal() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(|| scenario_with_premium(true, false, false, false, false, None, Mode::TargunaTasks).map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "Targuna stash PostgreSQL scenario panicked")?
+        .map_err(Into::into)
 }
 
 fn run_stash_actions(case: stash_cases::ActionCase) -> TestResult {
@@ -524,6 +612,7 @@ fn scenario_with_premium(
             | Mode::Mail
             | Mode::MailCapacity
             | Mode::MailPostCapacity
+            | Mode::RoyalMail
             | Mode::List
     );
     let retrieve = mode == Mode::Retrieve;
@@ -540,7 +629,7 @@ fn scenario_with_premium(
         super::reset();
         let world_id = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
         assert_eq!(harness.root.active_world_reset_epoch(world_id).await?, None);
-        let recovery = if matches!(mode, Mode::Mail | Mode::RotationReceipts(rotation_receipts::Case::ReadFailure) | Mode::StashCommitLoss { read_fails: true }) {
+        let recovery = if matches!(mode, Mode::Mail | Mode::RotationReceipts(rotation_receipts::Case::ReadFailure) | Mode::StashCommitLoss { read_fails: true } | Mode::StashCommitRollback(_)) {
             let source = super::house_transfer_fixtures::RecoverySource::start(&harness).await?;
             super::house_transfer_fixtures::prepare_owned_session(&harness).await?;
             Some(source)
@@ -691,6 +780,25 @@ fn scenario_with_premium(
                 .ok_or("rotation tile")?;
             tile.items.get_mut(1).ok_or("rotation placement")?.palette = palette;
         }
+        let mut start = crate::content::NativeEntryStart { x: 7, y: 0, floor: 7 };
+        if mode == Mode::RoyalMail {
+            // Translate the fixture so its first mailbox occupies the sourced Orc Fortress tile.
+            let x_offset = mail_cases::ROYAL_MAILBOX.x - 8;
+            let y_offset = mail_cases::ROYAL_MAILBOX.y;
+            let sector = bundle.sectors.first_mut().ok_or("mail sector")?;
+            sector.sx = x_offset / 32;
+            sector.sy = y_offset / 32;
+            bundle.manifest.world.min_x = sector.sx * 32;
+            bundle.manifest.world.min_y = sector.sy * 32;
+            bundle.manifest.world.max_x = bundle.manifest.world.min_x + 32;
+            bundle.manifest.world.max_y = bundle.manifest.world.min_y + 32;
+            for tile in &mut sector.tiles {
+                tile.x += x_offset;
+                tile.y += y_offset;
+            }
+            start.x += i32::from(x_offset);
+            start.y += i32::from(y_offset);
+        }
         let bytes =
             oteryn_world_bundle::writer::write(&bundle.manifest, &bundle.sectors, &bundle.spawns)
                 .map_err(debug)?;
@@ -704,8 +812,8 @@ fn scenario_with_premium(
                 map_revision: crate::map::overlay::map_revision(&base),
                 bundle: bundle_pins,
                 start: crate::map::overlay::TilePos {
-                    x: 7,
-                    y: 0,
+                    x: u16::try_from(start.x)?,
+                    y: u16::try_from(start.y)?,
                     floor: -7,
                 },
             },
@@ -735,11 +843,7 @@ fn scenario_with_premium(
                     cells.clone(),
                     frame,
                     world.map_revision_digest(),
-                    crate::content::NativeEntryStart {
-                        x: 7,
-                        y: 0,
-                        floor: 7,
-                    },
+                    start,
                 )
                 .ok_or("bundle combat view")?,
         );
@@ -750,7 +854,7 @@ fn scenario_with_premium(
             generation.identity().client_artifact_digest(),
             frame,
             world.map_revision_digest(),
-            (7, 0, 7),
+            (start.x, start.y, start.floor),
         );
         let mut runtime = ChannelRuntimeV1::from_committed_assignment(
             deps.admitted.world_id,
@@ -772,9 +876,9 @@ fn scenario_with_premium(
             .initialize_pinned_test_position(
                 deps.actor,
                 MovementLocalPosition {
-                    x: 7,
-                    y: 0,
-                    floor: 7,
+                    x: start.x,
+                    y: start.y,
+                    floor: start.floor,
                 },
             )
             .map_err(debug)?;
@@ -817,6 +921,10 @@ fn scenario_with_premium(
             owner.evidence = &recovery.evidence;
         }
         owner.active_generation = Some(generation);
+        if mode == Mode::RoyalMail {
+            owner.premium_coordinator = Some(&premium);
+            owner.admit_premium(id(40), deps.admitted.game_session_id);
+        }
         owner.movement_cells = (&cells).into();
         let session = deps.admitted.game_session_id;
         let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
@@ -1302,8 +1410,26 @@ fn scenario_with_premium(
                     .collect::<TestResult<Vec<_>>>()?;
                 admitted = depot_list::prepare(&owner, admitted, &extras).await?;
             }
-            mail_cases::exercise(&owner, admitted, &harness.pool, letter, parcel, label, mode)
+            if mode == Mode::RoyalMail {
+                let mailbox = ItemKey::MapBase {
+                    bundle_digest: world.base().digest(),
+                    placement_key: crate::map::view::placement_key(mail_cases::ROYAL_MAILBOX, 1)
+                        .ok_or("royal mailbox placement key")?,
+                    reset_epoch: owner.reset_epoch,
+                };
+                mail_cases::exercise_royal(&owner, admitted, &harness.pool, letter, mailbox).await?;
+            } else {
+                mail_cases::exercise(
+                    &owner,
+                    admitted,
+                    &harness.pool,
+                    letter,
+                    parcel,
+                    label,
+                    mode,
+                )
                 .await?;
+            }
             drop(owner);
             drop(authority);
             drop(seal);
@@ -1361,6 +1487,20 @@ fn scenario_with_premium(
                 drop(seal);
                 return harness.cleanup().await;
             }
+            if mode == Mode::StashCommitRace {
+                stash_cases::receipt_waits_for_commit(&owner, admitted, &harness, handle).await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return harness.cleanup().await;
+            }
+            if let Mode::StashCommitRollback(rollback) = mode {
+                stash_cases::rolled_back_stash_command(&owner, admitted, &harness.pool, handle, rollback).await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return harness.cleanup().await;
+            }
             if let Mode::StashCommitLoss { read_fails } = mode {
                 stash_cases::lost_ack(&owner, admitted, &harness.pool, handle, read_fails).await?;
                 drop(owner);
@@ -1410,7 +1550,18 @@ fn scenario_with_premium(
                         .ok_or("stack handle")
                 })
                 .collect::<Result<Vec<_>, _>>()?;
-            return stash_cases::exercise(
+            if mode == Mode::TargunaTasks {
+                targuna_tasks::start(&harness.pool, &owner, &mut admitted).await?;
+            }
+            if mode == Mode::Plain && stash_premium.is_none() {
+                super::depot_capacity_fixture::fill(
+                    &harness.pool,
+                    fence.character_id,
+                    main_bag.ok_or("stash backpack")?,
+                    i64::from(oteryn_gameplay_items::depot::DEPOT_HARD_ENTRIES),
+                ).await?;
+            }
+            let result = stash_cases::exercise(
                 &owner,
                 admitted,
                 handle,
@@ -1422,6 +1573,16 @@ fn scenario_with_premium(
                 mode == Mode::StashSuspendedCapacity,
             )
             .await;
+            if mode == Mode::TargunaTasks {
+                result?;
+                targuna_tasks::assert_task(&harness.pool, CommittedAction::StashDeposit, Some(2)).await?;
+                targuna_tasks::assert_task(&harness.pool, CommittedAction::StashWithdrawal, Some(5)).await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return harness.cleanup().await;
+            }
+            return result;
         }
         if depot_session {
             let deposit = DepotIntent {

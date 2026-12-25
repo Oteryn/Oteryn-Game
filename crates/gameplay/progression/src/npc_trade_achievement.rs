@@ -12,8 +12,8 @@
 /// The committed trade's source kind; the event id is the trade's TransactionId.
 pub const SOURCE_KIND: &str = "oteryn:npc-trade";
 
-/// The trade window open's source kind; the event id is the opening Character's id, so one
-/// Character's opens share one grant request.
+/// The trade window open's source kind; the event id is the opening Character's id followed by
+/// its current account id, so one Character's opens on one account share one grant request.
 pub const OPEN_SOURCE_KIND: &str = "oteryn:npc-trade-open";
 
 /// (NPC, key).

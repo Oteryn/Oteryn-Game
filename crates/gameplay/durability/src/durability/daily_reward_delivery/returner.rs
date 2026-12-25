@@ -26,7 +26,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DailyRewardClaimError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline|Box::pin(async move {
             if let Some(offer)=offer {
                 let mut tx=begin_type2_transaction(holder,deadline).await?;
                 assert_recovery_fence(&mut tx,&recovery).await?;lock_admission_relations(&mut tx).await?;
@@ -89,8 +89,10 @@ async fn mint(
         .chain_update(world_id.as_bytes())
         .finalize()
         .into();
+    let tuple = tx.tuple();
     RewardClaimInboxMintCandidate::mint_atomic_in_transaction(
         tx,
+        tuple,
         fence,
         RewardClaimInboxPlan {
             command,

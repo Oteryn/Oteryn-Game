@@ -131,6 +131,8 @@ mod tests {
         let callbacks = world_callbacks::load_for(catalogue)?;
         for key in [
             "oteryn:quest-callback/alawars-vault-cross-open-magic-wall",
+            "oteryn:quest-callback/authored-bewitched/finish",
+            "oteryn:quest-callback/authored-bewitched/ward",
             "oteryn:quest-callback/paradox-tower/native-skulls",
             "oteryn:quest-callback/koshei/tomb-entry",
         ] {
@@ -140,6 +142,33 @@ mod tests {
             let mut alias = operation.clone();
             alias.key.push_str("-alias");
             assert!(validate_resolved_world(catalogue, &alias, true, &callbacks).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn threatened_dreams_preserves_the_exact_couple_and_treasure_openings() -> Result<(), String> {
+        let source = crate::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let catalogue = source.catalogue();
+        let callbacks = world_callbacks::load_for(catalogue)?;
+        for key in [
+            "oteryn:quest-transition/threatened-dreams/aurita-start",
+            "oteryn:quest-transition/threatened-dreams/cloak-offer",
+            "oteryn:quest-transition/threatened-dreams/fairy-spell",
+            "oteryn:quest-transition/threatened-dreams/maelyrra-fairies",
+            "oteryn:quest-transition/threatened-dreams/maelyrra-fairies-report",
+            "oteryn:quest-transition/threatened-dreams/maelyrra-vessels",
+            "oteryn:quest-transition/threatened-dreams/taegen-start",
+            "oteryn:quest-transition/threatened-dreams/tree-start",
+            "oteryn:quest-transition/threatened-dreams/stone-start",
+        ] {
+            let transition = catalogue.transition(key).ok_or(key)?;
+            validate_resolved_world(catalogue, transition, false, &callbacks)?;
+
+            let mut renamed = transition.clone();
+            renamed.key.push_str("-alias");
+            assert!(validate_resolved_world(catalogue, &renamed, false, &callbacks).is_err());
         }
         Ok(())
     }
@@ -192,25 +221,86 @@ mod tests {
         }
         // The train 8 registry (including both Gnomebase portals and the Marapur ramp)
         // also publishes train 9's skull pickup, twelve Unnatural Selection viewpoints
-        // and train 5's World callbacks, including the Pocaro approach.
-        assert_eq!(base.len(), 1_708);
+        // and train 5's World callbacks, including the Pocaro approach, plus Kroazur's entry
+        // and Q03's three Insectoid costume claims, plus the four
+        // Podzilla room actions, the four Sea Serpent and sixteen Spirithunters callbacks.
+        // Poacher Caves and the Oramond survey add two callbacks each,
+        // Wrath of the Emperor Payback adds its entrance, exit and lever,
+        // Liquid Black adds the seashell, the east shortcut and three stairs,
+        // the q115 integration 6 batch adds its own callbacks, and the
+        // Q115 Tinder Box Chyllfroest and Pits of Inferno and Dreamer riddle and Spirit Grounds callbacks.
+        // The seasonal Tinder Box summit entry (Crystal movements_prohibit_entry.lua, action 50000)
+        // adds one more.
+        // Against origin/staging ccf78b095d (2_261) the q115 train 2 merge adds ten: the
+        // Machinery of War plans, three Hive insectoid claims,
+        // the Liquid Black coordinates notes, the Kroazur entry, the Nightmare Isles
+        // hunt start and three Nightmare Isles entries (Ankrahmun north, Darashia north and west).
+        // q115 train 3 merged with origin/staging 1ba2acf1cc measures 2_431: train 3's own
+        // Kroazur entry moved to train 4, so the train 2 entry is the only one.
+        // q115 train 4 merged with origin/staging 80f20ad88d measures 2_451: the First
+        // Dragon source callbacks (chests, treasure and annual-window entries) add 20.
+        // q115 train 5 adds six: the three New Frontier prison callbacks and the three
+        // Skeleton Decoration and Wedding Ring chest journey entries. q115 train 6 adds nine.
+        // q116 adds the Krailos Floating Green Flask callback.
+        // The Dream Courts nexus portals add two.
+        // The per-entry World documents are counted from their files.
+        let entry_rows = crate::r4_entries::rows("world-callbacks", "callbacks")?.len();
+        assert_eq!(base.len(), 2_463 + entry_rows);
         for key in [
             "oteryn:quest-callback/authored-make-believe-pocaro-approach",
             "oteryn:quest-callback/authored-windward-survey-entry",
             "oteryn:quest-callback/authored-windward-survey-inspect",
             "oteryn:quest-callback/authored-windward-survey-return",
+            "oteryn:quest-callback/m01b/skeleton-decoration/s1/entry",
+            "oteryn:quest-callback/m01b/skeleton-decoration/s2/entry",
+            "oteryn:quest-callback/m01b/wedding-ring/s1/entry",
         ] {
             assert!(base.iter().any(|callback| callback.key == key));
         }
-        // The authored bindings also admit train 9's two Temporal Tides lion statues.
-        assert_eq!(bindings.world_callbacks().count(), 137);
+        // The authored bindings also admit train 9's two Temporal Tides lion statues,
+        // the Small Ruby fire field, the lake panpipes, three present deliveries, five
+        // sentient stones, the fly agaric, the fairy rescues, the light vessels,
+        // the twelve swan pond placements and the eleven Podzilla journey callbacks.
+        // Against origin/staging (148) the q115 train 2 merge adds 256: Within the Tides
+        // 75, Threatened Dreams 69, Shards of a Broken Moon 42, Make Believe 35, 20 Years
+        // a Cook 18, A Pirate's Death to Me 8, Annual Autumn Vintage 6, Bewitched 2 and
+        // the Small Ruby 1. Awash adds three authored pump callbacks.
+        // Kissing a Pig adds three authored World callbacks. q115 train 5 adds the six
+        // Secret Service map-use and step-in stages (s2, s4, s5, s6, s7 and the
+        // Technomancer lever). q115 train 6 adds fourteen. The binding entries are
+        // counted from their files; a conversation or collection stage has no World row.
+        let bound_rows = crate::r4_entries::rows("authored-bindings", "quests")?
+            .iter()
+            .filter_map(|quest| quest["stages"].as_array())
+            .flatten()
+            .filter(|stage| {
+                matches!(
+                    stage["trigger"]["kind"].as_str(),
+                    Some("map_use" | "step_in")
+                )
+            })
+            .count();
+        assert_eq!(bindings.world_callbacks().count(), 433 + bound_rows);
         // The composed runtime registry returned by world_callbacks::load_for().
-        assert_eq!(callbacks.len(), 1_845);
+        // Poacher Caves, the Oramond survey, Payback Time and Liquid Black add
+        // twelve callbacks; the q115 integration 2 and 6 batches add their own. q115
+        // train 3's fifteen Kroazur entry callbacks moved to train 4. q115 train 4 adds
+        // the 20 First Dragon source callbacks. Awash adds three. q115 train 5 adds six
+        // base and six authored callbacks. q115 train 6 adds 22. q116 adds the Krailos
+        // Floating Green Flask callback. The Dream Courts nexus portals add two.
+        assert_eq!(callbacks.len(), 2_895 + entry_rows + bound_rows);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
+        // The authored ring reset replaces its base callback in the composed registry.
+        let base_reset = crate::quest::dreamer_death_ring::RESET;
+        assert!(base.iter().any(|callback| callback.key == base_reset));
+        assert!(!callbacks.iter().any(|callback| callback.key == base_reset));
         assert_eq!(
             callbacks.len(),
-            base.len() + bindings.world_callbacks().count()
+            base.iter()
+                .filter(|callback| callback.key != base_reset)
+                .count()
+                + bindings.world_callbacks().count()
         );
         // The restored Twenty Miles routes remain part of the published set.
         assert_eq!(
@@ -223,6 +313,7 @@ mod tests {
         );
         let expected: BTreeSet<_> = base
             .iter()
+            .filter(|callback| callback.key != base_reset)
             .chain(bindings.world_callbacks())
             .map(|callback| &callback.key)
             .collect();

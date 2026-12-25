@@ -42,6 +42,16 @@ fn rune_use_bridge_ultimate_healing_heals_a_teammate() -> TestResult {
 }
 
 #[test]
+fn rune_use_bridge_ultimate_healing_heals_the_caster_during_detached_reads() -> TestResult {
+    large_stack(|| utility_rune_with(3160, true, true))
+}
+
+#[test]
+fn rune_use_bridge_ultimate_healing_reads_leave_the_channel_available() -> TestResult {
+    large_stack(|| utility_rune_with(3160, true, false))
+}
+
+#[test]
 fn rune_use_bridge_antidote_clears_a_teammates_poison() -> TestResult {
     large_stack(|| utility_rune(3153))
 }
@@ -52,13 +62,64 @@ fn rune_use_bridge_sudden_death_refuses_a_teammate() -> TestResult {
 }
 
 fn utility_rune(rune_id: u32) -> TestResult {
+    utility_rune_with(rune_id, false, false)
+}
+
+/// Hold the rune row while each of its two Item reads waits, and prove the
+/// Channel runtime stays available to other owners during both.
+async fn observe_blocked_rune_reads(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+) -> TestResult {
+    use crate::gameplay_transport::rune_use_bridge::test_faults::RUNE_READ_BARRIER;
+    let barrier = RUNE_READ_BARRIER.with(std::sync::Arc::clone);
+    let mut available = [false; 2];
+    for available in &mut available {
+        tokio::time::timeout(std::time::Duration::from_secs(30), barrier.1.notified())
+            .await
+            .map_err(|_| "rune Item read never reached its barrier")?;
+        let mut blocker = h.pool.begin().await?;
+        let pid: i32 = sqlx::query_scalar(
+            "SELECT pg_backend_pid() FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid FOR UPDATE",
+        )
+        .bind(id(71).as_slice())
+        .fetch_one(&mut *blocker)
+        .await?;
+        barrier.2.notify_one();
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let blocked: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)))",
+                )
+                .bind(pid)
+                .fetch_one(&h.pool)
+                .await?;
+                if blocked {
+                    return Ok::<_, sqlx::Error>(());
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await??;
+        *available = owner.runtime.try_lock().is_ok();
+        blocker.rollback().await?;
+    }
+    assert_eq!(
+        available,
+        [true, true],
+        "Channel available during revision lookup and cast reservation"
+    );
+    Ok(())
+}
+
+fn utility_rune_with(rune_id: u32, blocked_reads: bool, self_cast: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     run(async |admin| {
         let h = Harness::create_with_admission_seed(admin, "a4b_utility", false, false).await?;
         prepare_current_session(&h).await?;
-        let teammate_cast = matches!(rune_id, 3153 | 3155 | 3160);
+        let teammate_cast = !self_cast && matches!(rune_id, 3153 | 3155 | 3160);
         if teammate_cast {
             h.seed_pvp_target().await?;
             super::appearance_change_postgres_fixtures::observer_visibility_tests::admit(&h)
@@ -113,7 +174,7 @@ fn utility_rune(rune_id: u32) -> TestResult {
             runtime
                 .install_companion_policies(native.policies().clone())
                 .map_err(debug)?;
-            if !teammate_cast {
+            if !teammate_cast && !self_cast {
                 runtime
                     .realize_native_qualification_spawn(
                         cp,
@@ -245,7 +306,31 @@ fn utility_rune(rune_id: u32) -> TestResult {
                 .await
                 .map_err(debug)?;
         }
-        let teammate = if teammate_cast {
+        let player_target = if self_cast {
+            let runtime = deps.runtime.lock().await;
+            let player = runtime
+                .visible_entities()
+                .players
+                .into_iter()
+                .find(|player| player.actor == actor)
+                .ok_or("positioned caster")?;
+            owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .get_mut(&runtime, actor, session)
+                .ok_or("caster state")?
+                .set_health_for_test(1);
+            Some((
+                oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
+                    identity: actor.placement_identity(),
+                    generation: player.generation,
+                },
+                actor,
+                session,
+            ))
+        } else if teammate_cast {
             let entity = super::paralyze_rune_fixtures::initialize_player(&deps, &owner).await?;
             let runtime = deps.runtime.lock().await;
             let actor = runtime
@@ -303,7 +388,7 @@ fn utility_rune(rune_id: u32) -> TestResult {
         } else {
             None
         };
-        if teammate.is_some() {
+        if teammate_cast {
             let mut tx = h.pool.begin().await?;
             sqlx::query("SET LOCAL session_replication_role=replica")
                 .execute(&mut *tx)
@@ -320,7 +405,7 @@ fn utility_rune(rune_id: u32) -> TestResult {
             .current_session_at(session)
             .await?
             .0;
-        let outcome = owner
+        let use_rune = owner
             .use_rune(
                 actor,
                 UseCommand {
@@ -330,9 +415,9 @@ fn utility_rune(rune_id: u32) -> TestResult {
                 },
                 UseIntent {
                     target: UseTarget::Item(std::num::NonZeroU64::new(1).ok_or("handle")?),
-                    use_with: teammate.map(|(entity, _, _)| entity),
+                    use_with: player_target.map(|(entity, _, _)| entity),
                     use_with_map_item: None,
-                    use_with_position: teammate.is_none().then_some(SpellTargetPosition {
+                    use_with_position: player_target.is_none().then_some(SpellTargetPosition {
                         x: target.x,
                         y: target.y,
                         floor: -target.floor,
@@ -341,10 +426,21 @@ fn utility_rune(rune_id: u32) -> TestResult {
                 Some(ItemKey::Instance(id(71))),
                 true,
                 false,
-            )
-            .await
-            .ok_or("terminal USE")?;
-        if let Some((_, target_actor, target_session)) = teammate {
+            );
+        let outcome = if blocked_reads {
+            use crate::gameplay_transport::rune_use_bridge::test_faults::RUNE_READ_BARRIER;
+            let (outcome, reads) = RUNE_READ_BARRIER
+                .scope(Default::default(), async {
+                    tokio::join!(use_rune, observe_blocked_rune_reads(&owner, &h))
+                })
+                .await;
+            reads?;
+            outcome
+        } else {
+            use_rune.await
+        }
+        .ok_or("terminal USE")?;
+        if let Some((_, target_actor, target_session)) = player_target {
             let (expected_disposition, expected_quantity) = if matches!(rune_id, 3153 | 3160) {
                 (UseDisposition::Committed, 1)
             } else {
@@ -359,10 +455,10 @@ fn utility_rune(rune_id: u32) -> TestResult {
             let states = owner.states.spell_states.lock().await;
             let state = states
                 .get(&runtime, target_actor, target_session)
-                .ok_or("teammate state")?;
+                .ok_or("player target state")?;
             let hp = state.vitals().health;
             if rune_id == 3160 {
-                assert!(hp > 1, "Ultimate Healing must restore teammate health");
+                assert!(hp > 1, "Ultimate Healing must restore the selected player's health");
             } else if rune_id == 3153 {
                 assert!(!poisoned(state), "Antidote must remove teammate poison");
             } else {

@@ -89,7 +89,7 @@ pub async fn exchange(
     body: &str,
     permit: &mut super::QueuePermit<'_>,
 ) -> Result<Vec<u8>, SourceError> {
-    exchange_status(desc, operation, body, permit, true)
+    exchange_status(desc, operation, body, permit, true, None)
         .await
         .map(|(_, body, _)| body)
 }
@@ -102,7 +102,7 @@ pub(crate) async fn exchange_with_status(
     body: &str,
     permit: &mut super::QueuePermit<'_>,
 ) -> Result<(u16, Vec<u8>), SourceError> {
-    exchange_status(desc, operation, body, permit, false)
+    exchange_status(desc, operation, body, permit, false, None)
         .await
         .map(|(status, body, _)| (status, body))
 }
@@ -112,7 +112,7 @@ pub(crate) async fn exchange_public_projection(
     body: &str,
     permit: &mut super::QueuePermit<'_>,
 ) -> Result<(u16, Vec<u8>, Option<Duration>), SourceError> {
-    exchange_status(desc, operation, body, permit, false).await
+    exchange_status(desc, operation, body, permit, false, None).await
 }
 pub(crate) async fn exchange_store(
     desc: &ProducerDescriptor,
@@ -120,8 +120,33 @@ pub(crate) async fn exchange_store(
     body: &str,
     permit: &mut super::QueuePermit<'_>,
 ) -> Result<(u16, Vec<u8>, Option<Duration>), SourceError> {
-    exchange_status(desc, operation, body, permit, false).await
+    exchange_status(desc, operation, body, permit, false, None).await
 }
+pub(crate) async fn exchange_prey_store_evidence(
+    desc: &ProducerDescriptor,
+    route: super::store::prey_v2::Route,
+    body: &str,
+    permit: &mut super::QueuePermit<'_>,
+    evidence: &str,
+) -> Result<(u16, Vec<u8>, Option<Duration>), SourceError> {
+    use super::store::prey_v2::Route;
+    if !matches!(route, Route::Purchase | Route::Receipt)
+        || evidence.len() > 1024
+        || !evidence.bytes().all(|byte| (0x20..=0x7e).contains(&byte))
+    {
+        return Err(SourceError::InvalidInput);
+    }
+    exchange_status(
+        desc,
+        Operation::StorePreyV2(route),
+        body,
+        permit,
+        false,
+        Some(evidence),
+    )
+    .await
+}
+
 /// Request head bound: the fixed request line and fields, the longest
 /// operation path, a 253-byte host and a 20-digit `Content-Length`.
 const REQUEST_HEAD_BYTES: usize = 512;
@@ -180,6 +205,7 @@ async fn exchange_status(
     body: &str,
     permit: &mut super::QueuePermit<'_>,
     require_ok: bool,
+    prey_store_evidence: Option<&str>,
 ) -> Result<(u16, Vec<u8>, Option<Duration>), SourceError> {
     permit.require_active()?;
     if body.len() > operation.request_bytes_max() {
@@ -202,6 +228,12 @@ async fn exchange_status(
         .map_err(|_| SourceError::Unavailable)??;
         tls.get_mut().0.finish_handshake();
         let mut request = request_head(operation, &desc.host_header, body.len());
+        if let Some(evidence) = prey_store_evidence {
+            request.truncate(request.len() - 2);
+            request.push_str("Oteryn-Store-Evidence: ");
+            request.push_str(evidence);
+            request.push_str("\r\n\r\n");
+        }
         request.push_str(body);
         if request.len() > request_envelope_max(operation) {
             return Err(SourceError::CapacityExceeded);
@@ -267,20 +299,7 @@ async fn exchange_status(
             return Ok((status, raw, retry_after));
         }
         if let Some(max) = super::store::response_bytes_max(operation) {
-            let mut retry_after = None;
-            let (status, raw) = read_response_inner(
-                &mut tls,
-                false,
-                max,
-                true,
-                &[],
-                false,
-                Some(&mut retry_after),
-                true,
-                crate::store::MAX_BACKOFF,
-            )
-            .await?;
-            return Ok((status, raw, retry_after));
+            return read_store_response(&mut tls, operation, max).await;
         }
         let (status, raw) = if operation == Operation::ReadPremiumSnapshotV1 {
             read_response_bounded(&mut tls, require_ok, 1024, true, &[]).await
@@ -362,6 +381,33 @@ pub async fn read_response<S: AsyncRead + Unpin>(stream: &mut S) -> Result<Vec<u
     read_response_status(stream, true)
         .await
         .map(|(_, body)| body)
+}
+/// A gateway in front of Platform answers with its own fields and body, so only the
+/// statuses that the Store contract gives a meaning are read past the status line.
+/// Prey v2 checks the whole answer of every status.
+pub(crate) async fn read_store_response<S: AsyncRead + Unpin>(
+    stream: &mut S,
+    operation: Operation,
+    body_max: usize,
+) -> Result<(u16, Vec<u8>, Option<Duration>), SourceError> {
+    let body_statuses: &[u16] = match operation {
+        Operation::StorePreyV2(_) => &[],
+        _ => &[200, 404, 409, 429],
+    };
+    let mut retry_after = None;
+    let (status, raw) = read_response_inner(
+        stream,
+        false,
+        body_max,
+        true,
+        body_statuses,
+        false,
+        Some(&mut retry_after),
+        true,
+        crate::store::MAX_BACKOFF,
+    )
+    .await?;
+    Ok((status, raw, retry_after))
 }
 async fn read_t94_response<S: AsyncRead + Unpin>(
     stream: &mut S,

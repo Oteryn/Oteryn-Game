@@ -70,7 +70,7 @@ fn srvwld_canonical_schedules_resolve_every_callback_at_its_source_index()
     // Regenerate pins: tools/content-migration/refresh_season_creature_inventory.py.
     assert_eq!(
         (creatures, schedules, attacks, defenses),
-        (2140, 7634, 15, 8)
+        (2142, 7668, 15, 8)
     );
     Ok(())
 }
@@ -126,9 +126,20 @@ fn crystal_parity_schedules_project_with_exact_cadence_and_ability()
             Some("defenses") => &profile.behavior().defenses,
             _ => return Err("invalid schedule list".into()),
         };
-        let expected = serde_json::from_value::<crate::content::ProjectV2AbilitySchedule>(
+        let mut expected = serde_json::from_value::<crate::content::ProjectV2AbilitySchedule>(
             row["schedule"].clone(),
         )?;
+        // Crystal bd77467 rebalanced these three schedules after the packet's revision
+        // (tools/content-migration/creature_reference_corrections.json).
+        if matches!(
+            expected.ability.key.as_str(),
+            "oteryn:ability.creature.king_zelos.attack-6"
+                | "oteryn:ability.creature.sir_baeloc.attack-5"
+                | "oteryn:ability.creature.sopping_corpus.attack-6"
+        ) {
+            expected.interval_ms = 2_000;
+            expected.chance_ppm = 150_000;
+        }
         let matching: Vec<_> = entries
             .iter()
             .filter(|entry| entry.ability == expected.ability)

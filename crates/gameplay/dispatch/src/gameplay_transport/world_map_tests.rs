@@ -29,6 +29,7 @@ const CHEST: u32 = 6;
 const TABLE: u32 = 7;
 const BAG: u32 = 8;
 const PILLAR: u32 = 9;
+const EXERCISE_DUMMY: u32 = 10;
 
 const ACTOR: TilePos = TilePos {
     x: 20,
@@ -67,7 +68,11 @@ fn facts_of(id: u32) -> EntryFacts {
     let item = |pickupable, bound, blocks_projectile| EntryFacts {
         definition: MapDefinition::Item(nz(id)),
         terrain_kind: None,
-        appearance_id: 100 + id as u16,
+        appearance_id: if id == EXERCISE_DUMMY {
+            28558
+        } else {
+            100 + id as u16
+        },
         blocks_projectile,
         pickupable,
         bound,
@@ -185,6 +190,11 @@ fn bundle_bytes(
         id,
         terrain: None,
     };
+    // Only a World that places the exercise dummy catalogues it: every other fixture keeps the
+    // bundle bytes (and so the booted catalogue and seeded wire recordings) it had before.
+    let exercise_dummy = tiles
+        .iter()
+        .any(|(_, items)| items.iter().any(|item| item.palette == EXERCISE_DUMMY - 1));
     // Sectors ascend by (floor, sy, sx).
     let mut sectors: BTreeMap<(i8, u16, u16), Vec<Tile>> = BTreeMap::new();
     for (pos, items) in tiles {
@@ -237,7 +247,7 @@ fn bundle_bytes(
             max_y: 127,
             floors,
         },
-        palette: vec![
+        palette: [
             terrain("terrain:grass", GRASS, TerrainKind::Ground),
             terrain("terrain:wall", WALL, TerrainKind::Wall),
             terrain("terrain:roof", ROOF, TerrainKind::Roof),
@@ -247,7 +257,10 @@ fn bundle_bytes(
             plain("item:table", TABLE),
             plain("item:bag", BAG),
             plain("item:pillar", PILLAR),
-        ],
+        ]
+        .into_iter()
+        .chain(exercise_dummy.then(|| plain("oteryn:item.tibia.i28558", EXERCISE_DUMMY)))
+        .collect(),
         draft_areas: Vec::new(),
         skipped_provisional_keys: Vec::new(),
         dropped_teleports: Vec::new(),
@@ -487,6 +500,53 @@ fn target(digest: [u8; 32], key: u64, expected_revision: u64) -> WorldObjectTarg
 
 fn key(pos: TilePos, ordinal: u8) -> u64 {
     view::placement_key(pos, ordinal).expect("fixture")
+}
+
+#[test]
+fn exercise_dummy_map_base_handle_survives_snapshot_and_tile_delta() {
+    let mut fixture = Fixture::new(vec![(
+        ACTOR,
+        vec![item(GRASS), item(EXERCISE_DUMMY), item(PILLAR)],
+    )]);
+    let dummies = [nz(EXERCISE_DUMMY)];
+    let dummy = ItemKey::MapBase {
+        bundle_digest: fixture.digest(),
+        placement_key: key(ACTOR, 1),
+        reset_epoch: fixture.reset_epoch,
+    };
+    let update = |fixture: &mut Fixture| {
+        let source = MapViewSource {
+            overlay: &fixture.overlay,
+            facts: &fixture.facts,
+            content_generation: [7; 32],
+            reset_epoch: fixture.reset_epoch,
+        };
+        fixture
+            .view
+            .update_with_training_targets(&mut fixture.items, &source, at(ACTOR), &dummies)
+            .expect("map update")
+    };
+    let Some(MapUpdate::Snapshot(snapshot)) = update(&mut fixture) else {
+        panic!("expected snapshot");
+    };
+    let snapshot = decode_world_map_snapshot(&snapshot.payload).expect("decode snapshot");
+    let tile = &snapshot.tiles[0];
+    let MapOrigin::Handle(handle) = tile.items[1].origin else {
+        panic!("expected a dummy handle");
+    };
+    assert_eq!(fixture.items.resolve(handle), Some(dummy));
+    assert!(matches!(
+        tile.items[2].origin,
+        MapOrigin::BaseOrdinal { ordinal: 2, .. }
+    ));
+
+    fixture.add(ACTOR, TABLE);
+    let Some(MapUpdate::Delta(delta)) = update(&mut fixture) else {
+        panic!("expected tile delta");
+    };
+    let delta = decode_world_map_delta(&snapshot.header, &delta.payload).expect("decode delta");
+    assert_eq!(delta.tiles[0].items[1].origin, MapOrigin::Handle(handle));
+    assert_eq!(fixture.items.resolve(handle), Some(dummy));
 }
 
 // --- Composition -------------------------------------------------------------------------------
@@ -1063,22 +1123,22 @@ fn a_diagonal_step_sends_at_most_31_tiles_per_floor_and_matches_a_fresh_snapshot
     assert_eq!(fixture.step(tp(31, 31, -7)), None);
 }
 
-/// §2.4: until MAP-CLIENT-1 the view sends the Engineering 150 speed the server paces with,
-/// not the bundle's stored ground speed.
+/// Domain 17 publishes the same ground speed the bundle step uses.
 #[test]
-fn the_view_sends_the_engineering_ground_speed_not_the_stored_one() {
+fn the_view_sends_the_stored_ground_speed() {
     let mut fixture = Fixture::with_ground_speed(vec![(ACTOR, vec![item(GRASS)])], 220);
-    assert_eq!(
-        fixture
-            .overlay
-            .base()
-            .tile(ACTOR.x, ACTOR.y, ACTOR.floor)
-            .expect("tile")
-            .stored_ground_speed(),
-        220
-    );
+    let stored = fixture
+        .overlay
+        .base()
+        .tile(ACTOR.x, ACTOR.y, ACTOR.floor)
+        .expect("base tile")
+        .stored_ground_speed();
+    assert_eq!(stored, 220);
     fixture.join(ACTOR);
-    assert_eq!(fixture.client_tile(ACTOR).expect("tile").ground_speed, 150);
+    assert_eq!(
+        fixture.client_tile(ACTOR).expect("tile").ground_speed,
+        stored
+    );
 }
 
 #[test]

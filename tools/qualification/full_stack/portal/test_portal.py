@@ -61,6 +61,7 @@ def test_account_create(page, work, origin):
 
     page.goto(link)
     verify = page.locator('main form[action*="/verify-email"]')
+    verify.locator('[name="password"]').fill(password)
     verify.locator('button[type="submit"]').click()
     expect(page.get_by_role("status")).to_have_text("Your e-mail has been verified.")
     sign_in(page, email, password)
@@ -314,10 +315,6 @@ def test_character_services_rename_refusal(page, account_a, work):
     expect(new_name).to_have_count(0)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="DELFIX-1: never-admitted character has no progression row (2831_character_service_lifecycle.sql:46)",
-)
 def test_character_services_delete_restore(page, account_a, work):
     original = (work / "character-name").read_text().strip()
     services_url, roster, old_name = open_character_services(page, account_a, original)
@@ -341,8 +338,7 @@ def test_character_services_delete_restore(page, account_a, work):
     expect(cancel).to_have_count(0)
     restored_row = roster.get_by_role("listitem").filter(
         has=page.get_by_role("heading", name=original, exact=True),
-        has_text=re.compile(r"\bAvailable\b"),
-    )
+    ).filter(has=page.locator("dd").filter(has_text=re.compile(r"^Available$")))
     wait_for_page(page, "/account", restored_row, "the restored and available character in the roster")
     expect(old_name).to_be_visible()
     assert coin_balance(work, owner) == before

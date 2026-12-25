@@ -5,10 +5,12 @@
 //! list survives logout and restart. A Bosstiary change needs a credited kill of that boss,
 //! for add and remove alike (protocolgame.cpp:2790). The tracker is not progression: it moves
 //! no CharacterRevision and uses the item-only fence, whose root lock serializes writers.
-use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use super::character_progression::assert_item_only_fence;
+use super::character_authority::{
+    ReconciledCharacterAuthority, assert_recovery_fence, observe_recovery_fence,
+};
+use super::character_progression::{assert_item_only_fence, observe_item_only_fence};
 use super::db::{
-    begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
+    begin_observation_transaction, begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction, lock_admission_relations,
 };
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
@@ -48,7 +50,103 @@ const LIST: &str = "SELECT t.creature_key, COALESCE(b.kill_count, s.kill_count, 
     WHERE t.character_id = encode($1,'hex')::uuid AND t.tracker_kind = $2 \
     ORDER BY t.creature_key LIMIT $3";
 
+async fn tracker_session_current(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    allow_house_observation: bool,
+) -> Result<bool, DurabilityError> {
+    if assert_item_only_fence(tx, fence, node).await?.is_ok() {
+        return Ok(true);
+    }
+    if !allow_house_observation
+        || !matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Instance { .. })
+    {
+        return Ok(false);
+    }
+    let origin: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT uuid_send(origin_channel_id) FROM game_durability_reconnect_sessions \
+         WHERE game_session_id=encode($1,'hex')::uuid AND runtime_scope_house_key IS NOT NULL",
+    )
+    .bind(fence.game_session_id.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?
+    .flatten();
+    let Some(origin) = origin.and_then(|bytes| bytes.try_into().ok()) else {
+        return Ok(false);
+    };
+    // A named House read independently proves its session, lease, scope and origin.
+    Ok(
+        super::house_hireling::fence::assert_house_custody_fence(tx, node, fence, origin)
+            .await?
+            .is_some(),
+    )
+}
+
+async fn load_tracker_rows(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: &[u8],
+    kind: TrackerKind,
+    limit: i64,
+) -> Result<Vec<TrackedCreature>, DurabilityError> {
+    let rows: Vec<(String, i64)> = sqlx::query_as(LIST)
+        .bind(character)
+        .bind(kind as i16)
+        .bind(limit)
+        .fetch_all(&mut **tx)
+        .await?;
+    rows.into_iter()
+        .map(|(creature_key, kill_count)| {
+            let kill_count = u64::try_from(kill_count).map_err(|_| DurabilityError::InvalidStoredState)?;
+            Ok(TrackedCreature { creature_key, kill_count })
+        })
+        .collect()
+}
+
+fn tracker_row_limit() -> Result<i64, DurabilityError> {
+    i64::try_from(oteryn_protocol_oteryn::cyclopedia_tracker::MAX_TRACKED)
+        .map_err(|_| DurabilityError::InvalidStoredState)
+}
+
 impl DurabilityRoot {
+    /// Both lists in the first snapshot share one read and one current custody proof. A House
+    /// proves its custody with locks, so only a Channel session reads from the pool.
+    pub async fn read_cyclopedia_trackers(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+    ) -> Result<Option<(Vec<TrackedCreature>, Vec<TrackedCreature>)>, DurabilityError> {
+        let recovery = authority.record_for(self).map_err(|_| DurabilityError::InvalidStoredState)?;
+        let node = node.clone();
+        let pooled = matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Channel { .. });
+        self.run_read(pooled, &mut (), move |holder, deadline, ()| Box::pin(async move {
+                let mut tx = if pooled {
+                    begin_observation_transaction(holder, deadline).await?
+                } else {
+                    begin_semantic_transaction(holder, deadline).await?
+                };
+                let current = if pooled {
+                    observe_recovery_fence(&mut tx, &recovery).await?;
+                    observe_item_only_fence(&mut tx, &fence, &node).await?.is_ok()
+                } else {
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    tracker_session_current(&mut tx, &node, &fence, true).await?
+                };
+                if !current {
+                    return Ok(None);
+                }
+                let character = fence.character_id.as_bytes().as_slice();
+                let limit = tracker_row_limit()?;
+                let bestiary = load_tracker_rows(&mut tx, character, TrackerKind::Bestiary, limit).await?;
+                let bosstiary = load_tracker_rows(&mut tx, character, TrackerKind::Bosstiary, limit).await?;
+                commit_semantic_read(tx, deadline).await?;
+                Ok(Some((bestiary, bosstiary)))
+            }))
+            .await
+    }
+
     /// Applies `change` (or only reads, when `None`) and returns the resulting list. `Ok(None)`
     /// is a refusal: a stale fence, a Bosstiary change before the boss's first credited kill,
     /// an add past the wire bound, or a new Bestiary entry past its gameplay cap.
@@ -68,34 +166,15 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
         let change = change.map(|(action, key)| (action, key.to_owned()));
-        self.try_issue_semantic_pass()?.run_with_context(&mut is_known, move |holder, deadline, is_known| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut is_known, move |holder, deadline, is_known| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
-            if assert_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
-                if change.is_some() || !matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Instance { .. }) {
-                    return Ok(None);
-                }
-                let origin: Option<Vec<u8>> = sqlx::query_scalar(
-                    "SELECT uuid_send(origin_channel_id) FROM game_durability_reconnect_sessions \
-                     WHERE game_session_id=encode($1,'hex')::uuid AND runtime_scope_house_key IS NOT NULL",
-                )
-                .bind(fence.game_session_id.as_bytes().as_slice())
-                .fetch_optional(&mut *tx).await?.flatten();
-                let Some(origin) = origin.and_then(|bytes| bytes.try_into().ok()) else {
-                    return Ok(None);
-                };
-                // The named-House fence independently proves the exact instance, session,
-                // lease, assignment and origin. Tracker writes retain their existing fence.
-                if super::house_hireling::fence::assert_house_custody_fence(
-                    &mut tx, &node, &fence, origin,
-                ).await?.is_none() {
-                    return Ok(None);
-                }
+            if !tracker_session_current(&mut tx, &node, &fence, change.is_none()).await? {
+                return Ok(None);
             }
             let character = fence.character_id.as_bytes().as_slice();
-            let limit = i64::try_from(oteryn_protocol_oteryn::cyclopedia_tracker::MAX_TRACKED)
-                .map_err(|_| DurabilityError::InvalidStoredState)?;
+            let limit = tracker_row_limit()?;
             if let Some((action, key)) = &change {
                 if kind == TrackerKind::Bosstiary {
                     let killed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_bosstiary_progress WHERE character_id=encode($1,'hex')::uuid AND boss_key=$2 AND kill_count>0)")
@@ -136,16 +215,9 @@ impl DurabilityRoot {
                     }
                 }
             }
-            let rows: Vec<(String, i64)> = sqlx::query_as(LIST)
-                .bind(character).bind(kind as i16).bind(limit).fetch_all(&mut *tx).await?;
+            let rows = load_tracker_rows(&mut tx, character, kind, limit).await?;
             commit_semantic_transaction(tx, deadline).await?;
-            rows.into_iter()
-                .map(|(creature_key, kill_count)| {
-                    let kill_count = u64::try_from(kill_count).map_err(|_| DurabilityError::InvalidStoredState)?;
-                    Ok(TrackedCreature { creature_key, kill_count })
-                })
-                .collect::<Result<Vec<_>, _>>()
-                .map(Some)
+            Ok(Some(rows))
         })).await
     }
 }

@@ -34,6 +34,7 @@ pub fn fluid_container(key: &str) -> bool {
             | "oteryn:item.tibia.i2877"
             | "oteryn:item.tibia.i2880"
             | "oteryn:item.tibia.i2901"
+            | "oteryn:item.tibia.i3465"
             | "oteryn:item.tibia.i5552"
             | "oteryn:item.tibia.i9232"
     )
@@ -68,7 +69,7 @@ pub fn fluid_name(subtype: u16) -> Option<&'static str> {
     .copied()
 }
 
-fn normalize(offer: &mut ProjectV2ServiceOffer, facts: &dyn NpcItemFacts) {
+pub(super) fn normalize(offer: &mut ProjectV2ServiceOffer, facts: &dyn NpcItemFacts) {
     if fluid_container(&offer.item.key) {
         offer.sub_type = offer
             .sub_type

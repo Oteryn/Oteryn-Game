@@ -29,6 +29,11 @@
     {
       "path": "tools/content-schema/native-gameplay/crystal-npc-shop-item-custody.json",
       "sha256": "cf0b46544f4c6e2c9fe5892e81aa19ea6bdd422bb2cbd02c701bea900117f3ab"
+    },
+    {
+      "path": "content/dialogues/quest-rules-supplemental/sea-of-light.json",
+      "sha256": "48a93ea3ed5415e6e9a545cacf488ce525c29a44dc32f4ce00a78363ef062939",
+      "quest": "oteryn:quest.sea_of_light_quest"
     }
   ]
 }

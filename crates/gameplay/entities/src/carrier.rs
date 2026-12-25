@@ -48,6 +48,7 @@ mod boss_activity_scope_tests;
 #[path = "carrier/area_heal_batch_native_tests.rs"]
 mod area_heal_batch_native_tests;
 
+mod activity_boss_forms;
 mod activity_boss_spawn;
 mod boss_spawns;
 pub use boss_spawns::BossSpawn;
@@ -90,8 +91,10 @@ mod damage_ledger;
 mod controlled_companion_native_tests;
 #[path = "carrier/echo_warden.rs"]
 pub mod echo_warden;
+pub mod moonsnow;
 pub mod native_source_death;
 pub mod native_translation_events;
+mod phosphorus;
 mod primal;
 pub mod rotten_blood;
 mod rotten_blood_presentation;
@@ -104,6 +107,7 @@ pub mod soul_war_player_source;
 pub mod soul_war_spite;
 #[path = "carrier/soulpit.rs"]
 pub mod soulpit;
+pub mod thalassara_fanatic;
 #[cfg(test)]
 mod w01_health_events_native_tests;
 #[cfg(test)]
@@ -117,6 +121,8 @@ pub mod house_custody;
 pub mod arbaziloth;
 #[path = "carrier/encounter_access.rs"]
 pub mod encounter_access;
+pub mod encounter_damage;
+mod encounter_wards;
 
 mod elemental_boss_spawns;
 
@@ -127,12 +133,16 @@ mod fixtures;
 
 mod forge_creature;
 mod hazard;
+#[path = "carrier/jail.rs"]
+mod jail;
 
+pub mod mimar;
 #[path = "carrier/monster_summon_admission.rs"]
 mod monster_summon_admission;
 
 mod native_callback_placement;
 mod native_encounter;
+mod native_encounter_waves;
 
 mod native_summon;
 
@@ -148,6 +158,7 @@ mod native_summon_reconciliation_tests;
 pub mod npc_actor;
 
 mod native_hits;
+pub mod operator_spawn;
 mod owner_views;
 pub use native_hits::CommittedNativeHit;
 
@@ -213,6 +224,8 @@ pub mod runtime_actor_spell_types;
 #[path = "carrier/spawn.rs"]
 mod spawn;
 
+pub mod slot_store;
+
 mod spawn_realization;
 
 #[cfg(test)]
@@ -262,6 +275,7 @@ pub use native_callback_placement::{
 };
 pub use native_encounter::EncounterSpawnError;
 pub use native_encounter::NativeEncounterSpawnSpec;
+pub use native_encounter_waves::LinkedWavePlan;
 pub use native_summon::NativeSummonAdmissionSpec;
 pub use native_summon::NativeSummonDeath;
 use native_summon::NativeSummonLink;
@@ -270,7 +284,8 @@ pub use native_summon::NativeSummonMovementOutcome;
 pub use native_summon::NativeSummonOrigin;
 use native_summon::copy_native_summon_key;
 pub use raid_spawn::{
-    NativeRaidSpawnSpec, RaidCreatureStatus, RaidSpawnIdentity, RaidSpawnOutcome, RaidSpawnReceipt,
+    CreatureCycleCursor, NativeRaidSpawnSpec, RaidCreatureStatus, RaidSpawnIdentity,
+    RaidSpawnOutcome, RaidSpawnReceipt,
 };
 pub use spawn_realization::AI01_PENDING_RESPAWN_TIMERS_PER_DEAD_ACTOR;
 pub use spawn_realization::ActivationSpawnFacts;
@@ -395,6 +410,7 @@ pub struct CurrentOwnerExactActorLookup<'a> {
 pub struct CurrentOwnerExactActorCommit<'a> {
     owner_cycle: Option<&'a mut oteryn_gameplay_foundation::foundation::ScopeRuntimeFence>,
     content: Option<&'a ChannelContentPin>,
+    raid_spawns: Option<&'a raid_spawn::RaidSpawnLedger>,
     carrier: &'a mut ChannelActorCarrier,
     continuity: &'a NamespaceContinuityGuard,
     /// The owner clock (ms) of this turn, recorded on each commit's receipt and contributor.
@@ -769,6 +785,8 @@ pub struct VisibleRuntimeActor {
 pub struct VisibleRuntimeEntities {
     pub players: Vec<VisibleRuntimeActor>,
     pub creatures: Vec<VisibleRuntimeActor>,
+    /// Committed lethal slots before corpse projection or while native death handlers run.
+    pub settling_creatures: Vec<VisibleRuntimeActor>,
     /// NPC-RT-1: the placed NPC actors (`EntityKind::Npc`).
     pub npcs: Vec<VisibleRuntimeActor>,
 }
@@ -917,6 +935,7 @@ pub enum Slot {
     NpcOccupied {
         generation: u64,
         key: Arc<str>,
+        placement_cell: LocalPosition,
         /// Authored placement, retained when cadence moves the live NPC.
         placement: LocalPosition,
         position: VersionedPosition,
@@ -993,10 +1012,11 @@ pub struct PlayerControlFacts {
 pub struct ChannelActorCarrier {
     runtime_scope: RuntimeScopeRefV1,
     scope_generation: ScopeOwnershipGeneration,
-    pub slots: Box<[Slot]>,
+    pub slots: slot_store::SlotStore,
     free_head: Option<u32>,
     encounter_reservation: Option<encounter_access::ReservedEncounterSlots>,
     encounter_spawn_claims: Vec<encounter_access::EncounterSpawnClaim>,
+    operator_spawn: Option<operator_spawn::PendingOperatorSpawn>,
     /// Canonical physical tile insertion ordinal; boxed actor state retains membership order.
     tile_entry_counter: u64,
     /// AI-2 (GAME-AI-01 §4.1: "the carrier's current one-creature limit ...
@@ -1017,11 +1037,13 @@ pub struct ChannelActorCarrier {
     /// pending/retry state for this carrier's ownership generation. Kept in strictly
     /// ascending source order, so a source is found by binary search (`spawn_index`) and
     /// the iteration order is the canonical (source, point ordinal) order.
-    spawns: Vec<SpawnRealization>,
+    spawns: slot_store::SharedList<SpawnRealization>,
+    spawn_kill_gates: Vec<spawn_realization::SpawnKillGate>,
     native_summons: NativeSummonLinks,
     native_summon_deaths: [Option<NativeSummonDeath>; 64],
     native_summon_death_cursor: usize,
     encounter_hooks: Option<Box<dyn encounter_access::EncounterHooks>>,
+    linked_encounter_health: Vec<Vec<ExactActorRef>>,
     arbaziloth_victory: Option<CreatureDeathOccurrenceKey>,
     soulpit: Option<Box<soulpit::SoulpitPhysicalState>>,
     /// The last write-fence transition id this carrier minted (CHARM-DESC-FENCE-LEASE §3 item 2).
@@ -1050,6 +1072,7 @@ pub struct ChannelActorCarrier {
     /// HOUSE-TRANSFER-1 custody metadata only; all actor state stays in `slots`.
     house_custody: Vec<house_custody::HouseResident>,
     activity_transfers: Vec<activity_transfer::ActivityFrozenPlayer>,
+    jail_cells: Vec<jail::JailGuard>,
     cloak_blood_events: Vec<soul_war_native_health_events::CommittedCloakBloodEvent>,
     movement_latest: Vec<native_translation_events::CommittedMovementOccurrence>,
     movement_observed_us: u64,
@@ -1218,8 +1241,16 @@ pub struct ScopeRuntimeV1 {
     /// SPAWN-1a: the pending respawn occurrences of the realized spawn sources (§6.3).
     spawn_schedule: spawn::RespawnSchedule,
     boss_spawns: Vec<BossSpawn>,
+    activity_form_actor: Option<ExactActorRef>,
+    protected_boss: Option<activity_boss_spawn::ProtectedBoss>,
     raid_spawns: raid_spawn::RaidSpawnLedger,
+    world_event_leech_until_ms: i64,
+    world_loot_exclusion: Option<(&'static str, &'static str)>,
+    seasonal_respawn_multiplier: u8,
+    seasonal_regeneration_multiplier: u8,
     world_change_cycles: Option<(u64, std::collections::BTreeMap<String, u64>)>,
+    creature_cycles: std::collections::BTreeMap<&'static str, raid_spawn::CreatureCycleCursor>,
+    competitive_respawn: Option<(u32, std::time::Instant)>,
     daily_boost: Option<oteryn_gameplay_content::content::daily_boost::DailyBoostSelection>,
     echo_wardens: echo_warden::EchoRuntime,
     forge_next_tick_micros: u64,
@@ -1248,6 +1279,20 @@ pub struct ScopeRuntimeV1 {
 pub type ChannelRuntimeV1 = ScopeRuntimeV1;
 
 impl ChannelRuntimeV1 {
+    /// Install the reset occurrence's projection before actors or spawns are realized.
+    pub fn install_seasonal_rewards(
+        &mut self,
+        respawn_multiplier: u8,
+        regeneration_multiplier: u8,
+    ) {
+        self.seasonal_respawn_multiplier = respawn_multiplier.clamp(1, 4);
+        self.seasonal_regeneration_multiplier = regeneration_multiplier.clamp(1, 4);
+    }
+
+    pub const fn seasonal_regeneration_multiplier(&self) -> u8 {
+        self.seasonal_regeneration_multiplier
+    }
+
     /// Issue from the one non-clonable owner cycle installed by the independently committed
     /// assignment. A retired namespace can neither schedule nor commit further actor work.
     pub fn issue_owner_work(
@@ -1368,8 +1413,16 @@ impl ChannelRuntimeV1 {
                 ),
             spawn_schedule: spawn::RespawnSchedule::default(),
             boss_spawns: Vec::new(),
+            activity_form_actor: None,
+            protected_boss: None,
             raid_spawns: raid_spawn::RaidSpawnLedger::default(),
+            world_loot_exclusion: None,
+            seasonal_respawn_multiplier: 1,
+            seasonal_regeneration_multiplier: 1,
             world_change_cycles: None,
+            world_event_leech_until_ms: 0,
+            creature_cycles: Default::default(),
+            competitive_respawn: None,
             daily_boost: None,
             echo_wardens: echo_warden::EchoRuntime::default(),
             forge_next_tick_micros: 0,
@@ -1423,6 +1476,7 @@ impl ChannelRuntimeV1 {
             carrier: &mut self.carrier,
             continuity: &self.continuity,
             content: Some(&self.content),
+            raid_spawns: Some(&self.raid_spawns),
             now_ms: None,
             now_us: None,
         }
@@ -1439,6 +1493,7 @@ impl ChannelRuntimeV1 {
             carrier: &mut self.carrier,
             continuity: &self.continuity,
             content: Some(&self.content),
+            raid_spawns: Some(&self.raid_spawns),
             now_ms: Some(now_ms),
             now_us: None,
         }
@@ -1454,6 +1509,7 @@ impl ChannelRuntimeV1 {
             carrier: &mut self.carrier,
             continuity: &self.continuity,
             content: Some(&self.content),
+            raid_spawns: Some(&self.raid_spawns),
             now_ms: Some(now_us / 1_000),
             now_us: Some(now_us),
         }
@@ -1538,6 +1594,7 @@ impl ChannelRuntimeV1 {
                 // the free list itself, so other owner work between windows is never undone.
                 // One pass over the occupied index for all of them (Codex 4242270322).
                 let spawns = std::mem::take(&mut self.carrier.spawns);
+                self.carrier.spawn_kill_gates.clear();
                 self.carrier.remove_all(
                     &self.continuity,
                     spawns
@@ -1641,11 +1698,13 @@ impl ChannelRuntimeV1 {
                 self.spawn_deadlines.pop_first();
                 continue;
             };
-            if matches!(pending.step, RespawnStep::Due | RespawnStep::Retry) {
+            // Occupancy retries belong to the same occurrence and keep its chosen creature.
+            if pending.step == RespawnStep::Due {
                 self.select_weighted_respawn(point, due_micros)?;
             }
             let timing = self.spawn_timing(point)?;
             let cell = self.spawn_cell(point)?;
+            let mut admitted = None;
             let outcome = match pending.step {
                 // Crystal spawn_monster.cpp:363–386 checks the period before staging.
                 RespawnStep::Due | RespawnStep::Retry
@@ -1707,6 +1766,7 @@ impl ChannelRuntimeV1 {
                         self.bind_spawned_creature_policy(actor);
                         self.stamp_soul_war_xml_birth(point, actor, now_micros)?;
                         report.admitted.push(actor);
+                        admitted = Some(actor);
                     }
                     self.spawn_schedule
                         .run_admit_step(point, timing, occupied, now_micros)
@@ -1721,6 +1781,15 @@ impl ChannelRuntimeV1 {
             self.spawn_deadlines.remove(&(due_micros, point));
             if let Some(next) = self.spawn_schedule.pending(point) {
                 self.spawn_deadlines.insert((next.due_micros, point));
+            }
+            if let Some(actor) = admitted {
+                spawn_realization::log_spawn_event(
+                    spawn_realization::SpawnLogEvent::Respawn,
+                    actor,
+                    SpawnSourceId(point.source),
+                    usize::from(point.ordinal),
+                    now_micros / 1_000,
+                );
             }
             match outcome {
                 RespawnOutcome::Warned { .. } => report.warnings.push(cell),
@@ -1832,17 +1901,20 @@ impl ChannelActorCarrier {
         Ok(Self {
             runtime_scope: continuity.runtime_scope,
             scope_generation: continuity.current_generation,
-            slots: slots.into_boxed_slice(),
+            slots: slot_store::SlotStore::new(slots),
             free_head: Some(0),
             encounter_spawn_claims: Vec::new(),
+            operator_spawn: None,
             tile_entry_counter: 0,
             corpse_projections: Vec::new(),
             death_reward_occurrences: Vec::new(),
-            spawns: Vec::new(),
+            spawns: Vec::new().into(),
+            spawn_kill_gates: Vec::new(),
             native_summons: NativeSummonLinks::default(),
             native_summon_deaths: [None; 64],
             native_summon_death_cursor: 0,
             encounter_hooks: None,
+            linked_encounter_health: Vec::new(),
             arbaziloth_victory: None,
             fence_transitions: 0,
             attackers: Vec::new(),
@@ -1854,6 +1926,7 @@ impl ChannelActorCarrier {
             house_custody: Vec::new(),
             encounter_reservation: None,
             activity_transfers: Vec::new(),
+            jail_cells: Vec::new(),
             cloak_blood_events: Vec::new(),
             movement_latest: Vec::new(),
             movement_observed_us: 0,
@@ -1893,7 +1966,7 @@ impl ChannelActorCarrier {
             self.validate_current_continuity(continuity)?;
             // `CREATUREAI0-RL-04`, before anything is selected or written.
             self.release_abandoned_encounter_spawns();
-            if self.occupied.len() >= CREATUREAI0_CREATURE_ACTORS_PER_CHANNEL_MAX {
+            if self.occupied_or_operator_reserved() >= CREATUREAI0_CREATURE_ACTORS_PER_CHANNEL_MAX {
                 return Err(CarrierError::CapacityExceeded);
             }
             let target_identity = creature_target_binding(target_identity)?;
@@ -2237,6 +2310,7 @@ impl ChannelActorCarrier {
         // here (SPAWN-CEILINGS-1: that would cost every removal O(spawn points)); every reader
         // of `SpawnCellState::live` checks the exact generation (`creature_alive`, `remove`),
         // so the stale reference reads as gone.
+        self.jail_cells.retain(|guard| guard.actor != actor_ref);
         Ok((actor, index))
     }
 
@@ -2268,6 +2342,13 @@ impl ChannelActorCarrier {
             .ok_or(CarrierError::InvalidActorIdentity)?;
         if index >= self.slots.len() || actor_ref.actor_local_generation.0 == 0 {
             return Err(CarrierError::InvalidActorIdentity);
+        }
+        if self
+            .operator_spawn
+            .as_ref()
+            .is_some_and(|spawn| spawn.contains_actor(ExactActorRef(actor_ref)))
+        {
+            return Err(CarrierError::PlanConflict);
         }
         if self
             .activity_transfers

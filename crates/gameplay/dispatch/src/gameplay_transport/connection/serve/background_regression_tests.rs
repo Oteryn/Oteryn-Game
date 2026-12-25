@@ -452,6 +452,7 @@ impl FreshAdmissionAuthority for MoveOwner {
             return None;
         }
         Some(ContainerObservation::Container {
+            carried: true,
             parent: Some(item(1).key),
             capacity: 20,
             entries: if self.moved.get() {
@@ -2091,6 +2092,62 @@ fn committed_mail_and_trade_results_invalidate_capacity() -> TestResult {
         .map_err(|_| "capacity result thread")?
 }
 
+/// The publication after the result decides from the reply whether the backpack changed.
+#[test]
+fn a_placed_imbuement_still_names_its_backpack_change_after_the_result() -> TestResult {
+    use oteryn_protocol_oteryn::imbuement as wire;
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    let authority = MoveOwner::default();
+                    let (mut stream, _client) = tokio::io::duplex(1 << 20);
+                    let mut admitted = admitted(false)?;
+                    let actor = admitted.runtime_actor.ok_or("actor")?;
+                    let mut session = setup::prepare(
+                        &mut stream,
+                        &mut admitted,
+                        &authority,
+                        IDLE_LIVENESS,
+                        actor,
+                        observation(),
+                        integrity::Integrity::default(),
+                    )
+                    .await
+                    .map_err(|_| "setup")?;
+                    let command = oteryn_protocol_oteryn::ClientCommandView {
+                        command_id: 1,
+                        command_type: wire::COMMAND_TYPE_IMBUEMENT,
+                        payload: &[],
+                    };
+                    for (result, changes) in [
+                        (wire::ImbuementResult::Ok, true),
+                        (wire::ImbuementResult::MaterialsMissing, false),
+                    ] {
+                        let reply = wire::encode_imbuement_reply(&wire::ImbuementReply {
+                            result,
+                            window: None,
+                        })
+                        .map_err(|error| format!("{error:?}"))?;
+                        session.sequence += 1;
+                        let mut dispatch = Dispatch::Reply(CommandStatus::Accepted, reply);
+                        result::encode(&mut session, command, &mut dispatch)
+                            .map_err(|_| "command result")?;
+                        let Dispatch::Reply(_, payload) = &dispatch else {
+                            return Err("imbuement reply".into());
+                        };
+                        assert_eq!(forge::imbuement_committed(command, payload), changes);
+                    }
+                    Ok(())
+                })
+        })?
+        .join()
+        .map_err(|_| "imbuement result thread")?
+}
+
 #[test]
 fn committed_npc_purchases_keep_command_attribution_through_inventory_read_retry() -> TestResult {
     use crate::gameplay_transport::tcp_tls::read_frame;
@@ -2280,6 +2337,7 @@ fn packed_npc_guard_failure(
                     assert_eq!(original, reference);
                     assert_eq!(original_occurrence, occurrence(lost.game_session_id, 1, intent.npc_actor));
                     Ok(Some(NpcTradeReceipt {
+                        item_currency: false,
                         packed: true,
                         include_equipped: false,
                         npc_key: "fixture merchant".into(),

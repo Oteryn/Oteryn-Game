@@ -348,11 +348,14 @@ mod e2e_s04b;
 #[path = "tests/e2e_s18.rs"]
 mod e2e_s18;
 include!("session_tests_items.rs");
+include!("session_tests_item_delta.rs");
 include!("session_tests_refusal_details.rs");
 include!("session_tests_browse_field.rs");
 
 include!("session_tests_player_trade.rs");
 
+#[path = "tests/gated_busy_body.rs"]
+mod gated_busy_body;
 #[path = "tests/gem_presentation_gated.rs"]
 mod gem_presentation_gated;
 #[path = "tests/spell_aim_mode.rs"]

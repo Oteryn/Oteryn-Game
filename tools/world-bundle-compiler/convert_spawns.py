@@ -10,7 +10,7 @@ The source is OTS_HYPOTHESIS_ONLY migration evidence: only normalized facts are 
 The held-group packet identifies weighted cells released in a separate shard. Fixed rows
 reviewed in `spawn-reconciliation/held-fixed-review.json` re-enter through the spawn core.
 The fixed review's remaining rows are recorded separately from the weighted release.
-Original Drift Watch Warrens and Quarry Survey authoring supply separate fixed-spawn shards.
+Original Drift Watch Warrens and Quarry Survey authoring, and the Marapur wedding reef source, supply separate fixed-spawn shards.
 The converter fails closed on a mismatched hash, an unbound name, a point off its source's
 floor, or a position outside the u16 plane.
 
@@ -48,7 +48,13 @@ WARRENS_LAYOUT = (
 WARRENS_SHARD = "spawns-drift-watch-warrens.json"
 QUARRY = Path(__file__).with_name("quarry-survey-spawns.json")
 QUARRY_SHARD = "spawns-quarry-survey.json"
+MARAPUR_WEDDING = Path(__file__).with_name("marapur-wedding-spawns.json")
+MARAPUR_WEDDING_SHARD = "spawns-marapur-wedding.json"
+# Crystal a9d2094: one renamed and two added points in the Yalahar Cemetery Quarter.
+YALAHAR = Path(__file__).with_name("yalahar-cemetery-spawns.json")
+YALAHAR_SHARD = "spawns-yalahar-cemetery.json"
 BOSSES = Path(__file__).with_name("boss-spawns.json")
+PIRATE_SCUM = Path(__file__).with_name("q115-spectral-scum-spawns.json")
 BOSS_CHANCES = Path(__file__).with_name("held-boss-chances.json")
 FIRST_RECONCILIATION = Path(__file__).with_name("spawn-reconciliation-1.json")
 SCOPED_RECONCILIATION = ROOT / "imports/crystalserver/spawn-reconciliation/slice-2.json"
@@ -552,8 +558,49 @@ def warrens_spawns(source: dict, known: set[str], existing: list[dict]) -> list[
     return original_fixed_spawns(source, known, existing, "drift_watch_warrens", WARRENS)
 
 
+def rename_points(records: list[dict], renames: list[dict], known: set[str]) -> None:
+    by_key = {record["declaration"]["identity"]["key"]: record for record in records}
+    for rename in renames:
+        points = by_key[rename["key"]]["declaration"]["points"]
+        matches = [
+            point for point in points
+            if [point["cell"][axis] for axis in ("x", "y", "floor")] == rename["cell"]
+            and point["creature"] == rename["from"]
+        ]
+        if len(matches) != 1 or rename["to"] not in known:
+            raise ValueError(f"{rename['key']}: spawn rename does not match the source")
+        matches[0]["creature"] = rename["to"]
+
+
+def authored_spawns(source: dict, known: set[str], existing: list[dict]) -> list[dict]:
+    """Added source-backed points, each on a free cell under a new key."""
+    keys = {record["declaration"]["identity"]["key"] for record in existing}
+    occupied = {
+        tuple(point["cell"][axis] for axis in ("x", "y", "floor"))
+        for record in existing
+        for point in record["declaration"]["points"]
+    }
+    for record in source["records"]:
+        declaration = record["declaration"]
+        cells = {
+            tuple(point["cell"][axis] for axis in ("x", "y", "floor"))
+            for point in declaration["points"]
+        }
+        if (
+            declaration["identity"]["key"] in keys
+            or cells & occupied
+            or any(
+                point["creature"] not in known or point["respawn_ms"] <= 0
+                for point in declaration["points"]
+            )
+        ):
+            raise ValueError(f"{declaration['identity']['key']}: invalid authored spawn")
+    return source["records"]
+
+
 def original_fixed_spawns(
-    source: dict, known: set[str], existing: list[dict], site: str, descriptor: Path
+    source: dict, known: set[str], existing: list[dict], site: str, descriptor: Path,
+    *, expected_cells: int = 2,
 ) -> list[dict]:
     label = site.replace("_", " ").title()
     cells = source["cells"]
@@ -569,7 +616,7 @@ def original_fixed_spawns(
         or direction not in DIRECTIONS.values()
         or type(respawn_ms) is not int
         or not 1 <= respawn_ms <= 0xFFFFFFFF
-        or len(cells) != 2
+        or len(cells) != expected_cells
     ):
         raise ValueError(f"invalid {label} spawn source")
     occupied = {
@@ -639,6 +686,13 @@ def convert(xml: bytes) -> dict[str, str]:
     released, remaining = release_held_groups(
         held_records, json.loads(review_bytes), known, boss_keys, encounter_bound
     )
+    ward_spawns = []
+    ward_callbacks = ROOT / "content/quests/world-callbacks/inquisition-wards.json"
+    ward_bosses = {
+        (member["creature"], member["spawn"]["x"], member["spawn"]["y"], -member["spawn"]["floor"])
+        for callback in json.loads(ward_callbacks.read_text())["callbacks"]
+        for member in callback.get("effects", {}).get("combat_gate", {}).get("members", [])
+    }
     chances_bytes = BOSS_CHANCES.read_bytes()
     chances = json.loads(chances_bytes)["bosses"]
     scheduled_bosses = []
@@ -733,6 +787,17 @@ def convert(xml: bytes) -> dict[str, str]:
                     "identity": {"key": f"{key}.mine_leader", "revision": "definition-r1"},
                     "points": [scheduled],
                 }}
+            elif (ward := (point["creature"], point["cell"]["x"],
+                            point["cell"]["y"], point["cell"]["floor"])) in ward_bosses:
+                ward_bosses.remove(ward)
+                respawn = point["respawn_ms"] // 1000
+                scheduled = {k: v for k, v in point.items() if k != "respawn_ms"}
+                scheduled["boss_policy"] = {"respawn": {"min_s": respawn, "max_s": respawn}}
+                ward_spawns.append({"declaration": {
+                    "centre": {"floor": cz, "x": cx, "y": cy},
+                    "identity": {"key": f"{key}.ward.{slug(point['creature'])}", "revision": "definition-r1"},
+                    "points": [scheduled],
+                }})
             elif point["creature"] in boss_keys:
                 if point["creature"] in encounter_bound:
                     held_bosses.append(
@@ -802,6 +867,9 @@ def convert(xml: bytes) -> dict[str, str]:
         sys.exit("Farmine mine leader placement is missing")
     records.append(mine_leader)
     records.append(renegade)
+    yalahar_bytes = YALAHAR.read_bytes()
+    yalahar = json.loads(yalahar_bytes)
+    rename_points(records, yalahar["rename"], known)
     files, shards, retained_records = {}, [], []
     for start in range(0, len(records), SHARD_SIZE):
         part = records[start : start + SHARD_SIZE]
@@ -843,6 +911,8 @@ def convert(xml: bytes) -> dict[str, str]:
                 sys.exit(
                     "boss spawn must bind an admitted creature and only a boss policy"
                 )
+    if ward_bosses:
+        raise ValueError(f"Inquisition ward boss spawn anchors missing: {sorted(ward_bosses)}")
     held_name = "held-bosses.json"
     files[held_name] = dump(
         {
@@ -873,12 +943,17 @@ def convert(xml: bytes) -> dict[str, str]:
             "records": unsupported,
         }
     )
+    ward_name = "spawns-inquisition-wards.json"
+    files[ward_name] = dump(
+        {"family": "Spawn.Source", "coordinate_frame": FRAME, "records": ward_spawns}
+    )
+    shards.append(f"content/world/spawns/{ward_name}")
     weighted = weighted_spawns(held_records, known)
     files[WEIGHTED_SHARD] = dump(
         {"family": "Spawn.Source", "coordinate_frame": FRAME, "records": weighted}
     )
     shards.append(f"content/world/spawns/{WEIGHTED_SHARD}")
-    all_records = retained_records + bosses["records"] + delta + released + weighted
+    all_records = retained_records + bosses["records"] + delta + ward_spawns + released + weighted
     warrens_bytes = WARRENS.read_bytes()
     warrens_source = json.loads(warrens_bytes)
     if warrens_source["cells"] != json.loads(WARRENS_LAYOUT.read_bytes())["spawn_pads"]:
@@ -898,6 +973,33 @@ def convert(xml: bytes) -> dict[str, str]:
     )
     shards.append(f"content/world/spawns/{QUARRY_SHARD}")
     all_records.extend(quarry)
+    wedding_bytes = MARAPUR_WEDDING.read_bytes()
+    wedding = original_fixed_spawns(
+        json.loads(wedding_bytes), known, all_records, "marapur_wedding", MARAPUR_WEDDING,
+        expected_cells=1,
+    )
+    files[MARAPUR_WEDDING_SHARD] = dump(
+        {"family": "Spawn.Source", "coordinate_frame": FRAME, "records": wedding}
+    )
+    shards.append(f"content/world/spawns/{MARAPUR_WEDDING_SHARD}")
+    all_records.extend(wedding)
+    scum_bytes = PIRATE_SCUM.read_bytes()
+    scum = json.loads(scum_bytes)
+    if scum["family"] != "Spawn.Source" or scum["coordinate_frame"] != FRAME or any(
+        point["creature"] not in known or point["respawn_ms"] <= 0
+        for record in scum["records"] for point in record["declaration"]["points"]
+    ):
+        sys.exit("invalid authored spectral scum spawn")
+    scum_name = "spawns-q115-spectral-scum.json"
+    files[scum_name] = dump(scum)
+    shards.append(f"content/world/spawns/{scum_name}")
+    all_records.extend(scum["records"])
+    added = authored_spawns(yalahar, known, all_records)
+    files[YALAHAR_SHARD] = dump(
+        {"family": "Spawn.Source", "coordinate_frame": FRAME, "records": added}
+    )
+    shards.append(f"content/world/spawns/{YALAHAR_SHARD}")
+    all_records.extend(added)
     files["index.json"] = dump(
         {
             "coordinate_frame": FRAME,
@@ -975,6 +1077,21 @@ def convert(xml: bytes) -> dict[str, str]:
                     "path": QUARRY.relative_to(ROOT).as_posix(),
                     "sha256": hashlib.sha256(quarry_bytes).hexdigest(),
                     "record_count": len(quarry),
+                },
+                {
+                    "path": MARAPUR_WEDDING.relative_to(ROOT).as_posix(),
+                    "sha256": hashlib.sha256(wedding_bytes).hexdigest(),
+                    "record_count": len(wedding),
+                },
+                {
+                    "path": PIRATE_SCUM.relative_to(ROOT).as_posix(),
+                    "sha256": hashlib.sha256(scum_bytes).hexdigest(),
+                    "record_count": len(scum["records"]),
+                },
+                {
+                    "path": YALAHAR.relative_to(ROOT).as_posix(),
+                    "sha256": hashlib.sha256(yalahar_bytes).hexdigest(),
+                    "record_count": len(added),
                 },
             ],
         }

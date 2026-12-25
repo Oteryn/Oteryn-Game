@@ -61,7 +61,7 @@ pub(super) struct ReadSourceNames {
 impl ComposedFreshAdmission<'_, '_, '_> {
     fn source_other_names(&self, runtime: &ChannelRuntimeV1) -> Result<Vec<SourceNamedActor>, ()> {
         let mut result = Vec::new();
-        for npc in runtime.visible_entities().npcs {
+        for npc in runtime.visible_players_and_npcs().npcs {
             let key = runtime.npc_key(npc.actor).ok_or(())?;
             let name = self
                 .states
@@ -105,10 +105,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         names: &[&str],
     ) -> Result<PreparedSourceNames, ()> {
         let player_cohort = runtime
-            .positioned_melee_census()
+            .positioned_melee_player_census()
             .map_err(|_| ())?
             .into_iter()
-            .filter_map(|(actor, _, session)| session.map(|session| (actor, session)))
+            .map(|(actor, _, session)| (actor, session))
             .collect::<Vec<_>>();
         let players = crate::durability::source_creature_names::prepare_source_player_names(
             runtime,
@@ -159,10 +159,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<Vec<SourceNamedActor>, ()> {
         let plan = read.plan;
         let players = runtime
-            .positioned_melee_census()
+            .positioned_melee_player_census()
             .map_err(|_| ())?
             .into_iter()
-            .filter_map(|(actor, _, session)| session.map(|session| (actor, session)))
+            .map(|(actor, _, session)| (actor, session))
             .collect::<Vec<_>>();
         if !plan.players.current_for(runtime)
             || players != plan.player_cohort
@@ -279,16 +279,7 @@ impl oteryn_gameplay_entities::NativeHealthNameRead for CurrentNativeHealthNames
 }
 fn native_health_targets(runtime: &ChannelRuntimeV1) -> Result<Vec<ExactActorRef>, ()> {
     let mut targets = Vec::new();
-    for (actor, _) in runtime
-        .source_registered_creature_census()
-        .map_err(|_| ())?
-    {
-        let key = runtime.creature_spell_target_atom(actor).map_err(|_| ())?;
-        if !oteryn_gameplay_content::content::native_monster_callbacks::requires_native_health_event(
-            &key,
-        ) {
-            continue;
-        }
+    for (actor, _) in runtime.native_health_event_census().map_err(|_| ())? {
         if runtime.native_health_event(actor).map_err(|_| ())?.is_some_and(|event| {
             event.kind() == oteryn_gameplay_content::content::native_monster_callbacks::NativeHealthEventKind::HealthForgotten
         }) && runtime.companion_snapshot_including_dead(actor).map_err(|_| ())?.health > 0 {
@@ -308,15 +299,15 @@ impl NativeHealthNamesData {
                 return Err(());
             }
             let cohort = runtime
-                .positioned_melee_census()
+                .positioned_melee_player_census()
                 .map_err(|_| ())?
                 .into_iter()
-                .filter_map(|(actor, _, session)| session.map(|session| (actor, session)))
+                .map(|(actor, _, session)| (actor, session))
                 .collect::<Vec<_>>();
             if cohort != self.player_cohort {
                 return Err(());
             }
-            let npcs = runtime.visible_entities().npcs;
+            let npcs = runtime.visible_players_and_npcs().npcs;
             if npcs.len() != self.npcs.len()
                 || self.npcs.iter().any(|(actor, key)| {
                     !npcs.iter().any(|npc| npc.actor == *actor)

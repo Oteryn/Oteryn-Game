@@ -55,7 +55,25 @@ pub(super) async fn load(
     tx: &mut Transaction<'_, Postgres>,
     character: &[u8; 16],
 ) -> Result<OfflineTrainingState, DurabilityError> {
-    sqlx::query("SELECT stamina_minutes, offline_pool_s, offline_skill FROM game_character_build_state WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
+    state(tx, character, true).await
+}
+
+/// The same row without its lock, for a read that decides no write.
+pub(super) async fn observe(
+    tx: &mut Transaction<'_, Postgres>,
+    character: &[u8; 16],
+) -> Result<OfflineTrainingState, DurabilityError> {
+    state(tx, character, false).await
+}
+
+async fn state(
+    tx: &mut Transaction<'_, Postgres>,
+    character: &[u8; 16],
+    lock: bool,
+) -> Result<OfflineTrainingState, DurabilityError> {
+    let sql = "SELECT stamina_minutes, offline_pool_s, offline_skill FROM game_character_build_state WHERE character_id=encode($1,'hex')::uuid FOR UPDATE";
+    let sql = if lock { sql } else { sql.trim_end_matches(" FOR UPDATE") };
+    sqlx::query(sql)
         .bind(character.as_slice()).fetch_optional(&mut **tx).await?
         .map(|row| OfflineTrainingState::decode(&row)).transpose().map(|state| state.unwrap_or_default())
 }
@@ -91,7 +109,7 @@ pub(super) fn admits(cause: BuildCause, change: OfflineChange) -> bool {
 pub(super) async fn verify(tx: &mut Transaction<'_, Postgres>) -> Result<(), DurabilityError> {
     let mut after = String::from("00000000-0000-0000-0000-000000000000");
     loop {
-        let ids:Vec<String>=sqlx::query_scalar("SELECT character_id::text FROM game_character_build_state WHERE character_id>$1::uuid ORDER BY character_id LIMIT 256")
+        let ids:Vec<String>=sqlx::query_scalar("SELECT character_id::text FROM game_character_build_state WHERE character_id>$1::uuid ORDER BY game_character_build_state.character_id LIMIT 256")
             .bind(&after).fetch_all(&mut **tx).await?;
         for id in &ids {
             sqlx::query("SELECT game_verify_training_integrity($1::uuid)")

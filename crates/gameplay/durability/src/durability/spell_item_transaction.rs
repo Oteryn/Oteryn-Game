@@ -44,6 +44,10 @@ impl From<sqlx::Error> for SpellItemError {
 type Result<T> = std::result::Result<T, SpellItemError>;
 
 mod direct_companion;
+mod kept_reads;
+mod memory_authority;
+mod operator_spawn;
+mod queued;
 mod soul_war_caster;
 pub use direct_companion::{
     CommittedDirectCompanionAcquisition, DirectCompanionAcquisitionSource, DirectCompanionSource,
@@ -51,6 +55,12 @@ pub use direct_companion::{
     direct_companion_source_seal, reconcile_committed_direct_companion_acquisition_in_transaction,
     record_prepared_direct_companion_acquisition_in_transaction,
 };
+use kept_reads::KeptReads;
+pub use kept_reads::{
+    MissingReads, keep_soul_war_caster_taints_in_transaction, keep_world_party_in_transaction,
+};
+pub use operator_spawn::empty_operator_spawn_tiles;
+pub use queued::{CarriedGrant, QueuedShot};
 pub use soul_war_caster::read_current_soul_war_caster_taints_in_transaction;
 
 /// Read immutable source attribution only for an exact current live Ground item.
@@ -78,6 +88,14 @@ pub async fn begin_spell_owner_transaction<'a>(
     super::db::begin_semantic_transaction(holder, deadline).await
 }
 
+/// Waits for the session's writers before a receipt is read as absent.
+pub async fn lock_session_writers(
+    tx: &mut Transaction<'_, Postgres>,
+    session: crate::foundation::GameSessionId,
+) -> std::result::Result<(), DurabilityError> {
+    super::db::lock_session_writers(tx, session).await
+}
+
 /// Field harm may expire a protective Item. Take the canonical type-2 fence
 /// before recovery, session, scope or Item locks, just as the timed Item owner.
 pub async fn begin_field_owner_transaction<'a>(
@@ -102,11 +120,25 @@ pub struct WorldItemTraining {
     pub formula: Box<dyn super::character_build::BuildFormula + Send + Sync>,
 }
 
+/// What one pass over the due Item deadlines of a scope did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ItemDeadlinePass {
+    pub changed: usize,
+    /// Whether it may have changed an item that a Character carries.
+    pub carried: bool,
+    /// An item with an unsaved action was due. The items of players keep their deadlines until
+    /// that action is saved.
+    pub put_off: bool,
+    /// How soon the next deadline is due, within a second.
+    pub next_ms: Option<u64>,
+}
+
 impl DurabilityRoot {
     /// One source-owned due pass; no caller event, caster cost or synthetic command.
-    /// The live runtime scope owner must remain held around this await. A successful
-    /// return proves the actual SQL COMMIT; an unknown COMMIT is reconciled by
-    /// the same immutable source schedule on the next pass.
+    /// The live runtime scope owner must remain held around this await. Field
+    /// progress can commit before the ordinary Item timers run. An error can
+    /// therefore leave committed field progress, which the immutable receipts
+    /// reconcile on the next pass.
     pub async fn drain_spell_item_deadlines(
         &self,
         permit: &SpellLanePermit,
@@ -115,59 +147,120 @@ impl DurabilityRoot {
         scope: crate::foundation::RuntimeScopeRefV1,
         generation: u64,
     ) -> Result<usize> {
+        self.drain_spell_item_deadlines_inner(permit, recovery, node, scope, generation, None)
+            .await
+            .map(|pass| pass.changed)
+    }
+
+    /// The same pass, and when the next one is due. `unsaved` are the items of actions that players
+    /// were shown and that are not saved yet: no such item ends before its action.
+    pub async fn drain_spell_item_deadlines_with_next(
+        &self,
+        permit: &SpellLanePermit,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        scope: crate::foundation::RuntimeScopeRefV1,
+        generation: u64,
+        unsaved: &[[u8; 16]],
+    ) -> Result<ItemDeadlinePass> {
+        self.drain_spell_item_deadlines_inner(
+            permit,
+            recovery,
+            node,
+            scope,
+            generation,
+            Some(unsaved),
+        )
+        .await
+    }
+
+    async fn drain_spell_item_deadlines_inner(
+        &self,
+        permit: &SpellLanePermit,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        scope: crate::foundation::RuntimeScopeRefV1,
+        generation: u64,
+        unsaved: Option<&[[u8; 16]]>,
+    ) -> Result<ItemDeadlinePass> {
+        let lookahead_ms = if unsaved.is_some() { 1_000 } else { 0 };
+        let unsaved = unsaved.unwrap_or_default().to_vec();
         let record = recovery
             .record_for(self)
             .map_err(|_| SpellItemError::Rejected("due pass recovery authority"))?;
         let root = self.clone();
         let node = node.clone();
         let mut context = permit;
-        root.try_issue_semantic_pass()?
+        root.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, permit| {
                 Box::pin(async move {
                     let permit: &SpellLanePermit = permit;
+                    const LIMIT: usize = 500;
                     let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
-                    let outcome: Result<usize> = async {
+                    let field_outcome: Result<_> = async {
                         let authority = assert_spell_item_scope_with_recovery(
                             &mut tx, permit, &record, &node, scope, generation,
                         )
                         .await?;
-                        if authority.channel_bytes().is_none() {
-                            // Crystal 201189f data/items/items.xml:73328-73347:
-                            // the Primal corpse has the same absolute source chain
-                            // inside its exact Instance, never its origin Channel.
-                            return super::spell_item_temporal::drain_due_field_chains_in_transaction(
-                                &mut tx, &authority, 500,
-                            ).await;
+                        let mut field_changes = 0;
+                        if authority.channel_bytes().is_some() {
+                            field_changes =
+                                super::field_removal::retire_restarted_fields(&mut tx, &authority, LIMIT)
+                                    .await?;
+                            field_changes += expire_due_spell_items_bounded(
+                                &mut tx, &authority, LIMIT - field_changes,
+                            ).await?.len();
                         }
-                        let restarted =
-                            super::field_removal::retire_restarted_fields(&mut tx, &authority, 500)
-                                .await?;
-                        let fields =
-                            expire_due_spell_items_bounded(&mut tx, &authority, 500 - restarted)
-                                .await?;
-                        let temporal = super::spell_item_temporal::drain_due_items_in_transaction(
-                            &mut tx,
-                            &authority,
-                            500 - restarted - fields.len(),
-                        )
-                        .await?;
-                        let chained =
-                            super::spell_item_temporal::drain_due_field_chains_in_transaction(
+                        // Crystal 201189f data/items/items.xml:73328-73347:
+                        // the Primal corpse uses the same absolute chain inside
+                        // its exact Instance.
+                        let (chained, next_ms) =
+                            super::spell_item_temporal::drain_field_chains_in_transaction(
                                 &mut tx,
                                 &authority,
-                                500 - restarted - fields.len() - temporal,
+                                LIMIT - field_changes,
+                                lookahead_ms,
                             )
                             .await?;
-                        Ok(restarted + fields.len() + temporal + chained)
+                        Ok((authority, field_changes + chained, next_ms))
                     }
                     .await;
-                    match outcome {
-                        Ok(changed) => {
+                    let (mut authority, mut changed, next_ms) = match field_outcome {
+                        Ok(outcome) => outcome,
+                        Err(error) => return Ok(Err(error)),
+                    };
+                    let mut carried = false;
+                    let put_off = super::spell_item_temporal::is_one_due(&mut tx, &unsaved).await?;
+                    if authority.channel_bytes().is_some() && changed < LIMIT && !put_off {
+                        if changed > 0 {
+                            // A refused or slow ordinary timer cannot roll back
+                            // field receipts. The same holder budget still applies.
                             super::db::commit_semantic_transaction(tx, deadline).await?;
-                            Ok(Ok(changed))
+                            tx = begin_spell_owner_transaction(holder, deadline).await?;
+                            authority = match assert_spell_item_scope_with_recovery(
+                                &mut tx, permit, &record, &node, scope, generation,
+                            ).await {
+                                Ok(authority) => authority,
+                                Err(error) => return Ok(Err(error)),
+                            };
                         }
-                        Err(error) => Ok(Err(error)),
+                        let items = match super::spell_item_temporal::drain_due_items_in_transaction(
+                            &mut tx, &authority, LIMIT - changed,
+                        ).await {
+                            Ok(items) => items,
+                            Err(error) => return Ok(Err(error)),
+                        };
+                        changed += items.changed;
+                        carried = items.carried > 0;
                     }
+                    super::db::commit_semantic_transaction(tx, deadline).await?;
+                    Ok(Ok(ItemDeadlinePass {
+                        changed,
+                        carried,
+                        put_off,
+                        next_ms,
+                    }))
                 })
             })
             .await?
@@ -239,7 +332,8 @@ impl DurabilityRoot {
         let root = self.clone();
         let node = node.clone();
         let mut context = window;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, window| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
@@ -728,7 +822,10 @@ pub async fn reconcile_committed_companion_acquisition_in_transaction(
 pub struct SpellItemAuthority {
     pub(super) root: DurabilityRoot,
     due_read_only: bool,
-    physical_transaction: String,
+    pub(super) physical_transaction: String,
+    /// See `SpellItemAuthority::serve_tiles`.
+    pub(super) served_tiles: std::sync::Mutex<Option<super::native_world_read::CombatTilePrefetch>>,
+    kept: std::sync::Mutex<KeptReads>,
     world: [u8; 16],
     channel: Option<[u8; 16]>,
     character: [u8; 16],
@@ -868,15 +965,51 @@ impl SpellItemScopeAuthority {
     pub fn generation(&self) -> u64 {
         self.ownership_generation
     }
+    pub(super) fn source_read_scope(&self) -> SourceReadScope<'_> {
+        SourceReadScope {
+            physical_transaction: &self.physical_transaction,
+            runtime_scope: self.runtime_scope,
+            ownership_generation: self.ownership_generation,
+        }
+    }
 }
+
+/// A fenced transaction and runtime scope for reading source data.
+pub(super) struct SourceReadScope<'a> {
+    physical_transaction: &'a str,
+    runtime_scope: crate::foundation::RuntimeScopeRefV1,
+    ownership_generation: u64,
+}
+
+impl SourceReadScope<'_> {
+    pub(super) fn matches_scope(
+        &self,
+        scope: crate::foundation::RuntimeScopeRefV1,
+        generation: u64,
+    ) -> bool {
+        self.runtime_scope == scope && self.ownership_generation == generation
+    }
+
+    pub(super) async fn check_transaction(&self, tx: &mut Transaction<'_, Postgres>) -> Result<()> {
+        check_scope_transaction_id(tx, self.physical_transaction).await
+    }
+}
+
 pub async fn check_scope_transaction(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemScopeAuthority,
 ) -> Result<()> {
+    check_scope_transaction_id(tx, &authority.physical_transaction).await
+}
+
+async fn check_scope_transaction_id(
+    tx: &mut Transaction<'_, Postgres>,
+    physical_transaction: &str,
+) -> Result<()> {
     let current: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
         .fetch_one(&mut **tx)
         .await?;
-    if current != authority.physical_transaction {
+    if current != physical_transaction {
         return Err(SpellItemError::Rejected(
             "scope authority belongs to another transaction",
         ));
@@ -1110,6 +1243,38 @@ pub(super) async fn assert_creature_event_scope_in_transaction(
     generation: u64,
 ) -> Result<SpellItemScopeAuthority> {
     permit.check_scope(scope)?;
+    let physical_transaction = lock_scope_fence_in_transaction(tx, node, scope, generation).await?;
+    Ok(SpellItemScopeAuthority {
+        physical_transaction,
+        runtime_scope: scope,
+        world: *scope.world_id().as_bytes(),
+        channel: scope.channel_id().map(|channel| *channel.as_bytes()),
+        ownership_generation: generation,
+    })
+}
+
+/// Lock admission and the current Channel's Ground scope under its node fence.
+/// Returns the physical transaction id only: it mints no Item authority, so a
+/// permit-less caller (the read-only operator census) gains no write power.
+async fn lock_scope_fence_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &NodeIncarnationProof,
+    scope: crate::foundation::RuntimeScopeRefV1,
+    generation: u64,
+) -> Result<String> {
+    assert_scope_node_fence(tx, node, scope, generation).await?;
+    lock_ground_scope(tx, scope).await?;
+    Ok(sqlx::query_scalar("SELECT pg_current_xact_id()::text")
+        .fetch_one(&mut **tx)
+        .await?)
+}
+
+async fn assert_scope_node_fence(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &NodeIncarnationProof,
+    scope: crate::foundation::RuntimeScopeRefV1,
+    generation: u64,
+) -> Result<()> {
     super::db::lock_admission_relations(tx).await?;
     let ownership = crate::foundation::ScopeOwnershipGeneration::new(generation)
         .map_err(|_| SpellItemError::Rejected("scope generation"))?;
@@ -1119,17 +1284,44 @@ pub(super) async fn assert_creature_event_scope_in_transaction(
             "current timer scope/node authority",
         ));
     }
-    lock_ground_scope(tx, scope).await?;
-    let physical_transaction = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
+    Ok(())
+}
+
+/// The auto-attack taint lookup needs the current recovery, runtime scope and
+/// session fences. It returns only DATA and takes neither the spell lane nor
+/// the Ground/item lock, so it can run before the Channel runtime is locked.
+pub async fn read_auto_attack_soul_war_taints(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    recovery: &ReconciledCharacterAuthority<'_, '_>,
+    node: &NodeIncarnationProof,
+    scope: crate::foundation::RuntimeScopeRefV1,
+    generation: u64,
+    observations: &[super::admission_journal::party_target_binding::CurrentVisibleActorObservation],
+) -> std::result::Result<Vec<super::quest_state::soul_war::CurrentSoulWarTaintFacts>, DurabilityError>
+{
+    let record = recovery
+        .record_for(root)
+        .map_err(|_| DurabilityError::Unavailable)?;
+    assert_recovery_fence(tx, &record).await?;
+    assert_scope_node_fence(tx, node, scope, generation)
+        .await
+        .map_err(|_| DurabilityError::Unavailable)?;
+    let physical_transaction: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
         .fetch_one(&mut **tx)
         .await?;
-    Ok(SpellItemScopeAuthority {
-        physical_transaction,
+    let read_scope = SourceReadScope {
+        physical_transaction: &physical_transaction,
         runtime_scope: scope,
-        world: *scope.world_id().as_bytes(),
-        channel: scope.channel_id().map(|channel| *channel.as_bytes()),
         ownership_generation: generation,
-    })
+    };
+    super::quest_state::soul_war::read_current_soul_war_taints_for_observations(
+        tx,
+        root,
+        &read_scope,
+        observations,
+    )
+    .await
 }
 
 /// Ground DATA from a scoped read. The transaction stays inside this
@@ -1141,8 +1333,8 @@ pub struct SpellItemScopeObservation<'a, 'connection> {
 }
 
 /// Use the root's bounded secondary holder so STEP can keep using the ordinary
-/// holder. Ground reads take no custody locks; the gameplay owner
-/// rechecks the exact live runtime and excludes intervening spell-lane owners.
+/// holder. The gameplay owner rechecks the exact live runtime and excludes
+/// intervening spell-lane owners before publishing a detached observation.
 pub async fn run_detached_spell_map_read<C, F>(
     root: &DurabilityRoot,
     recovery: &ReconciledCharacterAuthority<'_, '_>,
@@ -1212,6 +1404,17 @@ impl SpellItemScopeObservation<'_, '_> {
         generation: u64,
     ) -> bool {
         self.scope == scope && self.generation == generation
+    }
+
+    /// Keep the scope's Ground custody stable until the caller's synchronous
+    /// relocation. The caller resumes the lane only after this read returns.
+    pub async fn read_locked_tile(&mut self, target: &SpellGroundTarget) -> Result<DurableTileItems> {
+        lock_ground_scope(self.tx, self.scope).await?;
+        decode_tile_rows(
+            scoped_tile_rows(self.tx, self.scope, self.generation, target, true).await?,
+            self.generation,
+            target,
+        )
     }
 
     pub(super) async fn read_tile(
@@ -1494,30 +1697,16 @@ pub(super) async fn assert_spell_item_authority_with_recovery(
     permit.check_scope(fence.runtime_scope)?;
     assert_current_spell_item_fence(tx, record, node, fence, command, compatible_content_digest)
         .await?;
-    let world = fence.runtime_scope.world_id();
-    let channel = match fence.runtime_scope {
-        crate::foundation::RuntimeScopeRefV1::Channel { channel_id, .. } => {
-            Some(*channel_id.as_bytes())
-        }
-        crate::foundation::RuntimeScopeRefV1::Instance { .. } => None,
-    };
     let physical_transaction: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
         .fetch_one(&mut **tx)
         .await?;
-    Ok(SpellItemAuthority {
-        root: root.clone(),
-        due_read_only: false,
-        physical_transaction,
-        world: *world.as_bytes(),
-        channel,
-        character: *fence.character_id.as_bytes(),
-        ownership_generation: fence.scope_ownership_generation.get(),
+    Ok(SpellItemAuthority::bound(
+        root,
+        fence,
         command,
         compatible_content_digest,
-        runtime_scope: fence.runtime_scope,
-        character_lease_generation: fence.character_lease_generation,
-        connection_generation: fence.connection_generation,
-    })
+        physical_transaction,
+    ))
 }
 
 pub(super) async fn assert_current_spell_item_fence(
@@ -1546,6 +1735,13 @@ pub(super) async fn assert_current_spell_item_fence(
     // assignment key and cannot collide with a Channel having the same UUID bytes.
     lock_ground_scope(tx, fence.runtime_scope).await?;
     Ok(())
+}
+
+impl SpellItemAuthority {
+    /// Whether a read that kept its `pg_current_xact_id` ran in this authority's transaction.
+    pub fn owns_transaction(&self, transaction: &str) -> bool {
+        self.physical_transaction == transaction
+    }
 }
 
 pub async fn check_transaction(
@@ -1610,12 +1806,13 @@ SELECT ARRAY[r.world_id::text,r.channel_id::text,r.creature_actor_generation::te
        i.definition_revision_ref,i.quantity,i.state_revision::text,i.minted_transaction_id::text,
        g.stack_ordinal::text,
        ARRAY[octet_length(g.spatial_position)=10 AND axes.cell_matches
-               AND (g.native_room_placement_context=$6
-                    OR (map.in_place_mint AND (g.map_revision=$4 OR map.native_map=$4)))
-               AND (g.content_revision=$5 OR retained.ordinary_drop),
+               AND (body.proven
+                    OR ((g.native_room_placement_context=$6
+                         OR (map.in_place_mint AND (g.map_revision=$4 OR map.native_map=$4)))
+                        AND (g.content_revision=$5 OR retained.ordinary_drop))),
              g.runtime_scope_ownership_generation=$11::text::numeric
                OR CASE WHEN g.runtime_scope_ownership_generation<$11::text::numeric
-                   THEN retained.ordinary_drop
+                   THEN retained.ordinary_drop OR body.proven
                        OR COALESCE(game_dragged_rat_ground_current(i.item_instance_id,g.world_id,g.channel_id,$11::text::numeric,g.stack_ordinal),false)
                        OR ($9 IS NOT NULL AND game_ordinary_corpse_drag_source(g.item_instance_id))
                    ELSE false END] AS ground_admission,
@@ -1623,7 +1820,7 @@ SELECT ARRAY[r.world_id::text,r.channel_id::text,r.creature_actor_generation::te
        ARRAY[COALESCE(fc.blocks_movement,l.blocks_movement,nm.blocks_movement,mp.blocks_movement,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),
              COALESCE(fc.blocks_projectile,l.blocks_projectile,nm.blocks_projectile,mp.blocks_projectile,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),
              COALESCE(fc.immovable_block_solid,l.immovable_block_solid,nm.immovable_block_solid,mp.immovable_block_solid,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),
-             nm.transaction_id IS NOT NULL,ef.transaction_id IS NOT NULL,
+             nm.transaction_id IS NOT NULL,(ef.transaction_id IS NOT NULL OR hf.proven IS TRUE),
              COALESCE(game_item_loop_drop_ref(g.corpse_ref),false),
              lm.transaction_id IS NOT NULL, map.in_place_mint] AS collision_flags,
        cm.envelope AS corpse_mint_envelope,
@@ -1671,7 +1868,22 @@ CROSS JOIN LATERAL (
              AND game_item_loop_map_mint_source(g.item_instance_id) AS in_place_mint
 ) map
 CROSS JOIN LATERAL (
-    SELECT CASE WHEN g.map_revision=$4 THEN g.spatial_position=$3
+    -- A player's body keeps the placement of its death receipt: the native cell, the
+    -- death's own 'map:' revision and Content, and the death occurrence as its context.
+    -- Nothing moves it, so the receipt also proves it in a later generation of its scope.
+    SELECT COALESCE(m.loot_table_family='PlayerDeath' AND m.draw_ordinal=0
+        AND m.materialized_at IS NOT NULL AND m.transaction_id=i.minted_transaction_id
+        AND m.death_world_id=g.world_id
+        AND (m.death_scope_kind,m.death_channel_id,m.death_instance_id)
+            IS NOT DISTINCT FROM (g.scope_kind,g.channel_id,g.instance_id)
+        AND m.death_scope_ownership_generation<=g.runtime_scope_ownership_generation
+        AND g.native_room_placement_context=g.corpse_ref
+        AND m.loot_table_production_key='oteryn:death.'||encode(g.corpse_ref,'hex'),false) AS proven
+) body
+CROSS JOIN LATERAL (
+    SELECT CASE WHEN body.proven
+                  THEN g.spatial_position=$3 AND g.map_revision='map:'||substr($4::text,8)
+                WHEN g.map_revision=$4 THEN g.spatial_position=$3
                 WHEN $9 IS NOT NULL AND (g.map_revision=$10 OR $4=map.native_map)
                   THEN g.spatial_position=$9
                 ELSE false END AS cell_matches
@@ -1689,7 +1901,7 @@ LEFT JOIN LATERAL (
     JOIN game_item_audit_outbox a ON a.transaction_id=v.transaction_id
       AND a.item_instance_id=v.item_instance_id AND a.event_id=v.event_id AND a.envelope=v.envelope
     WHERE m.transaction_id=i.minted_transaction_id AND m.draw_ordinal=0
-      AND m.materialized_at IS NOT NULL AND m.loot_table_family='Item'
+      AND m.materialized_at IS NOT NULL AND (m.loot_table_family='Item' OR body.proven)
       AND i.quantity=1 AND m.death_world_id=g.world_id
       AND (((m.death_scope_kind,m.death_channel_id,m.death_instance_id)
              IS NOT DISTINCT FROM (g.scope_kind,g.channel_id,g.instance_id)
@@ -1708,6 +1920,22 @@ LEFT JOIN game_spell_field_temporal_schedules fc ON fc.item_instance_id=i.item_i
   AND (fc.definition_family,fc.definition_production_key,fc.definition_revision)
       =(i.definition_family,i.definition_production_key,i.definition_revision_ref)
   AND fc.content_digest=l.content_generation_digest
+LEFT JOIN LATERAL (
+ SELECT true AS proven
+ WHERE r.cause_kind=3 AND g.scope_kind=2 AND i.world_id=g.world_id
+   AND i.quantity=1 AND i.definition_family='Item' AND i.definition_revision_ref='definition-r1'
+   AND game_herald_field_ground_source(i.item_instance_id,g.world_id,g.instance_id,g.runtime_scope_ownership_generation,g.stack_ordinal)
+   AND ((i.definition_production_key='oteryn:item.tibia.i2118' AND i.state_revision=1 AND i.last_transaction_id IS NULL)
+     OR (i.definition_production_key IN ('oteryn:item.tibia.i2119','oteryn:item.tibia.i2120')
+         AND fc.source_stage=CASE i.definition_production_key WHEN 'oteryn:item.tibia.i2119' THEN 2 ELSE 3 END
+         AND EXISTS (SELECT 1 FROM game_spell_field_temporal_receipts t
+            JOIN game_spell_field_temporal_audit a ON a.transaction_id=t.transaction_id AND a.event_id=t.event_id
+                  AND a.created_xact_id=t.created_xact_id
+            WHERE t.transaction_id=i.last_transaction_id AND t.item_instance_id=i.item_instance_id
+              AND t.source_stage=fc.source_stage-1 AND t.custody_kind=1 AND t.channel_id IS NULL
+              AND (t.world_id,t.instance_id,t.ownership_generation,t.source_stack_ordinal,t.state_revision_before+1)=
+                  (g.world_id,g.instance_id,g.runtime_scope_ownership_generation,g.stack_ordinal,i.state_revision))))
+ ) hf ON true
 LEFT JOIN game_elemental_energy_field_receipts ef ON ef.item_instance_id=i.item_instance_id
   AND game_elemental_energy_field_source(i.item_instance_id)
 LEFT JOIN game_monster_item_push_receipts mp ON mp.transaction_id=i.last_transaction_id
@@ -1734,10 +1962,15 @@ LEFT JOIN game_native_map_item_receipts nm ON nm.item_instance_id=i.item_instanc
 WHERE g.world_id=encode($1,'hex')::uuid AND g.scope_kind=$7
   AND g.channel_id IS NOT DISTINCT FROM encode($2,'hex')::uuid
   AND g.instance_id IS NOT DISTINCT FROM encode($8,'hex')::uuid AND i.lifecycle=1
+  -- A body of another map revision occupies no cell of this one, as in the Ground view.
   AND (octet_length(g.spatial_position)<>10 OR axes.cell_matches
-       OR (g.spatial_position=$3 OR g.spatial_position=$9)
+       OR NOT body.proven AND (g.spatial_position=$3 OR g.spatial_position=$9)
           AND g.map_revision<>$4
           AND NOT ($9 IS NOT NULL AND (g.map_revision=$10 OR $4=map.native_map)))
+  -- WORLD-INTERACTION-0 section 9: fields are volatile across a channel restart. A Spite
+  -- fire (cause 4) has no stored deadline, so the restart retirement misses it once its
+  -- registration's in-memory timer is gone. It occupies no tile of a later generation.
+  AND NOT COALESCE(r.cause_kind=4 AND g.runtime_scope_ownership_generation<$11::text::numeric,false)
 ORDER BY g.stack_ordinal DESC NULLS FIRST LIMIT 501 FOR UPDATE OF i";
 
 async fn locked_tile_rows(
@@ -3230,7 +3463,7 @@ pub async fn verify_spell_item_chain(
     }
     let mut cursor = String::from("00000000-0000-0000-0000-000000000000");
     loop {
-        let rows=sqlx::query("SELECT transaction_id::text,cause_kind,cost,intent,binding,cost_binding FROM game_spell_item_receipts WHERE transaction_id>$1::uuid ORDER BY transaction_id LIMIT 256")
+        let rows=sqlx::query("SELECT transaction_id::text,cause_kind,cost,intent,binding,cost_binding FROM game_spell_item_receipts WHERE transaction_id>$1::uuid ORDER BY game_spell_item_receipts.transaction_id LIMIT 256")
         .bind(&cursor).fetch_all(&mut **tx).await?;
         if rows.is_empty() {
             break;
@@ -3242,12 +3475,16 @@ pub async fn verify_spell_item_chain(
                     .map_err(|_| DurabilityError::InvalidStoredState)?;
             let cause: i16 = row.try_get("cause_kind")?;
             let bytes: Option<Vec<u8>> = row.try_get("cost")?;
-            if cause == 5 {
-                let proven: bool =
-                    sqlx::query_scalar(include_str!("spell_item_transaction/feroxa_history.sql"))
-                        .bind(&cursor)
-                        .fetch_one(&mut **tx)
-                        .await?;
+            let world_retirement = match cause {
+                5 => Some(include_str!("spell_item_transaction/feroxa_history.sql")),
+                7 => Some("SELECT game_server_save_retirement_history($1::uuid)"),
+                _ => None,
+            };
+            if let Some(history) = world_retirement {
+                let proven: bool = sqlx::query_scalar(history)
+                    .bind(&cursor)
+                    .fetch_one(&mut **tx)
+                    .await?;
                 if !proven {
                     return Err(DurabilityError::InvalidStoredState);
                 }
@@ -3542,7 +3779,7 @@ async fn prepare_contained_retirements(
     let mut seen = std::collections::BTreeSet::from([root]);
     let mut result = Vec::new();
     while let Some((parent, depth)) = pending.pop_front() {
-        let rows=sqlx::query("SELECT item_instance_id::text,parent_item_instance_id::text,placement_ordinal::text,true AS corpse_entry FROM game_item_corpse_container_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid UNION ALL SELECT item_instance_id::text,parent_item_instance_id::text,placement_ordinal::text,false AS corpse_entry FROM game_item_container_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid ORDER BY placement_ordinal LIMIT 501")
+        let rows=sqlx::query("SELECT item_instance_id::text,parent_item_instance_id::text,placement_ordinal::text,corpse_entry FROM (SELECT item_instance_id,parent_item_instance_id,placement_ordinal,true AS corpse_entry FROM game_item_corpse_container_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid UNION ALL SELECT item_instance_id,parent_item_instance_id,placement_ordinal,false FROM game_item_container_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid) AS entries ORDER BY entries.placement_ordinal LIMIT 501")
             .bind(parent.as_slice()).fetch_all(&mut **tx).await?;
         if result.len() + rows.len() > 499 {
             return Err(SpellItemError::Rejected(
@@ -3851,6 +4088,14 @@ pub async fn validate_rune_reservation_in_transaction(
     reservation: &DurableRuneUseReservation,
 ) -> Result<()> {
     check_transaction(tx, authority).await?;
+    check_rune_reservation(authority, reservation)
+}
+
+/// The part of [`validate_rune_reservation_in_transaction`] that asks the database nothing.
+pub fn check_rune_reservation(
+    authority: &SpellItemAuthority,
+    reservation: &DurableRuneUseReservation,
+) -> Result<()> {
     if reservation.physical_transaction != authority.physical_transaction
         || reservation.command != authority.command
     {
@@ -4375,6 +4620,111 @@ pub async fn creature_ground_scope_empty_in_transaction(
         .await?)
 }
 
+/// Field positions of the whole scope in one read, by the same rules as
+/// [`read_creature_field_positions_in_transaction`]. `None` when the scope holds more
+/// than `visit_rows` ground items, or an opaque placement; the caller then
+/// asks for its exact cells.
+pub async fn read_creature_field_scope_positions_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemScopeAuthority,
+    field_keys: &[&str],
+    visit_rows: i64,
+) -> Result<Option<Vec<Vec<u8>>>> {
+    check_scope_transaction(tx, authority).await?;
+    let (scope_kind, channel, instance) =
+        super::item_mint::ground_scope_columns(authority.runtime_scope());
+    let scope_id = channel
+        .or(instance)
+        .ok_or(SpellItemError::Rejected("creature field scope"))?;
+    let (exact_cells, positions) = sqlx::query_as::<_, (bool, Vec<Vec<u8>>)>(
+        "WITH stack AS MATERIALIZED (
+            (SELECT g.item_instance_id,g.spatial_position FROM game_item_ground_locations g
+             WHERE $2=1 AND g.scope_kind=1 AND g.world_id=encode($1,'hex')::uuid
+               AND g.channel_id=encode($3,'hex')::uuid LIMIT $5+1)
+            UNION ALL
+            (SELECT g.item_instance_id,g.spatial_position FROM game_item_ground_locations g
+             WHERE $2=2 AND g.scope_kind=2 AND g.world_id=encode($1,'hex')::uuid
+               AND g.instance_id=encode($3,'hex')::uuid LIMIT $5+1)
+         )
+         SELECT (SELECT count(*)>$5 OR COALESCE(bool_or(octet_length(spatial_position)<>10),false)
+                 FROM stack),
+                ARRAY(SELECT stack.spatial_position FROM stack
+                      LEFT JOIN game_item_instances i
+                        ON i.item_instance_id=stack.item_instance_id AND i.lifecycle=1
+                       AND i.definition_production_key=ANY($4::text[])
+                      GROUP BY stack.spatial_position
+                      HAVING count(*)>=501 OR count(i.item_instance_id)>0)",
+    )
+    .bind(authority.world.as_slice())
+    .bind(scope_kind)
+    .bind(scope_id.as_slice())
+    .bind(field_keys)
+    .bind(visit_rows)
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok((!exact_cells).then_some(positions))
+}
+
+/// Candidate positions only. The locked tile reader still qualifies the full
+/// definition, ordering and provenance before the caller can use a recipe.
+pub async fn read_creature_field_positions_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemScopeAuthority,
+    requested: &[Vec<u8>],
+    field_keys: &[&str],
+) -> Result<Vec<Vec<u8>>> {
+    if requested.len() > 256 || requested.iter().any(|position| position.len() != 10) {
+        return Err(SpellItemError::Rejected(
+            "creature field candidate read bound",
+        ));
+    }
+    check_scope_transaction(tx, authority).await?;
+    let (scope_kind, channel, instance) =
+        super::item_mint::ground_scope_columns(authority.runtime_scope());
+    let scope_id = channel
+        .or(instance)
+        .ok_or(SpellItemError::Rejected("creature field scope"))?;
+    // Each branch uses the existing exact-cell index for its scope kind. At
+    // the tile reader's visit limit we defer to that reader rather than infer
+    // absence from an incomplete stack. Opaque placements also fail closed.
+    Ok(sqlx::query_scalar(
+        "WITH opaque AS MATERIALIZED (
+            SELECT EXISTS(SELECT 1 FROM game_item_ground_locations g
+             WHERE g.world_id=encode($1,'hex')::uuid AND g.scope_kind=$2
+               AND COALESCE(g.channel_id,g.instance_id)=encode($3,'hex')::uuid
+               AND octet_length(g.spatial_position)<>10) AS present
+         )
+         SELECT cell.position FROM unnest($4::bytea[]) AS cell(position), opaque
+         WHERE opaque.present OR (
+            SELECT count(*)>=501 OR COALESCE(bool_or(field.present),false)
+            FROM LATERAL (
+              (SELECT g.item_instance_id FROM game_item_ground_locations g
+               WHERE $2=1 AND g.scope_kind=1 AND g.world_id=encode($1,'hex')::uuid
+                 AND g.channel_id=encode($3,'hex')::uuid AND g.spatial_position=cell.position
+               LIMIT 501)
+              UNION ALL
+              (SELECT g.item_instance_id FROM game_item_ground_locations g
+               WHERE $2=2 AND g.scope_kind=2 AND g.world_id=encode($1,'hex')::uuid
+                 AND g.instance_id=encode($3,'hex')::uuid AND g.spatial_position=cell.position
+               LIMIT 501)
+            ) stack
+            LEFT JOIN LATERAL (
+              SELECT true AS present FROM game_item_instances i
+              WHERE i.item_instance_id=stack.item_instance_id AND i.lifecycle=1
+                AND i.definition_production_key=ANY($5::text[])
+              LIMIT 1
+            ) field ON true
+         )",
+    )
+    .bind(authority.world.as_slice())
+    .bind(scope_kind)
+    .bind(scope_id.as_slice())
+    .bind(requested)
+    .bind(field_keys)
+    .fetch_all(&mut **tx)
+    .await?)
+}
+
 /// Empty-cell projection for a read-only creature pass holding the scope Item lock.
 /// Occupied cells still require the complete current Item qualification below.
 /// The SQL projection retains at most 257 occupied addresses for 256 requested cells.
@@ -4387,8 +4737,18 @@ pub async fn read_creature_empty_tiles_in_transaction(
         return Err(SpellItemError::Rejected("creature empty-cell read bound"));
     }
     check_scope_transaction(tx, authority).await?;
-    let (scope_kind, channel, instance) =
-        super::item_mint::ground_scope_columns(authority.runtime_scope());
+    empty_tiles_in_locked_scope(tx, authority.runtime_scope(), positions).await
+}
+
+/// The empty-cell query for a transaction that already holds the scope's
+/// node fence and Ground lock. Bounds are checked by every caller.
+async fn empty_tiles_in_locked_scope(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: crate::foundation::RuntimeScopeRefV1,
+    positions: &[Vec<u8>],
+) -> Result<Vec<Vec<u8>>> {
+    let world = *scope.world_id().as_bytes();
+    let (scope_kind, channel, instance) = super::item_mint::ground_scope_columns(scope);
     // An opaque live placement invalidates emptiness everywhere, just as in
     // locked_tile_rows_for_scope. With <=256 distinct requested addresses,
     // LIMIT 257 cannot hide an opaque address behind requested cells.
@@ -4420,7 +4780,7 @@ pub async fn read_creature_empty_tiles_in_transaction(
     SELECT p.native FROM requested p
     WHERE NOT EXISTS(SELECT 1 FROM occupied WHERE native IS NULL OR native=p.native)")
         .persistent(false)
-        .bind(authority.world.as_slice())
+        .bind(world.as_slice())
         .bind(channel.map(|id| id.to_vec()))
         .bind(positions)
         .bind(scope_kind)
@@ -4490,7 +4850,11 @@ pub async fn commit_creature_item_owner_transaction(
     tx: Transaction<'_, Postgres>,
     deadline: tokio::time::Instant,
 ) -> std::result::Result<(), DurabilityError> {
-    super::db::commit_semantic_transaction(tx, deadline).await
+    // The callback stays pending after a passing failure of the COMMIT and is sent again under the
+    // same id. `CommitRejected` would end it.
+    super::db::commit_holder_transaction(tx, deadline)
+        .await
+        .map_err(super::db::HolderCommitError::repeatable)
 }
 
 // SQL ARRAY order is the twelve nullable text fields at the start of TILE_ROWS.

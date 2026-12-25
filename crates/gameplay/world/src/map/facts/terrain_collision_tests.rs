@@ -95,3 +95,105 @@ fn cleared_terrain_releases_only_its_own_blocker_and_regrowth_restores_it() {
         );
     }
 }
+
+#[test]
+fn crystal_map_item_collision_uses_donor_facts_without_a_native_profile() {
+    use crate::content::native_gameplay::test_support::activated_with_loot_tables;
+    use crate::map::boot::native_item_definition;
+
+    let world =
+        crate::foundation::WorldId::decode(&[1, 0, 0, 0, 0, 1, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 1])
+            .expect("world id");
+    let (content, _) = activated_with_loot_tables(world, None);
+    let native = content.active().and_then(|active| active.native_gameplay());
+    for (id, solid, projectile) in [
+        (7705, false, false),  // Oressa buttress
+        (15487, false, false), // Manop's floor overlay
+        (1632, true, true),    // Authored closed castle door
+        (1633, false, false),  // Open castle door
+    ] {
+        let key = format!("oteryn:item.tibia.i{id}");
+        let item = native_item_definition(native, &key).expect("item definition");
+        let entry = PaletteEntry {
+            key,
+            family: Family::Item,
+            id: item.reference.get() - 1,
+            terrain: None,
+        };
+        let facts = palette_facts(&entry, &|key| native_item_definition(native, key))
+            .expect("item palette facts");
+        assert_eq!(
+            (facts.solid, facts.facts.blocks_projectile),
+            (solid, projectile),
+            "item {id}"
+        );
+    }
+}
+
+#[test]
+fn crystal_door_palette_qualifies_open_poses_and_seals_blocked_ones() -> Result<(), String> {
+    let items = |key: &str| {
+        let flags = oteryn_world_bundle::crystal_item_collision::for_key(key)?;
+        Some(ItemDefinition {
+            reference: NonZeroU32::MIN,
+            solid: Some(flags.solid),
+            blocks_projectile: flags.blocks_projectile,
+            pickupable: false,
+            door: flags.door,
+        })
+    };
+    let facts_for = |id: u32| {
+        let entry = PaletteEntry {
+            key: format!("oteryn:item.tibia.i{id}"),
+            family: Family::Item,
+            id: 0,
+            terrain: None,
+        };
+        palette_facts(&entry, &items).map_err(|error| format!("door {id}: {error:?}"))
+    };
+
+    for (id, open_id, locked, starts_open, blocks_projectile) in [
+        (1631, 1633, true, false, true),
+        (1632, 1633, false, false, true),
+        (1633, 1633, false, true, false),
+        (5733, 5734, false, false, false),
+        (5735, 5737, true, false, false),
+    ] {
+        let facts = facts_for(id)?;
+        assert_eq!(facts.solid, !starts_open, "door {id}");
+        assert_eq!(
+            facts.facts.blocks_projectile, blocks_projectile,
+            "door {id}"
+        );
+        assert!(
+            matches!(
+                facts.door,
+                PaletteDoor::Pair {
+                    locked: actual_locked,
+                    starts_open: actual_open,
+                    closed_solid: true,
+                    open_solid: false,
+                    key_forms: Some(_),
+                    open,
+                    ..
+                } if actual_locked == locked
+                    && actual_open == starts_open
+                    && open.appearance_id == open_id
+                    && !open.blocks_projectile
+            ),
+            "door {id} has unexpected pose {:?}",
+            facts.door
+        );
+    }
+
+    // Crystal's 8353 open pose blocks projectiles, and 12250 is solid.
+    for id in [8352, 12249] {
+        let facts = facts_for(id)?;
+        assert!(
+            matches!(facts.door, PaletteDoor::Sealed),
+            "door {id}: {:?}",
+            facts.door
+        );
+    }
+    Ok(())
+}

@@ -1,5 +1,43 @@
 use super::*;
 
+#[test]
+fn helheim_stair_landings_inherit_source_collision() -> Result<(), String> {
+    let source: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/world/objects/objects-02000-02499.json"
+    ))
+    .map_err(|error| error.to_string())?;
+    let records = source["records"].as_array().ok_or("WorldObject records")?;
+    for appearance in [6910, 6916] {
+        let object = format!("oteryn:world-object.tibia.i{appearance}");
+        let landing = records
+            .iter()
+            .find(|record| record["identity"]["key"] == object)
+            .ok_or_else(|| format!("missing Helheim landing {object}"))?;
+        let blocks = &landing["collision"]["blocks_movement"];
+        assert_eq!(blocks["state"], "KNOWN", "{object}");
+        assert_eq!(blocks["value"], false, "{object}");
+
+        let entry = PaletteEntry {
+            key: format!("oteryn:item.tibia.i{appearance}"),
+            family: Family::Item,
+            id: 0,
+            terrain: None,
+        };
+        let facts = palette_facts(&entry, &|_| {
+            Some(ItemDefinition {
+                reference: NonZeroU32::MIN,
+                solid: None,
+                blocks_projectile: false,
+                pickupable: false,
+                door: false,
+            })
+        })
+        .map_err(|error| format!("{object}: {error:?}"))?;
+        assert!(!facts.solid, "{object}");
+    }
+    Ok(())
+}
+
 fn surface(appearance: u16) -> Result<PaletteEntry, String> {
     let key = format!("oteryn:world-object.tibia.i{appearance}");
     let source = crate::content::qualified_static_surface(&key)
@@ -15,6 +53,45 @@ fn surface(appearance: u16) -> Result<PaletteEntry, String> {
             blocks_projectile: Some(source.blocks_projectile),
         }),
     })
+}
+
+#[test]
+fn ratha_dust_can_replace_a_placed_surface_when_absent_from_the_base_palette() -> Result<(), String>
+{
+    use crate::map::boot::tests as fixture;
+    let (bytes, _) = fixture::bundle();
+    let source = oteryn_world_bundle::bundle::read(&bytes).map_err(|error| format!("{error:?}"))?;
+    assert!(
+        !source
+            .manifest
+            .palette
+            .iter()
+            .any(|entry| entry.key.ends_with(".i44598"))
+    );
+    let facts = BundleFacts::palette(&source.manifest, fixture::items)
+        .map_err(|error| format!("{error:?}"))?;
+    let key = placement_key(
+        TilePos {
+            x: 1,
+            y: 0,
+            floor: -7,
+        },
+        0,
+    )
+    .ok_or("native placement")?;
+    let replacement = facts
+        .quest_callback_replacement(key, 44598)
+        .ok_or("Ratha dust replacement")?;
+    let source_ref = surface(44598)?
+        .id
+        .checked_add(1)
+        .and_then(NonZeroU32::new)
+        .ok_or("dust reference")?;
+    assert_eq!(replacement.appearance_id, 44598);
+    assert_eq!(replacement.definition, MapDefinition::Terrain(source_ref));
+    assert!(!replacement.pickupable);
+    assert_eq!(facts.override_blocks(replacement), Some(false));
+    Ok(())
 }
 
 #[test]

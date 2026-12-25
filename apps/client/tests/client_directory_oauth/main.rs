@@ -204,6 +204,7 @@ fn serve(script: &Mutex<Script>, mut stream: impl Read + Write) -> TestResult {
         .join(" ");
     let mut auth = "anonymous";
     let mut length = 0;
+    let mut content_type = None;
     loop {
         line.clear();
         if reader.read_line(&mut line)? == 0 || line == "\r\n" {
@@ -218,6 +219,8 @@ fn serve(script: &Mutex<Script>, mut stream: impl Read + Write) -> TestResult {
                 };
             } else if key.eq_ignore_ascii_case("content-length") {
                 length = value.trim().parse()?;
+            } else if key.eq_ignore_ascii_case("content-type") {
+                content_type = Some(value.trim().to_owned());
             }
         }
     }
@@ -232,8 +235,15 @@ fn serve(script: &Mutex<Script>, mut stream: impl Read + Write) -> TestResult {
             && let Some(url) = script.browser.last()
         {
             let auth: std::collections::HashMap<_, _> = url.query_pairs().collect();
-            let form: std::collections::HashMap<_, _> =
-                url::form_urlencoded::parse(&body).collect();
+            assert_eq!(
+                content_type.as_deref(),
+                Some("application/x-www-form-urlencoded")
+            );
+            let pairs = url::form_urlencoded::parse(&body).collect::<Vec<_>>();
+            assert_eq!(pairs.len(), 5);
+            let form: std::collections::HashMap<_, _> = pairs.into_iter().collect();
+            assert_eq!(form["grant_type"], "authorization_code");
+            assert_eq!(form["client_id"], auth["client_id"]);
             assert_eq!(form["code"], "synthetic");
             assert_eq!(form["redirect_uri"], auth["redirect_uri"]);
             let challenge = base64(&Sha256::digest(form["code_verifier"].as_bytes()))

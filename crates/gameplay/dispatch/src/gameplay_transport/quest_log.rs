@@ -17,16 +17,18 @@
 //!   since the one it projected; a committed receipt that changes what the domain shows sends a
 //!   delta.
 //!
-//! Nothing here writes. Boot composes the journal content and the admitted-session copy source.
+//! Boot composes the journal content and the admitted-session copy source.
 
 use std::sync::Arc;
+
+use crate::durability::quest_tracker::QuestTrackerEntry;
 
 use oteryn_gameplay_quests::quest::log::{ProjectedLine, QuestLogContent, QuestLogFacts};
 use oteryn_protocol_oteryn::quest_log::{
     MAX_QUEST_LINE_BYTES, MAX_QUEST_LOG_QUERIES_PER_SECOND, MAX_TRACKED_MISSIONS,
     MAX_TRACKED_QUESTS, QuestLine, QuestListEntry, QuestLog, QuestLogQuery, QuestLogView,
     QuestMission, TrackedMission, encode_quest_log, encode_quest_log_missions,
-    worst_case_line_bytes,
+    encode_quest_mission_track, worst_case_line_bytes,
 };
 use tokio::time::{Duration, Instant};
 
@@ -139,6 +141,39 @@ impl QuestLogContinuity {
         missions: TrackedMissions::NONE,
         queries: QueryWindow::EMPTY,
     };
+
+    pub(super) fn restore(
+        &mut self,
+        source: &QuestLogSource,
+        mission_tracking: bool,
+        saved: Vec<QuestTrackerEntry>,
+    ) {
+        let catalogue = source.content.0.active().quests();
+        let resolved = saved.into_iter().filter_map(|entry| {
+            let index = catalogue
+                .binary_search_by(|quest| quest.key.cmp(&entry.quest_key))
+                .ok()?;
+            let quest_index = u32::try_from(index).ok()?;
+            Some((quest_index, entry.mission))
+        });
+        if mission_tracking {
+            let pairs: Vec<_> = resolved
+                .filter_map(|(quest_index, mission)| {
+                    let (revision, mission_index) = mission?;
+                    (source.mission_revision(quest_index)? == revision).then_some(TrackedMission {
+                        quest_index,
+                        mission_index,
+                    })
+                })
+                .collect();
+            self.missions = TrackedMissions::new(&pairs).unwrap_or(TrackedMissions::NONE);
+        } else {
+            let indexes: Vec<_> = resolved
+                .filter_map(|(index, mission)| mission.is_none().then_some(index))
+                .collect();
+            self.tracked = TrackedQuests::new(&indexes).unwrap_or(TrackedQuests::NONE);
+        }
+    }
 }
 
 /// Quest log content in which every quest of every revision has a worst-case line within
@@ -147,12 +182,131 @@ impl QuestLogContinuity {
 pub struct QuestLogLines(Arc<QuestLogContent>);
 
 impl QuestLogSource {
+    fn mission_revision(&self, quest_index: u32) -> Option<&str> {
+        let active = self.content.0.active();
+        let key = &active.quests().get(usize::try_from(quest_index).ok()?)?.key;
+        Some(
+            self.copy
+                .quest_state(key)
+                .filter(|state| !state.completed)
+                .map_or(active.content_revision(), |state| {
+                    state.pinned_content_revision
+                }),
+        )
+    }
+
+    pub(super) fn saved_quest(&self, quest_index: u32) -> Option<QuestTrackerEntry> {
+        let quest = self
+            .content
+            .0
+            .active()
+            .quests()
+            .get(usize::try_from(quest_index).ok()?)?;
+        Some(QuestTrackerEntry {
+            quest_key: quest.key.clone(),
+            mission: None,
+        })
+    }
+
+    pub(super) fn saved_mission(&self, pair: TrackedMission) -> Option<QuestTrackerEntry> {
+        let mut entry = self.saved_quest(pair.quest_index)?;
+        entry.mission = Some((
+            self.mission_revision(pair.quest_index)?.to_owned(),
+            pair.mission_index,
+        ));
+        Some(entry)
+    }
+
     pub(in crate::gameplay_transport) fn titles(&self) -> Vec<(u32, String)> {
         self.content.0.titles(&*self.copy)
     }
 }
 
+pub fn with_shared_seasons(
+    mut content: QuestLogContent,
+) -> Result<QuestLogContent, oteryn_gameplay_quests::quest::log::QuestLogCatalogueError> {
+    use crate::durability::world_event::changes::seasonal::Journal;
+    use oteryn_gameplay_quests::quest::{
+        QuestTrack,
+        log::{JournalText, QuestJournal, QuestLogKind, QuestLogMission, QuestLogQuest},
+    };
+    use oteryn_gameplay_world_change::owner::seasonal::seasons;
+    for season in seasons() {
+        let track = seasonal_track(&season.key);
+        let stages = Journal::VISIBLE
+            .into_iter()
+            .map(|status| (status.stage(), JournalText::Text(status.text().to_owned())))
+            .collect();
+        content.install_projected_quest(
+            QuestLogQuest {
+                key: season.quest.clone(),
+                title: season.title.clone(),
+                kind: QuestLogKind::Storyline,
+                shown_in_quest_log: true,
+                start: Some((track.clone(), Journal::Active.stage())),
+                hide_when_completed: false,
+                missions: vec![QuestLogMission {
+                    name: "World event".into(),
+                    track: track.clone(),
+                    start_value: Journal::Active.stage(),
+                    end_value: Journal::Claimed.stage(),
+                    journal: QuestJournal::PerStage(stages),
+                }],
+            },
+            QuestTrack {
+                key: track,
+                quest: season.quest.clone(),
+                initial: 0,
+                min: 0,
+                max: Journal::Claimed.stage(),
+            },
+        )?;
+    }
+    Ok(content)
+}
+
+pub(in crate::gameplay_transport) fn seasonal_track(key: &str) -> String {
+    format!("oteryn:quest-progress/world-change-season/{key}")
+}
+
 impl QuestLogLines {
+    pub(in crate::gameplay_transport) fn receipt_progressed(
+        &self,
+        before: Option<&crate::durability::quest_state::QuestStateCopy>,
+        receipt: &crate::durability::quest_state::CommittedQuestTransition,
+    ) -> bool {
+        // The session copy can already include this commit when a lost acknowledgement
+        // is reconciled. The receipt still proves the original journal transition.
+        let direct = self
+            .0
+            .catalogues()
+            .find(|catalogue| catalogue.content_revision() == receipt.pinned_content_revision)
+            .and_then(|catalogue| {
+                catalogue
+                    .quests()
+                    .iter()
+                    .find(|quest| quest.key == receipt.quest_key)
+            })
+            .is_some_and(|quest| {
+                receipt.changes.iter().any(|change| {
+                    change.before != change.after
+                        && (quest.start.as_ref().is_some_and(|(track, start)| {
+                            *track == change.track
+                                && change.before < *start
+                                && change.after >= *start
+                        }) || quest.missions.iter().any(|mission| {
+                            mission.track == change.track
+                                && (mission.start_value..=mission.end_value).contains(&change.after)
+                        }))
+                })
+            });
+        direct
+            || before.is_some_and(|before| {
+                let mut after = before.clone();
+                after.apply(receipt) && self.0.progressed(before, &after)
+            })
+    }
+
     /// `None` (the content does not load) when any quest's worst-case line is over the bound.
     pub fn new(content: QuestLogContent) -> Option<Self> {
         let fits = content.catalogues().all(|catalogue| {
@@ -214,7 +368,7 @@ pub struct QuestLogDomain {
 pub struct QuestLogFault;
 
 /// One connection's quest log.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct QuestLogState {
     view: Option<RequestedView>,
     /// The committed copy last observed on the refresh cadence.
@@ -223,6 +377,7 @@ pub struct QuestLogState {
     sent: Vec<u8>,
     include_map_marks: bool,
     mission_tracking: bool,
+    pub(super) tracker_loaded: bool,
 }
 
 fn line(projected: ProjectedLine) -> QuestLine {
@@ -300,6 +455,32 @@ impl QuestLogState {
             include_map_marks,
         ))
         .ok()
+    }
+
+    /// Tracker automation reads the first visible, unfinished mission of one listed quest
+    /// without changing the journal view, tracking or domain revision.
+    pub(super) fn first_unfinished_mission(
+        &self,
+        observation: QuestLogObservation,
+        quest_index: u32,
+    ) -> Option<Vec<u8>> {
+        let QuestLogObservation::Changed(source) = observation else {
+            return None;
+        };
+        let content = &*source.content.0;
+        if !self.mission_tracking || !content.is_listed(&*source.copy, quest_index) {
+            return None;
+        }
+        let line = content.line(&*source.copy, quest_index)?;
+        let pair = line
+            .missions
+            .iter()
+            .find(|mission| !mission.done)
+            .map(|mission| TrackedMission {
+                quest_index,
+                mission_index: mission.index,
+            });
+        encode_quest_mission_track(pair.as_slice()).ok()
     }
 
     /// The domain 16 snapshot of a new connection: no view, the carried tracked quests, above
@@ -408,7 +589,7 @@ impl QuestLogState {
         let content = &*source.content.0;
         let (view, tracked) = match query {
             QuestLogQuery::List => (Some(RequestedView::List), continuity.tracked),
-            QuestLogQuery::ListOnly => return None,
+            QuestLogQuery::ListOnly | QuestLogQuery::FirstUnfinishedMission { .. } => return None,
             QuestLogQuery::Quest { quest_index } => {
                 if !content.is_listed(&*source.copy, *quest_index) {
                     return None;

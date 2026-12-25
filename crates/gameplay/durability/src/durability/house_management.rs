@@ -128,7 +128,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| HouseManagementError::AuthorityChanged)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -173,8 +174,9 @@ fn binding(
             expected_revision,
             members,
             guild_selectors,
+            ordered,
         } => {
-            hash.update([1]);
+            hash.update([if *ordered { 5 } else { 1 }]);
             hash.update(list.key().ok_or(HouseManagementError::Rejected)?.as_bytes());
             hash.update(expected_revision.to_be_bytes());
             for member in members {
@@ -189,8 +191,9 @@ fn binding(
             list,
             expected_revision,
             rules,
+            ordered,
         } => {
-            hash.update([4]);
+            hash.update([if *ordered { 6 } else { 4 }]);
             hash.update(list.key().ok_or(HouseManagementError::Rejected)?.as_bytes());
             hash.update(expected_revision.to_be_bytes());
             hash_guild_rules(&mut hash, rules)?;
@@ -215,18 +218,23 @@ fn hash_guild_rules(hash: &mut Sha256, rules: &[String]) -> Result<()> {
     Ok(())
 }
 
+pub(super) async fn lock_management_command(tx: &mut Tx<'_>, command: CommandRef) -> Result<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended(encode($1,'hex')||$2,168))")
+        .bind(command.game_session_id().as_bytes().as_slice())
+        .bind(command.command_id().get().to_string())
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 async fn lock_management_receipt(
     tx: &mut Tx<'_>,
     fence: &CurrentCharacterItemFence,
     request: &HouseManagementRequest,
 ) -> Result<([u8; 32], Option<u64>)> {
+    lock_management_command(tx, request.command).await?;
     let session = fence.game_session_id.as_bytes().as_slice();
     let command = request.command.command_id().get().to_string();
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended(encode($1,'hex')||$2,168))")
-        .bind(session)
-        .bind(&command)
-        .execute(&mut **tx)
-        .await?;
     let hash = binding(fence, request)?;
     if let Some(row) = sqlx::query("SELECT request_binding,result_revision::text FROM game_house_management_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
         .bind(session).bind(&command).fetch_optional(&mut **tx).await? {
@@ -237,7 +245,7 @@ async fn lock_management_receipt(
     Ok((hash, None))
 }
 
-async fn apply(
+pub(super) async fn apply(
     tx: &mut Tx<'_>,
     fence: &CurrentCharacterItemFence,
     request: &HouseManagementRequest,
@@ -276,6 +284,7 @@ async fn apply(
             expected_revision,
             members,
             guild_selectors,
+            ordered,
         } => {
             let current = numeric_u64(&property, "acl_revision")?;
             if let Some(rules) = guild_selectors {
@@ -285,13 +294,15 @@ async fn apply(
                 ) {
                     return Err(HouseManagementError::Rejected);
                 }
-                qualified_guild = Some(acl::qualify_guild_selectors(tx, request, rules).await?);
+                qualified_guild =
+                    Some(acl::qualify_guild_selectors(tx, request, rules, *ordered).await?);
             }
             acl::replace(
                 tx,
                 fence,
                 request,
                 owner == fence.character_id.as_bytes(),
+                property.try_get::<&str, _>("ownership_generation")?,
                 (*list, *expected_revision, current),
                 members,
             )
@@ -301,6 +312,7 @@ async fn apply(
             list,
             expected_revision,
             rules,
+            ordered,
         } => {
             let current = numeric_u64(&property, "acl_revision")?;
             let next = acl::next_revision(
@@ -308,12 +320,12 @@ async fn apply(
                 fence,
                 request,
                 owner == fence.character_id.as_bytes(),
-                *list,
-                *expected_revision,
-                current,
+                property.try_get::<&str, _>("ownership_generation")?,
+                (*list, *expected_revision, current),
             )
             .await?;
-            qualified_guild = Some(acl::qualify_guild_selectors(tx, request, rules).await?);
+            qualified_guild =
+                Some(acl::qualify_guild_selectors(tx, request, rules, *ordered).await?);
             next
         }
         HouseManagementAction::MoveOut { .. } | HouseManagementAction::CancelMoveOut => {
@@ -329,12 +341,14 @@ async fn apply(
         HouseManagementAction::MoveOut { .. } => (2, None),
         HouseManagementAction::CancelMoveOut => (3, None),
     };
-    sqlx::query("INSERT INTO game_house_management_receipts(game_session_id,command_id,character_id,world_id,house_key,request_binding,result_revision,action_kind,list_key) VALUES(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5,$6,$7::text::numeric,$8,$9)")
-        .bind(session).bind(&command).bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).bind(house).bind(hash.as_slice()).bind(revision.to_string()).bind(kind).bind(list_key).execute(&mut **tx).await?;
+    let original_generation: String = sqlx::query_scalar("INSERT INTO game_house_management_receipts(game_session_id,command_id,character_id,world_id,house_key,request_binding,result_revision,action_kind,list_key) VALUES(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5,$6,$7::text::numeric,$8,$9) RETURNING connection_generation::text")
+        .bind(session).bind(&command).bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).bind(house).bind(hash.as_slice()).bind(revision.to_string()).bind(kind).bind(list_key).fetch_one(&mut **tx).await?;
+    if original_generation.parse::<u64>().ok() != Some(fence.connection_generation.get()) {
+        return Err(HouseManagementError::Rejected);
+    }
     if let Some(rules) = qualified_guild {
-        sqlx::query("SELECT game_house_management_guild_acl_advance(encode($1,'hex')::uuid,$2::text::numeric,$3::text::numeric,$4)")
-            .bind(session).bind(&command).bind(fence.connection_generation.get().to_string())
-            .bind(rules).execute(&mut **tx).await?;
+        sqlx::query("SELECT game_house_management_guild_acl_advance(encode($1,'hex')::uuid,$2::text::numeric,$3)")
+            .bind(session).bind(&command).bind(rules).execute(&mut **tx).await?;
     } else if kind == 1 {
         sqlx::query(
             "SELECT game_house_management_acl_advance(encode($1,'hex')::uuid,$2::text::numeric)",

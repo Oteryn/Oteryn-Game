@@ -493,9 +493,9 @@ async fn capture(
         return Ok(None);
     };
     let experience: i64 = progression.try_get("total_experience")?;
-    let build=sqlx::query("SELECT vocation,magic_level,mana_spent,fist_level,fist_tries,club_level,club_tries,sword_level,sword_tries,axe_level,axe_tries,distance_level,distance_tries,shielding_level,shielding_tries,fishing_level,fishing_tries FROM game_character_build_state WHERE character_id=$1::uuid FOR SHARE")
+    let build=sqlx::query(concat!("SELECT b.vocation,b.magic_level,b.mana_spent,b.fist_level,b.fist_tries,b.club_level,b.club_tries,b.sword_level,b.sword_tries,b.axe_level,b.axe_tries,b.distance_level,b.distance_tries,b.shielding_level,b.shielding_tries,b.fishing_level,b.fishing_tries, ",durable_build_binding_column!()," FROM game_character_build_state b WHERE b.character_id=$1::uuid FOR SHARE OF b"))
         .bind(character).fetch_optional(&mut **tx).await?
-        .as_ref().map(|row|super::super::character_build::DurableBuildState::stored(row,"vocation","")).transpose()?.unwrap_or_default();
+        .as_ref().map(super::super::character_build::DurableBuildState::stored_with_mana_policy).transpose()?.unwrap_or_default();
     let vocation = build.vocation().to_owned();
     let vocation_id = match vocation.as_str() {
         "druid" | "elder_druid" => 1,
@@ -558,40 +558,9 @@ async fn capture(
             &content,
         )
         .map_err(|_| DurabilityError::InvalidStoredState)?;
-    let mut skills = Vec::with_capacity(8);
-    let mut families = [build.magic(); 8];
-    families[1..].copy_from_slice(&build.skills());
-    for (family, (key, (stored, progress))) in [
-        "magic",
-        "fist",
-        "club",
-        "sword",
-        "axe",
-        "distance",
-        "shielding",
-        "fishing",
-    ]
-    .into_iter()
-    .zip(families)
-    .enumerate()
-    {
-        let Some(next) = stored.checked_add(1) else {
-            return Ok(None);
-        };
-        let Some(required) = formula.required(&vocation, family, next).filter(|n| *n > 0) else {
-            return Ok(None);
-        };
-        if progress >= required {
-            return Ok(None);
-        }
-        let bps = (u128::from(progress) * 10000 / u128::from(required)) as u16;
-        skills.push(Skill {
-            key: key.to_owned(),
-            level: stored.to_string(),
-            progress_bps: bps,
-        });
-    }
-    skills.sort_by(|a, b| a.key.cmp(&b.key));
+    let Some(skills) = snapshot_skills(&formula, &build) else {
+        return Ok(None);
+    };
     let blessings:Vec<String>=sqlx::query_scalar("SELECT blessing_key FROM game_character_blessings WHERE character_id=$1::uuid ORDER BY blessing_key LIMIT 33 FOR SHARE").bind(character).fetch_all(&mut **tx).await?;
     if blessings.len() > 32 || blessings.iter().any(|key| !key_valid(key, 128)) {
         return Ok(None);
@@ -848,7 +817,7 @@ fn verify_signed(raw: &[u8], public: &[u8; 32]) -> bool {
 async fn register_trust(tx: &mut Tx<'_>, p: &Policy) -> Result<bool, DurabilityError> {
     // A restored configuration cannot re-authorize signing keys implicitly. The
     // operator must provision the trust set for this admitted recovery generation.
-    let generation: Option<String> = sqlx::query_scalar("SELECT recovery_generation::text FROM game_character_recovery_admissions ORDER BY recovery_generation DESC LIMIT 1 FOR SHARE")
+    let generation: Option<String> = sqlx::query_scalar("SELECT recovery_generation::text FROM game_character_recovery_admissions ORDER BY game_character_recovery_admissions.recovery_generation DESC LIMIT 1 FOR SHARE")
         .fetch_optional(&mut **tx)
         .await?;
     if !matches!(
@@ -964,9 +933,83 @@ fn decode_hex<const N: usize>(text: &str) -> Option<[u8; N]> {
     Some(value)
 }
 
+/// The eight family rows of a capture, each progress measured against the curve that encodes
+/// the stored build (a legacy mana build keeps its pre-Wiki magic curve).
+fn snapshot_skills(
+    formula: &dyn BuildFormula,
+    build: &super::super::character_build::DurableBuildState,
+) -> Option<Vec<Skill>> {
+    let mut skills = Vec::with_capacity(8);
+    let mut families = [build.magic(); 8];
+    families[1..].copy_from_slice(&build.skills());
+    for (family, (key, (stored, progress))) in [
+        "magic",
+        "fist",
+        "club",
+        "sword",
+        "axe",
+        "distance",
+        "shielding",
+        "fishing",
+    ]
+    .into_iter()
+    .zip(families)
+    .enumerate()
+    {
+        let next = stored.checked_add(1)?;
+        let required = formula
+            .stored_required(build.legacy_mana(), build.vocation(), family, next)
+            .filter(|n| *n > 0)?;
+        if progress >= required {
+            return None;
+        }
+        let bps = (u128::from(progress) * 10000 / u128::from(required)) as u16;
+        skills.push(Skill {
+            key: key.to_owned(),
+            level: stored.to_string(),
+            progress_bps: bps,
+        });
+    }
+    skills.sort_by(|a, b| a.key.cmp(&b.key));
+    Some(skills)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snapshot_skills_measure_magic_against_the_stored_mana_encoding()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let formula =
+            oteryn_gameplay_content::content::training_formula::CompiledTrainingFormula::from_profile(
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../../tools/content-schema/native-gameplay/build-training.json"
+                )),
+                "content-1",
+            )
+            .map_err(|error| format!("{error:?}"))?;
+        let build = super::super::super::character_build::DurableBuildState::new(
+            "monk",
+            (1, 2040),
+            [(10, 0); 7],
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        assert_eq!(formula.legacy_mana_required("monk", 2), Some(2079));
+        assert_eq!(formula.required("monk", 0, 2), Some(2000));
+        // A legacy build at 2040 of 2079 is valid and keeps its own curve.
+        let skills = snapshot_skills(&formula, &build.clone().with_legacy_mana(true))
+            .ok_or("legacy build is capturable")?;
+        let magic = skills
+            .iter()
+            .find(|skill| skill.key == "magic")
+            .ok_or("magic row")?;
+        assert_eq!((magic.level.as_str(), magic.progress_bps), ("1", 9812));
+        // The same progress under the Wiki curve is past the next level and is not a stored state.
+        assert!(snapshot_skills(&formula, &build.with_legacy_mana(false)).is_none());
+        Ok(())
+    }
     #[test]
     fn snapshot_fixture_signature_hash_and_domain_are_exact()
     -> Result<(), Box<dyn std::error::Error>> {
@@ -1036,3 +1079,6 @@ mod key_file_tests {
         result
     }
 }
+
+#[cfg(test)]
+mod trust_generation_tests;

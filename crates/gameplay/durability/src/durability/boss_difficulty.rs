@@ -56,7 +56,7 @@ impl DurabilityRoot {
         let payload = payload.to_vec();
         let guards = AdmissionGuardStore::from_root(self.clone());
         let admissions = super::fresh_admission::FreshAdmissionStore::from_root(self.clone());
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
@@ -133,8 +133,11 @@ async fn open(
     progress_details: bool,
 ) -> Result<Reply> {
     let revision: Option<String> = sqlx::query_scalar(
-        "SELECT content_revision FROM game_boss_room_catalogue WHERE boss_key=$1 AND enabled FOR SHARE"
-    ).bind(boss_key).fetch_optional(&mut **tx).await?;
+        "SELECT content_revision FROM game_boss_room_catalogue_read_locked($1,false)",
+    )
+    .bind(boss_key)
+    .fetch_optional(&mut **tx)
+    .await?;
     let Some(content_revision) = revision else {
         return Ok(Reply::Refused {
             context: None,
@@ -200,8 +203,11 @@ async fn act(
     let boss_key: String = row.try_get("boss_key")?;
     let content_revision: String = row.try_get("content_revision")?;
     let current: Option<String> = sqlx::query_scalar(
-        "SELECT content_revision FROM game_boss_room_catalogue WHERE boss_key=$1 AND enabled FOR SHARE"
-    ).bind(&boss_key).fetch_optional(&mut **tx).await?;
+        "SELECT content_revision FROM game_boss_room_catalogue_read_locked($1,false)",
+    )
+    .bind(&boss_key)
+    .fetch_optional(&mut **tx)
+    .await?;
     if current.as_ref() != Some(&content_revision) {
         return Ok(refusal(Refusal::ContentChanged));
     }

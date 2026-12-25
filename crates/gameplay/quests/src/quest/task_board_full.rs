@@ -3,7 +3,10 @@
 //! Reference: Crystal `201189f871d23597b82caf88fd611454a2ddefb8`,
 //! `src/io/ioweeklytasks.cpp` and `src/io/iobountytasks.cpp`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::OnceLock,
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -11,14 +14,16 @@ use super::{BOUNTY_POINTS, ELITE_BOUNTY_POINTS, POINTS, TALISMAN_PATHS};
 
 #[path = "task_board_catalogue.rs"]
 mod catalogue;
-pub use catalogue::{DELIVERY_ITEMS, SHOP_OFFERS, TaskBoardShopKind, TaskBoardShopOffer};
+pub use catalogue::{
+    DELIVERY_ITEMS, RETIRED_DELIVERY_ITEMS, SHOP_OFFERS, TaskBoardShopKind, TaskBoardShopOffer,
+    WeeklyDeliveryItem,
+};
 
 #[path = "task_board_elite.rs"]
 pub mod elite;
 
 pub const SOULSEALS: &str = "oteryn:taskboard/weekly/soulseals";
 pub const BOARD_REVISION: &str = "oteryn:taskboard/weekly/board-revision";
-pub const TALISMAN_PURCHASE_GOLD: u64 = 5_000;
 /// Crystal iobountytasks.hpp:143; PR #2764 ANSWER 6543406906 rejects wrapping.
 pub const MAX_BOUNTY_POINTS: u32 = u32::MAX;
 /// Crystal ioweeklytasks.hpp:148; independent of the historical 1e9 track bound.
@@ -229,7 +234,6 @@ pub struct TaskBoardContext<'a> {
     pub period: i64,
     pub reset_day: Option<i64>,
     pub creatures: &'a [TaskBoardCreature],
-    pub available_gold: u64,
     /// Existing durable bounty-reroll resource balance.
     pub reroll_tokens: u64,
 }
@@ -271,7 +275,9 @@ pub enum TaskBoardAction {
     BuyShop {
         offer: u16,
     },
-    BuyTalisman,
+    /// Preserve the action identity for historical purchase receipts.
+    #[serde(rename = "BuyTalisman")]
+    RetiredTalismanPurchase,
     UpgradeTalisman {
         path: u8,
     },
@@ -318,7 +324,6 @@ pub struct TaskBoardEffects {
     pub weekly_completions: u8,
     pub consume_items: Vec<TaskBoardItemQuantity>,
     pub grant_items: Vec<TaskBoardItemQuantity>,
-    pub gold_cost: u64,
     pub reroll_tokens_spent: u32,
     pub reroll_tokens_granted: u32,
     pub outfit: Option<(u16, u8)>,
@@ -506,7 +511,9 @@ fn apply_inner(
             board.elite = *enabled;
         }
         TaskBoardAction::Query => {}
-        TaskBoardAction::RefuseLegacy { .. } => return Err(TaskBoardRefusal::RetiredAction),
+        TaskBoardAction::RetiredTalismanPurchase | TaskBoardAction::RefuseLegacy { .. } => {
+            return Err(TaskBoardRefusal::RetiredAction);
+        }
         TaskBoardAction::StartWeekly { difficulty } => {
             require_level(context.level, *difficulty)?;
             if data.weekly.as_ref().is_some_and(|board| !board.finished) {
@@ -555,7 +562,7 @@ fn apply_inner(
             }
         }
         TaskBoardAction::SelectBounty { slot } => {
-            if data.bounty.state != BountyStatus::Selection {
+            if !context.has_vocation || data.bounty.state != BountyStatus::Selection {
                 return Err(TaskBoardRefusal::WrongState);
             }
             let mut task = data
@@ -621,6 +628,10 @@ fn apply_inner(
             data.bounty.difficulty = *difficulty;
         }
         TaskBoardAction::RerollBounty => {
+            // Keep completed rewards available to ClaimBounty.
+            if !context.has_vocation || data.bounty.state == BountyStatus::Completed {
+                return Err(TaskBoardRefusal::WrongState);
+            }
             // Preserve the saved difficulty. New Master rolls enforce the winter level gate.
             if context.reroll_tokens == 0 {
                 return Err(TaskBoardRefusal::InsufficientResources);
@@ -665,16 +676,6 @@ fn apply_inner(
             slot.unlocked = true;
         }
         TaskBoardAction::BuyShop { offer } => buy_shop(data, balances, *offer, &mut effects)?,
-        TaskBoardAction::BuyTalisman => {
-            if context.available_gold < TALISMAN_PURCHASE_GOLD {
-                return Err(TaskBoardRefusal::InsufficientResources);
-            }
-            effects.gold_cost = TALISMAN_PURCHASE_GOLD;
-            effects.grant_items.push(TaskBoardItemQuantity {
-                item_id: 51_978,
-                amount: 1,
-            });
-        }
         TaskBoardAction::UpgradeTalisman { path } => {
             let level = balances
                 .talisman_levels
@@ -788,6 +789,17 @@ fn required_kills(
     }
 }
 
+/// Global Weekly Tasks: Master draws from its own creature table, not from Prey stars.
+pub(in crate::quest) fn master_creatures() -> &'static BTreeSet<&'static str> {
+    static MASTER_CREATURES: OnceLock<BTreeSet<&str>> = OnceLock::new();
+    MASTER_CREATURES.get_or_init(|| {
+        include_str!("../../../../../content/quests/weekly-master-creatures.txt")
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .collect()
+    })
+}
+
 fn fill_weekly(
     board: &mut WeeklyBoard,
     expansion: bool,
@@ -797,12 +809,18 @@ fn fill_weekly(
 ) -> Result<(), TaskBoardRefusal> {
     let kill_slots = if expansion { 8 } else { 5 };
     let delivery_slots = if expansion { 9 } else { 6 };
+    let master = (board.difficulty == 3).then(master_creatures);
     let mut candidates: Vec<_> = creatures
         .iter()
         .filter(|creature| {
-            eligible(creature)
-                && stars_match(board.difficulty, creature.bestiary_stars, expansion_fill)
-                && !board.kills.iter().any(|task| task.race == creature.race)
+            let eligible = master.map_or_else(
+                || {
+                    eligible(creature)
+                        && stars_match(board.difficulty, creature.bestiary_stars, expansion_fill)
+                },
+                |pool| pool.contains(creature.race.as_str()),
+            );
+            eligible && !board.kills.iter().any(|task| task.race == creature.race)
         })
         .collect();
     if candidates.len() < kill_slots - board.kills.len() {
@@ -841,7 +859,7 @@ fn fill_weekly(
         let item = available.swap_remove(index);
         board.deliveries.push(WeeklyDeliveryTask {
             item_id: item.item_id,
-            required: item.amount,
+            required: random(draw, *item.quantity.start(), *item.quantity.end())?,
             delivered: false,
         });
     }
@@ -963,6 +981,49 @@ fn set_list(
     }
     *target = race.map(str::to_owned);
     Ok(())
+}
+
+/// The kills that a board still counts, see [`credit_kill`]. It may name a kill that changes
+/// nothing, but never leaves out one that does.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WantedKills {
+    any: bool,
+    races: BTreeSet<String>,
+}
+
+impl WantedKills {
+    #[must_use]
+    pub fn contains(&self, race: &str) -> bool {
+        self.any || self.races.contains(race)
+    }
+}
+
+impl TaskBoardData {
+    /// `period` is the running week, see [`settle_period`].
+    #[must_use]
+    pub fn wanted_kills(&self, period: Option<i64>) -> WantedKills {
+        let mut wanted = WantedKills::default();
+        if let Some(board) = self.weekly.as_ref().filter(|board| !board.finished) {
+            // Any kill in a later week pays this board.
+            wanted.any = period != Some(board.period) || board.any_kills < board.any_required;
+            let open = board
+                .kills
+                .iter()
+                .filter(|task| task.current < task.required);
+            wanted.races.extend(open.map(|task| task.race.clone()));
+        }
+        if self.bounty.state == BountyStatus::Active {
+            match &self.bounty.active {
+                Some(task) if task.current < task.required => {
+                    wanted.races.insert(task.race.clone());
+                }
+                Some(_) => {}
+                // The credit refuses such a board.
+                None => wanted.any = true,
+            }
+        }
+        wanted
+    }
 }
 
 fn credit_kill(

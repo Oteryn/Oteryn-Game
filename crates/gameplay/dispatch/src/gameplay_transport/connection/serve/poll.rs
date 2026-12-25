@@ -2,7 +2,7 @@
 
 use super::*;
 
-const PERIODIC_REFRESHES: u8 = 6;
+const PERIODIC_REFRESHES: u8 = 9;
 
 pub(super) enum Next {
     Frame(std::io::Result<Vec<u8>>),
@@ -11,11 +11,15 @@ pub(super) enum Next {
     StepDue(ParkWake),
     Probe,
     ServerMessage,
+    PartyNotice,
+    PartyIcons,
     Serene,
     QuestLog,
     Chat,
+    ChatLines,
     Visibility,
     Combat,
+    CombatUnlock,
     Chase,
     TargetMove,
     Npc,
@@ -31,11 +35,15 @@ impl Next {
             Self::StepDue(_) => "step_due",
             Self::Probe => "probe",
             Self::ServerMessage => "server_message",
+            Self::PartyNotice => "party_notice",
+            Self::PartyIcons => "party_icons",
             Self::Serene => "serene",
             Self::QuestLog => "quest_log",
             Self::Chat => "chat",
+            Self::ChatLines => "chat_lines",
             Self::Visibility => "visibility",
             Self::Combat => "combat",
+            Self::CombatUnlock => "combat_unlock",
             Self::Chase => "chase",
             Self::TargetMove => "target_move",
             Self::Npc => "npc",
@@ -48,6 +56,27 @@ pub(super) async fn next<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
     authority: &A,
     session: &mut ServeState,
 ) -> Next {
+    if session
+        .admitted
+        .continuity
+        .combat
+        .sent
+        .is_some_and(|state| state.in_fight)
+    {
+        if session.combat_unlock_due.is_none() {
+            session.combat_unlock_due = authority
+                .combat_unlock_deadline(session.actor, session.admitted.game_session_id)
+                .await;
+        }
+    } else {
+        session.combat_unlock_due = None;
+    }
+    if session
+        .combat_unlock_due
+        .is_some_and(|due| due <= tokio::time::Instant::now())
+    {
+        return Next::CombatUnlock;
+    }
     next_with_held(stream, authority, session, 0).await
 }
 
@@ -60,6 +89,7 @@ pub(super) async fn next_with_held<
     session: &mut ServeState,
     held_offset: usize,
 ) -> Next {
+    let combat_unlock_due = session.combat_unlock_due;
     // All futures are cancel-safe: the frame reader keeps partial bytes and a dropped
     // interval tick is not consumed. After periodic work, give ready input one turn
     // before timers: a slow refresh can otherwise remain due and starve even probe ACKs.
@@ -85,6 +115,21 @@ pub(super) async fn next_with_held<
         let mut tick = std::pin::pin!(session.cadence.tick());
         let mut server_message =
             std::pin::pin!(authority.server_messages_changed(session.admitted));
+        let mut party_icons_changed = std::pin::pin!(async {
+            if let Some(updates) = session.party_icon_updates.as_mut()
+                && updates.changed().await.is_ok()
+            {
+                return;
+            }
+            std::future::pending::<()>().await;
+        });
+        let party_icons_retry_at = session.party_icons_retry_at;
+        let mut party_icons_retry = std::pin::pin!(async {
+            match party_icons_retry_at {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending().await,
+            }
+        });
         let mut serene_tick = std::pin::pin!(async {
             match session.serene.as_mut() {
                 Some(timer) => timer.tick().await,
@@ -103,8 +148,25 @@ pub(super) async fn next_with_held<
                 None => std::future::pending().await,
             }
         });
+        let mut chat_relay = std::pin::pin!(async {
+            if session
+                .selected_capabilities
+                .domain_selected(STATE_DOMAIN_CHAT)
+                && let Some(wake) = authority.chat_relay_wake(session.admitted.game_session_id)
+            {
+                wake.notified().await;
+            } else {
+                std::future::pending().await
+            }
+        });
         let mut visibility_tick = std::pin::pin!(async {
             match session.visibility_refresh.as_mut() {
+                Some(refresh) => refresh.tick().await,
+                None => std::future::pending().await,
+            }
+        });
+        let mut party_notice_tick = std::pin::pin!(async {
+            match session.party_notice_refresh.as_mut() {
                 Some(refresh) => refresh.tick().await,
                 None => std::future::pending().await,
             }
@@ -112,6 +174,12 @@ pub(super) async fn next_with_held<
         let mut npc_tick = std::pin::pin!(async {
             match session.npc_refresh.as_mut() {
                 Some(refresh) => refresh.tick().await,
+                None => std::future::pending().await,
+            }
+        });
+        let mut combat_unlock = std::pin::pin!(async {
+            match combat_unlock_due {
+                Some(due) => tokio::time::sleep_until(due).await,
                 None => std::future::pending().await,
             }
         });
@@ -135,9 +203,6 @@ pub(super) async fn next_with_held<
         });
         let input_after_refresh = session.input_after_refresh;
         let mut input = |context: &mut std::task::Context<'_>| {
-            if let std::task::Poll::Ready(wake) = step_due.as_mut().poll(context) {
-                return Some(Next::StepDue(wake));
-            }
             // CHASE-1: one ready client frame is read before a due chase step, so a client
             // step wins over the chase (RANGED-0 §8) and is never paced behind it; after
             // that frame the due chase step runs before the next one.
@@ -162,6 +227,14 @@ pub(super) async fn next_with_held<
             None
         };
         let next = std::future::poll_fn(|context| {
+            if combat_unlock.as_mut().poll(context).is_ready() {
+                return std::task::Poll::Ready(Next::CombatUnlock);
+            }
+            // A ready buffered command already owns the next result and may
+            // have only its reserved refusal window left.
+            if let std::task::Poll::Ready(wake) = step_due.as_mut().poll(context) {
+                return std::task::Poll::Ready(Next::StepDue(wake));
+            }
             if input_after_refresh && let Some(next) = input(context) {
                 return std::task::Poll::Ready(next);
             }
@@ -173,19 +246,38 @@ pub(super) async fn next_with_held<
             }
             // A refresh (or its following input turn) may outlast the timer's period.
             // Rotate only after selecting a refresh: every continuously ready timer gets
-            // a turn within six refresh selections, even when Serene is always overdue.
+            // a turn within nine refresh selections, even when Serene is always overdue.
             // Probe/server-message priority and the one input turn remain above this ring.
             for offset in 0..PERIODIC_REFRESHES {
                 let refresh = (session.next_periodic_refresh + offset) % PERIODIC_REFRESHES;
                 let (next, ready) = match refresh {
-                    0 => (Next::Serene, serene_tick.as_mut().poll(context)),
-                    1 => (Next::QuestLog, quest_log_tick.as_mut().poll(context)),
-                    2 => (Next::Chat, chat_tick.as_mut().poll(context)),
-                    3 => (Next::Visibility, visibility_tick.as_mut().poll(context)),
-                    4 => (Next::Combat, combat_tick.as_mut().poll(context)),
-                    _ => (Next::Npc, npc_tick.as_mut().poll(context)),
+                    0 => (Next::Serene, serene_tick.as_mut().poll(context).is_ready()),
+                    1 => (
+                        Next::QuestLog,
+                        quest_log_tick.as_mut().poll(context).is_ready(),
+                    ),
+                    2 => (Next::Chat, chat_tick.as_mut().poll(context).is_ready()),
+                    3 => (
+                        Next::Visibility,
+                        visibility_tick.as_mut().poll(context).is_ready(),
+                    ),
+                    4 => (Next::Combat, combat_tick.as_mut().poll(context).is_ready()),
+                    5 => (Next::Npc, npc_tick.as_mut().poll(context).is_ready()),
+                    6 => (
+                        Next::PartyIcons,
+                        party_icons_changed.as_mut().poll(context).is_ready()
+                            || party_icons_retry.as_mut().poll(context).is_ready(),
+                    ),
+                    7 => (
+                        Next::PartyNotice,
+                        party_notice_tick.as_mut().poll(context).is_ready(),
+                    ),
+                    _ => (
+                        Next::ChatLines,
+                        chat_relay.as_mut().poll(context).is_ready(),
+                    ),
                 };
-                if ready.is_ready() {
+                if ready {
                     session.next_periodic_refresh = (refresh + 1) % PERIODIC_REFRESHES;
                     return std::task::Poll::Ready(next);
                 }
@@ -200,11 +292,15 @@ pub(super) async fn next_with_held<
             next,
             Next::Probe
                 | Next::ServerMessage
+                | Next::PartyNotice
+                | Next::PartyIcons
                 | Next::Serene
                 | Next::QuestLog
                 | Next::Chat
+                | Next::ChatLines
                 | Next::Visibility
                 | Next::Combat
+                | Next::CombatUnlock
                 | Next::Npc
         );
         next

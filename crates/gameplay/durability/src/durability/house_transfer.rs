@@ -25,6 +25,11 @@ use sqlx::{Postgres, Row, Transaction};
 mod admission;
 mod recovery;
 pub use admission::HouseAdmissionRead;
+#[derive(Clone, Copy)]
+pub enum HouseEntranceDoor {
+    AuthoredOpen,
+    RequiresAcl(i8),
+}
 pub use recovery::HouseTransferRecovery;
 
 /// Native destination facts selected while the source actor is frozen. All
@@ -56,15 +61,20 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
         mut request: HouseTransferRequest,
+        entrance_door: Option<HouseEntranceDoor>,
         capabilities: CurrentCapabilityCheck,
     ) -> Result<HouseTransferOutcome, DurabilityError> {
+        if request.ack.house.is_some() != entrance_door.is_some() {
+            return Err(DurabilityError::Unavailable);
+        }
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let root = self.clone();
         let result = self
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -75,6 +85,22 @@ impl DurabilityRoot {
                     }
                     if let Some(refusal) = prepare(&mut tx, &node, &mut request).await? {
                         return Ok(HouseTransferOutcome::Refused(refusal));
+                    }
+                    if let Some(HouseEntranceDoor::RequiresAcl(floor)) = entrance_door {
+                        let [x, y, _] = request.ack.position;
+                        let doors = super::house_interior::read_house_door_access(
+                            &mut tx,
+                            &request.house,
+                            &request.fence,
+                        )
+                        .await?;
+                        if !doors.permits(
+                            u16::try_from(x).map_err(|_| DurabilityError::Unavailable)?,
+                            u16::try_from(y).map_err(|_| DurabilityError::Unavailable)?,
+                            floor,
+                        ) {
+                            return Ok(HouseTransferOutcome::Refused(HouseEntryRefusal::NoAccess));
+                        }
                     }
                     let payload = encode_house_transfer_ack(&request.ack)
                         .map_err(|_| DurabilityError::Unavailable)?;
@@ -265,6 +291,12 @@ async fn apply(
         let revision = unused_session_revision(tx, character, session).await?;
         sqlx::query("UPDATE game_durability_reconnect_attempts SET state=4 WHERE game_session_id=encode($1,'hex')::uuid AND state IN (1,5)")
             .bind(fence.game_session_id.as_bytes().as_slice()).execute(&mut **tx).await?;
+        super::session_end::record_session_release(
+            tx,
+            fence.game_session_id.as_bytes(),
+            super::session_end::SessionRelease::HouseExit,
+        )
+        .await?;
         let terminal = sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state=3,current_transport_ref=NULL,prepared_attempt_ref=NULL WHERE game_session_id=encode($1,'hex')::uuid AND session_state IN (1,2)")
             .bind(fence.game_session_id.as_bytes().as_slice()).execute(&mut **tx).await?;
         if terminal.rows_affected() != 1 {

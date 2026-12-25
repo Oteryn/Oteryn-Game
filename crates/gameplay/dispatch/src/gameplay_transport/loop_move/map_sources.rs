@@ -6,13 +6,17 @@ pub(super) async fn observe(
     actor: ExactActorRef,
     fence: Option<CurrentCharacterItemFence>,
     target: ItemKey,
+    house_capacity_v2: bool,
 ) -> Option<ContainerObservation> {
     let fence = fence?;
     let _permit = admission.optional_spell_lane_permit().await?;
     let sessions = super::super::FreshAdmissionStore::from_root(admission.root.clone());
+    // A busy holder cannot establish that an immutable map handle has gone stale;
+    // it flags the enclosing attempt for a retry outside the lane.
     let current = sessions
         .current_session_at(fence.game_session_id)
         .await
+        .map_err(super::super::flag_checkout)
         .ok()?
         .0;
     if current.session_state() != super::super::GameSessionState::Active
@@ -99,7 +103,11 @@ pub(super) async fn observe(
         physical_capacity,
         facts.pickupable,
         children.len(),
-        MAX_CONTAINER_VIEW_ENTRIES,
+        if house_capacity_v2 {
+            oteryn_protocol_oteryn::container_tree::MAX_HOUSE_CONTAINER_VIEW_ENTRIES
+        } else {
+            MAX_CONTAINER_VIEW_ENTRIES
+        },
     )?;
     let entries = children
         .into_iter()
@@ -120,6 +128,7 @@ pub(super) async fn observe(
     let current = sessions
         .current_session_at(fence.game_session_id)
         .await
+        .map_err(super::super::flag_checkout)
         .ok()?
         .0;
     if current.session_state() != super::super::GameSessionState::Active
@@ -134,6 +143,7 @@ pub(super) async fn observe(
         return Some(ContainerObservation::Gone);
     }
     Some(ContainerObservation::Container {
+        carried: false,
         parent,
         capacity,
         entries,

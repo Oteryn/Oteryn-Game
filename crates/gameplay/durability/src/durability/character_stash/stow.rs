@@ -179,7 +179,7 @@ pub(super) async fn plan(
     let parent = first.parent.clone();
     let amount = inputs.iter().map(|input| input.count).sum::<u32>();
     let (before, previous) = balance(tx, fence, &definition).await?;
-    if let Err(refusal) = check_stow_capacity(tx, fence, before, amount).await? {
+    if let Err(refusal) = check_stow_capacity(before, amount) {
         return Ok(Err(refusal));
     }
     let entry = sqlx::query_scalar("SELECT game_character_uuid_v7()::text")

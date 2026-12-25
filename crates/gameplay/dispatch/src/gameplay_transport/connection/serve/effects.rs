@@ -12,26 +12,11 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    if let Some(observation) = outcome.moved_to
-        && moved_step_frames(
-            stream,
-            authority,
-            session.actor,
-            &mut session.admitted,
-            session.visibility.as_mut(),
-            session.item_view.as_mut(),
-            session.container_views.as_mut(),
-            session.world_map.as_mut(),
-            session.generation,
-            &mut session.sequence,
-            &mut session.revision,
-            &mut session.appearances,
-            observation,
-        )
-        .await
-        .is_none()
-    {
-        return Err(ServeEnd::Disconnected);
+    if let Some(observation) = outcome.moved_to {
+        publish_position(stream, authority, session, observation).await?;
+    }
+    if outcome.disposition == StepDisposition::Moved {
+        movement_vitals(stream, authority, session).await?;
     }
     refresh_newhaven_inventory(
         stream,
@@ -43,7 +28,7 @@ where
         &mut session.sequence,
     )
     .await
-    .ok_or(ServeEnd::Disconnected)?;
+    .ok_or_else(|| command::disconnected("effects.step.tutorial_notice", "none"))?;
     if tutorial_notices_transport::emit(
         stream,
         authority,
@@ -53,7 +38,57 @@ where
     .await
     .is_none()
     {
-        return Err(ServeEnd::Disconnected);
+        return Err(command::disconnected("effects.step.refresh_vitals", "none"));
+    }
+    Ok(())
+}
+
+pub(super) async fn publish_position<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+    observation: WorldSpatialObservation,
+) -> Result<(), ServeEnd> {
+    if moved_step_frames(
+        stream,
+        authority,
+        session.actor,
+        &mut session.admitted,
+        session.visibility.as_mut(),
+        session.item_view.as_mut(),
+        session.container_views.as_mut(),
+        session.world_map.as_mut(),
+        session.generation,
+        &mut session.sequence,
+        &mut session.revision,
+        &mut session.appearances,
+        observation,
+    )
+    .await
+    .is_none()
+    {
+        return Err(command::disconnected("effects.step.spatial", "none"));
+    }
+    session.own_spatial = observation;
+    Ok(())
+}
+
+pub(super) async fn movement_vitals<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+) -> Result<(), ServeEnd> {
+    if session.admitted.continuity.vitals_revision != 0
+        && let Some((revision, value)) = authority
+            .observe_movement_vitals(session.actor, session.admitted)
+            .await
+    {
+        inventory_capacity::reread_after_vitals(session, &value);
+        if revision > session.admitted.continuity.vitals_revision
+            && vitals_delta_publishable(&value, session.death_occurrence_selected())
+        {
+            write_vitals(stream, session, revision, &value).await?;
+        }
     }
     Ok(())
 }
@@ -85,23 +120,57 @@ where
             .filter(publishable)
             .or(outcome.vitals.filter(publishable))
     {
-        let Some((delta_sequence, delta)) = vitals_delta(
-            session.generation,
-            session.sequence,
-            session.admitted.continuity.vitals_revision,
-            to,
-            &value,
-            session.death_occurrence_selected(),
-        ) else {
-            return Err(ServeEnd::Disconnected);
-        };
-        session.sequence = delta_sequence;
-        session.admitted.continuity.server_sequence = session.sequence;
-        if write_frame(stream, &delta).await.is_err() {
-            return Err(ServeEnd::Disconnected);
-        }
-        session.admitted.continuity.vitals_revision = to;
+        write_vitals(stream, session, to, &value).await?;
     }
+    refresh_newhaven_inventory(
+        stream,
+        authority,
+        session.actor,
+        &mut session.admitted,
+        session.item_view.as_mut(),
+        session.container_views.as_mut(),
+        &mut session.sequence,
+    )
+    .await
+    .ok_or_else(|| command::disconnected("effects.spell.inventory", "none"))?;
+    if outcome.disposition == SpellCastDisposition::Rejected {
+        tutorial_notices_transport::emit(
+            stream,
+            authority,
+            &mut session.admitted,
+            &mut session.sequence,
+        )
+        .await
+        .ok_or(ServeEnd::Disconnected)?;
+    }
+    Ok(())
+}
+
+async fn write_vitals<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    session: &mut ServeState,
+    to: u64,
+    value: &ActorVitals,
+) -> Result<(), ServeEnd> {
+    let Some((delta_sequence, delta)) = vitals_delta(
+        session.generation,
+        session.sequence,
+        session.admitted.continuity.vitals_revision,
+        to,
+        value,
+        session.death_occurrence_selected(),
+    ) else {
+        return Err(ServeEnd::Disconnected);
+    };
+    session.sequence = delta_sequence;
+    session.admitted.continuity.server_sequence = session.sequence;
+    write_frame(stream, &delta).await.map_err(|error| {
+        super::command::disconnected(
+            "effects.write_vitals.write_delta",
+            format_args!("{:?}", error.kind()),
+        )
+    })?;
+    session.admitted.continuity.vitals_revision = to;
     Ok(())
 }
 
@@ -120,12 +189,18 @@ where
         let Some((delta_sequence, frame)) =
             item_view_delta(session.generation, session.sequence, &delta)
         else {
-            return Err(ServeEnd::Disconnected);
+            return Err(command::disconnected(
+                "effects.item_move.item_delta",
+                "none",
+            ));
         };
         session.sequence = delta_sequence;
         session.admitted.continuity.server_sequence = session.sequence;
-        if write_frame(stream, &frame).await.is_err() {
-            return Err(ServeEnd::Disconnected);
+        if let Err(error) = write_frame(stream, &frame).await {
+            return Err(command::disconnected(
+                "effects.item_move.write_item_delta",
+                format_args!("{:?}", error.kind()),
+            ));
         }
     }
     // ITEM-LOOP-1: a drop or pickup changed a tile in view; domain 17 shows it now.
@@ -143,15 +218,21 @@ where
         .await;
         session.admitted.continuity.item_view = items.continuity();
         let Some(update) = update else {
-            return Err(ServeEnd::Disconnected);
+            return Err(command::disconnected(
+                "effects.item_move.map_update",
+                "none",
+            ));
         };
         if let Some((next_sequence, frames)) = update {
             session.sequence = next_sequence;
             session.admitted.continuity.server_sequence = session.sequence;
             session.admitted.continuity.world_map_revision = view.revision();
             for frame in frames {
-                if write_frame(stream, &frame).await.is_err() {
-                    return Err(ServeEnd::Disconnected);
+                if let Err(error) = write_frame(stream, &frame).await {
+                    return Err(command::disconnected(
+                        "effects.item_move.write_map",
+                        format_args!("{:?}", error.kind()),
+                    ));
                 }
             }
         }
@@ -174,12 +255,18 @@ where
         let Some((delta_sequence, frame)) =
             item_view_delta(session.generation, session.sequence, &delta)
         else {
-            return Err(ServeEnd::Disconnected);
+            return Err(command::disconnected(
+                "effects.npc_trade.item_delta",
+                "none",
+            ));
         };
         session.sequence = delta_sequence;
         session.admitted.continuity.server_sequence = session.sequence;
-        if write_frame(stream, &frame).await.is_err() {
-            return Err(ServeEnd::Disconnected);
+        if let Err(error) = write_frame(stream, &frame).await {
+            return Err(command::disconnected(
+                "effects.npc_trade.write_item_delta",
+                format_args!("{:?}", error.kind()),
+            ));
         }
     }
     npc(authority, stream, session, command, update).await
@@ -208,7 +295,7 @@ where
         &update,
         &mut session.npc_shown,
     ) else {
-        return Err(ServeEnd::Disconnected);
+        return Err(command::disconnected("effects.npc.npc_update", "none"));
     };
     session.admitted.continuity.server_sequence = session.sequence;
     for (index, frame) in update_frames.into_iter().enumerate() {

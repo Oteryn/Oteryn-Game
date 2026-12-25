@@ -7,9 +7,11 @@ use crate::foundation::{
 };
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::map::{overlay::TilePos, view::MapFacts};
+use oteryn_gameplay_npc::npc_command::RATE_WINDOW_MICROS;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::npc_service::{
-    NpcIntentDisposition, NpcTalkIntent, decode_npc_intent_result, encode_npc_talk_intent,
+    MAX_TALK_INTENTS_PER_SECOND, NpcIntentDisposition, NpcTalkIntent, decode_npc_intent_result,
+    encode_npc_talk_intent,
 };
 use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, decode_use_result,
@@ -30,6 +32,9 @@ const UZGOD: Position = position(32664, 31894, -9);
 // The ferry returns one cell south of Captain Max's source position.
 const MAX: Position = position(32298, 32895, -6);
 const CALASSA: Position = position(31911, 32710, -6);
+// Crystal startup/tables/item.lua:350-357 registers both jump pads south of these tiles.
+const CALASSA_APPROACHES: [Position; 2] = [position(31914, 32715, -6), position(31915, 32715, -6)];
+const CALASSA_DIVE_KEY: &str = "oteryn:quest-callback/explorer-society-calassa-dive";
 const BROOCH: Position = position(32598, 31934, -15);
 const ICE: Position = position(32133, 31688, -9);
 const SECOND_ICE: Position = position(34040, 31756, -10);
@@ -47,11 +52,23 @@ const fn position(x: u16, y: u16, floor: i8) -> Position {
 pub(super) fn world(
     native: &crate::content::native_gameplay::NativeGameplayState,
 ) -> TestResult<crate::map::boot::BundleWorld> {
-    let patches = [
-        ANGUS, UZGOD, MAX, CALASSA, BROOCH, ICE, SECOND_ICE, BUTTERFLY, BELLS, URN, POETRY,
+    let dive = calassa_dive()?.teleport.ok_or("Calassa landing")?;
+    let east = CALASSA_APPROACHES[1];
+    let mut patches = [
+        ANGUS, UZGOD, MAX, dive, BROOCH, ICE, SECOND_ICE, BUTTERFLY, BELLS, URN, POETRY,
     ]
-    .map(|p| (p.x - 3, p.y - 3, p.x + 3, p.y + 3, p.floor));
-    super::questpc8_native_slice::world(
+    .map(|p| (p.x - 3, p.y - 3, p.x + 3, p.y + 3, p.floor))
+    .to_vec();
+    patches.push((
+        CALASSA.x - 3,
+        CALASSA.y - 3,
+        east.x + 2,
+        east.y + 2,
+        CALASSA.floor,
+    ));
+    // The Calassa jump pads (item 470) have no Item profile and are open in the served
+    // World, so this route needs the production collision facts.
+    super::questpc8_native_slice::world_with_production_items(
         native,
         &patches,
         &[4992, 4378],
@@ -109,7 +126,7 @@ fn placements(content: &Path) -> TestResult<NpcPlacementTable> {
     Ok(NpcPlacementTable { npcs })
 }
 
-async fn relocate(
+pub(super) async fn relocate(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     session: &AdmittedSession,
     at: Position,
@@ -137,7 +154,7 @@ async fn relocate(
     Ok(())
 }
 
-async fn npc(owner: &ComposedFreshAdmission<'_, '_, '_>, key: &str) -> TestResult<EntityRef> {
+pub(super) async fn npc(owner: &ComposedFreshAdmission<'_, '_, '_>, key: &str) -> TestResult<EntityRef> {
     let runtime = owner.runtime.lock().await;
     let npc = runtime
         .visible_entities()
@@ -159,7 +176,7 @@ fn talk_payload(npc_actor: EntityRef, text: &str) -> TestResult<Vec<u8>> {
     .map_err(debug)
 }
 
-fn allow_next_action(owner: &mut ComposedFreshAdmission<'_, '_, '_>) -> TestResult {
+pub(super) fn allow_next_action(owner: &mut ComposedFreshAdmission<'_, '_, '_>) -> TestResult {
     owner.clock_origin = owner
         .clock_origin
         .checked_sub(std::time::Duration::from_secs(2))
@@ -176,7 +193,7 @@ async fn talk(
     conversation(owner, session, npc, &["hi", words]).await
 }
 
-async fn conversation(
+pub(super) async fn conversation(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     session: &mut AdmittedSession,
     npc: EntityRef,
@@ -201,6 +218,10 @@ async fn conversation(
                     "Explorer dialogue {:?}",
                     words[index]
                 );
+            }
+            if (index + 1).is_multiple_of(MAX_TALK_INTENTS_PER_SECOND as usize) {
+                // Wait for the production admission window to expire.
+                tokio::time::sleep(std::time::Duration::from_micros(RATE_WINDOW_MICROS)).await;
             }
             Ok(())
         },
@@ -521,6 +542,103 @@ async fn assert_journal(
     Ok(())
 }
 
+fn calassa_dive() -> TestResult<oteryn_gameplay_quests::quest::world_callbacks::Callback> {
+    oteryn_gameplay_quests::quest::world_callbacks::load()?
+        .into_iter()
+        .find(|callback| callback.key == CALASSA_DIVE_KEY)
+        .ok_or_else(|| "Calassa dive".into())
+}
+
+async fn dive_at_calassa(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    session: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use crate::gameplay_transport::connection::UseCommand;
+    use crate::gameplay_transport::item_move::{EquipmentMove, EquipmentMoveResult};
+    use crate::gameplay_transport::item_view::ItemKey;
+    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+
+    let dive = calassa_dive()?;
+    let landing = dive.teleport.ok_or("Calassa landing")?;
+    let helmet = dive
+        .character_requirements
+        .and_then(|requirements| requirements.equipped_head_any_of)
+        .and_then(|items| items.first().copied())
+        .ok_or("Calassa helmet")?;
+    let [west, east] = CALASSA_APPROACHES;
+    for at in [west, east] {
+        let map = owner.bundle_map().ok_or("Calassa map")?;
+        let pad = TilePos {
+            x: at.x,
+            y: at.y + 1,
+            floor: at.floor,
+        };
+        let key = crate::map::view::placement_key(pad, 0).ok_or("Calassa jump pad")?;
+        assert!(map.facts.quest_callback_matches(
+            key,
+            None,
+            dive.selector.action,
+            dive.selector.appearance,
+        ));
+    }
+
+    relocate(owner, session, west).await?;
+    step(owner, session, StepDirection::South, west).await?;
+    let mut mint_ordinal = 90100;
+    super::qengine_voucher_stories_fixtures::mint(owner, session, helmet, 1, &mut mint_ordinal).await?;
+    relocate(owner, session, east).await?;
+    step(owner, session, StepDirection::South, east).await?;
+
+    let item: Vec<u8> = sqlx::query_scalar(
+        "SELECT uuid_send(item_instance_id) FROM game_item_instances
+         WHERE lifecycle=1 AND definition_production_key=$1",
+    )
+    .bind(format!("oteryn:item.tibia.i{helmet}"))
+    .fetch_one(&h.pool)
+    .await?;
+    let result = crate::gameplay_transport::equipment_move::move_equipment(
+        owner,
+        session.runtime_actor.ok_or("player")?,
+        UseCommand {
+            game_session_id: session.game_session_id,
+            command_id: mint_ordinal,
+            item_fence: session.item_fence,
+        },
+        EquipmentMove::Equip {
+            item: ItemKey::Instance(item.try_into().map_err(|_| "helmet identity")?),
+            to: EquipmentSlot::Head,
+        },
+    )
+    .await;
+    assert!(matches!(result, EquipmentMoveResult::Committed), "{result:?}");
+    step(owner, session, StepDirection::South, landing).await?;
+
+    let map = owner.bundle_map().ok_or("Calassa map")?;
+    let effects = map.facts.movement_effects_since(0);
+    let refusal = dive.effects.failure_teleport_effect.ok_or("refusal effect")?;
+    for at in [west, east] {
+        let origin = TilePos {
+            x: at.x,
+            y: at.y,
+            floor: at.floor,
+        };
+        assert!(effects.iter().any(|&(_, pos, effect)| pos == origin && effect == refusal));
+    }
+    let landing = TilePos {
+        x: landing.x,
+        y: landing.y,
+        floor: landing.floor,
+    };
+    for expected in [
+        dive.effects.magic.as_ref().ok_or("splash effect")?.effect,
+        dive.effects.teleport_effect.ok_or("landing effect")?,
+    ] {
+        assert!(effects.iter().any(|&(_, pos, effect)| pos == landing && effect == expected));
+    }
+    Ok(())
+}
+
 pub(super) async fn exercise(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     session: &mut AdmittedSession,
@@ -835,6 +953,7 @@ pub(super) async fn exercise(
         .map_err(debug)?
         .position();
     assert_eq!(arrived, local(CALASSA));
+    dive_at_calassa(owner, session, h).await?;
     state(h, 20, Some((poetry, 38)), &[4872, 9605]).await?;
 
     relocate(owner, session, angus_side).await?;

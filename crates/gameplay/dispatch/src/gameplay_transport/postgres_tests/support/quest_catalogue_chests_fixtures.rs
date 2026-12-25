@@ -1,5 +1,7 @@
 use super::TestResult;
 
+use super::quest_journey_document_fixtures::{Gift, stated_items};
+
 use serde_json::Value;
 
 use std::collections::BTreeSet;
@@ -60,6 +62,7 @@ pub(super) fn cases_including(include: impl Fn(&str) -> bool) -> TestResult<Vec<
             "Falcon source needs cycle coverage"
         );
     }
+    let documented = stated_items()?;
     let mut found = BTreeSet::new();
     let mut served = BTreeSet::new();
     let mut cases = Vec::new();
@@ -165,8 +168,16 @@ pub(super) fn cases_including(include: impl Fn(&str) -> bool) -> TestResult<Vec<
                     texts,
                     key_number,
                     achievement: native.is_some_and(|native| !native["achievement"].is_null()),
-                    charges: expected_charges(&claim),
-                    fluids: expected_fluids(&claim),
+                    charges: or_documented(
+                        expected_charges(&claim),
+                        documented.get(&claim),
+                        |gift| gift.charges,
+                    )?,
+                    fluids: or_documented(
+                        expected_fluids(&claim),
+                        documented.get(&claim),
+                        |gift| gift.fluid,
+                    )?,
                 });
             }
         }
@@ -317,6 +328,25 @@ pub(super) fn standalone_claim_cohort(quests: &[&str], test: &str) -> TestResult
     Ok(())
 }
 
+/// A claim without a row below has the item states of its quest journey document, if any.
+fn or_documented(
+    known: Vec<(String, i32)>,
+    items: Option<&Vec<Gift>>,
+    state: impl Fn(&Gift) -> Option<i64>,
+) -> TestResult<Vec<(String, i32)>> {
+    if !known.is_empty() {
+        return Ok(known);
+    }
+    let mut stated = Vec::new();
+    for gift in items.into_iter().flatten() {
+        if let Some(value) = state(gift) {
+            stated.push((gift.item.clone(), i32::try_from(value)?));
+        }
+    }
+    stated.sort();
+    Ok(stated)
+}
+
 pub(super) fn expected_charges(claim: &str) -> Vec<(String, i32)> {
     let ids: &[u16] = match claim.strip_prefix("oteryn:reward-claim.") {
         Some("kv.deeperfibula4") => &[3082],
@@ -460,6 +490,22 @@ pub(super) fn catalogue_source_worlds(
     )],
     cells: &[oteryn_gameplay_quests::quest::world_callbacks::Position],
     corridors: bool,
+) -> TestResult<crate::map::boot::BundleWorld> {
+    catalogue_source_worlds_with_items(chests, props, cells, corridors, None)
+}
+
+/// As `catalogue_source_worlds`, with the active generation's Item definitions when a
+/// callback on the route creates an Item on the map.
+pub(super) fn catalogue_source_worlds_with_items(
+    chests: &[CatalogueChest],
+    props: &[(
+        oteryn_gameplay_quests::quest::world_callbacks::Position,
+        u16,
+        oteryn_world_bundle::sector::Attrs,
+    )],
+    cells: &[oteryn_gameplay_quests::quest::world_callbacks::Position],
+    corridors: bool,
+    native: Option<&crate::content::native_gameplay::NativeGameplayState>,
 ) -> TestResult<crate::map::boot::BundleWorld> {
     let chest = chests.first().ok_or("source chest cohort")?;
     use oteryn_world_bundle::{bundle, sector};
@@ -731,7 +777,7 @@ pub(super) fn catalogue_source_worlds(
             .map_err(super::fixture::debug)?,
         crate::foundation::ChannelId::decode(&super::fixture::id(43))
             .map_err(super::fixture::debug)?,
-        |_| None,
+        |key| crate::map::boot::native_item_definition(native, key),
     )
     .map_err(super::fixture::debug)
 }

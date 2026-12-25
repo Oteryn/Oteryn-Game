@@ -87,7 +87,8 @@ impl ActivityHandoffOwner {
     ) -> Result<Option<ActivityTransferRecovery>> {
         let root = self.root.clone();
         self.root
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run(move |pass, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(pass, deadline).await?;
@@ -95,6 +96,23 @@ impl ActivityHandoffOwner {
                     let candidate = load(&mut tx, &root, session).await?;
                     commit_semantic_read(tx, deadline).await?;
                     Ok(candidate)
+                })
+            })
+            .await
+    }
+
+    /// Whether `session` belongs to an activity handoff at all: the first question of
+    /// [`Self::transfer_recovery`], for the login of a session that never does.
+    pub async fn observe_transfer_lineage(&self, session: GameSessionId) -> Result<bool> {
+        self.root
+            .run_pooled_read(&mut (), move |connection, deadline, ()| {
+                Box::pin(async move {
+                    let mut tx =
+                        super::super::db::begin_observation_transaction(connection, deadline)
+                            .await?;
+                    let source = load_lineage(&mut tx, session).await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(source.is_some())
                 })
             })
             .await
@@ -117,7 +135,7 @@ impl ActivityHandoffOwner {
             RuntimeScopeRefV1::Channel { channel_id, .. } => (Some(*channel_id.as_bytes()), None),
             RuntimeScopeRefV1::Instance { instance_id, .. } => (None, Some(instance_id)),
         };
-        self.root.try_issue_semantic_pass()?.run(move |pass, deadline| Box::pin(async move {
+        self.root.issue_semantic_pass_in_turn().await?.run(move |pass, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(pass, deadline).await?;
             lock_admission_relations(&mut tx).await?;
             let (activity, scope_matches): (bool, bool) = sqlx::query_as(
@@ -183,7 +201,7 @@ impl ActivityHandoffOwner {
             .map_err(|_| DurabilityError::Unavailable)?;
         let root = self.root.clone();
         let node = node.clone();
-        self.root.try_issue_semantic_pass()?.run(move |pass, deadline| Box::pin(async move {
+        self.root.issue_semantic_pass_in_turn().await?.run(move |pass, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(pass, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
@@ -319,13 +337,20 @@ fn input_key(session: GameSessionId) -> Vec<u8> {
     key
 }
 
+async fn load_lineage(
+    tx: &mut Transaction<'_, Postgres>,
+    requested: GameSessionId,
+) -> Result<Option<sqlx::postgres::PgRow>> {
+    Ok(sqlx::query("SELECT uuid_send(s.character_id) AS character,COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key) AS initial_fresh FROM game_durability_reconnect_sessions s WHERE s.game_session_id=encode($1,'hex')::uuid AND (s.activity_handoff_id IS NOT NULL OR s.activity_return_id IS NOT NULL OR EXISTS(SELECT 1 FROM game_activity_handoff_participants p JOIN game_activity_handoff_groups g USING(handoff_id) WHERE p.source_game_session_id=s.game_session_id AND g.state=2))")
+        .bind(requested.as_bytes().as_slice()).fetch_optional(&mut **tx).await?)
+}
+
 async fn load(
     tx: &mut Transaction<'_, Postgres>,
     root: &DurabilityRoot,
     requested: GameSessionId,
 ) -> Result<Option<ActivityTransferRecovery>> {
-    let source = sqlx::query("SELECT uuid_send(s.character_id) AS character,COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key) AS initial_fresh FROM game_durability_reconnect_sessions s WHERE s.game_session_id=encode($1,'hex')::uuid AND (s.activity_handoff_id IS NOT NULL OR s.activity_return_id IS NOT NULL OR EXISTS(SELECT 1 FROM game_activity_handoff_participants p JOIN game_activity_handoff_groups g USING(handoff_id) WHERE p.source_game_session_id=s.game_session_id AND g.state=2))")
-        .bind(requested.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
+    let source = load_lineage(tx, requested).await?;
     let Some(source) = source else {
         return Ok(None);
     };

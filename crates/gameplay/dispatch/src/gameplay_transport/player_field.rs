@@ -420,7 +420,9 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 && (tick.provenance.is_self_inflicted()
                     || crate::gameplay_transport::paced_movement::underwater_drown::is_environment_drown(
                         &tick.provenance,
-                    ))
+                    )
+                    || crate::gameplay_transport::quest_tool_use::corpse_transform::is_corpse_damage(&tick.provenance)
+                    || crate::gameplay_transport::encounter_phases::is_curse(&tick.provenance))
             {
                 next = stage_hit(&next, amount)
                     .map_err(|_| DurabilityError::Unavailable)?
@@ -758,6 +760,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             )
             .map_err(|_| DurabilityError::Unavailable)?;
             let (occurrence, binding) = hit_receipt(actor, session, &before, &next, tick);
+            self.drop_harmed_copies([source_session, session]);
             crate::durability::pvp_live::record_field_pvp_harm_in_transaction(
                 tx, &authority, &facts, occurrence, binding, damage,
             )
@@ -796,7 +799,11 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         let binding = cycle_binding(&before, &next, position, &ticks);
         crate::durability::pvp_live::record_field_cycle_in_transaction(tx, write, cycle, binding)
             .await
-            .map_err(|_| DurabilityError::Unavailable)?;
+            .map_err(|error| match error {
+                storage::SpellItemError::Database(error) => DurabilityError::from(error),
+                storage::SpellItemError::Durability(error) => error,
+                _ => DurabilityError::Unavailable,
+            })?;
         Ok(PendingPlayerField {
             actor,
             session,
@@ -917,9 +924,17 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     pending.now_us, pending.initial, pending.before.clone(),
                     pending.condition_next.clone(), pending.ticks.clone(),
                 ).await;
-                let Ok(replacement) = replacement else {
-                    tx.into_inner().rollback().await?;
-                    return Ok(false);
+                let replacement = match replacement {
+                    Ok(replacement) => replacement,
+                    // A refused INSERT proves no replacement was committed.
+                    // Keep the original occurrence for the next lane turn.
+                    Err(error @ DurabilityError::Database(crate::durability::SqlxFailureClass::RetryableStatement)) => {
+                        return Err(error);
+                    }
+                    Err(_) => {
+                        tx.into_inner().rollback().await?;
+                        return Ok(false);
+                    }
                 };
                 if replacement.next != pending.next || replacement.receipts != pending.receipts
                     || replacement.cycle != pending.cycle || replacement.binding != pending.binding
@@ -945,6 +960,10 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         let (mut permit, pending) = receipt.resume().await.ok_or(DurabilityError::Unavailable)?;
         let window = permit.open_commit_window(pending, park);
         if committed {
+            #[cfg(test)]
+            if FIELD_RESTAGE_BUSY_LANE.try_with(|()| ()).is_ok() {
+                return Err(DurabilityError::Unavailable);
+            }
             let mut runtime = self
                 .runtime
                 .try_lock()
@@ -1046,11 +1065,9 @@ impl PendingPlayerField {
         }
         let now = oteryn_simulation_determinism::SemanticTimeMicros::from_micros(self.now_us);
         for (actor, session, aggression) in self.locks {
-            let lock = crate::gameplay_transport::pvp_live::lock_mut(states, actor, session);
-            lock.on_pvp_hit(now);
-            if aggression {
-                lock.on_aggression(now);
-            }
+            crate::gameplay_transport::pvp_live::record_hit(
+                states, actor, session, now, aggression,
+            );
             crate::gameplay_transport::pvp_live::publish_imbuement_fight(
                 states, actor, session, now,
             );

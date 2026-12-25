@@ -233,7 +233,93 @@ async fn record_result(
     Ok(())
 }
 
+/// The Character's spam offence history and mute deadline, with the database clock in µs.
+pub(super) async fn read_chat_spam_mute(
+    tx: &mut Transaction<'_, Postgres>,
+    character: &[u8],
+) -> Result<(u64, Vec<u64>, Option<u64>), DurabilityError> {
+    let (now, offences, until): (i64, Vec<i64>, Option<i64>) = sqlx::query_as(
+        "SELECT floor(extract(epoch FROM clock_timestamp())*1000000)::bigint, \
+         COALESCE(m.offence_times,ARRAY[]::bigint[]),m.muted_until \
+         FROM (SELECT encode($1,'hex')::uuid AS character_id) c \
+         LEFT JOIN game_character_chat_mutes m USING(character_id)",
+    )
+    .bind(character)
+    .fetch_one(&mut **tx)
+    .await?;
+    decode_chat_spam_mute(now, offences, until)
+}
+
+pub(super) fn decode_chat_spam_mute(
+    now: i64,
+    offences: Vec<i64>,
+    until: Option<i64>,
+) -> Result<(u64, Vec<u64>, Option<u64>), DurabilityError> {
+    let read_time = |t| u64::try_from(t).map_err(|_| DurabilityError::InvalidStoredState);
+    Ok((
+        read_time(now)?,
+        offences
+            .into_iter()
+            .map(read_time)
+            .collect::<Result<_, _>>()?,
+        until.map(read_time).transpose()?,
+    ))
+}
+
 impl DurabilityRoot {
+    /// Reads the Character's spam state and database clock, or saves an offence under the
+    /// current session fence. The write is idempotent when a commit response is lost.
+    pub async fn chat_spam_mute(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        write: Option<(u64, Vec<u64>)>,
+    ) -> Result<Option<(u64, Vec<u64>, Option<u64>)>, DurabilityError> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        let node = node.clone();
+        self.issue_semantic_pass_in_turn()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    if assert_session_fence(&mut tx, &fence, &node).await?.is_err() {
+                        return Ok(None);
+                    }
+                    let character = fence.character_id.as_bytes().as_slice();
+                    if let Some((until, offences)) = write {
+                        let until = i64::try_from(until)
+                            .map_err(|_| DurabilityError::InvalidStoredState)?;
+                        let offences = offences
+                            .into_iter()
+                            .map(i64::try_from)
+                            .collect::<Result<Vec<_>, _>>()
+                            .map_err(|_| DurabilityError::InvalidStoredState)?;
+                        sqlx::query(
+                            "SELECT game_save_character_chat_mute(encode($1,'hex')::uuid, \
+                    encode($2,'hex')::uuid,$3::text::numeric,$4::text::numeric,$5,$6)",
+                        )
+                        .bind(character)
+                        .bind(fence.game_session_id.as_bytes().as_slice())
+                        .bind(fence.connection_generation.get().to_string())
+                        .bind(fence.character_lease_generation.to_string())
+                        .bind(until)
+                        .bind(offences)
+                        .execute(&mut *tx)
+                        .await?;
+                    }
+                    let state = read_chat_spam_mute(&mut tx, character).await?;
+                    commit_semantic_transaction(tx, deadline).await?;
+                    Ok(Some(state))
+                })
+            })
+            .await
+    }
+
     /// Settles an uncertain Help commit without re-running mutable channel policy.
     /// The original session/connection fence remains mandatory even for a receipt.
     pub async fn read_help_channel_receipt(
@@ -256,7 +342,8 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
         let digest = help_request_digest(action, &target);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -301,7 +388,8 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
         let digest = help_request_digest(action, &target);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -337,7 +425,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -401,7 +490,7 @@ impl DurabilityRoot {
         let node = node.clone();
         let target_key = target.comparison_key();
         let digest = help_digest(action, &target);
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;

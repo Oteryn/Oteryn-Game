@@ -7,7 +7,8 @@ use crate::content::native_gameplay::{
     PinnedGameplayBytes, compile_native_gameplay, decode,
 };
 use crate::durability::character_build::DurableBuildState;
-use crate::durability::character_equipment::EquipmentSnapshot;
+use crate::durability::character_equipment::{CombatMode, EquipmentSnapshot, EquippedItem};
+use crate::durability::item_mint::TypedDefinitionRef;
 use crate::foundation::{ExactActorRef, GameSessionId};
 use crate::spell::cast::CharacterCastFacts;
 use crate::spell::chain::TilePosition;
@@ -16,6 +17,7 @@ use crate::spell::owned_cast_facts::{
 };
 use crate::spell::{OperationalCastFacts, Vocation};
 use oteryn_protocol_oteryn::{ChannelId, WorldId};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 const NOW: u64 = 1_000;
@@ -32,6 +34,10 @@ fn id(last: u8) -> [u8; 16] {
 }
 
 fn content() -> Result<NativeGameplayState, String> {
+    content_with_item_profiles(br#"{"schema":"OTERYN_NATIVE_ITEM_PROFILES/v1","records":[]}"#)
+}
+
+fn content_with_item_profiles(item_profiles: &[u8]) -> Result<NativeGameplayState, String> {
     let pinned = |bytes: &[u8]| PinnedGameplayBytes {
         bytes: bytes.to_vec(),
         sha256: Sha256::digest(bytes)
@@ -55,9 +61,7 @@ fn content() -> Result<NativeGameplayState, String> {
         source_selection: sample!("spell-authoring/samples/executable-spell-source-selection.json"),
         creature_profiles: sample!("native-gameplay/creature_profiles.json"),
         presentation_profiles: sample!("native-gameplay/presentation_profiles.json"),
-        item_profiles: Some(pinned(
-            br#"{"schema":"OTERYN_NATIVE_ITEM_PROFILES/v1","records":[]}"#,
-        )),
+        item_profiles: Some(pinned(item_profiles)),
         spell_appearances: Some(sample!("native-gameplay/spell_appearances.json")),
         build_training: Some(NativeTrainingInput {
             profile: sample!("native-gameplay/build-training.json"),
@@ -101,10 +105,26 @@ fn owner(
     loyalty: u32,
     proficiency: u32,
 ) -> Result<(PlayerSpellState, OwnedCastFacts), String> {
-    let (vocation, key) = if matches!(spell.name.as_str(), "Food" | "Heal Friend") {
+    owner_with_equipment(content, spell, loyalty, proficiency, None, Vec::new())
+}
+
+fn owner_with_equipment(
+    content: &NativeGameplayState,
+    spell: &SpellDefinition,
+    loyalty: u32,
+    proficiency: u32,
+    combat_mode: Option<CombatMode>,
+    items: Vec<EquippedItem>,
+) -> Result<(PlayerSpellState, OwnedCastFacts), String> {
+    let (vocation, key) = if matches!(
+        spell.name.as_str(),
+        "Food" | "Heal Friend" | "Druid familiar"
+    ) {
         (Vocation::Druid, "druid")
     } else if spell.vocations.len() == 1 && spell.vocations.contains(&Vocation::Monk) {
         (Vocation::Monk, "monk")
+    } else if spell.name == "Annihilation" {
+        (Vocation::Knight, "knight")
     } else {
         (Vocation::Paladin, "paladin")
     };
@@ -146,8 +166,8 @@ fn owner(
         content_digest: binding.content_digest,
         character_revision: binding.character_revision,
         revision: binding.equipment_revision,
-        combat_mode: None,
-        items: vec![],
+        combat_mode,
+        items,
     };
     let mut access = AccessProjections {
         loyalty_points: loyalty,
@@ -312,6 +332,75 @@ fn gp001_qualified_owner_magic_reaches_all_affected_preparations() -> Result<(),
 }
 
 #[test]
+fn owned_caster_percentages_use_trained_magic_and_shielding_with_loyalty() -> Result<(), String> {
+    use oteryn_gameplay_domain::domain::condition::ConditionValues;
+    use oteryn_gameplay_domain::domain::condition::attributes::{
+        AttributeModifier, AttributeModifiers,
+    };
+    use oteryn_gameplay_foundation::foundation::condition::{
+        ApplicationFacts, ConditionDefinition, ConditionSourceKind,
+    };
+    use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
+
+    let content = content()?;
+    let spell = spell(&content, "Light")?;
+    let (mut state, facts) = owner(&content, &spell, 3600, 2)?;
+    let mut skills = [(10, 0); 7];
+    skills[5] = (100, 0);
+    let build = DurableBuildState::new("paladin", (30, 0), skills).map_err(|e| format!("{e:?}"))?;
+    let owned = OwnedCastFacts::from_owner_reads(
+        facts.binding.clone(),
+        build,
+        400,
+        facts.equipment().clone(),
+        facts.access,
+    )
+    .map_err(|e| format!("{e:?}"))?;
+    let reducer = Some(AttributeModifier::PercentOfBase(25));
+    let definition = ConditionDefinition::new(
+        "source.native.attributes",
+        1,
+        ConditionValues::SourceAttributes {
+            modifiers: AttributeModifiers {
+                magic_points: reducer,
+                shielding: reducer,
+                ..Default::default()
+            },
+            duration_ms: 1_000,
+        },
+    )
+    .ok_or("attribute condition")?;
+    state
+        .conditions
+        .apply(
+            &definition,
+            None,
+            ConditionSourceKind::SelfUse,
+            &[],
+            &ApplicationFacts {
+                now: NOW,
+                base_speed: 220,
+                mana_shield_capacity: 0,
+                target_reentry_protected: false,
+                source_reentry_protected: false,
+                target_is_player: true,
+                decision_root: &GameplayDecisionRoot::from_bytes([0; 32]),
+                occurrence: DecisionOccurrenceId::from_bytes([0; 16]),
+            },
+        )
+        .map_err(|e| format!("{e:?}"))?;
+    let caster = owned
+        .caster(&state, &spell, &content, HarmonyMultiplier::ONE, NOW)
+        .map_err(|e| format!("{e:?}"))?;
+    // Loyalty gives magic 31 and shielding 104. The percentage deltas are 22 and 75.
+    assert_eq!(
+        (caster.magic_level, caster.shielding_skill),
+        (31 - 22 + 2, 104 - 75)
+    );
+    Ok(())
+}
+
+#[test]
 fn gp001_qualified_magic_keeps_raw_build_binding_and_live_state_checks() -> Result<(), String> {
     let content = content()?;
     for name in PATHS {
@@ -370,6 +459,87 @@ fn gp001_qualified_magic_keeps_raw_build_binding_and_live_state_checks() -> Resu
 }
 
 #[test]
+fn missing_equipment_reaches_the_ordered_cast_rules_without_payment() -> Result<(), String> {
+    use crate::spell::CastRejection;
+    let content = content()?;
+    let mut spell = spell(&content, "Annihilation")?;
+    let (state, owned) = owner(&content, &spell, 0, 0)?;
+    assert!(spell.needs_weapon);
+    let caster = owned
+        .caster_for_admission(&state, &spell, &content, HarmonyMultiplier::ONE, NOW)
+        .map_err(|error| format!("qualified caster without equipment: {error:?}"))?;
+    assert!(!caster.melee_weapon);
+    let empty_cooldowns = crate::spell::Cooldowns::default();
+    let operational = OperationalCastFacts {
+        caster_position: TilePosition {
+            x: 1,
+            y: 1,
+            floor: 7,
+        },
+        target_position: Some(TilePosition {
+            x: 2,
+            y: 1,
+            floor: 7,
+        }),
+        target: Some(crate::spell::target::CastTarget {
+            caster: 1,
+            creature: 2,
+            actor: "creature:target".into(),
+            master: None,
+        }),
+        line_of_sight_clear: Some(true),
+        direction_available: true,
+        wheel_unlocked: None,
+        in_protection_zone: false,
+        target_tile_solid: Some(false),
+        target_tile_creature: Some(true),
+    };
+    let draws = std::cell::Cell::new(0);
+    let resolve = |spell: &SpellDefinition, caster: &CasterState| {
+        crate::spell::resolve_cast_with_operational_facts(
+            spell,
+            caster,
+            &empty_cooldowns,
+            SemanticTimeMicros::from_micros(NOW),
+            &operational,
+            &mut |minimum, _| {
+                draws.set(draws.get() + 1);
+                minimum
+            },
+        )
+        .err()
+    };
+    assert_eq!(
+        resolve(&spell, &caster),
+        Some(CastRejection::WeaponRequired)
+    );
+    spell.level = caster.level + 1;
+    assert_eq!(
+        resolve(&spell, &caster),
+        Some(CastRejection::LevelTooLow {
+            required: spell.level
+        }),
+    );
+    spell.level = caster.level;
+    spell.needs_weapon = false;
+    spell.needs_shield = true;
+    let caster = owned
+        .caster_for_admission(&state, &spell, &content, HarmonyMultiplier::ONE, NOW)
+        .map_err(|error| format!("qualified caster without shield: {error:?}"))?;
+    assert_eq!(caster.shield_defense, None);
+    assert_eq!(
+        resolve(&spell, &caster),
+        Some(CastRejection::ShieldRequired)
+    );
+    assert_eq!(
+        draws.get(),
+        0,
+        "equipment admission must precede the damage draw"
+    );
+    Ok(())
+}
+
+#[test]
 fn qualified_unarmed_skill_casts_receive_source_attack_inputs() -> Result<(), String> {
     let content = content()?;
     for name in [
@@ -415,5 +585,180 @@ fn qualified_unarmed_skill_casts_receive_source_attack_inputs() -> Result<(), St
             Err(OwnedFactsError::UnavailableEquipment)
         ));
     }
+    Ok(())
+}
+
+#[test]
+fn elemental_stance_cast_uses_base_element_with_no_selected_stance() -> Result<(), String> {
+    use crate::spell::native_combat::ElementalStance;
+    let content = content()?;
+    let spell = spell(&content, "Energy Beam")?;
+    let (_, mut owned) = owner(&content, &spell, 0, 0)?;
+    assert_eq!(
+        owned.elemental_stance_for_cast(NOW),
+        Ok(ElementalStance::None)
+    );
+    owned.access.elemental_stance = Some(CurrentProjection {
+        binding: owned.binding().clone(),
+        authority_revision: 1,
+        valid_until_micros: NOW + 1,
+        value: ElementalStance::Flames,
+    });
+    assert_eq!(
+        owned.elemental_stance_for_cast(NOW),
+        Ok(ElementalStance::Flames)
+    );
+    assert_eq!(
+        owned.elemental_stance_for_cast(NOW + 1),
+        Err(OwnedFactsError::StaleBinding)
+    );
+    Ok(())
+}
+
+fn equipped_spell_fixture(
+    unknown_offhand: bool,
+) -> Result<(NativeGameplayState, Vec<EquippedItem>), String> {
+    let record = |document: &[u8], key: &str| -> Result<Value, String> {
+        let profiles: Value =
+            serde_json::from_slice(document).map_err(|error| error.to_string())?;
+        profiles["records"]
+            .as_array()
+            .and_then(|records| {
+                records
+                    .iter()
+                    .find(|record| record["production_definition"]["production_key"] == key)
+            })
+            .cloned()
+            .ok_or_else(|| format!("missing pinned item profile {key}"))
+    };
+    let hatchet = "oteryn:item.tibia.i3276";
+    let spellbook = "oteryn:item.tibia.i21400";
+    let weapon = record(
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../content/items/definitions/spell-native-profiles.json"
+        )),
+        hatchet,
+    )?;
+    let mut offhand = record(
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../content/items/definitions/starting-loadout-profiles.json"
+        )),
+        spellbook,
+    )?;
+    if unknown_offhand {
+        offhand["semantics"]["weapon"] = json!({"state": "UNKNOWN"});
+    }
+    let profiles = serde_json::to_vec(&json!({
+        "schema": "OTERYN_NATIVE_ITEM_PROFILES/v1",
+        "records": [offhand, weapon],
+    }))
+    .map_err(|error| error.to_string())?;
+    let items = [(5, hatchet), (6, spellbook)]
+        .map(|(slot, key)| EquippedItem {
+            tier: 0,
+            slot,
+            item_instance_id: id(slot),
+            definition: TypedDefinitionRef {
+                family: "Item".into(),
+                production_key: key.into(),
+                revision_ref: "definition-r1".into(),
+            },
+            quantity: 1,
+            state_revision: 1,
+            wear: None,
+        })
+        .to_vec();
+    Ok((content_with_item_profiles(&profiles)?, items))
+}
+
+#[test]
+fn attack_spell_reads_the_weapon_without_qualifying_unneeded_shield_facts() -> Result<(), String> {
+    let (content, items) = equipped_spell_fixture(true)?;
+    let mut spell = spell(&content, "Chained Penance")?;
+    let (state, owned) =
+        owner_with_equipment(&content, &spell, 0, 0, Some(CombatMode::Attack), items)?;
+    let caster = owned
+        .caster(&state, &spell, &content, HarmonyMultiplier::ONE, NOW)
+        .map_err(|error| format!("attack-only caster: {error:?}"))?;
+    assert_eq!(caster.attack_value, 15);
+    assert_eq!(caster.attack_factor, 1.0);
+    spell.needs_shield = true;
+    assert!(matches!(
+        owned.caster(&state, &spell, &content, HarmonyMultiplier::ONE, NOW),
+        Err(OwnedFactsError::UnavailableEquipment)
+    ));
+    Ok(())
+}
+
+#[test]
+fn attack_spell_uses_initial_attack_mode_until_the_player_selects_one() -> Result<(), String> {
+    let (content, items) = equipped_spell_fixture(false)?;
+    let spell = spell(&content, "Chained Penance")?;
+    for (mode, factor) in [
+        (None, 1.0),
+        (Some(CombatMode::Balanced), 0.75),
+        (Some(CombatMode::Defense), 0.5),
+    ] {
+        let (state, owned) = owner_with_equipment(&content, &spell, 0, 0, mode, items.clone())?;
+        let caster = owned
+            .caster(&state, &spell, &content, HarmonyMultiplier::ONE, NOW)
+            .map_err(|error| format!("caster with mode {mode:?}: {error:?}"))?;
+        assert_eq!(caster.attack_value, 15);
+        assert_eq!(caster.attack_factor, factor);
+    }
+    Ok(())
+}
+
+#[test]
+fn familiar_engine_admission_reports_cooldown_before_summon() -> Result<(), String> {
+    let content = content()?;
+    let spell = spell(&content, "Druid familiar")?;
+    let (mut state, owned) = owner(&content, &spell, 0, 0)?;
+    let now = SemanticTimeMicros::from_micros(NOW);
+    let caster = owned
+        .caster(&state, &spell, &content, HarmonyMultiplier::ONE, now.get())
+        .map_err(|error| format!("{error:?}"))?;
+    let operational = OperationalCastFacts {
+        caster_position: TilePosition {
+            x: 0,
+            y: 0,
+            floor: 7,
+        },
+        target_position: None,
+        target: None,
+        line_of_sight_clear: None,
+        direction_available: false,
+        wheel_unlocked: None,
+        in_protection_zone: false,
+        target_tile_solid: None,
+        target_tile_creature: None,
+    };
+    let ready_at = SemanticTimeMicros::from_micros(NOW + 10);
+    state.cooldowns.spells.insert(spell.key.clone(), ready_at);
+    let check = |time| {
+        crate::spell::resolve_native_callback_common(
+            &spell,
+            &caster,
+            &state.cooldowns,
+            time,
+            &operational,
+        )
+    };
+    assert!(
+        matches!(
+            check(now),
+            Err(crate::spell::CastRejection::SpellCooling { ready_at: due }) if due == ready_at
+        ),
+        "familiar cooldown result: {:?}",
+        check(now)
+    );
+    assert_eq!(
+        check(ready_at)
+            .map_err(|error| format!("{error:?}"))?
+            .mana_spent,
+        3000
+    );
     Ok(())
 }

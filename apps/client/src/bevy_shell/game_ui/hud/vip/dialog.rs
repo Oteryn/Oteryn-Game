@@ -148,7 +148,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, draft: &Draft) -> (E
             commands.entity(iconrow).add_child(button);
         }
         if draft.icon.is_none() {
-            commands.entity(iconrow).insert(Visibility::Hidden);
+            commands.entity(iconrow).try_insert(Visibility::Hidden);
         }
         commands.entity(panel).add_child(iconrow);
         if draft.notify.is_some() {
@@ -181,7 +181,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, draft: &Draft) -> (E
             DraftLabel(Label::Feedback),
             source::text("", source::font(skins.font.clone(), false)),
         ))
-        .insert(TextLayout::default())
+        .try_insert(TextLayout::default())
         .id();
     commands.entity(panel).add_child(feedback);
     let footer = commands
@@ -225,7 +225,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, draft: &Draft) -> (E
                 .as_ref()
                 .is_some_and(|entry| !entry.editable())
         {
-            commands.entity(button).insert(InteractionDisabled);
+            commands.entity(button).try_insert(InteractionDisabled);
         }
         commands.entity(footer).add_child(button);
     }
@@ -256,7 +256,7 @@ fn toggle(
     if framed {
         commands
             .entity(entity)
-            .insert(source::frame(skins.inset.clone(), [1.; 4]));
+            .try_insert(source::frame(skins.inset.clone(), [1.; 4]));
     }
     let indicator = commands
         .spawn((

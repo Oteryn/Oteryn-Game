@@ -62,6 +62,15 @@ impl CreatureAiTable {
             .retain(|_, entry| runtime.contains_live_creature(entry.state.actor()));
     }
 
+    /// Every admitted creature, in table order. A pass that needs only these does not have to
+    /// look each creature of the World up in the table, which digests the actor every time.
+    pub fn admitted_actors(&self) -> Vec<ExactActorRef> {
+        self.entries
+            .values()
+            .map(|entry| entry.state.actor())
+            .collect()
+    }
+
     /// The earliest pending think, `None` while every creature is idle (SPAWN-CEILINGS-1, Codex
     /// 4243189401). A think left due past the window's `CREATUREAI0-RL-05` budget keeps its due
     /// time, so after a pass this is at most that pass's time while a backlog remains. One pass
@@ -178,12 +187,21 @@ impl CreatureAiTable {
     /// collects nor sorts every due think, so a backlog of n due thinks costs a window
     /// `O(n log 1,024)` reads and `O(1,024)` memory instead of an `O(n log n)` sort of n.
     pub fn take_due_bounded(&mut self, now_us: u64) -> (Vec<ExactActorRef>, Option<u64>) {
+        self.take_due_bounded_where(now_us, CREATUREAI0_THINKS_PER_WINDOW, |_, _| true)
+    }
+
+    pub(super) fn take_due_bounded_where(
+        &mut self,
+        now_us: u64,
+        limit: usize,
+        accepts: impl Fn(ExactActorRef, &CreatureAiState) -> bool,
+    ) -> (Vec<ExactActorRef>, Option<u64>) {
         let window = now_us / CREATUREAI0_THINK_WINDOW_MICROS;
         if self.window != Some(window) {
             self.window = Some(window);
             self.window_started = 0;
         }
-        let budget = CREATUREAI0_THINKS_PER_WINDOW.saturating_sub(self.window_started);
+        let budget = limit.min(CREATUREAI0_THINKS_PER_WINDOW.saturating_sub(self.window_started));
         let mut taken = BinaryHeap::with_capacity(budget.min(self.entries.len()));
         let mut rest: Option<u64> = None;
         let mut leave = |due: u64| rest = Some(rest.map_or(due, |rest| rest.min(due)));
@@ -191,7 +209,7 @@ impl CreatureAiTable {
             let Some(due) = entry.due_us else {
                 continue;
             };
-            if due > now_us {
+            if due > now_us || !accepts(entry.state.actor(), &entry.state) {
                 leave(due);
                 continue;
             }

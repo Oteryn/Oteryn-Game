@@ -44,6 +44,48 @@ impl Drome {
         modifiers::select_test_modifier(self, runtime, session,
             oteryn_gameplay_entities::runtime_actor_carrier::tibiadrome_modifiers::DromeModifier::Somersault)
     }
+    /// Another participant's preparing battle gathered at `center`, as its own Enter leaves it.
+    pub(in crate::gameplay_transport) fn test_seed_preparing_battle(
+        &self,
+        session: GameSessionId,
+        actor: ExactActorRef,
+        center: MovementLocalPosition,
+        rotation: u32,
+    ) -> Result<(), &'static str> {
+        let battle = Battle {
+            modifiers: None,
+            rotation,
+            modifier_deaths: Vec::new(),
+            center,
+            opponents: Vec::new(),
+            wave: 0,
+            completed: 0,
+            clears: 0,
+            preparing: true,
+            deadline: Instant::now() + Duration::from_secs(u64::from(rules::PREPARATION_SECONDS)),
+            wave_deadline_ms: 0,
+            ended: false,
+        };
+        self.live.lock().map_err(|_| "Drome live owner")?.insert(
+            session,
+            Live {
+                actor,
+                run: [0x5e; 16],
+                origin: center,
+                battle: Arc::new(Mutex::new(battle)),
+                ended: false,
+                persisted: 0,
+                health: 0,
+                mana: 0,
+            },
+        );
+        Ok(())
+    }
+    pub(in crate::gameplay_transport) fn test_is_live(&self, session: GameSessionId) -> bool {
+        self.live
+            .lock()
+            .is_ok_and(|live| live.get(&session).is_some_and(|current| !current.ended))
+    }
 }
 struct Live {
     actor: ExactActorRef,
@@ -283,7 +325,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .vitals();
                         let requested_run =
                             crate::durability::arena_match::identity(command, b"drome");
-                        if let Some(modifier_context) = modifiers::qualified_context(
+                        // A participant joins a preparing battle only from its gathering area;
+                        // elsewhere in the hall the Enter is refused, never the connection.
+                        let outside_gathering = live.values().find(|l| !l.ended).is_some_and(|l| {
+                            l.battle.lock().is_ok_and(|battle| {
+                                at.floor != battle.center.floor
+                                    || at.x.abs_diff(battle.center.x) > 3
+                                    || at.y.abs_diff(battle.center.y) > 3
+                            })
+                        });
+                        if outside_gathering {
+                            disposition = 2;
+                        } else if let Some(modifier_context) = modifiers::qualified_context(
                             self,
                             &runtime,
                             requested_run,
@@ -318,12 +371,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             });
                             {
                                 let mut battle = battle.lock().ok()?;
-                                if at.floor != battle.center.floor
-                                    || at.x.abs_diff(battle.center.x) > 3
-                                    || at.y.abs_diff(battle.center.y) > 3
-                                {
-                                    return None;
-                                }
                                 battle.wave = battle.wave.min(after.progress.start);
                                 battle.completed = battle.wave.saturating_sub(1);
                                 after.completed = battle.clears;
@@ -768,7 +815,7 @@ pub(in crate::gameplay_transport) fn tick_at(
                 }
                 if battle.opponents.iter().any(|actor| {
                     runtime
-                        .begin_drome_native_wave(*actor, owner.owner_now().get())
+                        .begin_drome_native_wave(*actor, owner.owner_now().get(), battle.center)
                         .is_err()
                 }) {
                     battle.ended = true;
@@ -838,6 +885,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .collect::<String>()
         );
         Some(RewardClaimMintRequest {
+            cooldown_hours: None,
             backpack_outputs: false,
             root_charges_remaining: None,
             root_fluid_subtype: None,

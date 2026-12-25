@@ -136,16 +136,25 @@ pub(super) async fn reconnect_after_drop(
             .map_err(|_| format!("{failure:?}: listener did not observe the failure"))?;
         let mut admitted = match end {
             Some(ConnectionEnd::AdmittedThenClosed(admitted, error))
-                if failure == Failure::Envelope =>
+                if matches!(failure, Failure::Envelope | Failure::FrameLength) =>
             {
                 assert_eq!(
                     error,
-                    crate::foundation::FoundationProtocolError::MalformedEnvelope
+                    if failure == Failure::Envelope {
+                        crate::foundation::FoundationProtocolError::MalformedEnvelope
+                    } else {
+                        crate::foundation::FoundationProtocolError::MalformedFrame
+                    }
                 );
                 admitted
             }
+            // The TLS layer reports a broken record as an InvalidData read error.
+            Some(ConnectionEnd::AdmittedThenFrameReadFailed(
+                admitted,
+                std::io::ErrorKind::InvalidData,
+            )) if failure == Failure::TlsRecord => admitted,
             Some(ConnectionEnd::AdmittedThenDisconnected(admitted))
-                if failure != Failure::Envelope =>
+                if matches!(failure, Failure::Eof | Failure::Write) =>
             {
                 admitted
             }
@@ -320,12 +329,13 @@ impl std::fmt::Display for MissingInitialProof {
 
 impl std::error::Error for MissingInitialProof {}
 
+pub(super) const OVERLAP_BOUND: Duration = Duration::from_secs(14);
+
 pub(super) async fn reconnect_overlap(
     harness: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     bootstrap: &[u8],
     overlap: Overlap,
-    overlap_deadline: &mut Option<Instant>,
 ) -> TestResult {
     let points: &[At] = match overlap {
         Overlap::BeforeEnd(_)
@@ -369,6 +379,14 @@ pub(super) async fn reconnect_overlap(
                     .scope((), Box::pin(FAIL_FRAME_WRITE.scope(is_liveness_probe, serve)))
                     .await;
             }
+            // Every other loss overlap also needs the real proof on
+            // ServerAccepted; the unrelated title pass can starve its optional
+            // issuance, so it is omitted for these overlaps too.
+            Overlap::BeforeEnd(_) => {
+                crate::gameplay_transport::connection::OMIT_OPTIONAL_JOIN_ENRICHMENT
+                    .scope((), Box::pin(serve))
+                    .await;
+            }
             _ => serve.await,
         }
     };
@@ -410,6 +428,9 @@ pub(super) async fn reconnect_overlap(
         };
         if let Some(tx) = title_lock {
             tx.rollback().await?;
+        }
+        if matches!(overlap, Overlap::BeforeEnd(_)) {
+            eprintln!("HOLDER_PG before_end_server_accepted_proof {overlap:?}");
         }
         let accepted = decode_server_accepted(accepted.payload())?;
         let required = match overlap {
@@ -574,15 +595,17 @@ pub(super) async fn reconnect_overlap(
         );
         Ok(())
     };
-    let scenario_bound = if overlap == Overlap::FramedTimeout {
-        Duration::from_secs(22)
-    } else {
-        Duration::from_secs(14)
+    let run = async {
+        tokio::select! {
+            result = drive => result,
+            () = serve => Err("listener stopped before driving overlap".into()),
+        }
     };
-    let deadline = *overlap_deadline.get_or_insert_with(|| Instant::now() + scenario_bound);
-    tokio::select! {
-        result = tokio::time::timeout_at(deadline, drive) => result?,
-        () = serve => Err("listener stopped before driving overlap".into()),
+    match overlap {
+        // The retrying fixture owns this case's deadline, starting before database setup.
+        Overlap::BeforeEnd(Failure::Write) => run.await,
+        Overlap::FramedTimeout => timeout(Duration::from_secs(22), run).await?,
+        _ => timeout(OVERLAP_BOUND, run).await?,
     }
 }
 
@@ -738,6 +761,6 @@ async fn publish_cooldown(
         .spell_states
         .lock()
         .await
-        .record_cooldown_changes(&runtime, actor, session, &Default::default(), &after, None);
+        .record_cooldown_changes(&runtime, actor, session, &Default::default(), &after, None, None);
     Ok(())
 }

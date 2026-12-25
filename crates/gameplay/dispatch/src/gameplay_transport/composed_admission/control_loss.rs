@@ -66,13 +66,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> UnendedSettle {
         let Ok(current) = AdmissionRetryBudget::for_command(self.root)
             .retry_durability("logout_settle", async || {
-                store.current_session(hold.session).await
+                store.try_current_session(hold.session).await
             })
             .await
         else {
             return UnendedSettle::Unknown;
         };
         if current.session_state() == GameSessionState::Terminal {
+            #[cfg(feature = "qualification-clock")]
+            super::super::connection::step_clock_trace::record_logout_release();
             return UnendedSettle::Terminal;
         }
         match self
@@ -142,7 +144,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let store = FreshAdmissionStore::from_root(self.root.clone());
                 let current = AdmissionRetryBudget::for_optional_read(self.root)
                     .retry_durability("retire_session", async || {
-                        store.current_session(session).await
+                        store.try_current_session(session).await
                     })
                     .await;
                 if let Ok(current) = current
@@ -151,7 +153,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         current.current_character_lease().character_id().as_bytes(),
                     )
                 {
-                    self.vip_presence_publish_target(target, false).await;
+                    self.vip_presence_publish_target(target, None).await;
                 }
                 self.states.forget_session(session);
                 #[cfg(test)]

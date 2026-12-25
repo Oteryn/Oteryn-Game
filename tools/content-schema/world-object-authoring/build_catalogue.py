@@ -55,6 +55,8 @@ CATALOGUES = {
     ),
 }
 BUILDER = "tools/content-schema/world-object-authoring/build_catalogue.py"
+# The world bundle compiler owns this Crystal collision table; the catalogue does not.
+FOREIGN_FILES = frozenset({"content/world/terrain/crystal-item-collision.bin"})
 
 
 def marker(directory, family, count, source):
@@ -397,6 +399,12 @@ def outputs(
         for name in (
             *activity_static.SHARDS.values(),
             *activity_static.TRAVERSAL_SHARDS.values(),
+            # The Cook, Marapur quest and Herald lever publications.
+            activity_static.COOK_SHARD,
+            activity_static.QUEST_OBJECT_SHARD,
+            activity_static.QUEST_GROUND_SHARD,
+            "content/world/terrain/terrain-08889-08889.json",
+            "content/world/objects/objects-13115-13115.json",
         ):
             files[name] = static_files[name]
         files[activity_static.REGISTRY] = static_files[activity_static.REGISTRY]
@@ -431,7 +439,18 @@ def outputs(
             index = json.loads(files[name])
             index["notes"] += activity_static.NOTE
             if directory == "objects":
-                index["notes"] += activity_static.TRAVERSAL_NOTES["WorldObject"]
+                index["notes"] += (
+                    activity_static.TRAVERSAL_NOTES["WorldObject"]
+                    + activity_static.COOK_NOTE
+                    + activity_static.QUEST_OBJECT_NOTE
+                    + activity_static.KUSUMA_OBJECT_NOTE
+                )
+            else:
+                # compose_terrain_notes moves these two to the end.
+                index["notes"] += (
+                    activity_static.QUEST_GROUND_NOTE
+                    + activity_static.THALASSARA_GROUND_NOTE
+                )
             files[name] = (
                 json.dumps(index, indent=2, ensure_ascii=False) + "\n"
             ).encode()
@@ -492,6 +511,9 @@ def outputs(
         files[crystal_delta_ground.SHARD] = crystal_delta_ground.outputs()[
             crystal_delta_ground.SHARD
         ]
+        import crystal_ground
+
+        files[crystal_ground.SHARD] = crystal_ground.outputs()[crystal_ground.SHARD]
         index["notes"] += engnpc2_ram_world.NOTE
         index["notes"] = activity_static.compose_terrain_notes(index["notes"])
         files[index_path] = (
@@ -525,6 +547,7 @@ def outputs(
             + blood_vestibule_ground.NOTE
             + spawn_map_ground.NOTE
             + crystal_delta_ground.MARKER_NOTE
+            + crystal_ground.MARKER_NOTE
             + cradle_arena_ground.NOTE
         )
         files[index_path] = (
@@ -541,7 +564,7 @@ def committed_files():
     for directory, _prefix, _notes in CATALOGUES.values():
         for path in (ROOT / directory).iterdir():
             found.add(path.relative_to(ROOT).as_posix())
-    return found
+    return found - FOREIGN_FILES
 
 
 def donor_shards():
@@ -585,6 +608,7 @@ def qualified_shards():
     import classic_quest_ground
     import cradle_arena_ground
     import crystal_delta_ground
+    import crystal_ground
     import feroxa_static
     import spawn_ground
     import spawn_map_ground
@@ -605,7 +629,15 @@ def qualified_shards():
             *activity_static.SHARDS.values(),
             alawar_static.SHARD,
             crystal_delta_ground.SHARD,
+            crystal_ground.SHARD,
             *activity_static.TRAVERSAL_SHARDS.values(),
+            # Further activity-static publications: the Cook and Marapur quest
+            # shards and the Herald lever geometry are qualified, not census.
+            activity_static.COOK_SHARD,
+            activity_static.QUEST_OBJECT_SHARD,
+            activity_static.QUEST_GROUND_SHARD,
+            "content/world/terrain/terrain-08889-08889.json",
+            "content/world/objects/objects-13115-13115.json",
             feroxa_static.SHARD,
             blood_vestibule_ground.SHARD,
             cradle_arena_ground.SHARD,

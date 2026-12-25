@@ -12,6 +12,7 @@ use super::cooldown_storage::{
     self, BossCooldownAdmissionData, BossCooldownChange, BossRewardKey, BossRewardStateError,
 };
 use oteryn_gameplay_quests::quest::world_callbacks::court_warlock as source;
+use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
 use std::{future::Future, pin::Pin};
 
@@ -21,7 +22,19 @@ pub type SourceBossCommit<'a> =
 #[derive(Clone, Copy)]
 pub enum SourceBossLever {
     CourtWarlock,
+    Cradle,
+    Drume,
     Arbaziloth,
+    FacelessBane,
+    NightmareBeast,
+    DreadMaiden,
+    FearFeaster,
+    PaleWorm,
+    Unwelcome,
+    DukeKrule,
+    EarlOsam,
+    LordAzaram,
+    ScarlettEtzel,
 }
 
 #[derive(Clone)]
@@ -38,25 +51,89 @@ pub enum SourceBossAdmission {
 }
 
 impl SourceBossLever {
-    pub(super) fn boss(self) -> &'static str {
+    pub fn boss(self) -> &'static str {
         match self {
             Self::CourtWarlock => source::BOSS,
+            Self::Cradle => oteryn_gameplay_quests::quest::world_callbacks::cradle::BOSS,
+            Self::Drume => "oteryn:boss.drume",
             Self::Arbaziloth => "oteryn:boss.arbaziloth",
+            Self::FacelessBane => "oteryn:boss.faceless_bane",
+            Self::NightmareBeast => "oteryn:boss.the_nightmare_beast",
+            Self::DreadMaiden => "oteryn:boss.the_dread_maiden",
+            Self::FearFeaster => "oteryn:boss.the_fear_feaster",
+            Self::PaleWorm => "oteryn:boss.the_pale_worm",
+            Self::Unwelcome => "oteryn:boss.the_unwelcome",
+            Self::DukeKrule => "oteryn:boss.duke_krule",
+            Self::EarlOsam => "oteryn:boss.earl_osam",
+            Self::LordAzaram => "oteryn:boss.lord_azaram",
+            Self::ScarlettEtzel => "oteryn:boss.scarlett_etzel",
         }
+    }
+
+    pub fn boss_key(self) -> &'static str {
+        self.boss()
     }
 
     pub(super) fn creature(self) -> &'static str {
         match self {
             Self::CourtWarlock => "oteryn:creature.court_warlock",
+            Self::Cradle => "oteryn:creature.the_monster",
+            Self::Drume => "oteryn:creature.drume",
             Self::Arbaziloth => "oteryn:creature.arbaziloth",
+            Self::FacelessBane => "oteryn:creature.faceless_bane",
+            Self::NightmareBeast => "oteryn:creature.the_nightmare_beast",
+            Self::DreadMaiden => "oteryn:creature.the_dread_maiden",
+            Self::FearFeaster => "oteryn:creature.the_fear_feaster",
+            Self::PaleWorm => "oteryn:creature.the_pale_worm",
+            Self::Unwelcome => "oteryn:creature.the_unwelcome",
+            Self::DukeKrule => "oteryn:creature.duke_krule",
+            Self::EarlOsam => "oteryn:creature.earl_osam",
+            Self::LordAzaram => "oteryn:creature.lord_azaram",
+            Self::ScarlettEtzel => "oteryn:creature.scarlett_etzel",
         }
     }
 
     fn cooldown_seconds(self) -> u64 {
         match self {
-            Self::CourtWarlock => 72_000,
+            Self::CourtWarlock
+            | Self::Cradle
+            | Self::Drume
+            | Self::FacelessBane
+            | Self::NightmareBeast => 72_000,
             // Crystal 201189f8 arbaziloth_lever.lua, timeToFightAgain.
             Self::Arbaziloth => 20 * 60 * 60,
+            // The qualified source levers use Crystal's 20-hour default or the
+            // explicit 20-hour cooldown in the encounter definition.
+            Self::DreadMaiden | Self::FearFeaster | Self::PaleWorm | Self::Unwelcome => 72_000,
+            // Crystal actions_*_lever.lua use the BossLever 20-hour default.
+            Self::DukeKrule | Self::EarlOsam | Self::LordAzaram | Self::ScarlettEtzel => 72_000,
+        }
+    }
+
+    fn max_party(self) -> usize {
+        if matches!(self, Self::PaleWorm | Self::NightmareBeast) {
+            10
+        } else {
+            5
+        }
+    }
+
+    fn party_receipt(self, keys: &[BossRewardKey]) -> Vec<u8> {
+        let raw: Vec<_> = keys
+            .iter()
+            .flat_map(|key| key.character.as_bytes().iter().copied())
+            .collect();
+        if matches!(self, Self::PaleWorm) {
+            // The existing receipt column is bounded to five UUIDs. Pale Worm
+            // binds the whole ordered roster with a fixed-width witness. Each
+            // Character still receives a cooldown row in the same transaction.
+            Sha256::new()
+                .chain_update(b"oteryn:pale-worm-roster:v1")
+                .chain_update(raw)
+                .finalize()
+                .to_vec()
+        } else {
+            raw
         }
     }
 }
@@ -112,7 +189,9 @@ impl DurabilityRoot {
             lever,
             mut party,
         } = reservation;
-        if !(1..=5).contains(&party.len()) || !cooldown_storage::reward_uuid(&admission) {
+        if !(1..=lever.max_party()).contains(&party.len())
+            || !cooldown_storage::reward_uuid(&admission)
+        {
             return Ok(None);
         }
         party.sort_by_key(|fence| *fence.character_id.as_bytes());
@@ -132,7 +211,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut context = context;
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             bound_periodic_lock_wait(&mut tx).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
@@ -166,18 +245,17 @@ impl DurabilityRoot {
                 }
             }
             let keys = party.iter().map(|fence| {
-                BossRewardKey::new(fence.character_id, lever.boss())
+                BossRewardKey::new(fence.character_id, lever.boss_key())
                     .map_err(|_| DurabilityError::InvalidStoredState)
             }).collect::<Result<Vec<_>, _>>()?;
-            let party_bytes: Vec<u8> = keys.iter()
-                .flat_map(|key| key.character.as_bytes().iter().copied()).collect();
+            let party_bytes = lever.party_receipt(&keys);
             let scope_key = assignment_scope_key(scope);
             let exact: Option<bool> = sqlx::query_scalar(
                 "SELECT scope_key=$2 AND scope_generation=$3::text::numeric AND boss_key=$4 AND party=$5
                    FROM game_source_boss_admissions WHERE admission=encode($1,'hex')::uuid",
             )
             .bind(admission.as_slice()).bind(scope_key.as_slice()).bind(generation.get().to_string())
-            .bind(lever.boss()).bind(&party_bytes).fetch_optional(&mut *tx).await?;
+            .bind(lever.boss_key()).bind(&party_bytes).fetch_optional(&mut *tx).await?;
             if operation == SourceBossAdmission::Reconcile {
                 if exact != Some(true) || !exact_cooldowns(&mut tx, &keys, &admission).await? {
                     return Ok(None);
@@ -189,13 +267,32 @@ impl DurabilityRoot {
             }
 
             for fence in &party {
-                if matches!(lever, SourceBossLever::CourtWarlock) {
+                let quest_gate = match lever {
+                    SourceBossLever::CourtWarlock => Some((source::QUEST, source::TRACK, 11)),
+                    SourceBossLever::Drume => {
+                        use oteryn_gameplay_quests::quest::hero_of_bounac as lion;
+                        Some((lion::QUEST, lion::MISSION, 4))
+                    }
+                    SourceBossLever::Arbaziloth
+                    | SourceBossLever::FacelessBane
+                    | SourceBossLever::NightmareBeast
+                    | SourceBossLever::DreadMaiden
+                    | SourceBossLever::FearFeaster
+                    | SourceBossLever::PaleWorm
+                    | SourceBossLever::Cradle
+                    | SourceBossLever::Unwelcome
+                    | SourceBossLever::DukeKrule
+                    | SourceBossLever::EarlOsam
+                    | SourceBossLever::LordAzaram
+                    | SourceBossLever::ScarlettEtzel => None,
+                };
+                if let Some((quest, track, minimum)) = quest_gate {
                     let stage: Option<i64> = sqlx::query_scalar(
                         "SELECT value FROM game_character_quest_tracks
                           WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2 AND track_key=$3",
-                    ).bind(fence.character_id.as_bytes().as_slice()).bind(source::QUEST)
-                        .bind(source::TRACK).fetch_optional(&mut *tx).await?;
-                    if stage.is_none_or(|stage| stage < 11) {
+                    ).bind(fence.character_id.as_bytes().as_slice()).bind(quest)
+                        .bind(track).fetch_optional(&mut *tx).await?;
+                    if stage.is_none_or(|stage| stage < minimum) {
                         return Ok(None);
                     }
                 }
@@ -232,7 +329,7 @@ impl DurabilityRoot {
                  VALUES(encode($1,'hex')::uuid,$2,$3::text::numeric,$4,$5)
                  ON CONFLICT (admission) DO NOTHING",
             ).bind(admission.as_slice()).bind(scope_key.as_slice()).bind(generation.get().to_string())
-                .bind(lever.boss()).bind(party_bytes).execute(&mut *tx).await?;
+                .bind(lever.boss_key()).bind(party_bytes).execute(&mut *tx).await?;
             if inserted.rows_affected() != 1 {
                 return Ok(None);
             }
@@ -269,4 +366,35 @@ async fn exact_cooldowns(
         }
     }
     Ok(true)
+}
+
+#[cfg(test)]
+#[test]
+fn q115_feaster_pale_worm_receipt_binds_the_whole_ten_player_roster()
+-> Result<(), Box<dyn std::error::Error>> {
+    let keys = (1..=10)
+        .map(|tag| {
+            let mut bytes = [tag; 16];
+            bytes[6] = 0x70;
+            bytes[8] = 0x80;
+            let player = crate::domain::CharacterId::from_bytes(bytes)
+                .map_err(|error| format!("{error:?}"))?;
+            Ok::<_, Box<dyn std::error::Error>>(BossRewardKey::new(
+                player,
+                SourceBossLever::PaleWorm.boss(),
+            )?)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let source = SourceBossLever::PaleWorm;
+    assert_eq!(source.max_party(), keys.len());
+    assert_eq!(source.party_receipt(&keys).len(), 32);
+    assert_ne!(
+        source.party_receipt(&keys),
+        source.party_receipt(&keys[..9])
+    );
+    assert_eq!(
+        SourceBossLever::Unwelcome.party_receipt(&keys[..5]).len(),
+        80
+    );
+    Ok(())
 }

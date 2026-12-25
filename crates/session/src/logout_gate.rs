@@ -87,6 +87,11 @@ impl LogoutGate {
         !matches!(*self.lock(), Phase::Playing)
     }
 
+    /// The server accepted the logout, so no later reply can change this admission.
+    pub(super) fn is_ended(&self) -> bool {
+        matches!(*self.lock(), Phase::Done)
+    }
+
     pub fn requested_at(&self) -> Option<Instant> {
         match *self.lock() {
             Phase::Pending(at) => Some(at),

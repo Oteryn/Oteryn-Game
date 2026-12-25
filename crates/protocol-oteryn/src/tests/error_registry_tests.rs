@@ -131,6 +131,7 @@ fn error_codes_match_the_registry() {
         (E::ReconnectReconciliationUnavailable, "RECONNECT_RECONCILIATION_UNAVAILABLE"),
         (E::ReconnectGraceExpired, "RECONNECT_GRACE_EXPIRED"),
         (E::AdmissionPremiumRequired, "ADMISSION_PREMIUM_REQUIRED"),
+        (E::AdmissionRootUnavailable, "ADMISSION_ROOT_UNAVAILABLE"),
     ]
     .into_iter()
     .map(|(error, name)| {
@@ -199,7 +200,7 @@ fn admission_refusal_classes_match_the_registry() {
         );
         admission.push(code);
     }
-    assert_eq!(admission, (1100..=1126).collect::<Vec<_>>());
+    assert_eq!(admission, (1100..=1127).collect::<Vec<_>>());
     assert_eq!(
         ADMISSION_REFUSAL_ROWS
             .map(|(error, _, _)| error.code())
@@ -208,7 +209,7 @@ fn admission_refusal_classes_match_the_registry() {
     );
 }
 
-/// The 17 rows of §1.2 and the two ADMIT0 §5 rows, written out once more so a table edit cannot pass unnoticed.
+/// The assigned admission refusal rows, written out independently of the crate table.
 #[test]
 fn admission_refusal_class_table() {
     use AdmissionProgression::{Retryable as R, SecurityTerminal as S, Terminal as T};
@@ -241,12 +242,13 @@ fn admission_refusal_class_table() {
         (1124, R, TemporarilyUnavailable),
         (1125, T, SessionUnavailable),
         (1126, T, PremiumRequired),
+        (1127, R, TemporarilyUnavailable),
     ];
     for (code, progression, class) in rows {
         assert_eq!(admission_refusal_class(code), Some((progression, class)));
     }
     // Unassigned in range: generic, no retry. Outside the range: not an admission refusal.
-    for code in [1127, 1150, 1199] {
+    for code in [1128, 1150, 1199] {
         assert_eq!(
             admission_refusal_class(code),
             Some((T, TemporarilyUnavailable))

@@ -950,6 +950,20 @@ impl ScopeRuntimeFence {
         RuntimeExecutionOrdinal::new(raw)
     }
 
+    /// Take `count` consecutive inputs whose stamps nobody retains.
+    pub fn accept_unstamped_inputs(
+        &mut self,
+        generation: ScopeOwnershipGeneration,
+        count: u64,
+    ) -> Result<(), GenerationError> {
+        if generation != self.generation {
+            return Err(GenerationError::StaleGeneration);
+        }
+        let raw = self.next_ordinal.ok_or(GenerationError::Exhausted)?;
+        self.next_ordinal = Some(raw.checked_add(count).ok_or(GenerationError::Exhausted)?);
+        Ok(())
+    }
+
     #[must_use]
     pub const fn stamp(&self, ordinal: RuntimeExecutionOrdinal) -> RuntimeWorkStamp {
         RuntimeWorkStamp {

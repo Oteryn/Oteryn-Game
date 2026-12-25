@@ -529,7 +529,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             }
         };
         if template.boss_key() != definition.boss_key
-            || template.creature_key() != definition.boss_creature_key
+            || template.defeat_creature_key() != definition.boss_creature_key
             || template.content_revision() != definition.content_revision
             || template.minimum_players() as usize != definition.policy.minimum_players
             || template.maximum_players() != definition.policy.maximum_players
@@ -668,7 +668,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                             .map_err(|_| ActivityRefusal::ContentUnavailable)?,
                     )
                     .map_err(|_| ActivityRefusal::ContentUnavailable)?;
-                runtime
+                let boss = runtime
                     .realize_activity_boss(template, active)
                     .map_err(|_| ActivityRefusal::ContentUnavailable)?;
                 let RuntimeScopeRefV1::Instance { instance_id, .. } = allocation.scope else {
@@ -680,6 +680,11 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                         .for_activity_instance(instance_id)
                         .ok_or(ActivityRefusal::ContentUnavailable)?,
                 );
+                if template.has_herald_callbacks() {
+                    runtime
+                        .bind_herald_fire_field_map(boss, template, &room)
+                        .map_err(|_| ActivityRefusal::ContentUnavailable)?;
+                }
                 let reference =
                     crate::world_runtime::ReferenceContentGeneration::from_content(room.door())
                         .map_err(|_| ActivityRefusal::ContentUnavailable)?;

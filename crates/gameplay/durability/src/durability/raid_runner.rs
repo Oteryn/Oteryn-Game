@@ -2,7 +2,9 @@
 pub mod cake;
 mod claustrophobic;
 mod effects;
-pub use claustrophobic::{ClaustrophobicRaidCue, claustrophobic_cue_pending_in_transaction};
+pub use claustrophobic::{
+    ClaustrophobicNext, ClaustrophobicRaidCue, claustrophobic_cue_pending_in_transaction,
+};
 mod end;
 mod feroxa;
 mod feroxa_ground;
@@ -10,8 +12,9 @@ pub use feroxa_ground::clear_feroxa_ground_batch;
 mod feroxa_map_clock;
 pub use feroxa_map_clock::feroxa_map_elapsed_in_transaction;
 mod live_guard;
+mod pale_count;
 mod pending;
-pub use live_guard::raid_effect_pending_in_transaction;
+pub use live_guard::{ProvenRaidEffect, raid_effect_pending_in_transaction};
 
 use super::db::{begin_semantic_transaction, commit_semantic_transaction};
 use super::raid_schedule::RaidWrite;
@@ -89,6 +92,8 @@ pub struct RaidFiringCursor {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RaidFiringPage {
     pub firings: Vec<([u8; 16], ProductionKey)>,
+    /// When each of these firings started.
+    pub fired_at_ms: Vec<([u8; 16], i64)>,
     pub next: Option<RaidFiringCursor>,
 }
 
@@ -549,6 +554,12 @@ impl DurabilityRoot {
                     return Ok(None);
                 }
             }
+            sqlx::query(
+                "INSERT INTO game_world_raid_first_defeats(world_id,raid_key,reset_epoch,firing_id)
+                 SELECT world_id,raid_key,reset_epoch,firing_id FROM game_world_raid_firings
+                 WHERE firing_id=encode($1,'hex')::uuid ON CONFLICT (world_id,raid_key) DO NOTHING",
+            )
+            .bind(identity.firing_id.as_slice()).execute(&mut *tx).await?;
             super::world_event_outcomes::capture_raid(&mut tx, identity, "boss-dead", now_ms).await?;
             let action = CommittedRaidAction::Complete { cleanup: true };
             effects::insert(&mut tx, identity, &identity.generation.get().to_string(), &action, now_ms).await?;
@@ -585,8 +596,15 @@ impl DurabilityRoot {
             fired_at_ms: -1,
             firing_id: [0; 16],
         });
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+        // Every effect of a firing proves its own fence and state again, so this
+        // discovery needs no turn of the write connection.
+        let deadline = tokio::time::Instant::now() + super::db::DB_PASS_DEADLINE;
+        let pool = self.retained_receipt_publisher_pool()?;
+        let mut reader = tokio::time::timeout_at(deadline, pool.acquire())
+            .await
+            .map_err(|_| DurabilityError::RootPassDeadlineExceeded)??;
+        let page = tokio::time::timeout_at(deadline, async {
+            let mut tx = begin_semantic_transaction(&mut reader, deadline).await?;
             let mut rows = sqlx::query("SELECT uuid_send(f.firing_id),f.raid_key,f.fired_at_ms FROM game_world_raid_targets t JOIN game_world_raid_firings f USING(firing_id) JOIN game_runtime_scope_assignments a ON a.world_id=f.world_id AND a.channel_id=t.channel_id AND a.scope_kind=1 AND a.state=1 WHERE t.channel_id=encode($1,'hex')::uuid AND NOT EXISTS(SELECT 1 FROM game_raid_withdrawn_reservations w WHERE w.firing_id=f.firing_id) AND (f.fired_at_ms,f.firing_id)>($2,encode($3,'hex')::uuid) AND (f.state=1 OR (f.raid_key='raid:edron.feroxa' AND f.state=2 AND EXISTS(SELECT 1 FROM game_world_reset_active active WHERE active.world_id=f.world_id AND active.reset_epoch=f.reset_epoch)) OR EXISTS(SELECT 1 FROM game_world_raid_channel_runs r WHERE r.firing_id=f.firing_id AND r.channel_id=t.channel_id AND r.state=1 AND (f.state=3 OR r.owner_generation<>a.ownership_generation)) OR EXISTS(SELECT 1 FROM game_world_raid_effects e WHERE e.firing_id=f.firing_id AND e.channel_id=t.channel_id AND e.state=1) OR EXISTS(SELECT 1 FROM game_world_raid_creatures c WHERE c.firing_id=f.firing_id AND c.channel_id=t.channel_id AND c.state=1)) ORDER BY f.fired_at_ms,f.firing_id LIMIT $4")
                 .bind(channel.as_bytes().as_slice()).bind(after.fired_at_ms).bind(after.firing_id.as_slice())
                 .bind(i64::try_from(MAX_CANDIDATES + 1).map_err(|_| DurabilityError::InvalidStoredState)?)
@@ -594,17 +612,66 @@ impl DurabilityRoot {
             let more = rows.len() > MAX_CANDIDATES;
             rows.truncate(MAX_CANDIDATES);
             let mut out = Vec::with_capacity(rows.len());
+            let mut fired_at_ms = Vec::with_capacity(rows.len());
             let mut last = None;
             for row in rows {
                 let id: Vec<u8> = row.try_get(0)?;
                 let bytes = id.try_into().map_err(|_| DurabilityError::InvalidStoredState)?;
                 let raw: String = row.try_get(1)?;
                 let key = ProductionKey::new(&raw).map_err(|_| DurabilityError::InvalidStoredState)?;
-                last = Some(RaidFiringCursor { firing_id: bytes, fired_at_ms: row.try_get(2)? });
+                let fired: i64 = row.try_get(2)?;
+                last = Some(RaidFiringCursor { firing_id: bytes, fired_at_ms: fired });
+                fired_at_ms.push((bytes, fired));
                 out.push((bytes, key));
             }
             commit_semantic_read(tx, deadline).await?;
-            Ok(RaidFiringPage { firings: out, next: if more { last } else { None } })
-        })).await
+            Ok(RaidFiringPage {
+                firings: out,
+                fired_at_ms,
+                next: if more { last } else { None },
+            })
+        })
+        .await;
+        page.unwrap_or_else(|_| {
+            reader.close_on_drop();
+            Err(DurabilityError::RootPassDeadlineExceeded)
+        })
     }
+}
+
+/// A quest crossing is available only to the current Channel owner after a
+/// wave of the current World occurrence has been realized.
+pub(super) async fn quest_raid_is_active(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: &super::character_progression::CurrentCharacterGameplayFence,
+    key: &str,
+) -> Result<bool, DurabilityError> {
+    use crate::foundation::RuntimeScopeRefV1;
+    let RuntimeScopeRefV1::Channel {
+        world_id,
+        channel_id,
+    } = fence.runtime_scope
+    else {
+        return Ok(false);
+    };
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM game_world_raid_firings f
+            JOIN game_world_reset_active a USING(world_id, reset_epoch)
+            JOIN game_world_raid_channel_runs r USING(firing_id)
+            WHERE f.world_id=encode($1,'hex')::uuid AND f.raid_key=$2 AND f.state=1
+              AND r.channel_id=encode($3,'hex')::uuid AND r.owner_generation=$4::text::numeric
+              AND r.state=1 AND f.deadline_ms > floor(extract(epoch FROM clock_timestamp())*1000)
+              AND EXISTS(SELECT 1 FROM game_world_raid_creature_placements p
+                  WHERE p.firing_id=f.firing_id AND p.channel_id=r.channel_id AND p.placed)
+              AND NOT EXISTS(SELECT 1 FROM game_world_reset_jobs j
+                  WHERE j.world_id=f.world_id AND j.phase='RETIRING')
+        )",
+    )
+    .bind(world_id.as_bytes().as_slice())
+    .bind(key)
+    .bind(channel_id.as_bytes().as_slice())
+    .bind(fence.scope_ownership_generation.get().to_string())
+    .fetch_one(&mut **tx)
+    .await?)
 }

@@ -16,6 +16,7 @@ use crate::gameplay_transport::{AdmissionRetryBudget, AutoWalkTarget, ComposedFr
 use crate::map::boot::{BootPins, boot};
 use crate::map::facts::ItemDefinition;
 use crate::map::overlay::TilePos;
+use crate::map::view::MapFacts;
 use oteryn_protocol_oteryn::item_view::{
     ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome, ItemMoveSelection,
     encode_item_move_intent_for,
@@ -28,6 +29,8 @@ use oteryn_protocol_oteryn::{
 use std::time::Duration;
 use tokio::io::{AsyncWriteExt, DuplexStream};
 
+const SNOW: &str = "oteryn:item.tibia.i799";
+const FOOTPRINT: &str = "oteryn:item.tibia.i6594";
 const BAG: &str = "oteryn:item.tibia.i2854";
 const MOVE_SELECTION: ItemMoveSelection = ItemMoveSelection {
     equip_drop: false,
@@ -132,6 +135,19 @@ fn map_pickup_reconciles_rolled_back_origin_after_grace_postgres() -> TestResult
 }
 
 #[test]
+fn snowbunny_live_step_gates_publication_on_postgres() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| scenario_with_snow(false, None, true).map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "snowbunny transaction scenario panicked")??;
+    Ok(())
+}
+
+#[test]
 fn snowbunny_step_and_progress_share_one_postgres_transaction() -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
@@ -220,7 +236,155 @@ fn snowbunny_transaction_scenario() -> TestResult {
     })
 }
 
+async fn snowbunny_live_step(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_spatial::{
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition, decode_step_result,
+        encode_step_intent,
+    };
+
+    sqlx::raw_sql(
+        "CREATE SEQUENCE snowbunny_write_attempt; \
+         GRANT USAGE ON SEQUENCE snowbunny_write_attempt TO oteryn_game_runtime;",
+    )
+    .execute(&h.pool)
+    .await?;
+    sqlx::query(
+        "CREATE FUNCTION reject_snowbunny_progress() RETURNS trigger LANGUAGE plpgsql AS \
+         $$ BEGIN PERFORM nextval('snowbunny_write_attempt'); \
+         RAISE EXCEPTION 'forced snowbunny progress failure'; END $$",
+    )
+    .execute(&h.pool)
+    .await?;
+    sqlx::query(
+        "CREATE TRIGGER reject_snowbunny_progress BEFORE INSERT ON \
+         game_character_achievement_progress FOR EACH ROW EXECUTE FUNCTION \
+         reject_snowbunny_progress()",
+    )
+    .execute(&h.pool)
+    .await?;
+
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let before = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(actor)
+        .map_err(debug)?;
+    let map = owner.bundle_map().ok_or("bundle map")?;
+    let source = pos(1, 1);
+    let tile = map
+        .overlay
+        .base()
+        .tile(source.x, source.y, source.floor)
+        .ok_or("snow tile")?;
+    let snow = *tile.ids().get(1).ok_or("snow palette")?;
+    let appearance = || {
+        map.facts
+            .base_entry(source, 1, snow)
+            .map(|entry| entry.appearance_id)
+    };
+    let progress = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT progress FROM game_character_achievement_progress WHERE \
+             character_id=encode($1,'hex')::uuid AND achievement_key=$2",
+        )
+        .bind(id(41).as_slice())
+        .bind(crate::durability::account_achievement::SNOWBUNNY_KEY)
+        .fetch_optional(&h.pool)
+        .await
+    };
+    assert_eq!(appearance(), Some(799));
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let client_flow = async {
+        let exercise = async {
+            loop {
+                if decode_wire_envelope(&read(&mut client).await?)?.message_type()
+                    == MessageType::SnapshotCommit
+                {
+                    break;
+                }
+            }
+            let step = encode_step_intent(StepDirection::East);
+            send(&mut client, 1, COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, &step).await?;
+            let (reply, steps) = result(&mut client, 1).await?;
+            let attempted: bool =
+                sqlx::query_scalar("SELECT is_called FROM snowbunny_write_attempt")
+                    .fetch_one(&h.pool)
+                    .await?;
+            assert!(
+                attempted,
+                "live STEP reached the injected PostgreSQL write failure"
+            );
+            assert_eq!(
+                decode_step_result(&reply).map_err(debug)?,
+                StepDisposition::Rejected
+            );
+            assert_eq!(steps, 0);
+            assert_eq!(
+                owner
+                    .runtime
+                    .lock()
+                    .await
+                    .read_actor_position(actor)
+                    .map_err(debug)?,
+                before
+            );
+            assert_eq!(appearance(), Some(799));
+            assert_eq!(progress().await?, None);
+
+            sqlx::query(
+                "DROP TRIGGER reject_snowbunny_progress ON game_character_achievement_progress",
+            )
+            .execute(&h.pool)
+            .await?;
+            send(&mut client, 2, COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, &step).await?;
+            let (reply, _) = result(&mut client, 2).await?;
+            assert_eq!(
+                decode_step_result(&reply).map_err(debug)?,
+                StepDisposition::Moved
+            );
+            let after = owner
+                .runtime
+                .lock()
+                .await
+                .read_actor_position(actor)
+                .map_err(debug)?;
+            assert_eq!(after.position(), at(2, 1));
+            assert_eq!(after.revision(), before.revision() + 1);
+            assert_eq!(appearance(), Some(6594));
+            assert_eq!(progress().await?, Some(1));
+            Ok::<(), Box<dyn std::error::Error>>(())
+        }
+        .await;
+        client.shutdown().await?;
+        exercise
+    };
+    let (_, result) = join_two(
+        DurabilityRoot::with_holder_owner(serve_admitted(
+            &mut server,
+            admitted,
+            owner,
+            IDLE_LIVENESS,
+        )),
+        client_flow,
+    )
+    .await;
+    result
+}
+
 fn scenario(target_move: bool, expire_pickup: Option<PickupExpiry>) -> TestResult {
+    scenario_with_snow(target_move, expire_pickup, false)
+}
+
+fn scenario_with_snow(
+    target_move: bool,
+    expire_pickup: Option<PickupExpiry>,
+    snow_step: bool,
+) -> TestResult {
     run(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "autowalk", true, false).await?;
         if matches!(expire_pickup, Some(PickupExpiry::InlineMintMiss | PickupExpiry::MintRolledBack | PickupExpiry::MintRolledBackWithoutResume)) {
@@ -254,7 +418,34 @@ fn scenario(target_move: bool, expire_pickup: Option<PickupExpiry>) -> TestResul
                 .definition_ref("Item", key, "definition-r1")
                 .ok_or("item ref")
         };
-        let (bytes, pins) = bundle(reference(DOOR)?.get() - 1, reference(COIN)?.get() - 1)?;
+        let (mut bytes, mut pins) = bundle(reference(DOOR)?.get() - 1, reference(COIN)?.get() - 1)?;
+        if snow_step {
+            use oteryn_world_bundle::writer;
+            let mut snow = writer::read(&bytes).map_err(debug)?;
+            let palette = snow.manifest.palette.len().try_into()?;
+            for (key, palette_id) in [(SNOW, reference(SNOW)?), (FOOTPRINT, reference(FOOTPRINT)?)]
+            {
+                snow.manifest.palette.push(writer::PaletteEntry {
+                    key: key.into(),
+                    family: writer::Family::Item,
+                    id: palette_id.get() - 1,
+                    terrain: None,
+                });
+            }
+            let start = snow.sectors[0]
+                .tiles
+                .iter_mut()
+                .find(|tile| (tile.x, tile.y) == (1, 1))
+                .ok_or("snow origin")?;
+            start.items.push(oteryn_world_bundle::sector::Item {
+                palette,
+                depth: 0,
+                attrs: Default::default(),
+            });
+            bytes =
+                writer::write(&snow.manifest, &snow.sectors, &Default::default()).map_err(debug)?;
+            pins.digest = writer::read(&bytes).map_err(debug)?.digest;
+        }
         let base = crate::map::load(&bytes, &pins).map_err(debug)?;
         let world = boot(
             &bytes,
@@ -409,6 +600,15 @@ fn scenario(target_move: bool, expire_pickup: Option<PickupExpiry>) -> TestResul
                 current.current_character_lease(),
             )
             .map_err(debug)?;
+        if snow_step {
+            let result = snowbunny_live_step(&h, &owner, admitted).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            let cleanup = h.cleanup().await;
+            result?;
+            return cleanup;
+        }
         if let Some(expiry) = expire_pickup {
             deps.initialize(&owner).await;
             place(&owner, admitted, at(1, 4)).await?;
@@ -420,6 +620,84 @@ fn scenario(target_move: bool, expire_pickup: Option<PickupExpiry>) -> TestResul
             result?;
             return cleanup;
         }
+        if target_move {
+            assert!(owner.ensure_source_map_initialized().await);
+            owner.states.loop_ground.invalidate();
+            let target = {
+                let runtime = owner.runtime.lock().await;
+                owner
+                    .wire_position_frame(&runtime)
+                    .and_then(|frame| frame.project(at(1, 2)))
+                    .ok_or("target movement frame")?
+            };
+            let holder = crate::gameplay_transport::fixture_checkout(
+                owner.root.checkout_semantic_pass(),
+            )
+            .map_err(debug)?;
+            let planned = crate::gameplay_transport::without_holder_wait(async {
+                Ok(owner
+                    .item_walk_route(
+                        deps.actor,
+                        admitted.game_session_id,
+                        AutoWalkTarget::Cell(target),
+                    )
+                    .await)
+            })
+            .await;
+            drop(holder);
+            assert!(
+                matches!(planned, Ok(Ok(Some(route))) if !route.steps.is_empty()),
+                "a coordinate walk must plan while the unrelated Ground holder is occupied"
+            );
+            // The dropped pass returns its holder in the background.
+            owner.root.await_ready().await.map_err(debug)?;
+        }
+        assert!(owner.ensure_source_map_initialized().await);
+        let target = object(world.base().digest(), pos(1, 6), 0)?;
+        let door = crate::map::view::placement_key(pos(1, 6), 1).ok_or("door placement")?;
+        assert!(owner.bundle_map().is_some_and(|map| map.facts.doors().contains(door)));
+        owner.states.loop_ground.invalidate();
+        let holder = crate::gameplay_transport::fixture_checkout(
+            owner.root.checkout_semantic_pass(),
+        )
+        .map_err(debug)?;
+        let harvest = crate::gameplay_transport::without_holder_wait(async {
+            Ok(owner
+                .use_map_harvest_object(
+                    deps.actor,
+                    crate::gameplay_transport::connection::UseCommand {
+                        game_session_id: admitted.game_session_id,
+                        command_id: 1,
+                        item_fence: admitted.item_fence,
+                    },
+                    &target,
+                )
+                .await)
+        })
+        .await;
+        assert!(
+            matches!(harvest, Ok(Ok(None))),
+            "authored door uses its own receipt owner"
+        );
+        let route = crate::gameplay_transport::without_holder_wait(async {
+            Ok(owner
+                .item_walk_route(
+                    deps.actor,
+                    admitted.game_session_id,
+                    AutoWalkTarget::Object(target),
+                )
+                .await)
+        })
+        .await;
+        drop(holder);
+        let route = match route {
+            Ok(Ok(Some(route))) => route,
+            _ => return Err("authored door route depends on unrelated ground holder".into()),
+        };
+        assert_eq!(
+            route.steps.into_iter().collect::<Vec<_>>(),
+            vec![oteryn_protocol_oteryn::world_spatial::StepDirection::South; 4]
+        );
         let open = owner
             .item_walk_route(
                 deps.actor,

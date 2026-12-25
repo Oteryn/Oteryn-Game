@@ -19,14 +19,15 @@ fn repeatable_daily_npc_item_plans_use_fresh_claims() -> std::result::Result<(),
                 && rule.effects.iter().any(|effect| matches!(effect, NpcRuleEffect::GiveItem { .. }))
         })
         .collect();
-    assert_eq!(rules.len(), 11);
+    assert_eq!(rules.len(), 13);
     for rule in rules {
         let mut tracks = BTreeMap::new();
         let mut level = 100;
         for guard in &rule.guards {
             match guard {
-                NpcRuleGuard::Storage { track, value, .. } => {
-                    tracks.insert(track.clone(), *value);
+                NpcRuleGuard::Storage { track, op, value, .. } => {
+                    let held = if matches!(op, NpcComparison::Lt) { *value - 1 } else { *value };
+                    tracks.insert(track.clone(), held);
                 }
                 NpcRuleGuard::StorageTime { track, .. } => {
                     tracks.insert(track.clone(), 1_785_542_399);
@@ -57,6 +58,7 @@ fn repeatable_daily_npc_item_plans_use_fresh_claims() -> std::result::Result<(),
                         level,
                         premium_current: true,
                         vocation: "oteryn:vocation.knight".into(),
+                        completed_areas: None,
                     },
                     player_name: None,
                 },

@@ -25,7 +25,32 @@ pub(super) async fn exchange(
     kind: u32,
     payload: &[u8],
 ) -> TestResult<(CommandStatus, Vec<u8>)> {
+    exchange_inner(owner, admitted, id, kind, payload, false).await
+}
+
+pub(super) async fn exchange_with_holder_pressure(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    id: u64,
+    kind: u32,
+    payload: &[u8],
+) -> TestResult<(CommandStatus, Vec<u8>)> {
+    exchange_inner(owner, admitted, id, kind, payload, true).await
+}
+
+async fn exchange_inner(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    id: u64,
+    kind: u32,
+    payload: &[u8],
+    hold: bool,
+) -> TestResult<(CommandStatus, Vec<u8>)> {
+    use crate::gameplay_transport::{ROPE_HOLDER_REGISTRATIONS, RopeHolderRegistration};
+    use tokio::io::AsyncReadExt;
+
     let before = *admitted;
+    let (registered, mut registrations) = tokio::sync::mpsc::unbounded_channel();
     let (mut server, mut client) = tokio::io::duplex(1024);
     let serving = async move {
         let ended = serve_admitted(&mut server, before, owner, IDLE_LIVENESS).await;
@@ -41,6 +66,11 @@ pub(super) async fn exchange(
                 break;
             }
         }
+        let held = if hold {
+            Some(owner.root.issue_ready_semantic_pass().await?)
+        } else {
+            None
+        };
         write_frame(
             &mut client,
             &encode_client_command(
@@ -54,27 +84,65 @@ pub(super) async fn exchange(
             .map_err(debug)?,
         )
         .await?;
-        let reply = loop {
-            let frame = read_frame(&mut client).await?;
-            let env = decode_wire_envelope(&frame).map_err(debug)?;
-            if env.message_type() == MessageType::CommandResult {
-                let r = decode_command_result(env.payload()).map_err(debug)?;
-                assert_eq!(r.command_id, id);
-                break (r.status, r.payload.to_vec());
+        let reply = {
+            let receive = async {
+                loop {
+                    let frame = read_frame(&mut client).await?;
+                    let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                    if envelope.message_type() == MessageType::CommandResult {
+                        let result = decode_command_result(envelope.payload()).map_err(debug)?;
+                        assert_eq!(result.command_id, id);
+                        return Ok::<_, Box<dyn std::error::Error>>((
+                            result.status,
+                            result.payload.to_vec(),
+                        ));
+                    }
+                }
+            };
+            let mut receive = std::pin::pin!(receive);
+            if let Some(held) = held {
+                tokio::select! {
+                    early = &mut receive => return Err(format!(
+                        "guild command {id}/{kind} replied before the holder returned: {early:?}"
+                    ).into()),
+                    registration = registrations.recv() => {
+                        assert_eq!(registration, Some(RopeHolderRegistration::Command));
+                    }
+                }
+                held.run(|_, _| Box::pin(async { Ok(()) })).await?;
             }
+            receive.await?
         };
         client.shutdown().await?;
+        if hold {
+            let mut trailing = Vec::new();
+            client.read_to_end(&mut trailing).await?;
+            let mut frames = trailing.as_slice();
+            while !frames.is_empty() {
+                let frame = read_frame(&mut frames).await?;
+                assert_ne!(
+                    decode_wire_envelope(&frame).map_err(debug)?.message_type(),
+                    MessageType::CommandResult,
+                    "guild command {id}/{kind} emitted more than one terminal reply",
+                );
+            }
+        }
         Ok(reply)
     };
     let (ended, result): (_, TestResult<(CommandStatus, Vec<u8>)>) = tokio::time::timeout(
         std::time::Duration::from_secs(30),
-        fixture::join_two(serving, driving),
+        ROPE_HOLDER_REGISTRATIONS.scope(registered, fixture::join_two(serving, driving)),
     )
     .await?;
     match &ended {
         crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenDisconnected(current)
         | crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenClosed(current, _) => {
-            *admitted = *current
+            assert_eq!(current.game_session_id, before.game_session_id);
+            assert_eq!(
+                current.continuity.connection_generation,
+                before.continuity.connection_generation,
+            );
+            *admitted = *current;
         }
         _ => {}
     }
@@ -127,6 +195,58 @@ enum CaptureGoal {
     MalformedAck,
     Effect(u16),
     SwitchEffect(u16),
+    WalkExit(oteryn_protocol_oteryn::world_spatial::ActorPosition),
+    MapResync,
+}
+
+/// A stale map USE is answered with a request to resynchronize the map, not with a result.
+pub(super) async fn exchange_capture_map_resync(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    id: u64,
+    kind: u32,
+    build_payload: impl FnOnce(&[Vec<u8>]) -> TestResult<Vec<u8>>,
+    capture: &mut Vec<Vec<u8>>,
+) -> TestResult {
+    exchange_capture_goal(
+        owner,
+        admitted,
+        id,
+        kind,
+        build_payload,
+        CaptureGoal::MapResync,
+        capture,
+    )
+    .await?;
+    Ok(())
+}
+
+/// Finish on the completed scope switch or on an ordinary position delta at the trigger.
+pub(super) async fn exchange_capture_walk_exit(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    id: u64,
+    trigger: oteryn_protocol_oteryn::world_spatial::ActorPosition,
+    capture: &mut Vec<Vec<u8>>,
+) -> TestResult<(
+    CommandStatus,
+    Vec<u8>,
+    Option<oteryn_protocol_oteryn::activity_scope::ActivityScopeSnapshot>,
+    Vec<u8>,
+)> {
+    use oteryn_protocol_oteryn::target_move::{
+        COMMAND_TYPE_TARGET_MOVE_INTENT, TargetMoveIntent, encode_target_move_intent,
+    };
+    exchange_capture_goal(
+        owner,
+        admitted,
+        id,
+        COMMAND_TYPE_TARGET_MOVE_INTENT,
+        |_| encode_target_move_intent(TargetMoveIntent::Walk(trigger)).map_err(debug),
+        CaptureGoal::WalkExit(trigger),
+        capture,
+    )
+    .await
 }
 
 pub(super) async fn exchange_capture_effect(
@@ -280,6 +400,7 @@ async fn exchange_capture_goal(
             None;
         let mut barrier_commits = 0;
         let mut effect_seen = false;
+        let mut walk_reached_trigger = false;
         let mut acknowledged = false;
         loop {
             let frame = read_frame(&mut client).await?;
@@ -288,6 +409,13 @@ async fn exchange_capture_goal(
                 MessageType::CommandResult => {
                     let result = decode_command_result(env.payload()).map_err(debug)?;
                     assert_eq!(result.command_id, id);
+                    if matches!(goal, CaptureGoal::MapResync) {
+                        return Err(format!(
+                            "stale map command {id}/{kind} returned {:?}: {:?}",
+                            result.status, result.payload
+                        )
+                        .into());
+                    }
                     if expect_switch && result.status != CommandStatus::Accepted {
                         return Err(format!(
                             "actual handoff command {id}/{kind} returned {:?}: {:?}",
@@ -341,6 +469,18 @@ async fn exchange_capture_goal(
                     }
                 }
                 MessageType::StateDelta => {
+                    if let CaptureGoal::WalkExit(trigger) = goal {
+                        use oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY;
+                        use oteryn_protocol_oteryn::world_spatial_entities::decode_world_spatial_entities_delta_with_item_handles;
+                        let delta = oteryn_protocol_oteryn::decode_state_delta(env.payload())
+                            .map_err(debug)?;
+                        if barrier.is_none() && delta.domain_id == STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY {
+                            walk_reached_trigger =
+                                decode_world_spatial_entities_delta_with_item_handles(delta.payload)
+                                    .map_err(debug)?
+                                    .actor_position == trigger;
+                        }
+                    }
                     if let CaptureGoal::Effect(wanted) | CaptureGoal::SwitchEffect(wanted) = goal {
                         let delta = oteryn_protocol_oteryn::decode_state_delta(env.payload())
                             .map_err(debug)?;
@@ -359,6 +499,20 @@ async fn exchange_capture_goal(
                                         if *effect_id == u32::from(wanted)));
                         }
                     }
+                }
+                MessageType::ProtocolError if matches!(goal, CaptureGoal::MapResync) => {
+                    let error = oteryn_protocol_oteryn::decode_protocol_error(env.payload())
+                        .map_err(debug)?;
+                    assert_eq!(error.related_command_id, id);
+                    assert_eq!(
+                        error.error_code,
+                        crate::foundation::FoundationProtocolError::StateRevisionMismatch.code()
+                    );
+                    assert_eq!(
+                        error.disposition,
+                        oteryn_protocol_oteryn::ProtocolDisposition::ResyncRequired
+                    );
+                    reply = Some((CommandStatus::Rejected, env.payload().to_vec()));
                 }
                 MessageType::SnapshotCommit if barrier.is_some() => {
                     barrier_commits += 1;
@@ -379,11 +533,16 @@ async fn exchange_capture_goal(
             }
             if reply.is_some()
                 && match goal {
-                    CaptureGoal::Reply => true,
+                    CaptureGoal::Reply | CaptureGoal::MapResync => true,
                     CaptureGoal::Switch => barrier_commits == 2,
                     CaptureGoal::MalformedAck => false,
                     CaptureGoal::Effect(_) => effect_seen,
                     CaptureGoal::SwitchEffect(_) => barrier_commits == 2 && effect_seen,
+                    CaptureGoal::WalkExit(_) => barrier_commits == 2
+                        || walk_reached_trigger
+                        || reply.as_ref().is_some_and(|(status, bytes)| {
+                            *status != CommandStatus::Accepted || bytes.as_slice() != [8, 1]
+                        }),
                 }
             {
                 break;
@@ -547,7 +706,9 @@ pub(super) async fn capture_activity_return(
         snapshot_rx
             .await
             .map_err(|_| "initial snapshot before the return action")?;
-        action.await
+        // The action stands for the Node's own owner task. Under the connection's holder place,
+        // a lane which the connection holds would refuse the action's wait for a busy holder.
+        crate::durability::DurabilityRoot::with_holder_owner(action).await
     };
     let reading = async {
         let mut snapshot_tx = Some(snapshot_tx);
@@ -622,7 +783,13 @@ pub(super) async fn capture_activity_return(
         | crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenClosed(current, _) => {
             *admitted = current
         }
-        _ => return Err(format!("autonomous capture ended {ended:?}").into()),
+        _ => {
+            return Err(format!(
+                "autonomous capture ended {ended:?}, client {:?}",
+                result.err()
+            )
+            .into());
+        }
     }
     let barrier = result?;
     assert_eq!(barrier.source_session, *before.game_session_id.as_bytes());

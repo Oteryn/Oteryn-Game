@@ -70,9 +70,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .continuity
                 .selected_capabilities
                 .contains(CAPABILITY_DEATH_OUTCOME_V1);
-        let death = self
-            .root
-            .read_latest_character_death(self.character, self.holder, fence, with_outcome)
+        let death = super::AdmissionRetryBudget::for_command(self.root)
+            .retry_unavailable(async || {
+                self.root
+                    .read_latest_character_death(self.character, self.holder, fence, with_outcome)
+                    .await
+                    .map_err(|error| match error {
+                        crate::durability::character_progression::CharacterProgressionError::Unavailable(error)
+                            if error.is_holder_unavailable() =>
+                        {
+                            super::AdmissionRefusal::Unavailable
+                        }
+                        _ => super::AdmissionRefusal::Rejected,
+                    })
+            })
             .await
             .ok()?;
         let Some(LatestCharacterDeath {
@@ -142,6 +153,7 @@ fn committed_skill_losses(
                     family,
                     level_before,
                     before,
+                    loss.before.legacy_mana(),
                 );
                 let after = super::skill_progress::project_skill(
                     formula,
@@ -149,6 +161,7 @@ fn committed_skill_losses(
                     family,
                     level_after,
                     after,
+                    loss.after.legacy_mana(),
                 );
                 // Both projected percentages are bounded to 0..=10_000.
                 before.percent as i16 - after.percent as i16

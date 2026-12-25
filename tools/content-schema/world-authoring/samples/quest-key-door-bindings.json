@@ -51,7 +51,7 @@
       "source_path": "data-global/startup/tables/teleport_item.lua",
       "source_line": 45,
       "map_path": "content/world/placements/region-z07-x125-y126.b3",
-      "map_sha256": "dd6d7b1fdd94aed020377b8e6dfd3bc216891c4969036cf34f844a8e4f3e8305"
+      "map_sha256": "2d3aa19ac43a6d9633e19d9061f0d22a86762c72ed5f42a51cac5b340720bfcd"
     },
     {
       "position": [
@@ -65,7 +65,7 @@
       "source_path": "data-global/startup/tables/teleport_item.lua",
       "source_line": 45,
       "map_path": "content/world/placements/region-z07-x125-y126.b3",
-      "map_sha256": "dd6d7b1fdd94aed020377b8e6dfd3bc216891c4969036cf34f844a8e4f3e8305"
+      "map_sha256": "2d3aa19ac43a6d9633e19d9061f0d22a86762c72ed5f42a51cac5b340720bfcd"
     },
     {
       "position": [
@@ -331,7 +331,7 @@
       "source_path": "data-global/startup/tables/tile_pick.lua",
       "source_line": 6,
       "map_path": "content/world/placements/region-z11-x129-y123.b3",
-      "map_sha256": "bacc5232de80a6b14714aeef1bd98e7b4ee77735a6eeb19f2100aa10c91b782e"
+      "map_sha256": "4a8d920c0119170e0b37cf2d70961444061610c10b3921568f7d57a823c31081"
     },
     {
       "position": [

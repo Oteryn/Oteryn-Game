@@ -77,7 +77,8 @@ impl DurabilityRoot {
         }
         let node = node.clone();
         let records = records.to_vec();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -139,7 +140,7 @@ async fn write_batch(
             occurred_at_unix_ms: now,
             node_id: Some(node.fact().node_id().as_bytes().to_vec()),
             game_session_id: Some(record.target_session),
-            server_build_id: env!("CARGO_PKG_VERSION").into(),
+            server_build_id: crate::durability::character_authority::SERVER_BUILD_ID.into(),
             payload_sha256: Sha256::digest(&payload).to_vec(),
             payload: payload.clone(),
             ..Default::default()

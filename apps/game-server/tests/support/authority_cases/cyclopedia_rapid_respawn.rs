@@ -1,6 +1,6 @@
 //! Exercise World selection and migration 3359 through the fenced respawn owner.
 use crate::bestiary_postgres_harness as fixture;
-use crate::durability::character_cyclopedia::CyclopediaWorldBinding;
+use crate::durability::character_cyclopedia::{CyclopediaEpochError, CyclopediaWorldBinding};
 use crate::durability::spell_owner_commit::SpellLanePermit;
 
 #[test]
@@ -134,7 +134,7 @@ async fn verify(h: &fixture::Harness) -> fixture::TestResult {
     // holding more gold than any of today's eligible areas.
     sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,
                     server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month)
-                 SELECT encode($1,'hex')::uuid,epoch,$2,'fixture',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,now(),to_char((now() AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM')
+                 SELECT encode($1,'hex')::uuid,epoch,$2,'fixture',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,now(),to_char(game_server_save_day(now()),'YYYY-MM')
                  FROM unnest(ARRAY[7,8,9]) e(epoch)")
         .bind(world).bind(bundle.as_slice()).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,7)")
@@ -310,7 +310,7 @@ async fn verify(h: &fixture::Harness) -> fixture::TestResult {
             h.root
                 .prepare_cyclopedia_epoch(&authority, &h.node, &permit, historical)
                 .await,
-            Err(crate::durability::DurabilityError::InvalidStoredState)
+            Err(CyclopediaEpochError::AreaPinMismatch)
         ),
         "even a settled epoch rejects a mismatched area pin"
     );

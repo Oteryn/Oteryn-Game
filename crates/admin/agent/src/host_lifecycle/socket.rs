@@ -15,6 +15,10 @@ use tokio::{
 };
 
 const FRAME_TIMEOUT: Duration = Duration::from_secs(10);
+/// Acceptance, every ADM-03 safe point and the terminal receipt.
+const MAX_RECEIPTS: usize = 8;
+/// Longer than the supervisor unit's `RuntimeMaxSec`.
+pub(super) const COMMAND_TIMEOUT: Duration = Duration::from_secs(330);
 const MAX_CGROUP_BYTES: u64 = 8192;
 
 #[derive(Debug)]
@@ -124,7 +128,7 @@ pub(super) async fn serve_request<'a>(
     publish_receipts(connection, async |sender| {
         executor
             .execute_emitting(bytes, authority, |receipt| {
-                // A command has at most three durable receipts. A closed receiver
+                // A command has at most MAX_RECEIPTS durable receipts. A closed receiver
                 // means the relay disconnected, so execution continues.
                 let _ = sender.try_send(receipt.clone());
             })
@@ -138,7 +142,7 @@ pub(super) async fn publish_receipts(
     mut connection: UnixStream,
     execute: impl AsyncFnOnce(tokio::sync::mpsc::Sender<HostReceipt>) -> Result<(), Refusal>,
 ) -> Result<(), SocketError> {
-    let (sender, mut receiver) = tokio::sync::mpsc::channel(3);
+    let (sender, mut receiver) = tokio::sync::mpsc::channel(MAX_RECEIPTS);
     let publish = async {
         while let Some(receipt) = receiver.recv().await {
             let response = serde_json::to_vec(&receipt).map_err(|_| SocketError::WriteFailed)?;
@@ -169,9 +173,9 @@ pub async fn relay_once(
     timeout(FRAME_TIMEOUT, write_frame(&mut connection, &bytes))
         .await
         .map_err(|_| SocketError::WriteFailed)??;
-    timeout(Duration::from_secs(90), async {
+    timeout(COMMAND_TIMEOUT, async {
         // ADM-03 may emit acceptance and each safe point before its terminal receipt.
-        for _ in 0..8 {
+        for _ in 0..MAX_RECEIPTS {
             let reply = read_frame(&mut connection).await?;
             let receipt = verify_receipt(&reply, command, supervisor_key_id, supervisor_key)
                 .map_err(SocketError::InvalidReceipt)?;

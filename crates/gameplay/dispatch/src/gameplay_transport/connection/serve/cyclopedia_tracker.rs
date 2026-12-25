@@ -31,11 +31,7 @@ pub(super) async fn snapshot<A: FreshAdmissionAuthority>(
     Ok(1)
 }
 
-pub(super) async fn refresh<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
-    stream: &mut S,
-    authority: &A,
-    session: &mut ServeState,
-) -> Result<(), ServeEnd> {
+pub(super) async fn collect<A: FreshAdmissionAuthority>(authority: &A, session: &mut ServeState) {
     let selected = session
         .selected_capabilities
         .domain_selected(wire::STATE_DOMAIN_CYCLOPEDIA_TRACKER);
@@ -43,13 +39,30 @@ pub(super) async fn refresh<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
         .cyclopedia_tracker_refresh(session.admitted, selected)
         .await
     {
-        let payload = wire::encode_snapshot(&tracker).ok_or(ServeEnd::Disconnected)?;
+        let kind = usize::from(tracker.boss);
+        session.pending_cyclopedia_trackers[kind] = Some(tracker);
+    }
+}
+
+pub(super) async fn emit<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    session: &mut ServeState,
+) -> Result<(), ServeEnd> {
+    for tracker in std::mem::take(&mut session.pending_cyclopedia_trackers)
+        .into_iter()
+        .flatten()
+    {
+        let payload = wire::encode_snapshot(&tracker).ok_or_else(|| {
+            command::disconnected("cyclopedia_tracker.refresh.encode_snapshot", "none")
+        })?;
         let sequence = session
             .sequence
             .checked_add(1)
-            .ok_or(ServeEnd::Disconnected)?;
+            .ok_or_else(|| command::disconnected("cyclopedia_tracker.refresh.sequence", "none"))?;
         let base = session.cyclopedia_tracker_revision;
-        let revision = base.checked_add(1).ok_or(ServeEnd::Disconnected)?;
+        let revision = base
+            .checked_add(1)
+            .ok_or_else(|| command::disconnected("cyclopedia_tracker.refresh.revision", "none"))?;
         let frame = oteryn_protocol_oteryn::encode_state_delta(
             session.generation,
             sequence,
@@ -59,10 +72,18 @@ pub(super) async fn refresh<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
             wire::DELTA_TYPE_CYCLOPEDIA_TRACKER_V1,
             &payload,
         )
-        .map_err(|_| ServeEnd::Disconnected)?;
-        write_frame(stream, &frame)
-            .await
-            .map_err(|_| ServeEnd::Disconnected)?;
+        .map_err(|error| {
+            command::disconnected(
+                "cyclopedia_tracker.refresh.encode_delta",
+                format_args!("{error:?}"),
+            )
+        })?;
+        write_frame(stream, &frame).await.map_err(|error| {
+            command::disconnected(
+                "cyclopedia_tracker.refresh.write_delta",
+                format_args!("{:?}", error.kind()),
+            )
+        })?;
         session.sequence = sequence;
         session.admitted.continuity.server_sequence = sequence;
         session.cyclopedia_tracker_revision = revision;

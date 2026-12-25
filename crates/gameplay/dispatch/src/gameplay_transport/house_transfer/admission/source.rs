@@ -12,11 +12,12 @@ pub(super) struct HouseSourceViews {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn prepare_house_source(
+    /// The exact saved House row, once every source participant of its login ran.
+    pub(super) async fn select_house_source(
         &self,
         source: AdmittedSession,
         request: &FreshAdmissionCommitRequestV1,
-    ) -> Result<Option<(ScopedLastPosition, HouseSourceViews)>, AdmissionRefusal> {
+    ) -> Result<Option<ScopedLastPosition>, AdmissionRefusal> {
         use AdmissionRefusal::Unavailable;
         let budget = AdmissionRetryBudget::for_root(&source.game_session_id, self.root);
         let item = source.item_fence.ok_or(Unavailable)?;
@@ -84,7 +85,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Use the existing source owner and its exact priority: pending respawn,
         // committed NPC arrival, tutorial placement, then stored position. A
         // remembered House never suppresses an earlier placement obligation.
-        let candidate = budget
+        budget
             .retry_unavailable(async || {
                 current_source(self, &source).await?;
                 let fence = self
@@ -113,16 +114,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .map_err(|_| Unavailable)?;
                 Ok(saved.filter(|saved| saved.house.is_some() && saved.position == selected))
             })
-            .await?;
-        let Some(saved) = candidate else {
-            return Ok(None);
-        };
+            .await
+    }
 
+    /// The source participants of a saved House that takes the Character back.
+    pub(super) async fn prepare_house_source(
+        &self,
+        source: AdmittedSession,
+    ) -> Result<HouseSourceViews, AdmissionRefusal> {
+        use AdmissionRefusal::Unavailable;
+        let budget = AdmissionRetryBudget::for_root(&source.game_session_id, self.root);
+        let item = source.item_fence.ok_or(Unavailable)?;
         // Match the ordinary admission ordering. These session/account hooks
         // use the real source identity, before the later House handoff retires it.
         let account = source.controller.ok_or(Unavailable)?.account_id;
         self.admit_premium(account, source.game_session_id);
-        self.admit_promotion(source.game_session_id).await?;
+        self.admit_promotion(source.game_session_id, Some(item))
+            .await?;
         self.refresh_login_titles(item.character_id, Some(item))
             .await;
         self.bind_house_source_progression(&source, &budget).await?;
@@ -157,8 +165,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .await?;
         self.finish_house_source_quests(&source, &budget).await?;
-        current_source(self, &source).await?;
-        Ok(Some((saved, HouseSourceViews { source })))
+        budget
+            .retry_unavailable(async || current_source(self, &source).await)
+            .await?;
+        Ok(HouseSourceViews { source })
     }
 
     /// Publish only data after the native handoff and current House proof. The
@@ -170,6 +180,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<(), AdmissionRefusal> {
         self.carry_house_session_views(&prepared.source, admitted)
             .await?;
+        #[cfg(test)]
+        super::pause_saved_house_join(super::SavedHouseJoinPause::BeforeViews).await;
         self.restore_house_actor_admission_views(admitted).await
     }
 
@@ -193,7 +205,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok(())
     }
 
+    /// The handoff is committed: a busy holder ends none of these reads for good. Each round
+    /// reads everything afresh and installs only a complete set.
     async fn restore_house_actor_admission_views(
+        &self,
+        admitted: &AdmittedSession,
+    ) -> Result<(), AdmissionRefusal> {
+        AdmissionRetryBudget::for_root(&admitted.game_session_id, self.root)
+            .retry_unavailable(async || {
+                Box::pin(self.read_house_actor_admission_views(admitted)).await
+            })
+            .await
+    }
+
+    async fn read_house_actor_admission_views(
         &self,
         admitted: &AdmittedSession,
     ) -> Result<(), AdmissionRefusal> {

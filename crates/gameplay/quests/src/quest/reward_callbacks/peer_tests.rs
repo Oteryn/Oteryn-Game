@@ -222,3 +222,42 @@ fn m56_self_target_cannot_also_select_a_carried_recipe_target() -> Result<(), St
     assert!(parse(&serde_json::json!({"schema":1,"callbacks":[callback]}).to_string()).is_err());
     Ok(())
 }
+
+#[test]
+fn colours_of_magic_loads_production_intake_pairings_and_final_claim() -> Result<(), String> {
+    let loaded = crate::quest::loader::load_embedded_quest_state("q115").map_err(fail)?;
+    let catalogue = loaded.catalogue();
+    assert!(
+        crate::quest::npc_rules::legacy_defaults(
+            catalogue,
+            colours_peer::QUEST,
+            &colours_peer::OPENING_PIN
+        )
+        .is_some()
+    );
+    let callbacks = offered_for(catalogue)?;
+    let find = |name| {
+        callbacks
+            .iter()
+            .find(|row| row.key.strip_prefix("oteryn:quest-reward/chosen/colours/") == Some(name))
+            .ok_or_else(|| format!("missing Colours callback {name}"))
+    };
+    assert_eq!(
+        find("mark-yellow")?.carried_item.as_deref(),
+        Some("oteryn:item.tibia.i12207")
+    );
+    for pairing in ["pair-yellow", "pair-red", "pair-blue"] {
+        assert!(find(pairing)?.peer_requires.is_some());
+    }
+    let claim = find("claim-green")?;
+    assert!(claim.completes);
+    assert_eq!(
+        claim.give.as_ref().map(|item| item.item.as_str()),
+        Some("oteryn:item.tibia.i18339")
+    );
+    assert_eq!(
+        claim.achievement.as_deref(),
+        Some("oteryn:achievement/i_did_my_part")
+    );
+    Ok(())
+}

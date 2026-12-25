@@ -64,6 +64,7 @@ enum Case {
     CubeExhausted,
     AidProbeExhausted,
     OrdinaryUse,
+    PlainConsumableBehindReceipt(&'static str),
     CubeCommitted,
     CoinCommitted,
     CoinDefinitiveRollback { converter: bool },
@@ -144,6 +145,22 @@ fn s7c_i14_use_returns_typed_outcomes_on_one_connection() -> TestResult {
         return Ok(());
     };
     run(admin, Case::OrdinaryUse)
+}
+
+#[test]
+fn i14_health_potion_use_bypasses_busy_unrelated_receipt_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run(admin, Case::PlainConsumableBehindReceipt(POTION))
+}
+
+#[test]
+fn i14_meat_use_bypasses_busy_unrelated_receipt_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run(admin, Case::PlainConsumableBehindReceipt(MEAT))
 }
 
 #[test]
@@ -307,6 +324,14 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         Case::CubeExhausted => ("s7c_cube_exhausted", &[(DROME_CUBE_KEY, 1)]),
         Case::AidProbeExhausted => ("s7c_aid_probe_exhausted", &[(DROME_CUBE_KEY, 1)]),
         Case::OrdinaryUse => ("s7c_i14_use", &[(MEAT, 1), (POTION, 1)]),
+        Case::PlainConsumableBehindReceipt(key) => (
+            "i14_plain_consumable",
+            if key == MEAT {
+                &[(MEAT, 2)]
+            } else {
+                &[(POTION, 2)]
+            },
+        ),
         Case::CubeCommitted => ("s7c_cube_committed", &[(DROME_CUBE_KEY, 1)]),
         Case::CoinCommitted => ("s7c_coin_committed", &[(GOLD, 100)]),
         Case::CoinDefinitiveRollback { converter: false } => ("s7c_coin_rollback", &[(GOLD, 100)]),
@@ -353,6 +378,7 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
             | Case::CubeShort
             | Case::SpellLaneBusy
             | Case::OrdinaryUse
+            | Case::PlainConsumableBehindReceipt(_)
             | Case::ScrollWithoutCapability
     ) {
         prepare_current_session(h).await?;
@@ -498,7 +524,12 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
             .current_session_at(admitted.game_session_id)
             .await?;
     let fence = item_fence_of(current).ok_or("current item fence")?;
-    if case.scroll_lost_ack() || matches!(case, Case::ScrollRolledBack | Case::OrdinaryUse) {
+    if case.scroll_lost_ack()
+        || matches!(
+            case,
+            Case::ScrollRolledBack | Case::OrdinaryUse | Case::PlainConsumableBehindReceipt(_)
+        )
+    {
         let lease = CharacterLease::new(
             CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
             fence.character_lease_generation,
@@ -580,6 +611,20 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
                     send_use(&mut client, 1, command, UseTarget::Item(item)).await?;
                     assert_eq!(read_use(&mut client, command).await?, expected);
                 }
+                client.shutdown().await?;
+                Ok(None)
+            }
+            Case::PlainConsumableBehindReceipt(key) => {
+                let source = definition(key)?;
+                let item = inventory
+                    .iter()
+                    .find(|item| item.item_definition_ref == source)
+                    .ok_or("carried consumable")?;
+                send_use(&mut client, 1, 1, UseTarget::Item(item.handle)).await?;
+                assert_eq!(
+                    read_use(&mut client, 1).await?,
+                    (CommandStatus::Accepted, UseDisposition::Committed)
+                );
                 client.shutdown().await?;
                 Ok(None)
             }
@@ -763,6 +808,26 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
                 }),
                 "meat and potion were consumed"
             );
+        }
+        Case::PlainConsumableBehindReceipt(key) => {
+            assert_eq!(retained.continuity.next_command_id, 2);
+            let bag = h
+                .root
+                .read_character_backpack(&authority, fence.character_id)
+                .await?
+                .ok_or("durable backpack")?;
+            let quantity = |key: &str| {
+                bag.entries
+                    .iter()
+                    .filter(|entry| entry.item.definition.production_key == key)
+                    .map(|entry| entry.item.quantity)
+                    .sum::<u32>()
+            };
+            assert_eq!(quantity(key), 1, "one {key} was consumed");
+            if key == POTION {
+                assert_eq!(quantity("oteryn:item.tibia.i285"), 1, "empty flask");
+            }
+            eprintln!("I14_PLAIN_CONSUMABLE_BEHIND_RECEIPT_CHECKED {key}");
         }
         Case::Gold => {
             assert_eq!(retained.continuity.next_command_id, 3);
@@ -1189,22 +1254,21 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
             return None;
         }
         let mut holder = crate::gameplay_transport::fixture_checkout(self.owner.root.checkout_ready())
-            .expect("fixture holder for item-target contention");
+            .expect("hold the fixture checkout before observing the item");
         let mut observe = std::pin::pin!(self.owner.observe_item_target(actor, target));
-        // Poll the first read while the only holder is checked out. Release it
-        // before awaiting the retry so the test doesn't rely on a guessed delay.
-        let first = tokio::select! {
-            biased;
-            result = &mut observe => Some(result),
-            () = std::future::ready(()) => None,
-        };
+        let (first, refused) = crate::durability::observe_checkout_refusal(async {
+            tokio::select! {
+                biased;
+                result = &mut observe => Some(result),
+                () = std::future::ready(()) => None,
+            }
+        }).await;
+        assert!(refused.is_some(), "first Rat corpse read must meet a busy holder");
+        assert!(first.is_none(), "corpse open resolved before the holder returned");
         holder
             .return_to_pool_observed_until(Instant::now() + crate::durability::DB_PASS_DEADLINE)
             .await;
-        match first {
-            Some(result) => result,
-            None => observe.await,
-        }
+        observe.await
     }
 
     async fn observe_world_map(
@@ -1250,34 +1314,51 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         write.await
     }
 
+    async fn use_backpack_consumable(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        item: ItemKey,
+        definition: NonZeroU32,
+        handle: ItemHandle,
+    ) -> Option<UseOutcome> {
+        self.owner
+            .use_backpack_consumable(actor, command, item, definition, handle)
+            .await
+    }
+
+    /// An unrelated event, quest or cosmetic receipt that could not be read
+    /// issued nothing. The plain consumable must not wait for it.
+    async fn use_event_item_with_binding(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _intent: UseIntent,
+        _source: Option<ItemKey>,
+        _legacy_binding: Option<[u8; 16]>,
+        _visible_target: bool,
+    ) -> Result<Option<UseOutcome>, crate::gameplay_transport::WriteState> {
+        if matches!(self.case, Case::PlainConsumableBehindReceipt(_)) {
+            return Err(crate::gameplay_transport::WriteState::ReceiptReadFailed(
+                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+            ));
+        }
+        Ok(None)
+    }
+
     async fn use_item_completion(
         &self,
         actor: ExactActorRef,
         command: UseCommand,
         item: ItemKey,
     ) -> Option<UseOutcome> {
-        if matches!(self.case, Case::ScrollHandleCommitted) {
-            crate::gameplay_transport::item_use::lose_next_promotion_scroll_ack();
-        }
-        self.owner.use_item_completion(actor, command, item).await
-    }
-
-    async fn use_rune(
-        &self,
-        actor: ExactActorRef,
-        command: UseCommand,
-        intent: UseIntent,
-        key: Option<ItemKey>,
-        visible: bool,
-        field_runes: bool,
-    ) -> Option<UseOutcome> {
-        if matches!(self.case, Case::ScrollRuneCommitted) {
+        if self.case.scroll_handle() {
             crate::gameplay_transport::item_use::lose_next_promotion_scroll_ack();
         }
         if matches!(self.case, Case::CoinNotApplied) {
             let (result, interrupted) =
                 crate::durability::coin_exchange::with_interrupted_coin_acceptance(
-                    self.owner.use_rune(actor, command, intent, key, visible, field_runes),
+                    self.owner.use_item_completion(actor, command, item),
                 )
                 .await;
             assert!(interrupted, "coin acceptance reached COMMIT before rollback");
@@ -1285,7 +1366,7 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         }
         if matches!(self.case, Case::CoinAcceptanceAckLost) {
             let (result, held) = crate::durability::coin_exchange::with_stalled_coin_acceptance(
-                self.owner.use_rune(actor, command, intent, key, visible, field_runes),
+                self.owner.use_item_completion(actor, command, item),
             )
             .await;
             assert!(
@@ -1296,33 +1377,52 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         }
         if matches!(self.case, Case::CoinFinalizationReadFailure) {
             let (result, held) = crate::durability::coin_exchange::with_stalled_coin_finalization(
-                self.owner.use_rune(actor, command, intent, key, visible, field_runes),
+                self.owner.use_item_completion(actor, command, item),
             ).await;
             assert!(held, "actual coin finalization COMMIT response held");
             return result;
         }
         if matches!(self.case, Case::CoinLookupReadAckLost) {
+            // The retained lookup writes nothing: a holder refused after it repeats the USE.
+            let lookup = UseCommand {
+                command_id: command.command_id + 1_000,
+                ..command
+            };
+            let repeats = crate::durability::track_holder_use(async {
+                let retained = self.owner.use_coin(actor, lookup, item, true).await;
+                assert!(
+                    retained.is_none(),
+                    "no coin command is retained under this id"
+                );
+                crate::durability::note_refused_checkout_for_test();
+                crate::durability::checkout_refusal_ended_attempt(false)
+            })
+            .await;
+            assert!(
+                repeats.is_some(),
+                "the coin lookup pass must count as a read"
+            );
             let (result, held) = crate::durability::coin_exchange::with_stalled_coin_lookup(
-                self.owner.use_rune(actor, command, intent, key, visible, field_runes),
+                self.owner.use_item_completion(actor, command, item),
             ).await;
             assert!(held, "read-only coin lookup reached COMMIT without accepting a request");
             return result;
         }
         let result = self
             .owner
-            .use_rune(actor, command, intent.clone(), key, visible, field_runes)
+            .use_item_completion(actor, command, item)
             .await;
         if matches!(self.case, Case::Gold) && command.command_id == 1 {
             // The connection cache would mask a second owner call. Model an ACK lost
             // before an inventory refresh, so the original handle still names the
-            // retired instance when the same command reaches the rune bridge again.
+            // retired instance when the same command reaches the carried owner again.
             assert_eq!(
                 result.as_ref().map(|outcome| outcome.disposition),
                 Some(UseDisposition::Committed)
             );
             let replay = self
                 .owner
-                .use_rune(actor, command, intent, key, visible, field_runes)
+                .use_item_completion(actor, command, item)
                 .await;
             assert_eq!(
                 replay.map(|outcome| outcome.disposition),
@@ -1390,7 +1490,8 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
             | Case::ScrollHandleCommitted
             | Case::ScrollRuneCommitted
             | Case::ScrollRolledBack
-            | Case::ScrollWithoutCapability => return using.await,
+            | Case::ScrollWithoutCapability
+            | Case::PlainConsumableBehindReceipt(_) => return using.await,
             Case::CubeShort => Duration::from_millis(100),
             Case::CubeExhausted | Case::AidProbeExhausted => {
                 COMMAND_HOLDER_WINDOW + Duration::from_millis(200)

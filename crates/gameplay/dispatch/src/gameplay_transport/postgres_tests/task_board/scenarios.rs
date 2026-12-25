@@ -43,7 +43,6 @@ pub(super) async fn inactive_death_without_calendar(
                     race: "oteryn:creature.rat".into(),
                 },
                 payload_binding: Vec::new(),
-                fee_change: None,
             },
             Arc::clone(&catalogue),
             None,
@@ -80,7 +79,6 @@ pub(super) async fn inactive_death_without_calendar(
                     )),
                     action: TaskBoardAction::Query,
                     payload_binding: full_request(4, 0, ""),
-                    fee_change: None
                 },
                 catalogue,
                 None
@@ -239,6 +237,68 @@ pub(super) async fn daily_bounty_token_dispatch_claims_once_per_reset(
     assert_eq!((after_reset.refusal, after_reset.bounty.rerolls), (0, claimed.bounty.rerolls + 1));
     assert!(after_reset.bounty.daily_reroll_at > claimed.bounty.daily_reroll_at);
     assert_daily_bounty_claim_refresh(owner, admitted, true).await?;
+
+    super::progression_case::fixture_vocation(
+        owner,
+        admitted,
+        crate::durability::character_build::NO_VOCATION,
+    )
+    .await?;
+    let tokens = super::lost_ack_token_balance(harness).await?;
+    assert_eq!(tokens, 2);
+    // Stage an existing selection so command 8 reaches the vocation gate even
+    // after command 11 is refused. The build and the daily token ledger stay live.
+    let catalogue = owner.task_board_catalogue().ok_or("bounty catalogue")?;
+    let mut data = fixture_board_data(harness).await?;
+    use oteryn_gameplay_quests::quest::task_board::full::{
+        TaskBoardBalances, TaskBoardContext, apply_action,
+    };
+    apply_action(
+        &mut data,
+        &mut TaskBoardBalances::default(),
+        &TaskBoardAction::OpenBounty,
+        &TaskBoardContext {
+            level: 1,
+            has_vocation: true,
+            now_unix_seconds: 0,
+            period: 0,
+            reset_day: None,
+            creatures: &catalogue.creatures,
+            reroll_tokens: u64::try_from(tokens)?,
+        },
+        &mut |_| 0,
+    )
+    .map_err(debug)?;
+    for offer in &mut data.bounty.offers {
+        offer.content_generation = catalogue.content_generation;
+    }
+    assert_eq!(data.bounty.offers.len(), 3);
+    let mut tx = harness.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await?;
+    let staged = sqlx::query(
+        "UPDATE game_character_task_boards SET body=$2 WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(41).as_slice())
+    .bind(serde_json::to_value(data)?)
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(staged.rows_affected(), 1);
+    tx.commit().await?;
+    let before = super::token_case::value_snapshot(harness).await?;
+    let mut refusals = Vec::new();
+    for action in [11, 8] {
+        let command = admitted.continuity.next_command_id;
+        let refused = full_board(owner, admitted, action, 0, "").await?;
+        refusals.push(refused.refusal);
+        let replay = serve_from(owner, admitted, command, &[full_request(action, 0, "")]).await?;
+        assert_eq!(replay[0].1, CommandStatus::DuplicateReplay);
+        assert_eq!(wire::full::decode_reply(&replay[0].2).map_err(debug)?, refused);
+    }
+    assert_eq!(refusals, [2, 2], "reroll and select require a vocation");
+    assert_eq!(super::token_case::value_snapshot(harness).await?, before);
+    assert_eq!(super::lost_ack_token_balance(harness).await?, tokens);
     Ok(())
 }
 
@@ -298,6 +358,13 @@ pub(super) async fn fixture_track(harness: &Harness, key: &str, value: i64) -> T
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
+    // A quest track needs character revision 2; a no-op for a Character already past 1.
+    sqlx::query(include_str!(
+        "../../../../../../../apps/game-server/tests/support/advanced_character_fixture.sql"
+    ))
+    .bind(id(41).as_slice())
+    .execute(&mut *tx)
+    .await?;
     sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,$4,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid ON CONFLICT(character_id,track_key) DO UPDATE SET value=EXCLUDED.value")
         .bind(id(41).as_slice()).bind(key).bind(task_board::QUEST).bind(value).execute(&mut *tx).await?;
     tx.commit().await?;
@@ -308,7 +375,7 @@ pub(super) async fn fixture_track(harness: &Harness, key: &str, value: i64) -> T
 /// next committed epoch, then exercises Task Board's production period reader.
 pub(super) async fn fixture_next_reset(harness: &Harness) -> TestResult {
     let mut tx = harness.pool.begin().await?;
-    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) SELECT e.world_id,e.reset_epoch+1,e.target_digest,e.map_revision,e.server_digest,e.client_digest,e.frame_digest,e.calendar,e.calendar_revision,e.activated_at+interval '7 days',to_char(((e.activated_at+interval '7 days') AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM') FROM game_world_reset_active a JOIN game_world_reset_epochs e USING(world_id,reset_epoch) WHERE a.world_id=encode($1,'hex')::uuid")
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) SELECT e.world_id,e.reset_epoch+1,e.target_digest,e.map_revision,e.server_digest,e.client_digest,e.frame_digest,e.calendar,e.calendar_revision,e.activated_at+interval '7 days',to_char(game_server_save_day(e.activated_at+interval '7 days'),'YYYY-MM') FROM game_world_reset_active a JOIN game_world_reset_epochs e USING(world_id,reset_epoch) WHERE a.world_id=encode($1,'hex')::uuid")
         .bind(id(42).as_slice()).execute(&mut *tx).await?;
     sqlx::query("UPDATE game_world_reset_active SET reset_epoch=reset_epoch+1 WHERE world_id=encode($1,'hex')::uuid")
         .bind(id(42).as_slice()).execute(&mut *tx).await?;
@@ -374,7 +441,6 @@ pub(super) async fn expansion_case(
                 cause: QuestCause::Command(command),
                 action: TaskBoardAction::GrantExpansion,
                 payload_binding: Vec::new(),
-                fee_change: None,
             },
             Arc::clone(&catalogue),
             None,
@@ -413,7 +479,6 @@ pub(super) async fn expansion_case(
         cause: QuestCause::Command(command),
         action: TaskBoardAction::Query,
         payload_binding: full_request(4, 0, ""),
-        fee_change: None,
     };
     assert!(matches!(
         owner
@@ -613,7 +678,6 @@ pub(super) async fn item_shop_and_talisman_cases(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     harness: &Harness,
     admitted: &mut AdmittedSession,
-    mint_fault: Option<RollbackFault>,
 ) -> TestResult {
     let initial = full_board(owner, admitted, 4, 0, "").await?;
     fixture_track(harness, task_board::POINTS, 200_000).await?;
@@ -653,7 +717,6 @@ pub(super) async fn item_shop_and_talisman_cases(
         "<TASK_BOARD> POSTGRES_CASE_COMPLETED: decoration_kit_offers_refuse_without_debit_or_mint_reservation"
     );
 
-    assert_eq!(full_board(owner, admitted, 17, 0, "").await?.refusal, 4);
     let native = owner
         .active_generation
         .ok_or("active generation")?
@@ -672,113 +735,28 @@ pub(super) async fn item_shop_and_talisman_cases(
     sqlx::query("INSERT INTO game_item_container_entries(item_instance_id,world_id,character_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) SELECT $1::uuid,s.world_id,s.character_id,s.item_instance_id,coalesce((SELECT max(placement_ordinal) FROM game_item_container_entries e WHERE e.parent_item_instance_id=s.item_instance_id),0)+1,game_character_uuid_v7() FROM game_item_container_slots s WHERE s.character_id=encode($2,'hex')::uuid")
         .bind(&coin).bind(id(41).as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;
-    let before_items =
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_character_inbox_locations")
-            .fetch_one(&harness.pool)
-            .await?;
-    if let Some(fault) = mint_fault {
-        let before_audit = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_audit_outbox")
-            .fetch_one(&harness.pool)
-            .await?;
-        let before_grants =
-            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_task_board_item_grants")
-                .fetch_one(&harness.pool)
-                .await?;
-        let before_fees =
-            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_task_board_fee_proofs")
-                .fetch_one(&harness.pool)
-                .await?;
-        let before_receipts =
-            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_task_board_receipts")
-                .fetch_one(&harness.pool)
-                .await?;
-        // Fail the final source receipt after the existing gold, Item MINT, Inbox and
-        // DUR-03 participants run. Their value writes must all roll back together.
-        // The existing mint preparation may retain its value-free reservation.
-        rollback_cases::start_fault_witness(harness).await?;
-        let sqlstate = match fault {
-            RollbackFault::TalismanTimeout => "25P04",
-            RollbackFault::TalismanSerialization => "40001",
-            _ => "23514",
-        };
-        let trigger = format!("CREATE FUNCTION task_board_test_refuse_talisman() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('task_board_test_fault_hits'); RAISE EXCEPTION 'task board test atomicity fault' USING ERRCODE='{sqlstate}'; END $$; CREATE CONSTRAINT TRIGGER task_board_test_refuse_talisman AFTER INSERT ON game_task_board_receipts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN(NEW.action=to_jsonb('BuyTalisman'::text)) EXECUTE FUNCTION task_board_test_refuse_talisman();");
-        // The only interpolation is one of the fixed fixture SQLSTATE values above.
-        sqlx::raw_sql(sqlx::AssertSqlSafe(trigger))
-            .execute(&harness.pool).await?;
-        let command = admitted.continuity.next_command_id;
-        let failed = serve_attempt(owner, admitted, command, &[full_request(17, 0, "")]).await;
-        sqlx::raw_sql("DROP TRIGGER task_board_test_refuse_talisman ON game_task_board_receipts; DROP FUNCTION task_board_test_refuse_talisman();").execute(&harness.pool).await?;
-        rollback_cases::finish_fault_witness(harness, 1).await?;
-        let (end, replies) = failed?;
-        assert_rollback_refusal(owner, end, &replies, admitted, command);
-        assert_eq!(
-            sqlx::query_scalar::<_, i64>(
-                "SELECT quantity FROM game_item_instances WHERE item_instance_id=$1::uuid"
-            )
-            .bind(&coin)
-            .fetch_one(&harness.pool)
-            .await?,
-            50
-        );
-        assert_eq!(
-            sqlx::query_scalar::<_, i64>(
-                "SELECT count(*) FROM game_item_container_entries WHERE item_instance_id=$1::uuid"
-            )
-            .bind(&coin)
-            .fetch_one(&harness.pool)
-            .await?,
-            1
-        );
-        assert_eq!(
-            sqlx::query_scalar::<_, i64>(
-                "SELECT value FROM game_character_quest_tracks WHERE track_key=$1"
-            )
-            .bind(task_board::POINTS)
-            .fetch_one(&harness.pool)
-            .await?,
-            i64::try_from(initial.points)?
-        );
-        assert_eq!(
-            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_character_inbox_locations")
-                .fetch_one(&harness.pool)
-                .await?,
-            before_items
-        );
-        assert_eq!(
-            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_audit_outbox")
-                .fetch_one(&harness.pool)
-                .await?,
-            before_audit
-        );
-        assert_eq!(
-            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_task_board_item_grants")
-                .fetch_one(&harness.pool)
-                .await?,
-            before_grants
-        );
-        assert_eq!(
-            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_task_board_fee_proofs")
-                .fetch_one(&harness.pool)
-                .await?,
-            before_fees
-        );
-        assert_eq!(
-            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_task_board_receipts")
-                .fetch_one(&harness.pool)
-                .await?,
-            before_receipts
-        );
-        println!(
-            "<TASK_BOARD> POSTGRES_CASE_COMPLETED: talisman_existing_mint_audit_and_gold_atomic_rollback"
-        );
-        return Ok(());
-    }
-
+    let talisman_key = task_board::TALISMAN_ITEM;
+    let before_items = delivery_custody_snapshot(harness, talisman_key).await?;
+    let before_reservations: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_reward_claim_inbox_mint_reservations",
+    )
+    .fetch_one(&harness.pool)
+    .await?;
+    let before_fees: i64 = sqlx::query_scalar("SELECT count(*) FROM game_task_board_fee_proofs")
+        .fetch_one(&harness.pool)
+        .await?;
     let command = admitted.continuity.next_command_id;
-    let original = serve_from(owner, admitted, command, &[full_request(17, 0, "")]).await?;
+    let payload = [full_request(17, 0, "")];
+    let original = serve_from(owner, admitted, command, &payload).await?;
     assert_eq!(original[0].1, CommandStatus::Accepted);
-    let talisman = wire::full::decode_reply(&original[0].2).map_err(debug)?;
-    assert_eq!((talisman.refusal, talisman.points), (0, initial.points));
+    let refused = wire::full::decode_reply(&original[0].2).map_err(debug)?;
+    assert_eq!(refused.refusal, 12);
+    assert_eq!(refused.talisman, initial.talisman);
+    assert_eq!(refused.points, initial.points);
+    assert_eq!(refused.bounty_points, initial.bounty_points);
+    let replay = serve_from(owner, admitted, command, &payload).await?;
+    assert_eq!(replay[0].1, CommandStatus::DuplicateReplay);
+    assert_eq!(replay[0].2, original[0].2);
     assert_eq!(
         sqlx::query_scalar::<_, i64>(
             "SELECT quantity FROM game_item_instances WHERE item_instance_id=$1::uuid"
@@ -786,40 +764,22 @@ pub(super) async fn item_shop_and_talisman_cases(
         .bind(&coin)
         .fetch_one(&harness.pool)
         .await?,
-        0
+        50
     );
+    assert_eq!(delivery_custody_snapshot(harness, talisman_key).await?, before_items);
     assert_eq!(
-        sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM game_task_board_fee_proofs WHERE fee_gold_units=5000"
-        )
-        .fetch_one(&harness.pool)
-        .await?,
-        1
-    );
-    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_task_board_item_grants g JOIN game_reward_claim_inbox_mint_lines l USING(item_instance_id,transaction_id) JOIN game_item_audit_outbox a USING(transaction_id) WHERE g.source_item_id=51978 AND l.source_line=51978 AND a.event_type_id=2").fetch_one(&harness.pool).await?,1);
-    assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_character_inbox_locations")
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_task_board_fee_proofs")
             .fetch_one(&harness.pool)
             .await?,
-        before_items + 1
+        before_fees
     );
-    let committed_audit =
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_audit_outbox")
-            .fetch_one(&harness.pool)
-            .await?;
-    let replay = serve_from(owner, admitted, command, &[full_request(17, 0, "")]).await?;
-    assert_eq!(replay[0].1, CommandStatus::DuplicateReplay);
-    assert_eq!(replay[0].2, original[0].2);
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_audit_outbox")
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_reward_claim_inbox_mint_reservations")
             .fetch_one(&harness.pool)
             .await?,
-        committed_audit
+        before_reservations
     );
-    assert_eq!(full_board(owner, admitted, 17, 0, "").await?.refusal, 4);
-    println!(
-        "<TASK_BOARD> POSTGRES_CASE_COMPLETED: talisman_existing_gold_fee_and_inbox_mint_once"
-    );
+    println!("<TASK_BOARD> POSTGRES_CASE_COMPLETED: retired_talisman_purchase_refuses_without_fee_or_mint");
     Ok(())
 }
 

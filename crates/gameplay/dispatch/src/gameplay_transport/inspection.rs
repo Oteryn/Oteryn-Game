@@ -89,6 +89,9 @@ async fn inspect_with_retry<'r>(
             Box::pin(retry_inspection(&budget, attempt)),
         )
         .await
+        .inspect_err(|_| {
+            super::operator_event("event=inspection_unavailable cause=deadline");
+        })
         .ok()
         .flatten()
     } else {
@@ -112,7 +115,12 @@ async fn retry_inspection<T>(
         let mut retry = InspectionRetry::None;
         let reply = attempt(&mut retry).await;
         let repeat = match retry {
-            InspectionRetry::None => return reply,
+            InspectionRetry::None => {
+                if reply.is_none() {
+                    super::operator_event("event=inspection_unavailable cause=not_observed");
+                }
+                return reply;
+            }
             InspectionRetry::Holder => budget
                 .retries_unavailable(super::connection::AdmissionRefusal::Unavailable)
                 .await,
@@ -120,6 +128,7 @@ async fn retry_inspection<T>(
             InspectionRetry::LaneBusy => budget.retries_observation().await,
         };
         if !repeat {
+            super::operator_event(&format!("event=inspection_unavailable cause={retry:?}"));
             return None;
         }
     }
@@ -302,7 +311,7 @@ async fn inspect_once(
                 return Some(Reply::refused(6));
             }
             let read = InspectionRead::begin(&owner.spell_lane, retry)?;
-            let equipment = super::equipment_move::read_current_equipment(owner, session).await?;
+            let equipment = owner.worn_equipment(target_actor, session).await?;
             let character = crate::domain::CharacterId::from_bytes(equipment.character).ok()?;
             let backpack = item_observation(
                 owner.root.read_character_backpack(owner.character, character).await
@@ -354,7 +363,7 @@ async fn inspect_once(
                 retry,
             )?
                 != backpack
-                || super::equipment_move::read_current_equipment(owner, session).await? != equipment
+                || owner.worn_equipment(target_actor, session).await? != equipment
             {
                 return None;
             }
@@ -1259,6 +1268,26 @@ mod tests {
     }
 
     #[test]
+    fn inspection_projects_elemental_bond_from_current_profiles()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let world = crate::content::native_gameplay_test_world_id()?;
+        let (controller, _) = activated_with_loot_tables(world, None);
+        let native = controller
+            .active()
+            .and_then(|active| active.native_gameplay())
+            .ok_or("active native gameplay")?;
+        for (id, element) in [(3289, "Earth"), (50166, "Energy")] {
+            let key = format!("oteryn:item.tibia.i{id}");
+            let item = native.item_policy(&key, "definition-r1").ok_or("active item")?;
+            let response = details(item.record(), 0, 1, 1, None, None).ok_or("item details")?;
+            assert!(response.attributes.iter().any(|(label, value)| {
+                label == "Elemental Bond" && value == element
+            }), "{key} inspection attributes: {:?}", response.attributes);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn inspection_projects_source_weights_for_reviewed_items_and_retains_real_zero()
     -> Result<(), Box<dyn std::error::Error>> {
         let source_ids = [
@@ -1844,7 +1873,7 @@ fn own_entity_for(
     runtime: &ChannelRuntimeV1,
     actor: ExactActorRef,
 ) -> Option<EntityRef> {
-    let visible = runtime.visible_entities();
+    let visible = runtime.visible_players_and_npcs();
     let player = visible.players.iter().find(|p| p.actor == actor)?;
     Some(EntityRef {
         identity: actor.placement_identity(),

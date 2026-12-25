@@ -130,7 +130,7 @@ impl DurabilityRoot {
         let record = recovery.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut context = (permit, native, content);
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, ctx| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, ctx| Box::pin(async move {
             let (permit, native, content) = *ctx;
             let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;
@@ -210,6 +210,9 @@ impl DurabilityRoot {
                 .bind(i16::try_from(stacks.rows.len()).map_err(|_| DurabilityError::InvalidStoredState)?)
                 .bind(i32::try_from(stacks.quantity).map_err(|_| DurabilityError::InvalidStoredState)?)
                 .execute(&mut *tx).await?;
+            super::super::quest_state::committed_actions::advance(
+                &mut tx, fence.character_id, command, CommittedAction::StashDeposit,
+            ).await?;
             super::super::db::commit_semantic_transaction(tx, deadline).await?;
             Ok(Some(ResultView { reply: Reply::Committed(stacks.quantity), quote: None }))
         })).await

@@ -114,6 +114,8 @@ fn authored_area_kill_requires_matching_victim_cell_at_the_writer()
             source: Arc::clone(&source),
             position,
             hunt_at: None,
+            spawn_cohort: None,
+            reset_spawn: None,
         };
         assert_eq!(death.valid(&request, catalogue), expected, "{position:?}");
     }
@@ -132,6 +134,41 @@ fn the_quest_state_api_is_linked() {
     let _ = request_pending_quest_experience::<2>;
     let _ = QuestStateCopy::xp_obligations;
     let _ = |award: QuestTransitionAward| (award.transition, award.experience);
+}
+
+#[test]
+fn only_a_refresh_that_may_follow_a_consume_reads_makeshift_receipts()
+-> std::result::Result<(), String> {
+    use oteryn_gameplay_quests::quest::loader;
+    use oteryn_gameplay_quests::quest::reward_callbacks::{
+        MAKESHIFT_BASE_USE, MAKESHIFT_FINAL_USE, MAKESHIFT_QUALIFICATION,
+    };
+
+    let loaded = loader::load_embedded_quest_state("makeshift-recovery-gate")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    assert!(catalogue.transition(MAKESHIFT_BASE_USE).is_some());
+    assert!(catalogue.transition(MAKESHIFT_FINAL_USE).is_some());
+    let mut copy = QuestStateCopy::default();
+    // A refresh after any other action (the common path) never reads the consume receipts,
+    // whatever the cursor; admission, the retry cadence and a Makeshift use read them only
+    // while a transition is still owed.
+    assert!(!makeshift_recovery_due(false, catalogue, &copy));
+    assert!(makeshift_recovery_due(true, catalogue, &copy));
+    for (qualification, owed) in [(0, true), (1, true), (2, true), (3, false), (4, false)] {
+        copy.tracks
+            .insert(MAKESHIFT_QUALIFICATION.into(), qualification);
+        assert!(
+            !makeshift_recovery_due(false, catalogue, &copy),
+            "{qualification}"
+        );
+        assert_eq!(
+            makeshift_recovery_due(true, catalogue, &copy),
+            owed,
+            "{qualification}"
+        );
+    }
+    Ok(())
 }
 
 #[test]
@@ -206,6 +243,7 @@ fn the_copy_applies_receipts_and_settles_obligations() {
     assert_eq!(copy.pending_obligations().count(), 1);
     let committed = CommittedQuestTransition {
         hoard_reward: None,
+        reward_roll: None,
         character_id: CharacterId::from_bytes(id(1)).expect("character"),
         cause: QuestCause::ClaimObligation(claim),
         transition_key: "oteryn:t/1".into(),
@@ -253,6 +291,7 @@ fn monk_copy_derives_count_once_and_reserves_projection_capacity_atomically() {
     use oteryn_gameplay_quests::quest::monk_shrines::{COUNT_TRACK, FLAG_PREFIX};
     let committed = CommittedQuestTransition {
         hoard_reward: None,
+        reward_roll: None,
         character_id: CharacterId::from_bytes(id(1)).expect("character"),
         cause: QuestCause::Use(command(5, 1)),
         transition_key: "oteryn:quest-callback/monk-guidance".into(),
@@ -301,6 +340,7 @@ fn declared_initials_guide_callbacks_without_opening_unearned_storage_doors() {
     assert!(copy.project_declared_initials(&catalogue));
     let committed = CommittedQuestTransition {
         hoard_reward: None,
+        reward_roll: None,
         character_id: CharacterId::from_bytes(id(1)).expect("character"),
         cause: QuestCause::Command(command(5, 1)),
         transition_key: "oteryn:t/initials".into(), quest_key: "oteryn:quest/initials".into(),
@@ -407,6 +447,7 @@ fn qm55_first_save_restart_receipt_requires_scoped_journal_reload() {
     let mut copy = QuestStateCopy::default();
     let mut receipt = CommittedQuestTransition {
         hoard_reward: None,
+        reward_roll: None,
         character_id: CharacterId::from_bytes(id(1)).expect("character"),
         cause: QuestCause::Command(command(2, 1)),
         transition_key:

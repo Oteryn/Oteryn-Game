@@ -4,7 +4,7 @@ use super::Dispatch;
 use crate::foundation::CommandStatus;
 use oteryn_protocol_oteryn::{
     ClientCommandView,
-    quick_loot::{self as wire, encode_quick_loot_result},
+    quick_loot::{self as wire, QuickLootRefusal},
 };
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
@@ -26,11 +26,31 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             command.command_type,
         )
     };
+    let invalid = || {
+        Dispatch::Reply(
+            CommandStatus::Rejected,
+            wire::encode_quick_loot_refusal(QuickLootRefusal::InvalidRequest),
+        )
+    };
     let use_command = transport::connection::UseCommand {
         game_session_id: admitted.game_session_id,
         command_id: command.command_id,
         item_fence: admitted.item_fence,
     };
+    if command.command_type == wire::COMMAND_TYPE_QUICK_LOOT_V2 {
+        let Ok((version, request)) = wire::decode_quick_loot_target_request(command.payload) else {
+            return Some(invalid());
+        };
+        if version == wire::QuickLootTargetVersion::V2
+            && !admitted.continuity.selected_capabilities.contains(wire::CAPABILITY_QUICK_LOOT_V2)
+        {
+            return Some(refusal());
+        }
+        let (status, payload) = authority
+            .quick_loot_targets(*admitted, use_command, command.payload, request, items)
+            .await?;
+        return Some(Dispatch::Reply(status, payload));
+    }
     let resolve = |handle| match items?.resolve(handle)? {
         transport::item_view::ItemKey::Instance(id) => Some(id),
         _ => None,
@@ -38,7 +58,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     if command.command_type != wire::COMMAND_TYPE_QUICK_LOOT {
         if command.payload.is_empty() || command.payload.len() > wire::MAX_QUICK_LOOT_REQUEST_BYTES
         {
-            return Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()));
+            return Some(invalid());
         }
         let request = wire::decode_quick_loot_view_request(command.payload, resolve)
             .ok()
@@ -59,10 +79,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     }
     let Ok(request) = wire::decode_quick_loot_request(command.payload) else {
         let Ok(request) = wire::decode_quick_loot_view_request(command.payload, resolve) else {
-            return Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()));
+            return Some(invalid());
         };
         if request.action != wire::QuickLootAction::Click {
-            return Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()));
+            return Some(invalid());
         }
         // Preserve the original handle payload in the receipt and require the current actor.
         let reply = authority
@@ -80,16 +100,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         });
     };
     if request.action.command_type() != command.command_type {
-        return Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()));
+        return Some(invalid());
     }
-    let (status, result) = authority
-        .quick_loot(*admitted, use_command, request)
+    let (status, payload) = authority
+        .quick_loot_wire(*admitted, use_command, request)
         .await?;
-    if status == CommandStatus::Rejected && result.items.is_empty() {
-        return Some(refusal());
-    }
-    Some(Dispatch::Reply(
-        status,
-        encode_quick_loot_result(&result).ok()?,
-    ))
+    Some(Dispatch::Reply(status, payload))
 }

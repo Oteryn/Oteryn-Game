@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 set +x
 umask 077
-readonly GAME_PLATFORM_SHA=90681496a9bfcb11bb735a629a16267b20abc528
+readonly GAME_PLATFORM_SHA=08a8b85756b52dc248ec46e02a4402a4ff7dc82a
 readonly GAME_SOURCE="$(git rev-parse --show-toplevel)"
 fail() { printf 'GAME_PLATFORM_RESULT=FAIL flow=preflight reason=%s\n' "$1" > "$GAME_PLATFORM_RESULT_FILE"; exit 1; }
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/game-platform.XXXXXX")"

@@ -37,6 +37,9 @@ use oteryn_protocol_oteryn::{
 
 use std::time::Duration;
 
+pub(super) const RUNTIME_STAFF_ACCESS: u8 = 21;
+pub(super) const NAMED_SUMMON: u8 = 250;
+
 pub(super) const UNSAVED_PARTY_CASE: u8 = 18;
 
 pub(super) fn scenario(case: u8) -> TestResult {
@@ -44,13 +47,21 @@ pub(super) fn scenario(case: u8) -> TestResult {
 }
 
 pub(super) fn scenario_in_world(case: u8, world_type: Option<i16>) -> TestResult {
+    scenario_with_cues(case, world_type, false)
+}
+
+pub(super) fn cast_cues_scenario() -> TestResult {
+    scenario_with_cues(6, None, true)
+}
+
+fn scenario_with_cues(case: u8, world_type: Option<i16>, check_cues: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(128 << 20)
         .spawn(move || {
-            run(async move |admin| scenario_inner(admin, case, world_type, async |_, _, _| None).await)
+            run(async move |admin| scenario_inner(admin, case, world_type, check_cues, async |_, _, _| None).await)
                 .map_err(|error| error.to_string())
         })?
         .join()
@@ -63,11 +74,20 @@ pub(super) fn find_fiend_client_scenario(
         + Send
         + 'static,
 ) -> TestResult {
+    scenario_with_driver(111, drive)
+}
+
+pub(super) fn scenario_with_driver(
+    case: u8,
+    drive: impl AsyncFnOnce(&Harness, &ComposedFreshAdmission<'_, '_, '_>, AdmittedSession) -> Option<TestResult>
+        + Send
+        + 'static,
+) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
-        scenario_inner(admin, 111, None, drive).await
+        scenario_inner(admin, case, None, false, drive).await
     })
 }
 
@@ -75,6 +95,7 @@ async fn scenario_inner(
     admin: String,
     case: u8,
     world_type: Option<i16>,
+    check_cues: bool,
     drive: impl AsyncFnOnce(&Harness, &ComposedFreshAdmission<'_, '_, '_>, AdmittedSession) -> Option<TestResult>,
 ) -> TestResult {
     use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
@@ -101,8 +122,13 @@ async fn scenario_inner(
     h.seed_pvp_target().await?;
     let same_floor_fiend_case = matches!(case, 19 | 20);
     let find_fiend_case = (109..=128).contains(&case);
-    let cooldown_cast_replay_case = matches!(case, COOLDOWN_CASE | COOLDOWN_WITHOUT_PRESENTATION_CASE);
-    let has_observer = !matches!(case, 1 | 5 | 6) && !same_floor_fiend_case && !cooldown_cast_replay_case;
+    let cooldown_cast_replay_case = matches!(
+        case,
+        COOLDOWN_CASE | COOLDOWN_WITHOUT_PRESENTATION_CASE | PROTECTION_ZONE_CASE
+    );
+    let has_observer = !matches!(case, 1 | 5 | 6 | NAMED_SUMMON)
+        && !same_floor_fiend_case
+        && !cooldown_cast_replay_case;
     if has_observer {
         observer::admit(&h).await?;
     }
@@ -145,7 +171,11 @@ async fn scenario_inner(
         cp,
         room.clone(),
         native.spell_book().clone(),
-        if matches!(case, 5 | 6) || find_fiend_case || same_floor_fiend_case { 4 } else { 2 },
+        if matches!(case, 5 | 6 | NAMED_SUMMON) || find_fiend_case || same_floor_fiend_case {
+            4
+        } else {
+            2
+        },
     )?;
     deps.combat_room = Some(room);
     let mut owner = deps.owner(&h, &authority);
@@ -158,7 +188,13 @@ async fn scenario_inner(
     let session = admitted.game_session_id;
     owner.admit_progression_session(&mut admitted).await;
     let progression = owner.progression_binding(session).ok_or("progression")?;
-    let level = if find_fiend_case || same_floor_fiend_case { 25 } else { 20 };
+    let level = if case == NAMED_SUMMON {
+        35
+    } else if find_fiend_case || same_floor_fiend_case {
+        25
+    } else {
+        20
+    };
     let experience = progression
         .policy
         .thresholds
@@ -167,7 +203,13 @@ async fn scenario_inner(
         .ok_or("caster level threshold")?
         .minimum_experience;
     let formula = native.training_formula().ok_or("training")?;
-    let druid = convert_vocation(formula, &DurableBuildState::default(), "druid").map_err(debug)?;
+    let vocation = if case == PROTECTION_ZONE_CASE {
+        "sorcerer"
+    } else {
+        "druid"
+    };
+    let build = convert_vocation(formula, &DurableBuildState::default(), vocation).map_err(debug)?;
+    let cast_vocation = crate::spell::Vocation::from_key(vocation).ok_or("caster vocation")?;
     h.root
         .commit_character_build(
             &authority,
@@ -177,7 +219,7 @@ async fn scenario_inner(
                 occurrence: BuildOccurrence::from_bytes(id(90)).map_err(debug)?,
                 cause: BuildCause::VocationChoice,
                 before: DurableBuildState::default(),
-                after: druid.clone(),
+                after: build.clone(),
                 pruned_stance: None,
             },
             formula,
@@ -217,6 +259,11 @@ async fn scenario_inner(
                 .map_err(debug)?,
             )
             .map_err(debug)?;
+        if case == NAMED_SUMMON {
+            runtime
+                .install_companion_policies(native.policies().clone())
+                .map_err(debug)?;
+        }
         if matches!(case, 5 | 6) {
             // This equipment-projection case remains nonlethal, so actual HP
             // delta equals the admitted damage. Separate owner regressions
@@ -265,7 +312,13 @@ async fn scenario_inner(
                     actor,
                     session,
                     crate::spell::cast::CharacterCastFacts {
+                        vocation: cast_vocation,
                         level,
+                        max_mana: if case == NAMED_SUMMON {
+                            500
+                        } else {
+                            crate::gameplay_transport::actor_spell::tests::FACTS.max_mana
+                        },
                         ..crate::gameplay_transport::actor_spell::tests::FACTS
                     },
                     (0, 0),
@@ -273,11 +326,11 @@ async fn scenario_inner(
                 )
                 .is_some()
         );
-        assert!(states.load_owned_build(&runtime, actor, session, &druid));
+        assert!(states.load_owned_build(&runtime, actor, session, &build));
         states
             .get_mut(&runtime, actor, session)
             .ok_or("caster")?
-            .enable_owned_training(&druid, formula)
+            .enable_owned_training(&build, formula)
             .map_err(debug)?;
     }
     let target_session = GameSessionId::decode(&id(110)).map_err(debug)?;
@@ -319,7 +372,7 @@ async fn scenario_inner(
             .await
             .map_err(debug)?;
     }
-    if matches!(case, 0 | 3 | 255) {
+    if matches!(case, 0 | 3 | RUNTIME_STAFF_ACCESS | 255) {
         allow_location(&owner, target_session, native.source_digest(), case != 3).await?;
     }
     let current =
@@ -346,6 +399,20 @@ async fn scenario_inner(
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7])
             .ok_or("chat capabilities")?;
+    if case == RUNTIME_STAFF_ACCESS {
+        let result = verify_runtime_staff_access(
+            &h,
+            &owner,
+            session,
+            target_session,
+            native.source_digest(),
+        )
+        .await;
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return result.and(h.cleanup().await);
+    }
     if let Some(result) = drive(&h, &owner, admitted).await {
         drop(owner);
         drop(authority);
@@ -354,6 +421,82 @@ async fn scenario_inner(
     }
     if find_fiend_case {
         find_fiend::exercise(&h, &owner, admitted, target_actor.ok_or("observer")?, case).await?;
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return h.cleanup().await;
+    }
+    if case == NAMED_SUMMON {
+        let expected_key = "oteryn:creature.rat";
+        let cost = {
+            let runtime = deps.runtime.lock().await;
+            assert!(
+                runtime
+                    .owned_companions(actor, session)
+                    .map_err(debug)?
+                    .is_empty()
+            );
+            let canonical = runtime.companion_policy(expected_key).map_err(debug)?;
+            let alias = runtime
+                .companion_policy("canary:creature/rat")
+                .map_err(debug)?;
+            assert_eq!(canonical.display_name, alias.display_name);
+            assert!(
+                runtime.companion_policy("rat").is_err(),
+                "unqualified lookup must remain ambiguous"
+            );
+            canonical.mana_cost.ok_or("Rat mana cost")?
+        };
+        let before = owner
+            .observe_vitals(actor, session)
+            .await
+            .ok_or("before vitals")?
+            .1
+            .mana;
+        assert!(before >= cost, "summon fixture must afford the Rat");
+        let command = chat::encode_chat_intent(&chat::ChatIntent::Say {
+            mode: chat::ChatSpeechMode::Say,
+            text: "utevo res \"rat\"".into(),
+        })
+        .map_err(debug)?;
+        let (results, _) = exchange(
+            &owner,
+            &mut admitted,
+            &[(chat::COMMAND_TYPE_CHAT_INTENT, command)],
+            false,
+            false,
+        )
+        .await?;
+        let [(status, payload)] = results.as_slice() else {
+            return Err("expected one summon result".into());
+        };
+        let result = chat::decode_chat_intent_result(payload).map_err(debug)?;
+        assert_eq!(
+            (*status, result.disposition),
+            (CommandStatus::Accepted, chat::ChatDisposition::Ok)
+        );
+        let owned = deps
+            .runtime
+            .lock()
+            .await
+            .owned_companions(actor, session)
+            .map_err(debug)?;
+        let [summon] = owned.as_slice() else {
+            return Err("expected one owned summon".into());
+        };
+        assert_eq!(summon.state.policy.definition_key, expected_key);
+        assert_eq!(
+            owner
+                .observe_vitals(actor, session)
+                .await
+                .ok_or("after vitals")?
+                .1
+                .mana,
+            before - cost
+        );
+        println!(
+            "POSTGRES_CASE_COMPLETED named_summon_uses_canonical_rat_when_donor_alias_is_also_admitted"
+        );
         drop(owner);
         drop(authority);
         drop(seal);
@@ -417,18 +560,23 @@ async fn scenario_inner(
         return h.cleanup().await;
     }
     if cooldown_cast_replay_case {
-        cooldown_cast_replay::check(&owner, admitted, native.spell_book(), case == COOLDOWN_CASE).await?;
+        let result = if case == PROTECTION_ZONE_CASE {
+            cooldown_cast_replay::check_protection_zone(&owner, admitted, native.spell_book()).await
+        } else {
+            cooldown_cast_replay::check(&owner, admitted, native.spell_book(), case == COOLDOWN_CASE)
+                .await
+        };
         drop(owner);
         drop(authority);
         drop(seal);
-        return h.cleanup().await;
+        return result.and(h.cleanup().await);
     }
-    if (101..=108).contains(&case) {
-        cooldowns::exercise(&owner, admitted, native.spell_book(), case).await?;
+    if matches!(case, 101..=108 | LATE_COOLDOWN_PUBLICATION_CASE) {
+        let result = cooldowns::exercise(&owner, admitted, native.spell_book(), case).await;
         drop(owner);
         drop(authority);
         drop(seal);
-        return h.cleanup().await;
+        return result.and(h.cleanup().await);
     }
     if case == UNSAVED_PARTY_CASE {
         let result = exiva_settings::unsaved_party(&h, &owner, admitted).await;
@@ -512,6 +660,11 @@ async fn scenario_inner(
             ),
         ];
     }
+    let cue_baseline = if check_cues {
+        Some(owner.observe_sounds(actor, session, u64::MAX).await.ok_or("presentation cursor")?.0)
+    } else {
+        None
+    };
     let (results, feedback) = exchange(
         &owner,
         &mut admitted,
@@ -553,6 +706,86 @@ async fn scenario_inner(
             owner.states.attack.lock().await
                 .in_fight_until(actor, session, owner.owner_now()).is_some(),
             "the committed aggressive spell must start the fight window without a melee hit"
+        );
+        if let Some(after) = cue_baseline {
+            let (cursor, events) = owner.observe_sounds(actor, session, after).await.ok_or("cast cues")?;
+            use oteryn_protocol_oteryn::presentation::{PresentationEventKind as Kind, PresentationValueKind};
+            let (decision, spell) = events.iter().find_map(|event| match event.kind {
+                Kind::SpellWords { caster, spell, .. }
+                    if caster.identity == actor.placement_identity()
+                        && caster.generation == actor.actor_local_generation() =>
+                {
+                    Some((event.decision_ordinal, spell))
+                }
+                _ => None,
+            }).ok_or_else(|| format!("committed cast did not publish the caster's SpellWords: {events:?}"))?;
+            assert!(matches!(
+                &deps.spells.indexed(std::num::NonZeroU32::new(spell).ok_or("spell index")?).ok_or("spell definition")?.carrier,
+                crate::spell::Carrier::Instant { words, .. } if words == "exori vis"
+            ));
+            let actual_damage = u64::try_from(real)?;
+            assert!(events.iter().any(|event| event.decision_ordinal == decision && matches!(
+                event.kind,
+                Kind::ValueText { kind: PresentationValueKind::DamageDealt, target: entity, attacker: Some(attacker), primary, .. }
+                    if entity.identity == target.placement_identity()
+                        && entity.generation == target.actor_local_generation()
+                        && attacker.identity == actor.placement_identity()
+                        && attacker.generation == actor.actor_local_generation()
+                        && primary.value == actual_damage
+                        && primary.color == oteryn_protocol_oteryn::presentation::PresentationColor::Purple
+            )), "cast did not publish its committed HP loss: {events:?}");
+            let refused = actor_spell::encode_spell_cast_intent(&actor_spell::SpellCastIntent {
+                spell: std::num::NonZeroU32::new(u32::try_from(deps.spells.source_len())? + 1).ok_or("unknown spell index")?,
+                target: actor_spell::SpellTarget::None,
+                aim_at_target: false,
+            });
+            let (results, _) = exchange(
+                &owner,
+                &mut admitted,
+                &[(actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT, refused)],
+                false,
+                false,
+            ).await?;
+            assert_ne!(
+                actor_spell::decode_spell_cast_result(&results[0].1).map_err(debug)?,
+                actor_spell::SpellCastDisposition::Cast
+            );
+            let (_, events) = owner.observe_sounds(actor, session, cursor).await.ok_or("refused cast cues")?;
+            assert!(!events.iter().any(|event| matches!(event.kind, Kind::SpellWords { .. } | Kind::ValueText { .. })));
+        }
+        use oteryn_protocol_oteryn::presentation::{
+            PresentationColor, PresentationEventKind, PresentationValue, PresentationValueKind,
+        };
+        let (_, events) = owner
+            .observe_sounds(actor, session, 0)
+            .await
+            .ok_or("cast presentation")?;
+        let damage: Vec<_> = events
+            .iter()
+            .filter_map(|event| match event.kind {
+                PresentationEventKind::ValueText {
+                    kind: PresentationValueKind::DamageDealt,
+                    target: victim,
+                    attacker: Some(source),
+                    primary,
+                    ..
+                } if victim.identity == target.placement_identity()
+                    && victim.generation == target.actor_local_generation()
+                    && source.identity == actor.placement_identity()
+                    && source.generation == actor.actor_local_generation() =>
+                {
+                    Some(primary)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            damage,
+            [PresentationValue {
+                value: u64::try_from(real)?,
+                color: PresentationColor::Purple
+            }],
+            "Energy Strike publishes the committed damage once in purple through cast dispatch"
         );
         if case == 6 {
             // Mana training checkpoints below its advance threshold; flush through the
@@ -709,300 +942,10 @@ async fn scenario_inner(
     Ok(())
 }
 
-async fn find_fiend(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    native: &crate::content::native_gameplay::NativeGameplayState,
-    spoken: bool,
-) -> TestResult {
-    admitted.continuity.selected_capabilities =
-        SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 7])
-            .ok_or("ordinary cast and chat capabilities")?;
-    {
-        let mut runtime = owner.runtime.lock().await;
-        runtime
-            .install_companion_policies(native.policies().clone())
-            .map_err(debug)?;
-        let position = runtime
-            .read_actor_position(admitted.runtime_actor.ok_or("caster")?)
-            .map_err(debug)?
-            .position();
-        let key = "oteryn:creature.rat";
-        let health = u64::try_from(runtime.companion_policy(key).map_err(debug)?.maximum_health)?;
-        runtime
-            .begin_activation_spawn_sources(vec![(
-                vec![(
-                    (position.x + 1, position.y, position.floor),
-                    60_000,
-                    key.into(),
-                    health,
-                    false,
-                )],
-                5_000,
-            )])
-            .map_err(debug)?;
-        runtime.realize_activation_spawn_window(0).map_err(debug)?;
-        // Activation leaves player headroom and schedules the first Forge turn later.
-        let now = owner.owner_now().get() + u64::try_from(Duration::from_mins(1).as_micros())?;
-        owner.states.test_owner_time.store(
-            now + 1,
-            std::sync::atomic::Ordering::Relaxed,
-        );
-        runtime
-            .drive_spawn_respawns(now, |_, _| false)
-            .map_err(debug)?;
-        assert!(runtime.nearest_fiendish(position, now).is_some());
-    }
-    let command = if spoken {
-        (
-            chat::COMMAND_TYPE_CHAT_INTENT,
-            chat::encode_chat_intent(&chat::ChatIntent::Say {
-                mode: chat::ChatSpeechMode::Say,
-                text: "exiva moe res".into(),
-            })
-            .map_err(debug)?,
-        )
-    } else {
-        let spell = (1..=owner.spells.source_len())
-            .filter_map(|i| u32::try_from(i).ok().and_then(std::num::NonZeroU32::new))
-            .find(|i| {
-                owner
-                    .spells
-                    .indexed(*i)
-                    .is_some_and(|s| s.name == "Find Fiend")
-            })
-            .ok_or("Find Fiend index")?;
-        (
-            actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
-            actor_spell::encode_spell_cast_intent(&actor_spell::SpellCastIntent {
-                spell,
-                target: actor_spell::SpellTarget::None,
-                aim_at_target: false,
-            }),
-        )
-    };
-    let (results, feedback) = exchange(owner, admitted, &[command], false, true).await?;
-    assert_eq!(results.len(), 1);
-    assert_eq!(results[0].0, CommandStatus::Accepted);
-    if spoken {
-        assert_eq!(
-            chat::decode_chat_intent_result(&results[0].1)
-                .map_err(debug)?
-                .disposition,
-            chat::ChatDisposition::Ok
-        );
-    } else {
-        assert_eq!(
-            actor_spell::decode_spell_cast_result(&results[0].1).map_err(debug)?,
-            actor_spell::SpellCastDisposition::Cast
-        );
-    }
-    let expected = "The monster is standing next to you. Be prepared to find a creature of difficulty level \"Unknown\".";
-    assert!(
-        feedback.iter().any(|line| matches!(
-            line, chat::ChatLine::Private { speaker_name, text }
-            if speaker_name == "Game" && text == expected
-        )),
-        "{feedback:?}"
-    );
-    eprintln!("POSTGRES_COMPLETED Find Fiend spoken={spoken}");
-    Ok(())
-}
-
-async fn allow_location(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    session: GameSessionId,
-    digest: [u8; 32],
-    allowed: bool,
-) -> TestResult {
-    use crate::durability::spell_item_transaction as items;
-    let fence = current_fence(owner, session).await?.item_fence();
-    let permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
-    let command = CommandRef::new(session, CommandId::new(1).map_err(debug)?);
-    let mut context = (owner, permit);
-    crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?
-        .run_with_context(&mut context, move |holder, deadline, (owner, permit)| {
-            Box::pin(async move {
-                let mut tx = items::begin_spell_owner_transaction(holder, deadline).await?;
-                let authority = items::assert_spell_item_authority_in_transaction(
-                    &mut tx,
-                    permit,
-                    owner.root,
-                    owner.character,
-                    owner.holder,
-                    &fence,
-                    command,
-                    digest,
-                )
-                .await
-                .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                let mut preferences =
-                    crate::durability::spell_privacy::ExivaPreferences::source_initial_preferences(
-                    );
-                preferences.allow_all = allowed;
-                preferences.allow_own_guild = false;
-                preferences.allow_own_party = false;
-                preferences.allow_vip_list = false;
-                crate::durability::spell_privacy::write_exiva_preferences_in_transaction(
-                    &mut tx,
-                    &authority,
-                    None,
-                    &preferences,
-                )
-                .await
-                .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                tx.commit().await?;
-                Ok(())
-            })
-        })
-        .await?;
-    Ok(())
-}
-
-type WireResults = (Vec<(CommandStatus, Vec<u8>)>, Vec<chat::ChatLine>);
-
-pub(super) async fn exchange(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    commands: &[(u32, Vec<u8>)],
-    replay: bool,
-    feedback_expected: bool,
-) -> TestResult<WireResults> {
-    exchange_from(
-        owner,
-        admitted,
-        commands,
-        replay,
-        feedback_expected,
-        admitted.continuity.next_command_id,
-    )
-    .await
-}
-
-pub(super) async fn exchange_from(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    commands: &[(u32, Vec<u8>)],
-    replay: bool,
-    feedback_expected: bool,
-    first_command_id: u64,
-) -> TestResult<WireResults> {
-    let (results, _) = exchange_with_effects(
-        owner, admitted, commands, replay, feedback_expected, first_command_id, 0,
-    ).await?;
-    Ok(results)
-}
-
-pub(super) async fn exchange_with_effects(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    commands: &[(u32, Vec<u8>)],
-    replay: bool,
-    feedback_expected: bool,
-    first_command_id: u64,
-    effect_count: usize,
-) -> TestResult<(WireResults, Vec<(u32, oteryn_protocol_oteryn::world_spatial::ActorPosition)>)> {
-    use oteryn_protocol_oteryn::presentation::{
-        PresentationEventKind, STATE_DOMAIN_WORLD_PRESENTATION, decode_presentation_batch,
-    };
-    let session = *admitted;
-    let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    let serving = async move { serve_admitted(&mut server, session, owner, IDLE_LIVENESS).await };
-    let driving = async move {
-        let mut effects = Vec::new();
-        fn append_effects(
-            effects: &mut Vec<(u32, oteryn_protocol_oteryn::world_spatial::ActorPosition)>,
-            delta: &oteryn_protocol_oteryn::StateDeltaView<'_>,
-        ) -> TestResult {
-            if delta.domain_id == STATE_DOMAIN_WORLD_PRESENTATION {
-                for event in decode_presentation_batch(delta.payload).map_err(debug)? {
-                    if let PresentationEventKind::MagicEffect { effect_id, position, .. } = event.kind {
-                        effects.push((effect_id, position));
-                    }
-                }
-            }
-            Ok(())
-        }
-        loop {
-            let frame = super::item_look_fixtures::read_frame(&mut client).await?;
-            if decode_wire_envelope(&frame).map_err(debug)?.message_type()
-                == MessageType::SnapshotCommit
-            {
-                break;
-            }
-        }
-        let mut results = Vec::new();
-        let mut feedback = Vec::new();
-        for (offset, (kind, payload)) in commands.iter().enumerate() {
-            let command_id = first_command_id + if replay { 0 } else { offset as u64 };
-            let frame = encode_client_command(
-                session.continuity.connection_generation,
-                &ClientCommandValue {
-                    command_id,
-                    command_type: *kind,
-                    payload,
-                },
-            )
-            .map_err(debug)?;
-            client.write_u32(u32::try_from(frame.len())?).await?;
-            client.write_all(&frame).await?;
-            loop {
-                let frame = super::item_look_fixtures::read_frame(&mut client).await?;
-                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
-                if envelope.message_type() == MessageType::StateDelta {
-                    let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())
-                        .map_err(debug)?;
-                    if effect_count != 0 {
-                        append_effects(&mut effects, &delta)?;
-                    }
-                    if delta.domain_id == 12 && delta.delta_type == 1 {
-                        feedback.push(chat::decode_chat_line(delta.payload).map_err(debug)?);
-                    }
-                }
-                if envelope.message_type() == MessageType::CommandResult {
-                    let result = decode_command_result(envelope.payload()).map_err(debug)?;
-                    results.push((result.status, result.payload.to_vec()));
-                    break;
-                }
-            }
-        }
-        while (feedback_expected && feedback.is_empty()) || effects.len() < effect_count {
-            let frame = if effects.len() < effect_count {
-                tokio::time::timeout(
-                    Duration::from_secs(5),
-                    super::item_look_fixtures::read_frame(&mut client),
-                )
-                .await
-                .map_err(|_| format!("expected {effect_count} presentation effects, got {effects:?}"))??
-            } else {
-                super::item_look_fixtures::read_frame(&mut client).await?
-            };
-            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
-            if envelope.message_type() == MessageType::StateDelta {
-                let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())
-                    .map_err(debug)?;
-                if effect_count != 0 {
-                    append_effects(&mut effects, &delta)?;
-                }
-                if delta.domain_id == 12 && delta.delta_type == 1 {
-                    feedback.push(chat::decode_chat_line(delta.payload).map_err(debug)?);
-                }
-            }
-        }
-        client.shutdown().await?;
-        Ok(((results, feedback), effects))
-    };
-    let (end, results): (_, TestResult<_>) =
-        tokio::time::timeout(Duration::from_secs(45), join_two(serving, driving)).await?;
-    let results = results?;
-    match end {
-        crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenDisconnected(current) => {
-            *admitted = current
-        }
-        other => return Err(format!("parameter serving ended: {other:?}").into()),
-    }
-    Ok(results)
-}
+#[path = "parameter_spell/wire_helpers.rs"]
+mod wire_helpers;
+use wire_helpers::{allow_location, find_fiend, verify_runtime_staff_access};
+pub(super) use wire_helpers::{exchange, exchange_from, exchange_with_effects};
 
 #[path = "parameter_spell/exiva_settings.rs"]
 pub(super) mod exiva_settings;
@@ -1014,7 +957,9 @@ mod cooldown_cast_replay;
 mod cooldowns;
 
 #[path = "parameter_spell/find_fiend.rs"]
-mod find_fiend;
+pub(super) mod find_fiend;
 
+pub(super) const LATE_COOLDOWN_PUBLICATION_CASE: u8 = 251;
+pub(super) const PROTECTION_ZONE_CASE: u8 = 252;
 pub(super) const COOLDOWN_WITHOUT_PRESENTATION_CASE: u8 = 253;
 pub(super) const COOLDOWN_CASE: u8 = 254;

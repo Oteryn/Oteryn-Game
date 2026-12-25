@@ -19,7 +19,13 @@ pub fn can_start_task(
     if started_tasks(state).len() >= ACTIVE_TASK_LIMIT {
         return Err(GrizzlyRefusal::TaskLimit);
     }
-    if !(task.minimum_level..=task.maximum_level).contains(&actor.level) {
+    // The ordered campaign requires these two hunts even after Crystal's
+    // ordinary level bracket or repeat allowance has been exhausted.
+    let phase = state.get(campaign::PHASE).copied().unwrap_or(0);
+    let required_campaign_hunt = matches!((phase, id), (0 | 1, 1) | (4, 4));
+    if actor.level < task.minimum_level
+        || (actor.level > task.maximum_level && !required_campaign_hunt)
+    {
         return Err(GrizzlyRefusal::Level);
     }
     if task.premium && !actor.premium {
@@ -28,8 +34,9 @@ pub fn can_start_task(
     if rank(state) < task.minimum_rank {
         return Err(GrizzlyRefusal::Rank);
     }
-    if storage_value(state, REPEAT_STORAGE_BASE + u32::from(id))
-        >= i64::from(task.repeat_limit.unwrap_or(3))
+    if !required_campaign_hunt
+        && storage_value(state, REPEAT_STORAGE_BASE + u32::from(id))
+            >= i64::from(task.repeat_limit.unwrap_or(3))
     {
         return Err(GrizzlyRefusal::RepeatLimit);
     }

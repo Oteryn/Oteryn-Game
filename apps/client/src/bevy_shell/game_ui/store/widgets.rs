@@ -77,10 +77,20 @@ pub(super) fn render(
                 commands,
                 skin,
                 root,
-                &format!(
-                    "Name: {}; sex: {}; owned hireling: {}",
-                    quote.fields[0], quote.fields[1], quote.fields[2]
-                ),
+                &if hiring(&quote.quote) {
+                    oteryn_client_ui::lfmt!(
+                        "Name: {}; sex: {}; owned hireling: {}",
+                        quote.fields[0],
+                        hireling_sex(&quote.fields).unwrap_or_default(),
+                        quote.fields[2]
+                    )
+                } else {
+                    oteryn_client_ui::lfmt!(
+                        "Name: {}; owned hireling: {}",
+                        quote.fields[0],
+                        quote.fields[2]
+                    )
+                },
             );
         }
         let controls = row(commands, root);
@@ -96,20 +106,15 @@ pub(super) fn render(
         button(commands, skin, controls, key, Kind::Cancel, "Cancel", true);
         return root;
     }
-    if let Some(quote) = &panel.catalogue {
-        label(
-            commands,
-            skin,
-            root,
-            &format!("Coin balance: {}", quote.total_coins),
-        );
-    } else if let Some(page) = &panel.browser.page {
-        label(
-            commands,
-            skin,
-            root,
-            &format!("Coin balance: {}", page.total),
-        );
+    // The quote of a locked purchase stays frozen, so its balance can be older than the page's.
+    let balance = panel
+        .browser
+        .page
+        .as_ref()
+        .map(|page| page.total)
+        .or_else(|| panel.catalogue.as_ref().map(|quote| quote.total_coins));
+    if let Some(balance) = balance {
+        label(commands, skin, root, &format!("Coin balance: {balance}"));
     } else {
         label(commands, skin, root, "Coin balance not received");
     }
@@ -131,7 +136,7 @@ pub(super) fn render(
             &format!("Cosmetic Tokens (this character): {tokens}"),
         );
     }
-    let ready = panel.selected && !panel.pending && panel.gift.pending.is_none();
+    let ready = idle(panel);
     if panel.confirmed_purchase.is_some() {
         button(
             commands,
@@ -207,6 +212,11 @@ pub(super) fn render(
                 &state.fields[4],
                 ready && panel.confirmed_purchase.is_none(),
             );
+            if store::is_name_change(panel) {
+                browse::buy(commands, skin, body, key, panel, &state.fields);
+            } else if ready {
+                label(commands, skin, body, "No products on this page");
+            }
         }
         Page::History => {
             label(
@@ -223,7 +233,7 @@ pub(super) fn render(
                 key,
                 Kind::History(false),
                 "Refresh",
-                snapshot.history.selected && !snapshot.history.pending,
+                ready && snapshot.history.selected && !snapshot.history.pending,
             );
             button(
                 commands,
@@ -232,7 +242,8 @@ pub(super) fn render(
                 key,
                 Kind::History(true),
                 "Next page",
-                !snapshot.history.pending
+                ready
+                    && !snapshot.history.pending
                     && snapshot
                         .history
                         .page
@@ -279,7 +290,9 @@ pub(super) fn render(
     if panel.pending || panel.gift.pending.is_some() {
         label(commands, skin, root, "Waiting for the server…");
     }
-    if let Some(result) = &panel.purchase {
+    if let Some(result) = &panel.purchase
+        && !state.notice_ended
+    {
         label(commands, skin, root, store::purchase_notice(result.code));
     }
     if let Some(feedback) = &panel.feedback {
@@ -328,7 +341,7 @@ fn gift(
     if !panel.gift.receipt.is_empty() {
         label(commands, skin, root, &panel.gift.receipt);
     }
-    let ready = panel.selected && panel.gift.pending.is_none();
+    let ready = idle(panel);
     let controls = row(commands, root);
     for (control, title, enabled) in [
         (
@@ -400,7 +413,7 @@ fn row(commands: &mut Commands, parent: Entity) -> Entity {
 fn label(commands: &mut Commands, skin: &Skins, parent: Entity, value: &str) -> Entity {
     let entity = commands
         .spawn(source::text(value, source::font(skin.font.clone(), false)))
-        .insert((
+        .try_insert((
             TextLayout::default(),
             Node {
                 width: percent(100.),
@@ -459,7 +472,7 @@ fn button(
             source::button(skin.buttons.clone(), 160.),
             Action { key, kind },
         ))
-        .insert(Node {
+        .try_insert(Node {
             min_width: px(80.),
             max_width: percent(100.),
             min_height: px(24.),
@@ -473,11 +486,11 @@ fn button(
         .observe(activate)
         .id();
     if !enabled {
-        commands.entity(entity).insert(InteractionDisabled);
+        commands.entity(entity).try_insert(InteractionDisabled);
     }
     let caption = commands
         .spawn(source::button_caption(title, skin.font.clone()))
-        .insert((
+        .try_insert((
             TextLayout::default(),
             Node {
                 width: percent(100.),

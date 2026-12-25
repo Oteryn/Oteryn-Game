@@ -1,5 +1,7 @@
 use super::super::*;
-use crate::device_sessions::{DeviceCredential, DeviceSession, SessionKey, now};
+use crate::device_sessions::{
+    DeviceCredential, DeviceSession, RememberedDeviceKey, SessionKey, enrollment, now,
+};
 use serde::Deserialize;
 #[derive(serde::Serialize)]
 struct OperationRequest<'a> {
@@ -124,6 +126,30 @@ impl NativeLoginClient {
             key.ok_or(PlatformClientError::InvalidPayload)?
                 .enrollment(token.0.expose(), &self.oauth_client_id)?
         };
+        self.send_enrollment(token, remembered, body, cancel).await
+    }
+
+    /// Explicit opt-in to a device-bound remembered family. The caller must
+    /// supply a freshly provisioned OS-backed key and keep the credential in
+    /// the OS vault. When storage is unavailable, choose session enrollment
+    /// before making any enrollment request.
+    pub async fn enroll_bound_remembered_device(
+        &self,
+        token: &AccessToken,
+        os_key: &dyn RememberedDeviceKey,
+        cancel: CancellationToken,
+    ) -> Result<DeviceSession, NativeLoginError> {
+        let body = enrollment(os_key, token.0.expose(), &self.oauth_client_id, true)?;
+        self.send_enrollment(token, true, body, cancel).await
+    }
+
+    async fn send_enrollment(
+        &self,
+        token: &AccessToken,
+        remembered: bool,
+        body: serde_json::Value,
+        cancel: CancellationToken,
+    ) -> Result<DeviceSession, NativeLoginError> {
         let bytes = self
             .device_post("", format!("Bearer {}", token.0.expose()), body, cancel)
             .await?;
@@ -136,7 +162,10 @@ impl NativeLoginClient {
             return Err(PlatformClientError::InvalidPayload.into());
         }
         let session = reply.session()?;
-        if !remembered && session.absolute_expires_at.saturating_sub(now()?) > 43_200 {
+        if !remembered
+            && (session.absolute_expires_at != session.idle_expires_at
+                || session.absolute_expires_at.saturating_sub(now()?) > 43_200)
+        {
             return Err(PlatformClientError::InvalidPayload.into());
         }
         Ok(session)

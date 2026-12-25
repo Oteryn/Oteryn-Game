@@ -50,22 +50,21 @@ impl PlayLink {
         Self::enqueue_quest_request(&self.commands, &mut lock(&self.mailbox), query, Instant::now())
     }
 
-    #[cfg(bevy_shell)]
+    #[cfg(any(bevy_shell, test))]
     pub(crate) fn quest_toggle_tracker_automation(&self, remove_completed: bool) {
         let mut mailbox = lock(&self.mailbox);
         let panel = &mut mailbox.quest;
         if !panel.tracker_open || !panel.tracker_automation_available() {
             return;
         }
-        let enabled = if remove_completed {
-            &mut panel.tracker.auto_remove
+        if remove_completed {
+            panel.tracker.auto_remove = !panel.tracker.auto_remove;
         } else {
-            &mut panel.tracker.auto_add
-        };
-        *enabled = !*enabled;
+            panel.tracker.set_auto_add(!panel.tracker.auto_add);
+        }
     }
 
-    #[cfg(bevy_shell)]
+    #[cfg(any(bevy_shell, test))]
     pub(crate) fn quest_tracker_tick(&self, now: Instant) {
         let mut mailbox = lock(&self.mailbox);
         // A reply bounds server admission even when the preceding request
@@ -76,20 +75,133 @@ impl PlayLink {
         {
             return;
         }
-        if let Some(query) = oteryn_client_ui::quest_log::tracker_query(&mut mailbox.quest, now) {
-            let busy = mailbox.quest.request_busy;
-            if Self::enqueue_quest_request(&self.commands, &mut mailbox, &query, now) {
-                mailbox.quest_automatic_pending = true;
-                mailbox.quest.request_busy = busy;
+        #[cfg(bevy_shell)]
+        if let Some((at, premium)) = mailbox.premium_game.view.current_quest_tracker_premium() {
+            use oteryn_client_ui::quest_log::{
+                MAX_FREE_TRACKED_MISSIONS, MAX_PREMIUM_TRACKED_MISSIONS,
+            };
+            let cap = if premium {
+                MAX_PREMIUM_TRACKED_MISSIONS
             } else {
-                mailbox.quest.tracker.command_failed();
+                MAX_FREE_TRACKED_MISSIONS
+            };
+            mailbox.quest.tracker.observe_mission_allowance(cap, at);
+        }
+        if let Some(lookup) = &mailbox.quest_legacy_lookup
+            && let Some(restore) = &lookup.restore
+        {
+            let query = if lookup.restore_refusals == 2 {
+                QuestLogQuery::ListOnly
+            } else {
+                restore.clone()
+            };
+            self.enqueue_background_quest_query(&mut mailbox, &query, now);
+            return;
+        }
+        let panel = &mailbox.quest;
+        if !panel.mission_removals.is_empty() {
+            let remaining = panel
+                .confirmed_missions()
+                .filter(|pair| !panel.mission_removals.contains(pair))
+                .collect::<Vec<_>>();
+            if panel.open
+                && panel
+                    .tracker
+                    .mission_cap()
+                    .is_none_or(|cap| remaining.len() <= cap)
+            {
+                self.enqueue_mission_tracking(&mut mailbox, remaining);
             }
+            return;
+        }
+        let Some(request) = oteryn_client_ui::quest_log::tracker_request(&mut mailbox.quest, now) else {
+            return;
+        };
+        let busy = mailbox.quest.request_busy;
+        let refusal = mailbox.quest.state.refusal;
+        let (sent, keep_refusal) = match request {
+            oteryn_client_ui::quest_log::TrackerRequest::Query(query) => {
+                let sent = self.enqueue_background_quest_query(&mut mailbox, &query, now);
+                if sent && let QuestLogQuery::Quest { quest_index } = query {
+                    use oteryn_client_ui::quest_log::QuestLogView;
+                    // Waiting for the detail delta suppresses restorations until the
+                    // background query has actually moved the peer's view.
+                    let restore = match &mailbox.quest.state.log.view {
+                        Some(QuestLogView::Line(line)) => Some(QuestLogQuery::Quest {
+                            quest_index: line.quest_index,
+                        }),
+                        Some(QuestLogView::List(_)) => Some(QuestLogQuery::List),
+                        None => None,
+                    };
+                    mailbox.quest_legacy_lookup = Some(crate::play::mailbox::LegacyQuestLookup {
+                        index: quest_index,
+                        restore,
+                        restore_refusals: 0,
+                        reply_after: None,
+                        detail_complete: false,
+                    });
+                }
+                (sent, true)
+            }
+            oteryn_client_ui::quest_log::TrackerRequest::Missions(pairs) => (self.enqueue_mission_tracking(&mut mailbox, pairs), false),
+        };
+        if sent {
+            mailbox.quest_automatic_pending = true;
+            mailbox.quest.request_busy = busy;
+            if keep_refusal {
+                mailbox.quest.state.refusal = refusal;
+            }
+        } else {
+            mailbox.quest.tracker.command_failed();
         }
     }
 
+    #[cfg(any(bevy_shell, test))]
+    fn enqueue_background_quest_query(
+        &self,
+        mailbox: &mut crate::play::mailbox::Mailbox,
+        query: &QuestLogQuery,
+        now: Instant,
+    ) -> bool {
+        let selection = mailbox.quest.tracker_selection;
+        let busy = mailbox.quest.request_busy;
+        let refusal = mailbox.quest.state.refusal;
+        let sent = Self::enqueue_quest_request(&self.commands, mailbox, query, now);
+        if sent {
+            mailbox.quest_automatic_pending = true;
+            mailbox.quest.tracker_selection = selection;
+            mailbox.quest.request_busy = busy;
+            mailbox.quest.state.refusal = refusal;
+        }
+        sent
+    }
+
     pub fn quest_toggle_tracking(&self) -> bool {
+        self.toggle_tracking(None)
+    }
+
+    #[cfg(any(bevy_shell, test))]
+    pub(crate) fn quest_toggle_displayed_tracking(
+        &self,
+        quest: Option<u32>,
+        mission: Option<u32>,
+    ) -> bool {
+        let Some(quest) = quest else {
+            return false;
+        };
+        self.toggle_tracking(Some((quest, mission)))
+    }
+
+    fn toggle_tracking(&self, displayed: Option<(u32, Option<u32>)>) -> bool {
         let mut mailbox = lock(&self.mailbox);
         let panel = &mailbox.quest;
+        if let Some((quest, mission)) = displayed
+            && (!panel.open
+                || panel.journal_line().map(|line| line.quest_index) != Some(quest)
+                || (panel.state.mission_tracking && panel.mission != mission))
+        {
+            return false;
+        }
         if !panel.state.mission_tracking {
             let Some(query) = tracking_query(panel) else {
                 return false;
@@ -100,12 +212,49 @@ impl PlayLink {
             return false;
         };
         let mut pairs: Vec<_> = panel.confirmed_missions().collect();
+        if !request_available(&mut mailbox, Instant::now()) {
+            return false;
+        }
+        let panel = &mut mailbox.quest;
+        if panel.mission_removals.remove(&pair) {
+            return true;
+        }
         if let Some(index) = pairs.iter().position(|tracked| *tracked == pair) {
             pairs.remove(index);
-        } else {
-            pairs.push(pair);
+            return self.remove_tracked_missions(&mut mailbox, pairs);
         }
+        if !panel.mission_removals.is_empty() {
+            return false;
+        }
+        pairs.push(pair);
         self.enqueue_mission_tracking(&mut mailbox, pairs)
+    }
+
+    fn remove_tracked_missions(
+        &self,
+        mailbox: &mut crate::play::mailbox::Mailbox,
+        mut remaining: Vec<TrackedMission>,
+    ) -> bool {
+        if !request_available(mailbox, Instant::now()) {
+            return false;
+        }
+        let panel = &mut mailbox.quest;
+        remaining.retain(|pair| !panel.mission_removals.contains(pair));
+        let over_cap = panel
+            .tracker
+            .mission_cap()
+            .is_some_and(|cap| remaining.len() > cap);
+        if over_cap || !panel.mission_removals.is_empty() {
+            panel.mission_removals = panel
+                .confirmed_missions()
+                .filter(|pair| !remaining.contains(pair))
+                .collect();
+        }
+        if over_cap {
+            panel.state.refusal = None;
+            return true;
+        }
+        self.enqueue_mission_tracking(mailbox, remaining)
     }
 
     pub fn quest_clean_tracker(&self, completed_only: bool) -> bool {
@@ -128,8 +277,8 @@ impl PlayLink {
                         })
                 })
                 .collect();
-            return pairs.len() != tracked.len()
-                && self.enqueue_mission_tracking(&mut mailbox, pairs);
+            return pairs.len() != panel.confirmed_missions().count()
+                && self.remove_tracked_missions(&mut mailbox, pairs);
         }
         let quest_indexes: Vec<_> = tracked
             .iter()
@@ -152,6 +301,13 @@ impl PlayLink {
             return false;
         }
         let panel = &mut mailbox.quest;
+        if let Some(cap) = panel.tracker.mission_cap()
+            && pairs.len() > cap
+            && pairs.len() > panel.confirmed_missions().count()
+        {
+            panel.state.refusal = Some(QuestRefusal::TrackingCapReached { cap: cap as u32 });
+            return false;
+        }
         match encode_quest_mission_track(&pairs) {
             Ok(payload) => {
                 mailbox.quest_pending = self.commands.send(PlayCommand::QuestLog(payload)).is_ok();

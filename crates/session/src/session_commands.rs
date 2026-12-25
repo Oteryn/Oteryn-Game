@@ -34,12 +34,33 @@ impl<S: SessionStream> Session<S> {
             "LivenessAck write",
             write_frame(&mut self.stream, &ack),
         )
-        .await
+        .await?;
+        if framing::frame_trace_enabled() {
+            framing::trace_flushed_frame(
+                self.connection_generation,
+                ack.len(),
+                format_args!(
+                    "kind=LivenessAck probe={probe_id} last_applied={}",
+                    self.last_server_sequence
+                ),
+            );
+        }
+        Ok(())
     }
 
     /// Sends the FND-02 `ClientCommand` type 1 `WORLD_ACTOR_STEP_INTENT` for `direction` and
     /// decodes its `CommandResult` and, when it `Moved`, the one `WORLD_SPATIAL` delta.
     pub async fn step(&mut self, direction: StepDirection) -> Result<StepOutcome, SessionError> {
+        self.step_observed(direction, |_, _, _, _| {}).await
+    }
+
+    /// Sends one step and exposes its correlated result bytes before interpreting the payload.
+    /// A malformed payload still fails the exchange after it has been observed.
+    pub async fn step_observed(
+        &mut self,
+        direction: StepDirection,
+        observe: impl FnOnce(u64, u64, CommandStatus, &[u8]),
+    ) -> Result<StepOutcome, SessionError> {
         self.ensure_usable()?;
         if direction.is_diagonal()
             && !self.is_selected(world_spatial::CAPABILITY_DIAGONAL_MOVEMENT_V1)
@@ -49,7 +70,9 @@ impl<S: SessionStream> Session<S> {
             });
         }
         let payload = world_spatial::encode_step_intent(direction);
-        let outcome = self.exchange_step(&payload).await;
+        let outcome = self
+            .exchange_step_with_progress(&payload, None, observe)
+            .await;
         self.poison_on_error(outcome)
     }
 
@@ -138,12 +161,17 @@ impl<S: SessionStream> Session<S> {
         let result = self
             .send_and_read_result(COMMAND_TYPE_ITEM_MOVE_INTENT, payload)
             .await?;
-        let outcome = item_view::decode_item_move_result_for(
-            self.item_result_payload(&result.payload)?.0,
-            item_movement::selection(self.selected_capabilities()),
-        )
-        .map_err(SessionError::ItemView)?;
-        item_movement::check_move_status(result.command_id, result.status, outcome)?;
+        let outcome = if result.is_busy() {
+            item_view::ItemMoveOutcome::Rejected
+        } else {
+            let outcome = item_view::decode_item_move_result_for(
+                self.item_result_payload(&result.payload)?.0,
+                item_movement::selection(self.selected_capabilities()),
+            )
+            .map_err(SessionError::ItemView)?;
+            item_movement::check_move_status(result.command_id, result.status, outcome)?;
+            outcome
+        };
         Ok(ItemMoveOutcomeResult {
             command_id: result.command_id,
             status: result.status,
@@ -262,7 +290,9 @@ impl<S: SessionStream> Session<S> {
         payload: &[u8],
     ) -> Result<AttackOutcome, SessionError> {
         let result = self.send_and_read_result(command_type, payload).await?;
-        let (payload, refusal_detail) = if command_type == attack::COMMAND_TYPE_ATTACK_TARGET_INTENT
+        // The generic busy refusal is recognised before the negotiated refusal-detail carrier.
+        let (payload, refusal_detail) = if !result.is_busy()
+            && command_type == attack::COMMAND_TYPE_ATTACK_TARGET_INTENT
             && refusal_detail::command_refusal_detail_selected(self.selected_capabilities())
         {
             refusal_detail::split_command_refusal_detail(&result.payload)
@@ -270,7 +300,9 @@ impl<S: SessionStream> Session<S> {
         } else {
             (result.payload.as_slice(), None)
         };
-        let disposition = if result.status == CommandStatus::Rejected && payload.is_empty() {
+        let disposition = if result.is_busy()
+            || (result.status == CommandStatus::Rejected && payload.is_empty())
+        {
             AttackIntentDisposition::Rejected
         } else {
             attack::decode_attack_intent_result(payload).map_err(SessionError::Attack)?
@@ -284,6 +316,7 @@ impl<S: SessionStream> Session<S> {
             disposition == AttackIntentDisposition::Rejected,
         )?;
         Ok(AttackOutcome {
+            retryable: result.is_busy(),
             command_id: result.command_id,
             status: result.status,
             disposition,
@@ -317,6 +350,36 @@ impl<S: SessionStream> Session<S> {
         self.poison_on_error(outcome)
     }
 
+    /// After an accepted logout, require EOF with no intervening application bytes.
+    /// On a rustls transport, an unclean TCP EOF is returned as an I/O error.
+    pub async fn drain_through_logout(
+        &mut self,
+        outcome: LogoutOutcome,
+    ) -> Result<(), SessionError> {
+        use tokio::io::AsyncReadExt as _;
+
+        if !self.unusable
+            || outcome.status != CommandStatus::Accepted
+            || outcome.result != Some(LogoutResult::Accepted)
+            || outcome.result_server_sequence != self.last_server_sequence
+        {
+            return Err(SessionError::Io(std::io::Error::other(
+                "logout drain requires the accepted terminal reply",
+            )));
+        }
+        let mut byte = [0];
+        let size = tokio::time::timeout(self.deadline, self.stream.read(&mut byte))
+            .await
+            .map_err(|_| SessionError::Timeout("logout TLS close"))??;
+        if size != 0 {
+            return Err(SessionError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "application bytes after accepted logout",
+            )));
+        }
+        Ok(())
+    }
+
     pub(super) async fn exchange_logout(&mut self) -> Result<LogoutOutcome, SessionError> {
         let result = self
             .send_and_read_result(
@@ -324,7 +387,9 @@ impl<S: SessionStream> Session<S> {
                 &logout::encode_logout_intent(),
             )
             .await?;
-        let decoded = if result.status == CommandStatus::Rejected && result.payload.is_empty() {
+        let decoded = if result.is_busy() {
+            Some(LogoutResult::Busy)
+        } else if result.status == CommandStatus::Rejected && result.payload.is_empty() {
             None
         } else {
             Some(logout::decode_logout_result(&result.payload).map_err(SessionError::Logout)?)
@@ -373,14 +438,58 @@ impl<S: SessionStream> Session<S> {
         }
         guild_chat::check_intent(intent, &self.selected_capabilities)?;
         let payload = chat::encode_chat_intent(intent)?;
-        let outcome = self.exchange_chat(&payload, intent, progress).await;
+        let outcome = self.exchange_chat(&payload, Some(intent), progress).await;
+        self.poison_on_error(outcome)
+    }
+
+    /// Speaks in the chat of a guild that invited this session as a guest (capability 656).
+    /// The room list, not the session, says which guilds those are; the server decides.
+    pub async fn guild_guest_say(
+        &mut self,
+        guild: [u8; 16],
+        text: &str,
+    ) -> Result<ChatOutcome, SessionError> {
+        self.guild_guest(&guild_guest::GuildGuestIntent::Send {
+            guild,
+            text: text.to_owned(),
+        })
+        .await
+    }
+
+    /// Invites a character to the chat of the own guild as a guest, or excludes it again, by
+    /// name (capability 801). The server decides who may do that and whom it finds.
+    pub async fn guild_guest_edit(
+        &mut self,
+        name: &str,
+        invite: bool,
+    ) -> Result<ChatOutcome, SessionError> {
+        let name = name.to_owned();
+        self.guild_guest(&if invite {
+            guild_guest::GuildGuestIntent::InviteByName { name }
+        } else {
+            guild_guest::GuildGuestIntent::ExcludeByName { name }
+        })
+        .await
+    }
+
+    async fn guild_guest(
+        &mut self,
+        intent: &guild_guest::GuildGuestIntent,
+    ) -> Result<ChatOutcome, SessionError> {
+        self.ensure_usable()?;
+        let capability = intent.required_capability();
+        if !self.is_selected(capability) {
+            return Err(SessionError::CapabilityNotSelected { capability });
+        }
+        let payload = guild_guest::encode_intent(intent)?;
+        let outcome = self.exchange_chat(&payload, None, None).await;
         self.poison_on_error(outcome)
     }
 
     async fn exchange_chat(
         &mut self,
         payload: &[u8],
-        intent: &ChatIntent,
+        intent: Option<&ChatIntent>,
         progress: Option<&ExchangeProgress>,
     ) -> Result<ChatOutcome, SessionError> {
         let result = match progress {
@@ -393,7 +502,9 @@ impl<S: SessionStream> Session<S> {
                     .await?
             }
         };
-        let decoded = if result.status == CommandStatus::Rejected && result.payload.is_empty() {
+        let decoded = if result.is_busy()
+            || (result.status == CommandStatus::Rejected && result.payload.is_empty())
+        {
             chat::ChatIntentResult {
                 disposition: ChatDisposition::Rejected,
                 wait_seconds: 0,
@@ -401,11 +512,14 @@ impl<S: SessionStream> Session<S> {
         } else {
             chat::decode_chat_intent_result(&result.payload)?
         };
-        guild_chat::check_result_for_intent(
-            decoded.disposition,
-            &self.selected_capabilities,
-            intent,
-        )?;
+        match intent {
+            Some(intent) => guild_chat::check_result_for_intent(
+                decoded.disposition,
+                &self.selected_capabilities,
+                intent,
+            )?,
+            None => guild_chat::check_result(decoded.disposition, &self.selected_capabilities)?,
+        }
         check_status_pairing(
             result.command_id,
             result.status,

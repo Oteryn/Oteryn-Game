@@ -46,6 +46,7 @@ pub(super) fn project(
     mut previous: Local<ProjectionState>,
     roots: Query<Entity, With<Projection>>,
     mut cells: Query<(&Slot, &mut BorderColor)>,
+    bodies: Query<(&presentation::Body, &ScrollPosition)>,
 ) {
     let Some(play) = &owner.play else {
         for entity in &roots {
@@ -99,7 +100,7 @@ pub(super) fn project(
     let containers = play.link.container_panel();
     presentation::retain(&mut ui, &owner, containers.views.as_ref());
     let browse = play.link.browse_field_panel();
-    let snapshot = Snapshot {
+    let mut snapshot = Snapshot {
         generation: owner.generation(),
         inventory: play.link.inventory_panel(),
         containers,
@@ -163,6 +164,28 @@ pub(super) fn project(
     }) {
         previous.0 = Some(snapshot);
         return;
+    }
+    // Keep each window's scroll offset over the rebuild.
+    for (body, scroll) in &bodies {
+        let same_page = snapshot.containers.views.as_ref().is_some_and(|views| {
+            views.views.iter().any(|view| {
+                view.view_id == body.0
+                    && presentation::page_offset(&snapshot.containers, view) == body.2
+            })
+        });
+        let offset = if same_page {
+            scroll.0.round().as_ivec2()
+        } else {
+            IVec2::ZERO
+        };
+        for windows in [&mut ui.windows, &mut snapshot.windows] {
+            if let Some(window) = windows
+                .get_mut(&body.0)
+                .filter(|window| window.handle == body.1)
+            {
+                window.scroll = offset;
+            }
+        }
     }
     for entity in &roots {
         commands.entity(entity).despawn();
@@ -288,7 +311,7 @@ fn titled_panel(
                 ..default()
             },
         ))
-        .insert(TextColor(color))
+        .try_insert(TextColor(color))
         .id();
     commands.entity(entity).add_child(title);
     entity
@@ -296,7 +319,7 @@ fn titled_panel(
 pub(super) fn label(commands: &mut Commands, skins: &Skins, parent: Entity, text: &str) {
     let entity = commands
         .spawn(source::text(text, source::font(skins.font.clone(), true)))
-        .insert((
+        .try_insert((
             TextLayout::default(),
             Node {
                 max_width: percent(100.),
@@ -371,7 +394,7 @@ fn art_button(
     let slot = super::super::art::fixed(commands, &skins.font, key, size);
     commands
         .entity(slot)
-        .insert((button, Button))
+        .try_insert((button, Button))
         .observe(widget_button);
     commands.entity(parent).add_child(slot);
 }

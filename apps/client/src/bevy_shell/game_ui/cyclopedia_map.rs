@@ -395,7 +395,7 @@ fn project(
         {
             commands
                 .entity(button)
-                .insert(bevy::ui::InteractionDisabled);
+                .try_insert(bevy::ui::InteractionDisabled);
         }
         label(&mut commands, &skins, button, caption);
         commands.entity(bar).add_child(button);
@@ -558,7 +558,7 @@ fn project(
             .id();
         commands
             .entity(point)
-            .insert(TextColor(Color::srgb(1., 0.85, 0.1)));
+            .try_insert(TextColor(Color::srgb(1., 0.85, 0.1)));
         commands.entity(canvas).add_child(point);
     }
     label(
@@ -607,7 +607,7 @@ fn spawn_flag(
                 ..default()
             },
         ))
-        .insert(TextColor(Color::srgb(1., 0., 0.)));
+        .try_insert(TextColor(Color::srgb(1., 0., 0.)));
 }
 
 fn flag_filter(icon: AtlasFlagIcon) -> u8 {

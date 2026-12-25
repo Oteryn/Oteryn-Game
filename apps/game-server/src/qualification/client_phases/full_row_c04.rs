@@ -231,10 +231,13 @@ async fn journey(
         .map_err(|error| admission_error("initial-admission", error))?;
 
     let ordinary_definition = book.indexed(ordinary).ok_or("Scorch definition missing")?;
-    let shortest = std::iter::once(ordinary_definition.cooldown_micros)
-        .chain(ordinary_definition.groups.iter().map(|group| group.cooldown_micros))
-        .filter(|&micros| micros > 0).min().map(Duration::from_micros)
-        .ok_or("protection-zone-control: no positive Scorch cooldown to distinguish")?;
+    // Leaving the zone starts the same 2 s exhaust as a floor change, so only a spell cooldown
+    // longer than that can still show that the refused cast started one.
+    let zone_exit = Duration::from_micros(crate::spell::STAIRHOP_MICROS);
+    let evidence_window = Duration::from_micros(ordinary_definition.cooldown_micros);
+    if evidence_window <= zone_exit {
+        return Err("protection-zone-control: no Scorch cooldown outlasts the zone exit".into());
+    }
     let from = tile(client.world_spatial().actor_position)?;
     let pz_path = pz_boundary_route(world, from).ok_or_else(|| {
         format!("protection-zone-refusal: no reachable PZ boundary from {from:?} with an adjacent non-PZ tile")
@@ -261,12 +264,13 @@ async fn journey(
         return Err(format!("protection-zone-control: immediate exit failed {stepped:?}").into());
     }
     assert_no_pz_cooldown(&mut client)?;
+    client.service_liveness(zone_exit).await?;
     let before = mana(&client)?;
     let outside_sent = Instant::now();
     let outside = cast(&mut client, ordinary).await?;
     let outside_received = Instant::now();
-    if !pz_control_in_window(started.elapsed(), shortest) {
-        return Err(format!("protection-zone-control: first outside cast exceeded refusal evidence window {shortest:?}").into());
+    if !pz_control_in_window(started.elapsed(), evidence_window) {
+        return Err(format!("protection-zone-control: first outside cast exceeded refusal evidence window {evidence_window:?}").into());
     }
     if outside.status != CommandStatus::Accepted
         || outside.disposition != SpellCastDisposition::Cast

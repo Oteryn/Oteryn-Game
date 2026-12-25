@@ -7,6 +7,7 @@ pub(super) enum DraftRole {
     Filter(widgets::FilterKind),
     Depot,
     Offer(Option<u32>, offers::Field),
+    Quantity(Option<[u8; 16]>),
 }
 
 #[derive(Component)]
@@ -36,7 +37,7 @@ impl Drafts<'_> {
             return self.0.swap_remove(index).0;
         }
         let field = spawn(commands);
-        commands.entity(field).insert(Draft {
+        commands.entity(field).try_insert(Draft {
             role,
             initial: initial.into(),
         });

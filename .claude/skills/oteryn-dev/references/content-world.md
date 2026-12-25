@@ -15,8 +15,9 @@ content digests are derived from committed inputs.
   (`tools/merge-driver/regen.sh` is the same command; prefer the python form,
   which the repository's `.claude/settings.json` allows.) Add `--no-stage` to
   leave the index untouched, `--skip-checks` to regenerate only.
-  The command also refreshes the Quest callback inventory proof in the SOURCE
-  approval and receipt, preserving their reviewed core and graph snapshots.
+  The command verifies frozen Quest callback proof inputs against the SOURCE
+  approval and receipt. The Quest index records the live callback inventory
+  independently.
   With `OTERYN_SPELL_SOURCE_ROOT` pointing to `canary/` and `crystal/` Git sources
   or extracted snapshots verified against the pinned input digests, this command also regenerates the field source catalogue
   before materializing the native Item provider.
@@ -40,6 +41,9 @@ content digests are derived from committed inputs.
   native providers and their registry pins without rebuilding the World package.
 - To refresh only the World pins:
   `cargo run --locked --release -p oteryn-world-bundle-compiler -- pin-refresh .`
+  This is the whole fix when a merge conflicts only in world pins (owner
+  2026-12-14); the full `--resolve` run is for conflicts in Quest, Item or
+  Spell data.
 - The gate is
   `cargo run --locked --release -p oteryn-world-bundle-compiler -- pin-check . <outdir>`.
   Run it before pushing any content change.

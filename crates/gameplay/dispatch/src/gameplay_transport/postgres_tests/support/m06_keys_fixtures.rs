@@ -56,9 +56,20 @@ fn authored_door_action(x: u16, y: u16, floor: i8, appearance: u16) -> TestResul
 }
 
 pub(super) fn scenario(source: Option<(u16, u16, i8, u16, u16)>) -> TestResult {
+    scenario_inner(source, None)
+}
+
+pub(super) fn holder_contention(action: u16) -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario_inner(None, Some(action))
+}
+
+fn scenario_inner(source: Option<(u16, u16, i8, u16, u16)>, contention: Option<u16>) -> TestResult {
     run(async |admin| {
         let (door_x, door_y, door_floor, door_appearance, key_action) =
-            source.unwrap_or((6, 0, -7, 1628, 4321));
+            source.unwrap_or((6, 0, -7, 1628, contention.unwrap_or(4321)));
         let required_level = (1001..2000)
             .contains(&key_action)
             .then(|| u32::from(key_action - 1000));
@@ -72,7 +83,7 @@ pub(super) fn scenario(source: Option<(u16, u16, i8, u16, u16)>) -> TestResult {
             );
             authored
         } else {
-            Some(4321)
+            Some(key_action)
         };
         let harness =
             Harness::create_with_admission_seed(admin, "m06_keys", !level_gate, false).await?;
@@ -449,6 +460,42 @@ pub(super) fn scenario(source: Option<(u16, u16, i8, u16, u16)>) -> TestResult {
         };
         assert_eq!(appearance()?, door_appearance);
         let payload = encode_item_use_intent(&intent(station.clone())).map_err(debug)?;
+        if let Some(action) = contention {
+            let command = admitted.continuity.next_command_id;
+            let mut probe_lock = if action == 4321 {
+                let mut tx = harness.pool.begin().await?;
+                sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended(encode($1,'hex')||$2,229))")
+                    .bind(admitted.game_session_id.as_bytes().as_slice())
+                    .bind(command.to_string())
+                    .execute(&mut *tx)
+                    .await?;
+                Some(tx)
+            } else {
+                None
+            };
+            let exchange = super::item_craft_fixtures::exchange(
+                &owner, admitted, command, &payload, reference(key_item),
+            );
+            // The key owner waits for the holder inside the command, it does not park it. The
+            // player then walks one tile and the same command reads the inventory again.
+            let (_, result, _) = super::b1t_house_destroy_wire::with_refused_use_checkout(
+                &owner,
+                &crate::gameplay_transport::composed_admission::KEY_INVENTORY_CHECKOUT,
+                crate::gameplay_transport::RopeHolderRegistration::Inner,
+                exchange,
+            ).await??;
+            if let Some(tx) = probe_lock.take() {
+                tx.rollback().await?;
+            }
+            assert_eq!(result, UseDisposition::Committed);
+            assert_eq!(map.facts().doors().revision(placement_key), 1);
+            assert!(map.enterable(station_pos));
+            assert_eq!(appearance()?, door_appearance + 2);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         let (next, result, _) =
             super::item_craft_fixtures::exchange(&owner, admitted, 1, &payload, reference(wrong_key))
                 .await?;

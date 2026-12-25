@@ -1,10 +1,16 @@
 use super::super::item_ref_admission::{NativeItemWeights, definition_ref, pinned_index};
 use super::super::world_spatial::VisibleKind;
 use super::*;
-use crate::durability::spell_owner_commit::SpellLanePermit;
-use crate::durability::{DurabilityError, spell_item_transaction as item_tx};
 
 use oteryn_protocol_oteryn::world_spatial::StepDirection;
+
+pub(super) struct TradeRead {
+    pub(super) binding: ChannelRuntimeAssignmentBinding,
+    pub(super) digest: [u8; 32],
+    positions: [crate::foundation::MovementPositionSnapshot; 2],
+    objects_revision: u64,
+    pub(super) sight: crate::durability::native_world_read::TradeSightRead,
+}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn trade_open(
@@ -12,12 +18,40 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
     ) -> Option<()> {
         let actor = admitted.runtime_actor?;
+        let command_id = admitted.continuity.next_command_id;
         let name = match super::super::connection::join_recovery::join_name(actor) {
             Some(name) => name.as_str().ok()?.to_owned(),
-            None => self.chat_speaker_name(admitted.game_session_id).await?.0,
+            None => {
+                let budget =
+                    crate::gameplay_transport::AdmissionRetryBudget::for_foreground_command(
+                        self.root,
+                    )
+                    .inspect_err(|error| {
+                        super::super::operator_event(&format!(
+                            "event=join_prepare_failed phase=trade_holder error={error:?} command_id={command_id}",
+                        ));
+                    })
+                    .ok()?;
+                Box::pin(self.chat_speaker_name_with_budget(admitted.game_session_id, &budget))
+                    .await
+                    .inspect_err(|error| {
+                        super::super::operator_event(&format!(
+                            "event=join_prepare_failed phase=trade_character error={error:?} command_id={command_id}",
+                        ));
+                    })
+                    .ok()?
+                    .0
+            }
         };
         let (runtime, states) = self.runtime_with_spell_states().await;
-        runtime.player_control_facts(actor, admitted.game_session_id).ok()?;
+        runtime
+            .player_control_facts(actor, admitted.game_session_id)
+            .inspect_err(|error| {
+                super::super::operator_event(&format!(
+                    "event=join_prepare_failed phase=trade_actor error={error:?} command_id={command_id}",
+                ));
+            })
+            .ok()?;
         if !states.current_cooldown_transport(
             actor, admitted.game_session_id, admitted.continuity.connection_generation,
         ) {
@@ -194,96 +228,58 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok([a, b])
     }
 
-    pub(super) async fn trade_pair(
+    pub(super) async fn capture_trade_read(
         &self,
-        permit: &SpellLanePermit,
         runtime: &ChannelRuntimeV1,
         lives: &[Live; 2],
+    ) -> Result<TradeRead, CheckError> {
+        pinned_index(runtime, self.active_generation).ok_or(ResultCode::Rejected)?;
+        let room = self.rooms().gate_attack_target().ok_or(ResultCode::Rejected)?;
+        let states = self.states.spell_states.lock().await;
+        let positions = self.capture_trade_pair(runtime, &states, lives)?;
+        let objects = self.door.lock().await;
+        let sight = crate::durability::native_world_read::TradeSightRead::prepare(
+            room, runtime, &*objects, positions[0].position(), positions[1].position(),
+        ).map_err(|_| ResultCode::TooFar)?;
+        Ok(TradeRead {
+            binding: runtime.binding(),
+            digest: runtime.content_pin().server_artifact_digest(),
+            positions,
+            objects_revision: objects.revision(),
+            sight,
+        })
+    }
+
+    pub(super) async fn read_trade_sight(
+        &self,
+        sight: &crate::durability::native_world_read::TradeSightRead,
+        fences: &[CurrentCharacterItemFence; 2],
         command: CommandRef,
     ) -> Result<(), CheckError> {
-        let [a, b] = {
-            let states = self.states.spell_states.lock().await;
-            self.capture_trade_pair(runtime, &states, lives)?
-                .map(|position| position.position())
-        };
-        let fences = self.trade_fences(lives).await?;
-        for fence in fences {
-            if fence.runtime_scope != runtime.binding().runtime_scope()
-                || fence.scope_ownership_generation != runtime.binding().scope_generation()
-            {
-                return Err(ResultCode::Stale.into());
-            }
+        let room = self.rooms().gate_attack_target().ok_or(ResultCode::Rejected)?;
+        match sight.read(self.root, self.character, self.holder, room, fences, command)
+            .await.map_err(CheckError::from)?
+        {
+            Some(true) => Ok(()),
+            Some(false) => Err(ResultCode::TooFar.into()),
+            None => Err(ResultCode::Stale.into()),
         }
-        let digest = runtime.content_pin().server_artifact_digest();
-        pinned_index(runtime, self.active_generation).ok_or(ResultCode::Rejected)?;
-        let room = self
-            .rooms()
-            .gate_attack_target()
-            .ok_or(ResultCode::Rejected)?;
+    }
+
+    pub(super) async fn validate_trade_read(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        lives: &[Live; 2],
+        captured: &TradeRead,
+    ) -> Result<(), CheckError> {
+        let states = self.states.spell_states.lock().await;
         let objects = self.door.lock().await;
-        let mut context = (self, permit, runtime, &*objects, room);
-        let sight = (match self.root.checkout_semantic_pass().checkout_outcome() { crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass), crate::durability::CheckoutOutcome::Busy(busy) => { crate::gameplay_transport::flag_busy(busy); Err(crate::durability::DurabilityError::RootNotReady) }, crate::durability::CheckoutOutcome::Failed(error) => Err(error), })
-            .map_err(CheckError::from)?
-            .run_with_context(&mut context, move |holder, deadline, ctx| {
-                Box::pin(async move {
-                    let (owner, permit, runtime, objects, room) = ctx;
-                    let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
-                    let side =
-                        usize::from(command.game_session_id() == lives[1].admitted.game_session_id);
-                    let authority = item_tx::assert_spell_item_authority_in_transaction(
-                        &mut tx,
-                        permit,
-                        owner.root,
-                        owner.character,
-                        owner.holder,
-                        &fences[side],
-                        command,
-                        digest,
-                    )
-                    .await
-                    .map_err(|_| DurabilityError::Unavailable)?;
-                    let from = crate::spell::chain::TilePosition {
-                        x: a.x,
-                        y: a.y,
-                        floor: a.floor,
-                    };
-                    let to = crate::spell::chain::TilePosition {
-                        x: b.x,
-                        y: b.y,
-                        floor: b.floor,
-                    };
-                    // Occupied endpoints still need a qualified current map read, including
-                    // the same-cell case whose endpoint-exclusive sight path is empty.
-                    for p in [from, to] {
-                        let flags = super::super::actor_spell::native_combat_cast::read_tile(
-                            &mut tx, &authority, room, runtime, objects, p,
-                        )
-                        .await
-                        .map_err(|_| DurabilityError::Unavailable)?;
-                        if !flags.present {
-                            return Ok(false);
-                        }
-                    }
-                    for (p, exempt) in
-                        super::super::actor_spell::native_combat_cast::sight_steps(from, to)
-                            .map_err(|_| DurabilityError::Unavailable)?
-                    {
-                        let flags = super::super::actor_spell::native_combat_cast::read_tile(
-                            &mut tx, &authority, room, runtime, objects, p,
-                        )
-                        .await
-                        .map_err(|_| DurabilityError::Unavailable)?;
-                        if !flags.present || (!exempt && flags.projectile) {
-                            return Ok(false);
-                        }
-                    }
-                    Ok(true)
-                })
-            })
-            .await
-            .map_err(CheckError::from)?;
-        if !sight {
-            return Err(ResultCode::TooFar.into());
+        if runtime.binding() != captured.binding
+            || runtime.content_pin().server_artifact_digest() != captured.digest
+            || self.capture_trade_pair(runtime, &states, lives)? != captured.positions
+            || objects.revision() != captured.objects_revision
+        {
+            return Err(ResultCode::Stale.into());
         }
         Ok(())
     }

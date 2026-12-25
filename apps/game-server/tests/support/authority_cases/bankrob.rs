@@ -102,7 +102,7 @@ async fn hourly(h: &fixture::Harness) -> fixture::TestResult {
     .await?
     .ok_or("hourly Thais occurrence")?;
     assert_eq!(first.city.key, "thais");
-    assert!(h.root.bank_robbery_announcement(&authority, &h.node, scope, generation, 1).await?);
+    assert!(h.root.towncryer_announcements(&authority, &h.node, scope, generation, 1).await?.contains(&bank_robbery::TOWNCRYER_LINE));
 
     let second = ChannelId::decode(&fixture::id(84)).map_err(fixture::debug)?;
     let other = RuntimeScopeRefV1::channel(world, second);

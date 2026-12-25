@@ -5,10 +5,11 @@
     reason = "spell import candidate; awaits its production owner caller"
 )]
 use super::native_combat_cast::{
-    NativeCastDispatch, ParkedMarker, ParkedMarkerKind, UnresolvedSpellCommit,
+    CastCaller, NativeCastDispatch, ParkedMarker, ParkedMarkerKind, UnresolvedSpellCommit,
+    is_cast_contention, still_owns_cast,
 };
 use super::{
-    ChannelSpellStates, PlayerBatchPreflight, SpellCastOutcome, check_owner_batch,
+    ChannelSpellStates, PlayerBatchPreflight, SpellCastOutcome, check_committed_owner_batch,
     commit_owner_batch, install_owner_batch, stage_player_batch,
 };
 use crate::ability::{AbilityOccurrence, RevisionSet};
@@ -70,17 +71,12 @@ impl QualifiedNamedPlayer {
     pub(in crate::gameplay_transport) fn actor(&self) -> ExactActorRef {
         self.actor
     }
-    pub(in crate::gameplay_transport) async fn validate_in_transaction(
+    pub(in crate::gameplay_transport) fn validate(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
         runtime: &ChannelRuntimeV1,
         authority: &items::SpellItemAuthority,
     ) -> Result<(), items::SpellItemError> {
-        items::check_transaction(tx, authority).await?;
-        let xid: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
-            .fetch_one(&mut **tx)
-            .await?;
-        if xid != self.transaction
+        if !authority.owns_transaction(&self.transaction)
             || self.command != authority.command()
             || self.content != authority.compatible_content_digest()
             || self.content != runtime.content_pin().server_artifact_digest()
@@ -98,16 +94,38 @@ impl QualifiedNamedPlayer {
     }
 }
 
-/// A source name is a query only. Current admission, access and physical owners
-/// independently qualify the actor inside the same caster transaction.
-pub(super) async fn resolve_named_player_in_transaction(
+/// What the caster's transaction reads about the named player, before the owner holds a Channel
+/// guard. [`qualify_named_player`] joins it with the physical owner.
+pub(super) enum NamedPlayerRead {
+    Online {
+        session: GameSessionId,
+        transaction: String,
+    },
+    Absent(&'static str),
+}
+
+impl NamedPlayerRead {
+    /// Where the player stands now.
+    pub(super) fn position(
+        &self,
+        runtime: &ChannelRuntimeV1,
+    ) -> Option<crate::foundation::MovementLocalPosition> {
+        let Self::Online { session, .. } = self else {
+            return None;
+        };
+        let (_, position) = runtime.positioned_player_for_session(*session).ok()??;
+        Some(position.position())
+    }
+}
+
+/// A source name is a query only. Current admission and access independently qualify the
+/// session inside the same caster transaction.
+pub(super) async fn read_named_player_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     root: &crate::durability::DurabilityRoot,
     authority: &items::SpellItemAuthority,
-    runtime: &ChannelRuntimeV1,
-    states: &ChannelSpellStates,
     intent: &ParameterSpellCastIntent,
-) -> Result<NamedPlayerResolution, SpellCastDisposition> {
+) -> Result<NamedPlayerRead, SpellCastDisposition> {
     let admissions =
         crate::durability::fresh_admission::FreshAdmissionStore::from_root(root.clone());
     let targets = root
@@ -119,15 +137,15 @@ pub(super) async fn resolve_named_player_in_transaction(
         .await
         .map_err(|_| SpellCastDisposition::NotAvailable)?;
     if targets.len() > 1 {
-        return Ok(NamedPlayerResolution::Absent("name_is_ambiguous"));
+        return Ok(NamedPlayerRead::Absent("name_is_ambiguous"));
     }
     let Some(target) = targets.first() else {
-        return Ok(NamedPlayerResolution::Absent(
+        return Ok(NamedPlayerRead::Absent(
             "player_with_this_name_is_not_online",
         ));
     };
     let Some(session) = target.session_candidate() else {
-        return Ok(NamedPlayerResolution::Absent(
+        return Ok(NamedPlayerRead::Absent(
             "player_with_this_name_is_not_online",
         ));
     };
@@ -141,14 +159,12 @@ pub(super) async fn resolve_named_player_in_transaction(
         || current.current_character_lease().character_id().as_bytes()
             != target.character_id().as_bytes()
     {
-        return Ok(NamedPlayerResolution::Absent(
+        return Ok(NamedPlayerRead::Absent(
             "player_with_this_name_is_not_online",
         ));
     }
     if current.current_runtime_scope() != authority.runtime_scope()
         || current.current_scope_generation().get() != authority.scope_generation()
-        || authority.runtime_scope() != runtime.binding().runtime_scope()
-        || authority.compatible_content_digest() != runtime.content_pin().server_artifact_digest()
     {
         return Err(SpellCastDisposition::NotAvailable);
     }
@@ -169,7 +185,37 @@ pub(super) async fn resolve_named_player_in_transaction(
     .await
     .map_err(|_| SpellCastDisposition::NotAvailable)?;
     if target_group.access() && !caster_group.access() {
-        return Ok(NamedPlayerResolution::Absent("source_no_error"));
+        return Ok(NamedPlayerRead::Absent("source_no_error"));
+    }
+    let transaction: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(|_| SpellCastDisposition::NotAvailable)?;
+    Ok(NamedPlayerRead::Online {
+        session,
+        transaction,
+    })
+}
+
+/// The physical owner qualifies the actor of the session the read names, under the Channel
+/// guards. Only a read of the caster's own transaction reaches it.
+pub(super) fn qualify_named_player(
+    read: &NamedPlayerRead,
+    authority: &items::SpellItemAuthority,
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+) -> Result<NamedPlayerResolution, SpellCastDisposition> {
+    let (session, transaction) = match read {
+        NamedPlayerRead::Online {
+            session,
+            transaction,
+        } => (*session, transaction.clone()),
+        NamedPlayerRead::Absent(reason) => return Ok(NamedPlayerResolution::Absent(reason)),
+    };
+    if authority.runtime_scope() != runtime.binding().runtime_scope()
+        || authority.compatible_content_digest() != runtime.content_pin().server_artifact_digest()
+    {
+        return Err(SpellCastDisposition::NotAvailable);
     }
     let Some((actor, position)) = runtime
         .positioned_player_for_session(session)
@@ -186,10 +232,6 @@ pub(super) async fn resolve_named_player_in_transaction(
     if state.vitals().health == 0 {
         return Ok(NamedPlayerResolution::Absent("source_no_error"));
     }
-    let transaction: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
-        .fetch_one(&mut **tx)
-        .await
-        .map_err(|_| SpellCastDisposition::NotAvailable)?;
     Ok(NamedPlayerResolution::Found(QualifiedNamedPlayer {
         actor,
         session,
@@ -926,6 +968,9 @@ enum ParameterCastPass<'a> {
     Foreground {
         connection: &'a mut Option<crate::foundation::ConnectionGeneration>,
         fiend_origin: Option<crate::foundation::MovementPositionSnapshot>,
+        /// Set when contention refused the cast before it started, so that the caller's
+        /// retry still spends its own budget first.
+        contended: &'a mut bool,
     },
     Retained(&'a mut SpellLanePermit),
 }
@@ -1077,11 +1122,19 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         access: &A,
         fiend_origin: Option<crate::foundation::MovementPositionSnapshot>,
     ) -> ParameterCastDispatch {
-        let retry = self
+        use super::super::AdmissionRetryBudget;
+        let find_fiend = self
             .spells
             .indexed(intent.intent.spell)
-            .filter(|spell| is_find_fiend(spell))
-            .map(|_| super::super::AdmissionRetryBudget::for_root(&session, self.root));
+            .is_some_and(is_find_fiend);
+        // The client does not send a refused cast again, so a cast that contention refused
+        // before it started is repeated within one command window. Find Fiend reads more and
+        // keeps the longer recovery window.
+        let retry = if find_fiend {
+            AdmissionRetryBudget::for_root(&session, self.root)
+        } else {
+            AdmissionRetryBudget::for_command(self.root)
+        };
         // Keep the original caster binding across retries. The existing
         // retained attempt or receipt takes precedence over a new occurrence.
         let mut connection = None;
@@ -1090,8 +1143,11 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             .try_with(std::sync::Arc::clone)
             .ok();
         loop {
-            let dispatch = self
-                .cast_parameters_inner(
+            let mut contended = false;
+            // A holder refusal that a later attempt recovered from must not park, and so
+            // repeat, the finished command.
+            let (dispatch, flagged) =
+                super::super::observe_parking(Box::pin(self.cast_parameters_inner(
                     actor,
                     session,
                     command_id,
@@ -1100,13 +1156,16 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     ParameterCastPass::Foreground {
                         connection: &mut connection,
                         fiend_origin,
+                        contended: &mut contended,
                     },
-                )
+                )))
                 .await;
-            let Some(retry) = &retry else {
-                return dispatch;
-            };
-            if !matches!(dispatch.cast, NativeCastDispatch::Pending) {
+            let repeats =
+                contended || (find_fiend && matches!(dispatch.cast, NativeCastDispatch::Pending));
+            if !repeats {
+                if let Some(busy) = flagged {
+                    super::super::flag_busy(busy);
+                }
                 return dispatch;
             }
             #[cfg(test)]
@@ -1118,6 +1177,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 .retries_unavailable(super::super::connection::AdmissionRefusal::Unavailable)
                 .await
             {
+                if let Some(busy) = flagged {
+                    super::super::flag_busy(busy);
+                }
                 return dispatch;
             }
         }
@@ -1134,8 +1196,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         cast_pass: ParameterCastPass<'_>,
     ) -> ParameterCastDispatch {
         use super::super::spell_access_facts::{
-            load_owned_cast_facts_in_transaction, qualify_owned_cast_read,
-            read_owned_cast_facts_in_transaction,
+            qualify_owned_cast_read, read_owned_cast_facts_in_transaction,
         };
         use crate::durability::fresh_admission::FreshAdmissionStore;
         use crate::foundation::{CommandId, GameSessionState};
@@ -1174,40 +1235,86 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         if self.rooms().gate_parameter_cast(key).is_none() {
             return rejected();
         }
-        let Ok((current, _)) = FreshAdmissionStore::from_root(self.root.clone())
+        let Ok(command) = CommandId::new(command_id).map(|id| CommandRef::new(session, id)) else {
+            return rejected();
+        };
+        let mut retained_contention = false;
+        let (caller, expected, contended, lane, fiend_origin) = match cast_pass {
+            ParameterCastPass::Foreground {
+                connection,
+                fiend_origin,
+                contended,
+            } => (
+                CastCaller::Foreground,
+                Some(connection),
+                contended,
+                None,
+                fiend_origin,
+            ),
+            ParameterCastPass::Retained(permit) => (
+                CastCaller::Reconcile,
+                None,
+                &mut retained_contention,
+                Some(permit),
+                None,
+            ),
+        };
+        let (current, _) = match FreshAdmissionStore::from_root(self.root.clone())
             .current_session_at(session)
             .await
-        else {
-            return ParameterCastDispatch::bare(NativeCastDispatch::Pending);
+        {
+            Ok(current) => current,
+            Err(error) => {
+                let error = error.into();
+                *contended = is_cast_contention(&error);
+                return ParameterCastDispatch::bare(
+                    self.settle_unreached_cast(
+                        caller,
+                        "parameter_session",
+                        &error,
+                        actor,
+                        command,
+                        content,
+                    )
+                    .await,
+                );
+            }
         };
         if current.session_state() != GameSessionState::Active {
             return rejected();
         }
         let connection = current.current_connection_generation();
-        let (lane, fiend_origin) = match cast_pass {
-            ParameterCastPass::Foreground {
-                connection: expected,
-                fiend_origin,
-            } => {
-                if expected.is_some_and(|generation| generation != connection) {
-                    return rejected();
-                }
-                *expected = Some(connection);
-                (None, fiend_origin)
+        if let Some(expected) = expected {
+            if expected.is_some_and(|generation| generation != connection) {
+                return rejected();
             }
-            ParameterCastPass::Retained(permit) => (Some(permit), None),
-        };
+            *expected = Some(connection);
+        }
         let Ok(character) =
             crate::domain::CharacterId::from_bytes(*current.commit().character_id().as_bytes())
         else {
             return rejected();
         };
-        let Ok(record) = self
+        let record = match self
             .root
             .read_current_character(self.character, character)
             .await
-        else {
-            return ParameterCastDispatch::bare(NativeCastDispatch::Pending);
+        {
+            Ok(record) => record,
+            Err(error) => {
+                *contended = is_cast_contention(&error);
+                return ParameterCastDispatch::bare(
+                    self.settle_unreached_cast(
+                        caller,
+                        "parameter_character",
+                        &error,
+                        actor,
+                        command,
+                        content,
+                    )
+                    .await,
+                );
+            }
         };
         let fence = CurrentCharacterGameplayFence {
             character_id: character,
@@ -1218,18 +1325,29 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             scope_ownership_generation: current.current_scope_generation(),
             expected_character_revision: record.revision,
         };
-        let Ok(command) = CommandId::new(command_id).map(|id| CommandRef::new(session, id)) else {
-            return rejected();
-        };
         // Lock order (§1.2): the lane before any Channel guard.
         let mut acquired;
         let permit = match lane {
             Some(permit) => permit,
             None => {
-                let Some(permit) = self.optional_spell_lane_permit().await else {
-                    return ParameterCastDispatch::bare(NativeCastDispatch::Pending);
+                acquired = match self.cast_spell_lane_permit().await {
+                    Ok(permit) => permit,
+                    Err(error) => {
+                        let error = error.into();
+                        *contended = is_cast_contention(&error);
+                        return ParameterCastDispatch::bare(
+                            self.settle_unreached_cast(
+                                caller,
+                                "parameter_lane",
+                                &error,
+                                actor,
+                                command,
+                                content,
+                            )
+                            .await,
+                        );
+                    }
                 };
-                acquired = permit;
                 &mut acquired
             }
         };
@@ -1300,12 +1418,18 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         {
             Some(marker) => {
                 if marker.intent != *intent || marker.command != command {
-                    return ParameterCastDispatch::bare(NativeCastDispatch::Pending);
+                    return ParameterCastDispatch::bare(
+                        caller.keep_pending("parameter_marker", "other_original"),
+                    );
                 }
                 match marker.attempt.take() {
                     Some(attempt) => Some(attempt),
                     // The lane is held and holds nothing, so no pass or parked record owns it.
-                    None => return ParameterCastDispatch::bare(NativeCastDispatch::Pending),
+                    None => {
+                        return ParameterCastDispatch::bare(
+                            caller.keep_pending("parameter_marker", "original_absent"),
+                        );
+                    }
                 }
             }
             None => {
@@ -1336,45 +1460,61 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 session,
             ),
         );
-        let Some(pass) = (match self.root.checkout_semantic_pass().checkout_outcome() {
-            crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
+        let checkout = match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
                 crate::gameplay_transport::flag_busy(busy);
-                None
+                Err(true)
             }
             crate::durability::CheckoutOutcome::Failed(error) => {
                 crate::gameplay_transport::report_checkout_failure(&error);
-                None
+                Err(is_cast_contention(&error.into()))
             }
-        }) else {
-            let (leftover, parked) = writer.finish();
-            super::PendingSpellMarker::settle(
-                &mut states.pending_parameters,
-                actor,
-                session,
-                command,
-                intent,
-                leftover,
-                parked,
-            );
-            return ParameterCastDispatch::bare(NativeCastDispatch::Pending);
+        };
+        let pass = match checkout {
+            Ok(pass) => pass,
+            Err(busy) => {
+                let (leftover, parked) = writer.finish();
+                let unstarted = leftover.is_none() && !parked;
+                super::PendingSpellMarker::settle(
+                    &mut states.pending_parameters,
+                    actor,
+                    session,
+                    command,
+                    intent,
+                    leftover,
+                    parked,
+                );
+                if caller == CastCaller::Foreground
+                    && busy
+                    && unstarted
+                    && still_owns_cast(&runtime, &states, actor, session, attacker, &fence)
+                {
+                    *contended = true;
+                    return rejected();
+                }
+                return ParameterCastDispatch::bare(
+                    caller.keep_pending("parameter_checkout", "original_unsettled"),
+                );
+            }
         };
         let marker_intent = intent.clone();
         // The descriptor is outside the bounded callback before any committing
         // await. Deadline cancellation cannot discard the original occurrence:
         // before the commit window it stays in the context, after it the window
         // parks it in the lane.
-        // Find Fiend qualifies its current caster and target together after its durable reads.
-        let guards = if find_fiend {
-            drop(states);
-            drop(runtime);
-            None
-        } else {
-            Some((runtime, states))
-        };
+        // §1.5: the caster's rows are read without the Channel guards. The guarded span below
+        // proves the owner again; Find Fiend qualifies its caster and target together there.
+        drop(states);
+        drop(runtime);
+        let guards: Option<(
+            MutexGuard<'_, ChannelRuntimeV1>,
+            MutexGuard<'_, ChannelSpellStates>,
+        )> = None;
         let mut context = (self, access, writer, guards);
         let result=pass.run_with_context(&mut context,move|holder,deadline,ctx|Box::pin(async move{
             let (owner,access,writer,guards)=ctx;
+            let owner=*owner;
             let (permit,pending)=writer.parts();
             let active=owner.active_generation.ok_or(DurabilityError::Unavailable)?;
             let content=active.native_gameplay().ok_or(DurabilityError::Unavailable)?;
@@ -1386,7 +1526,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             let mut tx=items::begin_spell_owner_transaction(holder,deadline).await?;
             let authority=items::assert_spell_item_authority_in_transaction(&mut tx,permit,owner.root,owner.character,
                 owner.holder,&item_fence,command,content.source_digest()).await.map_err(|_|DurabilityError::Unavailable)?;
-            let fiend_io = if find_fiend {
+            let (read, history, reconnect, mute_end) = {
                 let read = read_owned_cast_facts_in_transaction(&mut tx,owner.root,owner.character,
                     owner.holder,&item_fence,command,active).await.map_err(|_|DurabilityError::Unavailable)?;
                 let (definition, original_fence) = match pending.as_ref() {
@@ -1402,12 +1542,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 } else {
                     0
                 };
-                Some((read, history, reconnect, mute_end))
-            } else {
-                None
+                (read, history, reconnect, mute_end)
             };
             let mut bestiary_read = None;
-            let mut fiend_turn = if let Some((_, history, _, _)) = &fiend_io {
+            let mut fiend_turn = if find_fiend {
                 let fresh = history.is_none();
                 Some(loop {
                     let guards = owner.lock_spell_cast_owners(fresh).await;
@@ -1435,6 +1573,20 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 None
             };
+            if !find_fiend {
+                #[cfg(test)]
+                super::super::rune_use_bridge::test_faults::after_read(
+                    super::super::rune_use_bridge::test_faults::Read::Caster).await;
+                let runtime=owner.runtime.lock().await;
+                let states=owner.states.spell_states.lock().await;
+                if !runtime.owner_fence().is_ok_and(|scope|scope.is_current_for_scope(
+                    item_fence.runtime_scope,item_fence.scope_ownership_generation))
+                    || runtime.player_control_facts(actor,session).is_err()
+                    || runtime.content_pin().server_artifact_digest()!=content.source_digest() {
+                    return Err(DurabilityError::Unavailable);
+                }
+                *guards=Some((runtime,states));
+            }
             // S (§1.1): qualify live owner facts and reserve the staged installation.
             let verdict={
                 let (runtime,states,fiend_objects,fiend_now,bestiary)=match (fiend_turn.as_mut(),guards.as_mut()){
@@ -1442,14 +1594,25 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     (None,Some((runtime,states)))=>(&mut **runtime,&mut **states,None,None,None),
                     (None,None)=>return Err(DurabilityError::Unavailable),
                 };
-                let owned=if let Some((read,history,_,mute_end))=&fiend_io {
-                    let now = fiend_now.ok_or(DurabilityError::Unavailable)?;
+                if find_fiend {
                     runtime.owner_fence().map_err(|_| DurabilityError::Unavailable)?;
-                    if history.is_none() {
-                        // The transaction has proved absence of a receipt under the current
-                        // admission and Item locks. Rebuild any uncommitted proposal from
-                        // the original caster position and today's live target and costs.
-                        let original_position = pending.as_ref().map(|attempt| attempt.position).or(fiend_origin);
+                }
+                if history.is_none() {
+                    // The transaction has proved absence of a receipt under the current
+                    // admission and Item locks, so nothing of this cast is committed. The
+                    // caster must still pass every gate the cast passed before its reads.
+                    let now = fiend_now.unwrap_or_else(|| owner.owner_now());
+                    let original_position = pending.as_ref().map(|attempt| attempt.position).or(fiend_origin);
+                    let binding = runtime.binding();
+                    let stopped = binding.runtime_scope() != fence.runtime_scope
+                        || binding.scope_generation() != fence.scope_ownership_generation
+                        || !runtime.bound_attacker_lease(actor, session).is_ok_and(|lease| lease.character_id() == attacker && lease.accepts_generation(fence.character_lease_generation))
+                        || (find_fiend && !runtime.read_actor_position(actor).is_ok_and(|position| Some(position) == original_position))
+                        || super::fresh_cast_stopped(owner, runtime, states, (actor, session), &intent.intent, mute_end, now);
+                    // Find Fiend always rebuilds an uncommitted proposal from the original
+                    // caster position and today's live target and costs. Another spell keeps
+                    // its proposal unless the caster was stopped.
+                    if find_fiend || stopped {
                         if let Some(installation) = pending.as_ref().and_then(|attempt| attempt.installation.as_ref())
                             && installation.physical.will_apply()
                             && runtime.actor_spell_reserved(actor)
@@ -1459,36 +1622,16 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         }
                         *pending = None;
                         runtime.assert_actor_spell_unreserved(actor).map_err(|_| DurabilityError::Unavailable)?;
-                        let binding = runtime.binding();
-                        if binding.runtime_scope() != fence.runtime_scope
-                            || binding.scope_generation() != fence.scope_ownership_generation
-                            || !runtime.bound_attacker_lease(actor, session).is_ok_and(|lease| lease.character_id() == attacker && lease.accepts_generation(fence.character_lease_generation))
-                            || !runtime.read_actor_position(actor).is_ok_and(|position| Some(position) == original_position)
-                            || super::super::staff::staff_mute_end_is_active(*mute_end)
-                            || owner.states.chat.muted_cast(session, now).is_some()
-                            || super::condition_gated_cast(runtime, states, owner.spells, actor, session, &intent.intent, now).is_some()
-                        {
-                            return Ok(rejected());
-                        }
                     }
-                    let state=states.get(runtime,actor,session).ok_or(DurabilityError::Unavailable)?;
-                    qualify_owned_cast_read(read,command,&item_fence,runtime,actor,state,active,
-                        *access,now.get()).map_err(|_|DurabilityError::Unavailable)?
-                } else {
-                    let state=states.get(runtime,actor,session).ok_or(DurabilityError::Unavailable)?;
-                    load_owned_cast_facts_in_transaction(&mut tx,owner.root,owner.character,owner.holder,&item_fence,
-                        command,runtime,actor,state,active,*access,owner.owner_now().get()).await.map_err(|_|DurabilityError::Unavailable)?
-                };
+                    if stopped {
+                        return Ok(rejected());
+                    }
+                }
+                let state=states.get(runtime,actor,session).ok_or(DurabilityError::Unavailable)?;
+                let owned=qualify_owned_cast_read(&read,command,&item_fence,runtime,actor,state,active,
+                    *access,fiend_now.unwrap_or_else(|| owner.owner_now()).get()).map_err(|_|DurabilityError::Unavailable)?;
                 if pending.is_none(){
-                    let loaded;
-                    let history=if let Some((_,history,_,_))=&fiend_io {
-                        history.as_ref()
-                    } else {
-                        let definition=parameter_definition(spell).ok_or(DurabilityError::Unavailable)?;
-                        loaded=crate::durability::spell_parameter_result::read_parameter_result_in_transaction(&mut tx,&authority,&definition,&intent).await.map_err(|_|DurabilityError::Unavailable)?;
-                        loaded.as_ref()
-                    };
-                    if let Some(history)=history{
+                    if let Some(history)=&history{
                         if !history.historical() || history.cost_transaction().is_some(){return Err(DurabilityError::Unavailable)}
                         let result=history.result().map_err(|_|DurabilityError::InvalidStoredState)?;
                         return Ok(ParameterCastDispatch{cast:NativeCastDispatch::Outcome(SpellCastOutcome{refusal_detail: None,disposition:result.disposition,vitals:None}),result:Some(result)})
@@ -1508,17 +1651,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     *pending=Some(prepared);
                 }
                 let attempt=pending.as_mut().ok_or(DurabilityError::Unavailable)?;
-                let loaded_reconnect;
-                let reconnect=match &fiend_io {
-                    Some((_,_,reconnect,_))=>reconnect.as_ref(),
-                    None=>{
-                        loaded_reconnect=crate::durability::admission_journal::spell_reconnect::prove_pending_spell_reconnect(&mut tx,&authority,&attempt.fence,&item_fence).await?;
-                        loaded_reconnect.as_ref()
-                    }
-                };
                 if states.get(runtime,actor,session)!=Some(&attempt.before)
                     || runtime.read_actor_position(actor).map_err(|_|DurabilityError::Unavailable)?!=attempt.position
-                    || !current_facts_match(attempt,&owned,reconnect)
+                    || !current_facts_match(attempt,&owned,reconnect.as_ref())
                     || attempt.fence.character_lease_generation!=fence.character_lease_generation {
                     return Err(DurabilityError::Unavailable);
                 }
@@ -1526,13 +1661,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     installation.player.validate_current(runtime,states).map_err(|_|DurabilityError::Unavailable)?;
                     runtime.reserve_spell_batch(&mut installation.physical).map_err(|_|DurabilityError::Unavailable)?;
                 }
-                let existing=match fiend_io {
-                    Some((_,history,_,_))=>history,
-                    None=>crate::durability::spell_parameter_result::read_parameter_result_in_transaction(&mut tx,&authority,&attempt.definition,&attempt.intent).await.map_err(|_|DurabilityError::Unavailable)?,
-                };
-                if let Some(record)=&existing
+                if let Some(record)=&history
                     && record.bytes()!=attempt.result_bytes.as_slice(){return Err(DurabilityError::InvalidStoredState)}
-                if existing.is_none()
+                if history.is_none()
                     && let Some(editor)=&attempt.result.editor{
                         let presence=crate::spell::house_execution::current_house_presence(room,runtime,session,actor,attempt.position).map_err(|_|DurabilityError::Unavailable)?;
                         let list=match editor.list{HouseEditorList::Guest=>HouseList::Guest,HouseEditorList::Subowner=>HouseList::Subowner,HouseEditorList::Door(n)=>HouseList::Door(n.get())};
@@ -1645,7 +1776,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     .map_err(|_|DurabilityError::InvalidStoredState)?;
                 let preview=installation.training.qualified_preview(&installation.paid).map_err(|_|DurabilityError::InvalidStoredState)?;
                 installation.player.check_rebind_training(&runtime,&states,&preview).map_err(|_|DurabilityError::InvalidStoredState)?;
-                check_owner_batch(&runtime,&states,&installation.physical,Some(&installation.player))
+                check_committed_owner_batch(&runtime,&states,&installation.physical,Some(&installation.player))
                     .map_err(|_|DurabilityError::InvalidStoredState)?
             };
             // Phase 2: no awaited work, allocation, new random draw or fallible branch.
@@ -1674,7 +1805,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         );
         match result {
             Ok(result) => result,
-            Err(_) => ParameterCastDispatch::bare(NativeCastDispatch::Pending),
+            Err(error) => ParameterCastDispatch::bare(caller.keep_pending(
+                "parameter_pass",
+                crate::gameplay_transport::durability_error_token(&error),
+            )),
         }
     }
 }

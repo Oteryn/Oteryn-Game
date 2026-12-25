@@ -83,31 +83,40 @@ fn appearance_observation_retries_busy_holder_with_bounded_current_runtime_check
 
             // Acquisition fails synchronously while this real pass owns the only holder.
             // The first Pending therefore observes the retry, before the holder is returned.
+            // Half of the window stays for the reads, which run on the real clock; the case
+            // below proves that the observation stays queued up to the deadline.
             let recovered = {
-                let held = crate::gameplay_transport::fixture_checkout(harness.root.checkout_semantic_pass())?;
+                let held = crate::gameplay_transport::fixture_checkout(
+                    harness.root.checkout_semantic_pass(),
+                )?;
                 let mut observation = std::pin::pin!(owner.appearance_observation(
                     observer,
                     session,
                     entities.clone(),
                 ));
+                tokio::time::pause();
                 let first =
                     std::future::poll_fn(|cx| Poll::Ready(observation.as_mut().poll(cx))).await;
+                let last = if first.is_pending() {
+                    tokio::time::advance(crate::gameplay_transport::COMMAND_HOLDER_WINDOW / 2)
+                        .await;
+                    std::future::poll_fn(|cx| Poll::Ready(observation.as_mut().poll(cx))).await
+                } else {
+                    first
+                };
+                tokio::time::resume();
                 let runtime_free = owner.runtime.try_lock().is_ok();
                 let spells_free = owner.states.spell_states.try_lock().is_ok();
                 held.run(|_, _| Box::pin(async { Ok(()) })).await?;
                 assert!(
-                    first.is_pending(),
-                    "a busy holder must enter the retry path"
+                    last.is_pending(),
+                    "the observation must remain queued while the holder is busy"
                 );
                 assert!(
                     runtime_free && spells_free,
                     "retry must release owner guards"
                 );
-                match first {
-                    Poll::Pending => observation.await,
-                    Poll::Ready(result) => result,
-                }
-                .ok_or("appearance after holder return")?
+                observation.await.ok_or("appearance after holder return")?
             };
             assert_eq!(recovered.catalogue, initial.catalogue);
             assert_eq!(recovered.bindings.len(), initial.bindings.len());
@@ -132,8 +141,17 @@ fn appearance_observation_retries_busy_holder_with_bounded_current_runtime_check
                 let first =
                     std::future::poll_fn(|cx| Poll::Ready(observation.as_mut().poll(cx))).await;
                 let pending = first.is_pending();
+                let mut queued = false;
                 let expired = if pending {
-                    tokio::time::advance(crate::gameplay_transport::COMMAND_HOLDER_WINDOW).await;
+                    let last_turn = crate::gameplay_transport::HOLDER_RETRY_FLOOR;
+                    tokio::time::advance(
+                        crate::gameplay_transport::COMMAND_HOLDER_WINDOW - last_turn,
+                    )
+                    .await;
+                    queued = std::future::poll_fn(|cx| Poll::Ready(observation.as_mut().poll(cx)))
+                        .await
+                        .is_pending();
+                    tokio::time::advance(last_turn).await;
                     std::future::poll_fn(|cx| Poll::Ready(observation.as_mut().poll(cx))).await
                 } else {
                     first
@@ -141,6 +159,10 @@ fn appearance_observation_retries_busy_holder_with_bounded_current_runtime_check
                 tokio::time::resume();
                 held.run(|_, _| Box::pin(async { Ok(()) })).await?;
                 assert!(pending, "persistent contention must first enter retry");
+                assert!(
+                    queued,
+                    "the observation must remain queued until the holder deadline"
+                );
                 assert!(
                     matches!(expired, Poll::Ready(None)),
                     "persistent contention must stop when the existing retry window expires"

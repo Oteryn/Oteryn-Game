@@ -227,6 +227,7 @@ fn scenario(key: &str, short_wave: bool, client: bool) -> TestResult {
                 firing_id: firing,
                 global_margin_ms: 0,
                 lua: None,
+                defeat_gate: None,
                 calendar_window: None,
             }],
         };

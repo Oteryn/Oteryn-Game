@@ -5,7 +5,8 @@ use super::item_ref_admission::NativeItemWeights;
 use super::session_ingress::UseReceipt;
 use super::{ComposedFreshAdmission, item_view::ItemKey};
 use crate::durability::item_craft::{
-    BLUE_PRESENT, EventContainerReplaySource, ItemCraftRequest, REWARD_BAG_INSTANCE_INTENT_TAG,
+    BLUE_PRESENT, EventContainerReplaySource, ItemCraftRequest, RED_CHRISTMAS_BUNDLE,
+    REWARD_BAG_INSTANCE_INTENT_TAG,
 };
 use crate::durability::item_loop_move::LoopGround;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -23,6 +24,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         intent: &UseIntent,
         source: Option<ItemKey>,
+        legacy_binding: Option<[u8; 16]>,
     ) -> Result<Option<UseOutcome>, ()> {
         let Some(fence) = command.item_fence else {
             return Ok(None);
@@ -43,6 +45,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(Some(UseOutcome::rejected()));
             }
         };
+        if let Some(EventContainerReplaySource::LegacyBluePresent(id)) = historical {
+            let plain_use = intent.use_with.is_none()
+                && intent.use_with_map_item.is_none()
+                && intent.use_with_position.is_none();
+            let proved =
+                legacy_binding == Some(id) && source.is_none_or(|key| key == ItemKey::Instance(id));
+            if !plain_use || !proved {
+                return Ok(Some(UseOutcome::rejected()));
+            }
+            return match self
+                .use_reward_bag_request(
+                    actor,
+                    command,
+                    id,
+                    [REWARD_BAG_INSTANCE_INTENT_TAG, id.as_slice()].concat(),
+                    UseReceipt::RewardBag(id),
+                )
+                .await
+            {
+                Some(Some(outcome)) => Ok(Some(outcome)),
+                Some(None) => Err(()),
+                None => Ok(Some(UseOutcome::rejected())),
+            };
+        }
         // The existing item-completion route reconciles instance-tagged receipts.
         if matches!(historical, Some(EventContainerReplaySource::InstanceTagged)) {
             return Ok(None);
@@ -69,13 +95,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .backpack
                 .iter()
                 .flat_map(|bag| &bag.entries)
-                .chain(inventory.nested.iter().map(|(_, entry)| entry))
-                .find(|entry| entry.item.item_instance_id == id);
+                .map(|entry| (entry, false))
+                .chain(inventory.nested.iter().map(|(_, entry)| (entry, true)))
+                .find(|(entry, _)| entry.item.item_instance_id == id);
             // SP04 owns ordinary carried Blue Present USE. Only the qualified
             // bundle Ground extension needs the original wire intent here.
-            if !carried.is_some_and(|entry| {
+            if !carried.is_some_and(|(entry, nested)| {
                 let key = &entry.item.definition.production_key;
                 legacy_conversion_rule(key).is_some()
+                    || (nested && key == RED_CHRISTMAS_BUNDLE)
                     || (key == BLUE_PRESENT
                         && self.bundle_map().is_some()
                         && self.rooms().gate_ground_item_action().is_some())
@@ -259,17 +287,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)]
         let write = super::item_craft::test_event_craft_writer(write);
         let result = write.await;
+        // A refused checkout issued nothing: the same command waits for the holder.
+        if let Err(error) = &result
+            && let Some(busy) = super::checkout_outcome(error)
+        {
+            super::park_command(busy);
+            return outcome(UseDisposition::Rejected);
+        }
         match result {
             Ok(Some(result)) => outcome(result),
             Err(
                 crate::durability::DurabilityError::CommitRejected
                 | crate::durability::DurabilityError::CommitTransactionTimeout,
             ) => outcome(UseDisposition::Rejected),
-            Err(crate::durability::DurabilityError::HolderBusy(busy)) => {
-                super::park_command(busy);
-                outcome(UseDisposition::Rejected)
+            Ok(None) => Some(None),
+            Err(error) => {
+                super::operator_event(&format!("event=reward_bag_write_unresolved reason={error}"));
+                Some(None)
             }
-            Ok(None) | Err(_) => Some(None),
         }
     }
     fn blue_present_drop_tile(
@@ -336,13 +371,14 @@ mod tests {
         assert_eq!(bag.rewards.len(), 14);
         let mut cumulative = 0;
         for reward in &bag.rewards {
+            assert_eq!(reward.weight, 1_000);
             let plan = reward_bag_conversion(native, &item(&bag.bag), cumulative)
                 .expect("Primal Bag reward is mintable in active content");
             assert_eq!(plan.recipe, "oteryn:reward-bag.primal_bag");
             assert_eq!(plan.outputs, vec![(item(&reward.item), 1)]);
             cumulative += reward.weight;
         }
-        assert_eq!(cumulative, 54_000);
+        assert_eq!(cumulative, 14_000);
     }
 
     #[test]

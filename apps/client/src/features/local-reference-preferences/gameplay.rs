@@ -32,8 +32,12 @@ impl Default for GameplayPreferences {
 }
 
 impl PlayView {
-    pub(in crate::play) fn cancel_chase_for_walk(&self, link: &PlayLink) {
-        if !self.preferences().gameplay.cancel_chase_on_walk {
+    /// Asks once per walk: a walk that waits is tried again every tick.
+    pub(in crate::play) fn cancel_chase_for_walk(&mut self, link: &PlayLink) {
+        if self.chase_cancelled
+            || !self.preferences().gameplay.cancel_chase_on_walk
+            || crate::play::mailbox::lock(&link.mailbox).world_input_blocked()
+        {
             return;
         }
         if let Some(state) = link.battle_panel().combat
@@ -45,6 +49,7 @@ impl PlayView {
                     ..state.modes
                 },
             ));
+            self.chase_cancelled = true;
         }
     }
 
@@ -67,17 +72,43 @@ impl PlayView {
         if !self.quick_loot_available(link) {
             return false;
         }
+        // A plain click on a creature, player or NPC keeps its attack or greeting; only the
+        // Shift chord loots the corpse under it.
+        if shortcut.is_none()
+            && (self.attack_target(tile, link).is_some() || self.npc_at(tile).is_some())
+        {
+            return false;
+        }
+        // The topmost corpse, also with a creature standing on it.
         let Some(entity) = self.entities.iter().rev().find(|row| {
-            row.position.x == tile.x && row.position.y == tile.y && row.position.floor == self.floor
+            row.position.x == tile.x
+                && row.position.y == tile.y
+                && row.position.floor == self.floor
+                && row.kind == oteryn_session::EntityKind::Corpse
         }) else {
             return false;
         };
-        if entity.kind != oteryn_session::EntityKind::Corpse {
-            return false;
-        }
-        link.quick_loot_action(oteryn_client_ui::quick_loot::Action::Corpse(
-            entity.entity.identity,
-        ));
+        use oteryn_client_ui::quick_loot::Action;
+        use oteryn_session::EntityDetail;
+        let handles_selected = crate::play::mailbox::lock(&link.mailbox)
+            .discovery
+            .loot
+            .handles_selected;
+        let action = match (&entity.detail, handles_selected) {
+            (
+                EntityDetail::Object {
+                    item_handle: Some(handle),
+                    ..
+                }
+                | EntityDetail::ObjectWithAppearance {
+                    item_handle: Some(handle),
+                    ..
+                },
+                true,
+            ) => Action::Item(*handle),
+            _ => Action::Corpse(entity.entity.identity),
+        };
+        link.quick_loot_action(action);
         true
     }
     #[cfg(bevy_shell)]

@@ -60,6 +60,27 @@ impl TestPki {
             ca_der: ca.der().clone(),
         }
     }
+
+    /// Require the generated client identity on a loopback test endpoint.
+    pub fn acceptor(&self) -> tokio_rustls::TlsAcceptor {
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(self.ca_der.clone()).unwrap();
+        let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+            Arc::new(roots),
+            provider.clone(),
+        )
+        .build()
+        .unwrap();
+        let mut config = rustls::ServerConfig::builder_with_provider(provider)
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .unwrap()
+            .with_client_cert_verifier(verifier)
+            .with_single_cert(self.server_chain.clone(), self.server_key.clone_key())
+            .unwrap();
+        config.alpn_protocols = vec![b"http/1.1".to_vec()];
+        tokio_rustls::TlsAcceptor::from(Arc::new(config))
+    }
 }
 
 impl Default for TestPki {
@@ -96,6 +117,7 @@ pub struct Reply {
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
     pub delay: Duration,
+    ready: Option<Arc<tokio::sync::Notify>>,
 }
 
 impl Reply {
@@ -106,6 +128,7 @@ impl Reply {
             headers: vec![("Content-Type".into(), "application/json".into())],
             body,
             delay: Duration::ZERO,
+            ready: None,
         }
     }
 
@@ -115,11 +138,18 @@ impl Reply {
             headers: Vec::new(),
             body: Vec::new(),
             delay: Duration::ZERO,
+            ready: None,
         }
     }
 
     pub fn header(mut self, name: &str, value: &str) -> Self {
         self.headers.push((name.into(), value.into()));
+        self
+    }
+
+    #[allow(dead_code, reason = "only the cold overview scenario holds a response")]
+    pub fn after_notification(mut self, ready: Arc<tokio::sync::Notify>) -> Self {
+        self.ready = Some(ready);
         self
     }
 
@@ -152,23 +182,7 @@ impl TestProducer {
         pki: &TestPki,
         handler: impl Fn(&ProducerRequest) -> Reply + Send + Sync + 'static,
     ) -> Self {
-        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-        let mut roots = rustls::RootCertStore::empty();
-        roots.add(pki.ca_der.clone()).unwrap();
-        let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
-            Arc::new(roots),
-            provider.clone(),
-        )
-        .build()
-        .unwrap();
-        let mut config = rustls::ServerConfig::builder_with_provider(provider)
-            .with_protocol_versions(&[&rustls::version::TLS13])
-            .unwrap()
-            .with_client_cert_verifier(verifier)
-            .with_single_cert(pki.server_chain.clone(), pki.server_key.clone_key())
-            .unwrap();
-        config.alpn_protocols = vec![b"http/1.1".to_vec()];
-        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+        let acceptor = pki.acceptor();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let handler: Arc<Mutex<Handler>> = Arc::new(Mutex::new(Arc::new(handler)));
@@ -193,6 +207,9 @@ impl TestProducer {
                     seen.lock().unwrap().push(request.clone());
                     let handler = shared.lock().unwrap().clone();
                     let reply = handler(&request);
+                    if let Some(ready) = &reply.ready {
+                        ready.notified().await;
+                    }
                     tokio::time::sleep(reply.delay).await;
                     let _ = tls.write_all(&response(&reply)).await;
                     let _ = tls.shutdown().await;

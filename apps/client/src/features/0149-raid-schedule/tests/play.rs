@@ -267,6 +267,25 @@ async fn refresh_finished_raid(notices: bool) -> Result<(), Error> {
             ready(&link).await?;
             assert_eq!(link.feature_form_view(form).buttons, ["Refresh", button]);
         }
+        // The panel shows the state the server confirms, not the one requested.
+        link.feature_form_submit(form, 1, Vec::new());
+        let frame = read_frame(&mut peer).await?;
+        let command = framing::decode_wire_envelope(&frame)?.client_command(1)?;
+        assert_eq!(command.payload, [0]);
+        let reply = framing::encode_command_result(
+            1,
+            3,
+            command.command_id,
+            CommandStatus::Accepted,
+            &[1],
+        )?;
+        write_frame(&mut peer, &reply).await?;
+        ready(&link).await?;
+        assert_eq!(link.raid_schedule_panel().announcements, Some(true));
+        assert_eq!(
+            link.feature_form_view(form).buttons,
+            ["Refresh", "Disable raid announcements"]
+        );
     } else {
         assert_eq!(link.feature_form_view(form).buttons, ["Refresh"]);
         link.feature_form_submit(form, 1, Vec::new());
@@ -289,7 +308,7 @@ async fn refresh_finished_raid(notices: bool) -> Result<(), Error> {
     .checked()?;
     let reply = framing::encode_command_result(
         1,
-        if notices { 3 } else { 1 },
+        if notices { 4 } else { 1 },
         query.command_id,
         CommandStatus::Accepted,
         &finished,

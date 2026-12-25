@@ -1,0 +1,25 @@
+[
+  {
+    "mechanic": "0801-guild-by-name",
+    "kind": "handlers",
+    "id": "0801-guild-by-name-handler",
+    "status": "supported",
+    "commands": [],
+    "direction": "client_to_server",
+    "capability": 801,
+    "entry_owner": "native",
+    "entry": "features/0040-guild/view.rs::form",
+    "test": "features/0036-chat-guild-room/tests/guest.rs::the_guild_window_invites_excludes_and_revokes_by_name",
+    "shared_commands": [
+      13,
+      40
+    ],
+    "not_applicable": {
+      "state": "The actions change guild invitations and guest access that other mechanics own.",
+      "protocol": "The actions extend GUILD_INTENT and the CHAT_INTENT guild guest extension.",
+      "view": "The guild window shows the answer of each action.",
+      "input": "The guild window buttons take the character from the name field.",
+      "settings": "The extension has no separate settings."
+    }
+  }
+]

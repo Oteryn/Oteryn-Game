@@ -113,6 +113,7 @@ pub enum ForgeCommitPhase {
 tokio::task_local! {
     static FORGE_COMMIT_FAULT: std::cell::Cell<(Option<ForgeCommitPhase>, bool)>;
     static FORGE_COMMITTED: std::cell::Cell<Option<tokio::sync::oneshot::Sender<tokio::time::Instant>>>;
+    static FORGE_RESERVATION_COMMIT_LOSS: std::sync::Arc<std::sync::atomic::AtomicBool>;
 }
 
 #[cfg(feature = "test-support")]
@@ -126,9 +127,11 @@ async fn after_forge_commit(phase: ForgeCommitPhase) -> NativeResult<()> {
             false
         }
     }) == Ok(true) {
-        if let Ok(Some(committed)) = FORGE_COMMITTED.try_with(std::cell::Cell::take)
-            && let Some(cutoff) = crate::durability::db::holder_deadline()
-        {
+        if let Ok(Some(committed)) = FORGE_COMMITTED.try_with(std::cell::Cell::take) {
+            // A live command waits its turn for the holder and carries no holder deadline.
+            // One second is its whole window, so the acknowledgement is late in either route.
+            let cutoff = crate::durability::db::holder_deadline()
+                .unwrap_or_else(|| tokio::time::Instant::now() + std::time::Duration::from_secs(1));
             let _ = committed.send(cutoff);
             tokio::time::sleep_until(cutoff).await;
         }
@@ -180,6 +183,18 @@ impl DurabilityRoot {
         (result, committed)
     }
 
+    /// Drop the Forge preparation transaction at its COMMIT boundary.
+    #[cfg(feature = "test-support")]
+    pub async fn with_forge_reservation_commit_loss<F: std::future::Future>(
+        action: F,
+    ) -> (F::Output, bool) {
+        use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+
+        let armed = Arc::new(AtomicBool::new(true));
+        let result = FORGE_RESERVATION_COMMIT_LOSS.scope(armed.clone(), action).await;
+        (result, !armed.load(Ordering::Acquire))
+    }
+
     /// Report which post-COMMIT acknowledgement and receipt faults were reached.
     #[cfg(feature = "test-support")]
     pub async fn with_forge_receipt_faults<F: std::future::Future>(
@@ -208,7 +223,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| ForgeDustLimitError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
@@ -239,7 +254,8 @@ impl DurabilityRoot {
         before_forge_receipt_read()?;
         let command = key.command;
         let wire = key.payload.to_vec();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 let receipt = storage::read_command(&mut tx, fence, command, &wire).await?;
@@ -260,14 +276,12 @@ impl DurabilityRoot {
     ) -> NativeResult<Option<IssuedForgeReceipt>> {
         #[cfg(feature = "test-support")]
         before_forge_receipt_read()?;
-        let Some(request) = Request::decode(key.payload) else {
-            return Ok(None);
-        };
+        let request = Request::decode(key.payload).ok_or(DurabilityError::InvalidStoredState)?;
         if request.operation == Operation::QueryHistory
             || key.command_type != oteryn_protocol_oteryn::item_forge::COMMAND_TYPE_ITEM_FORGE
             || key.command.game_session_id() != fence.game_session_id
         {
-            return Ok(None);
+            return Err(DurabilityError::InvalidStoredState);
         }
         let command = key.command;
         let wire = key.payload.to_vec();
@@ -282,14 +296,16 @@ impl DurabilityRoot {
             storage::lock(&mut tx, fence.character_id, request.occurrence).await?;
             let evidence = match storage::read_command(&mut tx, fence, command, &wire).await? {
                 Some(CommandReceipt::Forge(Ok(reply))) => Some(IssuedForgeReceipt::Reply(reply)),
-                None if storage::prepared_command_matches(&mut tx, fence, command, &wire).await?
-                    == Some(true) =>
-                {
-                    let reservation = storage::load(&mut tx, fence.character_id, request.occurrence)
-                        .await?.ok_or(DurabilityError::InvalidStoredState)?;
-                    Some(IssuedForgeReceipt::Prepared(Box::new(reservation)))
-                }
-                _ => None,
+                None => match storage::prepared_command_matches(&mut tx, fence, command, &wire).await? {
+                    Some(true) => {
+                        let reservation = storage::load(&mut tx, fence.character_id, request.occurrence)
+                            .await?.ok_or(DurabilityError::InvalidStoredState)?;
+                        Some(IssuedForgeReceipt::Prepared(Box::new(reservation)))
+                    }
+                    Some(false) => return Err(DurabilityError::InvalidStoredState),
+                    None => None,
+                },
+                Some(_) => return Err(DurabilityError::InvalidStoredState),
             };
             finish_receipt_read(tx, deadline).await?;
             Ok(evidence)
@@ -381,7 +397,8 @@ impl DurabilityRoot {
             .map_err(|_| ForgeDustLimitError::AuthorityRejected)?;
         let mut history_read = None;
         let prepared = self
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut history_read, move |holder, deadline, history_read| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -476,7 +493,16 @@ impl DurabilityRoot {
                             ).await?;
                         }
                     }
-                    commit_semantic_transaction(tx, deadline).await?;
+                    let commit = commit_semantic_transaction(tx, deadline);
+                    #[cfg(feature = "test-support")]
+                    let commit = async {
+                        if let Ok(armed) = FORGE_RESERVATION_COMMIT_LOSS.try_with(Clone::clone) {
+                            super::super::db::with_commit_transport_loss(armed, commit).await
+                        } else {
+                            commit.await
+                        }
+                    };
+                    commit.await?;
                     #[cfg(feature = "test-support")]
                     after_forge_commit(ForgeCommitPhase::Reservation).await?;
                     Ok(Ok(Ok(reserved)))
@@ -515,7 +541,8 @@ impl DurabilityRoot {
         };
         let node = node.clone();
         let mut context = (native, content);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let (native, content) = *context;
@@ -557,7 +584,7 @@ impl DurabilityRoot {
                             .await?;
                     let reason = if active != Some(reserved.content)
                         || native.source_digest() != reserved.content
-                        || reserved.ruleset != storage::RULESET
+                        || reserved.ruleset != storage::ruleset(request.operation)
                         || reserved.simulation_revision
                             != oteryn_simulation_determinism::active_profile()
                                 .revision()
@@ -608,7 +635,7 @@ impl DurabilityRoot {
                                         .await?;
                                         match actions::apply(
                                             &mut tx, fence, command, request, &reserved, native,
-                                            &inventory, &effects,
+                                            &inventory, content, &effects,
                                         )
                                         .await?
                                         {

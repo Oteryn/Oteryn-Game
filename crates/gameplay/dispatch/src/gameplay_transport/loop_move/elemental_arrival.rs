@@ -324,7 +324,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let ground = ground?;
         let source = ground.facts.get(&request.item)?;
-        if !rules::RECIPES
+        if !rules::recipes()
             .iter()
             .any(|recipe| recipe.corpse == source.appearance_id)
         {
@@ -401,7 +401,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             let binding = runtime.binding();
             let channel = binding.channel_id()?;
-            let recipe = rules::RECIPES
+            let recipe = rules::recipes()
                 .iter()
                 .find(|recipe| recipe.corpse == corpse.item)?;
             let Ok(creatures) = runtime.current_live_creature_census() else {
@@ -588,6 +588,7 @@ mod arrival_frame_tests {
                 pin,
                 vec![LoopGroundItem {
                     native_corpse: true,
+                    player_corpse: false,
                     source_native_ground: false,
                     source_plain_corpse: false,
                     field_collision: None,

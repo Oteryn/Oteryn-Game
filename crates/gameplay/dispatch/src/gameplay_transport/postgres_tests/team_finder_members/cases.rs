@@ -193,12 +193,69 @@ async fn replay_result(
     Ok(())
 }
 
+/// The member's request commits, its COMMIT reply is lost and the connection
+/// ends; receipt recovery then publishes the leader's notice exactly once.
+pub(super) async fn drive_lost_notice(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    characters: &[[u8; 16]],
+    [mut leader_peer, mut member_peer, mut other_peer]: [Peer; 3],
+    lost_rx: tokio::sync::oneshot::Receiver<crate::gameplay_transport::connection::AdmittedSession>,
+) -> TestResult {
+    use crate::gameplay_transport::{AdmissionRetryBudget, connection::ControlLossResult};
+    use std::time::Duration;
+
+    advertise(&mut leader_peer, LISTING).await?;
+    leader_peer
+        .expect_notice("The team listing was updated.")
+        .await?;
+    let handle = browse(&mut member_peer)
+        .await?
+        .first()
+        .ok_or("advertised listing")?
+        .leader_handle;
+    let payload =
+        wire::encode_member_action(MemberAction::Request { leader: handle }).map_err(debug)?;
+    assert!(
+        member_peer
+            .command(wire::COMMAND_TYPE_TEAM_FINDER_MEMBER_ACTION, &payload)
+            .await
+            .is_err(),
+        "the stalled COMMIT reply must end the member connection"
+    );
+    let lost = lost_rx.await?;
+    assert_eq!(
+        member_status(h, &characters[0], &characters[1]).await?,
+        Some(1)
+    );
+    assert_eq!(
+        owner.lose_control(lost, Duration::ZERO, None).await,
+        ControlLossResult::Recorded
+    );
+    for _ in 0..2 {
+        let retry = AdmissionRetryBudget::for_command(owner.root);
+        owner
+            .recover_reply_receipt(&retry, &lost, lost.continuity.server_sequence)
+            .await
+            .map_err(debug)?;
+    }
+    leader_peer
+        .expect_notice("There is a new request to join your team.")
+        .await?;
+    assert_eq!(h.count("game_team_finder_member_receipts").await?, 1);
+    leader_peer.shutdown().await?;
+    leader_peer.expect_no_more_notices().await?;
+    other_peer.shutdown().await?;
+    Ok(())
+}
+
 pub(super) async fn drive(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     characters: &[[u8; 16]],
     case: Case,
     [mut leader_peer, mut member_peer, mut other_peer]: [Peer; 3],
+    expire_applicant: impl FnOnce(),
 ) -> TestResult {
     let listing = if case == Case::Accept {
         // A one-slot advertisement makes the first accepted member exhaust it.
@@ -252,6 +309,42 @@ pub(super) async fn drive(
     let member_handle = member.handle;
 
     match case {
+        Case::WaitForLane | Case::Lapse | Case::LostNotice => {
+            return Err("unexpected standalone Team Finder case".into());
+        }
+        Case::LapsedApplicant => {
+            advertise(
+                &mut other_peer,
+                LeaderListing { target: TeamTarget::Quest(7), ..listing },
+            ).await?;
+            // Replacing the page discards the handle used for the original request.
+            member_peer
+                .query(TeamFinderQuery::Browse { after: Some(handle) })
+                .await?;
+            expire_applicant();
+            let rows = browse(&mut member_peer).await?;
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].status, MemberStatus::Pending);
+            assert_eq!(rows[0].listing, listing);
+            member_action(
+                &mut member_peer,
+                MemberAction::Cancel {
+                    leader: rows[0].leader_handle,
+                },
+                CommandStatus::Accepted,
+            )
+            .await?;
+            assert_eq!(member_status(h, &characters[0], &characters[1]).await?, None);
+            durable_replay(h, owner, &member_peer, request_id, &request_payload, handle).await?;
+            assert_eq!(member_status(h, &characters[0], &characters[1]).await?, None);
+            member_peer
+                .action(
+                    wire::COMMAND_TYPE_TEAM_FINDER_QUERY,
+                    &wire::encode_query(TeamFinderQuery::Browse { after: None }).map_err(debug)?,
+                    CommandStatus::Rejected,
+                )
+                .await?;
+        }
         Case::Notices => {
             leader_peer.expect_notice("There is a new request to join your team.").await?;
             member_peer.expect_notice("Your request to join the team was sent.").await?;
@@ -759,4 +852,82 @@ pub(super) async fn drive(
     member_peer.shutdown().await?;
     other_peer.shutdown().await?;
     Ok(())
+}
+
+pub(super) async fn lapse(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    expire: impl FnOnce(),
+    [mut leader, mut member, mut other]: [Peer; 3],
+) -> TestResult {
+    let upsert_id = leader
+        .action(
+            leader::COMMAND_TYPE_TEAM_FINDER_LEADER_UPSERT,
+            &leader::encode_upsert(LISTING).map_err(debug)?,
+            CommandStatus::Accepted,
+        )
+        .await?;
+    let handle = browse(&mut member)
+        .await?
+        .first()
+        .ok_or("active listing")?
+        .leader_handle;
+    member_action(
+        &mut member,
+        MemberAction::Request { leader: handle },
+        CommandStatus::Accepted,
+    )
+    .await?;
+    let other_handle = browse(&mut other)
+        .await?
+        .first()
+        .ok_or("active listing")?
+        .leader_handle;
+
+    expire();
+    member_action(
+        &mut other,
+        MemberAction::Request {
+            leader: other_handle,
+        },
+        CommandStatus::Rejected,
+    )
+    .await?;
+    assert!(browse(&mut member).await?.is_empty());
+    tokio::time::timeout(
+        crate::gameplay_transport::IDLE_LIVENESS.interval * 2,
+        async {
+            loop {
+                leader.wait_for_probe().await?;
+                if h.count("game_team_finder_active_listings").await? == 0 {
+                    return Ok::<(), Box<dyn std::error::Error>>(());
+                }
+            }
+        },
+    )
+    .await??;
+    assert_eq!(h.count("game_team_finder_leader_listings").await?, 1);
+    assert_eq!(h.count("game_team_finder_members").await?, 0);
+    assert_eq!(
+        // Three live peers share the holder with this replay.
+        super::support::as_command(owner, async || {
+            owner
+                .team_finder_leader(leader.admitted, upsert_id, Some(LISTING))
+                .await
+        })
+        .await?,
+        Some(true),
+    );
+    assert_eq!(h.count("game_team_finder_active_listings").await?, 0);
+    leader
+        .action(
+            leader::COMMAND_TYPE_TEAM_FINDER_LEADER_REMOVE,
+            &[],
+            CommandStatus::Accepted,
+        )
+        .await?;
+    assert_eq!(h.count("game_team_finder_leader_listings").await?, 0);
+    leader.shutdown().await?;
+    member.shutdown().await?;
+    other.shutdown().await
 }

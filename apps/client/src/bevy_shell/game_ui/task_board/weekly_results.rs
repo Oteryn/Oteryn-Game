@@ -85,7 +85,7 @@ pub(super) fn project(
             ),
             ChildOf(frame),
         ))
-        .insert(TextLayout::default());
+        .try_insert(TextLayout::default());
     commands
         .spawn((source::button(skins.buttons.clone(), 100.), ChildOf(frame)))
         .with_child(source::button_caption("Close", skins.font.clone()))

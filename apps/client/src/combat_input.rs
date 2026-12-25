@@ -109,5 +109,25 @@ pub enum PlayCommand {
     ChatClearOldest,
     ChatPublic(oteryn_session::ChatIntent),
     ChatComposer(oteryn_session::ChatIntent, ChatCompletion),
+    /// A line in the chat of a guild this session is a guest of (capability 656).
+    ChatGuildGuest {
+        guild: [u8; 16],
+        text: String,
+        completion: Option<ChatCompletion>,
+    },
     MovementSpeech(oteryn_session::ChatIntent),
+}
+
+impl PlayCommand {
+    /// The session will never take this command: a chat editor waiting for it gets its line back.
+    pub(crate) fn discard(self) {
+        if let Self::ChatComposer(_, completion)
+        | Self::ChatGuildGuest {
+            completion: Some(completion),
+            ..
+        } = self
+        {
+            completion.finish(false);
+        }
+    }
 }

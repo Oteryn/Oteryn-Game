@@ -1,5 +1,6 @@
 //! Hotkey Equip over the real node; reference: `client_e2e/hotkey_equip.rs`.
 use super::*;
+use oteryn_protocol_oteryn::item_view as items;
 pub(super) async fn hotkey_equip(
     client: &mut oteryn_dev_client::DevClientSession,
 ) -> TestResult<()> {
@@ -13,40 +14,9 @@ pub(super) async fn hotkey_equip(
         evidence("mechanic=hotkey_equip skipped=entry_room_has_no_native_equipment_content");
         return Ok(());
     }
-    // The production starter grant installs a backpack, with no carried equipment.
-    // Never manufacture a weapon in game tables to turn this prerequisite into a pass.
-    if client
-        .inventory()
-        .is_none_or(|inventory| inventory.entries.is_empty())
-    {
-        evidence(
-            "mechanic=hotkey_equip skipped=production_starter_has_no_carried_equipment_and_no_network_seed_api",
-        );
-        return Ok(());
-    }
-    // Classify every carried item from the pinned item profiles, independently of the server:
-    // an equippable item must move; only an all-non-equipment carry may end in the skip below.
-    let carried: Vec<u32> = client
-        .inventory()
-        .map(|inventory| {
-            inventory
-                .entries
-                .iter()
-                .map(|item| item.item_definition_ref.get())
-                .collect()
-        })
-        .unwrap_or_default();
-    let classes = carried
-        .iter()
-        .map(|definition| Ok((*definition, pinned_equipment_class(*definition)?)))
-        .collect::<TestResult<Vec<_>>>()?;
-    let equippable = classes
-        .iter()
-        .find(|(_, class)| *class == EquipmentClass::Equippable)
-        .map(|(definition, _)| *definition);
-    let definition = equippable
-        .or_else(|| carried.first().copied())
-        .ok_or("hotkey equip fixture item missing from inventory")?;
+    // The mechanic declares its own item: a hand or armour piece the character already wears goes
+    // to the backpack first, so the shortcut has a known item and a known slot to return it to.
+    let (definition, slot) = carry_worn_item(client).await?;
     let mut panel = client_ui::hotkey_equip::HotkeyEquipPanel {
         selected: true,
         tiered: client.selected_capabilities().contains(
@@ -67,58 +37,94 @@ pub(super) async fn hotkey_equip(
     )
     .await?;
     client_ui::hotkey_equip::apply_result(&mut panel, &response);
-    if panel.outcome == Some(oteryn_protocol_oteryn::item_view::ItemMoveOutcome::SlotMismatch) {
-        // The starter's carried items are not equipment: the server found no equipment
-        // policy for this definition (gameplay_transport/hotkey_equip.rs, SlotMismatch).
-        // The skip holds only while the character wears nothing in the nine equipment slots.
-        let worn = client
-            .inventory()
-            .map(|inventory| inventory.equipment.clone())
-            .unwrap_or_default();
-        if equippable.is_some()
-            || classes
-                .iter()
-                .any(|(_, class)| *class != EquipmentClass::NotEquipment)
-        {
-            return Err(format!(
-                "hotkey equip refused SlotMismatch but pinned profiles do not prove the carry is non-equipment: {classes:?}"
-            )
-            .into());
-        }
-        if !worn.is_empty() {
-            return Err(format!(
-                "hotkey equip refused SlotMismatch for definition {definition} while equipment is worn: {worn:?}"
-            )
-            .into());
-        }
-        evidence(&format!(
-            "mechanic=hotkey_equip skipped=production_starter_has_no_carried_equipment server_outcome=SlotMismatch worn_equipment=0 definition={definition}"
-        ));
-        return Ok(());
-    }
-    if panel.outcome != Some(oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved) {
+    if panel.outcome != Some(items::ItemMoveOutcome::Moved) {
         return Err(format!(
             "hotkey equip did not move equipment: {:?} status={:?} feedback={:?}",
             panel.outcome, response.status, panel.feedback
         )
         .into());
     }
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        if let Some(equipped) = client.inventory().and_then(|inventory| {
-            inventory
-                .equipment
-                .iter()
-                .find(|equipped| equipped.item.item_definition_ref.get() == definition)
-        }) {
-            evidence(&format!(
-                "mechanic=hotkey_equip state=equipped definition={definition} slot={:?}",
-                equipped.slot
-            ));
+    settle(client, "equip", |inventory| {
+        worn_in(inventory, slot) == Some(definition) && carried(inventory, definition) == 0
+    })
+    .await?;
+    evidence(&format!(
+        "mechanic=hotkey_equip state=equipped definition={definition} slot={slot:?}"
+    ));
+    Ok(())
+}
+
+/// Moves one worn, hotkey-equippable single item to the main backpack and returns its definition
+/// and the slot it left. The carry must hold no other item of that definition.
+async fn carry_worn_item(
+    client: &mut oteryn_dev_client::DevClientSession,
+) -> TestResult<(u32, items::EquipmentSlot)> {
+    let inventory = client.inventory().ok_or("hotkey equip inventory absent")?;
+    let mut chosen = None;
+    for equipped in &inventory.equipment {
+        let definition = equipped.item.item_definition_ref.get();
+        if equipped.item.count.get() == 1
+            && carried(inventory, definition) == 0
+            && pinned_equipment_class(definition)? == EquipmentClass::Equippable
+        {
+            chosen = Some((definition, equipped.slot, equipped.item.handle));
             break;
         }
+    }
+    let (definition, slot, handle) = chosen.ok_or_else(|| {
+        format!(
+            "hotkey equip needs a worn equippable item; worn={:?}",
+            inventory.equipment
+        )
+    })?;
+    let moved = client
+        .move_item(&items::ItemMoveIntent {
+            source: handle,
+            destination: items::ItemMoveDestination::MainBackpack,
+        })
+        .await?;
+    if moved.outcome != items::ItemMoveOutcome::Moved {
+        return Err(format!("hotkey equip could not carry its item: {moved:?}").into());
+    }
+    settle(client, "unequip", |inventory| {
+        worn_in(inventory, slot).is_none() && carried(inventory, definition) == 1
+    })
+    .await?;
+    Ok((definition, slot))
+}
+
+fn worn_in(
+    inventory: &oteryn_dev_client::CharacterInventory,
+    slot: items::EquipmentSlot,
+) -> Option<u32> {
+    inventory
+        .equipment
+        .iter()
+        .find(|equipped| equipped.slot == slot)
+        .map(|equipped| equipped.item.item_definition_ref.get())
+}
+
+fn carried(inventory: &oteryn_dev_client::CharacterInventory, definition: u32) -> usize {
+    inventory
+        .entries
+        .iter()
+        .filter(|item| item.item_definition_ref.get() == definition)
+        .count()
+}
+
+async fn settle(
+    client: &mut oteryn_dev_client::DevClientSession,
+    step: &str,
+    ready: impl Fn(&oteryn_dev_client::CharacterInventory) -> bool,
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while !client.inventory().is_some_and(&ready) {
         if tokio::time::Instant::now() >= deadline {
-            return Err("hotkey equip inventory delta missing".into());
+            return Err(format!(
+                "hotkey equip {step} inventory delta missing: {:?}",
+                client.inventory()
+            )
+            .into());
         }
         client.service_liveness(Duration::from_millis(50)).await?;
         client.take_events();

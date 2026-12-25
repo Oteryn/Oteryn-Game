@@ -216,7 +216,7 @@ fn scenario() -> TestResult {
             name: "Wire Guild".into(),
         })
         .map_err(debug)?;
-        let (status, receipt) = exchange(
+        let (status, receipt) = super::guild_wire_fixtures::exchange_with_holder_pressure(
             &owner,
             &mut leader,
             found_command,
@@ -260,16 +260,25 @@ fn scenario() -> TestResult {
         assert_eq!(decode_guild_intent_result(&replayed).map_err(debug)?, r);
         intent(&owner, &mut leader, GuildIntent::Leave { guild }, 2).await?; // leader cannot leave
         intent(&owner, &mut one, GuildIntent::Join { guild }, 5).await?; // not invited
-        intent(
-            &owner,
-            &mut leader,
-            GuildIntent::Invite {
-                guild,
-                name: "Guest One".into(),
-            },
-            1,
-        )
-        .await?;
+        let invite = GuildIntent::Invite {
+            guild,
+            name: "Guest One".into(),
+        };
+        let bytes = encode_guild_intent(&invite).map_err(debug)?;
+        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+        let attempt = owner.guild_wire(
+            leader,
+            leader.continuity.next_command_id,
+            COMMAND_TYPE_GUILD_INTENT,
+            &bytes,
+        );
+        assert!(
+            crate::gameplay_transport::detect_parked_command(attempt).await.is_err(),
+            "an invite waiting for its name lookup must park",
+        );
+        assert!(owner.runtime.try_lock().is_ok());
+        drop(held);
+        intent(&owner, &mut leader, invite, 1).await?;
         let invitations = query(&owner, &mut one, GuildQuery::Invitations).await?;
         assert!(
             matches!(invitations,GuildQueryResult::Invitations(ref list) if list.len()==1 && list[0].guild==guild)
@@ -284,6 +293,23 @@ fn scenario() -> TestResult {
         else {
             return Err("missing own guild".into());
         };
+        {
+            let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+            let payload = encode_guild_query(&GuildQuery::Own).map_err(debug)?;
+            let mut replay = Box::pin(crate::durability::DurabilityRoot::with_holder_owner(
+                owner.guild_wire(leader, leader.continuity.next_command_id, COMMAND_TYPE_GUILD_QUERY, &payload),
+            ));
+            let pending = std::future::poll_fn(|cx| {
+                std::task::Poll::Ready(std::future::Future::poll(replay.as_mut(), cx).is_pending())
+            }).await;
+            assert!(pending, "Guild query must queue behind a busy holder");
+            assert!(owner.runtime.try_lock().is_ok(), "Guild query must release runtime custody while queued");
+            drop(held);
+            let crate::gameplay_transport::guild_intent::GuildReply::Payload(reply) = replay.await else {
+                return Err("Guild query did not recover when the holder returned".into());
+            };
+            assert_eq!(decode_guild_query_result(&reply).map_err(debug)?, GuildQueryResult::Own(Some(summary.clone())));
+        }
         assert_eq!(summary.name, "Wire Guild");
         assert_eq!(summary.own_rank, 1);
         assert_eq!(summary.ranks, vec!["Leader", "Vice Leader", "Member"]);
@@ -342,6 +368,45 @@ fn scenario() -> TestResult {
         )
         .await?;
         intent(&owner, &mut two, GuildIntent::Join { guild }, 5).await?;
+        intent(
+            &owner,
+            &mut leader,
+            GuildIntent::Invite {
+                guild,
+                name: "Guest Two".into(),
+            },
+            1,
+        )
+        .await?;
+        let revoke = |name: &str| GuildIntent::RevokeInviteByName {
+            guild,
+            name: name.into(),
+        };
+        let command = leader.continuity.next_command_id;
+        let (status, _) = exchange(
+            &owner,
+            &mut leader,
+            command,
+            COMMAND_TYPE_GUILD_INTENT,
+            &encode_guild_intent(&revoke("Guest Two")).map_err(debug)?,
+        )
+        .await?;
+        assert_eq!(
+            status,
+            CommandStatus::Rejected,
+            "revoking by name needs capability 801"
+        );
+        let without_names = leader.continuity.selected_capabilities;
+        leader.continuity.selected_capabilities = SelectedCapabilities::select(
+            crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            &[6, 7, 36, 40, 656, CAPABILITY_GUILD_BY_NAME_V1],
+        )
+        .ok_or("guild by-name selection")?;
+        intent(&owner, &mut leader, revoke("Nobody Known"), 5).await?;
+        intent(&owner, &mut leader, revoke("guest two"), 1).await?;
+        intent(&owner, &mut leader, revoke("Guest Two"), 5).await?;
+        intent(&owner, &mut two, GuildIntent::Join { guild }, 5).await?;
+        leader.continuity.selected_capabilities = without_names;
         intent(
             &owner,
             &mut leader,
@@ -455,7 +520,7 @@ fn scenario() -> TestResult {
             return Err("guild lost on reload".into());
         };
         assert_eq!(summary.name, "Wire Guild");
-        assert_eq!(summary.revision, 10);
+        assert_eq!(summary.revision, 12);
         assert_eq!(reloaded.continuity.next_command_id, found_command);
         // Here ingress has no retained founding result, so the changed input reaches the
         // native Guild receipt conflict check under the original durable command identity.
@@ -496,11 +561,11 @@ fn scenario() -> TestResult {
             sqlx::query_scalar("SELECT count(*) FROM game_guild_operations WHERE result=0")
                 .fetch_one(&h.pool)
                 .await?;
-        assert_eq!(rows, 10);
+        assert_eq!(rows, 12);
         let events: i64 = sqlx::query_scalar("SELECT count(*) FROM game_guild_event_outbox")
             .fetch_one(&h.pool)
             .await?;
-        assert_eq!(events, 10);
+        assert_eq!(events, 12);
         drop(restarted);
         drop(authority);
         drop(seal);

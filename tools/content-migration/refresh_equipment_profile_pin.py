@@ -487,13 +487,41 @@ def source_speed_pin(source, qengine):
         return source
     # Preserve the three prior unknowns. The pinned Item XML gives the
     # Shrunken Head Necklace speed 10 and the Prismatic Armor and Boots 15.
+    # The q115 Podzilla and raid rewards (939, 20047, 20094, 20189, 20190)
+    # carry no sourced speed and stay unknown.
     expected = {
         f"oteryn:item.tibia.i{item}": speed
         for item, speed in {
+            939: None,
             3456: None,
+            # Oramond survey rewards are not equipment and carry no speed.
+            9233: None,
+            9235: None,
+            9251: None,
+            # Demon's Lullaby reward dolls are not equipment and carry no speed.
+            12178: None,
+            12575: None,
+            12576: None,
+            12577: None,
+            12578: None,
             16110: 15,
             16112: 15,
             19357: 10,
+            20047: None,
+            20094: None,
+            20189: None,
+            20190: None,
+            # Hidden Threats key fragments and keys are not equipment and carry no speed.
+            27263: None,
+            27264: None,
+            27265: None,
+            27266: None,
+            27267: None,
+            27268: None,
+            27269: None,
+            30362: None,
+            30363: None,
+            30364: None,
             31266: None,
             31268: None,
         }.items()
@@ -1026,12 +1054,15 @@ def main():
     from ranged_item_profiles import apply_authoring
     from srx1_profile_updates import exact_source_keys, omit_unknown_attributes
     from timed_item_profiles import PLASMA, equip_expiry_updates
+    from weapon_equip_requirements import SLOT_FACTS, complete
 
     capture = load_capture(ROOT)
     forge_owners = owners(ROOT)
+    equipment_facts = json.loads((ROOT / SLOT_FACTS).read_bytes())
     for name, document, _ in srx3:
         apply_capture_stats(document, capture)
         project(document, forge_owners)
+        document["records"] = complete(document, equipment_facts, packet=True)["records"]
         if name == "M25-GALTHEN-YIELDS":
             apply_authoring(ROOT, document)
         if name == "SRX3-BOSS-YIELDS":

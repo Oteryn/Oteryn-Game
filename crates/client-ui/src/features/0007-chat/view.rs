@@ -45,10 +45,15 @@ fn tab_text(
             crate::chat_channel_participants::participants_text(names)
         );
     }
-    if (channel.is_none() || channel == Some(&super::ChannelTab::Guild))
-        && panel.console.presentation.visible[2]
-    {
+    if channel == Some(&super::ChannelTab::Guild) && panel.console.presentation.visible[2] {
         text.push_str(&crate::chat_guild_room::panel_text(panel));
+    }
+    if channel == Some(&super::ChannelTab::Guild)
+        && show_messages
+        && panel.console.show_server_messages
+        && let Some(notice) = crate::chat_guild_room::motd_notice_text(panel)
+    {
+        let _ = writeln!(text, "{notice}");
     }
     let presentation = &panel.console.presentation;
     for (index, line) in panel.lines.iter().enumerate().skip(
@@ -71,7 +76,7 @@ fn tab_text(
         use crate::chat::ConsoleTab;
         let recipient = panel.recipients.get(index).and_then(|name| name.as_deref());
         if let Some(channel) = channel {
-            if !channel_line(channel, line, recipient) {
+            if !channel_line(&panel.console, channel, line, recipient) {
                 continue;
             }
         } else if !matches!(
@@ -85,11 +90,17 @@ fn tab_text(
         ) {
             continue;
         }
-        if let ChatLine::Guild(line) = line
-            && !matches!(&panel.guild, oteryn_client_runtime::chat_guild_room::GuildRoomState::Member { guild_id, .. } if *guild_id == line.guild_id)
-        {
-            continue;
-        }
+        let guest_room = match line {
+            ChatLine::Guild(line) if !matches!(&panel.guild, oteryn_client_runtime::chat_guild_room::GuildRoomState::Member { guild_id, .. } if *guild_id == line.guild_id) =>
+            {
+                let Some(room) = crate::chat_guild_guest::room(&panel.console, line.guild_id)
+                else {
+                    continue;
+                };
+                Some(room)
+            }
+            _ => None,
+        };
         text.push_str(&panel.console.metadata.prefix(panel.console.display, index));
         match line {
             ChatLine::Local {
@@ -139,22 +150,17 @@ fn tab_text(
                     let _ = writeln!(text, "{speaker_name}: {message}");
                 }
             }
-            ChatLine::Guild(line)
-                if matches!(
-                    &panel.guild,
-                    oteryn_client_runtime::chat_guild_room::GuildRoomState::Member { guild_id, .. }
-                        if *guild_id == line.guild_id
-                ) =>
-            {
-                let label = if presentation.mode_labels {
-                    "[Guild] "
-                } else {
-                    ""
+            ChatLine::Guild(line) => {
+                let label = match guest_room {
+                    _ if !presentation.mode_labels => String::new(),
+                    Some(room) => format!("[{}] ", room.name),
+                    None => "[Guild] ".to_owned(),
                 };
                 let name = panel
                     .console
                     .metadata
                     .name(panel.console.display, &line.speaker_name);
+                let name = crate::chat_guild_guest::speaker(&name, line.rank);
                 let _ = writeln!(text, "{label}{name}: {}", line.text);
             }
             ChatLine::System { text: message } => {
@@ -188,7 +194,16 @@ fn tab_text(
                     .metadata
                     .name(panel.console.display, speaker_name);
                 if presentation.mode_labels {
-                    let _ = writeln!(text, "[{room:?}] {name}: {message}");
+                    let _ = write!(text, "[{room:?}] ");
+                }
+                // Guild Leaders relays a server-formatted label together with the
+                // canonical speaker used by moderation and level lookup.
+                if *room == oteryn_client_runtime::chat_public_channels::ChatRoom::GuildLeaders
+                    && let Some(label_and_text) = message
+                        .strip_prefix(speaker_name.as_str())
+                        .filter(|suffix| suffix.starts_with(" ["))
+                {
+                    let _ = writeln!(text, "{name}{label_and_text}");
                 } else {
                     let _ = writeln!(text, "{name}: {message}");
                 }
@@ -205,7 +220,6 @@ fn tab_text(
                 };
                 let _ = writeln!(text, "{label}{name}: {}", line.text);
             }
-            _ => {}
         }
     }
     if let Some(super::ChannelTab::Private(id)) = channel
@@ -301,6 +315,7 @@ fn local_tab_text(panel: &ChatPanel, tab: &super::ChannelTab) -> String {
 
 /// A channel tab shows its own lines; a dropped-lines marker belongs to every tab.
 pub(super) fn channel_line(
+    console: &super::Console,
     channel: &super::ChannelTab,
     line: &ChatLine,
     recipient: Option<&str>,
@@ -309,7 +324,11 @@ pub(super) fn channel_line(
     match (channel, line) {
         (ChannelTab::Room(room), ChatLine::Room { room: line, .. }) => room == line,
         (ChannelTab::Private(id), ChatLine::PrivateChannel(line)) => *id == line.channel_id,
-        (ChannelTab::Guild, ChatLine::Guild(_)) => true,
+        // An invited room never mixes with the own guild's channel.
+        (ChannelTab::Guild, ChatLine::Guild(line)) => {
+            crate::chat_guild_guest::room(console, line.guild_id).is_none()
+        }
+        (ChannelTab::GuildGuest(guild), ChatLine::Guild(line)) => *guild == line.guild_id,
         (ChannelTab::Conversation(name), ChatLine::Private { .. }) => {
             crate::chat_private_echo::in_conversation(name, line, recipient)
         }
@@ -366,6 +385,7 @@ pub fn dialog_entries(
     list: Option<&oteryn_client_runtime::chat_private_channel::ChatChannelList>,
     open_rooms: oteryn_client_runtime::chat_public_channels::ChatRoomSet,
     guild: bool,
+    guest_rooms: &[crate::chat_guild_guest::GuestRoom],
     party: bool,
 ) -> Vec<ChannelEntry> {
     use super::ChannelTab;
@@ -373,6 +393,11 @@ pub fn dialog_entries(
     if guild {
         entries.push(ChannelEntry::Local(ChannelTab::Guild));
     }
+    entries.extend(
+        crate::chat_guild_guest::tabs(guest_rooms)
+            .into_iter()
+            .map(ChannelEntry::Local),
+    );
     if party {
         entries.push(ChannelEntry::Party);
     }
@@ -428,7 +453,7 @@ pub(super) fn entry_text(entry: &ChannelEntry, console: &super::Console) -> Stri
             let _ = lwriteln!(text, "Invitation: {} ({})", owner_name, channel_id);
         }
         ChannelEntry::Local(tab) => {
-            let _ = writeln!(text, "{}: {}", tab.label(), state(tab.clone()));
+            let _ = writeln!(text, "{}: {}", console.tab_label(tab), state(tab.clone()));
         }
         ChannelEntry::Party => {
             let _ = writeln!(text, "{}", tr!("Party Chat"));
@@ -441,4 +466,35 @@ pub(super) fn entry_text(entry: &ChannelEntry, console: &super::Console) -> Stri
 pub fn write_log(panel: &ChatPanel, writer: &mut impl std::io::Write) -> std::io::Result<()> {
     writer.write_all(panel_text(panel).as_bytes())?;
     writer.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oteryn_client_runtime::chat_public_channels::ChatRoom;
+
+    #[test]
+    fn guild_leaders_transcript_displays_the_trusted_speaker_label_once() {
+        let mut panel = ChatPanel::default();
+        let room = ChatRoom::GuildLeaders;
+        panel.console.current = Some(crate::chat::ChannelTab::Room(room));
+        panel.console.metadata.levels.insert("Alice".to_owned(), 42);
+        for mode_labels in [false, true] {
+            panel.console.presentation.mode_labels = mode_labels;
+            let room_label = if mode_labels { "[GuildLeaders] " } else { "" };
+            for levels in [false, true] {
+                panel.console.display.levels = levels;
+                let level = if levels { " [current level 42]" } else { "" };
+                for label in ["[Owls]", "[Staff]", "[Staff][Owls]"] {
+                    panel.lines = vec![ChatLine::Room {
+                        room,
+                        speaker_name: "Alice".to_owned(),
+                        text: format!("Alice {label}: Alice: Hello"),
+                    }];
+                    let expected = format!("{room_label}Alice{level} {label}: Alice: Hello");
+                    assert!(panel_text(&panel).lines().any(|line| line == expected));
+                }
+            }
+        }
+    }
 }

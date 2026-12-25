@@ -219,6 +219,7 @@ enum Case {
     ClaimWithoutBackpack,
     ClaimLostCommitAck,
     ClaimResume,
+    ClaimHolderWait,
     LastSlot,
     InterruptedMint,
     LostAnswer,
@@ -385,6 +386,18 @@ fn store_inbox_claim_reconciles_a_lost_commit_ack() -> TestResult {
     })
 }
 
+/// A background pass holds the shared PostgreSQL holder when the Inbox claim arrives;
+/// the claim queues behind it and commits once it is handed off, never refusing busy.
+#[test]
+fn store_inbox_claim_waits_for_the_holder_handoff() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-claim-holder-wait", || {
+        scenario_with_answer(Case::ClaimHolderWait)
+    })
+}
+
 #[test]
 fn store_inbox_claim_resumes_after_inline_receipt_read_fails() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
@@ -541,7 +554,7 @@ fn scenario_with_answer(case: Case) -> TestResult {
 
         if matches!(case, Case::Blessing) {
             super::journal_inventory::runtime_role(owner.root).await?;
-            store_blessing_holdings(&owner, &mut admitted, &ledger).await?;
+            store_blessing_holdings(&owner, &mut admitted, &ledger, &harness.pool).await?;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -826,7 +839,7 @@ fn scenario_with_answer(case: Case) -> TestResult {
             return harness.cleanup().await;
         }
 
-        if matches!(case, Case::RestoreReceiptGeneration | Case::ClaimReceipt | Case::ClaimWithoutBackpack | Case::ClaimLostCommitAck | Case::ClaimResume) {
+        if matches!(case, Case::RestoreReceiptGeneration | Case::ClaimReceipt | Case::ClaimWithoutBackpack | Case::ClaimLostCommitAck | Case::ClaimResume | Case::ClaimHolderWait) {
             let claim = !matches!(case, Case::RestoreReceiptGeneration);
             let no_backpack = matches!(case, Case::ClaimWithoutBackpack);
             let lost_ack = matches!(case, Case::ClaimLostCommitAck);
@@ -849,7 +862,7 @@ fn scenario_with_answer(case: Case) -> TestResult {
                 "oteryn-game/store-consumer".into(),
             );
             if claim {
-                if !no_backpack && !lost_ack && !matches!(case, Case::ClaimResume) {
+                if !no_backpack && !lost_ack && !matches!(case, Case::ClaimResume | Case::ClaimHolderWait) {
                     let worker = crate::gameplay_transport::run_store_receipt_outbox(owner.root, owner.character, client);
                     let _ = tokio::time::timeout(std::time::Duration::from_secs(2), worker).await;
                 }
@@ -921,6 +934,22 @@ fn scenario_with_answer(case: Case) -> TestResult {
                     crate::gameplay_transport::store::LOSE_INBOX_CLAIM_COMMIT_ACK
                         .scope((), serve(&owner, &mut admitted, &command))
                         .await?
+                } else if matches!(case, Case::ClaimHolderWait) {
+                    use crate::gameplay_transport::{HOLDER_TICKET_REGISTERED, fixture_checkout};
+                    let held = fixture_checkout(harness.root.checkout_semantic_pass())?;
+                    let queued = Arc::new(tokio::sync::Notify::new());
+                    let claiming = HOLDER_TICKET_REGISTERED
+                        .scope(Arc::clone(&queued), serve(&owner, &mut admitted, &command));
+                    let handoff = async {
+                        queued.notified().await;
+                        assert_eq!(ledger.lock().expect("ledger").claims, 0, "claim waits for the holder");
+                        held.run(|_, _| Box::pin(async { Ok(()) })).await
+                    };
+                    let (reply, returned) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+                        tokio::join!(claiming, handoff)
+                    }).await?;
+                    returned?;
+                    reply?
                 } else {
                     serve(&owner, &mut admitted, &command).await?
                 };
@@ -1406,7 +1435,8 @@ fn fulfilled_store_blessing_copy_is_visible_through_holdings() -> TestResult {
 async fn store_blessing_holdings(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
-    ledger: &SyncMutex<Ledger>,
+    ledger: &Arc<SyncMutex<Ledger>>,
+    pool: &sqlx::PgPool,
 ) -> TestResult {
     use crate::gameplay_transport::capabilities::OfferedCapability;
     use oteryn_protocol_oteryn::cyclopedia_character::blessings_dialog::{
@@ -1438,7 +1468,36 @@ async fn store_blessing_holdings(
         assert_eq!(result.code, wire::StorePurchaseCode::Accepted);
     }
     assert_eq!(ledger.lock().expect("ledger").receipts, 1);
+    // A blessing is a SERVICE unit. Its decision holds the receipt, so the outbox of
+    // the other units sends nothing for it.
     super::store_fixtures::publish_pending_receipts(owner).await?;
+    assert_eq!(ledger.lock().expect("ledger").receipts, 1);
+    let held = || async {
+        sqlx::query_as::<_, (i64, i64, i64, i64)>(
+            "SELECT (SELECT count(*) FROM store_delivery_receipts),
+                    (SELECT count(*) FROM store_receipt_outbox WHERE acknowledged_at IS NULL),
+                    (SELECT count(*) FROM game_store_service_receipts),
+                    (SELECT count(*) FROM game_store_service_receipts WHERE acknowledged_at IS NULL)",
+        ).fetch_one(pool).await
+    };
+    assert_eq!(held().await?, (1, 0, 1, 1), "the lost acknowledgement keeps the receipt pending");
+    let client = StoreClient::new(
+        Box::new(FakePlatform(ledger.clone())), "oteryn-game/store-consumer".into(),
+    );
+    let acknowledged = async {
+        while held().await? != (1, 0, 1, 0) {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        Ok::<_, sqlx::Error>(())
+    };
+    tokio::select! {
+        () = crate::gameplay_transport::run_store_receipt_outbox(owner.root, owner.character, client) => {
+            return Err("Store worker exited".into());
+        }
+        result = tokio::time::timeout(std::time::Duration::from_secs(10), acknowledged) => {
+            result.map_err(|_| "the worker did not republish the delivery")??;
+        }
+    }
     {
         let ledger = ledger.lock().expect("ledger");
         assert_eq!(ledger.purchases, 1);

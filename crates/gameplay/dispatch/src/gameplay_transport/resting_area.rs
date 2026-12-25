@@ -95,6 +95,37 @@ impl RestingAreaSessions {
         Ok(())
     }
 
+    /// Move the admitted projection once under the activity transition guard.
+    pub(super) fn transfer_activity(
+        &self,
+        destination: &Self,
+        old: GameSessionId,
+        new: GameSessionId,
+        old_actor: ExactActorRef,
+        new_actor: ExactActorRef,
+    ) -> Result<(), ()> {
+        if std::ptr::eq(self, destination) || old == new {
+            return Err(());
+        }
+        let mut from = self.0.lock().map_err(|_| ())?;
+        let mut to = destination.0.lock().map_err(|_| ())?;
+        if from.get(&old).is_some_and(|held| held.actor != old_actor) {
+            return Err(());
+        }
+        if let Some(held) = to.get(&new) {
+            return if held.actor == new_actor && !from.contains_key(&old) {
+                Ok(())
+            } else {
+                Err(())
+            };
+        }
+        if let Some(mut projection) = from.remove(&old) {
+            projection.actor = new_actor;
+            to.insert(new, projection);
+        }
+        Ok(())
+    }
+
     pub(super) fn install(&self, session: GameSessionId, actor: ExactActorRef, streak: u32) {
         if let Ok(mut sessions) = self.0.lock() {
             sessions.insert(

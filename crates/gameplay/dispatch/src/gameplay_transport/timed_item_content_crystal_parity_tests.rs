@@ -149,14 +149,15 @@ fn i05_crystal_charged_amulet_matches() {
 }
 
 #[test]
-fn death_ring_uses_crystal_active_time_budget() {
+fn death_ring_uses_client_active_time_budget() {
     let controller = native();
     let native = native_state(&controller);
     let definition = typed_of(native, 6299).expect("death ring");
     let equipped = equipped_definition(native, &definition).expect("active death ring");
     assert_eq!(equipped.production_key, key(6300));
     let (budget, target) = facts(native, &definition).expect("active death ring budget");
-    assert_eq!(budget.full.remaining_ms(), Some(480_000));
+    // Client Cyclopedia capture "Total Expire Time": 7 minutes, 30 seconds.
+    assert_eq!(budget.full.remaining_ms(), Some(450_000));
     assert!(target.is_none());
 }
 
@@ -302,6 +303,7 @@ mod t3_rings {
             revision: 1,
             combat_mode: None,
             items: vec![EquippedItem {
+                wear: None,
                 slot,
                 tier: 0,
                 quantity: 1,
@@ -324,6 +326,12 @@ mod t3_rings {
         )
         .expect("player spell state");
         install_conditions(&mut state, &equipment, native);
+        state.install_equipped_wear(vec![crate::spell::cast::EquippedWear::new(
+            movement.item,
+            0,
+            duration_ms,
+            Default::default(),
+        )]);
         (equipment, state)
     }
 
@@ -361,6 +369,7 @@ mod t3_rings {
                 install_conditions(&mut state, &equipment, native);
             }
             let now = second * 1_000_000;
+            state.settle_equipped_wear(now / 1000, false);
             assert!(
                 state
                     .source_take_next_due(now, Default::default())
@@ -392,4 +401,54 @@ mod t3_rings {
     fn healing_ring_regenerates() {
         assert_regeneration(3098, 3100, 450_000, 6, 24);
     }
+}
+
+#[test]
+fn xdecay_worn_crystal_rows_resolve_through_the_equipment_owner()
+-> Result<(), Box<dyn std::error::Error>> {
+    let controller = native();
+    let native = native_state(&controller);
+    let capture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../tools/content-migration/samples/crystal-item-decay-source.json"
+    ))?;
+    let report: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../tools/content-migration/samples/crystal-item-decay-inventory.json"
+    ))?;
+    let rows = capture["records"]
+        .as_array()
+        .ok_or("Crystal decay capture")?;
+    for row in report["records"]
+        .as_array()
+        .ok_or("Crystal decay inventory")?
+    {
+        if row["after"] != "qualified and runnable" || row["projected"] != true {
+            continue;
+        }
+        let active = row["id"].as_u64().ok_or("active id")?;
+        let source = rows
+            .iter()
+            .find(|source| source["id"] == active)
+            .ok_or("source row")?;
+        let Some(base) = source["equip_base"].as_u64() else {
+            continue;
+        };
+        let definition = typed_of(native, u32::try_from(base)?).ok_or("inactive definition")?;
+        let equipped = equipped_definition(native, &definition).ok_or("equipped form")?;
+        assert_eq!(equipped.production_key, key(u32::try_from(active)?));
+        let (budget, target) = facts(native, &definition).ok_or("worn budget")?;
+        let seconds: u64 = match active {
+            // The client Cyclopedia "Total Expire Time" supersedes Crystal.
+            6300 => 450,
+            22766 => 43_200,
+            _ => source["duration"].as_str().ok_or("duration")?.parse()?,
+        };
+        assert_eq!(budget.full.remaining_ms(), Some(seconds * 1_000), "{base}");
+        let target_id: u32 = source["decayTo"].as_str().ok_or("target")?.parse()?;
+        assert_eq!(
+            target.map(|target| target.definition.production_key),
+            (target_id != 0).then(|| key(target_id)),
+            "{base}"
+        );
+    }
+    Ok(())
 }

@@ -120,7 +120,7 @@ impl CreatureAiTable {
                             cell(next),
                             cadence_now,
                         )
-                        .and_then(|duration| duration.checked_mul(if near { 2 } else { 1 }))
+                        .and_then(|duration| duration.checked_mul(step_cost(direction, near)))
                         .and_then(|duration| cadence_now.checked_after(duration))
                         .is_none()
                     {
@@ -171,9 +171,17 @@ impl CreatureAiTable {
             if !step_is_current(runtime, motion, actor, snapshot)
                 || current.and_then(|map| map.resolved) == Some((actor, false))
                 || !admits(cells, blocking, current_map, next)
-                || runtime.position_occupied_by_other(actor, next) != Ok(false)
             {
                 motion.stop();
+                continue;
+            }
+            if runtime.position_occupied_by_other(actor, next) != Ok(false) {
+                // A path runs over another actor only where no short detour exists, so a taken
+                // step means the target cannot be reached (CREATURE-AI-0 §4.3 item 2). Without
+                // this the creature would hold the same target beside one it can attack.
+                let unreachable = motion.route.is_some() && motion.goal.target().is_some();
+                motion.stop();
+                entry.state.unreachable |= unreachable;
                 continue;
             }
             // Crystal monster.cpp:1604-1612 checks for returning players on every
@@ -194,7 +202,7 @@ impl CreatureAiTable {
             let duration =
                 creature_step_duration(runtime, actor, source, ground, cell(next), cadence_now);
             if duration
-                .and_then(|duration| duration.checked_mul(if near { 2 } else { 1 }))
+                .and_then(|duration| duration.checked_mul(step_cost(step, near)))
                 .and_then(|duration| cadence_now.checked_after(duration))
                 .is_none()
             {
@@ -222,11 +230,13 @@ impl CreatureAiTable {
             }
             if let (Ok(after), Some(duration)) = (
                 moved.as_ref(),
-                duration.and_then(|duration| duration.checked_mul(if near { 2 } else { 1 })),
+                duration.and_then(|duration| duration.checked_mul(step_cost(step, near))),
             ) {
                 runtime.record_walk(actor, *after, duration);
             }
-            entry.state.attack_facing = step;
+            motion.last_step_cost = step.pacing_cost();
+            // Crystal201189f game.cpp `internalMoveCreature`: east/west wins on a diagonal.
+            entry.state.read_physical_facing(Some(step.facing()));
             motion.expected = moved.ok();
             if motion.route.is_some() {
                 motion.cursor += 1;
@@ -293,14 +303,15 @@ impl CreatureAiTable {
             }
             let movement = &entry.state.profile.behavior().movement;
             let near = motion.near.evaluate(at, motion.goal);
+            let goal_target = motion.goal.target();
             let Some(step) = motion.choose_step(
                 actor,
                 at,
                 entry.state.profile.targeting().static_attack_chance_ppm,
-                motion
-                    .goal
-                    .target()
-                    .is_none_or(|(_, target)| sight(cells, blocking, current_map, at, target)),
+                |from| {
+                    goal_target
+                        .is_none_or(|(_, target)| sight(cells, blocking, current_map, from, target))
+                },
                 root,
                 |next| {
                     let terrain_admits = match current {
@@ -333,9 +344,13 @@ impl CreatureAiTable {
                 motion.stop();
                 continue;
             };
-            let Some(duration) =
-                creature_step_duration(runtime, actor, source, ground, cell(next), cadence_now)
-                    .and_then(|duration| duration.checked_mul(if near { 2 } else { 1 }))
+            let base =
+                creature_step_duration(runtime, actor, source, ground, cell(next), cadence_now);
+            // Crystal201189f creature.cpp:88-99,1514-1521: the wait carries the
+            // cost of the diagonal step just taken.
+            let Some(duration) = base
+                .and_then(|duration| duration.checked_mul(if near { 2 } else { 1 }))
+                .and_then(|duration| duration.checked_mul(motion.last_step_cost))
             else {
                 motion.stop();
                 continue;
@@ -385,6 +400,18 @@ impl CreatureAiTable {
         }
         self.step_timers = Some(timers);
         None
+    }
+}
+
+/// Crystal201189f creature.cpp:1492-1511: the duration of one step. A diagonal step costs
+/// three base durations and never also the target-nearby double.
+fn step_cost(step: crate::movement::CardinalStep, near: bool) -> u32 {
+    if step.is_diagonal() {
+        step.pacing_cost()
+    } else if near {
+        2
+    } else {
+        1
     }
 }
 

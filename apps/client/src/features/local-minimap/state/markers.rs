@@ -110,12 +110,10 @@ impl Minimap {
             || !(0..=65_535).contains(&y)
             || !(0..=15).contains(&floor)
             || usize::from(color) >= Marker::ICONS.len()
-            || label.trim().is_empty()
-            || label.len() > 128
-            || label.chars().any(char::is_control)
+            || !valid_marker_description(&label)
         {
             return Err(io::Error::other(tr!(
-                "Use map coordinates 0-65535, floor 0 to 15 and a label of 1-128 bytes"
+                "Use map coordinates 0-65535, floor 0 to 15 and a label of up to 128 bytes"
             )));
         }
         self.change_marker(
@@ -131,13 +129,23 @@ impl Minimap {
         )?;
         Ok(())
     }
-    /// `Misc.: Create Mark`: adds a default-labelled marker at `own`. Returns `false` and leaves
-    /// the map unchanged when a marker already sits there, so the caller opens it for editing.
+    /// `Misc.: Create Mark`: opens the mark editor at `at`; nothing is stored until the
+    /// player confirms the editor, as in the Global client.
+    pub(in crate::play) fn request_marker_edit(&mut self, at: (i32, i32, i16)) {
+        match self.check_marker_target(at, self.path().as_deref()) {
+            Ok(()) => self.pending_edit = Some(at),
+            Err(error) => self.feedback = error.to_string(),
+        }
+    }
+
+    /// Inserts a default-labelled marker at `own` for tests that exercise the cache directly.
+    /// Returns `false` and leaves the map unchanged when a marker already sits there.
+    #[cfg(test)]
     pub fn create_mark_at(&mut self, own: (i32, i32, i16)) -> io::Result<bool> {
         let (x, y, floor) = own;
         if !cache_position(i32::from(floor), x, y) {
             return Err(io::Error::other(tr!(
-                "Use map coordinates 0-65535, floor 0 to 15 and a label of 1-128 bytes"
+                "Use map coordinates 0-65535, floor 0 to 15 and a label of up to 128 bytes"
             )));
         }
         self.change_marker(
@@ -159,10 +167,22 @@ impl Minimap {
         Ok(())
     }
 
-    pub(in crate::play) fn has_quest_marker(&self, position: (i32, i32, i16)) -> bool {
-        self.quest_markers
-            .iter()
-            .any(|m| (m.x, m.y, m.floor) == position)
+    /// Only the server's mark is there. The player's own mark on the same tile stays editable.
+    pub(in crate::play) fn only_quest_marker(&self, position: (i32, i32, i16)) -> bool {
+        let at = |marks: &[Marker]| marks.iter().any(|m| (m.x, m.y, m.floor) == position);
+        at(&self.quest_markers) && !at(&self.markers)
+    }
+
+    fn check_marker_target(&self, position: (i32, i32, i16), path: Option<&Path>) -> io::Result<()> {
+        if let Some(path) = path {
+            self.require_cache_owner(path)?;
+        } else if self.world.is_some() {
+            return Err(io::Error::other("Minimap storage is unavailable"));
+        }
+        if self.only_quest_marker(position) {
+            return Err(io::Error::other("Quest markers are supplied by the server"));
+        }
+        Ok(())
     }
 
     fn change_marker(
@@ -172,14 +192,7 @@ impl Minimap {
         create_only: bool,
     ) -> io::Result<bool> {
         let path = self.path();
-        if let Some(path) = &path {
-            self.require_cache_owner(path)?;
-        } else if self.world.is_some() {
-            return Err(io::Error::other("Minimap storage is unavailable"));
-        }
-        if self.has_quest_marker(position) {
-            return Err(io::Error::other("Quest markers are supplied by the server"));
-        }
+        self.check_marker_target(position, path.as_deref())?;
         let at_position = |marker: &Marker| (marker.x, marker.y, marker.floor) == position;
         let index = self.markers.iter().position(at_position);
         let current = index.map(|index| &self.markers[index]);

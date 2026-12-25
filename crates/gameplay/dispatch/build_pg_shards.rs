@@ -50,14 +50,13 @@ pub fn configure(root: &Path, out: &Path) -> Result<(), Box<dyn Error>> {
     let static_owner = root.join("src/gameplay_transport/monk_save_postgres_tests.rs");
     emit_cargo_directive("rerun-if-changed", static_owner.display());
     let mounts = out.join("postgres_tests_mounts.rs");
+    let support_mounts = out.join("postgres_test_support_mounts.rs");
+    let support_source = fs::read_to_string(&support_mounts)?;
+    let support = Support::load(&support_source)?;
+    let owner_needs = support.needs(&static_owner)?;
     if separate_units && shard == 1 {
         fs::write(mounts, "")?;
-        let support_mounts = out.join("postgres_test_support_mounts.rs");
-        let support = fs::read_to_string(&support_mounts)?;
-        fs::write(
-            support_mounts,
-            primary_support_mounts(&static_owner, &support)?,
-        )?;
+        fs::write(support_mounts, support.mounts(&owner_needs))?;
         return Ok(());
     }
     let first_family_shard = if separate_units { 2 } else { 1 };
@@ -65,6 +64,9 @@ pub fn configure(root: &Path, out: &Path) -> Result<(), Box<dyn Error>> {
     let mut groups = Vec::new();
     let mut reward_claim_group = Vec::new();
     let mut reward_claim_bytes = 0;
+    // The dragon essence case runs through the all-charms outgoing scenario.
+    let mut outgoing_charm_group = Vec::new();
+    let mut outgoing_charm_bytes = 0;
     let mut lines = source.lines();
     while let Some(path_line) = lines.next() {
         let module = lines.next().ok_or("expected a module after #[path]")?;
@@ -85,6 +87,12 @@ pub fn configure(root: &Path, out: &Path) -> Result<(), Box<dyn Error>> {
         {
             reward_claim_group.push((path_line, module));
             reward_claim_bytes += bytes;
+        } else if matches!(
+            module,
+            "mod all_charms_dragon_essence;" | "mod all_charms_outgoing;"
+        ) {
+            outgoing_charm_group.push((path_line, module));
+            outgoing_charm_bytes += bytes;
         } else {
             groups.push((bytes, vec![(path_line, module)]));
         }
@@ -92,52 +100,211 @@ pub fn configure(root: &Path, out: &Path) -> Result<(), Box<dyn Error>> {
     if !reward_claim_group.is_empty() {
         groups.push((reward_claim_bytes, reward_claim_group));
     }
-    groups.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1[0].1.cmp(b.1[0].1)));
-
-    // Reserve room for the explicit test mounts in the primary shard. Common support is
-    // the same size in every shard and does not affect assignment.
-    let mut sizes = vec![0; count - first_family_shard + 1];
-    if !separate_units {
-        sizes[0] = source_bytes(&static_owner)?;
+    if !outgoing_charm_group.is_empty() {
+        groups.push((outgoing_charm_bytes, outgoing_charm_group));
     }
-    let mut kept = Vec::new();
-    for (bytes, group) in groups {
-        let lightest = (0..sizes.len())
-            .min_by_key(|&i| (sizes[i], i))
-            .ok_or("expected at least one shard")?;
-        sizes[lightest] += bytes;
-        if lightest + first_family_shard == shard {
-            kept.extend(group);
+    let mut families = Vec::new();
+    for (bytes, mounts) in groups {
+        let mut needs = owner_needs.clone();
+        for (path_line, _) in &mounts {
+            let (path, _) = path_attribute(path_line).ok_or("expected a mount path")?;
+            needs.extend(support.needs(Path::new(path))?);
         }
+        families.push(Family {
+            bytes,
+            support_bytes: support.bytes(&needs),
+            needs,
+            mounts,
+        });
     }
-    kept.sort_unstable();
-    let mounts_text: String = kept
+    // Reserve room for the explicit test mounts in the primary shard.
+    let mut reserved = vec![0; count - first_family_shard + 1];
+    if !separate_units {
+        reserved[0] = source_bytes(&static_owner)?;
+    }
+    let kept = assign_families(&support, families, &reserved)?
+        .into_iter()
+        .nth(shard - first_family_shard)
+        .ok_or("expected at least one shard")?;
+    let mut needs = owner_needs;
+    let mut kept_mounts = Vec::new();
+    for family in kept {
+        needs.extend(family.needs);
+        kept_mounts.extend(family.mounts);
+    }
+    kept_mounts.sort_unstable();
+    let mounts_text: String = kept_mounts
         .into_iter()
         .map(|(path, module)| format!("{path}\n{module}\n"))
         .collect();
     fs::write(mounts, mounts_text)?;
+    fs::write(support_mounts, support.mounts(&needs))?;
     Ok(())
 }
 
-/// Keep the transitive support closure of the static primary test owner.
-fn primary_support_mounts(owner: &Path, support: &str) -> Result<String, Box<dyn Error>> {
-    let mut modules = BTreeMap::new();
-    let mut lines = support.lines();
-    while let Some(attribute) = lines.next() {
-        let (path, _) = path_attribute(attribute).ok_or("expected a support mount path")?;
-        let module = lines
-            .next()
-            .ok_or("expected a support module after #[path]")?;
-        let name = module
-            .strip_prefix("mod ")
-            .and_then(|name| name.strip_suffix(';'))
-            .ok_or("expected a support module declaration")?;
-        modules.insert(name, (Path::new(path), attribute, module));
+/// Test entries that must compile together, with every support module they reach.
+struct Family<'a> {
+    bytes: u64,
+    support_bytes: u64,
+    needs: BTreeSet<&'a str>,
+    mounts: Vec<(&'a str, &'a str)>,
+}
+
+#[derive(Default)]
+struct Shard<'a> {
+    bytes: u64,
+    needs: BTreeSet<&'a str>,
+    families: Vec<usize>,
+}
+
+/// Assign families by the source each shard compiles: its tests and the support they reach.
+///
+/// About half of the families reach one large connected group of support modules. Spreading
+/// them over every shard compiles that group in each of them, so try each number of shards
+/// for those families and keep the split whose largest shard is the smallest.
+fn assign_families<'a>(
+    support: &Support<'a>,
+    mut families: Vec<Family<'a>>,
+    reserved: &[u64],
+) -> Result<Vec<Vec<Family<'a>>>, Box<dyn Error>> {
+    let half = support
+        .modules
+        .values()
+        .map(|module| module.bytes)
+        .sum::<u64>()
+        / 2;
+    families.sort_by(|a, b| {
+        (b.support_bytes > half)
+            .cmp(&(a.support_bytes > half))
+            .then_with(|| b.bytes.cmp(&a.bytes))
+            .then_with(|| a.mounts[0].1.cmp(b.mounts[0].1))
+    });
+    let mut best: Option<(u64, Vec<Shard<'a>>)> = None;
+    for heavy_shards in 1..=reserved.len() {
+        let mut shards: Vec<Shard<'a>> = reserved
+            .iter()
+            .map(|&bytes| Shard {
+                bytes,
+                ..Shard::default()
+            })
+            .collect();
+        for (index, family) in families.iter().enumerate() {
+            let candidates = if family.support_bytes > half {
+                heavy_shards
+            } else {
+                shards.len()
+            };
+            let (total, target) = (0..candidates)
+                .map(|i| {
+                    let added: u64 = family
+                        .needs
+                        .difference(&shards[i].needs)
+                        .map(|name| support.modules[name].bytes)
+                        .sum();
+                    (shards[i].bytes + family.bytes + added, i)
+                })
+                .min()
+                .ok_or("expected at least one shard")?;
+            shards[target].bytes = total;
+            shards[target].needs.extend(&family.needs);
+            shards[target].families.push(index);
+        }
+        let largest = shards.iter().map(|shard| shard.bytes).max().unwrap_or(0);
+        if best.as_ref().is_none_or(|(bytes, _)| largest < *bytes) {
+            best = Some((largest, shards));
+        }
+    }
+    let (_, shards) = best.ok_or("expected at least one shard")?;
+    let mut families: Vec<Option<Family<'a>>> = families.into_iter().map(Some).collect();
+    Ok(shards
+        .into_iter()
+        .map(|shard| {
+            shard
+                .families
+                .into_iter()
+                .filter_map(|index| families[index].take())
+                .collect()
+        })
+        .collect())
+}
+
+struct SupportModule<'a> {
+    attribute: &'a str,
+    declaration: &'a str,
+    bytes: u64,
+    references: BTreeSet<&'a str>,
+}
+
+/// The generated support mounts and the support modules each of them refers to.
+struct Support<'a> {
+    modules: BTreeMap<&'a str, SupportModule<'a>>,
+}
+
+impl<'a> Support<'a> {
+    fn load(mounts: &'a str) -> Result<Self, Box<dyn Error>> {
+        let mut paths = BTreeMap::new();
+        let mut lines = mounts.lines();
+        while let Some(attribute) = lines.next() {
+            let (path, _) = path_attribute(attribute).ok_or("expected a support mount path")?;
+            let declaration = lines
+                .next()
+                .ok_or("expected a support module after #[path]")?;
+            let name = declaration
+                .strip_prefix("mod ")
+                .and_then(|name| name.strip_suffix(';'))
+                .ok_or("expected a support module declaration")?;
+            paths.insert(name, (Path::new(path), attribute, declaration));
+        }
+        let names: BTreeSet<&'a str> = paths.keys().copied().collect();
+        let mut modules = BTreeMap::new();
+        for (name, (path, attribute, declaration)) in paths {
+            modules.insert(
+                name,
+                SupportModule {
+                    attribute,
+                    declaration,
+                    bytes: source_bytes(path)?,
+                    references: referenced_support(path, &names)?,
+                },
+            );
+        }
+        Ok(Self { modules })
     }
 
+    /// The transitive support closure of one test owner.
+    fn needs(&self, owner: &Path) -> Result<BTreeSet<&'a str>, Box<dyn Error>> {
+        let names = self.modules.keys().copied().collect();
+        let mut pending: Vec<&'a str> = referenced_support(owner, &names)?.into_iter().collect();
+        let mut needs = BTreeSet::new();
+        while let Some(name) = pending.pop() {
+            if needs.insert(name) {
+                pending.extend(&self.modules[name].references);
+            }
+        }
+        Ok(needs)
+    }
+
+    fn bytes(&self, names: &BTreeSet<&str>) -> u64 {
+        names.iter().map(|name| self.modules[name].bytes).sum()
+    }
+
+    fn mounts(&self, names: &BTreeSet<&str>) -> String {
+        self.modules
+            .iter()
+            .filter(|(name, _)| names.contains(*name))
+            .map(|(_, module)| format!("{}\n{}\n", module.attribute, module.declaration))
+            .collect()
+    }
+}
+
+/// Support modules named by one source file or by any of its child modules.
+fn referenced_support<'a>(
+    path: &Path,
+    names: &BTreeSet<&'a str>,
+) -> Result<BTreeSet<&'a str>, Box<dyn Error>> {
     let mut scanned = BTreeSet::new();
-    let mut kept = BTreeSet::new();
-    let mut pending = vec![owner.to_owned()];
+    let mut references = BTreeSet::new();
+    let mut pending = vec![path.to_owned()];
     while let Some(path) = pending.pop() {
         let path = path.canonicalize()?;
         if !scanned.insert(path.clone()) {
@@ -145,26 +312,11 @@ fn primary_support_mounts(owner: &Path, support: &str) -> Result<String, Box<dyn
         }
         let source = fs::read_to_string(&path)?;
         let dir = path.parent().ok_or("test source must have a parent")?;
-        primary_children(&path, dir, &source, &mut pending)?;
-
-        for name in support_references(&source) {
-            if let Some((&name, &(path, _, _))) = modules.get_key_value(name)
-                && kept.insert(name)
-            {
-                pending.push(path.to_owned());
-            }
-        }
+        child_sources(&path, dir, &source, &mut pending)?;
+        references.extend(support_references(&source).filter_map(|name| names.get(name).copied()));
+        emit_cargo_directive("rerun-if-changed", path.display());
     }
-    for path in scanned {
-        if path != owner {
-            emit_cargo_directive("rerun-if-changed", path.display());
-        }
-    }
-    Ok(modules
-        .into_iter()
-        .filter(|(name, _)| kept.contains(*name))
-        .map(|(_, (_, path, module))| format!("{path}\n{module}\n"))
-        .collect())
+    Ok(references)
 }
 
 /// A module may be imported under an alias or at the end of a grouped use
@@ -190,7 +342,7 @@ fn support_references(source: &str) -> impl Iterator<Item = &str> {
     qualified.chain(imports.flat_map(|tree| tree.split(|c| !is_identifier(c))))
 }
 
-fn primary_children(
+fn child_sources(
     path: &Path,
     dir: &Path,
     source: &str,

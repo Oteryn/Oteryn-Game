@@ -5,7 +5,7 @@
 mod achievement_tests;
 mod admission;
 mod bounds;
-mod calendar;
+pub(super) mod calendar;
 mod equipped_storage;
 pub use calendar::NpcUtcCalendar;
 mod evaluate;
@@ -19,6 +19,7 @@ pub fn msg_contains(message: &str, keyword: &str) -> bool {
 }
 mod marlin_trophy;
 mod player_name;
+pub(in crate::quest) mod programmes;
 mod questpc2_albinius_source;
 mod questpc2_gerimor_source;
 mod questpc2_gnomus_source;
@@ -166,6 +167,11 @@ pub enum NpcRuleGuard {
         op: NpcComparison,
         value: i64,
     },
+    /// A repeating real-time window, including windows crossing the hour.
+    HourlyWindow {
+        start_minute: u8,
+        end_minute: u8,
+    },
     CalendarMonth {
         value: u8,
     },
@@ -185,6 +191,10 @@ pub enum NpcRuleGuard {
     },
     Sex {
         value: u8,
+    },
+    CyclopediaAreas {
+        areas: Vec<u32>,
+        minimum: usize,
     },
     Outfit {
         look_type: u16,
@@ -260,6 +270,12 @@ pub enum NpcRuleEffect {
         amount: u64,
         #[serde(default)]
         include_bank: bool,
+    },
+    /// A nonlethal physical hit to the speaker after a committed dialogue transition.
+    DamagePlayer {
+        amount: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tutorial_hint: Option<u8>,
     },
     Experience {
         amount: u64,
@@ -482,10 +498,15 @@ impl NpcRuleCatalog {
                     || (definition.initial != track.initial
                         && !(definition.initial == 0
                             && track.initial == -1
-                            && native
-                                .npc_legacy
-                                .get(&track.quest)
-                                .is_some_and(|(_, defaults)| defaults.get(&track.key) == Some(&0))))
+                            && (native.npc_legacy.get(&track.quest).is_some_and(
+                                |(_, defaults)| defaults.get(&track.key) == Some(&0),
+                            ) || (track.quest
+                                == "oteryn:quest.the_hidden_city_of_beregar_quest"
+                                && native.predecessors.get(&track.quest).is_some_and(|prior| {
+                                    prior
+                                        .iter()
+                                        .any(|entry| entry.defaults.get(&track.key) == Some(&0))
+                                })))))
                     || writes
                         .get(&track.key)
                         .is_some_and(|&(min, max)| definition.min > min || definition.max < max)
@@ -538,24 +559,30 @@ impl NpcRuleCatalog {
             .get_or_init(|| {
                 let mut catalogue = Self::load_embedded()?;
                 let supplemental = Self::from_json_documents(&[
+                    include_str!("../../../../../content/dialogues/quest-rules-supplemental/annual-vintage-cellar.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/ape-city.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/beginning.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/draconia.json"),
+                    include_str!("../../../../../content/dialogues/quest-rules-supplemental/isle-of-evil.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/hunting-tasks.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/gnomally-renown.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/isle-of-evil-travel.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/lost-brother.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/m41-kilmaresh.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/postman.json"),
+                    include_str!("../../../../../content/dialogues/quest-rules-supplemental/q115-kilmaresh-investigation.json"),
+                    include_str!("../../../../../content/dialogues/quest-rules-supplemental/royal-bounacean-advisor.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/questpc2-albinius.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/questpc2-gerimor.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/questpc2-gnomus.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/questpc2-oldrak.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/questpc2-henricus.json"),
+                    include_str!("../../../../../content/dialogues/quest-rules-supplemental/sea-of-light.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/wrath-city.json"),
                 ])?;
                 catalogue.programs.extend(supplemental.programs);
                 validate::catalogue(&catalogue)?;
+                programmes::check().map_err(NpcRuleError::Invalid)?;
                 catalogue.programs.retain(|p| {
                     p.document.program_key.as_deref() == Some(hidden_threats::PROGRAM)
                         || p.document.program_key.as_deref() == Some(questpc2_oldrak_source::PROGRAM)
@@ -563,47 +590,14 @@ impl NpcRuleCatalog {
                         || p.document.program_key.as_deref() == Some(questpc2_gerimor_source::PROGRAM)
                         || p.document.program_key.as_deref() == Some(questpc2_gnomus_source::PROGRAM)
                         || p.document.program_key.as_deref() == Some(questpc2_henricus_source::PROGRAM)
-                        || p.document.program_key.as_deref()
-                            == Some("oteryn:quest-npc-program.first-dragon-calendar")
-                        || p.document.program_key.as_deref()
-                            == Some("oteryn:quest-npc-program.draconia")
-                        || p.document.program_key.as_deref()
-                            == Some("oteryn:quest-npc-program.citizen-source-sagas")
-                        || p.document.program_key.as_deref()
-                            == Some("oteryn:quest-npc-program.m41_kilmaresh_finale")
-                        || p.document.program_key.as_deref()
-                            == Some("oteryn:quest-npc-program.citizen-source-sagas")
-                        || p.document.program_key.as_deref()
-                            == Some("oteryn:quest-npc-program.hunting-tasks")
-                        || p.document.program_key.as_deref()
-                            == Some("oteryn:quest-npc-program.wrath-city")
                         || matches!(
                             p.document.quest.as_str(),
-                            "oteryn:quest.a_father_s_burden_quest"
-                                | "oteryn:quest.a_pirates_tail"
-                                | "oteryn:quest.adventurers_guild"
-                                | "oteryn:quest.blood_brothers_quest"
-                                | "oteryn:quest.dangerous_depths_quest"
-                                | "oteryn:quest.elemental_spheres_quest"
-                                | "oteryn:quest.bigfoot_s_burden_quest"
-                                | "oteryn:quest.hero_of_rathleton_quest"
-                                | "oteryn:quest.hot_cuisine_quest"
-                                | "oteryn:quest.in_service_of_yalahar_quest"
-                                | "oteryn:quest.the_ape_city_quest"
-                                | "oteryn:quest.the_beginning_quest"
-                                | "oteryn:quest.the_paradox_tower_quest"
-                                | "oteryn:quest.marlin_trophy_quest"
-                                | "oteryn:quest.the_djinn_war_efreet_faction"
-                                | "oteryn:quest.the_djinn_war_marid_faction"
-                                | "oteryn:quest.the_white_raven_monastery_quest"
-                                | "oteryn:quest.the_dream_courts_quest"
-                                | "oteryn:quest.the_hidden_city_of_beregar_quest"
-                                | super::isle_of_evil::QUEST
-                                | "oteryn:quest.the_order_of_the_stag_quest"
-                                | "oteryn:quest.spike_task"
-                                | "oteryn:quest.the_postman_missions_quest"
-                                | "oteryn:quest.tower_defence_quest"
-                                | "oteryn:quest.troll_sabotage_quest"
+                            teleport::ANNUAL_AUTUMN_VINTAGE | super::isle_of_evil::QUEST
+                        )
+                        || programmes::listed(
+                            programmes::Kind::Runtime,
+                            &p.document.quest,
+                            p.document.program_key.as_deref(),
                         )
                 });
                 let authored = Self::from_json_documents(AUTHORED_NPC_RULE_PROGRAMS)?;
@@ -649,24 +643,86 @@ impl NpcRuleCatalog {
         self.plan_with_native(input, &BTreeMap::new())
     }
 
+    /// Whether this talk can reach a rule that uses persisted map discovery.
+    pub fn needs_cyclopedia(&self, npc: &str, message: &str) -> bool {
+        evaluate::reaches(self, npc, message, |rule| {
+            rule.guards
+                .iter()
+                .any(|guard| matches!(guard, NpcRuleGuard::CyclopediaAreas { .. }))
+        })
+    }
+
+    /// Whether this talk can reach a rule that uses the Character's outfits or sex.
+    pub fn needs_appearance(&self, npc: &str, message: &str) -> bool {
+        evaluate::reaches(self, npc, message, |rule| {
+            rule.guards.iter().any(|guard| {
+                matches!(
+                    guard,
+                    NpcRuleGuard::Outfit { .. } | NpcRuleGuard::Sex { .. }
+                )
+            }) || rule.effects.iter().any(|effect| {
+                matches!(
+                    effect,
+                    NpcRuleEffect::Outfit { .. } | NpcRuleEffect::OutfitAddon { .. }
+                )
+            })
+        })
+    }
+
+    /// Whether this talk can reach a rule that is more than a reply on held facts: one that
+    /// compares custody, moves value or changes a stored track.
+    pub fn needs_custody(&self, npc: &str, message: &str) -> bool {
+        evaluate::reaches(self, npc, message, |rule| {
+            rule.completes
+                || !rule.guards.iter().all(|guard| {
+                    matches!(
+                        guard,
+                        NpcRuleGuard::Storage { .. }
+                            | NpcRuleGuard::StorageTime { .. }
+                            | NpcRuleGuard::CalendarMonth { .. }
+                            | NpcRuleGuard::CalendarWindow { .. }
+                            | NpcRuleGuard::Level { .. }
+                            | NpcRuleGuard::Vocation { .. }
+                            | NpcRuleGuard::Premium { .. }
+                            | NpcRuleGuard::CyclopediaAreas { .. }
+                    )
+                })
+                || !rule.effects.iter().all(|effect| {
+                    matches!(
+                        effect,
+                        NpcRuleEffect::SetTopic { .. } | NpcRuleEffect::EndConversation { .. }
+                    )
+                })
+        })
+    }
+
     /// Storage-only owner: every reached guard must be storage-owned, including
     /// guards of skipped branches. Unowned effects refuse the entire operation.
     pub fn plan_storage(
         &self,
         input: &NpcRuleInput<'_>,
     ) -> Result<Option<NpcRulePlan>, NpcRuleError> {
-        evaluate::plan(self, input, &BTreeMap::new(), true)
+        self.plan_storage_with_areas(input, None)
+    }
+
+    pub fn plan_storage_with_areas(
+        &self,
+        input: &NpcRuleInput<'_>,
+        completed_areas: Option<&std::collections::BTreeSet<u32>>,
+    ) -> Result<Option<NpcRulePlan>, NpcRuleError> {
+        evaluate::plan_with_areas(self, input, true, completed_areas)
     }
 
     /// Gnomelvis owns seven independent four-way draws when starting the soul melody.
     pub fn plan_storage_with_soul_melody(
         &self,
         input: &NpcRuleInput<'_>,
+        completed_areas: Option<&std::collections::BTreeSet<u32>>,
         mut draw: impl FnMut(u8) -> Option<u8>,
     ) -> Result<Option<NpcRulePlan>, NpcRuleError> {
         const START: &str = "oteryn:quest-npc/bigfoot_s_burden_quest/gnomelvis/musical-start-True";
 
-        match self.plan_storage(input) {
+        match self.plan_storage_with_areas(input, completed_areas) {
             Err(NpcRuleError::MissingNativeResolution(rule)) if rule == START => {
                 let tones = (1..=7)
                     .map(|note| -> Result<_, NpcRuleError> {
@@ -812,23 +868,12 @@ impl NpcRuleCatalog {
 // These source programmes extend a definition already served by another owner.
 // Retain its exact predecessor even when its track is absent from the donor import.
 fn additive_legacy_owner(program: &NpcRuleProgram) -> bool {
+    let quest = program.document.quest.as_str();
+    let key = program.document.program_key.as_deref();
     program.document.schema == 1
-        && matches!(
-            (
-                program.document.quest.as_str(),
-                program.document.program_key.as_deref(),
-            ),
-            ("oteryn:quest.elemental_spheres_quest", None)
-                | ("oteryn:quest.troll_sabotage_quest", None)
-                | (
-                    super::isle_of_evil::QUEST,
-                    Some("oteryn:quest-npc-program.isle-of-evil-travel")
-                )
-                | (
-                    "oteryn:quest.outfit_and_addon_quests",
-                    Some("oteryn:quest-npc-program.citizen-source-sagas")
-                )
-        )
+        && (quest == super::isle_of_evil::QUEST
+            && key == Some("oteryn:quest-npc-program.isle-of-evil-travel")
+            || programmes::listed(programmes::Kind::AdditiveLegacy, quest, key))
 }
 
 /// Extend native bounds only for source writes; preserve existing absent values.
@@ -842,10 +887,8 @@ pub(super) fn extend(
     for program in source.programs() {
         let quest = &program.document.quest;
         if program.document.schema == 1
-            && !matches!(
-                quest.as_str(),
-                "oteryn:quest.draconia_quest" | "oteryn:quest.the_order_of_the_stag_quest"
-            )
+            && quest != super::sea_serpent::QUEST
+            && !programmes::listed(programmes::Kind::NoLegacyDefinition, quest, None)
             && (program
                 .document
                 .tracks
@@ -884,6 +927,13 @@ pub(super) fn extend(
                             && source_tracks.get(&track.key) == original.as_ref()))
                 {
                     return Err(format!("NPC source track conflict: {}", track.key));
+                }
+                // The Cave Spider entry is lowered before the NPC programme.
+                // Keep the programme's previously published rescue track range.
+                if program.document.program_key.as_deref() == Some(hidden_threats::PROGRAM)
+                    && track.key == hidden_threats::RESCUE_MISSION
+                {
+                    native.max = native.max.max(track.max);
                 }
                 // Keep the old catalogue's absent value for every existing native
                 // consumer. Only source NPC planning uses its donor absent value.
@@ -943,6 +993,44 @@ pub(super) fn extend(
     active.predecessors = predecessors;
     completion_predecessors::register(&mut active, source)?;
     Ok(active)
+}
+
+/// Preserve the active Alyxo-era definition, including the already installed
+/// world callbacks. The investigation adds only its binding and three tracks.
+pub(super) fn retain_kilmaresh_predecessor(
+    catalogue: &mut super::QuestStateCatalogue,
+) -> Result<(), String> {
+    const QUEST: &str = "oteryn:quest.kilmaresh_quest";
+    let program = NpcRuleCatalog::runtime()
+        .map_err(|error| error.to_string())?
+        .programs()
+        .iter()
+        .find(|program| {
+            program.document.program_key.as_deref()
+                == Some("oteryn:quest-npc-program.kilmaresh-investigation")
+        })
+        .ok_or("missing Kilmaresh investigation program")?;
+    let mut transitions = catalogue.transitions.clone();
+    transitions
+        .remove(&admission::binding_key(program))
+        .ok_or("missing Kilmaresh investigation binding")?;
+    let mut tracks = catalogue.tracks.clone();
+    for suffix in ["third/recovering", "fourth/moe", "fourth/moe_timer"] {
+        let key = format!("oteryn:quest-progress/crystalserver/kilmaresh/{suffix}");
+        tracks
+            .remove(&key)
+            .ok_or("missing Kilmaresh investigation track")?;
+    }
+    let hash = super::definition_hash(QUEST, &tracks, &transitions);
+    catalogue
+        .predecessors
+        .entry(QUEST.into())
+        .or_default()
+        .push(super::NpcDefinitionPredecessor {
+            hash,
+            defaults: BTreeMap::new(),
+        });
+    Ok(())
 }
 
 /// Return the primary predecessor hash registered by NPC lowering.

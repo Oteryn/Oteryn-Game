@@ -699,7 +699,7 @@ async fn riddle(
 
 async fn journal(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: AdmittedSession,
+    admitted: &mut AdmittedSession,
     index: u32,
 ) -> TestResult {
     let payload =
@@ -715,8 +715,15 @@ async fn journal(
     .map_err(debug)?;
     let mut framed = u32::try_from(command.len())?.to_be_bytes().to_vec();
     framed.extend(command);
-    let (_, output) =
-        super::weather_wire_fixtures::fixture_access::serve_input(owner, admitted, &framed).await?;
+    let (end, output) = super::weather_wire_fixtures::fixture_access::serve_input_session(
+        owner, *admitted, &framed,
+    )
+    .await?;
+    let ConnectionEnd::AdmittedThenDisconnected(next) = end else {
+        return Err(format!("journal transport ended {end:?}").into());
+    };
+    // The query used a command id; a caller that reconnects needs the advanced continuity.
+    *admitted = next;
     let mut frames = output.as_slice();
     while !frames.is_empty() {
         let frame = crate::gameplay_transport::tcp_tls::read_frame(&mut frames).await?;
@@ -882,5 +889,5 @@ pub(super) async fn exercise(
     );
     assert_eq!(carried(owner, admitted, h).await?, rewards);
     assert!(completed(h).await?);
-    journal(owner, *admitted, journal_index.try_into()?).await
+    journal(owner, admitted, journal_index.try_into()?).await
 }

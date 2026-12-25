@@ -13,7 +13,8 @@ XML = NATIVE / "loot-slice-1-crystal-items.xml"
 SPIRITED_SOIL = NATIVE / "loot-slice-1-spirited-soil-binding.json"
 GLITTERSCALE = "oteryn:creature.glitterscale"
 GLITTERSCALE_BODY = 11589
-CORPSE_ROOTS = {5972, GLITTERSCALE_BODY, 22742}
+PLAIN_CORPSES = {GLITTERSCALE_BODY, 11590}
+CORPSE_ROOTS = {5972, 22742} | PLAIN_CORPSES
 
 
 def creatures(root):
@@ -54,26 +55,6 @@ def project_tables(definitions, tables, facts):
     ]
     shield["probability_ppm"] = 4_000
 
-    # Crystal201189f8 data-global/monster/bosses/glitterscale.lua:70–72.
-    definition = definitions[GLITTERSCALE]
-    key = "oteryn:loot.creature.glitterscale"
-    if definition["loot"] is not None or key in tables:
-        raise ValueError("Glitterscale already has canonical loot")
-    reference = {"family": "Loot", "key": key, "revision": "definition-r1"}
-    definition["loot"] = reference
-    tables[key] = {
-        "identity": reference,
-        "algorithm": "IndependentBernoulliPpm",
-        "entries": [
-            {
-                "item": facts["oteryn:item.tibia.i11550"]["item"],
-                "min_count": 1,
-                "max_count": 1,
-                "probability_ppm": 700_000,
-            },
-        ],
-    }
-
 
 def corpse_profiles(root, source, raw_xml, client, appearances, bindings):
     """Qualify the exact death bodies and every source decay target."""
@@ -88,7 +69,7 @@ def corpse_profiles(root, source, raw_xml, client, appearances, bindings):
     worlds = corpses.world_objects(root, selected)
     for item in sorted(selected):
         definition = definitions[f"oteryn:item.tibia.i{item}"]
-        if item != GLITTERSCALE_BODY:
+        if item not in PLAIN_CORPSES:
             yield corpses.qualify(
                 item,
                 definition,
@@ -100,7 +81,7 @@ def corpse_profiles(root, source, raw_xml, client, appearances, bindings):
                 item in CORPSE_ROOTS,
             )
             continue
-        # The exact Glitterscale Lua uses this fixed appearance as its body.
+        # The pinned Lua uses each fixed appearance as the creature body.
         # Personal rewards allow the body to retain its source non-container form.
         record = source.profile(
             item, xml[item], appearances[item], physics[item], bindings, None
@@ -113,7 +94,7 @@ def corpse_profiles(root, source, raw_xml, client, appearances, bindings):
             or record["semantics"]["container"] != source.NA
             or record["admission"]["legal_destinations"] != ["Ground"]
         ):
-            raise ValueError("GLITTERSCALE_PLAIN_BODY_SOURCE")
+            raise ValueError(f"LOOT_SLICE_PLAIN_BODY_SOURCE:{item}")
         yield from source.bind_profiles(
             {"schema": "OTERYN_NATIVE_ITEM_PROFILES/v1", "records": [record]},
             bindings,

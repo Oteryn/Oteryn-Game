@@ -6,12 +6,48 @@ alone cannot bless changed source semantics. Existing source caches are read
 only; no engine or tool installation is required.
 """
 from pathlib import Path
-import argparse, hashlib, json, re
+import argparse, copy, hashlib, json, re, sys
 import death_event_source as p
 ROOT=Path(__file__).resolve().parents[3]
-EXPECTED_PARENT_ROWS_SHA256='f71d0c8535c7d8f0df8437445953a5d527d172f11653e3d32819591efd3d3adb'
+CORRECTIONS_ROOT=ROOT
+sys.path.insert(0,str(CORRECTIONS_ROOT/'tools/content-migration'))
+from creature_reference_corrections import install_native
+EXPECTED_PARENT_ROWS_SHA256='b1bf9c1bfd96546210bea8160636d8df97b3bfb0455d34418278a5efe86eaab2'
+# At the captured Canary revision the two empty-registration parents name
+# the fresh bodies. The old native capture used their first decay successors.
+FRESH_ROOTTHING_BODIES = {
+ 'oteryn:creature.rootthing_amber_shaper': (48401, 48402),
+ 'oteryn:creature.rootthing_nutshell': (48396, 48397),
+}
 def canonical(value):return json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()
 def sha(raw):return hashlib.sha256(raw).hexdigest()
+
+def qualify_parent_rows(rows):
+ # The reviewed bodies carry the reviewed creature corrections and nothing else.
+ rows = copy.deepcopy(rows)
+ install_native(CORRECTIONS_ROOT, {'records': [{'profile': row['native_profile']} for row in rows]})
+ reviewed = []
+ current = []
+ for row in rows:
+  pair = FRESH_ROOTTHING_BODIES.get(row['native_profile']['target']['key'])
+  if pair is None:
+   reviewed.append(row)
+   current.append(row)
+   continue
+  successor, fresh = ({
+   'family': 'Item', 'key': f'oteryn:item.tibia.i{number}', 'revision': 'definition-r1',
+  } for number in pair)
+  details = row['native_profile']['data']['profile']['details']
+  if details['corpse_item'] not in (successor, fresh):
+   raise ValueError('unexpected Rootthing corpse in ordered death capture')
+  for corpse, destination in ((successor, reviewed), (fresh, current)):
+   rebound = copy.deepcopy(row)
+   rebound['native_profile']['data']['profile']['details']['corpse_item'] = corpse
+   destination.append(rebound)
+ if sha(canonical(reviewed)) != EXPECTED_PARENT_ROWS_SHA256:
+  raise ValueError('ordered source registration/native profile semantics changed')
+ return current
+
 def source_bytes(cache,blob):
  raw=(cache/(blob+'.lua')).read_bytes()
  if hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()!=blob:raise ValueError('source Git blob mismatch')
@@ -83,10 +119,10 @@ def build(cache:Path,tree_path:Path):
          'path':creature['path'],'git_blob':creature['git_blob'],'sha256':sha(raw)},
        'registered_events':parsed['registered_events'],'on_death':parsed['on_death']})
  rows.sort(key=lambda row:row['native_profile']['target']['key'])
+ if qualify_parent_rows(rows) != rows:
+  raise ValueError('ordered death capture needs the fresh Rootthing corpse bindings')
  result={'schema':'OTERYN_W01_ORDERED_NATIVE_DEATH_EVENTS/v1',
     'source_definitions_sha256':native['source_definitions_sha256'],'parents':rows}
- if sha(canonical(rows))!=EXPECTED_PARENT_ROWS_SHA256:
-  raise ValueError('ordered source registration/native profile semantics changed; review required before guard update')
  return result
 
 def outputs(result:dict,output:Path):
@@ -101,8 +137,9 @@ def outputs(result:dict,output:Path):
 def refresh_native_pin(path:Path):
  """Rebind the frozen source capture only when all selected native bodies match."""
  result=json.loads(path.read_bytes())
- if result.get('schema')!='OTERYN_W01_ORDERED_NATIVE_DEATH_EVENTS/v1' or sha(canonical(result['parents']))!=EXPECTED_PARENT_ROWS_SHA256:
+ if result.get('schema')!='OTERYN_W01_ORDERED_NATIVE_DEATH_EVENTS/v1':
   raise ValueError('ordered source registration/native profile semantics changed')
+ result['parents']=qualify_parent_rows(result['parents'])
  native=json.loads((ROOT/'content/creatures/definitions/spell-native-profiles.json').read_bytes())
  main=json.loads((ROOT/'crates/gameplay/content/src/content/native_monster_callback_witness.json').read_bytes())
  if main['source_definitions_sha256']!=native['source_definitions_sha256']:

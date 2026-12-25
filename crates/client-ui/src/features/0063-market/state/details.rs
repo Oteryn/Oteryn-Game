@@ -15,7 +15,7 @@ pub use shortcut::OpenBook;
 /// | --- | --- | --- |
 /// | 1. Reselect, refresh or page the same book | Existing count for the item | Preserve it, including a confirmed sale debit. Replace the offer rows on a correlated book reply. |
 /// | 2. Open a different book or activate a fresh catalogue row | Fresh catalogue stock evidence for that item | Seed the count from the matching row or complete Depot-only evidence. Otherwise start at `Unknown`. |
-/// | 3. Open or reopen from toolbar or Task Board | Market selected and open, details slot free, no trade or shortcut awaiting completion | Bootstrap can refresh the displayed catalogue. An unknown Browse book with a sale entry point reads stock if its lookup can advance. Sales require a resolved positive count. |
+/// | 3. Open or reopen from toolbar or Task Board | Market selected and open, details slot free, no trade or shortcut awaiting completion | Bootstrap can refresh the displayed catalogue. An unknown Browse book with a sale entry point, or one the player chose to sell from, reads stock if its lookup can advance. Sales require a resolved positive count. |
 /// | 4. Fresh catalogue reply includes the retained item | Any tab, including My Offers after Apply | Replace the retained count with the row's units, including zero. |
 /// | 5. Complete exact Depot-only page omits the item | Page zero and no next page | Set `Known(0)`. |
 /// | 6. Search, combined filter or incomplete page omits the item | No applicable stock evidence | Preserve the count. An unknown Browse book can scan Depot-only pages without changing the displayed filter or page. |
@@ -72,6 +72,8 @@ struct BookStock {
     definition: u32,
     count: DepotCount,
     lookup_page: Option<u32>,
+    /// The player asked to sell this book's item, so its stock is worth a lookup.
+    sale_requested: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -118,6 +120,7 @@ impl Details {
             definition,
             count,
             lookup_page: (count == DepotCount::Unknown).then_some(0),
+            sale_requested: false,
         };
     }
 
@@ -304,6 +307,19 @@ fn request_read(
     Some(command)
 }
 
+/// Loads the open book's stock for a sale when neither its rows nor the listed wares did.
+/// Choosing Sell again retries a refused lookup.
+pub fn request_sale_stock(panel: &mut super::MarketPanel) -> bool {
+    let open = panel.view == super::MarketView::Browse && panel.book_definition().is_some();
+    let book = &mut panel.details.book_stock;
+    if !open || book.count != DepotCount::Unknown {
+        return false;
+    }
+    book.sale_requested = true;
+    book.lookup_page.get_or_insert(0);
+    true
+}
+
 /// Select the next read under the same panel lock used to start and settle sales.
 pub fn request_stock_refresh(
     panel: &mut super::MarketPanel,
@@ -325,9 +341,10 @@ pub fn request_stock_refresh(
             || details
                 .items
                 .iter()
-                .any(|ware| ware.definition == book.definition)))
-    .then_some(book.lookup_page)
-    .flatten();
+                .any(|ware| ware.definition == book.definition)
+            || book.sale_requested))
+        .then_some(book.lookup_page)
+        .flatten();
     if !details.catalogue_stock_current && (bootstrap || lookup.is_some()) {
         return request_automatic(
             panel,

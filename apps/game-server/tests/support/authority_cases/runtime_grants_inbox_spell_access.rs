@@ -4,7 +4,7 @@ use crate::bestiary_postgres_harness::{
 use crate::domain::CharacterId;
 use crate::durability::DurabilityRoot;
 use crate::durability::spell_item_transaction::{
-    assert_spell_item_authority_in_transaction, begin_spell_owner_transaction,
+    SpellItemError, assert_spell_item_authority_in_transaction, begin_spell_owner_transaction,
 };
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::spell_privacy::{
@@ -123,39 +123,64 @@ async fn read_exiva(h: &Harness) -> TestResult<ExivaDecision> {
     let permit = SpellLanePermit::of_fresh_scope(fence.runtime_scope).await?;
     let command = CommandRef::new(fence.game_session_id, CommandId::new(1).map_err(debug)?);
     let mut context = (h, recovery, permit);
-    (match h.root.checkout_semantic_pass().checkout_outcome() { oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value), oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy)), oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error), })?
-        .run_with_context(
-            &mut context,
-            move |holder, deadline, (h, recovery, permit)| {
-                Box::pin(async move {
-                    let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
-                    sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
-                        .execute(&mut *tx)
+    (match h.root.checkout_semantic_pass().checkout_outcome() {
+        oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value),
+        oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => {
+            Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy))
+        }
+        oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error),
+    })?
+    .run_with_context(
+        &mut context,
+        move |holder, deadline, (h, recovery, permit)| {
+            Box::pin(async move {
+                let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
+                sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
+                    .execute(&mut *tx)
+                    .await?;
+                let decision = async {
+                    let authority = assert_spell_item_authority_in_transaction(
+                        &mut tx, permit, &h.root, recovery, &h.node, &fence, command, [1; 32],
+                    )
+                    .await?;
+                    let mut preferences = ExivaPreferences::source_initial_preferences();
+                    preferences.allow_all = true;
+                    write_exiva_preferences_in_transaction(&mut tx, &authority, None, &preferences)
                         .await?;
-                    let decision = async {
-                        let authority = assert_spell_item_authority_in_transaction(
-                            &mut tx, permit, &h.root, recovery, &h.node, &fence, command, [1; 32],
-                        )
+                    let decision =
+                        read_exiva_decision_in_transaction(&mut tx, &authority, character).await?;
+                    let mut writer = h.pool.begin().await?;
+                    sqlx::query("SET LOCAL ROLE oteryn_game_control")
+                        .execute(&mut *writer)
                         .await?;
-                        let mut preferences = ExivaPreferences::source_initial_preferences();
-                        preferences.allow_all = true;
-                        write_exiva_preferences_in_transaction(
-                            &mut tx,
-                            &authority,
-                            None,
-                            &preferences,
-                        )
-                        .await?;
-                        read_exiva_decision_in_transaction(&mut tx, &authority, character).await
-                    }
+                    let blocked = sqlx::query(
+                        "SELECT 1 FROM game_character_spell_access
+                             WHERE character_id=encode($1,'hex')::uuid FOR UPDATE NOWAIT",
+                    )
+                    .bind(character.as_slice())
+                    .fetch_one(&mut *writer)
                     .await;
-                    tx.rollback().await?;
-                    Ok(decision)
-                })
-            },
-        )
-        .await?
-        .map_err(|error| debug(error).into())
+                    writer.rollback().await?;
+                    assert_eq!(
+                        blocked
+                            .as_ref()
+                            .err()
+                            .and_then(sqlx::Error::as_database_error)
+                            .and_then(sqlx::error::DatabaseError::code)
+                            .as_deref(),
+                        Some("55P03"),
+                        "the runtime Find Person read must lock the staff-access row",
+                    );
+                    Ok::<_, SpellItemError>(decision)
+                }
+                .await;
+                tx.rollback().await?;
+                Ok(decision)
+            })
+        },
+    )
+    .await?
+    .map_err(|error| Box::<dyn std::error::Error>::from(debug(error)))
 }
 
 async fn try_update_spell_access_identity(h: &Harness) -> TestResult<(Option<String>, String)> {

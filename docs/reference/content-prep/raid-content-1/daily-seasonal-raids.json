@@ -1,0 +1,48 @@
+{
+  "wiki": "https://tibia.fandom.com/wiki/Raid (archived revision 2026-03-20T18:01:39Z, lines numbered with the archive header)",
+  "coordinate_rule": "TibiaWiki Minimap gives region.cell; multiply region by 256 and add cell. The raid rectangle uses the Crystal Cake city-raid radius.",
+  "geometry_fallback": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/a_piece_of_cake_config.lua:392-398 (±3 tiles around each documented city anchor), :107 (20 creatures per city wave)",
+  "lifecycle_fallback": "Crystal data-global/raids/edron/goblins.xml:2-11 and data-global/raids/thais/rats.xml:2-8 specify no timed despawn. Use the legacy until-reset lifecycle.",
+  "grynch_clan_goblin_invasion": {
+    "schedule_source": "admission-evidence/evidence-00000-00121.json:11647-11661; TibiaWiki Raid:72; TibiaWiki Grynch Clan Goblin (archive):45",
+    "wave_source": "TibiaWiki Grynch Clan Goblin (archive):52 documents three waves. Crystal data-global/raids/edron/goblins.xml:4-7 supplies the first-wave delay. Later waves follow TibiaWiki Raid:107 message offsets interpreted as HH:MM, an Oteryn timing choice.",
+    "announcement_source": "admission-evidence/evidence-00000-00121.json:11578-11590; TibiaWiki Raid:107 (three-message sequence, substitute the selected city)",
+    "wave_delays_ms": [1000, 120000, 180000],
+    "announcement_delays_ms": [0, 120000, 180000],
+    "cities": [
+      {"name": "Svargrond", "x": "125.220", "y": "121.169", "floor": 7, "wiki_line": 77},
+      {"name": "Yalahar", "x": "128.83", "y": "122.4", "floor": 7, "wiki_line": 79},
+      {"name": "Carlin", "x": "126.85", "y": "124.45", "floor": 7, "wiki_line": 81},
+      {"name": "Ab'Dendriel", "x": "127.149", "y": "123.175", "floor": 7, "wiki_line": 83},
+      {"name": "Kazordoon", "x": "127.121", "y": "124.176", "floor": 8, "wiki_line": 85},
+      {"name": "Edron", "x": "129.211", "y": "124.93", "floor": 7, "wiki_line": 88},
+      {"name": "Rathleton", "x": "131.70", "y": "124.148", "floor": 6, "wiki_line": 90},
+      {"name": "Thais", "x": "126.113", "y": "125.215", "floor": 7, "wiki_line": 92},
+      {"name": "Venore", "x": "128.191", "y": "125.77", "floor": 6, "wiki_line": 94},
+      {"name": "Darashia", "x": "129.200", "y": "126.167", "floor": 7, "wiki_line": 96},
+      {"name": "Liberty Bay", "x": "126.49", "y": "128.59", "floor": 7, "wiki_line": 99},
+      {"name": "Port Hope", "x": "127.111", "y": "127.247", "floor": 7, "wiki_line": 101},
+      {"name": "Ankrahmun", "x": "129.119", "y": "128.59", "floor": 7, "wiki_line": 103}
+    ]
+  },
+  "undead_jester_invasion": {
+    "schedule_source": "admission-evidence/evidence-00000-00121.json:11806-11818; TibiaWiki Raid:119; daily firing selected in b46-wld-051, scheduler.rs:67-87",
+    "wave_source": "Crystal data-global/raids/thais/rats.xml:3-6 supplies a single city wave and first-wave delay. TibiaWiki Undead Jester (archive):43 documents a city-wide wave centered near the depot.",
+    "announcement_source": "admission-evidence/evidence-00000-00121.json:11742-11757; TibiaWiki Raid:149 (substitute the selected city)",
+    "wave_delays_ms": [1000],
+    "announcement_delays_ms": [0],
+    "cities": [
+      {"name": "Svargrond", "x": "125.218", "y": "121.169", "floor": 7, "wiki_line": 124},
+      {"name": "Yalahar", "x": "128.83", "y": "122.4", "floor": 7, "wiki_line": 126},
+      {"name": "Carlin", "x": "126.58", "y": "124.28", "floor": 7, "wiki_line": 128},
+      {"name": "Ab'Dendriel", "x": "127.140", "y": "123.207", "floor": 7, "wiki_line": 130},
+      {"name": "Kazordoon", "x": "127.120", "y": "124.169", "floor": 8, "wiki_line": 133},
+      {"name": "Edron", "x": "129.167", "y": "124.75", "floor": 7, "wiki_line": 135},
+      {"name": "Thais", "x": "126.113", "y": "125.216", "floor": 7, "wiki_line": 137},
+      {"name": "Darashia", "x": "129.192", "y": "126.160", "floor": 7, "wiki_line": 139},
+      {"name": "Liberty Bay", "x": "126.49", "y": "128.96", "floor": 7, "wiki_line": 142},
+      {"name": "Port Hope", "x": "127.75", "y": "127.240", "floor": 7, "wiki_line": 144},
+      {"name": "Ankrahmun", "x": "129.96", "y": "128.63", "floor": 7, "wiki_line": 146}
+    ]
+  }
+}

@@ -1,4 +1,5 @@
 //! MOUNTTAME: carried item USE on a current creature or map machine.
+mod music_box_cues;
 pub(super) mod quest_objects;
 
 use super::{
@@ -301,6 +302,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         item_target: Option<ItemKey>,
         visible: bool,
     ) -> Result<Option<UseOutcome>, ()> {
+        if intent.use_with_position.is_some() {
+            return self
+                .use_quest_tool_object(actor, command, &intent, source, item_target)
+                .await;
+        }
         let world_object = matches!(intent.use_with_map_item, Some(MapUseTarget::Object(_)));
         let world_machine = self.is_mount_taming_machine(&intent);
         // Machine receipts have their own durable owner. Reconcile them before
@@ -308,13 +314,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !world_machine {
             if world_object
                 && let Some(result) = self
-                    .use_carried_quest_item(actor, command, &intent, source, None, None)
+                    .use_carried_quest_item(actor, command, &intent, source, None, None, false)
                     .await?
             {
                 return Ok(Some(result));
             }
             if let Some(result) = self
-                .use_quest_tool_object(actor, command, &intent, source)
+                .use_quest_tool_object(actor, command, &intent, source, item_target)
                 .await?
             {
                 return Ok(Some(result));
@@ -349,12 +355,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         intent: &UseIntent,
         source: Option<ItemKey>,
+        item_target: Option<ItemKey>,
     ) -> Result<Option<UseOutcome>, ()> {
-        let target = match &intent.use_with_map_item {
-            Some(MapUseTarget::Object(target)) => Some(target),
-            None if intent.use_with.is_none() && intent.use_with_position.is_none() => None,
-            _ => return Ok(None),
-        };
         let source = match (&intent.target, source) {
             (UseTarget::Item(_), Some(ItemKey::Instance(item))) => Some(item),
             (UseTarget::ItemByDefinition(_), None) => None,
@@ -368,6 +370,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         use oteryn_gameplay_quests::quest::world_callbacks::Position;
 
         let callbacks = self.callback_content();
+        let authored_target;
+        let (target, added_key) = match (
+            &intent.use_with_map_item,
+            intent.use_with_position,
+            item_target,
+        ) {
+            (Some(MapUseTarget::Object(target)), _, _) => (Some(target), None),
+            (Some(MapUseTarget::Item(_)), None, Some(ItemKey::MapAdded(key))) => (None, Some(key)),
+            (None, Some(position), _) if source.is_some() => {
+                let Some(target) = fluid_pour_target(map, callbacks, position) else {
+                    return Ok(None);
+                };
+                authored_target = target;
+                (Some(&authored_target), None)
+            }
+            (None, None, _) if intent.use_with.is_none() => (None, None),
+            _ => return Ok(None),
+        };
+        let direct = target.is_none() && added_key.is_none();
         let mut tools = Vec::new();
         if let Some(target) = target {
             let view = super::world_map::MapViewSource {
@@ -385,8 +406,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(None);
             };
             tools.extend(callbacks.iter().filter_map(|callback| {
-                (quest_objects::accepts(callback) && matches(map, callback, resolved.placement_key))
-                    .then_some((callback.item_on_target.as_ref()?, resolved.placement_key))
+                (quest_objects::accepts(callback)
+                    && (intent.use_with_position.is_none()
+                        || callback.effects.pour_fluid.is_some())
+                    && matches(map, callback, resolved.placement_key))
+                .then_some((
+                    callback.item_on_target.as_ref()?,
+                    resolved.placement_key,
+                    callback.effects.pour_fluid,
+                    callback.effects.weapon_destruction.is_some(),
+                ))
+            }));
+        } else if let Some(key) = added_key {
+            tools.extend(callbacks.iter().filter_map(|callback| {
+                (quest_objects::accepts(callback) && matches(map, callback, key)).then_some((
+                    callback.item_on_target.as_ref()?,
+                    key,
+                    callback.effects.pour_fluid,
+                    callback.effects.weapon_destruction.is_some(),
+                ))
             }));
         } else {
             let runtime = self.runtime.lock().await;
@@ -406,10 +444,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if !callback.admits_direct_use(actor_position) {
                     return None;
                 }
-                let position = tile(callback.selector.position?);
-                let ordinal = u8::try_from(callback.selector.ordinal?).ok()?;
-                let key = placement_key(position, ordinal)?;
-                matches(map, callback, key).then_some((callback.item_on_target.as_ref()?, key))
+                let (position, ordinal) = if let Some(anchor) = callback.direct_native_tool_anchor()
+                {
+                    (anchor.position, anchor.ordinal)
+                } else {
+                    (
+                        callback.selector.position?,
+                        u8::try_from(callback.selector.ordinal?).ok()?,
+                    )
+                };
+                let key = placement_key(tile(position), ordinal)?;
+                matches(map, callback, key).then_some((
+                    callback.item_on_target.as_ref()?,
+                    key,
+                    callback.effects.pour_fluid,
+                    callback.effects.weapon_destruction.is_some(),
+                ))
             }));
         }
         if tools.is_empty() {
@@ -418,11 +468,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(fence) = command.item_fence else {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         };
-        let inventory = self
-            .root
-            .read_item_use_inventory(self.character, self.holder, fence)
-            .await
-            .map_err(|_| ())?;
+        // The receipt read above has just given the holder back, so another owner can
+        // hold it now. Wait for it before any write instead of refusing the USE.
+        let retry = super::AdmissionRetryBudget::for_command(self.root);
+        let inventory = super::item_craft::retry_item_use_holder(&retry, async || {
+            self.root
+                .read_item_use_inventory(self.character, self.holder, fence)
+                .await
+        })
+        .await
+        // Nothing is written yet: a holder busy to the end repeats the command, any other
+        // failed read is an ordinary refusal.
+        .map_err(|error| {
+            if let crate::durability::item_use::ItemUseError::Unavailable(error) = error {
+                crate::gameplay_transport::command_write::record_prewrite_read_error(&error);
+            }
+        })?;
+        drop(retry);
         let selected = inventory
             .backpack
             .iter()
@@ -431,9 +493,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map(|entry| &entry.item)
             .chain(&inventory.equipment)
             .find_map(|item| {
-                let (required, key) = tools.iter().copied().find(|(required, _)| {
-                    quest_objects::is_required_tool(required, &item.definition.production_key)
-                })?;
+                let (required, key, _, roll) =
+                    tools.iter().copied().find(|(required, _, fluid, _)| {
+                        quest_objects::is_required_tool(required, &item.definition.production_key)
+                            && fluid.is_none_or(|subtype| {
+                                source == Some(item.item_instance_id)
+                                    && inventory.fluids.get(&item.item_instance_id)
+                                        == Some(&subtype)
+                            })
+                    })?;
                 let definition = self
                     .active_generation
                     .and_then(crate::content::ActiveGeneration::native_gameplay)
@@ -451,12 +519,47 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     item.item_instance_id,
                     definition,
                 )
-                .then_some((item, required, key))
+                .then_some((item, required, key, roll))
             });
-        let Some((selected, required, key)) = selected else {
-            return Ok(target.map(|_| outcome(UseDisposition::NothingToUse)));
+        let Some((selected, required, key, roll)) = selected else {
+            if tools
+                .iter()
+                .all(|(tool, _, _, _)| super::world_respawns::timira_water::is_dump_tool(tool))
+            {
+                return Ok(None);
+            }
+            // A different liquid retains the ordinary map-fluid route.
+            return Ok(
+                (target.is_some() && tools.iter().any(|(_, _, fluid, _)| fluid.is_none()))
+                    .then(|| outcome(UseDisposition::NothingToUse)),
+            );
         };
-        let direct = target.is_none();
+        let weapon_attack = if roll {
+            let definition = &selected.definition;
+            let attack = super::house_destroy::item_id(definition)
+                .filter(|id| super::house_furnishing::is_destroy_weapon(*id))
+                .and_then(|_| {
+                    self.active_generation?
+                        .native_gameplay()?
+                        .item_policy(&definition.production_key, &definition.revision_ref)
+                })
+                .and_then(|policy| {
+                    use crate::content::ReferenceItemField::Known;
+                    let Known(weapon) = &policy.record().semantics.weapon else {
+                        return None;
+                    };
+                    let Known(attack) = weapon.attack else {
+                        return None;
+                    };
+                    Some(attack.0)
+                });
+            let Some(attack) = attack else {
+                return Ok(Some(outcome(UseDisposition::NothingToUse)));
+            };
+            Some(attack)
+        } else {
+            None
+        };
         let derived_target;
         let target = if let Some(target) = target {
             target
@@ -469,8 +572,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             &derived_target
         };
-        let intent =
-            oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent).map_err(|_| ())?;
+        // The durable owner binds a poured vessel to the exact resolved base object.
+        let intent = if intent.use_with_position.is_some() {
+            encode_item_use_intent(&UseIntent {
+                use_with_position: None,
+                use_with_map_item: Some(MapUseTarget::Object(target.clone())),
+                ..intent.clone()
+            })
+        } else {
+            encode_item_use_intent(intent)
+        }
+        .map_err(|_| ())?;
         Ok(self
             .use_quest_callback_with_tool(
                 actor,
@@ -484,6 +596,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     selected_tool: required
                         .selected_instance
                         .then_some((selected.item_instance_id, intent)),
+                    weapon_attack,
                 },
             )
             .await)
@@ -809,6 +922,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .map_err(|_| reject)?,
         );
+        #[cfg(feature = "qualification-taming")]
+        let draw = if qualification_draw::consume(fence, command_ref) {
+            super::operator_event("event=qualification_taming_draw");
+            0
+        } else {
+            draw
+        };
         let event = AchievementSourceEvent {
             kind: "mount_taming".into(),
             event_id: transaction_id.to_vec(),
@@ -824,6 +944,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 source: event.clone(),
             })
             .collect();
+        let station_escape_generation = if let Some((_, target)) = creature_target
+            && rule.creature_key == "oteryn:creature.wild_horse"
+        {
+            let rule = crate::durability::world_event::creature_cycle::HORSE_STATION;
+            let identity = runtime
+                .raid_identity_for_actor(target)
+                .map_err(|_| reject)?;
+            runtime
+                .creature_cycle(rule.key)
+                .filter(|cursor| {
+                    cursor.escaped && identity.is_some_and(|id| id.firing_id == cursor.firing_id)
+                })
+                .map(|cursor| cursor.generation)
+        } else {
+            None
+        };
         let request = MountTamingRequest {
             item: ItemUseRequest {
                 kind: ItemUseKind::MountTaming,
@@ -862,6 +998,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .target_item_key
                 .clone()
                 .unwrap_or_else(|| rule.creature_key.clone()),
+            station_escape_generation,
             cosmetics: cosmetics.clone(),
             draw,
             achievements,
@@ -913,6 +1050,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let attempted = result.as_ref().ok().and_then(|receipt| receipt.as_ref());
         if let Some(subject) = &retained.subject {
             let mut runtime = self.runtime.lock().await;
+            // Crystal music_box.lua: the tamed creature's cue, captured before its removal.
+            let cues = if attempted.map(|receipt| receipt.outcome) == Some(0) {
+                self.bundle_map().and_then(|map| {
+                    music_box_cues::capture(&runtime, subject.actor, rule)
+                        .map(|speech| (&map.facts, speech))
+                })
+            } else {
+                None
+            };
             if subject
                 .settle(&mut runtime, attempted.map(|receipt| receipt.outcome))
                 .is_none()
@@ -922,6 +1068,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Err(None);
                 }
                 return Err(reject);
+            }
+            if let Some((facts, speech)) = cues {
+                music_box_cues::publish(facts, speech);
             }
         }
         match result {
@@ -945,6 +1094,61 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
+#[cfg(feature = "qualification-taming")]
+pub use qualification_draw::arm as arm_qualification_taming_draw;
+
+#[cfg(feature = "qualification-taming")]
+pub(super) mod qualification_draw {
+    use crate::durability::item_transfer::CurrentCharacterItemFence;
+    use crate::foundation::CommandRef;
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    struct Draw {
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        expires: Instant,
+    }
+
+    static NEXT: Mutex<Option<Draw>> = Mutex::new(None);
+
+    /// Arms the fixture draw after the node has checked its disposable config and the
+    /// dedicated character's current fence. Only one request may be outstanding.
+    pub fn arm(fence: CurrentCharacterItemFence, command: CommandRef) -> bool {
+        let Ok(mut next) = NEXT.lock() else {
+            return false;
+        };
+        let now = Instant::now();
+        if command.game_session_id() != fence.game_session_id
+            || next.as_ref().is_some_and(|draw| now < draw.expires)
+        {
+            return false;
+        }
+        *next = Some(Draw {
+            fence,
+            command,
+            expires: now + Duration::from_secs(30),
+        });
+        true
+    }
+
+    pub(in crate::gameplay_transport) fn consume(
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+    ) -> bool {
+        let Ok(mut next) = NEXT.lock() else {
+            return false;
+        };
+        if next.as_ref().is_some_and(|draw| {
+            draw.fence == fence && draw.command == command && Instant::now() < draw.expires
+        }) {
+            next.take();
+            return true;
+        }
+        false
+    }
+}
+
 fn draw(draw: u64) -> u64 {
     #[cfg(test)]
     if let Some(injected) = test_draw::take() {
@@ -952,6 +1156,48 @@ fn draw(draw: u64) -> u64 {
     }
     draw
 }
+
+/// Resolve a bare-ground click only for an exact authored fluid-pour selector.
+fn fluid_pour_target(
+    map: &crate::map::boot::BundleMap,
+    callbacks: &[oteryn_gameplay_quests::quest::world_callbacks::Callback],
+    position: oteryn_protocol_oteryn::actor_spell::SpellTargetPosition,
+) -> Option<oteryn_protocol_oteryn::world_object::WorldObjectTarget> {
+    use crate::map::{
+        overlay::TilePos,
+        view::{MapFacts, placement_key},
+    };
+    use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
+    let floor = i8::try_from(position.floor)
+        .ok()?
+        .checked_abs()?
+        .checked_neg()?;
+    let at = TilePos {
+        x: position.x.try_into().ok()?,
+        y: position.y.try_into().ok()?,
+        floor,
+    };
+    let mut candidates = callbacks.iter().filter_map(|callback| {
+        callback.effects.pour_fluid?;
+        let source = callback.selector.native.as_ref()?;
+        if (source.position.x, source.position.y, source.position.floor) != (at.x, at.y, at.floor) {
+            return None;
+        }
+        let key = placement_key(at, source.ordinal)?;
+        super::quest_callbacks::matches(map, callback, key).then_some(key)
+    });
+    let key = candidates.next()?;
+    if candidates.any(|other| other != key) {
+        return None;
+    }
+    let mut placement = map.overlay.base().digest().to_vec();
+    placement.extend_from_slice(&key.to_be_bytes());
+    Some(WorldObjectTarget {
+        placement,
+        expected_revision: map.facts.object_revision(key),
+    })
+}
+
 #[cfg(test)]
 pub(super) mod test_draw {
     use std::cell::Cell;

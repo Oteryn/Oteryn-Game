@@ -46,6 +46,17 @@ impl NativeSummonCatalog {
         digest: [u8; 32],
         member: impl Fn(&Ref) -> bool,
     ) -> Result<Self, SummonError> {
+        Self::qualify_source(parent, summons, profiles, digest, member, true)
+    }
+
+    fn qualify_source<'a>(
+        parent: &Ref,
+        summons: &crate::content::ProjectV2Summons,
+        profiles: impl IntoIterator<Item = (&'a Ref, &'a Data)>,
+        digest: [u8; 32],
+        member: impl Fn(&Ref) -> bool,
+        native: bool,
+    ) -> Result<Self, SummonError> {
         let mut index = BTreeMap::new();
         for (reference, data) in profiles {
             if index.insert(reference, data).is_some() {
@@ -57,14 +68,16 @@ impl NativeSummonCatalog {
             || summons.entries.len() > 8
             || !(1..=16).contains(&summons.max_summons)
             || summons.entries.iter().any(|entry| {
-                !targets.insert(&entry.creature)
-                    || entry.interval_ms == 0
+                entry.interval_ms == 0
                     || entry.chance_ppm > 1_000_000
                     || !(1..=16).contains(&entry.count)
+                    || (!native && !targets.insert(&entry.creature))
             })
         {
             return Err(SummonError::InvalidSource);
         }
+        // Native source slots have independent rolls and replay identities.
+        // Facts still read the live count by creature key for every slot.
         let entries = summons
             .entries
             .iter()
@@ -122,6 +135,26 @@ impl NativeSummonCatalog {
         draft: &ProjectV2Draft,
         loader_digest: [u8; 32],
     ) -> Result<Self, SummonError> {
+        Self::qualify_project(runtime, parent, draft, loader_digest, false)
+    }
+
+    /// Use with a project definition closure qualified by the native loader.
+    pub fn from_native_project(
+        runtime: &ChannelRuntimeV1,
+        parent: &Ref,
+        draft: &ProjectV2Draft,
+        loader_digest: [u8; 32],
+    ) -> Result<Self, SummonError> {
+        Self::qualify_project(runtime, parent, draft, loader_digest, true)
+    }
+
+    fn qualify_project(
+        runtime: &ChannelRuntimeV1,
+        parent: &Ref,
+        draft: &ProjectV2Draft,
+        loader_digest: [u8; 32],
+        native: bool,
+    ) -> Result<Self, SummonError> {
         if !native_draft_world_matches(runtime, draft)
             || loader_digest != runtime.content_pin().server_artifact_digest()
             || !member(draft, parent)
@@ -158,7 +191,7 @@ impl NativeSummonCatalog {
             .summons
             .as_ref()
             .ok_or(SummonError::InvalidSource)?;
-        Self::qualify(
+        Self::qualify_source(
             parent,
             summons,
             draft
@@ -168,6 +201,7 @@ impl NativeSummonCatalog {
                 .map(|profile| (&profile.target, &profile.data)),
             loader_digest,
             |child| member(draft, child),
+            native,
         )
     }
 
@@ -211,5 +245,85 @@ impl NativeSummonCatalog {
             revision: snapshot.state.policy.definition_revision.clone(),
         };
         Self::from_native(runtime, native, &creature)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::content::{ProjectV2CreatureAuthoring, ProjectV2SummonEntry, ProjectV2Summons};
+
+    #[test]
+    fn native_catalog_qualifies_repeated_creature_in_source_order() {
+        let parent = Ref {
+            family: ProjectV2Family::Creature,
+            key: "oteryn:creature.parent".into(),
+            revision: "definition-r1".into(),
+        };
+        let child = Ref {
+            key: "oteryn:creature.child".into(),
+            ..parent.clone()
+        };
+        let profile = Data::Creature(ProjectV2CreatureAuthoring {
+            health: Some(100),
+            ..Default::default()
+        });
+        let entry = ProjectV2SummonEntry {
+            creature: child.clone(),
+            interval_ms: 1000,
+            chance_ppm: 200_000,
+            count: 1,
+        };
+        let summons = ProjectV2Summons {
+            max_summons: 2,
+            entries: vec![
+                entry.clone(),
+                ProjectV2SummonEntry {
+                    chance_ppm: 300_000,
+                    ..entry
+                },
+            ],
+        };
+        let result = NativeSummonCatalog::qualify(
+            &parent,
+            &summons,
+            [(&child, &profile)],
+            [1; 32],
+            |reference| reference == &child,
+        )
+        .and_then(|catalog| {
+            catalog
+                .entries
+                .into_iter()
+                .map(|spec| spec.map(|spec| (spec.index, spec.child, spec.count)))
+                .collect::<Result<Vec<_>, _>>()
+        });
+        assert_eq!(
+            result,
+            Ok(vec![(0, child.clone(), 1), (1, child.clone(), 1)])
+        );
+
+        for (entries, expected) in [
+            (0, Err(SummonError::InvalidSource)),
+            (1, Ok(1)),
+            (8, Ok(8)),
+            (9, Err(SummonError::InvalidSource)),
+        ] {
+            let bounded = ProjectV2Summons {
+                entries: vec![summons.entries[0].clone(); entries],
+                max_summons: summons.max_summons,
+            };
+            assert_eq!(
+                NativeSummonCatalog::qualify(
+                    &parent,
+                    &bounded,
+                    [(&child, &profile)],
+                    [1; 32],
+                    |reference| reference == &child,
+                )
+                .map(|catalog| catalog.entries.len()),
+                expected
+            );
+        }
     }
 }

@@ -585,6 +585,27 @@ mod main_native_contract {
         Ok(())
     }
 
+    /// The lowered tracks that no entry document names, one key per line. A capture of the
+    /// loader, so a hand-listed track is added there as one sorted line. With
+    /// `OTERYN_QUEST_CAPTURE` set to a directory the file is written there instead.
+    fn listed_tracks(
+        lowered: &std::collections::BTreeSet<String>,
+        entries: &std::collections::BTreeSet<String>,
+    ) -> Result<std::collections::BTreeSet<String>, String> {
+        const NAME: &str = "embedded_tracks.txt";
+        if let Some(directory) = std::env::var_os("OTERYN_QUEST_CAPTURE") {
+            let listed: std::collections::BTreeSet<_> =
+                lowered.difference(entries).cloned().collect();
+            let text: String = listed.iter().map(|key| format!("{key}\n")).collect();
+            std::fs::write(std::path::Path::new(&directory).join(NAME), text)
+                .map_err(|error| error.to_string())?;
+            return Ok(listed);
+        }
+        let path = format!("{}/tests/fixtures/{NAME}", env!("CARGO_MANIFEST_DIR"));
+        let text = std::fs::read_to_string(&path).map_err(|error| format!("{path}: {error}"))?;
+        Ok(text.lines().map(str::to_owned).collect())
+    }
+
     #[test]
     fn explicit_empty_native_bindings_preserve_the_legacy_catalogue() -> Result<(), String> {
         use crate::quest::{QuestTrack, arena_completion, completion_sets, native_kills};
@@ -653,11 +674,33 @@ mod main_native_contract {
                 track(&format!("oteryn:quest-progress/{marker}/claimed"), quest, 1)?;
             }
         }
+        let mut entry_claims = 0;
+        for (name, text) in crate::r4_entries::documents("claim-sets")? {
+            let claims: std::collections::BTreeMap<String, completion_sets::CompletionSet> =
+                serde_json::from_str(&text).map_err(|error| format!("{name}: {error}"))?;
+            for (quest, rule) in &claims {
+                for marker in rule.groups.iter().flatten() {
+                    track(&format!("oteryn:quest-progress/{marker}/claimed"), quest, 1)?;
+                    entry_claims += 1;
+                }
+            }
+        }
         for stage in arena.stages {
             track(&stage.track, &arena.quest, stage.goal)?;
         }
-        // The claims include three Devil Helmet markers and one Dragon Corpse marker.
-        assert_eq!(additions.len(), 75);
+        // q115 train 2 lowers the Annual Autumn Vintage journal, so the loader's
+        // vintage extension (autumn_vintage.rs) admits its production track.
+        track(
+            crate::quest::autumn_vintage::PROGRESS,
+            crate::quest::autumn_vintage::QUEST,
+            5,
+        )?;
+        // The claims include three Devil Helmet markers and one Dragon Corpse marker;
+        // the q115 train 2 Panpipe claim set adds its `kv/panpipe` marker and the
+        // vintage its production track.
+        // The four cave journeys add five native chest claim tracks, and the
+        // Minotaur Leather journey its `kv/minotaurleatherquest` claim marker.
+        assert_eq!(additions.len(), 85 + 5 + 1 + entry_claims);
 
         let baseline = crate::quest::loader::lower_embedded_quest_state("native-admission-fixture")
             .map_err(|error| format!("{error:?}"))?;
@@ -670,11 +713,6 @@ mod main_native_contract {
         assert_eq!(baseline.counts(), explicit.counts());
         let before = baseline.catalogue();
         let after = explicit.catalogue();
-        // Lowering includes the new Feaster of Souls kill flags (Dread Maiden, Fear Feaster,
-        // Pale Worm, Unwelcome) and Liquid Black kill flags (Jaul, Obujos, Tanjis).
-        // S06 adds one track each for Stampor, Rift Runner, and Frosty's Bright
-        // Percht Sleigh, Cold Percht Sleigh, and Dark Percht Sleigh.
-        // Cradle adds the battle cooldown and The Monster's defeat tracks.
         let quarry_stage = "oteryn:quest-progress/quarry-survey/stage";
         assert_eq!(
             before.tracks.get(quarry_stage),
@@ -697,7 +735,39 @@ mod main_native_contract {
                 max: 3,
             })
         );
-        assert_eq!(before.tracks.len(), 2_438);
+        // The exact lowered inventory: the hand-listed keys and those the entries register.
+        let lowered: std::collections::BTreeSet<_> = before.tracks.keys().cloned().collect();
+        let mut expected = std::collections::BTreeSet::new();
+        for directory in [
+            "native-death-bindings",
+            "native-reward-callbacks",
+            "npc-callbacks",
+            "world-callbacks",
+        ] {
+            for (name, text) in crate::r4_entries::documents(directory)? {
+                let document =
+                    serde_json::from_str(&text).map_err(|error| format!("{name}: {error}"))?;
+                expected.extend(crate::r4_entries::document_tracks(&document));
+            }
+        }
+        expected.extend(listed_tracks(&lowered, &expected)?);
+        let unlisted: Vec<_> = lowered.difference(&expected).collect();
+        let absent: Vec<_> = expected.difference(&lowered).collect();
+        assert!(
+            unlisted.is_empty() && absent.is_empty(),
+            "unlisted tracks {unlisted:?}, absent tracks {absent:?}"
+        );
+        let dreamer_report = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s7";
+        assert_eq!(
+            before.tracks.get(dreamer_report),
+            Some(&QuestTrack {
+                key: dreamer_report.into(),
+                quest: "oteryn:quest.dreamer_s_challenge_quest".into(),
+                initial: 0,
+                min: 0,
+                max: 1,
+            })
+        );
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(
@@ -762,9 +832,17 @@ mod main_native_contract {
         let mut expected = arena_completion::extend(completion_sets::extend(
             native_kills::extend(before.clone())?,
         )?)?;
+        crate::quest::world_callbacks::retain_tinder_box_predecessor(&mut expected)?;
+        let mut expected = crate::quest::autumn_vintage::extend(expected)?;
+        // The loader retains the Dream Warden predecessors before the published pins.
+        crate::quest::reward_callbacks::retain_dream_warden_predecessors(&mut expected)?;
         crate::quest::published_quest_pins::retain_predecessors(&mut expected);
         crate::quest::published_quest_pins::retain_hunt_and_wrath_predecessors(&mut expected);
+        crate::quest::reward_callbacks::retain_shadows_predecessor(&mut expected)?;
+        crate::quest::npc_rules::retain_kilmaresh_predecessor(&mut expected)?;
+        crate::quest::loader::retain_quest_binding_predecessors(&mut expected)?;
         crate::quest::published_quest_pins::retain_daily_predecessors(&mut expected);
+        crate::quest::targuna_arrival::retain_predecessor(&mut expected);
         assert_eq!(expected.tracks, after.tracks);
         assert_eq!(expected.transitions, after.transitions);
         assert_eq!(expected.hashes, after.hashes);
@@ -821,6 +899,38 @@ mod main_native_contract {
 }
 
 #[test]
+fn binding_file_errors_name_every_file_at_fault() -> Result<(), String> {
+    let text = |bindings: &Bindings| serde_json::to_string(bindings).map_err(|e| e.to_string());
+    let source = text(&binding()?)?;
+    let load = |documents: &[(&str, &str)]| {
+        combine_files(documents)
+            .err()
+            .ok_or("a broken binding file was accepted")
+    };
+    assert_eq!(combine_files(&[("a.json", &source)])?, binding()?);
+
+    for broken in ["{", r#"{"schema":2,"quests":[]}"#] {
+        let error = load(&[("a.json", &source), ("b.json", broken)])?;
+        assert!(error.starts_with("b.json: "), "{error}");
+    }
+
+    let bindings = binding()?;
+    let quest = &bindings.quests[0].quest;
+    let error = load(&[("a.json", &source), ("b.json", &source)])?;
+    assert_eq!(error, format!("b.json: {quest} is already bound by a.json"));
+
+    // Another Quest that reuses only the transition.
+    let other = "oteryn:quest.authored.second_fixture_quest";
+    let second = source.replace(quest.as_str(), other);
+    let error = load(&[("a.json", &source), ("b.json", &second)])?;
+    assert_eq!(
+        error,
+        "b.json: oteryn:quest-reward/authored-kills-start is already bound by a.json"
+    );
+    Ok(())
+}
+
+#[test]
 fn authored_binding_document_budget_fails_closed() {
     let empty_document = r#"{"schema":1,"quests":[]}"#;
     let documents = vec![empty_document; MAX_BINDING_DOCUMENTS + 1];
@@ -853,5 +963,196 @@ fn authored_binding_stage_budget_fails_closed() -> Result<(), String> {
         bindings.validate(),
         Err("authored binding bounds/schema".into())
     );
+    Ok(())
+}
+
+#[test]
+fn cook_journey_requires_three_timed_essences_and_either_controller() -> Result<(), String> {
+    let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    let transition = |name: &str| {
+        let family = match name {
+            "accept" | "ratha-briefing" | "ratha-report" | "essence-report" | "s7" => "reward",
+            _ => "callback",
+        };
+        catalogue
+            .transition(&format!("oteryn:quest-{family}/authored-cook/{name}"))
+            .ok_or_else(|| format!("missing Cook transition {name}"))
+    };
+    let advance = |state: &mut std::collections::BTreeMap<String, i64>,
+                   name: &str,
+                   now|
+     -> Result<(), String> {
+        let step = transition(name)?;
+        assert_eq!(step.completes, name == "s7");
+        for change in catalogue
+            .evaluate(step, state, now)
+            .map_err(|e| format!("{name}: {e:?}"))?
+        {
+            state.insert(change.track, change.after);
+        }
+        Ok(())
+    };
+    let mut state = std::collections::BTreeMap::new();
+    for name in [
+        "accept",
+        "ratha-briefing",
+        "find-ratha",
+        "ratha-report",
+        "return-to-ratha",
+        "vial-from-box",
+    ] {
+        advance(&mut state, name, 90)?;
+    }
+    for now in [100, 106, 112] {
+        assert!(
+            catalogue
+                .evaluate(transition("essence-report")?, &state, now)
+                .is_err()
+        );
+        advance(&mut state, "lure-ratha", now)?;
+        let fill = transition("fill-ratha-container")?;
+        assert!(catalogue.evaluate(fill, &state, now + 6).is_err());
+        advance(&mut state, "fill-ratha-container", now + 5)?;
+        assert!(catalogue.evaluate(fill, &state, now + 5).is_err());
+        advance(&mut state, "transfer-essence", now + 5)?;
+    }
+    for name in [
+        "essence-report",
+        "fryclops-island",
+        "take-fryclops-axe",
+        "fire-catapult",
+    ] {
+        advance(&mut state, name, 120)?;
+    }
+    let finish = transition("s7")?;
+    assert!(catalogue.evaluate(finish, &state, 121).is_err());
+    for controller in ["bulltaur-controller-left", "bulltaur-controller-right"] {
+        let mut route = state.clone();
+        advance(&mut route, controller, 122)?;
+        advance(&mut route, "s7", 123)?;
+        assert_eq!(
+            route["oteryn:quest-progress/authored/20_years_a_cook_quest/story"],
+            7
+        );
+        assert!(catalogue.evaluate(finish, &route, 124).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn q115_pirate_scenario_lowers_npc_capture_and_terrain_to_native_transitions() -> Result<(), String>
+{
+    use crate::quest::{QuestEffectKind, loader, reward_callbacks};
+    let loaded =
+        loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    let quest = catalogue
+        .authored_bindings()
+        .ok_or("authored bindings")?
+        .quests
+        .iter()
+        .find(|quest| quest.quest == "oteryn:quest.authored.a_pirate_s_death_to_me")
+        .ok_or("pirate quest")?;
+    // origin/staging's ship-deck route has its own carried captures; this is the
+    // lighthouse route's capture stage.
+    let capture = quest
+        .stages
+        .iter()
+        .find_map(|stage| match &stage.trigger {
+            super::super::Trigger::CarriedUse { callback } if stage.key == "s2-capture" => {
+                Some(callback)
+            }
+            _ => None,
+        })
+        .ok_or("carried capture")?;
+    assert!(capture.capture_creature);
+    assert_eq!(
+        capture.creature_target.as_deref(),
+        Some("oteryn:creature.spectral_scum")
+    );
+    let counter = capture.counter.as_ref().ok_or("capture counter")?;
+    assert!(reward_callbacks::primary_transition(capture)?.effects.iter().any(|effect|
+        effect.track == counter.track && effect.effect == QuestEffectKind::Add(1)));
+    for stage in &quest.stages {
+        let transition = stage.transition(&quest.quest)?;
+        assert_eq!(catalogue.transition(&transition.key), Some(&transition));
+    }
+    let reward = quest
+        .stages
+        .iter()
+        .find_map(|stage| match &stage.trigger {
+            super::super::Trigger::NpcDialogue { callback, .. } if stage.completes => {
+                Some(callback)
+            }
+            _ => None,
+        })
+        .ok_or("Smaralda reward")?;
+    // The recipe repeats once, so the share is minted once per character.
+    assert!(!reward.per_occurrence_mint);
+    assert_eq!(
+        reward.give.as_ref().map(|give| give.item.as_str()),
+        Some("oteryn:item.tibia.i5927")
+    );
+    Ok(())
+}
+
+#[test]
+fn thieves_guild_admission_reconciles_the_exact_book_hold() -> Result<(), String> {
+    const QUEST: &str = "oteryn:quest.the_thieves_guild_quest";
+    let evidence = RecipeEvidence::embedded()?;
+    let recipe = evidence.recipes.get(QUEST).ok_or("Thieves Guild recipe")?;
+    assert!(recipe.complete);
+    assert!(
+        !recipe.data_holds,
+        "the exact native book resolves the SOURCE hold"
+    );
+
+    let shard: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/quests/definitions/quests-00200-00299.json"
+    )))
+    .map_err(|error| error.to_string())?;
+    let quest = shard["records"]
+        .as_array()
+        .ok_or("quest records")?
+        .iter()
+        .map(|row| &row["definition"])
+        .find(|row| row["identity"]["key"] == QUEST)
+        .ok_or("Thieves Guild definition")?;
+    let hold = quest["missing_data"]
+        .as_array()
+        .ok_or("quest holds")?
+        .iter()
+        .find(|hold| hold["code"] == "claim_native_lowering_missing")
+        .ok_or("guild book SOURCE hold")?;
+    assert!(native_claim_item_evidence::resolves_thieves_book(
+        quest, hold
+    ));
+
+    let mut foreign = quest.clone();
+    foreign["source_refs"]["quest"]["revision"] = "another-revision".into();
+    assert!(!native_claim_item_evidence::resolves_thieves_book(
+        &foreign, hold
+    ));
+    let mut wrong_claim = quest.clone();
+    let claim = wrong_claim["source_refs"]["claims"]
+        .as_array_mut()
+        .ok_or("claim refs")?
+        .iter_mut()
+        .find(|claim| claim["key"] == hold["source_key"])
+        .ok_or("guild book claim ref")?;
+    claim["revision"] = "another-revision".into();
+    assert!(!native_claim_item_evidence::resolves_thieves_book(
+        &wrong_claim,
+        hold
+    ));
+    let mut wrong_hold = hold.clone();
+    wrong_hold["code"] = "claim_item_semantics_missing".into();
+    assert!(!native_claim_item_evidence::resolves_thieves_book(
+        quest,
+        &wrong_hold
+    ));
     Ok(())
 }

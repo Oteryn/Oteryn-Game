@@ -116,7 +116,8 @@ async fn viewer(node: CastNode, marker: u8, nonce: u8) -> TestResult<(Viewer, Ob
             .await
             .map_err(|_| Error::Unavailable)?;
         let stop = crate::gameplay_transport::CancellationToken::new();
-        crate::gameplay_transport::cast_observer::serve(server, &first, node, &stop, unit).await
+        crate::gameplay_transport::cast_observer::serve(server, &first, node, &stop, Some(unit))
+            .await
     });
     let viewer = match Viewer::join(client, ticket.as_bytes(), Duration::from_secs(5)).await {
         Ok(viewer) => viewer,
@@ -151,6 +152,31 @@ async fn moderate(peer: &mut Peer, subject: [u8; 16], action: u8) -> TestResult 
     peer.control.apply(reply)?;
     Ok(())
 }
+
+async fn assert_observer_closed(peer: &mut Peer, viewer: &mut Viewer) -> TestResult {
+    let picture_clear = Message::Ready {
+        epoch: viewer.epoch(),
+        chat: viewer.chat_allowed(),
+        delay: viewer.delay(),
+    };
+    let closed = peer
+        .observe(tokio::time::timeout(Duration::from_secs(5), async {
+            // An immediate picture clear written before moderation can still be buffered.
+            loop {
+                match viewer.next().await {
+                    Ok(message) if message == picture_clear => {}
+                    result => return result,
+                }
+            }
+        }))
+        .await??;
+    assert!(
+        closed.is_err(),
+        "unexpected observer frame after revocation: {closed:?}"
+    );
+    Ok(())
+}
+
 fn hex(bytes: [u8; 16]) -> String {
     use std::fmt::Write;
     let mut out = String::new();
@@ -314,11 +340,13 @@ fn scenario(case: u8) -> TestResult {
                         moderate(&mut peer,handle,2).await?;
                         peer.observe(watching.chat("After unmute")).await??;peer.text("After unmute").await?;
                         moderate(&mut peer,handle,3).await?;
-                        assert!(peer.observe(tokio::time::timeout(Duration::from_secs(5),watching.next())).await??.is_err());let _=observer.await?;
+                        assert_observer_closed(&mut peer, &mut watching).await?;
+                        let _ = observer.await?;
                         let (mut second,second_task)=peer.observe(viewer(node.clone(),2,1)).await??;
                         let second_handle=peer.roster(Some(handle)).await?;
                         moderate(&mut peer,second_handle,4).await?;
-                        assert!(peer.observe(tokio::time::timeout(Duration::from_secs(5),second.next())).await??.is_err());let _=second_task.await?;
+                        assert_observer_closed(&mut peer, &mut second).await?;
+                        let _ = second_task.await?;
                         let bans:i64=sqlx::query_scalar("SELECT count(*) FROM game_cast_account_bans").fetch_one(&h.pool).await?;assert_eq!(bans,1);
                         assert!(peer.observe(viewer(node.clone(),2,2)).await?.is_err(),"a fresh ticket cannot bypass the durable account ban");
                     }

@@ -68,6 +68,9 @@ pub(super) fn world(
     if name == super::m01c_stampede_entry_fixtures::NAME {
         return super::m01c_stampede_entry_fixtures::world(native);
     }
+    if name == super::q115_rookie_fortress_fixtures::NAME {
+        return super::q115_rookie_fortress_fixtures::world(native);
+    }
     if matches!(
         name,
         "m01b/iron-helmet/s1/ironhelmet" | "m01b/goblin-temple/s1/goblintemple"
@@ -84,6 +87,9 @@ pub(super) fn world(
     }
     if name == "m01b/katana/s1/id4603" {
         return key_entries::world(native);
+    }
+    if name == iceberg_raid::JOURNEY {
+        return iceberg_raid::world(native);
     }
     if name == "m01b/chakoya-iceberg-mini-world-change/s3/entry" {
         return iceberg_chamber::world(native);
@@ -329,6 +335,9 @@ pub(super) async fn exercise(
     callback: &Callback,
 ) -> TestResult {
     use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
+    if callback.key.ends_with(super::q115_rookie_fortress_fixtures::CALLBACK) {
+        return super::q115_rookie_fortress_fixtures::exercise(owner, admitted, h, callback).await;
+    }
     if callback.key.ends_with(super::m01c_stampede_entry_fixtures::CALLBACK) {
         return super::m01c_stampede_entry_fixtures::exercise(owner, admitted, h).await;
     }
@@ -337,6 +346,9 @@ pub(super) async fn exercise(
         || callback.key.ends_with("m01b/edron-goblin/s3/edrongoblin1")
     {
         return followup_entries::exercise(owner, admitted, h, callback).await;
+    }
+    if callback.key.ends_with(iceberg_raid::JOURNEY) {
+        return Box::pin(iceberg_raid::exercise(owner, admitted, h)).await;
     }
     if callback.key == "oteryn:quest-callback/m01b/chakoya-iceberg-mini-world-change/s3/entry" {
         return iceberg_chamber::exercise(owner, admitted, h).await;
@@ -718,6 +730,8 @@ pub(super) mod infernal_entry;
 
 #[path = "m01b_explore/iceberg_entry.rs"]
 pub(super) mod iceberg_entry;
+#[path = "m01b_explore/iceberg_raid.rs"]
+pub(super) mod iceberg_raid;
 
 #[path = "m01b_explore/key_entries.rs"]
 pub(super) mod key_entries;

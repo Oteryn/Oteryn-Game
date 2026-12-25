@@ -1,7 +1,8 @@
 //! Closed carried-tool callbacks routed through the existing World receipt owner.
 use oteryn_gameplay_quests::quest::{
-    rottin_walls, targuna_ram,
-    world_callbacks::{Callback, ItemOnTarget},
+    rottin_walls, shards_laboratory, targuna_ram, threatened_dreams,
+    world_callbacks::{Callback, ItemOnTarget, timira_water},
+    world_contributions,
 };
 
 /// Authored Top of the City pick-on-dirt step; the pick is the fenced selected tool.
@@ -9,17 +10,55 @@ pub(crate) const TOP_OF_THE_CITY_DIG: &str = "oteryn:quest-callback/authored-top
 
 pub(crate) fn accepts(callback: &Callback) -> bool {
     callback.item_on_target.is_some()
-        && (callback.key == targuna_ram::KEY
+        && (callback.effects.shared_ritual.is_some()
+            || callback.effects.pour_fluid.is_some()
+            || callback.effects.target_decay.is_some()
+            || callback.effects.actor_relative_spawn.is_some()
+            || callback.effects.reward_draw.is_some()
+            || callback.effects.random_outcome.is_some()
+            || callback.key == targuna_ram::KEY
             || oteryn_gameplay_quests::quest::world_callbacks::spike_mound::chances(callback)
                 .is_some()
             || callback.key == TOP_OF_THE_CITY_DIG
+            || callback.skinning_target().is_some()
+            || callback.key == "oteryn:quest-callback/beregar/open-pythius-portal"
+            || callback.key == "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/bridge-foundation"
+            || callback.shared_encounter_offering().is_some()
+            || world_contributions::pump_coal(callback).is_some()
+            || oteryn_gameplay_quests::quest::bewitched::contribution(&callback.key)
             || (callback
                 .item_on_target
                 .as_ref()
                 .is_some_and(|tool| tool.selected_instance)
-                && (callback.quest == "oteryn:quest.twenty_miles_beneath_the_sea_quest"
+                && (callback.effects.startup_transform.is_some()
+                    || callback.quest == "oteryn:quest.twenty_miles_beneath_the_sea_quest"
+                    || (callback.requires_world_admission
+                        && callback.quest == "oteryn:quest.blood_brothers_quest")
                     || (callback.requires_world_admission
                         && callback.quest == "oteryn:quest.the_explorer_society_quest")
+                    || matches!(
+                        callback.key.as_str(),
+                        "oteryn:quest-callback/foolish-age-cloth"
+                            | "oteryn:quest-callback/foolish-collect-sulphur"
+                            | "oteryn:quest-callback/foolish-cut-flower"
+                            | "oteryn:quest-callback/foolish-scare-kazzan"
+                            | "oteryn:quest-callback/foolish-seat-cushion"
+                            | "oteryn:quest-callback/foolish-shave-emperor"
+                            | "oteryn:quest-callback/foolish-swap-crates"
+                            | "oteryn:quest-callback/foolish-watch-to-past"
+                            | "oteryn:quest-callback/foolish-watch-to-present"
+                    )
+                    || callback.effects.timed_item_placement.is_some()
+                    || threatened_dreams::is_light_use(callback)
+                    || timira_water::accepts_tool(callback)
+                    || oteryn_gameplay_quests::quest::world_callbacks::personal_trial::damselfly_lure(callback)
+                    || callback
+                        .effects
+                        .item_presence
+                        .as_ref()
+                        .is_some_and(|presence| shards_laboratory::is_seal_rune(callback, presence))
+                    || callback.effects.wave.is_some()
+                    || callback.effects.timed_item_placement.is_some()
                     || matches!(
                         callback.key.as_str(),
                         "oteryn:quest-callback/druid-ceiron-waterskin"
@@ -46,29 +85,73 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/authored-venore-machine-7"
                             | "oteryn:quest-callback/authored-venore-machine-8"
                             | "oteryn:quest-callback/authored-venore-machine-9"
+                            | "oteryn:quest-callback/authored-within-the-tides/coastal-cure"
+                            | "oteryn:quest-callback/authored-within-the-tides/coastal-moon-mint-distillate"
+                            | "oteryn:quest-callback/authored-within-the-tides/coastal-mortar"
+                            | "oteryn:quest-callback/authored-within-the-tides/lovers-grow-coral-flower"
+                            | "oteryn:quest-callback/authored-within-the-tides/lovers-light-splint"
+                            | "oteryn:quest-callback/authored-within-the-tides/lovers-thaw-pond-39123"
+                            | "oteryn:quest-callback/authored-within-the-tides/lovers-thaw-pond-39124"
+                            | "oteryn:quest-callback/authored-within-the-tides/lovers-thaw-pond-39125"
+                            | "oteryn:quest-callback/authored-within-the-tides/lovers-thaw-pond-39126"
+                            | "oteryn:quest-callback/authored-within-the-tides/mountains-feather"
+                            | "oteryn:quest-callback/authored-within-the-tides/mountains-fur"
+                            | "oteryn:quest-callback/authored-within-the-tides/mountains-lotus-brooch"
+                            | "oteryn:quest-callback/authored-within-the-tides/mountains-sculpture"
+                            | "oteryn:quest-callback/authored-within-the-tides/observatory-repair-wheel"
                             | "oteryn:quest-callback/qc-lizard-sanctuary-altar-1"
                             | "oteryn:quest-callback/qc-lizard-sanctuary-altar-2"
+                            | "oteryn:quest-callback/secret-service-tbi-s2"
+                            | "oteryn:quest-callback/secret-service-tbi-s6"
+                            | "oteryn:quest-callback/secret-service-tbi-s7"
                             | "oteryn:quest-callback/alawars-vault-folda-shaft"
                             | "oteryn:quest-callback/m07/realm-begin"
                             | "oteryn:quest-callback/an-interest-in-botany/s2"
                             | "oteryn:quest-callback/an-interest-in-botany/s3"
                             | "oteryn:quest-callback/an-interest-in-botany/s3-web"
+                            | "oteryn:quest-callback/authored-annual-vintage/mould-1"
+                            | "oteryn:quest-callback/authored-annual-vintage/mould-2"
+                            | "oteryn:quest-callback/authored-annual-vintage/mould-3"
                             | "oteryn:quest-callback/authored-ape-city-amphora-1"
                             | "oteryn:quest-callback/authored-ape-city-amphora-2"
                             | "oteryn:quest-callback/authored-ape-city-amphora-3"
                             | "oteryn:quest-callback/authored-ape-city-amphora-4"
                             | "oteryn:quest-callback/authored-ape-city-snake-destroyer"
+                            | "oteryn:quest-callback/authored-cook/fill-ratha-container"
+                            | "oteryn:quest-callback/authored-cook/fire-catapult"
+                            | "oteryn:quest-callback/authored-cook/lure-ratha"
+                            | "oteryn:quest-callback/authored-cook/transfer-essence"
                             | "oteryn:quest-callback/authored-new-frontier/bait-tree-1"
                             | "oteryn:quest-callback/authored-new-frontier/bait-tree-2"
                             | "oteryn:quest-callback/authored-new-frontier/bait-tree-3"
+                            | "oteryn:quest-callback/authored-shards/cut-tide-veil"
+                            | "oteryn:quest-callback/authored-shards/cut-whisper-reed"
+                            | "oteryn:quest-callback/authored-shards/examine-tide-veil"
+                            | "oteryn:quest-callback/authored-shards/examine-whisper-reed"
+                            | "oteryn:quest-callback/authored-shards/magnolia-break-wall"
+                            | "oteryn:quest-callback/authored-shards/magnolia-rope"
+                            | "oteryn:quest-callback/authored-shards/magnolia-warm-wall"
+                            | "oteryn:quest-callback/authored-shards/tide-lagoon"
+                            | "oteryn:quest-callback/authored-shards/tide-north-garden"
+                            | "oteryn:quest-callback/authored-shards/tide-south-garden"
+                            | "oteryn:quest-callback/authored-shards/unlock-citadel-door"
+                            | "oteryn:quest-callback/authored-shards/volcano-blue-lava"
                             | "oteryn:quest-callback/authored-shattered-isles-ring"
                             | "oteryn:quest-callback/authored-shattered-isles-s4"
                             | "oteryn:quest-callback/authored-threatened-dreams/book-table-1"
                             | "oteryn:quest-callback/authored-threatened-dreams/book-table-2"
+                            | "oteryn:quest-callback/authored-threatened-dreams/deliver-present-carlin"
+                            | "oteryn:quest-callback/authored-threatened-dreams/deliver-present-thais"
+                            | "oteryn:quest-callback/authored-threatened-dreams/deliver-present-venore"
                             | "oteryn:quest-callback/authored-threatened-dreams/feyrist-earth"
                             | "oteryn:quest-callback/authored-threatened-dreams/feyrist-energy"
                             | "oteryn:quest-callback/authored-threatened-dreams/feyrist-fire"
                             | "oteryn:quest-callback/authored-threatened-dreams/feyrist-ice"
+                            | "oteryn:quest-callback/authored-threatened-dreams/scratch-stone1"
+                            | "oteryn:quest-callback/authored-threatened-dreams/scratch-stone2"
+                            | "oteryn:quest-callback/authored-threatened-dreams/scratch-stone3"
+                            | "oteryn:quest-callback/authored-threatened-dreams/scratch-stone4"
+                            | "oteryn:quest-callback/authored-threatened-dreams/scratch-stone5"
                             | "oteryn:quest-callback/authored-threatened-dreams/weeping-stone"
                             | "oteryn:quest-callback/barbarian-test/fill-horn"
                             | "oteryn:quest-callback/barbarian-test/stun-bear"
@@ -76,12 +159,27 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/children-poison-water"
                             | "oteryn:quest-callback/explorer-society/collect-bells"
                             | "oteryn:quest-callback/explorer-society/cut-ice"
+                            | "oteryn:quest-callback/secret-library/scythe-entry"
                             | "oteryn:quest-callback/to-blind-the-enemy/mirror"
                             | "oteryn:quest-callback/postman-folda-mailbox"
                             | "oteryn:quest-callback/postman-letterbag-delivery"
                             | "oteryn:quest-callback/rafzan-swamp-gas-33026-32183"
                             | "oteryn:quest-callback/rafzan-swamp-gas-33067-32121"
                             | "oteryn:quest-callback/rafzan-swamp-gas-33092-32061"
+                            | "oteryn:quest-callback/hidden-threats/heat-first"
+                            | "oteryn:quest-callback/hidden-threats/heat-second"
+                            | "oteryn:quest-callback/hidden-threats/hammer"
+                            | "oteryn:quest-callback/hidden-threats/quench"
+                            | "oteryn:quest-callback/hidden-threats/works-door-1"
+                            | "oteryn:quest-callback/hidden-threats/works-door-2"
+                            | "oteryn:quest-callback/hidden-threats/works-door-3"
+                            | "oteryn:quest-callback/roshamuul-gather-chalk"
+                            | "oteryn:quest-callback/roshamuul-gather-gravel-1"
+                            | "oteryn:quest-callback/roshamuul-gather-gravel-2"
+                            | "oteryn:quest-callback/roshamuul-gather-gravel-3"
+                            | "oteryn:quest-callback/roshamuul-mark-plateau"
+                            | "oteryn:quest-callback/roshamuul-handover-mortar"
+                            | "oteryn:quest-callback/roshamuul-resonance-chamber"
                             | "oteryn:quest-callback/questpc7-goblin-sign-1"
                             | "oteryn:quest-callback/questpc7-goblin-sign-2"
                             | "oteryn:quest-callback/questpc7-goblin-sign-3"
@@ -98,7 +196,6 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/ape-city-cask-32503"
                             | "oteryn:quest-callback/ape-city-cask-32505"
                             | "oteryn:quest-callback/ape-city-cask-32507"
-                            | "oteryn:quest-callback/thieves-guild-cathedral-note"
                             | "oteryn:quest-callback/thieves-guild-fish-room-key"
                             | "oteryn:quest-callback/thieves-guild-sarina-vase"
                             | "oteryn:quest-callback/elvenbane-mirror-crystal"
@@ -106,7 +203,10 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/inquisition-eclipse-brew-32658-31927"
                             | "oteryn:quest-callback/inquisition-eclipse-brew-32657-31928"
                             | "oteryn:quest-callback/inquisition-eclipse-brew-32658-31928"
+                            | "oteryn:quest-callback/sea-of-light/mine"
+                            | "oteryn:quest-callback/sea-of-light/well"
                             | "oteryn:quest-callback/tibia-tales/fill-ale-bottle"
+                            | "oteryn:quest-callback/tibia-tales/jack-statue"
                             | "oteryn:quest-callback/tibia-tales/poison-slime-pool-31821"
                             | "oteryn:quest-callback/tibia-tales/poison-slime-pool-31822"
                     )
@@ -135,6 +235,7 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                     .any(|(quest, prefix)| {
                         callback.quest == *quest && callback.key.starts_with(prefix)
                     })))
+            || callback.effects.weapon_destruction.is_some()
             || rottin_walls::accepts(callback)
             || callback.effects.place_item == Some(12187)
             || matches!(
@@ -230,11 +331,15 @@ mod tests {
         let callbacks = world_callbacks::load_for(lowered.catalogue())?;
         for (prefix, expected_count) in [
             ("authored-ape-city-", 5),
+            ("beregar/open-pythius-portal", 1),
+            ("batch3/the_hidden_city_of_beregar/bridge-foundation", 1),
+            ("foolish-", 9),
             ("authored-new-frontier/", 3),
             ("authored-shattered-isles-", 2),
             ("explorer-society/", 3),
             ("druid-ceiron-waterskin", 1),
             ("to-blind-the-enemy/", 1),
+            ("roshamuul-", 7),
         ] {
             let selected_tools: Vec<_> = callbacks
                 .iter()
@@ -387,6 +492,32 @@ mod tests {
         assert!(
             unrouted.is_empty(),
             "unrouted Explorer Society tools: {unrouted:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn blood_brothers_tear_and_plants_reach_the_selected_tool_owner() -> Result<(), String> {
+        let callbacks = world_callbacks::load()?;
+        let tools: Vec<_> = callbacks
+            .iter()
+            .filter(|callback| callback.quest == "oteryn:quest.blood_brothers_quest")
+            .filter(|callback| callback.item_on_target.is_some())
+            .collect();
+        for key in [
+            "oteryn:quest-callback/blood-brothers-arthei-tear",
+            "oteryn:quest-callback/blood-brothers-boreth-plant-1-last",
+        ] {
+            assert!(tools.iter().any(|callback| callback.key == key), "{key}");
+        }
+        let unrouted: Vec<_> = tools
+            .iter()
+            .filter(|callback| !accepts(callback))
+            .map(|callback| callback.key.as_str())
+            .collect();
+        assert!(
+            unrouted.is_empty(),
+            "unrouted Blood Brothers tools: {unrouted:?}"
         );
         Ok(())
     }
@@ -568,8 +699,32 @@ mod tests {
                     && callback.item_on_target.is_some()
             })
             .collect();
-        assert_eq!(tools.len(), 35);
-        assert!(tools.into_iter().all(accepts));
+        assert_eq!(tools.len(), 45);
+        // Owner-approved 2026-12-14: Crystal 201189f8 construction_kits.lua:97-114 places
+        // Jack's furniture on a plain use inside the house, so the five kits reach the
+        // owner through its direct-use branch (`admits_direct_use`), not a targeted use.
+        let (direct, targeted): (Vec<_>, Vec<_>) = tools
+            .into_iter()
+            .partition(|callback| callback.effects.direct_use_area.is_some());
+        let direct_keys: std::collections::BTreeSet<_> = direct
+            .iter()
+            .map(|callback| callback.key.as_str())
+            .collect();
+        assert_eq!(
+            direct_keys,
+            [2775, 2797, 2799, 2800, 2805]
+                .map(|id| format!("oteryn:quest-callback/tibia-tales/jack-kit-{id}"))
+                .iter()
+                .map(String::as_str)
+                .collect()
+        );
+        for callback in direct {
+            let [first, last] = callback.effects.direct_use_area.ok_or("room")?;
+            assert!(callback.admits_direct_use(first) && callback.admits_direct_use(last));
+            assert!(callback.selector.position.is_some() && callback.selector.ordinal.is_some());
+        }
+        assert_eq!(targeted.len(), 40);
+        assert!(targeted.into_iter().all(accepts));
         Ok(())
     }
 }

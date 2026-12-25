@@ -1,4 +1,4 @@
-//! Same-transaction House sleeper and terminal session owner (BED-1d).
+//! Durable House sleeper, owner wake and terminal session transitions.
 //!
 //! This is the durable participant, not a map/reservation or offline-training
 //! authority. A House runtime must supply its resolved head, native sex and
@@ -20,7 +20,8 @@ use super::spell_house_abi::HousePresenceProof;
 use super::{DurabilityError, DurabilityRoot};
 use crate::content::LogicalCell;
 use crate::domain::appearance::Sex;
-use crate::foundation::AuthenticatedTransportRefV1;
+use crate::foundation::{AuthenticatedTransportRefV1, ChannelId, CommandId};
+use tokio::time::Instant;
 
 /// Immutable intent from the owning House runtime; all durable fences and ACLs
 /// are independently read at commit. These fields do not prove placement.
@@ -57,6 +58,218 @@ pub enum BedSleepOutcome {
     Conflict,
 }
 
+/// One ordinary USE against a pair resolved by the native House owner.
+#[derive(Clone)]
+pub struct BedUseRequest {
+    pub context: super::consume_transform::HouseActionContext,
+    pub origin_channel: ChannelId,
+    pub transport: AuthenticatedTransportRefV1,
+    pub command_id: u64,
+    pub placement: BedUsePlacement,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BedUsePlacement {
+    pub bundle_digest: [u8; 32],
+    pub head: BedUsePart,
+    pub foot: BedUsePart,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BedUsePart {
+    pub placement_key: u64,
+    pub revision: u64,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum BedUseReceipt {
+    Vacant,
+    Occupied,
+    Woken,
+    Absent,
+    BindingMismatch,
+    Unfenced,
+}
+
+pub enum BedUseOutcome {
+    Vacant(BedAccessEvidence),
+    Occupied,
+    Woken,
+    Denied,
+    Stale,
+    RolledBack,
+}
+
+/// The native grant used to open a bed dialog. Skill selection checks it again
+/// under the current session and ACL locks before committing a sleep.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BedAccessEvidence {
+    pub acl_revision: u64,
+    pub guild_revisions: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BedReservation {
+    pub placement: BedUsePlacement,
+    pub access: BedAccessEvidence,
+}
+
+async fn read_bed_access(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    house: &HouseId,
+    fence: CurrentCharacterItemFence,
+) -> Result<Option<BedAccessEvidence>, DurabilityError> {
+    let row: Option<(String, Option<serde_json::Value>)> = sqlx::query_as(
+        "SELECT acl_revision::text,guild_revisions FROM game_house_bed_access(\
+         encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid)",
+    )
+    .bind(house.world_id().as_bytes().as_slice())
+    .bind(house.house_key())
+    .bind(fence.character_id.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?;
+    row.map(|(revision, guild_revisions)| {
+        Ok(BedAccessEvidence {
+            acl_revision: revision
+                .parse()
+                .map_err(|_| DurabilityError::InvalidStoredState)?,
+            guild_revisions,
+        })
+    })
+    .transpose()
+}
+
+impl DurabilityRoot {
+    pub async fn use_house_bed(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        request: BedUseRequest,
+        deadline: Instant,
+    ) -> Result<BedUseOutcome, DurabilityError> {
+        let Ok(recovery) = authority.record_for(self) else {
+            return Ok(BedUseOutcome::Stale);
+        };
+        let pass = self.try_issue_semantic_pass_by(deadline)?;
+        let node = node.clone();
+        let mut commit_started = false;
+        let result = pass
+            .run_with_context(&mut commit_started, move |holder, deadline, commit_started| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    let fence = request.context.fence();
+                    let house = request.context.house();
+                    if super::house_hireling::fence::assert_house_custody_fence(
+                        &mut tx,
+                        &node,
+                        &fence,
+                        *request.origin_channel.as_bytes(),
+                    )
+                    .await?
+                    .as_ref()
+                        != Some(house)
+                    {
+                        super::db::commit_semantic_read(tx, deadline).await?;
+                        return Ok(BedUseOutcome::Stale);
+                    }
+                    let fact = node.fact();
+                    let value: String = sqlx::query_scalar(
+                        "SELECT game_house_bed_use(encode($1,'hex')::uuid,encode($2,'hex')::uuid,\
+                         encode($3,'hex')::uuid,$4,$5::text::numeric,$6::text::numeric,$7::text::numeric,\
+                         $8,$9::text::numeric,$10,$11::text::numeric,$12::text::numeric,\
+                         $13::text::numeric,$14::text::numeric,encode($15,'hex')::uuid,$16::text::numeric)",
+                    )
+                    .bind(fence.game_session_id.as_bytes().as_slice())
+                    .bind(fence.character_id.as_bytes().as_slice())
+                    .bind(house.world_id().as_bytes().as_slice())
+                    .bind(house.house_key())
+                    .bind(fence.connection_generation.get().to_string())
+                    .bind(fence.character_lease_generation.to_string())
+                    .bind(fence.scope_ownership_generation.get().to_string())
+                    .bind(request.transport.to_bytes().as_slice())
+                    .bind(request.command_id.to_string())
+                    .bind(request.placement.bundle_digest.as_slice())
+                    .bind(request.placement.head.placement_key.to_string())
+                    .bind(request.placement.head.revision.to_string())
+                    .bind(request.placement.foot.placement_key.to_string())
+                    .bind(request.placement.foot.revision.to_string())
+                    .bind(fact.node_id().as_bytes().as_slice())
+                    .bind(fact.registration_revision().to_string())
+                    .fetch_one(&mut *tx)
+                    .await?;
+                    let outcome = match value.as_str() {
+                        "denied" => BedUseOutcome::Denied,
+                        "stale" => BedUseOutcome::Stale,
+                        "vacant" => match read_bed_access(&mut tx, house, fence).await? {
+                            Some(access) => BedUseOutcome::Vacant(access),
+                            None => BedUseOutcome::Denied,
+                        },
+                        "occupied" => BedUseOutcome::Occupied,
+                        "woken" => BedUseOutcome::Woken,
+                        _ => return Err(DurabilityError::InvalidStoredState),
+                    };
+                    *commit_started = matches!(value.as_str(), "vacant" | "occupied" | "woken");
+                    if *commit_started {
+                        super::db::house_command_ordinal_issued(fence.game_session_id, request.command_id);
+                        commit_semantic_transaction(tx, deadline).await?;
+                    } else {
+                        super::db::commit_semantic_read(tx, deadline).await?;
+                    }
+                    Ok(outcome)
+                })
+            })
+            .await;
+        match result {
+            Err(DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout) => {
+                Ok(BedUseOutcome::RolledBack)
+            }
+            // Dropping a pass before COMMIT rolls back the sleeper and receipt together.
+            Err(_) if !commit_started => Ok(BedUseOutcome::RolledBack),
+            result => result,
+        }
+    }
+
+    pub async fn read_house_bed_use_receipt(
+        &self,
+        fence: CurrentCharacterItemFence,
+        transport: AuthenticatedTransportRefV1,
+        command: CommandId,
+        deadline: Instant,
+    ) -> Result<BedUseReceipt, DurabilityError> {
+        self.try_issue_semantic_pass_by(deadline)?
+            .run(move |holder, _| {
+                Box::pin(async move {
+                    let value: String = sqlx::query_scalar(
+                        "SELECT game_house_bed_use_receipt(encode($1,'hex')::uuid,\
+                         encode($2,'hex')::uuid,$3::text::numeric,$4::text::numeric,\
+                         $5::text::numeric,$6,$7::text::numeric)",
+                    )
+                    .bind(fence.game_session_id.as_bytes().as_slice())
+                    .bind(fence.character_id.as_bytes().as_slice())
+                    .bind(fence.connection_generation.get().to_string())
+                    .bind(fence.character_lease_generation.to_string())
+                    .bind(fence.scope_ownership_generation.get().to_string())
+                    .bind(transport.to_bytes().as_slice())
+                    .bind(command.get().to_string())
+                    .fetch_one(&mut **holder)
+                    .await?;
+                    match value.as_str() {
+                        "vacant" => Ok(BedUseReceipt::Vacant),
+                        "occupied" => Ok(BedUseReceipt::Occupied),
+                        "woken" => Ok(BedUseReceipt::Woken),
+                        "absent" => Ok(BedUseReceipt::Absent),
+                        "binding_mismatch" => Ok(BedUseReceipt::BindingMismatch),
+                        "unfenced" => Ok(BedUseReceipt::Unfenced),
+                        _ => Err(DurabilityError::InvalidStoredState),
+                    }
+                })
+            })
+            .await
+    }
+}
+
 impl BedSleepOwner<'_, '_, '_> {
     /// Commit the sleeper, receipt and terminal House session together. A retry
     /// returns the first receipt; a changed intent, stale fence or occupied bed
@@ -69,6 +282,14 @@ impl BedSleepOwner<'_, '_, '_> {
     pub async fn commit_with_house_position(
         self,
         final_house: Option<(HouseLastPosition, String)>,
+    ) -> Result<BedSleepOutcome, DurabilityError> {
+        self.commit_with_house_reservation(final_house, None).await
+    }
+
+    pub async fn commit_with_house_reservation(
+        self,
+        final_house: Option<(HouseLastPosition, String)>,
+        reservation: Option<BedReservation>,
     ) -> Result<BedSleepOutcome, DurabilityError> {
         let (final_house, account) = match final_house {
             Some((house, account)) => (Some(house), Some(account)),
@@ -102,6 +323,7 @@ impl BedSleepOwner<'_, '_, '_> {
             recovery,
             node,
             final_house,
+            reservation,
         };
         if let Some(account) = account {
             let store = super::fresh_admission::FreshAdmissionStore::from_root(self.root.clone())
@@ -123,7 +345,8 @@ impl BedSleepOwner<'_, '_, '_> {
             return outcome.ok_or(DurabilityError::InvalidStoredState);
         }
         self.root
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -142,6 +365,7 @@ pub(in crate::durability) struct BedSleepPlan {
     recovery: crate::character_recovery_fence::CharacterRecoveryFenceV1,
     node: NodeIncarnationProof,
     final_house: Option<HouseLastPosition>,
+    reservation: Option<BedReservation>,
 }
 impl BedSleepPlan {
     pub(in crate::durability) async fn apply(
@@ -159,8 +383,13 @@ impl BedSleepPlan {
         // Serialize the historical-receipt check with the SQL sleep owner.
         sqlx::query("SELECT 1 FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid FOR UPDATE")
         .bind(request.fence.game_session_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
-        let replayed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_house_bed_sleep_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric)")
-        .bind(request.fence.game_session_id.as_bytes().as_slice()).bind(request.command_id.to_string()).fetch_one(&mut **tx).await?;
+        let replayed: bool = sqlx::query_scalar(
+            "SELECT game_house_bed_sleep_receipted(encode($1,'hex')::uuid,$2::text::numeric)",
+        )
+        .bind(request.fence.game_session_id.as_bytes().as_slice())
+        .bind(request.command_id.to_string())
+        .fetch_one(&mut **tx)
+        .await?;
         if !replayed
             && let Some(house) = &self.final_house
             && super::house_hireling::fence::assert_house_custody_fence(
@@ -174,6 +403,53 @@ impl BedSleepPlan {
                 != Some(&request.house)
         {
             return Ok(BedSleepOutcome::Stale);
+        }
+        if !replayed && let Some(reserved) = self.reservation {
+            let revoked: bool =
+                sqlx::query_scalar("SELECT game_security_session_revoked(encode($1,'hex')::uuid)")
+                    .bind(request.fence.game_session_id.as_bytes().as_slice())
+                    .fetch_one(&mut **tx)
+                    .await?;
+            if revoked {
+                return Ok(BedSleepOutcome::Stale);
+            }
+            // The native owner authorizes the current revision, including
+            // grants that changed after USE but still admit this character.
+            let Some(current) = read_bed_access(tx, &request.house, request.fence).await? else {
+                return Ok(BedSleepOutcome::Denied);
+            };
+            if current != reserved.access {
+                use oteryn_error_codes::{FieldValue, Level, Line, emit};
+                emit(
+                    "oteryn-game-server",
+                    &Line::new(Level::Debug, "durability", "bed_access_revalidated")
+                        .field(
+                            "reserved_acl_revision",
+                            FieldValue::U64(reserved.access.acl_revision),
+                        )
+                        .field(
+                            "current_acl_revision",
+                            FieldValue::U64(current.acl_revision),
+                        ),
+                );
+            }
+            let placement = reserved.placement;
+            let current_placement: bool = sqlx::query_scalar(
+                "SELECT game_house_bed_placement_current(encode($1,'hex')::uuid,\
+                 $2,$3,$4::text::numeric,$5::text::numeric,$6::text::numeric,$7::text::numeric)",
+            )
+            .bind(request.house.world_id().as_bytes().as_slice())
+            .bind(request.house.house_key())
+            .bind(placement.bundle_digest.as_slice())
+            .bind(placement.head.placement_key.to_string())
+            .bind(placement.head.revision.to_string())
+            .bind(placement.foot.placement_key.to_string())
+            .bind(placement.foot.revision.to_string())
+            .fetch_one(&mut **tx)
+            .await?;
+            if !current_placement {
+                return Ok(BedSleepOutcome::Stale);
+            }
         }
         let fact = node.fact();
         let value: String = sqlx::query_scalar(
@@ -252,7 +528,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn().await?
             .run(move |holder, deadline| Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;

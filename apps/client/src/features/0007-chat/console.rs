@@ -54,7 +54,11 @@ impl PlayLink {
     }
     /// OpenChannelList (Ctrl+O): show the channel list dialog next to the console.
     pub fn chat_channel_dialog_open(&self) {
-        lock(&self.mailbox).chat.console.dialog.show();
+        {
+            let mut mailbox = lock(&self.mailbox);
+            mailbox.chat.console.dialog.show();
+            mailbox.chat.console.guests.refresh();
+        }
         self.open_chat();
     }
     /// The dialog's state and one caption per row.
@@ -188,31 +192,32 @@ impl PlayLink {
         };
         let mailbox = self.mailbox.clone();
         let language = oteryn_client_ui::localization::current();
-        Some(bevy_tasks::IoTaskPool::get_or_init(|| {
-            bevy_tasks::TaskPoolBuilder::new().num_threads(1).build()
-        })
-        .spawn(async move {
-            oteryn_client_ui::localization::with_language(language, || {
-                let result = (|| {
-                    let (path, append) = match destination {
-                        Some(destination) => destination,
-                        None => {
-                            let directory = crate::crash_report::user_data_directory().ok_or_else(
-                                || {
-                                    std::io::Error::other(tr!(
-                                        "Cannot locate the user configuration directory."
-                                    ))
-                                },
-                            )?;
-                            std::fs::create_dir_all(&directory)?;
-                            (directory.join("chat.log"), true)
-                        }
-                    };
-                    write_log(&snapshot, &path, append)
-                })();
-                report_log_result(&mailbox, &result);
-            });
-        }))
+        Some(
+            bevy_tasks::IoTaskPool::get_or_init(|| {
+                bevy_tasks::TaskPoolBuilder::new().num_threads(1).build()
+            })
+            .spawn(async move {
+                oteryn_client_ui::localization::with_language(language, || {
+                    let result = (|| {
+                        let (path, append) = match destination {
+                            Some(destination) => destination,
+                            None => {
+                                let directory = crate::crash_report::user_data_directory()
+                                    .ok_or_else(|| {
+                                        std::io::Error::other(tr!(
+                                            "Cannot locate the user configuration directory."
+                                        ))
+                                    })?;
+                                std::fs::create_dir_all(&directory)?;
+                                (directory.join("chat.log"), true)
+                            }
+                        };
+                        write_log(&snapshot, &path, append)
+                    })();
+                    report_log_result(&mailbox, &result);
+                });
+            }),
+        )
     }
     #[cfg(bevy_shell)]
     pub(crate) fn local_persistence_notice(&self, message: String) {
@@ -425,6 +430,7 @@ fn dialog_entries(mailbox: &Mailbox) -> Vec<ChannelEntry> {
         mailbox.chat_private.list.as_ref(),
         mailbox.chat_public.rooms,
         oteryn_client_ui::chat_guild_room::available(&mailbox.chat),
+        &mailbox.chat.console.guests.rooms,
         mailbox.chat_party_room.selected,
     )
 }
@@ -434,6 +440,9 @@ fn open_channel_entry(
     commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
     entry: &ChannelEntry,
 ) -> bool {
+    if *entry == ChannelEntry::Local(oteryn_client_ui::chat::ChannelTab::Guild) {
+        return crate::play::feature_0036_chat_guild_room::input::open_locked(mailbox, commands);
+    }
     if *entry == ChannelEntry::Party {
         if !mailbox.chat_party_room.selected {
             return false;
@@ -478,6 +487,19 @@ impl Mailbox {
         for event in events {
             match event {
                 oteryn_session::SessionEvent::ChatLine(delta) => {
+                    if let Some(text) =
+                        oteryn_client_ui::analyser_charm_source::damage_line(&delta.value)
+                    {
+                        self.chat.console.notices.push(
+                            oteryn_client_ui::chat::NoticeClass::Status,
+                            text,
+                            received,
+                        );
+                        // The retained log keeps the line, so its receipt is counted too.
+                        self.chat.pending_lines = self.chat.pending_lines.wrapping_add(1);
+                        self.chat.console.metadata.received(&delta.value, received);
+                        continue;
+                    }
                     #[cfg(bevy_shell)]
                     match &delta.value {
                         oteryn_session::ChatLine::System { text } => self.window_notice(
@@ -485,7 +507,8 @@ impl Mailbox {
                             text.clone(),
                         ),
                         oteryn_session::ChatLine::Private { speaker_name, text }
-                            if !speaker_name.eq_ignore_ascii_case(&self.party.own_character_name)
+                            if !speaker_name
+                                .eq_ignore_ascii_case(&self.party.own_character_name)
                                 && self.chat.console.communication.visible(&delta.value) =>
                         {
                             self.window_notice(
@@ -494,6 +517,12 @@ impl Mailbox {
                             );
                         }
                         _ => {}
+                    }
+                    if let oteryn_session::ChatLine::Guild(line) = &delta.value {
+                        oteryn_client_ui::chat_guild_guest::line_received(
+                            &mut self.chat,
+                            line.guild_id,
+                        );
                     }
                     self.chat.pending_lines = self.chat.pending_lines.wrapping_add(1);
                     self.chat
@@ -518,6 +547,13 @@ impl Mailbox {
                             oteryn_client_ui::boss_defeated::defeat_text(creature),
                         ),
                         oteryn_session::ServerMessage::LeaderMonsterKilled { .. } => continue,
+                        oteryn_session::ServerMessage::PartyLoot(loot)
+                            if self.local_preferences.game_window.loot_messages =>
+                        {
+                            self.chat.console.push_party_loot(&loot.text, received);
+                            continue;
+                        }
+                        oteryn_session::ServerMessage::PartyLoot(_) => continue,
                     };
                     self.chat.console.push_notice(class, &text, received);
                 }

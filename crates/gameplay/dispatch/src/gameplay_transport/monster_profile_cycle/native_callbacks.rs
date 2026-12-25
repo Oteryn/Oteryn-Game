@@ -21,7 +21,7 @@ mod thresholds;
 mod time_guardian;
 mod vortex;
 use crate::content::ProjectV2DefinitionRef as Ref;
-use crate::creature_auto_attack::ProfileAbilityProposal;
+use crate::creature_auto_attack::{AttackError, ProfileAbilityProposal};
 use crate::foundation::{ExactActorRef, MovementLocalPosition};
 use crate::monster_summon::{CurrentSourceCreatureRole, current_source_creature_role};
 use oteryn_gameplay_encounters::bosses::seven_encounters::source_encounter_seven::{
@@ -30,6 +30,19 @@ use oteryn_gameplay_encounters::bosses::seven_encounters::source_encounter_seven
 use oteryn_gameplay_entities::{ActorMemoTable, CREATURE_DEFENCE_MEMOS_PER_CHANNEL_MAX};
 use oteryn_simulation_determinism::{DecisionOccurrenceId, deterministic_decision_u64};
 use sha2::{Digest, Sha256};
+
+fn callback_scheduled(result: Result<bool, AttackError>) -> Result<bool, ()> {
+    match result {
+        Err(
+            AttackError::StaleTarget
+            | AttackError::StaleIssuer
+            | AttackError::OutOfRange
+            | AttackError::InvalidPlan
+            | AttackError::NumericOverflow,
+        ) => Ok(false),
+        result => result.map_err(|_| ()),
+    }
+}
 
 #[derive(Debug)]
 struct Memo {
@@ -45,13 +58,14 @@ pub(in crate::gameplay_transport) struct NativeCallbackState {
     teleports: teleports::NativeTeleports,
     casts: casts::NativeCasts,
     death_items: death_items::NativeDeathItems,
+    death_scripts: crate::gameplay_transport::source_death::DeathScripts,
     outburst: outburst_state::OutburstState,
     outburst_events: outburst_events::NativeOutburstEvents,
     outburst_entry: Option<outburst_entry::Entry>,
     omrafir: omrafir::NativeOmrafir,
     gaz: gaz::NativeGaz,
     ghulosh: Option<ghulosh::GhuloshActivity>,
-    malice_heal: malice_heal::NativeMaliceHeal,
+    area_defences: malice_heal::NativeAreaDefences,
     smelly: smelly::NativeSmelly,
     binding: Option<(
         crate::foundation::RuntimeScopeRefV1,
@@ -64,6 +78,18 @@ pub(in crate::gameplay_transport) struct NativeCallbackState {
     source_context: Option<crate::content::QualifiedCallbackSourceContext>,
 }
 impl NativeCallbackState {
+    #[cfg(test)]
+    #[allow(
+        dead_code,
+        reason = "the PostgreSQL refusal case is mounted in one shard"
+    )]
+    pub(in crate::gameplay_transport) fn set_source_cast_owner_for_test(
+        &mut self,
+        owner: oteryn_gameplay_encounters::bosses::source_callbacks::source_callback_cast::CallbackCastOwner,
+    ) {
+        self.casts = casts::NativeCasts::from_owner_for_test(owner);
+    }
+
     #[cfg(test)]
     pub(in crate::gameplay_transport) fn source_cast_status_for_test(
         &self,
@@ -129,6 +155,7 @@ impl NativeCallbackState {
             .chain(self.smelly.next_due())
             .chain(self.outburst_events.next_due())
             .chain(self.death_items.next_due())
+            .chain(self.death_scripts.next_due())
             .min()
     }
     #[allow(
@@ -150,6 +177,7 @@ impl NativeCallbackState {
         if let Some(ghulosh) = &mut self.ghulosh {
             ghulosh.think(runtime, room, occurrences)?;
         }
+        self.death_scripts.think(active, runtime, room, occurrences);
         self.outburst_events
             .drive(
                 &mut self.outburst,
@@ -205,10 +233,11 @@ impl NativeCallbackState {
             .await?;
             return Err(());
         }
+        self.death_scripts.grow_due_trees(runtime, now);
 
         // Player condition clocks may advance while this same native proposal
         // is retained. Keep its identity, but commit the cure at execution time.
-        self.malice_heal
+        self.area_defences
             .execute(runtime, states, room, native, map, proposals, execution_now)
             .await?;
 
@@ -456,7 +485,9 @@ impl NativeCallbackState {
     }
 }
 
-fn visual_position(position: MovementLocalPosition) -> Option<crate::map::overlay::TilePos> {
+pub(super) fn visual_position(
+    position: MovementLocalPosition,
+) -> Option<crate::map::overlay::TilePos> {
     Some(crate::map::overlay::TilePos {
         x: u16::try_from(position.x).ok()?,
         y: u16::try_from(position.y).ok()?,
@@ -557,15 +588,43 @@ impl NativeCallbacks {
         room: &QualifiedNativeEntryRoom,
         native: &NativeGameplayState,
         action: &crate::gameplay_transport::source_death::PreparedSourceDeathAction,
-    ) -> Result<bool, ()> {
+    ) -> Result<crate::gameplay_transport::source_death::SourceDeathPreparation, ()> {
         if !action.current_for(runtime) {
             return Err(());
         }
         let Ok(mut owner) = self.owner.try_lock() else {
-            return Ok(false);
+            return Ok(crate::gameplay_transport::source_death::SourceDeathPreparation::Busy);
         };
         owner.bind_current(runtime, room, native)?;
         owner.death_items.prepare(runtime, room, native, action)
+    }
+    /// Run a copied death script that only adds creatures; `false` while the owner is busy.
+    pub(in crate::gameplay_transport) fn run_death_script(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        room: &QualifiedNativeEntryRoom,
+        native: &NativeGameplayState,
+        begin: &oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathSeal,
+        fixed: &[MovementLocalPosition],
+        now: u64,
+    ) -> Result<bool, ()> {
+        let Ok(mut owner) = self.owner.try_lock() else {
+            return Ok(false);
+        };
+        owner.bind_current(runtime, room, native)?;
+        let outburst_health = owner
+            .outburst
+            .charging_death_should_restore()
+            .then(|| owner.outburst.source_health());
+        owner.death_scripts.run(
+            runtime,
+            begin.definition_key(),
+            begin.actor(),
+            fixed,
+            outburst_health,
+            now,
+        );
+        Ok(true)
     }
     pub(in crate::gameplay_transport) async fn finish_source_death_action(
         &self,
@@ -932,6 +991,7 @@ impl NativeCallbackState {
                 self.ghulosh
                     .as_ref()
                     .and_then(ghulosh::GhuloshActivity::next_due),
+                self.death_scripts.next_due(),
             ];
             let Some((family, through)) = pending
                 .into_iter()
@@ -1028,6 +1088,7 @@ impl NativeCallbackState {
                     .as_mut()
                     .ok_or(())?
                     .advance_book_return(runtime, room),
+                12 => self.death_scripts.grow_due_trees(runtime, through),
                 _ => return Err(()),
             }
             let after = match family {
@@ -1045,6 +1106,7 @@ impl NativeCallbackState {
                     .ghulosh
                     .as_ref()
                     .and_then(ghulosh::GhuloshActivity::next_due),
+                12 => self.death_scripts.next_due(),
                 _ => return Err(()),
             };
             if after.is_some_and(|due| due <= through) {

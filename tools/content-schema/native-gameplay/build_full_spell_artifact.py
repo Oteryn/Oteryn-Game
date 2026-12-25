@@ -717,6 +717,7 @@ def loot_tables(creatures: dict, creature_definitions: Path = CREATURE_DEFINITIO
         and item_definitions.resolve() == ITEM_DEFINITIONS.resolve()
     )
     source_root = canonical_root or ROOT
+    native_only_corpses = set()
     if canonical_inputs:
         migration_tools = str(source_root / 'tools/content-migration')
         if migration_tools not in sys.path:
@@ -732,6 +733,15 @@ def loot_tables(creatures: dict, creature_definitions: Path = CREATURE_DEFINITIO
             for creature, number in cohort['private_admissions'].items()
         }
         import quest_corpse_profiles
+        import w4_content
+        w4 = w4_content.read(source_root)
+        for creature in w4_content.ROOTTHINGS:
+            ref = w4_content.item(w4["corpses"][creature])
+            if ref["key"] not in facts:
+                facts[ref["key"]] = {
+                    "item": ref, "materializable": False, "container_capacity": None,
+                }
+                native_only_corpses.add(ref["key"])
         quest_corpse_profiles.apply_loot_facts(facts, source_root, creatures)
         import protected_loot_yields
         quest_yields = protected_loot_yields.ITEMS
@@ -822,6 +832,9 @@ def loot_tables(creatures: dict, creature_definitions: Path = CREATURE_DEFINITIO
         for ref in corruptor_loot_projection(tables, facts, native_profiles):
             name(ref)
 
+    from isle_of_evil_item_profiles import CORPSES as isle_corpses
+
+    isle_no_loot = set()
     for record in creatures['records']:
         target = record['profile']['target']
         if target['key'] in bindings:
@@ -843,6 +856,11 @@ def loot_tables(creatures: dict, creature_definitions: Path = CREATURE_DEFINITIO
                 if private:
                     reward_boss_corpses.add(corpse['key'])
             loot = definition['loot']
+            isle_body = isle_corpses.get(target['key'].removeprefix('oteryn:creature.'))
+            if isle_body is not None and corpse and corpse['key'] == f'oteryn:item.tibia.i{isle_body}':
+                # Crystal's six Isle bosses have no regular loot entries.
+                loot = None
+                isle_no_loot.add(target['key'])
             if loot is not None:
                 table = tables.get(loot['key'])
                 if table is None or table['identity'] != loot:
@@ -852,6 +870,8 @@ def loot_tables(creatures: dict, creature_definitions: Path = CREATURE_DEFINITIO
                     corpse_tables.setdefault(loot['key'], set()).add(corpse['key'])
                 def name_entries(entries):
                     for entry in entries:
+                        if entry['item']['key'] in native_only_corpses:
+                            raise ValueError(f"Native-only corpse cannot be a loot yield: {entry['item']['key']}")
                         name(entry['item'])
                         yield_keys.add(entry['item']['key'])
                         name_entries(entry.get('children', []))
@@ -904,7 +924,7 @@ def loot_tables(creatures: dict, creature_definitions: Path = CREATURE_DEFINITIO
                     # without publishing their exact native stack policy.
                     fact.setdefault('stackable', native['stackable'])
             admit_yields(entry.get('children', []))
-    for creature in sorted(slice_creatures & bindings.keys()):
+    for creature in sorted((slice_creatures & bindings.keys()) - isle_no_loot):
         reference = bindings[creature]['loot']
         if reference is None:
             raise ValueError(f'Selected creature has no loot binding: {creature}')

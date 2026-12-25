@@ -2,14 +2,16 @@
 use super::ComposedFreshAdmission;
 use super::connection::UseCommand;
 use super::equipment_move::{self, read_current_equipment};
-use super::item_move::{EquipmentMove, EquipmentMoveResult};
+use super::item_move::{EquipmentMove, EquipmentMoveResult, LoopMoveResult};
 use super::item_ref_admission::NativeItemWeights;
 use super::item_ref_admission::pinned_index;
 use super::item_view::ItemKey;
+use crate::durability::character_equipment::HotkeyPress;
 use crate::durability::equipment_policy_abi::EquipmentPolicyLookup;
 use crate::durability::item_loop_move::{ItemLoopContent, LoopDestination, LoopMoveRequest};
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
+use oteryn_error_codes::{FieldValue, Level, Line};
 use oteryn_protocol_oteryn::hotkey_equip::Request;
 use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveOutcome, wire_slot};
 
@@ -83,6 +85,18 @@ impl RejectionStage {
 
 macro_rules! authority_methods {
     () => {
+        /// One press answered from the memory of the Channel, before every owner that asks the
+        /// database. `None`: nothing has happened, and the owner decides.
+        fn hotkey_equip_from_memory(
+            &self,
+            _actor: $crate::foundation::ExactActorRef,
+            _command: $crate::gameplay_transport::connection::UseCommand,
+            _request: oteryn_protocol_oteryn::hotkey_equip::Request,
+            _carried: bool,
+            _upgrade_tier: Option<u8>,
+        ) -> impl std::future::Future<Output = Option<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>> {
+            async { None }
+        }
         /// Read-only ordinary-slot readiness for transport coalescing. Jewelry and invalid
         /// definitions return None; the equipment owner rechecks all gates at execution.
         fn hotkey_equip_wait(
@@ -140,6 +154,19 @@ macro_rules! authority_methods {
 pub(super) use authority_methods;
 macro_rules! composed_methods {
     () => {
+        async fn hotkey_equip_from_memory(
+            &self,
+            actor: $crate::foundation::ExactActorRef,
+            command: $crate::gameplay_transport::connection::UseCommand,
+            request: oteryn_protocol_oteryn::hotkey_equip::Request,
+            carried: bool,
+            upgrade_tier: Option<u8>,
+        ) -> Option<oteryn_protocol_oteryn::item_view::ItemMoveOutcome> {
+            $crate::gameplay_transport::hotkey_equip::from_memory(
+                self, actor, command, request, carried, upgrade_tier,
+            )
+            .await
+        }
         async fn hotkey_equip_wait(
             &self,
             actor: $crate::foundation::ExactActorRef,
@@ -295,6 +322,141 @@ pub(super) async fn execute(
     }
 }
 
+/// The item of a press, and where it is worn.
+struct Named {
+    definition: TypedDefinitionRef,
+    slot: u8,
+    ammunition: bool,
+}
+
+/// Why a press names nothing that this Character may put on now.
+enum Unnamed {
+    Unavailable,
+    Condition,
+    Answer(ItemMoveOutcome),
+}
+
+async fn named(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+    request: Request,
+) -> Result<Named, Unnamed> {
+    let runtime = owner.runtime.lock().await;
+    let states = owner.states.spell_states.lock().await;
+    let native = equipment_move::native_for_move(
+        &runtime,
+        owner.active_generation,
+        states.is_dead(actor),
+        states.has_pending_spell_commit(actor, command.game_session_id),
+    )
+    .ok_or(Unnamed::Unavailable)?;
+    runtime
+        .player_control_facts(actor, command.game_session_id)
+        .map_err(|_| Unnamed::Unavailable)?;
+    if !condition_allows_equip(
+        &runtime,
+        actor,
+        command.game_session_id,
+        owner.owner_now().get(),
+    ) {
+        return Err(Unnamed::Condition);
+    }
+    let index = pinned_index(&runtime, owner.active_generation).ok_or(Unnamed::Unavailable)?;
+    let Some((key, revision)) = index.definition_at(request.definition) else {
+        return Err(Unnamed::Answer(ItemMoveOutcome::Stale));
+    };
+    let definition = TypedDefinitionRef {
+        family: "Item".into(),
+        production_key: key.into(),
+        revision_ref: revision.into(),
+    };
+    let ammunition = NativeItemWeights(native).is_ammunition(&definition);
+    let slot = if ammunition {
+        6
+    } else {
+        native
+            .equipment_policy(key, revision)
+            .and_then(|policy| {
+                policy
+                    .claims()
+                    .iter()
+                    .find(|(slot, claim)| *slot != 10 && claim.is_ok())
+                    .map(|(slot, _)| *slot)
+            })
+            .ok_or(Unnamed::Answer(ItemMoveOutcome::SlotMismatch))?
+    };
+    Ok(Named {
+        definition,
+        slot,
+        ammunition,
+    })
+}
+
+/// One press answered from what the Character wears and carries in memory. `None`: nothing has
+/// happened, and [`execute`] decides. Ammunition goes into a quiver, which is stored.
+pub(super) async fn from_memory(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+    request: Request,
+    carried: bool,
+    upgrade_tier: Option<u8>,
+) -> Option<ItemMoveOutcome> {
+    // The answer of the first send was lost.
+    if owner.repeats_move_from_memory(actor, command).await {
+        return Some(ItemMoveOutcome::Moved);
+    }
+    // A press after a press undoes it, so a repeated command needs its receipt. Only a command
+    // that no owner has seen can go without.
+    let id = CommandId::new(command.command_id).ok()?;
+    let reference = CommandRef::new(command.game_session_id, id);
+    if !owner.states.command_ingress.first_dispatch(reference) {
+        return None;
+    }
+    pressed(owner, actor, command, request, carried, upgrade_tier).await
+}
+
+/// As [`from_memory`] for a command that has no receipt.
+pub(super) async fn pressed(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+    request: Request,
+    carried: bool,
+    upgrade_tier: Option<u8>,
+) -> Option<ItemMoveOutcome> {
+    owner.journal_of(command.item_fence.as_ref()?)?;
+    let Named {
+        definition,
+        slot,
+        ammunition,
+    } = named(owner, actor, command, request).await.ok()?;
+    if ammunition || !action_ready(owner, actor, command, slot).await? {
+        return None;
+    }
+    let press = HotkeyPress {
+        definition,
+        slot,
+        upgrade_tier,
+        carried,
+    };
+    let result = owner
+        .press_hotkey_from_memory(actor, command, &press)
+        .await?;
+    // The move is in the list now, whatever becomes of the clock of the slot.
+    (result == LoopMoveResult::Committed).then(|| {
+        finish(
+            owner,
+            actor,
+            slot,
+            command.command_id,
+            EquipmentMoveResult::Committed,
+        )
+        .unwrap_or(ItemMoveOutcome::Moved)
+    })
+}
+
 #[derive(Clone, Copy)]
 enum HotkeyError {
     Unavailable,
@@ -342,52 +504,15 @@ async fn execute_inner(
     let Some(fence) = command.item_fence else {
         return Ok(RejectionStage::ItemFence.outcome(command));
     };
-    let (definition, slot, ammunition) = {
-        let runtime = owner.runtime.lock().await;
-        let states = owner.states.spell_states.lock().await;
-        let native = equipment_move::native_for_move(
-            &runtime,
-            owner.active_generation,
-            states.is_dead(actor),
-            states.has_pending_spell_commit(actor, command.game_session_id),
-        ).ok_or(HotkeyError::Unavailable)?;
-        runtime
-            .player_control_facts(actor, command.game_session_id)
-            .map_err(|_| HotkeyError::Unavailable)?;
-        if !condition_allows_equip(
-            &runtime,
-            actor,
-            command.game_session_id,
-            owner.owner_now().get(),
-        ) {
-            return Ok(RejectionStage::Condition.outcome(command));
-        }
-        let index = pinned_index(&runtime, owner.active_generation).ok_or(HotkeyError::Unavailable)?;
-        let Some((key, revision)) = index.definition_at(request.definition) else {
-            return Ok(ItemMoveOutcome::Stale);
-        };
-        let definition = TypedDefinitionRef {
-            family: "Item".into(),
-            production_key: key.into(),
-            revision_ref: revision.into(),
-        };
-        let ammunition = NativeItemWeights(native).is_ammunition(&definition);
-        let slot = if ammunition {
-            6
-        } else {
-            let Some(policy) = native.equipment_policy(key, revision) else {
-                return Ok(ItemMoveOutcome::SlotMismatch);
-            };
-            let Some((slot, _)) = policy
-                .claims()
-                .iter()
-                .find(|(slot, claim)| *slot != 10 && claim.is_ok())
-            else {
-                return Ok(ItemMoveOutcome::SlotMismatch);
-            };
-            *slot
-        };
-        (definition, slot, ammunition)
+    let Named {
+        definition,
+        slot,
+        ammunition,
+    } = match named(owner, actor, command, request).await {
+        Ok(named) => named,
+        Err(Unnamed::Unavailable) => return Err(HotkeyError::Unavailable),
+        Err(Unnamed::Condition) => return Ok(RejectionStage::Condition.outcome(command)),
+        Err(Unnamed::Answer(outcome)) => return Ok(outcome),
     };
     let Some(slot_wire) = wire_slot(slot) else {
         return Ok(ItemMoveOutcome::SlotMismatch);
@@ -412,7 +537,7 @@ async fn execute_inner(
             upgrade_tier,
         )
         .await;
-        return finish(owner, actor, slot, outcome);
+        return finish(owner, actor, slot, command.command_id, outcome);
     }
     // A queued command resolves custody after its wait, like the source's rescheduled call.
     let inventory = hotkey_inventory(owner, fence).await?;
@@ -453,6 +578,7 @@ async fn execute_inner(
         owner,
         actor,
         slot,
+        command.command_id,
         equipment_move::move_hotkey_equipment(owner, actor, command, request).await,
     )
 }
@@ -562,7 +688,7 @@ async fn equip_ammunition(
         .await
         .forget_weapon(actor, command.game_session_id);
     match committed {
-        Ok(Ok(_)) => finish(owner, actor, 6, EquipmentMoveResult::Committed),
+        Ok(Ok(_)) => finish(owner, actor, 6, command.command_id, EquipmentMoveResult::Committed),
         Ok(Err(refusal)) => {
             let outcome = super::item_move::loop_outcome(refusal);
             if outcome == ItemMoveOutcome::Rejected {
@@ -599,16 +725,37 @@ fn finish(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     slot: u8,
+    command_id: u64,
     outcome: EquipmentMoveResult,
 ) -> Result<ItemMoveOutcome, HotkeyError> {
     match outcome {
         EquipmentMoveResult::Committed => {
-            owner
-                .states
-                .world_gate
-                .lock()
-                .map_err(|_| HotkeyError::Unavailable)?
-                .equip_committed(actor, slot, action_now(owner));
+            let started_at = {
+                let mut gate = owner
+                    .states
+                    .world_gate
+                    .lock()
+                    .map_err(|_| HotkeyError::Unavailable)?;
+                let now = action_now(owner);
+                gate.equip_committed(actor, slot, now);
+                now
+            };
+            let trace =
+                super::connection::diagnostic_connection_trace().map(super::format_connection_trace);
+            let mut line = Line::new(
+                Level::Info,
+                "gameplay_transport",
+                "hotkey_equip_cooldown_started",
+            )
+            .field("command_id", FieldValue::U64(command_id))
+            .field(
+                "cooldown_started_at_us",
+                FieldValue::Owned(started_at.as_micros().to_string()),
+            );
+            if let Some(trace) = trace.as_deref() {
+                line = line.trace(trace);
+            }
+            oteryn_error_codes::emit("oteryn-game-server", &line);
             Ok(ItemMoveOutcome::Moved)
         }
         EquipmentMoveResult::Refused(refusal) => Ok(super::item_move::equipment_outcome(refusal)),

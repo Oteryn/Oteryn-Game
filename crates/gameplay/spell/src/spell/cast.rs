@@ -79,6 +79,17 @@ pub struct CharacterCastFacts {
     pub max_soul: u32,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DivineEmpowerment {
+    caster: crate::foundation::ExactActorRef,
+    positions: Vec<crate::spell::chain::TilePosition>,
+    expires_micros: u64,
+    interval_micros: u64,
+    next_poll_micros: u64,
+    bonus_percent: u32,
+    standing_on_field: bool,
+}
+
 /// The runtime actor's vitals and cooldowns (§4). `revision` is the `ACTOR_VITALS` revision: 1
 /// when the actor's state is created, one more for every committed cast and for every periodic
 /// evaluation that changes Serene.
@@ -109,6 +120,7 @@ pub struct PlayerSpellState {
     pub(super) regen_health_carry: u32,
     pub(super) regen_mana_carry: u32,
     /// Runtime-only clock, anchored when admission makes this actor playable.
+    pub(super) seasonal_regeneration_multiplier: u8,
     pub(super) regeneration_next_tick_us: Option<u64>,
     /// Owner-qualified daily streak for the current resting tile; runtime-only.
     pub(super) resting_streak: u32,
@@ -123,6 +135,7 @@ pub struct PlayerSpellState {
     pub(super) revision: u64,
     /// SPELL-D8 §8.2: a monk's live Harmony and Serene; `None` for every other vocation.
     pub monk: Option<MonkState>,
+    divine_empowerment: Option<DivineEmpowerment>,
     pub(super) virtue_party: (super::harmony::VirtuePartyBonuses, u64),
     pub(super) equipped_mantra: u32,
     pub conditions: oteryn_gameplay_foundation::foundation::condition::ConditionStore<String>,
@@ -131,6 +144,7 @@ pub struct PlayerSpellState {
     pub(super) stance_key: Option<String>,
     pub(super) pending_stance: Option<Box<super::stance_execution::PreparedStance>>,
     pub(super) owned_skills: Option<[u16; 7]>,
+    combat_loyalty: Option<std::sync::Arc<live_skill::CombatLoyalty>>,
     pub(super) imbuement_skills: [u32; 8],
     pub(super) imbuement_speed: i32,
     /// Projection of the current committed Wheel allocation and gem vessels.
@@ -146,7 +160,8 @@ pub struct PlayerSpellState {
     /// ENERGY-RING-1: the active equipment form from the last fenced equipment read.
     pub(super) equipped_mana_shield: bool,
     /// I05-r2: a worn item's active form grants invisibility (Crystal CONDITION_INVISIBLE per slot).
-    pub(super) equipped_invisible: bool,
+    pub(super) equipped_invisible: Vec<[u8; 16]>,
+    pub(super) equipped_wear: Vec<EquippedWear>,
     /// SHIELD-DEFENCE-1: what the hands of the last committed equipment read defend with.
     pub(super) equipped_defence:
         Option<oteryn_gameplay_combat_rules::resolution::player_defence::HandDefence>,
@@ -177,6 +192,9 @@ pub struct PlayerSpellState {
     pub(super) training: Option<super::mana_training::LiveManaTraining>,
     pub(super) training_checkpoint: Option<Box<super::mana_training::RetainedTrainingCheckpoint>>,
     pub(super) training_payment: Option<super::mana_training::TrainingPaymentWitness>,
+    /// The list of the Channel saves the training of this actor, so the stored build may be behind
+    /// `training`. A paid action banks its mana here and asks for no build write of its own.
+    pub(super) training_listed: bool,
 }
 
 /// The Serene world of a runtime actor. No party service exists, so every monk is solo (§4
@@ -194,6 +212,11 @@ fn solo() -> SoloParty {
 }
 
 impl PlayerSpellState {
+    /// Set the current Channel's native HP and mana regeneration factor.
+    pub fn set_seasonal_regeneration_multiplier(&mut self, multiplier: u8) {
+        self.seasonal_regeneration_multiplier = multiplier.clamp(1, 4);
+    }
+
     /// A new runtime actor starts at its maxima (SPELL-D2), with the durable Harmony and remaining
     /// forced Serene time the Character owner loaded (§8.2; both 0 for any other vocation).
     /// Maxima above the SPELL-D8 wire bounds, and corrupt Harmony values, are refused.
@@ -219,6 +242,7 @@ impl PlayerSpellState {
                 regen_mana_ms: 0,
                 regen_health_carry: 0,
                 regen_mana_carry: 0,
+                seasonal_regeneration_multiplier: 1,
                 regeneration_next_tick_us: None,
                 resting_streak: 0,
                 equipped_regeneration: Vec::new(),
@@ -232,6 +256,7 @@ impl PlayerSpellState {
                 wheel_gift: Default::default(),
                 revision: 1,
                 monk,
+                divine_empowerment: None,
                 conditions: oteryn_gameplay_foundation::foundation::condition::ConditionStore::new(
                 ),
                 base_speed,
@@ -239,6 +264,7 @@ impl PlayerSpellState {
                 stance_key: None,
                 pending_stance: None,
                 owned_skills: None,
+                combat_loyalty: None,
                 wheel_effects: Default::default(),
                 wheel_equipment: None,
                 wheel_proficiency_weapon: None,
@@ -250,7 +276,8 @@ impl PlayerSpellState {
                 imbuement_skills: [0; 8],
                 imbuement_speed: 0,
                 equipped_mana_shield: false,
-                equipped_invisible: false,
+                equipped_invisible: Vec::new(),
+                equipped_wear: Vec::new(),
                 equipped_defence: None,
                 equipped_physical_protection: None,
                 equipped_ice_protection: None,
@@ -262,6 +289,7 @@ impl PlayerSpellState {
                 timed_equipment: None,
                 training: None,
                 training_payment: None,
+                training_listed: false,
                 field_attack_history: super::field_history::FieldAttackHistory::default(),
                 training_checkpoint: None,
             })
@@ -272,6 +300,7 @@ mod drome;
 mod equipped_armor;
 pub use equipped_armor::{TimedEquipment, TimedEquipmentSource, TimedEquipmentValues};
 mod equipped_invisibility;
+pub use equipped_invisibility::EquippedWear;
 mod equipped_regeneration;
 mod gate;
 mod level_up_vitals;

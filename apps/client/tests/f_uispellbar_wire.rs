@@ -17,7 +17,10 @@ const CAPS: &[u32] = &[4, 6, 15, 23, 287, 618];
 const WAIT: Duration = Duration::from_secs(5);
 const HEAL: NonZeroU32 = NonZeroU32::MIN;
 const PRIOR_CAST: NonZeroU32 = NonZeroU32::MIN.saturating_add(2);
-const RUNE: NonZeroU32 = NonZeroU32::MIN.saturating_add(255);
+/// Item definition ref of the Sudden Death rune in the active item catalogue.
+const RUNE: NonZeroU32 = NonZeroU32::MIN.saturating_add(18937);
+/// Its Tibia source id, which the spell catalogue names as `rune_item`.
+const RUNE_SOURCE: u32 = 3155;
 const UNKNOWN: NonZeroU32 = NonZeroU32::MIN.saturating_add(98);
 
 fn id(marker: u8) -> [u8; 16] {
@@ -114,7 +117,7 @@ async fn snapshot(peer: &mut DuplexStream, generation: u64, sequence: u64) -> Re
             name: "Test rune".into(),
             words: String::new(),
             mana: 0,
-            rune_item: Some(RUNE.get()),
+            rune_item: Some(RUNE_SOURCE),
             cooldown_groups: vec![1],
             ..entry
         },
@@ -173,13 +176,15 @@ async fn cast_command(
     });
     assert_eq!(
         read_frame(peer).await?,
-        wire::encode_client_command(
+        // Both the original join and the resume accept GameSession `id(1)`.
+        wire::encode_client_command_for_session(
             generation,
             &wire::ClientCommandValue {
                 command_id,
                 command_type: spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
                 payload: &payload,
-            }
+            },
+            &id(1),
         )?
     );
     Ok(())
@@ -361,10 +366,14 @@ async fn scenario() -> Result<(), Error> {
     ));
     link.cast_spell_slot(HEAL);
     // Frozen production codec frames for the mixed slot, including the sequence of
-    // sparse cooldown delta, successful result and paid vitals delta.
+    // sparse cooldown delta, successful result and paid vitals delta. The command ends with
+    // field 16, the resumed GameSession `id(1)`.
     assert_eq!(
         read_frame(&mut peer).await?,
-        [8, 7, 16, 2, 34, 10, 8, 2, 16, 3, 34, 4, 8, 1, 16, 1]
+        [
+            8, 7, 16, 2, 34, 29, 8, 2, 16, 3, 34, 4, 8, 1, 16, 1, 130, 1, 16, 1, 1, 1, 1, 1, 1,
+            112, 1, 128, 1, 1, 1, 1, 1, 1, 1
+        ]
     );
     let cast_frames: [&[u8]; 3] = [
         &[

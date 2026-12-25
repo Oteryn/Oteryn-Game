@@ -18,9 +18,9 @@ class ItemcapPortableProfilesTests(unittest.TestCase):
         }
 
     def test_closed_cohort_replays_exact_identities_and_core_custody(self):
-        self.assertEqual(len(self.outcomes), 1821)
+        self.assertEqual(len(self.outcomes), 1819)
         self.assertEqual(len(self.profiles), 1196)
-        self.assertEqual(len(self.outcomes) - len(self.profiles), 625)
+        self.assertEqual(len(self.outcomes) - len(self.profiles), 623)
         definitions = {
             row["identity"]["key"]: row
             for row in itemcap.definitions(itemcap.ROOT, self.profiles)
@@ -103,8 +103,13 @@ class ItemcapPortableProfilesTests(unittest.TestCase):
         self.assertEqual(subjects[14031], (itemcap.WATERING_ACTION, "watering_target", 36))
         facts = {row["id"]: row["facts"] for row in packet["candidates"]}
         self.assertEqual(facts[14030]["expiry"]["target"], 14031)
-        for item in (321, 329, 650, 12722, 12819, 14030, 14758):
+        for item in (321, 329, 650, 14030, 14758):
             self.assertEqual(self.outcomes[f"{itemcap.PREFIX}{item}"], "external_action_owner")
+        # Crystal prepared_bucket.lua:34-83 uses the two buckets only for Thornfire,
+        # whose owner publishes their custody.
+        for item in (12722, 12819):
+            self.assertNotIn(f"{itemcap.PREFIX}{item}", self.outcomes)
+            self.assertIn(f"{itemcap.PREFIX}{item}", itemcap.sources(itemcap.ROOT)[0])
         # The pre-existing W19b planting provider independently owns i14031.
         self.assertNotIn(f"{itemcap.PREFIX}14031", self.outcomes)
         published, *_ = itemcap.sources(itemcap.ROOT)
@@ -130,6 +135,25 @@ class ItemcapPortableProfilesTests(unittest.TestCase):
                     self.assertEqual(
                         row["semantics"][group], published[key]["semantics"][group]
                     )
+
+    def test_decay_closure_sees_cohort_keys_registered_by_another_owner(self):
+        qengine = json.loads(
+            (
+                itemcap.ROOT
+                / "tools/content-schema/native-gameplay/qengine-reward-item-profiles.json"
+            ).read_bytes()
+        )
+        targets = {f"{itemcap.PREFIX}{item}" for item in (30362, 30363, 30364)}
+        existing = {
+            row["production_definition"]["production_key"]: row
+            for row in qengine["records"]
+            if row["production_definition"]["production_key"] in targets
+        }
+        self.assertEqual(existing.keys(), targets)
+        outcomes = {}
+        itemcap.plan(itemcap.ROOT, existing, outcomes)
+        for item in (30365, 30366, 30367):
+            self.assertEqual(outcomes[f"{itemcap.PREFIX}{item}"], "admitted")
 
     def test_staged_registration_reuses_published_typed_custody(self):
         from world_project_v2_to_tree import seed_item_prerequisites

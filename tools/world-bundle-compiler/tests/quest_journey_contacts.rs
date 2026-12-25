@@ -17,6 +17,7 @@ fn quest_journey_contacts_realize_on_native_cells() -> TestResult {
         ("oteryn:npc.brodraem_orcbeard", (32612_u16, 31869_u16, 9_i8)),
         ("oteryn:npc.bunny_bonecrusher", (32317, 31751, 5)),
         ("oteryn:npc.chief_grarkharok", (33231, 31754, 1)),
+        ("oteryn:npc.ellipses", (33449, 32805, 11)),
         ("oteryn:npc.gnomystery", (32608, 31878, 9)),
         ("oteryn:npc.jerom", (33240, 31757, 7)),
         ("oteryn:npc.thanita", (32535, 31773, 1)),

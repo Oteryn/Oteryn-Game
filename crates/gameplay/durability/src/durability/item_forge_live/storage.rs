@@ -6,6 +6,14 @@ use oteryn_simulation_determinism::{
 };
 
 pub(super) const RULESET: &str = "crystal-201189f-forge-v1";
+
+pub(super) fn ruleset(operation: Operation) -> &'static str {
+    match operation {
+        Operation::Transfer => dust_audit::GLOBAL_FORGE_V2,
+        Operation::DustLimit => DUST_LIMIT_RULESET_REVISION,
+        _ => RULESET,
+    }
+}
 // Crystal game.cpp:11018 and config.lua.dist:469: uiActionsDelay - 10.
 const ACTION_DELAY_MS: i64 = 490;
 
@@ -306,6 +314,19 @@ pub(super) async fn insert(
     } else {
         None
     };
+    // A pending earlier DustLimit occurrence keeps its own revision (D1230 maps to
+    // the crystal one) and terminates with REVISION_CHANGED instead of
+    // reinterpreting its stage.
+    let legacy_ruleset = if request.operation == Operation::DustLimit {
+        load_dust_limit_reservation(tx, fence.character_id, request.occurrence)
+            .await?
+            .map(|legacy| match legacy.ruleset_revision.as_str() {
+                "D1230" => RULESET.to_owned(),
+                _ => legacy.ruleset_revision,
+            })
+    } else {
+        None
+    };
     let reserved = Reservation {
         character: fence.character_id,
         occurrence: request.occurrence,
@@ -323,7 +344,7 @@ pub(super) async fn insert(
         resolved_items,
         expected_dust_upgrade_count,
         exhausted,
-        ruleset: RULESET.into(),
+        ruleset: legacy_ruleset.unwrap_or_else(|| ruleset(request.operation).into()),
         simulation_revision: oteryn_simulation_determinism::active_profile()
             .revision()
             .get(),

@@ -140,9 +140,13 @@ fn pending(channel: u8, session_seed: u8, lease: u64, drops: usize) -> PendingKi
     )
     .expect("facts");
     PendingKillSettlement {
+        spider_death: None,
+        mummy_death: None,
+        seasonal_boss: None,
         world_change: None,
+        world_encounter: None,
         forge: None,
-        fiendish_sliver: None,
+        corpse_bonus_loot: None,
         // W06 callbacks are absent for this ordinary-kill fixture.
         echo: None,
         callback_loot: Vec::new(),
@@ -155,7 +159,9 @@ fn pending(channel: u8, session_seed: u8, lease: u64, drops: usize) -> PendingKi
         grizzly: None,
         objectives: None,
         damage_shares: Vec::new(),
+        death_outfit_grant: None,
         boss_achievements: None,
+        death_outfit: None,
         prey_checkpoint: None,
         activity_observed_at: None,
         activity_at_death: Some(Vec::new()),
@@ -163,6 +169,7 @@ fn pending(channel: u8, session_seed: u8, lease: u64, drops: usize) -> PendingKi
         creature: "fixture:rat".into(),
         soulpit_experience: None,
         row: Some(row(drops)),
+        world_loot_exclusion: None,
         encounter_experience: None,
         bosstiary_only: None,
         boss_slot_bonuses: std::sync::Arc::new(std::sync::OnceLock::new()),
@@ -180,6 +187,11 @@ fn pending(channel: u8, session_seed: u8, lease: u64, drops: usize) -> PendingKi
         source_death_pending: false,
         source_drop_rates: None,
         prepared_experience: Arc::default(),
+        prepared_loot: Arc::default(),
+        experience_route: Arc::default(),
+        recorded_corpse: Arc::default(),
+        boss_clock_settled: Arc::default(),
+        boss_clock_only: false,
         source_completion: None,
         no_progression_logged: false,
     }
@@ -246,6 +258,21 @@ fn a_death_is_queued_once() {
     assert_eq!(queue.append(pending(2, 50, 3, 0)), AppendOutcome::Duplicate);
     in_flight.finish();
     assert_eq!(queue.counts(), (0, 0, 0));
+}
+
+/// A copy of the entry settles the same death, so both have the same route.
+#[test]
+fn the_route_of_the_experience_of_a_death_is_chosen_once() {
+    let listed = || ExperienceRoute::Listed(Default::default());
+    let committed = pending(2, 50, 3, 0);
+    assert!(committed.commits_experience());
+    assert!(committed.clone().experience_route.set(listed()).is_err());
+    assert!(committed.commits_experience());
+
+    let entry = pending(3, 50, 3, 0);
+    entry.experience_route.set(listed()).expect("first choice");
+    assert!(!entry.commits_experience());
+    assert!(!entry.clone().commits_experience());
 }
 
 #[test]
@@ -1709,10 +1736,19 @@ fn source_death_unknown_release_keeps_its_entry_and_cannot_prove_refusal() {
 
 #[test]
 fn srx3_source_profile_change_keeps_boss_loot_private_in_queued_and_parked_deaths() {
+    source_profile_change_with_bystanders(0);
+}
+
+#[test]
+fn reward_boss_kill_enqueues_settlement_after_fifty_one_bystanders() {
+    source_profile_change_with_bystanders(51);
+}
+
+fn source_profile_change_with_bystanders(bystanders: u8) {
     std::thread::Builder::new()
         .name("srx3-private-source-drop".into())
         .stack_size(64 << 20)
-        .spawn(|| {
+        .spawn(move || {
             use crate::foundation::{
                 ChannelContentPin, CharacterLease, CommandId, CommandRef, MovementLocalPosition,
                 NodeId, OwnerDamageCommand, RuntimeScopeRefV1,
@@ -1757,7 +1793,7 @@ fn srx3_source_profile_change_keeps_boss_loot_private_in_queued_and_parked_death
                     1,
                     1,
                     "runtime-scope-assignment:1",
-                    8,
+                    usize::from(bystanders) + 8,
                     pin,
                 )
                 .expect("current owner");
@@ -1801,6 +1837,35 @@ fn srx3_source_profile_change_keeps_boss_loot_private_in_queued_and_parked_death
                     .install_creature_policy(boss, GREEN)
                     .expect("source callbacks");
                 let queue = KillSettlementQueue::default();
+                for tag in 100..100 + bystanders {
+                    let spectator_session =
+                        GameSessionId::decode(&id(tag)).expect("spectator session");
+                    let reservation = runtime
+                        .reserve_fresh_session(spectator_session)
+                        .expect("spectator reservation");
+                    let spectator = runtime
+                        .commit_fresh_session(reservation)
+                        .expect("spectator");
+                    runtime
+                        .initialize_first_entry_position(spectator)
+                        .expect("spectator position");
+                    runtime
+                        .bind_attacker_lease(
+                            spectator,
+                            spectator_session,
+                            CharacterLease::new(
+                                CharacterId::decode(&id(tag)).expect("spectator character"),
+                                1,
+                            )
+                            .expect("spectator lease"),
+                        )
+                        .expect("bound spectator");
+                    queue.boss_targets(
+                        &runtime,
+                        boss,
+                        std::iter::once((spectator, spectator_session)),
+                    );
+                }
                 if parked {
                     assert!(matches!(queue.seal((session, 1)), Seal::Sealed(_)));
                 }
@@ -1919,7 +1984,7 @@ fn srx3_source_profile_change_keeps_boss_loot_private_in_queued_and_parked_death
                         "shared native row is immutable"
                     );
                     let replay = queue
-                        .freeze_boss_death(&runtime, boss, &[], Arc::clone(&green))
+                        .freeze_boss_death(&runtime, boss, &[], Arc::clone(&green), |_| true)
                         .expect("existing contribution cache");
                     assert_eq!(
                         &replay, private,

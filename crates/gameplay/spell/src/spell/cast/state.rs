@@ -11,6 +11,67 @@ use crate::spell::harmony::{HarmonyMultiplier, MonkState, MonkStateError};
 use crate::spell::{CasterState, HarmonyRole, SpellBook, SpellDefinition, Vocation};
 
 impl PlayerSpellState {
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one paid field and its exact caster"
+    )]
+    pub fn install_divine_empowerment(
+        &mut self,
+        caster: crate::foundation::ExactActorRef,
+        positions: Vec<crate::spell::chain::TilePosition>,
+        origin: crate::spell::chain::TilePosition,
+        expires_micros: u64,
+        interval_micros: u64,
+        bonus_percent: u32,
+        now: u64,
+    ) {
+        self.divine_empowerment = Some(super::DivineEmpowerment {
+            caster,
+            standing_on_field: positions.contains(&origin),
+            positions,
+            expires_micros,
+            interval_micros,
+            next_poll_micros: now.saturating_add(interval_micros),
+            bonus_percent,
+        });
+    }
+
+    /// Crystal player_wheel.cpp checks the owner tile at cast and on a one-second think cadence.
+    pub fn poll_divine_empowerment(
+        &mut self,
+        caster: crate::foundation::ExactActorRef,
+        position: crate::foundation::MovementLocalPosition,
+        now: u64,
+    ) {
+        let Some(field) = self.divine_empowerment.as_mut() else {
+            return;
+        };
+        if field.caster != caster || now >= field.expires_micros || self.health == 0 {
+            self.divine_empowerment = None;
+        } else if now >= field.next_poll_micros {
+            field.standing_on_field = field.positions.iter().any(|tile| {
+                (tile.x, tile.y, tile.floor) == (position.x, position.y, position.floor)
+            });
+            field.next_poll_micros = now.saturating_add(field.interval_micros);
+        }
+    }
+
+    pub fn divine_empowerment_percent(
+        &self,
+        caster: crate::foundation::ExactActorRef,
+        now: u64,
+    ) -> u32 {
+        self.divine_empowerment
+            .as_ref()
+            .filter(|field| {
+                field.caster == caster
+                    && field.standing_on_field
+                    && self.health > 0
+                    && now < field.expires_micros
+            })
+            .map_or(0, |field| field.bonus_percent)
+    }
+
     /// Replaces the Wheel dedication contribution without changing the Character-owned base.
     /// Lower maxima clamp the live pools; higher maxima do not grant health or mana.
     pub fn apply_wheel_maximum_bonus(
@@ -18,28 +79,49 @@ impl PlayerSpellState {
         health_bonus: u32,
         mana_bonus: u32,
     ) -> Result<bool, SpellCastDisposition> {
-        let max_health = self
-            .base_max_health
-            .checked_add(health_bonus)
-            .filter(|value| *value <= MAX_VITAL_POOL)
-            .ok_or(SpellCastDisposition::Rejected)?;
-        let max_mana = self
-            .base_max_mana
-            .checked_add(mana_bonus)
-            .filter(|value| *value <= MAX_VITAL_POOL)
+        let (max_health, max_mana) = self
+            .wheel_maxima(health_bonus, mana_bonus)
             .ok_or(SpellCastDisposition::Rejected)?;
         let changed = (self.facts.max_health, self.facts.max_mana) != (max_health, max_mana);
         if changed {
+            let revision = self
+                .revision
+                .checked_add(1)
+                .ok_or(SpellCastDisposition::Rejected)?;
             self.facts.max_health = max_health;
             self.facts.max_mana = max_mana;
             self.health = self.health.min(max_health);
             self.mana = self.mana.min(max_mana);
-            self.revision = self
-                .revision
-                .checked_add(1)
-                .ok_or(SpellCastDisposition::Rejected)?;
+            self.revision = revision;
         }
         Ok(changed)
+    }
+
+    fn wheel_maxima(&self, health_bonus: u32, mana_bonus: u32) -> Option<(u32, u32)> {
+        let health = self.base_max_health.checked_add(health_bonus)?;
+        let mana = self.base_max_mana.checked_add(mana_bonus)?;
+        (health <= MAX_VITAL_POOL && mana <= MAX_VITAL_POOL).then_some((health, mana))
+    }
+
+    /// Initialize a cold actor's pools against the qualified Wheel maxima.
+    /// A missing saved pair represents full pools. This is initial state, so it
+    /// does not advance the actor's vitals revision.
+    pub fn restore_admitted_vitals(
+        &mut self,
+        saved: Option<(u32, u32)>,
+        wheel_bonus: Option<(u32, u32)>,
+    ) {
+        if let Some((health, mana)) =
+            wheel_bonus.and_then(|(health, mana)| self.wheel_maxima(health, mana))
+        {
+            self.facts.max_health = health;
+            self.facts.max_mana = mana;
+            self.health = health;
+            self.mana = mana;
+        }
+        if let Some((health, mana)) = saved {
+            self.restore_saved_vitals(health, mana);
+        }
     }
 
     /// Knowledge supplied by the fenced durable Character owner, never by client intent.
@@ -195,6 +277,19 @@ impl PlayerSpellState {
     /// playable: a fresh admission, a same-GameSession reconnect or FND-04B §21 recovery. No
     /// command of a monk is accepted before it.
     pub fn make_playable(&mut self, now: SemanticTimeMicros) -> Result<(), MonkStateError> {
+        self.initialize_playable(now, false)
+    }
+
+    /// Reinitialize a retained actor without crediting missed regeneration ticks.
+    pub fn reattach(&mut self, now: SemanticTimeMicros) -> Result<(), MonkStateError> {
+        self.initialize_playable(now, true)
+    }
+
+    fn initialize_playable(
+        &mut self,
+        now: SemanticTimeMicros,
+        reattach: bool,
+    ) -> Result<(), MonkStateError> {
         let regeneration_due = now
             .get()
             .checked_add(u64::from(crate::spell::food_regeneration::FOOD_TICK_MS) * 1_000)
@@ -203,8 +298,12 @@ impl PlayerSpellState {
             Some(monk) => monk.initialize(now, &solo()),
             None => Ok(()),
         }?;
-        self.regeneration_next_tick_us
-            .get_or_insert(regeneration_due);
+        if self
+            .regeneration_next_tick_us
+            .is_none_or(|due| reattach && due < now.get())
+        {
+            self.regeneration_next_tick_us = Some(regeneration_due);
+        }
         Ok(())
     }
 
@@ -262,6 +361,15 @@ impl PlayerSpellState {
         next.health = damage.health_after;
         next.revision = next.revision.checked_add(1)?;
         Some((next, damage))
+    }
+
+    /// Recovery raises a living player's health to their Character-owned maximum.
+    pub fn after_base_health_recovery(&self) -> Option<Self> {
+        if self.health == 0 {
+            return None;
+        }
+        self.after_health_gain(u64::from(self.base_max_health.saturating_sub(self.health)))
+            .map(|(next, _)| next)
     }
 
     /// Native successor for an already resolved health credit. The occurrence owner
@@ -558,10 +666,14 @@ impl PlayerSpellState {
             || self.facts.level <= oteryn_gameplay_progression::wheel::WHEEL_LEVEL_OFFSET;
         let clear_wheel_windows =
             wheel_disabled && (self.wheel_sanctuary.is_some() || self.wheel_focus_until.is_some());
+        let clamp_wheel_vitals = wheel_disabled
+            && (self.facts.max_health != self.base_max_health
+                || self.facts.max_mana != self.base_max_mana);
         let changed = self.premium_current != current
             || self.stored_promotion != promoted
             || self.facts.max_soul != maximum
-            || clear_wheel_windows;
+            || clear_wheel_windows
+            || clamp_wheel_vitals;
         let revision = if changed {
             self.revision
                 .checked_add(1)
@@ -579,31 +691,64 @@ impl PlayerSpellState {
             self.wheel_sanctuary = None;
             self.wheel_focus_until = None;
         }
+        if clamp_wheel_vitals {
+            self.facts.max_health = self.base_max_health;
+            self.facts.max_mana = self.base_max_mana;
+            self.health = self.health.min(self.base_max_health);
+            self.mana = self.mana.min(self.base_max_mana);
+        }
         self.revision = revision;
         Ok(changed)
     }
+    pub fn apply_owner_promotion_transition_at(
+        &mut self,
+        promoted: bool,
+        current: bool,
+        valid_until_micros: Option<u64>,
+        now: u64,
+    ) -> Result<bool, SpellCastDisposition> {
+        if self.stored_promotion != promoted || self.hunting_premium_current(now) != current {
+            self.settle_wheel_gift(now);
+        }
+        self.apply_owner_promotion_transition(promoted, current, valid_until_micros)
+    }
+
     pub fn expire_owner_premium(&mut self, now_micros: u64) -> Result<bool, SpellCastDisposition> {
         if self.premium_current
             && self
                 .premium_valid_until_micros
                 .is_none_or(|until| now_micros >= until)
         {
+            self.settle_wheel_gift(now_micros);
             self.apply_owner_premium_transition(false, None)
         } else {
             Ok(false)
         }
     }
     /// DEATH-2 (Reference first player death decision §4.5, D63): the respawned actor's state,
-    /// health and mana at their maxima under one successor revision, published as one
+    /// health and mana initialized under one successor revision, published as one
     /// `ACTOR_VITALS` delta. A monk's Harmony and forced Serene are reset, as the death commit
     /// writes them (§8.2), and its Serene initialization evaluation runs at `now`, the owner step
     /// that makes the respawned actor playable. `None` when the revision is exhausted.
     pub fn respawned(&self, now: SemanticTimeMicros) -> Option<Self> {
+        self.respawned_with_vitals(now, None)
+    }
+
+    pub fn respawned_with_vitals(
+        &self,
+        now: SemanticTimeMicros,
+        vitals: Option<(u32, u32)>,
+    ) -> Option<Self> {
         let mut next = self.clone();
         crate::spell::actor_conditions::clear_on_lifecycle(&mut next);
+        next.skip_dead_wear_through(now.get() / 1_000);
         next.health = next.facts.max_health;
         next.mana = next.facts.max_mana;
+        if let Some((health, mana)) = vitals {
+            next.restore_saved_vitals(health, mana);
+        }
         next.revision = next.revision.checked_add(1)?;
+        next.divine_empowerment = None;
         next.monk = MonkState::load(next.facts.vocation, 0, 0).ok()?;
         next.make_playable(now).ok()?;
         Some(next)
@@ -677,5 +822,108 @@ impl PlayerSpellState {
         }
         self.virtue_party = (value, deadline);
         Ok(changed)
+    }
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+
+    #[test]
+    fn encounter_recovery_restores_only_the_living_base_health_pool() -> Result<(), &'static str> {
+        let facts = CharacterCastFacts {
+            vocation: Vocation::Knight,
+            level: 8,
+            magic_level: 0,
+            max_health: 185,
+            max_mana: 90,
+            max_soul: 100,
+        };
+        let mut state = PlayerSpellState::new(facts, 0, 0).ok_or("valid state")?;
+        state
+            .apply_wheel_maximum_bonus(20, 10)
+            .map_err(|_| "valid Wheel bonus")?;
+        state.health = facts.max_health - 10;
+        state.mana = facts.max_mana - 15;
+        let recovered = state
+            .after_base_health_recovery()
+            .ok_or("living successor")?;
+        assert_eq!(recovered.health, facts.max_health);
+        assert_eq!(recovered.mana, state.mana);
+        assert_eq!(recovered.facts, state.facts);
+        assert_eq!(recovered.revision, state.revision + 1);
+
+        state.health = facts.max_health + 10;
+        assert_eq!(state.after_base_health_recovery().as_ref(), Some(&state));
+        state.health = 0;
+        assert!(state.after_base_health_recovery().is_none());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod divine_empowerment_tests {
+    use super::*;
+    use crate::foundation::{ChannelId, ExactActorRef, MovementLocalPosition, WorldId};
+    use crate::spell::chain::TilePosition;
+
+    #[test]
+    fn divine_empowerment_checks_standing_and_stops_at_field_expiry() -> Result<(), &'static str> {
+        let id = |n| [n, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, n];
+        let caster = ExactActorRef::transport_fixture(
+            WorldId::decode(&id(1)).map_err(|_| "world")?,
+            ChannelId::decode(&id(2)).map_err(|_| "channel")?,
+        );
+        let mut player = PlayerSpellState::new(
+            CharacterCastFacts {
+                vocation: Vocation::RoyalPaladin,
+                level: 100,
+                magic_level: 10,
+                max_health: 1_000,
+                max_mana: 500,
+                max_soul: 100,
+            },
+            0,
+            0,
+        )
+        .ok_or("qualified caster")?;
+        let field = TilePosition {
+            x: 10,
+            y: 10,
+            floor: 7,
+        };
+        player.install_divine_empowerment(caster, vec![field], field, 5_000_000, 1_000_000, 6, 0);
+        let away = MovementLocalPosition {
+            x: 12,
+            y: 10,
+            floor: 7,
+        };
+        player.poll_divine_empowerment(caster, away, 999_999);
+        assert_eq!(player.divine_empowerment_percent(caster, 999_999), 6);
+        player.poll_divine_empowerment(caster, away, 1_000_000);
+        assert_eq!(player.divine_empowerment_percent(caster, 1_000_000), 0);
+        let standing = MovementLocalPosition {
+            x: 10,
+            y: 10,
+            floor: 7,
+        };
+        player.poll_divine_empowerment(caster, standing, 2_000_000);
+        assert_eq!(player.divine_empowerment_percent(caster, 4_999_999), 6);
+        assert_eq!(player.divine_empowerment_percent(caster, 5_000_000), 0);
+
+        player.install_divine_empowerment(
+            caster,
+            vec![field],
+            field,
+            10_000_000,
+            1_000_000,
+            6,
+            5_000_000,
+        );
+        player.health = 0;
+        player.poll_divine_empowerment(caster, standing, 5_000_001);
+        player.health = 1;
+        assert_eq!(player.divine_empowerment_percent(caster, 5_000_002), 0);
+        Ok(())
     }
 }

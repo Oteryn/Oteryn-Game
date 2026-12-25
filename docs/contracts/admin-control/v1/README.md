@@ -118,12 +118,18 @@ For new ADM sanctions, use `sanction.ban.character`, `sanction.mute`,
 `sanction.unmute`, `sanction.revoke` and `sanction.notation.add`.
 Enable each operation you need in the pinned policy.
 Restrict `sanction.revoke` issuance to the `ban_character` profile. Mute,
-unmute, and notation use R2. Character ban applies and lifts use R3 and require an
+unmute, and notation use R2. Character ban and namelock applies and lifts use R3 and require an
 unexpired step-up. R3 sanction dry runs use the intent's `params.operation_id`
 for the rolled-back decision and echo the preview's separate
 `admin_operation_id` in the envelope. The signed envelope carries
 `result: null` and the projected effects in `dry_run_preview`. Sanction
 commands reject Node selectors.
+
+Omit `sanction.namelock` from the agent policy for the pinned Platform receiver.
+Its catalogue does not know the name, so it rejects the entire `/hello` with
+`400 ADM_UNKNOWN_OPERATION`. Once the Platform catalogue supports that operation
+and version, enable it, and issue `sanction.revoke` with `profile: "namelock"`
+for its lifts.
 
 The pinned hello catalogue recognizes `sanction.ban.account` and
 `sanction.revoke`. The pinned command lookup refuses `sanction.ban.account`,
@@ -139,7 +145,11 @@ and mute decisions must be effective and unexpired at Game execution time.
 Character bans may omit expiry. Mute and unmute bind the complete MUTE
 Enforcement Command and require its policy revision to be supported by Game.
 Mute duration uses the signed staff mute maximum.
-Revocation advances the same stream from the requested prior revision.
+Namelock requires a Character, a World and an effective time. It has no expiry.
+Game fences live sessions and refuses entry while the stream is active. A
+committed offline Character Services rename lifts the lock and records the
+rename receipt against the decision revision. Explicit revocation with
+`profile: "namelock"` advances the stream from the requested prior revision.
 Notation uses the operation ID as its stream ID and returns only its notation
 ID. Its text stays in the restricted canonical ledger request.
 
@@ -183,8 +193,9 @@ Q denotes a query and C denotes a command. The table lists minimum risk tiers.
 | `sanction.ban.account` (legacy receipt recovery) | C | R3 | `game.sanction.ban` | 2 |
 | `sanction.ban.character` | C | R3 | `game.sanction.ban` | 2 |
 | `sanction.mute` | C | R2 | `game.sanction.write` | 2 |
+| `sanction.namelock` | C | R3 | `game.sanction.write` | 3 |
 | `sanction.notation.add` | C | R2 | `game.sanction.write` | 2 |
-| `sanction.revoke` (`ban_character` issuance, `ban_account` legacy receipt recovery) | C | R3 | `game.sanction.ban` | 2 |
+| `sanction.revoke` (`ban_character` and `namelock` issuance, `ban_account` legacy receipt recovery) | C | R3 | `game.sanction.ban` | 2 |
 | `sanction.unmute` | C | R2 | `game.sanction.write` | 2 |
 | `world.broadcast` | C | R2 | `game.world.ops` | 2 |
 | `world.motd.set` | C | R2 | `game.world.ops` | 2 |
@@ -230,6 +241,8 @@ rules apply to the data returned by a future executor.
   takes an optional session-kick flag and expected revision.
 - Route new account-ban applies and lifts to Platform enforcement.
   Use ADM for Character ban applies and lifts in the Game Enforcement store.
+  Namelock applies and lifts use the same store once the Platform catalogue
+  supports `sanction.namelock`.
 - ADM sanction decisions carry the enforcement operation ID, stream ID, and
   decision revision. Lifts also carry the prior decision revision. The operation
   ID binds to the envelope's `admin_operation_id`. Mute expires, while an omitted

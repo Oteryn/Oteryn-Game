@@ -1,6 +1,11 @@
 use super::super::{AdmittedSession, FreshAdmissionAuthority};
 use super::Dispatch;
 use oteryn_protocol_oteryn::ClientCommandView;
+
+#[cfg(test)]
+#[path = "character_info/tests.rs"]
+mod tests;
+
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &AdmittedSession,

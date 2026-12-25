@@ -184,7 +184,7 @@ mod tests {
             );
             let delay = oteryn_gameplay_foundation::scheduled_events::scale_respawn_delay_micros(
                 10_000_000,
-                oteryn_gameplay_foundation::scheduled_events::current_rates().spawn,
+                oteryn_gameplay_foundation::scheduled_events::current_rates().home_spawn_rate(),
             );
             let deadlines: Vec<_> = points
                 .iter()

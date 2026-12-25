@@ -264,7 +264,9 @@ pub(in super::super) async fn admit_gameplay_peer(
     evidence: &crate::gameplay_transport::fresh_evidence::FreshEvidenceSource,
     member: u8,
 ) -> TestResult<GameSessionId> {
-    admit_peer_inner(h, evidence, member, false).await
+    Ok(admit_peer_with_operation(h, evidence, member, false)
+        .await?
+        .0)
 }
 
 pub(in super::super) async fn admit_peer(
@@ -272,17 +274,27 @@ pub(in super::super) async fn admit_peer(
     evidence: &crate::gameplay_transport::fresh_evidence::FreshEvidenceSource,
     member: u8,
 ) -> TestResult<GameSessionId> {
-    admit_peer_inner(h, evidence, member, true).await
+    Ok(admit_peer_with_operation(h, evidence, member, true)
+        .await?
+        .0)
 }
 
-async fn admit_peer_inner(
+pub(in super::super) async fn admit_peer_with_operation(
     h: &Harness,
     evidence: &crate::gameplay_transport::fresh_evidence::FreshEvidenceSource,
     member: u8,
     seed_progression: bool,
-) -> TestResult<GameSessionId> {
+) -> TestResult<(
+    GameSessionId,
+    crate::foundation::fresh_admission_durability::FreshAdmissionOperationV1,
+)> {
     let character = id(100 + member);
     let account = id(120 + member);
+    let suffix = if member < 26 {
+        char::from(b'A' + member).to_string()
+    } else {
+        format!("A{}", char::from(b'A' + member - 26))
+    };
     // Only initial Character/progression input is fixture data, as in Harness.
     // Session, claim, ledger and transport facts are committed by their owner.
     sqlx::query("INSERT INTO game_character_account_guards VALUES(encode($1,'hex')::uuid)")
@@ -291,7 +303,7 @@ async fn admit_peer_inner(
         .await?;
     sqlx::query("INSERT INTO game_character_roots(character_id,account_id,world_id,lifecycle,character_revision,profile_revision,ruleset_revision,content_revision,starter_template_revision,name,sex,creation_vocation) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,1,1,'profile-1','ruleset-1','content-1','starter-1',$4,2,'knight')")
         .bind(character.as_slice()).bind(account.as_slice()).bind(id(42).as_slice())
-        .bind(format!("Fixture Member {}",char::from(b'A' + member))).execute(&h.pool).await?;
+        .bind(format!("Fixture Member {suffix}")).execute(&h.pool).await?;
     // Gameplay entry initializes XP through the active content owner. The
     // private chest-only case retains its historical progression fixture.
     if seed_progression {
@@ -397,7 +409,7 @@ async fn admit_peer_inner(
         matches!(outcome, FreshAdmissionDurableOutcomeV1::Committed(_)),
         "real privacy peer admission: {outcome:?}"
     );
-    Ok(session)
+    Ok((session, request.operation().clone()))
 }
 
 /// Match the harness's initial Character facts, including its canonical creation

@@ -5,6 +5,11 @@ impl PresentationCache {
         assets.index.get(u32::from(appearance)).map(|item| item.container)
     }
 
+    pub(super) fn stackable_flag(&self, appearance: u16) -> Option<bool> {
+        let assets = self.assets.as_ref()?.lock().unwrap_or_else(PoisonError::into_inner);
+        assets.index.get(u32::from(appearance)).map(|item| item.stackable)
+    }
+
     pub(super) fn item_rotatable(&self, appearance: u16) -> bool {
         self.assets.as_ref().is_some_and(|assets| {
             assets

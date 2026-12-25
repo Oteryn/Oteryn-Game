@@ -17,6 +17,32 @@ pub enum CreatureVisualKind {
         to: TilePos,
         missile: u16,
     },
+    MeleeDamage {
+        position: TilePos,
+        attacker: ExactActorRef,
+        target: ExactActorRef,
+        damage: CreatureMeleeDamage,
+    },
+    PlayerSwingDamage {
+        position: TilePos,
+        attacker: ExactActorRef,
+        target: ExactActorRef,
+        applied: std::num::NonZeroU64,
+        /// The element of the primary damage, which colours the damage text.
+        element: oteryn_protocol_oteryn::damage_element::DamageElement,
+        /// Direct ranged damage that received a Perfect Shot bonus.
+        perfect_shot: bool,
+    },
+}
+
+/// The damage stages of one accepted creature melee hit on an exact player.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CreatureMeleeDamage {
+    pub requested: u32,
+    pub block_reduction: u32,
+    pub armor_reduction: u32,
+    pub applied: u32,
+    pub vitals_revision: u64,
 }
 
 /// Opaque, non-Clone capture. Moving it into the map outbox consumes that receipt.
@@ -135,6 +161,90 @@ impl CreatureVisualCue {
             CreatureVisualKind::Missile { from, to, missile },
         )
     }
+
+    pub fn melee_damage(
+        runtime: &ChannelRuntimeV1,
+        stamp: RuntimeWorkStamp,
+        attacker: ExactActorRef,
+        target: ExactActorRef,
+        damage: CreatureMeleeDamage,
+    ) -> Option<Self> {
+        let position = Self::damage_position(runtime, target)?;
+        // Equipment reflection can kill the source as part of the same hit.
+        Self::capture_binding(
+            runtime,
+            stamp,
+            attacker,
+            CreatureVisualKind::MeleeDamage {
+                position,
+                attacker,
+                target,
+                damage,
+            },
+        )
+    }
+
+    /// Record a player's committed swing on a creature, including its final hit
+    /// before the combat owner retires the creature generation.
+    pub fn player_swing_damage(
+        runtime: &ChannelRuntimeV1,
+        stamp: RuntimeWorkStamp,
+        attacker: ExactActorRef,
+        target: ExactActorRef,
+        applied: std::num::NonZeroU64,
+        element: oteryn_protocol_oteryn::damage_element::DamageElement,
+        perfect_shot: bool,
+    ) -> Option<Self> {
+        let position = Self::damage_position(runtime, target)?;
+        Self::capture_binding(
+            runtime,
+            stamp,
+            attacker,
+            CreatureVisualKind::PlayerSwingDamage {
+                position,
+                attacker,
+                target,
+                applied,
+                element,
+                perfect_shot,
+            },
+        )
+    }
+
+    /// Record the critical or fatal hit effect of a player's committed swing at
+    /// its target, including the final hit before the creature generation retires.
+    pub fn player_hit_effect(
+        runtime: &ChannelRuntimeV1,
+        stamp: RuntimeWorkStamp,
+        attacker: ExactActorRef,
+        target: ExactActorRef,
+        effect: u16,
+    ) -> Option<Self> {
+        if effect == 0 {
+            return None;
+        }
+        let position = Self::damage_position(runtime, target)?;
+        Self::capture_binding(
+            runtime,
+            stamp,
+            attacker,
+            CreatureVisualKind::Effect { position, effect },
+        )
+    }
+
+    fn damage_position(runtime: &ChannelRuntimeV1, target: ExactActorRef) -> Option<TilePos> {
+        let target_position = runtime.read_actor_position(target).ok()?;
+        if target_position.context() != runtime.pinned_movement_context() {
+            return None;
+        }
+        let cell = target_position.position();
+        Some(TilePos {
+            x: cell.x.try_into().ok()?,
+            y: cell.y.try_into().ok()?,
+            floor: i8::try_from(-crate::movement::interest::tibia_floor(cell.floor)?).ok()?,
+        })
+    }
+
     pub(super) fn current(&self, runtime: &ChannelRuntimeV1) -> bool {
         let pin = runtime.content_pin();
         runtime.owner_fence().is_ok_and(|fence| {

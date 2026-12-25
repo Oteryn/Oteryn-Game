@@ -1,8 +1,10 @@
 //! P01 source-qualified native charm forwarding; existing owners retain every non-charm path.
 use super::*;
 use crate::foundation::owner_timer::SemanticTimeMicros;
+use crate::gameplay_transport::prey::PreyActivity;
 use crate::player_lethal::*;
 use oteryn_gameplay_combat_rules::elite_bounty;
+use oteryn_gameplay_progression::prey::difficulty::PreyActivityKind;
 
 pub(in crate::gameplay_transport) struct CharmSourceVitals<'a> {
     pub states: &'a mut ChannelSpellStates,
@@ -221,16 +223,14 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
                 from.x.abs_diff(to.x).max(from.y.abs_diff(to.y)),
                 u64::try_from(snapshot.maximum_health).ok()?,
             );
-            if self.states.elite_bounty(
+            self.states.scale_equipment_reflection(
                 runtime,
                 target,
                 session,
                 &snapshot.state.policy.definition_key,
-            ) {
-                elite_bounty::outgoing(amount)
-            } else {
-                amount
-            }
+                amount,
+                now,
+            )
         } else {
             0
         };
@@ -340,16 +340,41 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
                 } else {
                     index == 1
                 };
-            self.states.analyser.impact_amount(
-                target,
-                session,
-                removed,
-                Some(if is_parry {
-                    super::super::super::analyser::charm_element(CharmElement::Physical)
-                } else {
-                    oteryn_protocol_oteryn::damage_element::DamageElement::Untyped
-                }),
-            );
+            if is_parry {
+                self.states.analyser.charm_impact(
+                    runtime,
+                    target,
+                    session,
+                    super::super::super::analyser::CharmImpact {
+                        target: source,
+                        result: *result,
+                        element: CharmElement::Physical,
+                        key: PARRY_KEY,
+                    },
+                );
+            } else {
+                self.states.analyser.impact_amount(
+                    target,
+                    session,
+                    removed,
+                    Some(oteryn_protocol_oteryn::damage_element::DamageElement::Untyped),
+                );
+            }
+            if !is_parry
+                && removed > 0
+                && let Some(snapshot) = &snapshot
+            {
+                self.states.prey_activity(
+                    runtime,
+                    target,
+                    session,
+                    PreyActivity {
+                        creature: &snapshot.state.policy.definition_key,
+                        kind: PreyActivityKind::DealtDamage,
+                        now: now.get(),
+                    },
+                );
+            }
             if result.health_after == 0
                 && let Some(principal) = principal
             {
@@ -406,6 +431,21 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
         let Ok(creature) = runtime.companion_snapshot(source) else {
             return false;
         };
+        if self
+            .states
+            .get(runtime, target, session)
+            .is_some_and(|state| {
+                crate::spell::actor_conditions::ruse_dodges(
+                    runtime,
+                    target,
+                    state,
+                    occurrence.as_bytes(),
+                    0,
+                )
+            })
+        {
+            return true;
+        }
         if creature.state.master.is_some() || creature.state.policy.is_familiar {
             return false;
         }

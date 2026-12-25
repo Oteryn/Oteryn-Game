@@ -132,7 +132,8 @@ impl ActivityHandoffOwner {
         let root = self.root.clone();
         let node = node.clone();
         self.root
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -181,7 +182,7 @@ impl ActivityHandoffOwner {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let root = self.root.clone();
-        self.root.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move {
+        self.root.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;lock_admission_relations(&mut tx).await?;
             let history:bool=sqlx::query_scalar("SELECT game_runtime_scope_assignment_history_valid()").fetch_one(&mut *tx).await?;
@@ -236,7 +237,7 @@ impl ActivityHandoffOwner {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let root = self.root.clone();
-        self.root.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move {
+        self.root.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;lock_admission_relations(&mut tx).await?;
             let now=quest_activity_now_ms(&mut tx,&root).await?;
             if !prove_current_incarnation(&mut tx,&node).await? {return Err(DurabilityError::Unavailable);}
@@ -275,7 +276,7 @@ impl ActivityHandoffOwner {
         scope: RuntimeScopeRefV1,
         generation: ScopeOwnershipGeneration,
         defeat: BossDefeatOccurrence<'_>,
-    ) -> Result<bool> {
+    ) -> Result<BossRoomDefeatDecision> {
         let BossDefeatOccurrence {
             boss_key,
             death,
@@ -287,20 +288,21 @@ impl ActivityHandoffOwner {
         let node = node.clone();
         let boss_key = boss_key.to_owned();
         self.root
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_admission_relations(&mut tx).await?;
                     if !assert_runtime_scope_fence(&mut tx, scope, generation, &node).await? {
-                        return Ok(false);
+                        return Ok(BossRoomDefeatDecision::Conflict);
                     }
-                    let result = record_defeat_in_transaction(
+                    let result = classify_and_record_defeat_in_transaction(
                         &mut tx, scope, generation, &boss_key, death, minted,
                     )
                     .await?;
-                    if result {
+                    if result != BossRoomDefeatDecision::Conflict {
                         commit_semantic_transaction(tx, deadline).await?;
                     }
                     Ok(result)
@@ -342,17 +344,26 @@ async fn read_definition(
         let Some(pin) = origin_pin else {
             return Ok(None);
         };
-        sqlx::query("SELECT boss_key,boss_creature_key,content_revision,room_template_key,template_revision,minimum_players,maximum_players,minimum_level,cooldown_seconds,time_limit_seconds,after_kill_seconds,lever_positions,entry_positions,exit_position,boss_position FROM game_boss_room_publications WHERE world_id=encode($1,'hex')::uuid AND boss_key=$2 AND content_revision=$3 AND origin_frame_digest=$4 AND origin_map_digest=$5 AND server_artifact_digest=$6 AND enabled FOR SHARE")
+        sqlx::query("SELECT boss_key,boss_creature_key,content_revision,room_template_key,template_revision,minimum_players,maximum_players,minimum_level,cooldown_seconds,time_limit_seconds,after_kill_seconds,lever_positions,entry_positions,exit_position,boss_position FROM game_boss_room_publication_read_locked(encode($1,'hex')::uuid,$2,$3,$4,$5,$6)")
             .bind(world.as_bytes().as_slice()).bind(key).bind(content_revision)
             .bind(pin.coordinate_frame_digest.as_slice()).bind(pin.map_revision_digest.as_slice())
             .bind(pin.server_artifact_digest.as_slice()).fetch_optional(&mut **tx).await?
     } else {
-        sqlx::query("SELECT boss_key,boss_creature_key,content_revision,room_template_key,template_revision,minimum_players,maximum_players,minimum_level,cooldown_seconds,time_limit_seconds,after_kill_seconds,lever_positions,entry_positions,exit_position,boss_position FROM game_boss_room_catalogue c WHERE boss_key=$1 AND enabled AND NOT EXISTS(SELECT 1 FROM game_boss_room_publications p WHERE p.boss_key=c.boss_key) FOR SHARE")
+        sqlx::query("SELECT boss_key,boss_creature_key,content_revision,room_template_key,template_revision,minimum_players,maximum_players,minimum_level,cooldown_seconds,time_limit_seconds,after_kill_seconds,lever_positions,entry_positions,exit_position,boss_position FROM game_boss_room_catalogue_read_locked($1,true)")
             .bind(key).fetch_optional(&mut **tx).await?
     };
     let Some(row) = row else {
         return Ok(None);
     };
+    let creature_key: String = row.try_get("boss_creature_key")?;
+    // W16: the generic room row cannot certify the first fight's lever,
+    // cannon and portal bindings or its per-character quest predicate.
+    // Refuse here for both the lever preview and the transactional admission.
+    if key == "oteryn:boss.mimar_haffar"
+        || creature_key == oteryn_gameplay_entities::carrier::mimar::BOSS
+    {
+        return Ok(None);
+    }
     let Some(template_revision) = row.try_get::<Option<String>, _>("template_revision")? else {
         return Ok(None);
     };
@@ -394,7 +405,7 @@ async fn read_definition(
     };
     Ok(Some(BossRoomDefinition {
         boss_key: row.try_get("boss_key")?,
-        boss_creature_key: row.try_get("boss_creature_key")?,
+        boss_creature_key: creature_key,
         content_revision: row.try_get("content_revision")?,
         room_template_key: row.try_get("room_template_key")?,
         template_revision,
@@ -676,7 +687,7 @@ pub(super) async fn commit_in_transaction(
 /// The room's terminal classification is distinct from a retryable settlement
 /// conflict. A captured late lethal must not keep timeout's queue drain pending.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum BossRoomDefeatDecision {
+pub enum BossRoomDefeatDecision {
     Recorded { difficulty: Option<i16> },
     Unrelated,
     Late,
@@ -699,6 +710,11 @@ pub(crate) async fn classify_and_record_defeat_in_transaction(
         instance_id,
     } = scope
     else {
+        use crate::durability::quest_world_callback::phosphorus_world;
+        if boss_key == phosphorus_world::FINAL_CREATURE {
+            let difficulty = phosphorus_world::defeated_difficulty(tx, scope, generation, death).await?;
+            return Ok(BossRoomDefeatDecision::Recorded { difficulty });
+        }
         return Ok(BossRoomDefeatDecision::Unrelated);
     };
     if death == [0; 16] || minted < 0 {
@@ -709,7 +725,7 @@ pub(crate) async fn classify_and_record_defeat_in_transaction(
     // vulnerable profile still settles that exact Megalomania room.
     let megalomania_terminal =
         SoulWarBoss::from_creature(boss_key) == Some(SoulWarBoss::Megalomania);
-    let row=sqlx::query("SELECT a.admission,a.state,a.opened_at,a.deadline,a.after_kill_ms,a.difficulty,uuid_send(a.defeat_id) AS defeat_id,a.terminal_at FROM game_boss_room_activities a \
+    let row=sqlx::query("SELECT a.admission,a.state,a.opened_at,a.deadline,a.after_kill_ms,a.boss_key,a.boss_creature_key,a.difficulty,uuid_send(a.defeat_id) AS defeat_id,a.terminal_at FROM game_boss_room_activities a \
         JOIN game_activity_handoff_groups g ON g.handoff_id=a.admission WHERE a.world_id=encode($1,'hex')::uuid AND a.instance_id=encode($2,'hex')::uuid \
           AND g.ownership_generation=$3::text::numeric AND g.state=2 AND (a.boss_creature_key=$4 OR a.boss_key=$4 \
             OR ($5 AND a.boss_key='oteryn:boss.goshnar_s_megalomania' AND a.boss_creature_key='oteryn:creature.goshnar_s_megalomania_purple')) FOR UPDATE OF a")
@@ -738,18 +754,13 @@ pub(crate) async fn classify_and_record_defeat_in_transaction(
     if state != 1 {
         return Ok(BossRoomDefeatDecision::Conflict);
     }
-    // Crystal boss_lever_death.lua:26 cancels the fight timeout but creates
-    // no after-kill timer when the authored value is zero.
-    let after_kill_ms: i64 = row.try_get("after_kill_ms")?;
-    let exit = if after_kill_ms == 0 {
-        None
-    } else {
-        Some(
-            minted
-                .checked_add(after_kill_ms)
-                .ok_or(DurabilityError::InvalidStoredState)?,
-        )
-    };
+    let exit = defeat_exit(
+        row.try_get("boss_key")?,
+        row.try_get("boss_creature_key")?,
+        row.try_get("deadline")?,
+        minted,
+        row.try_get("after_kill_ms")?,
+    )?;
     sqlx::query("UPDATE game_boss_room_activities SET state=2,terminal_at=$3,exit_deadline=$4,defeat_id=encode($5,'hex')::uuid WHERE world_id=encode($1,'hex')::uuid AND instance_id=encode($2,'hex')::uuid AND state=1")
         .bind(world_id.as_bytes().as_slice()).bind(instance_id.as_slice()).bind(minted).bind(exit).bind(death.as_slice()).execute(&mut **tx).await?;
     // This native death transaction already proved the exact room, generation and deadline.
@@ -841,3 +852,46 @@ mod tests {
 #[path = "boss_room/source_prefix.rs"]
 mod source_prefix;
 pub use source_prefix::{QualifiedBossPadExtra, QualifiedBossPadPrefix, SourceBossLeverExtra};
+
+// Targuna's createFunction omits BossLeverOnDeath, leaving the fight timer active.
+fn defeat_exit(
+    boss: &str,
+    creature: &str,
+    deadline: i64,
+    minted: i64,
+    after_kill_ms: i64,
+) -> Result<Option<i64>> {
+    if boss == "oteryn:boss.herald_of_fire" && creature == "oteryn:creature.herald_of_fire" {
+        return Ok(Some(deadline));
+    }
+    if after_kill_ms == 0 {
+        return Ok(None);
+    }
+    minted
+        .checked_add(after_kill_ms)
+        .map(Some)
+        .ok_or(DurabilityError::InvalidStoredState)
+}
+
+#[test]
+fn herald_victory_preserves_only_the_exact_rooms_original_timeout() -> Result<()> {
+    let boss = "oteryn:boss.herald_of_fire";
+    let creature = "oteryn:creature.herald_of_fire";
+    assert_eq!(
+        defeat_exit(boss, creature, 900000, 800000, 0)?,
+        Some(900000)
+    );
+    assert_eq!(
+        defeat_exit(boss, creature, 900000, 900000, 60000)?,
+        Some(900000)
+    );
+    assert_eq!(
+        defeat_exit(boss, "oteryn:creature.anomaly", 900000, 800000, 0)?,
+        None
+    );
+    assert_eq!(
+        defeat_exit("oteryn:boss.anomaly", creature, 900000, 800000, 60000)?,
+        Some(860000)
+    );
+    Ok(())
+}

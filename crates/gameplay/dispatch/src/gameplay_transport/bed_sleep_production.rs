@@ -1,12 +1,21 @@
 //! Production House-runtime qualification for bed sleep.
 use super::*;
 use crate::content::LogicalCell;
-use crate::durability::bed_sleep::{BedSleepOwner, BedSleepRequest};
+use crate::durability::bed_sleep::{
+    BedReservation, BedSleepOwner, BedSleepRequest, BedUseOutcome, BedUsePart, BedUsePlacement,
+    BedUseReceipt, BedUseRequest,
+};
 use crate::durability::character_last_position::{HouseLastPosition, LastPositionCell};
+use crate::durability::consume_transform::HouseActionContext;
 use crate::durability::house_scope_handoff::HouseId;
 use crate::gameplay_transport::connection::{UseCommand, UseOutcome};
 use crate::gameplay_transport::item_view::ItemKey;
-use oteryn_protocol_oteryn::bed::BedSleepIntent;
+use oteryn_protocol_oteryn::{bed::BedSleepIntent, world_object::UseDisposition};
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static BED_USE_PLACEMENT_BARRIER: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn production_bed_sleep(
@@ -26,7 +35,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         skill: u8,
         target: ItemKey,
-        expected_revision: Option<u64>,
+        reservation: Option<BedReservation>,
     ) -> Result<UseOutcome, crate::durability::DurabilityError> {
         if !self
             .session_premium_gate(command.game_session_id)
@@ -44,12 +53,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(UseOutcome::rejected());
             }
         }
-        let ItemKey::MapBase {
-            reset_epoch,
-            placement_key,
-            ..
-        } = target
-        else {
+        let ItemKey::MapBase { reset_epoch, .. } = target else {
             return Ok(UseOutcome::rejected());
         };
         let Some(current) =
@@ -60,7 +64,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if command.item_fence != Some(current.item_fence()) || reset_epoch != self.reset_epoch {
             return Ok(UseOutcome::rejected());
         }
-        let changes = if expected_revision.is_some() {
+        let changes = if reservation.is_some() {
             let context = {
                 let runtime = self.runtime.lock().await;
                 let Ok(context) =
@@ -135,17 +139,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ) else {
                 return Ok(UseOutcome::rejected());
             };
-            if let Some(revision) = expected_revision {
-                use crate::map::view::MapFacts as _;
-                let Some(map) = self.bundle_map() else {
+            if let Some(reservation) = &reservation {
+                let placement = reservation.placement;
+                let changes = changes.as_deref().unwrap_or_default();
+                let unchanged = [placement.head, placement.foot]
+                    .into_iter()
+                    .all(|part| bed_placement_part(changes, part.placement_key) == part);
+                if !unchanged {
+                    return Ok(UseOutcome {
+                        disposition: UseDisposition::StaleState,
+                        ..UseOutcome::rejected()
+                    });
+                }
+            } else {
+                let (Ok(x), Ok(y), Ok(floor)) = (
+                    u16::try_from(head.x),
+                    u16::try_from(head.y),
+                    i8::try_from(-head.z),
+                ) else {
                     return Ok(UseOutcome::rejected());
                 };
-                let base = map.facts.base_only();
-                let facts = super::world_map::DecoratedFacts {
-                    base: &base,
-                    changes: changes.as_deref().unwrap_or_default(),
-                };
-                if facts.object_revision(placement_key) != revision {
+                if self.states.server_modals.bed_reserved(
+                    current.runtime_scope,
+                    crate::map::overlay::TilePos { x, y, floor },
+                ) {
                     return Ok(UseOutcome::rejected());
                 }
             }
@@ -192,27 +209,173 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             skill,
             owner,
             Some((saved_house, super::canonical_uuid(&account))),
+            reservation,
         )
         .await
     }
 
-    /// Read-only selection admission. The ordinary sleep owner repeats this proof
-    /// and independently checks Premium, combat, ACL, occupancy and durable fences.
-    pub(super) fn bed_modal_target(
+    pub(super) async fn production_bed_use(
+        &self,
+        admitted: connection::AdmittedSession,
+        command_id: u64,
+        context: HouseActionContext,
+        placement: BedUsePlacement,
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> Result<BedUseOutcome, crate::durability::DurabilityError> {
+        let Some(controller) = admitted.controller else {
+            return Ok(BedUseOutcome::Denied);
+        };
+        let Ok(command) = crate::foundation::CommandId::new(command_id) else {
+            return Ok(BedUseOutcome::Denied);
+        };
+        self.states
+            .command_ingress
+            .mark_bed_use(crate::foundation::CommandRef::new(
+                admitted.game_session_id,
+                command,
+            ));
+        #[cfg(test)]
+        if let Ok(barrier) = BED_USE_PLACEMENT_BARRIER.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
+        let request = BedUseRequest {
+            context,
+            origin_channel: admitted.channel_id,
+            transport: controller.transport,
+            command_id,
+            placement,
+        };
+        loop {
+            match self
+                .root
+                .use_house_bed(
+                    self.character,
+                    self.holder,
+                    request.clone(),
+                    budget.deadline,
+                )
+                .await
+            {
+                Ok(outcome) => {
+                    if matches!(
+                        outcome,
+                        BedUseOutcome::Vacant(_) | BedUseOutcome::Occupied | BedUseOutcome::Woken
+                    ) {
+                        super::command_write::record_committed();
+                    } else if matches!(outcome, BedUseOutcome::RolledBack) {
+                        super::command_write::record_definitive_refusal();
+                    }
+                    return Ok(outcome);
+                }
+                Err(error) => {
+                    if !error.is_holder_unavailable()
+                        || !budget
+                            .retries_unavailable(connection::AdmissionRefusal::Unavailable)
+                            .await
+                    {
+                        if error.is_holder_unavailable() {
+                            super::command_write::record_prewrite_read_error(&error);
+                        }
+                        return Err(error);
+                    }
+                }
+            }
+        }
+    }
+
+    pub(super) async fn reconcile_bed_use(
+        &self,
+        lost: &connection::AdmittedSession,
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> Result<(), connection::AdmissionRefusal> {
+        use connection::AdmissionRefusal;
+        let Some(command) = self.states.command_ingress.pending_bed_use(lost) else {
+            return Ok(());
+        };
+        let (Some(fence), Some(controller)) = (lost.item_fence, lost.controller) else {
+            return Err(AdmissionRefusal::Rejected);
+        };
+        let receipt = budget
+            .retry_durability("resume_bed_use_receipt", || {
+                self.root.read_house_bed_use_receipt(
+                    fence,
+                    controller.transport,
+                    command.command_id(),
+                    budget.deadline,
+                )
+            })
+            .await
+            .map_err(|_| AdmissionRefusal::Unavailable)?;
+        let disposition = match receipt {
+            BedUseReceipt::Woken => UseDisposition::BedWoken,
+            BedUseReceipt::Occupied => UseDisposition::BedOccupied,
+            // A vacant modal belongs to the lost connection. An absent
+            // receipt after the durable loss fence proves no wake committed.
+            BedUseReceipt::Vacant | BedUseReceipt::Absent => UseDisposition::Rejected,
+            BedUseReceipt::BindingMismatch | BedUseReceipt::Unfenced => {
+                return Err(AdmissionRefusal::Rejected);
+            }
+        };
+        self.states
+            .command_ingress
+            .complete_item_use(command, disposition)
+            .ok_or(AdmissionRefusal::Unavailable)
+    }
+
+    /// Prove both parts before applying reach, so an out-of-reach bed is
+    /// claimed by this owner and cannot fall through to another item action.
+    pub(super) fn bed_use_placement(
         &self,
         runtime: &crate::foundation::ChannelRuntimeV1,
         admitted: connection::AdmittedSession,
         target: ItemKey,
         changes: &[super::world_map::HouseBaseMapEntry],
-    ) -> bool {
-        let Some(actor) = admitted.runtime_actor else {
-            return false;
+    ) -> Result<Option<BedUsePlacement>, UseDisposition> {
+        let scope = self.movement_cells().scope();
+        if scope.world_id != self.world_id
+            || scope.generation_digest != runtime.content_pin().server_artifact_digest()
+        {
+            return Ok(None);
+        }
+        let ItemKey::MapBase {
+            bundle_digest,
+            placement_key,
+            ..
+        } = target
+        else {
+            return Ok(None);
+        };
+        let (Some(actor), Some(map), Some((pos, ordinal)), Some(native), Some(index)) = (
+            admitted.runtime_actor,
+            self.bundle_map(),
+            crate::map::view::placement_of(placement_key),
+            self.active_generation
+                .and_then(|generation| generation.native_gameplay()),
+            super::item_ref_admission::pinned_index(runtime, self.active_generation),
+        ) else {
+            return Ok(None);
         };
         let Ok(state) = runtime.house_actor_state(actor, admitted.game_session_id) else {
-            return false;
+            return Ok(None);
         };
-        self.bed_head_for_item(runtime, &state.house, state.position, target, Some(changes))
-            .is_some()
+        let base = map.facts.base_only();
+        let facts = super::world_map::DecoratedFacts {
+            base: &base,
+            changes,
+        };
+        let Some(pair) = bundle_bed_pair(map, &facts, native, index, &state.house, pos, ordinal)
+        else {
+            return Ok(None);
+        };
+        if !bed_part_reachable(state.position, pos) {
+            return Err(UseDisposition::TooFar);
+        }
+        Ok(Some(BedUsePlacement {
+            bundle_digest,
+            head: bed_placement_part(changes, pair.head_placement),
+            foot: bed_placement_part(changes, pair.foot_placement),
+        }))
     }
 
     fn bed_head_for_item(
@@ -239,10 +402,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         let (pos, ordinal) = crate::map::view::placement_of(placement_key)?;
-        if position.floor != -i16::from(pos.floor)
-            || position.x.abs_diff(i32::from(pos.x)) > 1
-            || position.y.abs_diff(i32::from(pos.y)) > 1
-        {
+        if !bed_part_reachable(position, pos) {
             return None;
         }
         let index = super::item_ref_admission::pinned_index(runtime, self.active_generation)?;
@@ -258,9 +418,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     base: &base,
                     changes,
                 };
-                return bundle_bed_head(map, &facts, native, index, house, pos, ordinal);
+                return bundle_bed_pair(map, &facts, native, index, house, pos, ordinal)
+                    .map(|pair| pair.head);
             }
-            return bundle_bed_head(map, &map.facts, native, index, house, pos, ordinal);
+            return bundle_bed_pair(map, &map.facts, native, index, house, pos, ordinal)
+                .map(|pair| pair.head);
         }
         if bundle_digest != runtime.content_pin().server_artifact_digest() {
             return None;
@@ -352,7 +514,35 @@ fn bundle_bed_part<'a>(
     Some(bed)
 }
 
-fn bundle_bed_head(
+fn bed_placement_part(
+    changes: &[super::world_map::HouseBaseMapEntry],
+    placement_key: u64,
+) -> BedUsePart {
+    BedUsePart {
+        placement_key,
+        revision: changes
+            .binary_search_by_key(&placement_key, |change| change.placement_key)
+            .ok()
+            .map_or(0, |at| changes[at].revision),
+    }
+}
+
+pub(super) fn bed_part_reachable(
+    position: crate::foundation::LocalPosition,
+    part: crate::map::overlay::TilePos,
+) -> bool {
+    position.floor == -i16::from(part.floor)
+        && position.x.abs_diff(i32::from(part.x)) <= 1
+        && position.y.abs_diff(i32::from(part.y)) <= 1
+}
+
+struct BundleBedPair {
+    head: LogicalCell,
+    head_placement: u64,
+    foot_placement: u64,
+}
+
+fn bundle_bed_pair(
     map: &crate::map::boot::BundleMap,
     facts: &impl crate::map::view::MapFacts,
     native: &crate::content::native_gameplay::NativeGameplayState,
@@ -360,7 +550,7 @@ fn bundle_bed_head(
     house: &str,
     pos: crate::map::overlay::TilePos,
     ordinal: u8,
-) -> Option<LogicalCell> {
+) -> Option<BundleBedPair> {
     // Crystal 201189f `src/items/bed.cpp:91-100,112-123,145-160` requires the
     // reciprocal physical half and accepts USE only through the pillow/head.
     // Oteryn canonicalizes either visible half to that single reservation cell.
@@ -394,28 +584,28 @@ fn bundle_bed_head(
         .filter(|depth| **depth == 0)
         .enumerate()
         .filter_map(|(ordinal, _)| {
-            let other = bundle_bed_part(
-                map,
-                facts,
-                native,
-                index,
-                partner,
-                u8::try_from(ordinal).ok()?,
-            )?;
-            (other.part != part.part && other.partner_direction == opposite).then_some(other)
+            let ordinal = u8::try_from(ordinal).ok()?;
+            let other = bundle_bed_part(map, facts, native, index, partner, ordinal)?;
+            (other.part != part.part && other.partner_direction == opposite).then_some(ordinal)
         });
-    matches.next()?;
+    let partner_ordinal = matches.next()?;
     if matches.next().is_some() {
         return None;
     }
-    let head = if part.part == Part::Head {
-        pos
+    let target_placement = crate::map::view::placement_key(pos, ordinal)?;
+    let partner_placement = crate::map::view::placement_key(partner, partner_ordinal)?;
+    let (head, head_placement, foot_placement) = if part.part == Part::Head {
+        (pos, target_placement, partner_placement)
     } else {
-        partner
+        (partner, partner_placement, target_placement)
     };
-    Some(LogicalCell {
-        x: i32::from(head.x),
-        y: i32::from(head.y),
-        z: -i32::from(head.floor),
+    Some(BundleBedPair {
+        head: LogicalCell {
+            x: i32::from(head.x),
+            y: i32::from(head.y),
+            z: -i32::from(head.floor),
+        },
+        head_placement,
+        foot_placement,
     })
 }

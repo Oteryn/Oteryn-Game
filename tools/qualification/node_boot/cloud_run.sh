@@ -7,6 +7,27 @@ blocked() {
   exit 2
 }
 
+select_work_parent() {
+  local candidate parent ancestor owner
+  for candidate in "$@"; do
+    [[ -n "$candidate" ]] || continue
+    parent="$(realpath -e -- "$candidate" 2>/dev/null)" || continue
+    [[ -d "$parent" && -w "$parent" && -x "$parent" && "$parent" != /srv && "$parent" != /srv/* ]] || continue
+    ancestor="$parent"
+    while :; do
+      owner="$(stat -c %u -- "$ancestor")" || break
+      [[ "$owner" == 0 || "$owner" == "$EUID" ]] || break
+      if [[ "$ancestor" == / ]]; then
+        printf '%s\n' "$parent"
+        return 0
+      fi
+      ancestor="${ancestor%/*}"
+      ancestor="${ancestor:-/}"
+    done
+  done
+  return 1
+}
+
 summarize() {
   local log=$1 group=$2 seconds=${3:-0} status=${4:-0} result rows row
   result=$(awk '/^NODE_BOOT_RESULT=(NODE_BOOT_[A-Z0-9_]+|BLOCKED)([[:space:]]|$)/ {
@@ -20,7 +41,7 @@ summarize() {
 
   rows=$(awk '
     $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
-      $3 ~ /^scenario=[[:alnum:]_.-]+\.full$/ && $4 ~ /^status=(PASS|FAIL)$/ {
+      $3 ~ /^scenario=[[:alnum:]_.-]+\.full$/ && $4 ~ /^status=(PASS|FAIL|SKIPPED)$/ {
       row = $3
       sub(/^scenario=/, "", row)
       sub(/\.full$/, "", row)
@@ -34,8 +55,18 @@ summarize() {
       if (tolower(reason) ~ /password|postgres:\/\/|postgresql:\/\/|secret|token|key=/) reason = ""
       gsub(/\|/, "_", reason)
       printf "%s|%s|%s\n", row, verdict, reason
+    }
+    $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
+      $3 ~ /^scenario=[[:alnum:]_.-]+\.client$/ && $4 ~ /^replay=[[:alnum:]_]+$/ &&
+      $5 ~ /^status=(PASS|FAIL|SKIPPED)$/ {
+      reason = ($6 ~ /^cause=[a-z]+(-[a-z]+)*$/ ? substr($6, 7) : "")
+      printf "%s|%s|%s\n", substr($3, 10), substr($5, 8), reason
     }' < "$log") || return 1
 
+  if [[ "$result" == NODE_BOOT_PASS ]] && grep -qE '^[^|]+\.client\|FAIL\|' <<< "$rows"; then
+    result=NODE_BOOT_FAIL
+  fi
+  grep -aE '^NODE_BOOT_PORTS ([A-Z_]+=[0-9]+ ?)+$' "$log" | sort -u || true
   printf 'CLOUD_RUN group=%s result=%s seconds=%s\nROWS-BEGIN\n' "$group" "$result" "$seconds"
   [[ -z "$rows" ]] || printf '%s\n' "$rows"
   printf 'ROWS-END\n'
@@ -59,20 +90,34 @@ done
 
 uid=$(id -u 2>/dev/null) && [[ "$uid" =~ ^[0-9]+$ ]] || blocked uid_unavailable
 [[ "$uid" != 0 ]] || blocked running_as_root
-[[ $(stat -c %u / 2>/dev/null) == 0 && $(stat -c %u /tmp 2>/dev/null) == 0 ]] \
+[[ $(stat -c %u / 2>/dev/null) == 0 ]] \
   || blocked need_escalated_sandbox
 
 export OTERYN_AUTO_START=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
 # shellcheck source=/dev/null
 source /workspace/oteryn-env/env.sh >/dev/null 2>&1 || blocked cloud_env_unavailable
 export OTERYN_AUTO_START=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
-unset RUNNER_TEMP
+RUNNER_TEMP="$(select_work_parent /tmp /var/tmp /dev/shm "${RUNNER_TEMP:-}" /workspace)" \
+  || blocked work_dir_unavailable
+export RUNNER_TEMP
 docker info >/dev/null 2>&1 || blocked docker_unavailable
 
 script_dir=$(dirname -- "${BASH_SOURCE[0]}")
 cd -- "$script_dir/../../.." 2>/dev/null || blocked checkout_unavailable
-work_dir=$(mktemp -d /tmp/node-boot-cloud.XXXXXX 2>/dev/null) || blocked work_dir_unavailable
+work_dir=$(mktemp -d "$RUNNER_TEMP/node-boot-cloud.XXXXXX" 2>/dev/null) || blocked work_dir_unavailable
 printf 'Node boot logs are in %s\n' "$work_dir" >&2
+
+child_pid=
+interrupt_run() {
+  trap '' INT TERM
+  if [[ -n "$child_pid" ]]; then
+    kill -TERM "$child_pid" 2>/dev/null || true
+    wait "$child_pid" || true
+  fi
+  exit "$1"
+}
+trap 'interrupt_run 130' INT
+trap 'interrupt_run 143' TERM
 
 failed=0
 index=0
@@ -81,8 +126,15 @@ for group in "$@"; do
   log="$work_dir/$index-$group.log"
   started=$SECONDS
   status=0
-  NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group" \
-    bash tools/qualification/node_boot/run.sh > "$log" 2>&1 || status=$?
+  port_exports=$(python3 tools/qualification/game_platform/prepare.py --select-ports) \
+    || blocked listener_port_allocation_failed
+  mapfile -t ports <<< "$port_exports"
+  printf 'NODE_BOOT_PORTS %s\n' "${ports[*]}" > "$log"
+  env "${ports[@]}" NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group" \
+    bash tools/qualification/node_boot/run.sh >> "$log" 2>&1 &
+  child_pid=$!
+  wait "$child_pid" || status=$?
+  child_pid=
   summarize "$log" "$group" "$((SECONDS - started))" "$status" || failed=1
   [[ "$status" == 0 ]] || failed=1
 done

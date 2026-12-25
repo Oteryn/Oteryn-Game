@@ -1,7 +1,7 @@
 //! Complete DAILY transaction: Character then Account/World serialization, all
 //! ordered v2 reward lines and their value ledgers in one commit.
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use super::daily_reward::{load_receipt, load_state};
+use super::daily_reward::{load_receipt, load_state, observe_state};
 use super::daily_reward_claim::{
     DailyRewardClaimError, DailyRewardClaimOutcome, DailyRewardClaimRequest, write_claim,
 };
@@ -33,6 +33,8 @@ pub struct DailyRewardDeliveryPlan {
 pub struct DailyRewardView {
     pub epoch: u64,
     pub next_reset_at: i64,
+    pub double_rewards: bool,
+    pub reset_date: i32,
     pub instant_access_tokens: u32,
     pub history: Vec<oteryn_protocol_oteryn::daily_reward::details::Receipt>,
     pub lane_day: u8,
@@ -54,17 +56,16 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DailyRewardClaimError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            let epoch: Option<String> = sqlx::query_scalar("SELECT h.reset_epoch::text FROM public.game_world_reset_history h WHERE h.world_id=encode($1,'hex')::uuid ORDER BY h.reset_epoch DESC LIMIT 1")
-                .bind(world_id.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
-            let Some(epoch) = epoch else { return Ok(Ok(0)); };
-            let epoch = epoch.parse().map_err(|_| DurabilityError::InvalidStoredState)?;
-            let state = load_state(&mut tx, character_id.as_bytes(), world_id.as_bytes()).await?;
-            let jokers = available_jokers(&mut tx, character_id.as_bytes(), epoch).await?;
-            Ok(Ok(effective_streak(state, epoch, jokers)?))
-        })).await?
+        self.issue_semantic_pass_in_turn()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    Ok(Ok(observe_streak(&mut tx, character_id, world_id).await?))
+                })
+            })
+            .await?
     }
 
     /// A current-session read; neither a caller epoch nor a local clock opens a window.
@@ -79,16 +80,16 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DailyRewardClaimError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
             if !current(&mut tx, &node, fence, command).await? {
                 return Ok(Err(DailyRewardClaimError::AuthorityRejected));
             }
-            let reset: Option<(String, i64)> = sqlx::query_as("SELECT h.reset_epoch::text, (extract(epoch FROM (((DATE '1970-01-01' + (h.reset_day + 1)::integer) + TIME '06:00') AT TIME ZONE 'Europe/Berlin')) * 1000)::bigint FROM public.game_world_reset_history h WHERE h.world_id=encode($1,'hex')::uuid ORDER BY h.reset_epoch DESC LIMIT 1")
+            let reset: Option<(String, i64, i64, i32)> = sqlx::query_as("SELECT h.reset_epoch::text,h.reset_at_unix_ms, (extract(epoch FROM game_server_save_at(DATE '1970-01-01' + (h.reset_day + 1)::integer)) * 1000)::bigint, to_char(DATE '1970-01-01' + h.reset_day::integer, 'YYYYMMDD')::integer FROM public.game_world_reset_history h WHERE h.world_id=encode($1,'hex')::uuid ORDER BY h.reset_epoch DESC LIMIT 1")
                 .bind(fence.runtime_scope.world_id().as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
-            let Some((epoch, next_reset_at)) = reset else { return Ok(Err(DailyRewardClaimError::ResetWindowUnavailable)); };
+            let Some((epoch, reset_at, next_reset_at, reset_date)) = reset else { return Ok(Err(DailyRewardClaimError::ResetWindowUnavailable)); };
             let epoch = epoch.parse().map_err(|_| DurabilityError::InvalidStoredState)?;
             let state = load_state(&mut tx, fence.character_id.as_bytes(), fence.runtime_scope.world_id().as_bytes()).await?;
             let receipt = load_receipt(&mut tx, fence.character_id.as_bytes(), fence.runtime_scope.world_id().as_bytes(), epoch).await?;
@@ -105,8 +106,9 @@ impl DurabilityRoot {
             let streak = effective_streak(state, epoch, jokers)?;
             let tokens: Option<i64> = sqlx::query_scalar("SELECT tokens FROM public.game_character_daily_reward_access WHERE character_id=encode($1,'hex')::uuid")
                 .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
-            let instant_access_tokens = u32::try_from(tokens.unwrap_or(0)).map_err(|_| DurabilityError::InvalidStoredState)?;
-            Ok(Ok(DailyRewardView { epoch, next_reset_at, instant_access_tokens, lane_day, streak, jokers, receipt, settled, history }))
+            let purchased = super::store::reward_access::available(&mut tx,fence.character_id.as_bytes(),fence.runtime_scope.world_id().as_bytes()).await?;
+            let instant_access_tokens = u32::try_from(tokens.unwrap_or(0).saturating_add(purchased).min(i64::from(u32::MAX))).map_err(|_| DurabilityError::InvalidStoredState)?;
+            Ok(Ok(DailyRewardView { epoch, next_reset_at, double_rewards: oteryn_gameplay_foundation::scheduled_events::rates_at(reset_at.div_euclid(1000)).double_daily_rewards, reset_date, instant_access_tokens, lane_day, streak, jokers, receipt, settled, history }))
         })).await?
     }
 
@@ -155,7 +157,8 @@ impl DurabilityRoot {
             .map_err(|_| Error::AuthorityRejected)?;
         let node = node.clone();
         let mut gate = gate;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut gate, move |holder, deadline, gate| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
@@ -231,14 +234,22 @@ async fn apply<G: DailyRewardPremiumGate>(
         .current(tx, super::item_mint::uuid_text(&account)?)
         .await?;
     let joker = super::daily_reward_jokers::grant(tx, fence, request).await?;
-    let outcome = write_claim(tx, fence, request, joker.balance, premium).await?;
-    let DailyRewardClaimOutcome::Committed(receipt) = &outcome else {
+    let (outcome, reward) = write_claim(tx, fence, request, joker.balance, premium).await?;
+    let (DailyRewardClaimOutcome::Committed(receipt), Some(reward)) = (&outcome, reward) else {
         return Err(DailyRewardClaimError::InvalidRequest);
     };
     if remote {
         let debited = sqlx::query("UPDATE public.game_character_daily_reward_access SET tokens=tokens-1 WHERE character_id=encode($1,'hex')::uuid AND tokens>0")
             .bind(fence.character_id.as_bytes().as_slice()).execute(&mut ***tx).await?;
-        if debited.rows_affected() != 1 {
+        if debited.rows_affected() != 1
+            && !super::store::reward_access::consume(
+                tx,
+                fence.character_id.as_bytes(),
+                world.as_bytes(),
+                &request.transaction_id,
+            )
+            .await?
+        {
             return Err(DailyRewardClaimError::InstantAccessUnavailable);
         }
     }
@@ -246,13 +257,39 @@ async fn apply<G: DailyRewardPremiumGate>(
     sqlx::query("INSERT INTO public.game_daily_reward_commands VALUES(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid)")
         .bind(request.command.game_session_id().as_bytes().as_slice()).bind(request.command.command_id().get().to_string())
         .bind(request.transaction_id.as_slice()).execute(&mut ***tx).await?;
-    super::daily_reward_effects::grant(tx, fence, request, receipt.lane_day, premium).await?;
+    super::daily_reward_effects::grant(tx, fence, request, receipt.lane_day, reward).await?;
+    super::quest_state::committed_actions::advance(
+        tx,
+        fence.character_id,
+        request.command,
+        oteryn_gameplay_quests::quest::committed_actions::CommittedAction::DailyReward,
+    )
+    .await?;
     Ok(outcome)
 }
 
 #[path = "daily_reward_delivery/returner.rs"]
 mod returner;
 pub use returner::ReturnerOutcome;
+
+/// The streak a login shows. It reads without locks and decides no claim.
+pub(super) async fn observe_streak(
+    tx: &mut Transaction<'_, Postgres>,
+    character_id: crate::domain::CharacterId,
+    world_id: crate::foundation::WorldId,
+) -> Result<u32, DurabilityError> {
+    let epoch: Option<String> = sqlx::query_scalar("SELECT h.reset_epoch::text FROM public.game_world_reset_history h WHERE h.world_id=encode($1,'hex')::uuid ORDER BY h.reset_epoch DESC LIMIT 1")
+        .bind(world_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
+    let Some(epoch) = epoch else {
+        return Ok(0);
+    };
+    let epoch = epoch
+        .parse()
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    let state = observe_state(tx, character_id.as_bytes(), world_id.as_bytes()).await?;
+    let jokers = available_jokers(tx, character_id.as_bytes(), epoch).await?;
+    effective_streak(state, epoch, jokers)
+}
 
 // Read the same pending monthly grants that the claim owner will commit, without spending them.
 async fn available_jokers(

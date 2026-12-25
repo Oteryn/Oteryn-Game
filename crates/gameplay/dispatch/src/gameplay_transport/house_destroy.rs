@@ -45,7 +45,7 @@ pub struct Candidate {
     pub command: HouseDestroyCommand,
     pub decision_root: [u8; 32],
 }
-fn item_id(definition: &TypedDefinitionRef) -> Option<u32> {
+pub(super) fn item_id(definition: &TypedDefinitionRef) -> Option<u32> {
     (definition.family == "Item").then_some(())?;
     definition
         .production_key
@@ -53,6 +53,33 @@ fn item_id(definition: &TypedDefinitionRef) -> Option<u32> {
         .parse()
         .ok()
 }
+pub(super) async fn dispatch_channel_bar_use<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    command: UseCommand,
+    intent: &UseIntent,
+    view: Option<&SessionItemView>,
+) -> Option<UseOutcome> {
+    let source = match intent.target {
+        UseTarget::Item(handle) => match view?.resolve(handle)? {
+            ItemKey::Instance(id) => wooden_bars::Source::Instance(id),
+            _ => return None,
+        },
+        UseTarget::ItemByDefinition(reference) => wooden_bars::Source::Definition(reference),
+        _ => return None,
+    };
+    let target = match intent.use_with_map_item.clone()? {
+        MapUseTarget::Object(object) => wooden_bars::Target::Object(object),
+        MapUseTarget::Item(handle) => match view?.resolve(handle)? {
+            key @ ItemKey::MapBase { .. } => wooden_bars::Target::Handle(key),
+            _ => return None,
+        },
+    };
+    authority
+        .destroy_map_bars(actor, command, source, target)
+        .await
+}
+
 pub(super) async fn dispatch_map_use<A: FreshAdmissionAuthority>(
     authority: &A,
     actor: ExactActorRef,
@@ -60,11 +87,13 @@ pub(super) async fn dispatch_map_use<A: FreshAdmissionAuthority>(
     intent: UseIntent,
     view: Option<&SessionItemView>,
 ) -> Option<Result<UseOutcome, DurabilityError>> {
-    let UseTarget::Item(source_handle) = intent.target else {
-        return None;
-    };
-    let source_key @ ItemKey::Instance(source) = view?.resolve(source_handle)? else {
-        return None;
+    let source_key = match intent.target {
+        UseTarget::Item(handle) => match view?.resolve(handle)? {
+            ItemKey::Instance(id) => wooden_bars::Source::Instance(id),
+            _ => return None,
+        },
+        UseTarget::ItemByDefinition(reference) => wooden_bars::Source::Definition(reference),
+        _ => return None,
     };
     let target = match intent.use_with_map_item? {
         MapUseTarget::Object(target) => {
@@ -88,6 +117,9 @@ pub(super) async fn dispatch_map_use<A: FreshAdmissionAuthority>(
             ItemKey::Instance(instance) => instance,
             _ => return None,
         },
+    };
+    let wooden_bars::Source::Instance(source) = source_key else {
+        return None;
     };
     let mut candidate = authority
         .observe_house_destroy(actor, command, source, target)
@@ -129,7 +161,7 @@ pub(super) async fn dispatch_map_use<A: FreshAdmissionAuthority>(
         .await
 }
 
-fn destroy_roll(root: [u8; 32], occurrence: [u8; 16], label: &str) -> Option<u8> {
+pub(super) fn destroy_roll(root: [u8; 32], occurrence: [u8; 16], label: &str) -> Option<u8> {
     // Rejection sampling removes the modulo bias of an eighty-way u64 draw.
     let root = GameplayDecisionRoot::from_bytes(root);
     let occurrence = DecisionOccurrenceId::from_bytes(occurrence);

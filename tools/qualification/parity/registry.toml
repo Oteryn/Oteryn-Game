@@ -1,0 +1,168 @@
+# Paths are workspace-relative. Each Rust reference names a source file and a function.
+[[formula]]
+migration = "apps/game-server/migrations/0011_item_transfer_backpack.sql"
+sql = "game_item_placement_proven"
+rust = "crates/gameplay/items/src/item_transfer.rs::plan_transfer"
+parity = "apps/game-server/tests/support/item_transfer_postgres_cases.rs::concurrent_container_entry_inserts_enforce_the_capacity_ceiling"
+
+[[formula]]
+migration = "apps/game-server/migrations/0012_reward_claim_backpack_mint.sql"
+sql = "game_item_placement_proven"
+rust = "crates/gameplay/items/src/item_transfer.rs::plan_transfer"
+parity = "apps/game-server/tests/support/item_transfer_postgres_cases.rs::concurrent_container_entry_inserts_enforce_the_capacity_ceiling"
+
+[[formula]]
+migration = "apps/game-server/migrations/0031_character_gold_fee_change_mint.sql"
+sql = "game_item_placement_proven"
+rust = "crates/gameplay/items/src/item_transfer.rs::plan_transfer"
+parity = "apps/game-server/tests/support/item_transfer_postgres_cases.rs::concurrent_container_entry_inserts_enforce_the_capacity_ceiling"
+
+[[formula]]
+migration = "apps/game-server/migrations/0034_spell_item_transactions.sql"
+sql = "game_item_placement_proven"
+rust = "crates/gameplay/items/src/item_transfer.rs::plan_transfer"
+parity = "apps/game-server/tests/support/item_transfer_postgres_cases.rs::concurrent_container_entry_inserts_enforce_the_capacity_ceiling"
+
+[[formula]]
+migration = "apps/game-server/migrations/0035_character_equipment.sql"
+sql = "game_item_placement_proven"
+rust = "crates/gameplay/items/src/item_transfer.rs::plan_transfer"
+parity = "apps/game-server/tests/support/item_transfer_postgres_cases.rs::concurrent_container_entry_inserts_enforce_the_capacity_ceiling"
+
+[[formula]]
+migration = "apps/game-server/migrations/0042_spell_inventory_consumption.sql"
+sql = "game_item_placement_proven"
+rust = "crates/gameplay/items/src/item_transfer.rs::plan_transfer"
+parity = "apps/game-server/tests/support/item_transfer_postgres_cases.rs::concurrent_container_entry_inserts_enforce_the_capacity_ceiling"
+
+[[formula]]
+migration = "apps/game-server/migrations/0046_world_parties.sql"
+sql = "game_world_party_guard"
+rust = "crates/gameplay/durability/src/durability/world_party.rs::observe_world_party_batch"
+parity = "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/f_s01_membership.rs::accepting_a_live_invitation_to_a_full_party_records_only_the_refusal"
+
+[[formula]]
+migration = "apps/game-server/migrations/0071_account_bank.sql"
+sql = "game_item_placement_proven"
+rust = "crates/gameplay/items/src/item_transfer.rs::plan_transfer"
+parity = "apps/game-server/tests/support/item_transfer_postgres_cases.rs::concurrent_container_entry_inserts_enforce_the_capacity_ceiling"
+
+[[formula]]
+migration = "apps/game-server/migrations/0075_spell_item_guard_union.sql"
+sql = "game_item_placement_proven"
+rust = "crates/gameplay/items/src/item_transfer.rs::plan_transfer"
+parity = "apps/game-server/tests/support/item_transfer_postgres_cases.rs::concurrent_container_entry_inserts_enforce_the_capacity_ceiling"
+
+[[formula]]
+migration = "apps/game-server/migrations/0082_npc_trade.sql"
+sql = "game_item_placement_proven"
+rust = "crates/gameplay/items/src/item_transfer.rs::plan_transfer"
+parity = "apps/game-server/tests/support/item_transfer_postgres_cases.rs::concurrent_container_entry_inserts_enforce_the_capacity_ceiling"
+
+[[formula]]
+migration = "apps/game-server/migrations/0083_item_use.sql"
+sql = "game_item_placement_proven"
+rust = "crates/gameplay/items/src/item_transfer.rs::plan_transfer"
+parity = "apps/game-server/tests/support/item_transfer_postgres_cases.rs::concurrent_container_entry_inserts_enforce_the_capacity_ceiling"
+
+[[formula]]
+migration = "apps/game-server/migrations/0095_house_interior_shapes.sql"
+sql = "game_item_placement_proven"
+rust = "crates/gameplay/items/src/item_transfer.rs::plan_transfer"
+parity = "apps/game-server/tests/support/item_transfer_postgres_cases.rs::concurrent_container_entry_inserts_enforce_the_capacity_ceiling"
+
+[[formula]]
+migration = "apps/game-server/migrations/0113_equipment_swap.sql"
+sql = "game_item_placement_proven"
+rust = "crates/gameplay/items/src/item_transfer.rs::plan_transfer"
+parity = "apps/game-server/tests/support/item_transfer_postgres_cases.rs::concurrent_container_entry_inserts_enforce_the_capacity_ceiling"
+
+[[formula]]
+migration = "apps/game-server/migrations/0131_item_use_nested.sql"
+sql = "game_item_placement_proven"
+rust = "crates/gameplay/items/src/item_transfer.rs::plan_transfer"
+parity = "apps/game-server/tests/support/item_transfer_postgres_cases.rs::concurrent_container_entry_inserts_enforce_the_capacity_ceiling"
+
+[[formula]]
+migration = "apps/game-server/migrations/0132_guild_core.sql"
+sql = "game_guild_invitation_caps"
+rust = "crates/gameplay/durability/src/durability/guild/membership_mutation.rs::membership"
+parity = "apps/game-server/tests/support/authority_cases/formula_parity.rs::guild_invitation_caps_sql_rust_parity"
+
+[[formula]]
+migration = "apps/game-server/migrations/0191_market_settlement.sql"
+sql = "game_market_write"
+rust = "crates/gameplay/economy/src/market.rs::placement_fee"
+parity = "crates/gameplay/economy/src/market_crystal_parity_tests.rs::crystal_fee_is_burned_outside_escrow"
+
+[[formula]]
+migration = "apps/game-server/migrations/0315_henricus_blessing_purchase.sql"
+sql = "game_character_npc_purchase_guard"
+rust = "crates/gameplay/content/src/content/blessing_catalogue.rs::henricus_quote"
+parity = "crates/gameplay/content/src/content/blessing_catalogue_tests.rs::henricus_offer_is_exactly_five_regular_blessings_with_ten_percent_surcharge"
+
+[[formula]]
+migration = "apps/game-server/migrations/0320_item_forge_live.sql"
+sql = "game_commit_character_forge"
+rust = "crates/gameplay/domain/src/domain/forge.rs::next_upgrade"
+parity = "crates/gameplay/durability/src/durability/forge_tests.rs::accepted_dust_limit_and_next_cost_follow_separately_classified_evidence"
+
+[[formula]]
+migration = "apps/game-server/migrations/0320_item_forge_live.sql"
+sql = "game_forge_dust_limit_proof_guard"
+rust = "crates/gameplay/domain/src/domain/forge.rs::current_limit"
+parity = "crates/gameplay/durability/src/durability/forge_tests.rs::accepted_dust_limit_and_next_cost_follow_separately_classified_evidence"
+
+[[formula]]
+migration = "apps/game-server/migrations/0725_native_forge_resource_composition.sql"
+sql = "game_forge_dust_source_proven"
+rust = "crates/gameplay/domain/src/domain/forge_dust.rs::from_upgrade_count"
+parity = "apps/game-server/tests/support/authority_cases/formula_parity.rs::forge_dust_upgrade_count_sql_rust_parity"
+
+[[formula]]
+migration = "apps/game-server/migrations/0786_character_boss_slots.sql"
+sql = "game_boss_slots_proven"
+rust = "crates/gameplay/domain/src/domain/bosstiary.rs::remove_fee"
+parity = "apps/game-server/tests/support/authority_cases/formula_parity.rs::boss_slot_removal_fee_sql_rust_parity"
+
+[[formula]]
+migration = "apps/game-server/migrations/1345_s10_blessing_vendors.sql"
+sql = "game_s10_blessing_quote_guard"
+rust = "crates/gameplay/content/src/content/blessing_catalogue.rs::price"
+parity = "crates/gameplay/content/src/content/blessing_catalogue_tests.rs::blessing_owner_prices_cover_every_boundary_and_promotion_has_no_discount"
+
+[[formula]]
+migration = "apps/game-server/migrations/3709_charm_reset_price.sql"
+sql = "game_character_charm_reset_proven"
+rust = "crates/gameplay/domain/src/domain/charm.rs::reset_all_fee"
+parity = "apps/game-server/tests/support/authority_cases/charm_reset_prices.rs::charm_reset_price_commits_at_every_level_for_free_and_expansion"
+
+[[formula]]
+migration = "apps/game-server/migrations/3915_gold_pouch_inbox_mint.sql"
+sql = "game_reward_claim_inbox_mint_reserve"
+rust = "crates/gameplay/durability/src/durability/character_inbox/reward_claim/mint.rs::mint_spec"
+parity = "apps/game-server/tests/support/mail_postgres_cases.rs::native_inbox_mints_empty_gold_pouch_and_sql_refuses_other_containers"
+
+[[formula]]
+migration = "apps/game-server/migrations/3916_forge_exaltation_chest.sql"
+sql = "game_forge_complete"
+rust = "crates/gameplay/durability/src/durability/item_forge_live/inventory.rs::chest_output"
+parity = "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/forge_exaltation_chest.rs::forge_receipt_guards_reject_extra_mints_and_substituted_results"
+
+[[formula]]
+migration = "apps/game-server/migrations/3916_forge_exaltation_chest.sql"
+sql = "game_forge_operation_admit"
+rust = "crates/gameplay/durability/src/durability/item_forge_live/inventory.rs::carried_capacity_check"
+parity = "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/forge_exaltation_chest.rs::forge_full_inventory_refuses_chest_and_preserves_value"
+
+[[formula]]
+migration = "apps/game-server/migrations/3980_quest_blessing_purchases.sql"
+sql = "game_npc_quest_blessing_guard"
+rust = "crates/gameplay/durability/src/durability/npc_purchase/quest_stage.rs::quest_blessing_price"
+parity = "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qbind_terminal.rs::qbind_terminal_pilgrimage_final_report_completes"
+
+[[formula]]
+migration = "apps/game-server/migrations/4227_store_services_remainder.sql"
+sql = "game_store_prey_capacity_guard"
+rust = "crates/gameplay/durability/src/durability/daily_reward_effects.rs::grant"
+parity = "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/store_services.rs::store_wildcard_packs_credit_once_and_refuse_over_cap_before_debit"

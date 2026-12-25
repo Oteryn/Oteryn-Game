@@ -1,8 +1,10 @@
 use super::*;
 
 const PROFICIENCY_RECEIPT_SELECTION: &[u32] = &[4, 6, 86, 195, 448, 736];
+#[path = "family_replay.rs"]
+mod family_replay;
 
-pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
+pub(super) async fn scenario(h: &Harness, case: Case, replay_decoration: bool) -> TestResult {
     super::super::reset();
     let recovering_move = matches!(
         case,
@@ -243,6 +245,14 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     owner.required_capabilities = crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
         required, crate::foundation::RuntimeScopeRefV1::channel(deps.admitted.world_id, deps.admitted.channel_id), 1, "policy-1", offers,
     ).map_err(debug)?;
+    if case == Case::ResidentProficiencyReceipt {
+        // The boot catalogue is the live producer of offers 448 and 736. A House
+        // transfer keeps a selection only while its producer is still present.
+        owner.proficiency_catalogue = Some(
+            crate::gameplay_transport::weapon_proficiency::ProductionProficiencyCatalogue::embedded()
+                .ok_or("proficiency catalogue")?,
+        );
+    }
     if recovering_move {
         let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
             .map_err(debug)?;
@@ -325,8 +335,8 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             )
             .map_err(debug)?;
     }
-    // Historical fixture only: a distinct owner Character, then a real guest ACL
-    // entry. The production access function and all write guards remain enabled.
+    // Historical fixture only: a distinct owner Character, plus guest and exact
+    // entrance-door ACL entries. The production access functions remain enabled.
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
@@ -354,7 +364,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         .execute(&mut *tx)
         .await?;
     if case != Case::TimedWrap {
-        sqlx::query("INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id) VALUES(encode($1,'hex')::uuid,$2,'guest',encode($3,'hex')::uuid)")
+        sqlx::query("INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id) SELECT encode($1,'hex')::uuid,$2,entry,encode($3,'hex')::uuid FROM unnest(ARRAY['guest','door:32309:32804:-7']) AS lists(entry)")
         .bind(id(42).as_slice()).bind(HOUSE).bind(id(41).as_slice()).execute(&mut *tx).await?;
     }
     tx.commit().await?;
@@ -469,6 +479,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             | Case::ContainerAccess(..)
             | Case::ContainerMove(..)
             | Case::ContainerCapacity
+            | Case::Decoration(34278, _)
     ) {
         vec![(before_key, 1), (INNER, 1), ("oteryn:item.tibia.i3031", 10)]
     } else if case == Case::Nested {
@@ -483,6 +494,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             | Case::ContainerAccess(..)
             | Case::ContainerMove(..)
             | Case::ContainerCapacity
+            | Case::TimedRotation
     ) {
         // Capability 12 reads the existing equipment owner even with no worn items.
         // Its independent activation fact must agree with the live runtime pin.
@@ -921,6 +933,19 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     if case == Case::StaticAqueduct {
         return super::super::house_base_decorations::aqueduct_scenario(&owner, h, admitted).await;
     }
+    let new_replay_owner = || -> TestResult<_> {
+        let mut owner = deps.owner(h, &authority);
+        owner.movement_cells = (&cells).into();
+        owner.evidence = &evidence.evidence;
+        owner.active_generation = Some(active);
+        owner.required_capabilities = crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
+            required, crate::foundation::RuntimeScopeRefV1::channel(deps.admitted.world_id, deps.admitted.channel_id), 1, "policy-1", offers,
+        ).map_err(debug)?;
+        Ok(owner)
+    };
+    if replay_decoration {
+        return family_replay::use_and_replay(h, &owner, new_replay_owner()?, admitted, case).await;
+    }
     if let Case::BedKit(kit) = case {
         return super::super::house_base_decorations::bed_scenario(&owner, h, admitted, kit).await;
     }
@@ -1044,13 +1069,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     // Recreate the command directory; the historical raw wire bytes contain a
     // now-obsolete handle and must replay the receipt before resolving it.
     drop(owner);
-    let mut owner = deps.owner(h, &authority);
-    owner.movement_cells = (&cells).into();
-    owner.evidence = &evidence.evidence;
-    owner.active_generation = Some(active);
-    owner.required_capabilities = crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
-        required, crate::foundation::RuntimeScopeRefV1::channel(deps.admitted.world_id, deps.admitted.channel_id), 1, "policy-1", offers,
-    ).map_err(debug)?;
+    let owner = new_replay_owner()?;
     admitted.continuity.next_command_id = 1;
     // For a nested source, OPEN1 is executed again before the original USE2.
     // The fresh directory never invents a high-water mark or a retained result.

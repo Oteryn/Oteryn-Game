@@ -27,6 +27,14 @@ pub(in crate::bevy_shell::game_ui::chat) fn transcript_rows(
     if !heading.is_empty() {
         rows.push(plain(heading.to_owned()));
     }
+    let console = &panel.console;
+    if console.current == Some(oteryn_client_ui::chat::ChannelTab::Guild)
+        && console.show_server_messages
+        && console.shows_messages(console.tab)
+        && let Some(notice) = oteryn_client_ui::chat_guild_room::motd_notice_text(panel)
+    {
+        rows.push(plain(format!("{notice}\n")));
+    }
     for (index, line) in panel.lines.iter().enumerate().skip(
         panel
             .lines

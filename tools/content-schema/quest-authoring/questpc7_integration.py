@@ -17,11 +17,16 @@ def extend(root, callbacks, offers, inputs, pin, load_module):
         "questpc7_goblin_programme",
         "tools/content-schema/quest-authoring/questpc7_goblin_programme.py",
     )
-    goblin_tracks = goblin.append(root, lane_callbacks, inputs, pin, offers)
+    programme_tracks = goblin.append(root, lane_callbacks, inputs, pin, offers)
     selected.append_tokens(root, lane_callbacks, offers, inputs)
     selected.append_eligibility_starts(root, lane_callbacks, offers, inputs, pin)
     programmes.append(root, lane_callbacks, inputs, pin)
     formal_worlds = programmes.append_formal(root, lane_callbacks, inputs, pin)
+    hidden = load_module(
+        "questpc7_hidden_threats",
+        "tools/content-schema/quest-authoring/questpc7_hidden_threats.py",
+    )
+    formal_worlds.extend(hidden.build(root))
     signs = load_module(
         "questpc7_goblin_signs",
         "tools/content-schema/quest-authoring/questpc7_goblin_signs.py",
@@ -42,6 +47,17 @@ def extend(root, callbacks, offers, inputs, pin, load_module):
         "tools/content-schema/quest-authoring/questpc7_goblin_stalkers.py",
     )
     stalker_objectives = stalkers.build(root)
+    blood_brothers = load_module(
+        "questpc7_blood_brothers",
+        "tools/content-schema/quest-authoring/questpc7_blood_brothers.py",
+    )
+    blood_brothers_pin = "201189f871d23597b82caf88fd611454a2ddefb8"
+    formal_worlds.extend(blood_brothers.build(root, blood_brothers_pin))
+    lane_callbacks.extend(blood_brothers.reports(blood_brothers_pin))
+    lane_callbacks.extend(blood_brothers.ashes(blood_brothers_pin))
+    lane_callbacks.extend(blood_brothers.supplies(blood_brothers_pin))
+    programme_tracks.extend(blood_brothers.tracks(blood_brothers_pin))
+    offers.extend(blood_brothers.report_offers())
     encounters = load_module(
         "questpc7_encounters",
         "tools/content-schema/quest-authoring/questpc7_encounters.py",
@@ -65,6 +81,11 @@ def extend(root, callbacks, offers, inputs, pin, load_module):
     )
     hero_worlds, hero_objectives = hero.build(root)
     formal_worlds.extend(hero_worlds)
+    hero_shared = load_module(
+        "questpc7_hero_shared",
+        "tools/content-schema/quest-authoring/questpc7_hero_shared.py",
+    )
+    formal_worlds.extend(hero_shared.build(root, load_module))
     ferumbras = load_module(
         "questpc7_ferumbras_programme",
         "tools/content-schema/quest-authoring/questpc7_ferumbras_programme.py",
@@ -112,6 +133,9 @@ def extend(root, callbacks, offers, inputs, pin, load_module):
     formal_worlds.extend(feaster_worlds)
     lane_callbacks.extend(feaster_callbacks)
     offers.append(feaster.mission_offer())
+    from questpc7_feaster_encounters import build as feaster_encounters
+    _, report, _ = feaster_encounters(root)
+    lane_callbacks.append(report)
     main_keys = {row["key"] for row in callbacks}
     callbacks.extend(row for row in lane_callbacks if row["key"] not in main_keys)
     for row in formal_worlds:
@@ -129,7 +153,7 @@ def extend(root, callbacks, offers, inputs, pin, load_module):
         + stalker_objectives
         + smith_objectives
     )
-    return formal_worlds, objectives, hoist_bindings, goblin_tracks
+    return formal_worlds, objectives, hoist_bindings, programme_tracks
 
 
 def outputs(root, inputs, pin, load_module, lane):
@@ -137,6 +161,8 @@ def outputs(root, inputs, pin, load_module, lane):
     import sys
 
     from questpc7_feaster_programme import PHASE_ROUTE_KEYS
+    from questpc7_forgotten_programme import shared_deaths
+    from questpc7_feaster_encounters import outputs as feaster_outputs
 
     encoded = lambda value: (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode()
     worlds, objectives, bindings, _ = lane
@@ -164,6 +190,7 @@ def outputs(root, inputs, pin, load_module, lane):
     main_worlds = retain_quest_plan_citations(main_worlds)
     objectives = retain_quest_plan_citations(objectives)
     return {
+        **{path: encoded(data) for path, data in feaster_outputs(root).items()},
         "content/quests/questpc7-world-callbacks.json": encoded(
             {"schema": 1, "callbacks": main_worlds}
         ),
@@ -171,7 +198,7 @@ def outputs(root, inputs, pin, load_module, lane):
             {"schema": 1, "callbacks": phase_routes}
         ),
         "content/quests/questpc7-death-objectives.json": encoded(
-            {"schema": 1, "objectives": objectives}
+            {"schema": 1, "objectives": objectives, "shared": shared_deaths()}
         ),
         "content/quests/native-world-callback-bindings.json": encoded(
             {"schema": 1, "bindings": bindings}

@@ -7,12 +7,14 @@
 //! always used: one actor per placement in frame order. The world-clock owner reconciles
 //! admitted day/night and weekday NPCs through the same fenced native placement APIs.
 //!
-//! §7 decides what an unloadable NPC does. In a production World the bundle is refused when no
-//! catalogue is loaded, when its `catalogue_sha256` is not the loaded catalogue's, or when an
-//! NPC is held by the catalogue or not in it. Outside production the same cases are logged and
-//! get no actor: a catalogue the bundle was not compiled against places no NPC at all, and an
-//! NPC the catalogue does not admit is skipped by key.
+//! §7 decides what an unloadable NPC does. A loaded catalogue whose digest is not the bundle's
+//! `catalogue_sha256` refuses every World: the operator asked for NPCs and both inputs come from
+//! one release. In a production World the bundle is also refused when no catalogue is loaded, or
+//! when an NPC is held by the catalogue or not in it. Outside production those cases are logged:
+//! a node started without `--npc-data-project` places no NPC, and an NPC the catalogue does not
+//! admit is skipped by key.
 
+use super::super::boot_report::Refusal;
 use super::{BootError, event};
 use crate::foundation::{
     ChannelRuntimeV1, MovementFacing, NpcPlacement, NpcPlacementError, NpcPlacementTable,
@@ -472,22 +474,25 @@ impl LoadedNpcCatalogue {
     pub(super) fn from_catalogue(
         catalogue: &crate::content::NpcDataCatalogue,
         project_root: &Path,
-    ) -> Result<Self, BootError> {
-        let model = catalogue
-            .service_model_for_project()
-            .map_err(|_| BootError::ContentActivation("NPC catalogue service model"))?;
+    ) -> Result<Self, Refusal> {
+        let model = catalogue.service_model_for_project().map_err(|error| {
+            Refusal::content("NPC catalogue service model", format_args!("{error:?}"))
+        })?;
         let content = project_root
             .parent()
             .ok_or(BootError::ContentActivation("NPC catalogue content root"))?;
         let catalogue_sha256 = npc::catalogue_sha256(content)
-            .map_err(|_| BootError::ContentActivation("NPC catalogue digest"))?;
+            .map_err(|error| Refusal::content("NPC catalogue digest", format_args!("{error:?}")))?;
         let programs = oteryn_gameplay_quests::quest::npc_rules::NpcRuleCatalog::runtime()
-            .map_err(|_| BootError::ContentActivation("NPC quest programs"))?;
-        let authored_npcs =
-            oteryn_gameplay_quests::quest::authored_bindings::native_dialogue_npcs()
-                .map_err(|_| BootError::ContentActivation("authored NPC dialogue bindings"))?;
-        let rewards = oteryn_gameplay_quests::quest::reward_callbacks::load()
-            .map_err(|_| BootError::ContentActivation("native NPC reward catalogue"))?;
+            .map_err(|error| Refusal::content("NPC quest programs", format_args!("{error:?}")))?;
+        let authored_npcs = oteryn_gameplay_quests::quest::authored_bindings::native_dialogue_npcs(
+        )
+        .map_err(|error| {
+            Refusal::content("authored NPC dialogue bindings", format_args!("{error:?}"))
+        })?;
+        let rewards = oteryn_gameplay_quests::quest::reward_callbacks::load().map_err(|error| {
+            Refusal::content("native NPC reward catalogue", format_args!("{error:?}"))
+        })?;
         let native_npcs = programs
             .programs()
             .iter()
@@ -498,7 +503,10 @@ impl LoadedNpcCatalogue {
                     .filter(|reward| reward.carried_item.is_none())
                     .map(|reward| reward.npc.as_str()),
             )
-            .chain(std::iter::once("oteryn:npc.viola"))
+            .chain([
+                "oteryn:npc.viola",
+                crate::durability::world_event::vintage::GRUFFY,
+            ])
             .chain(authored_npcs.iter().map(String::as_str))
             .collect::<BTreeSet<_>>()
             .into_iter()
@@ -509,7 +517,7 @@ impl LoadedNpcCatalogue {
                 .ok()
                 .map(|text| text.as_str().to_owned())
         })
-        .map_err(|_| BootError::ContentActivation("NPC source voices"))?;
+        .map_err(|error| Refusal::content("NPC source voices", format_args!("{error:?}")))?;
         Ok(Self {
             admitted: model
                 .npcs()
@@ -522,32 +530,30 @@ impl LoadedNpcCatalogue {
     }
 }
 
-/// §7: binds the bundle's NPC frame to the loaded catalogue. A production World refuses a
-/// non-empty frame without a catalogue and any catalogue whose digest is not the bundle's.
+/// §7: binds the bundle's NPC frame to the loaded catalogue. Any World refuses a catalogue whose
+/// digest is not the bundle's; a production World also refuses a non-empty frame without one.
 pub(super) fn bind(
     frame: BundleNpcs,
     catalogue: Option<&LoadedNpcCatalogue>,
     production: bool,
 ) -> Result<NpcBoot, BootError> {
-    let skip = |reason| {
-        if production {
-            return Err(BootError::ContentActivation("NPC catalogue"));
-        }
-        Ok(NpcBoot::Skip {
-            reason,
-            npcs: frame.table.npcs.len(),
-            placements: frame.placements(),
-        })
-    };
     match catalogue {
         None if frame.table.npcs.is_empty() => Ok(NpcBoot::Skip {
             reason: "no_npcs",
             npcs: 0,
             placements: 0,
         }),
-        None => skip("no_catalogue"),
+        None if production => Err(BootError::ContentActivation("NPC catalogue")),
+        None => Ok(NpcBoot::Skip {
+            reason: "no_catalogue",
+            npcs: frame.table.npcs.len(),
+            placements: frame.placements(),
+        }),
         Some(loaded) if loaded.catalogue_sha256 != frame.catalogue_sha256 => {
-            skip("catalogue_digest_mismatch")
+            Err(BootError::NpcCatalogueMismatch {
+                bundle: frame.catalogue_sha256,
+                loaded: loaded.catalogue_sha256.clone(),
+            })
         }
         Some(loaded) => Ok(NpcBoot::Place {
             table: frame.table,
@@ -564,14 +570,14 @@ pub(super) fn prepare(
     frame: Option<BundleNpcs>,
     catalogue: Option<(&crate::content::NpcDataCatalogue, &Path)>,
     production: bool,
-) -> Result<Option<NpcBoot>, BootError> {
+) -> Result<Option<NpcBoot>, Refusal> {
     let Some(frame) = frame else {
         return Ok(None);
     };
     let loaded = catalogue
         .map(|(catalogue, root)| LoadedNpcCatalogue::from_catalogue(catalogue, root))
         .transpose()?;
-    bind(frame, loaded.as_ref(), production).map(Some)
+    Ok(Some(bind(frame, loaded.as_ref(), production)?))
 }
 
 /// The verified bundle catalogue digest retained by a successful NPC boot binding.
@@ -628,9 +634,10 @@ pub(super) fn place(
         }) => {
             let mut table = table.clone();
             // The Christmas calendar owns when the compiled Messenger cells become actors.
-            table
-                .npcs
-                .retain(|npc| npc.key != seasonal::MESSENGER || !admitted.contains(&npc.key));
+            table.npcs.retain(|npc| {
+                (npc.key != seasonal::MESSENGER && npc.key != seasonal::CASPER)
+                    || !admitted.contains(&npc.key)
+            });
             if let Some(daily) = daily {
                 table.npcs.retain_mut(|npc| {
                     !admitted.contains(&npc.key)
@@ -686,6 +693,254 @@ mod travel_origin_tests;
 pub(crate) mod tests {
     use super::*;
     use crate::foundation::{ChannelId, NodeId, WorldId};
+
+    #[test]
+    fn rapanaio_ferry_voices_speak_the_literal_destinations() -> Result<(), String> {
+        use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
+
+        let content = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../content"));
+        let catalogue = NpcDataCatalogue::load(
+            content,
+            std::ffi::OsStr::new("world"),
+            npc_catalogue_preproduction_limits(),
+        )
+        .map_err(|error| error.to_string())?;
+        let bound = super::LoadedNpcCatalogue::from_catalogue(&catalogue, &content.join("world"))
+            .map_err(|error| error.to_string())?;
+        for (key, text) in [
+            ("oteryn:npc.rapanaio_boat", "Passage to Evil Isle."),
+            ("oteryn:npc.rapanaio_isle_of_evil", "Passage to Kazordoon."),
+        ] {
+            let profile = bound
+                .talk
+                .source_voices()
+                .get(key)
+                .ok_or_else(|| format!("missing ambient passage announcement for {key}"))?;
+            assert_eq!((profile.interval_ms, profile.chance_ppm), (15_000, 500_000));
+            let [line] = profile.lines.as_slice() else {
+                return Err(format!("expected exactly one source voice for {key}"));
+            };
+            assert_eq!(line.text, text);
+            assert_eq!(line.mode, crate::content::ProjectV2SpeechMode::Say);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn placed_merchants_with_literal_focus_expose_their_assigned_stock() -> Result<(), String> {
+        use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
+
+        let content = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../content"));
+        let catalogue = NpcDataCatalogue::load(
+            content,
+            std::ffi::OsStr::new("world"),
+            npc_catalogue_preproduction_limits(),
+        )
+        .map_err(|error| error.to_string())?;
+        let model = catalogue
+            .service_model_for_project()
+            .map_err(|error| error.to_string())?;
+        let bound = LoadedNpcCatalogue::from_catalogue(&catalogue, &content.join("world"))
+            .map_err(|error| error.to_string())?;
+        let mut unavailable = Vec::new();
+        for stem in [
+            "ashtamor",
+            "augustin",
+            "avriel",
+            "beatrice",
+            "bertha",
+            "dal_the_huntress_day",
+            "dal_the_huntress_night",
+            "eddy",
+            "edvard",
+            "feizuhl",
+            "fiona",
+            "fral_the_butcher_day",
+            "fral_the_butcher_night",
+            "hamish",
+            "harog",
+            "iwan",
+            "jakahr",
+            "jehan_the_baker_day",
+            "jehan_the_baker_night",
+            "jezzara",
+            "lailene",
+            "leonora",
+            "luna",
+            "mehkesh",
+            "memech",
+            "mirabell",
+            "onfroi_night",
+            "perod",
+            "quero",
+            "red_lilly",
+            "richard",
+            "rudolph",
+            "scott",
+            "talila",
+            "timur",
+            "tokel",
+            "vera",
+            "wes_the_blacksmith_day",
+            "wes_the_blacksmith_night",
+            "yoem",
+            "zora",
+        ] {
+            let key = format!("oteryn:npc.{stem}");
+            let (_, npc) = model
+                .npcs()
+                .iter()
+                .find(|(reference, _)| reference.key == key)
+                .ok_or_else(|| format!("missing source NPC {key}"))?;
+            let stock: Vec<_> = npc
+                .services
+                .iter()
+                .filter_map(|service| model.services().get(service))
+                .flat_map(|service| &service.offers)
+                .collect();
+            assert!(!stock.is_empty(), "missing admitted stock for {key}");
+            if !bound.talk.get(&key).is_some_and(|entry| {
+                entry.matches_greeting("hi")
+                    && stock.iter().all(|offer| entry.offers().contains(offer))
+            }) {
+                unavailable.push(stem);
+            }
+        }
+        assert!(
+            unavailable.is_empty(),
+            "unreachable merchant stock: {unavailable:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn arito_opens_his_tavern_and_binds_the_nomad_task() -> Result<(), String> {
+        use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
+        use oteryn_gameplay_npc::quest_greetings;
+        use oteryn_gameplay_quests::quest::reward_callbacks;
+
+        let content = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../content"));
+        let catalogue = NpcDataCatalogue::load(
+            content,
+            std::ffi::OsStr::new("world"),
+            npc_catalogue_preproduction_limits(),
+        )
+        .map_err(|error| error.to_string())?;
+        let bound = LoadedNpcCatalogue::from_catalogue(&catalogue, &content.join("world"))
+            .map_err(|error| error.to_string())?;
+        let arito = "oteryn:npc.arito";
+        let entry = bound.talk.get(arito).ok_or("Arito must open his tavern")?;
+        assert!(entry.matches_greeting("hi"));
+        let model = catalogue
+            .service_model_for_project()
+            .map_err(|error| error.to_string())?;
+        let (_, merchant) = model
+            .npcs()
+            .iter()
+            .find(|(key, _)| key.key == arito)
+            .ok_or("Arito's catalogue record")?;
+        let assigned: Vec<_> = merchant
+            .services
+            .iter()
+            .filter_map(|key| model.services().get(key))
+            .flat_map(|service| &service.offers)
+            .cloned()
+            .collect();
+        // Six ordinary goods and four separately admitted mug variants.
+        assert_eq!(assigned.len(), 10);
+        assert_eq!(entry.offers(), assigned);
+        let stage = "oteryn:quest-progress/quest/u8_1/tibia_tales/aritos_task";
+        let tracks = std::collections::BTreeMap::from([(stage.into(), 2)]);
+        assert_eq!(
+            quest_greetings::select(arito, Some(&tracks)),
+            Some("Thank god you are back!! Did you find....err...what we were talking about??")
+        );
+        let quests = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state(
+            catalogue.project_revision(),
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        let callbacks = reward_callbacks::resolved_callbacks(quests.catalogue())?;
+        let accept = callbacks
+            .iter()
+            .find(|row| row.npc == arito && row.key.ends_with("/accept"))
+            .ok_or("missing native Arito acceptance")?;
+        assert!(
+            accept
+                .inventory
+                .iter()
+                .any(|rule| rule.item == "oteryn:item.tibia.i7533" && rule.minimum == 1)
+        );
+        assert!(accept.storage.iter().any(|rule| rule.track == stage
+            && rule.minimum == 0
+            && rule.maximum == 0
+            && rule.set == 1));
+        let report = callbacks
+            .iter()
+            .find(|row| row.npc == arito && row.key.ends_with("/acquitted"))
+            .ok_or("missing native Arito report")?;
+        for callback in [accept, report] {
+            assert!(quests.catalogue().transition(&callback.key).is_some());
+        }
+        assert!(report.storage.iter().any(|rule| rule.track == stage
+            && rule.minimum == 2
+            && rule.maximum == 2
+            && rule.set == 3));
+        let reward = report.give.as_ref().ok_or("Arito's platinum reward")?;
+        assert_eq!(
+            (reward.item.as_str(), reward.count),
+            ("oteryn:item.tibia.i3035", 50)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn donor_walk_profiles_have_native_speed_and_terrain_facts() -> Result<(), String> {
+        use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
+
+        let content = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../content"));
+        let catalogue = NpcDataCatalogue::load(
+            content,
+            std::ffi::OsStr::new("world"),
+            npc_catalogue_preproduction_limits(),
+        )
+        .map_err(|error| error.to_string())?;
+        let bound = LoadedNpcCatalogue::from_catalogue(&catalogue, &content.join("world"))
+            .map_err(|error| error.to_string())?;
+        let walks = bound.talk.source_walks().ok_or("bound NPC walking book")?;
+        for (stem, interval_ms, radius_tiles) in [
+            ("atui", 2000, 2),
+            ("brom", 2000, 2),
+            ("brutus", 2000, 2),
+            ("ellipses", 1500, 2),
+            ("eustacios_spy_rat", 2000, 1),
+            ("gunther", 2000, 2),
+            ("harlow", 2000, 2),
+            ("ra_clette", 2000, 2),
+            ("roughington", 2000, 2),
+            ("shadowpunch", 2000, 2),
+            ("sniff", 2000, 2),
+            ("victor", 2000, 2),
+        ] {
+            let key = format!("oteryn:npc.{stem}");
+            let profile = walks
+                .profile(&key)
+                .ok_or_else(|| format!("missing walk profile for {key}"))?;
+            assert_eq!(
+                (
+                    profile.interval_ms,
+                    profile.radius_tiles,
+                    profile.base_speed
+                ),
+                (interval_ms, radius_tiles, 55),
+                "{key}"
+            );
+            assert!(
+                walks.terrain_qualified(&key),
+                "no terrain facts bound for {key}"
+            );
+        }
+        Ok(())
+    }
 
     const SMITH: &str = "oteryn:npc.smith";
     const TRADER: &str = "oteryn:npc.trader";
@@ -1625,6 +1880,73 @@ pub(crate) mod tests {
         );
     }
 
+    #[test]
+    fn timed_npc_blocked_arrival_emits_only_on_successful_retry() -> Result<(), String> {
+        let valindara = "oteryn:npc.valindara";
+        let (_, (x, y, z), _) = TIMED_NPCS
+            .iter()
+            .find(|entry| entry.0 == valindara)
+            .ok_or("Valindara schedule")?;
+        let tile = TilePos {
+            x: *x,
+            y: *y,
+            floor: -*z,
+        };
+        let mut timed = TimedNpcSpawns::from_boot(Some(&timed_boot(&[valindara])));
+        let mut runtime = channel_runtime();
+        let facts = BundleFacts::default();
+        let sunrise = at_minute(u64::from(crate::world_clock::SUNRISE_START));
+        assert_eq!(
+            timed.tick_with_effects(&mut runtime, sunrise - 1, Some(&facts)),
+            Some(Ok(()))
+        );
+        assert_eq!(
+            timed.tick_with_effects(&mut runtime, sunrise, Some(&facts)),
+            Some(Ok(()))
+        );
+        let arrival = sunrise + day_night::ARRIVAL_DELAY_MS;
+        let blocker = runtime
+            .place_dynamic_npc(
+                "oteryn:npc.rascalio",
+                NpcPlacement {
+                    x: tile.x,
+                    y: tile.y,
+                    floor: tile.floor,
+                    direction: MovementFacing::South,
+                },
+            )
+            .map_err(|error| format!("{error:?}"))?;
+
+        assert_eq!(
+            timed.tick_with_effects(&mut runtime, arrival, Some(&facts)),
+            Some(Err(NpcPlacementError::CellOccupied))
+        );
+        assert_eq!(runtime.visible_entities().npcs.len(), 1);
+        assert!(facts.movement_effects_since(0).is_empty());
+
+        runtime
+            .remove_dynamic_npc_actor(blocker)
+            .map_err(|error| format!("{error:?}"))?;
+        assert_eq!(
+            timed.tick_with_effects(&mut runtime, arrival + 1, Some(&facts)),
+            Some(Ok(()))
+        );
+        assert_eq!(runtime.visible_entities().npcs.len(), 1);
+        assert_eq!(timed_keys(&runtime), [valindara]);
+        assert_eq!(
+            facts.movement_effects_since(0),
+            [(1, tile, day_night::TELEPORT_EFFECT)]
+        );
+        assert_eq!(
+            timed.tick_with_effects(&mut runtime, arrival + 2, Some(&facts)),
+            Some(Ok(()))
+        );
+        assert_eq!(runtime.visible_entities().npcs.len(), 1);
+        assert_eq!(timed_keys(&runtime), [valindara]);
+        assert!(facts.movement_effects_since(1).is_empty());
+        Ok(())
+    }
+
     /// §7: an NPC the loaded catalogue does not have refuses a production World and leaves the
     /// Channel without any NPC actor; outside production only that NPC is skipped.
     #[test]
@@ -1653,32 +1975,28 @@ pub(crate) mod tests {
         assert_eq!(runtime.npc_key(visible.npcs[0].actor), Some(SMITH));
     }
 
-    /// §7: a catalogue the bundle was not compiled against, or none, refuses a production World
-    /// and places no NPC outside it.
+    /// §7: no catalogue refuses a production World and places no NPC outside it.
     #[test]
-    fn a_missing_or_mismatched_catalogue_refuses_production_and_places_nothing_outside_it() {
+    fn a_missing_catalogue_refuses_production_and_places_nothing_outside_it() {
         let bytes = bundle_with_npcs(&two_npcs(), &digest("v1"));
-        let other = loaded(&[SMITH, TRADER], &digest("v2"));
         assert_eq!(catalogue_sha256(None), None);
-        for catalogue in [None, Some(&other)] {
-            assert!(matches!(
-                bind(read(&bytes).expect("frame"), catalogue, true),
-                Err(BootError::ContentActivation("NPC catalogue"))
-            ));
-            let boot = bind(read(&bytes).expect("frame"), catalogue, false).expect("bind");
-            assert_eq!(catalogue_sha256(Some(&boot)), None);
-            assert!(matches!(
-                boot,
-                NpcBoot::Skip {
-                    npcs: 2,
-                    placements: 2,
-                    ..
-                }
-            ));
-            let mut runtime = channel_runtime();
-            assert_eq!(place(&mut runtime, Some(&boot), None).expect("skipped"), 0);
-            assert!(runtime.visible_entities().npcs.is_empty());
-        }
+        assert!(matches!(
+            bind(read(&bytes).expect("frame"), None, true),
+            Err(BootError::ContentActivation("NPC catalogue"))
+        ));
+        let boot = bind(read(&bytes).expect("frame"), None, false).expect("bind");
+        assert_eq!(catalogue_sha256(Some(&boot)), None);
+        assert!(matches!(
+            boot,
+            NpcBoot::Skip {
+                reason: "no_catalogue",
+                npcs: 2,
+                placements: 2,
+            }
+        ));
+        let mut runtime = channel_runtime();
+        assert_eq!(place(&mut runtime, Some(&boot), None).expect("skipped"), 0);
+        assert!(runtime.visible_entities().npcs.is_empty());
         // A bundle without NPCs needs no catalogue, in production too.
         let empty = bundle_with_npcs(&npc::Table::default(), &digest("v1"));
         let boot = bind(read(&empty).expect("frame"), None, true).expect("empty boot");
@@ -1692,6 +2010,22 @@ pub(crate) mod tests {
         ));
     }
 
+    /// §7: a catalogue the bundle was not compiled against refuses every World by name.
+    #[test]
+    fn a_mismatched_catalogue_refuses_every_world() {
+        let other = loaded(&[SMITH, TRADER], &digest("v2"));
+        for npcs in [two_npcs(), npc::Table::default()] {
+            let bytes = bundle_with_npcs(&npcs, &digest("v1"));
+            for production in [true, false] {
+                let error = bind(read(&bytes).expect("frame"), Some(&other), production)
+                    .expect_err("mismatch");
+                assert_eq!((error.code().number, error.exit_code()), (2017, 23));
+                let text = error.to_string();
+                assert!(text.contains(&digest("v1")) && text.contains(&digest("v2")));
+            }
+        }
+    }
+
     /// A bundle the reader refuses is refused as a World bundle, not read as having no NPCs.
     #[test]
     fn a_damaged_bundle_is_refused() {
@@ -1701,9 +2035,54 @@ pub(crate) mod tests {
         assert!(matches!(read(&bytes), Err(BootError::WorldBundle(_))));
     }
     #[test]
+    fn live_rashid_tick_follows_server_save_before_and_after_voice_rotation() -> Result<(), String>
+    {
+        use oteryn_gameplay_entities::rashid_schedule::{
+            RASHID_NPC_KEY, destination_at, trade_available,
+        };
+        for save in [1_795_856_400_000_i64, 1_785_571_200_000] {
+            let mut boot = timed_boot(&[RASHID_NPC_KEY]);
+            if let NpcBoot::Place { table, .. } = &mut boot {
+                table.npcs.push(NpcPlacements {
+                    key: RASHID_NPC_KEY.into(),
+                    placements: [save - 1, save]
+                        .map(|now| destination_at(now).placement)
+                        .into(),
+                });
+            }
+            for voice_first in [false, true] {
+                let mut scheduled = TimedNpcSpawns::from_boot(Some(&boot));
+                let mut runtime = channel_runtime_with(8);
+                let mut tick = |runtime: &mut ChannelRuntimeV1, now: i64| {
+                    scheduled
+                        .tick(runtime, u64::try_from(now).map_err(|e| e.to_string())?)
+                        .ok_or("world clock")?
+                        .map_err(|e| format!("{e:?}"))
+                };
+                tick(&mut runtime, save - 1)?;
+                let friday = runtime.visible_entities().npcs[0];
+                assert!(trade_available(RASHID_NPC_KEY, friday.position, save - 1));
+                if voice_first {
+                    assert_eq!(runtime.rotate_rashid_at(save), Ok(true));
+                }
+                tick(&mut runtime, save)?;
+                let actors = runtime.visible_entities().npcs;
+                assert_eq!(actors.len(), 1);
+                let saturday = actors[0];
+                assert!(trade_available(RASHID_NPC_KEY, saturday.position, save));
+                assert_ne!(friday.position, saturday.position);
+                if voice_first {
+                    assert_eq!(saturday.actor, friday.actor);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn questpc8_weekday_npc_ticks_preserve_actor_then_rotate_and_retry() {
         use oteryn_gameplay_entities::rashid_schedule::{RASHID_NPC_KEY, destination_at};
-        const MONDAY: i64 = 4 * 86_400_000;
+        const MONDAY: i64 = 4 * 86_400_000 + 9 * 3_600_000;
         let placements = (0..7)
             .map(|day| destination_at(MONDAY + day * 86_400_000).placement)
             .collect();
@@ -1786,7 +2165,7 @@ pub(crate) mod tests {
     #[test]
     fn questpc8_weekday_npc_wandering_keeps_identity_until_destination_changes() {
         use oteryn_gameplay_entities::rashid_schedule::{RASHID_NPC_KEY, destination_at};
-        const MONDAY: i64 = 4 * 86_400_000;
+        const MONDAY: i64 = 4 * 86_400_000 + 9 * 3_600_000;
         let mut boot = timed_boot(&[RASHID_NPC_KEY]);
         if let NpcBoot::Place { table, .. } = &mut boot {
             table.npcs.push(NpcPlacements {
@@ -1853,7 +2232,7 @@ pub(crate) mod tests {
     #[test]
     fn questpc8_weekday_npc_missing_bundle_cell_or_admission_cannot_spawn() {
         use oteryn_gameplay_entities::rashid_schedule::{RASHID_NPC_KEY, destination_at};
-        const MONDAY: i64 = 4 * 86_400_000;
+        const MONDAY: i64 = 4 * 86_400_000 + 9 * 3_600_000;
         let mut boot = timed_boot(&[RASHID_NPC_KEY]);
         if let NpcBoot::Place { table, .. } = &mut boot {
             table.npcs.push(NpcPlacements {

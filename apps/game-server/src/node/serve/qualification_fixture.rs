@@ -11,12 +11,33 @@ use crate::qualification_wild_spawn as wild_spawn;
 use oteryn_gameplay_domain::domain::forge_creature::ForgeCreature;
 use oteryn_gameplay_quests::quest::{rotten_blood, soul_war};
 
+/// P11 corridor leader: a level 1000 Knight who also holds `P11_LEADER_SWORD_SKILL`.
+#[cfg(feature = "qualification-spawn")]
+const P11_LEADER_PROFILE: &str = "p11-corridor-knight";
+#[cfg(feature = "qualification-spawn")]
+const P11_LEADER_SWORD_SKILL: u16 = 350;
+
 pub(crate) const W11_BOSS_PROFILE: &str = "w11-boss-chains";
 pub(crate) const W11_BOSS_LEVEL: u32 = if soul_war::MINIMUM_LEVEL > rotten_blood::REQUIRED_LEVEL {
     soul_war::MINIMUM_LEVEL
 } else {
     rotten_blood::REQUIRED_LEVEL
 };
+
+#[cfg(feature = "qualification-spawn")]
+fn p04_delivery_profile(profile: &str) -> Option<u32> {
+    let id = profile.strip_prefix("p04-max-item-")?;
+    if id.starts_with('0') || id.len() > 10 || !id.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    id.parse().ok()
+}
+
+#[cfg(feature = "qualification-spawn")]
+const P04_DELIVERY_ACCOUNTS: &[&str] = &[
+    "01934f10-7c00-7000-8000-000000000025",
+    "01934f10-7c00-7000-8000-000000000027",
+];
 
 fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
     let text = std::str::from_utf8(bytes).ok()?.trim_end_matches('\n');
@@ -26,6 +47,9 @@ fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
         "i12" | "premium" => {}
         #[cfg(feature = "qualification-spawn")]
         "w19a-shop" => {}
+        #[cfg(feature = "qualification-spawn")]
+        profile if p04_delivery_profile(profile).is_some() => {}
+        _ if fixture_items(profile).is_some() => {}
         _ => {
             spell_build(profile)?;
         }
@@ -33,13 +57,76 @@ fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
     Some((session, profile))
 }
 
+/// The most Item entries one `items:` request grants; the control line stays within its bound.
+pub(crate) const FIXTURE_ITEM_ENTRIES: usize = 8;
+/// The most of one Item an `items:` request grants.
+pub(crate) const FIXTURE_ITEM_QUANTITY: u32 = 100;
+/// Reserved fixture command ids below the `i12` and `w19a-shop` slots.
+const FIXTURE_ITEMS_COMMAND_BASE: u64 = u64::MAX - 32;
+
+/// `items:<id>x<count>,...`: a canonical (ids strictly ascending, no leading zeros) list of
+/// Items for the fixture character. Only `prepare_request` (the fixture gate) hands it to the
+/// mint, and a malformed list is no profile at all.
+fn fixture_items(profile: &str) -> Option<Vec<(u32, u32)>> {
+    let list = profile.strip_prefix("items:")?;
+    let canonical = |text: &str| {
+        !text.is_empty()
+            && text.len() <= 10
+            && text.bytes().all(|byte| byte.is_ascii_digit())
+            && !text.starts_with('0')
+    };
+    let mut items: Vec<(u32, u32)> = Vec::new();
+    for entry in list.split(',') {
+        let (id, quantity) = entry.split_once('x')?;
+        if !canonical(id) || !canonical(quantity) {
+            return None;
+        }
+        let (id, quantity) = (id.parse().ok()?, quantity.parse().ok()?);
+        if !(1..=FIXTURE_ITEM_QUANTITY).contains(&quantity)
+            || items.last().is_some_and(|&(last, _)| last >= id)
+            || items.len() == FIXTURE_ITEM_ENTRIES
+        {
+            return None;
+        }
+        items.push((id, quantity));
+    }
+    Some(items)
+}
+
 fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
     match profile {
-        "c16c-sorcerer" => Some(("sorcerer", 100, false)),
+        "c05-exiva" => Some(("sorcerer", 8, true)),
+        #[cfg(feature = "qualification-spawn")]
+        "c10-soul" => Some(("sorcerer", 14, true)),
+        "c12-monk-augment" => Some(("monk", 80, true)),
+        "c16c-sorcerer" | "g23" => Some(("sorcerer", 100, false)),
+        #[cfg(feature = "qualification-spawn")]
+        "c20a" => Some(("sorcerer", 8, true)),
+        #[cfg(feature = "qualification-spawn")]
+        "p01-sorcerer" => Some(("sorcerer", 80, true)),
+        #[cfg(feature = "qualification-spawn")]
+        "p04-master-399" => Some(("sorcerer", 399, true)),
+        #[cfg(feature = "qualification-spawn")]
+        "p04-master-400" => Some(("sorcerer", 400, true)),
+        #[cfg(feature = "qualification-spawn")]
+        "p04-task-board" => Some(("knight", 650, true)),
+        #[cfg(feature = "qualification-spawn")]
+        P11_LEADER_PROFILE => Some(("knight", 1000, true)),
+        #[cfg(feature = "qualification-spawn")]
+        "p22d-sorcerer" => Some(("sorcerer", 150, true)),
+        #[cfg(feature = "qualification-spawn")]
+        "w09-aid-audit" => Some(("sorcerer", 300, true)),
         "w10-primal" => Some(("knight", 1000, false)),
+        "rune-druid" => Some(("druid", 100, false)),
+        "rune-sorcerer" => Some(("sorcerer", 100, false)),
+        "w20b-sorcerer" => Some(("sorcerer", 26, true)),
+        #[cfg(feature = "qualification-spawn")]
+        "q_w13" => Some(("knight", crate::qualification_w13::W13_HUNTER_LEVEL, true)),
         W11_BOSS_PROFILE => Some(("knight", W11_BOSS_LEVEL, false)),
-        "explorer" => Some(("knight", 100, false)),
+        "explorer" | "gem-use" => Some(("knight", 100, false)),
         "knight-underlevel" => Some(("knight", 66, false)),
+        "knight-level8" => Some(("knight", 8, true)),
+        "death-sorcerer" => Some(("sorcerer", 25, true)),
         "levitate" => Some(("sorcerer", 12, true)),
         "magic-rope" => Some(("sorcerer", 9, true)),
         vocation if qualification_build::PLAYABLE_VOCATIONS.contains(&vocation) => {
@@ -98,17 +185,89 @@ pub(super) async fn prepare(
                 return "rejected";
             }
         };
-    match Box::pin(prepare_build(
+    let outcome = Box::pin(prepare_build(
         root, authority, proof, config, native, session, profile, premium,
     ))
-    .await
-    {
+    .await;
+    prepare_reply(&session, profile, outcome)
+}
+
+fn prepare_reply(
+    session: &[u8; 16],
+    profile: &str,
+    outcome: Result<(), Box<dyn std::error::Error>>,
+) -> &'static str {
+    match outcome {
         Ok(()) => "qualified",
-        Err(error) => {
-            emit(PROCESS, &refusal_warning(&session, profile, error.as_ref()));
-            "rejected"
-        }
+        Err(error) => match error.downcast_ref::<FixtureMintRecovery>() {
+            Some(FixtureMintRecovery::NotCommitted) => "not_committed",
+            Some(FixtureMintRecovery::Unavailable) => "unavailable",
+            None => {
+                emit(PROCESS, &refusal_warning(session, profile, error.as_ref()));
+                "rejected"
+            }
+        },
     }
+}
+
+#[cfg(feature = "qualification-spawn")]
+pub(super) async fn arm_taming_draw(
+    root: &DurabilityRoot,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    config: &NodeConfig,
+    request: &[u8],
+) -> Option<&'static str> {
+    use crate::foundation::{CommandId, CommandRef, GameSessionId};
+
+    if !config.qualification_fixture {
+        return None;
+    }
+    let account = super::super::uuid_bytes(config.qualification_taming_account.as_deref()?)?;
+    let (session, command) = std::str::from_utf8(request)
+        .ok()?
+        .strip_prefix("qualify-taming-draw ")?
+        .strip_suffix('\n')?
+        .split_once(' ')?;
+    let session = GameSessionId::decode(&parse_operation_id(session.as_bytes())?).ok()?;
+    let command = CommandId::new(command.parse().ok()?).ok()?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let fence = qualification_build::retry_holder(
+        Some(root),
+        deadline,
+        qualification_build::authority_busy,
+        async || {
+            root.observe_current_gameplay_fence(authority, session, false)
+                .await
+        },
+    )
+    .await
+    .ok()??;
+    let scope = fence.runtime_scope;
+    if Some(*scope.world_id().as_bytes()) != super::super::uuid_bytes(&config.scope.world_id)
+        || scope.channel_id().map(|id| *id.as_bytes())
+            != super::super::uuid_bytes(&config.scope.channel_id)
+    {
+        return None;
+    }
+    let character = qualification_build::retry_holder(
+        Some(root),
+        deadline,
+        qualification_build::authority_busy,
+        async || {
+            root.read_current_character(authority, fence.character_id)
+                .await
+        },
+    )
+    .await
+    .ok()?;
+    if *character.account_id.as_bytes() != account {
+        return None;
+    }
+    crate::gameplay_transport::arm_qualification_taming_draw(
+        fence.item_fence(),
+        CommandRef::new(session, command),
+    )
+    .then_some("armed")
 }
 
 /// The live Channel owner and the room the `spawn` command places creatures in.
@@ -807,6 +966,7 @@ async fn prepare_build(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     let session = crate::foundation::GameSessionId::decode(&session)?;
+    let _foreground = root.foreground_demand()?;
     // Independently resolve current admission, never synthesize a fence from
     // fixture SQL or expose the node proof to the client process.
     let store = crate::durability::fresh_admission::FreshAdmissionStore::from_root(root.clone());
@@ -825,6 +985,37 @@ async fn prepare_build(
     {
         return Err("qualification scope mismatch".into());
     }
+    #[cfg(feature = "qualification-spawn")]
+    if let Some(delivery) = p04_delivery_profile(profile) {
+        return prepare_p04_delivery(root, authority, proof, &current, native, delivery, deadline)
+            .await;
+    }
+    let character = crate::domain::CharacterId::from_bytes(
+        *current.current_character_lease().character_id().as_bytes(),
+    )
+    .map_err(|error| format!("qualification character: {error:?}"))?;
+    let fence = crate::durability::item_transfer::CurrentCharacterItemFence {
+        character_id: character,
+        game_session_id: current.current_game_session_id(),
+        connection_generation: current.current_connection_generation(),
+        character_lease_generation: current.current_character_lease().generation(),
+        runtime_scope: current.current_runtime_scope(),
+        scope_ownership_generation: current.current_scope_generation(),
+    };
+    if let Some(items) = fixture_items(profile) {
+        return prepare_items(
+            root,
+            authority,
+            proof,
+            fence,
+            native,
+            deadline,
+            &items,
+            FIXTURE_ITEMS_COMMAND_BASE,
+            true,
+        )
+        .await;
+    }
     let item_fixture: Option<(&[(u32, u32)], u64)> = match profile {
         "i12" => Some((&[(3456, 1), (10310, 1)], u64::MAX)),
         #[cfg(feature = "qualification-spawn")]
@@ -837,18 +1028,15 @@ async fn prepare_build(
             root,
             authority,
             proof,
-            &current,
+            fence,
             native,
             deadline,
             items,
             command_id_base,
+            false,
         )
         .await;
     }
-    let character = crate::domain::CharacterId::from_bytes(
-        *current.current_character_lease().character_id().as_bytes(),
-    )
-    .map_err(|error| format!("qualification character: {error:?}"))?;
     if profile == "premium" {
         #[cfg(feature = "qualification-spawn")]
         {
@@ -870,8 +1058,11 @@ async fn prepare_build(
             )
             .await
             .map_err(qualification_build::debug)?;
-            if uuid_text(record.account_id.as_bytes()) != "01934f10-7c00-7000-8000-000000000004" {
-                return Err("qualification Premium requires the I07 packet account".into());
+            if !matches!(
+                uuid_text(record.account_id.as_bytes()).as_str(),
+                "01934f10-7c00-7000-8000-000000000004" | "01934f10-7c00-7000-8000-000000000023"
+            ) {
+                return Err("qualification Premium requires the I07 or G23 fixture account".into());
             }
             return grant_premium(root, premium, *record.account_id.as_bytes(), deadline).await;
         }
@@ -903,6 +1094,51 @@ async fn prepare_build(
         root, authority, proof, &current, spec, policy, deadline,
     )
     .await?;
+    #[cfg(feature = "qualification-spawn")]
+    if profile == P11_LEADER_PROFILE {
+        crate::qualification_w13::prepare_sword_skill(
+            root,
+            authority,
+            proof,
+            &current,
+            content_revision,
+            P11_LEADER_SWORD_SKILL,
+            fixture_occurrence(character.as_bytes(), profile, b"sword-skill"),
+            deadline,
+        )
+        .await?;
+    }
+    #[cfg(feature = "qualification-spawn")]
+    if profile == "q_w13" {
+        crate::qualification_w13::prepare_sword_skill(
+            root,
+            authority,
+            proof,
+            &current,
+            content_revision,
+            crate::qualification_w13::W13_SWORD_SKILL,
+            fixture_occurrence(character.as_bytes(), profile, b"sword-skill"),
+            deadline,
+        )
+        .await?;
+        return prepare_items(
+            root,
+            authority,
+            proof,
+            fence,
+            native,
+            deadline,
+            &[
+                (crate::qualification_w13::W13_HUNTER_SWORD_ID, 1),
+                (3003, 1),
+                (3457, 1),
+            ],
+            u64::MAX,
+            false,
+        )
+        .await;
+    }
+    let funded_gear;
     let gear: &[(u32, u32)] = if profile == "w10-primal" {
         qualification_build::prepare_w10_axe(
             root,
@@ -915,22 +1151,63 @@ async fn prepare_build(
         )
         .await?;
         &[(7434, 1), (3003, 1), (3457, 1)]
+    } else if profile == "g23" {
+        funded_gear = g23_gear()?;
+        &funded_gear
+    } else if profile == "gem-use" {
+        &GEM_USE_GEAR
+    } else if matches!(profile, "c20a" | "w09-aid-audit") {
+        // These rows assert the exact starter custody, so the build adds no Item.
+        &[]
     } else if profile == "c16c-sorcerer" {
         &[(3276, 1), (3003, 1), (3457, 1), (3035, 4)]
     } else {
-        &[(3276, 1), (3003, 1), (3457, 1)]
+        &STANDARD_GEAR
     };
     prepare_items(
         root,
         authority,
         proof,
-        &current,
+        fence,
         native,
         deadline,
         gear,
         u64::MAX,
+        false,
     )
     .await
+}
+
+const STANDARD_GEAR: [(u32, u32); 3] = [(3276, 1), (3003, 1), (3457, 1)];
+
+/// Both live gem recipes' inputs after the standard gear; USE needs them in the carried backpack.
+const GEM_USE_GEAR: [(u32, u32); 6] = [
+    (3276, 1),
+    (3003, 1),
+    (3457, 1),
+    (676, 2),
+    (8077, 1),
+    (9020, 1),
+];
+
+fn g23_gear() -> Result<[(u32, u32); 4], Box<dyn std::error::Error>> {
+    let coin = crate::domain::currency::Coin::Crystal;
+    let price = oteryn_gameplay_progression::promotion::PROMOTION_PRICE;
+    if !price.is_multiple_of(coin.worth()) {
+        return Err("promotion price is not a whole number of crystal coins".into());
+    }
+    let coin_id = coin
+        .production_key()
+        .strip_prefix("oteryn:item.tibia.i")
+        .ok_or("promotion coin definition")?
+        .parse()?;
+    let [axe, rope, shovel] = STANDARD_GEAR;
+    Ok([
+        axe,
+        rope,
+        shovel,
+        (coin_id, u32::try_from(price / coin.worth())?),
+    ])
 }
 
 pub(crate) fn fixture_build_spec<'a>(
@@ -944,8 +1221,15 @@ pub(crate) fn fixture_build_spec<'a>(
         vocation,
         level,
         exact_level,
-        magic_seed: (profile == "c16c-sorcerer")
-            .then(|| (4, fixture_occurrence(character, profile, b"magic"))),
+        magic_seed: match profile {
+            "c16c-sorcerer" => Some(4),
+            // Paralyze needs a druid with magic level 18, the highest of the field runes cast.
+            "rune-druid" => Some(18),
+            // Convince Creature needs magic level 5, the highest of the companion and item runes.
+            "rune-sorcerer" => Some(5),
+            _ => None,
+        }
+        .map(|level| (level, fixture_occurrence(character, profile, b"magic"))),
         context,
         xp_occurrence: fixture_occurrence(character, occurrence_profile, b"xp"),
         build_occurrence: fixture_occurrence(character, occurrence_profile, b"vocation"),
@@ -969,10 +1253,51 @@ fn fixture_occurrence(character: &[u8; 16], vocation: &str, phase: &[u8]) -> [u8
     result
 }
 
-// Fixture claims use the ordinary fenced/audited reward owner, never SQL item
-// inserts. They are setup evidence only, not proof of player chest interaction.
-#[allow(clippy::too_many_arguments)] // The selected fixture gear uses the existing fenced claim.
-async fn prepare_items(
+#[cfg(any(test, feature = "qualification-spawn"))]
+pub(crate) async fn reserve_p04_delivery_bag(
+    root: &DurabilityRoot,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    proof: &NodeIncarnationProof,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    request: &crate::durability::reward_claim_mint::RewardClaimMintRequest,
+    weights: &dyn crate::durability::item_transfer::ItemWeightLookup,
+    deadline: tokio::time::Instant,
+) -> Result<
+    crate::durability::reward_claim_mint::RewardClaimMintCandidate,
+    crate::durability::reward_claim_mint::RewardClaimMintError,
+> {
+    use crate::durability::reward_claim_mint::RewardClaimMintError;
+    DurabilityRoot::with_holder_owner(qualification_build::retry_holder(
+        Some(root),
+        deadline,
+        |error| {
+            matches!(error, RewardClaimMintError::Unavailable(error) if error.is_holder_unavailable())
+        },
+        async || {
+            root.freeze_reward_claim_mint_weighted(
+                authority,
+                proof,
+                fence,
+                request.clone(),
+                weights,
+            )
+            .await
+        },
+    ))
+    .await
+}
+
+#[cfg(any(test, feature = "qualification-spawn"))]
+pub(crate) fn p04_delivery_weight_revision(digest: [u8; 32]) -> String {
+    let hex = digest
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    format!("sha256:{hex}")
+}
+
+#[cfg(feature = "qualification-spawn")]
+async fn prepare_p04_delivery(
     root: &DurabilityRoot,
     authority: &ReconciledCharacterAuthority<'_, '_>,
     proof: &NodeIncarnationProof,
@@ -980,26 +1305,196 @@ async fn prepare_items(
         crate::foundation::AuthenticatedTransportRefV1,
     >,
     native: &NativeGameplayState,
+    id: u32,
     deadline: tokio::time::Instant,
-    item_ids: &[(u32, u32)],
-    command_id_base: u64,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::domain::item_definition::ItemStackClass;
     use crate::durability::item_mint::TypedDefinitionRef;
     use crate::durability::item_transfer::CurrentCharacterItemFence;
-    use crate::durability::reward_claim_mint::RewardClaimMintRequest;
+    use crate::durability::reward_claim_mint::{RewardClaimMintContent, RewardClaimMintRequest};
     use oteryn_gameplay_items::item_ref_admission::generation_item_facts;
 
+    let character = crate::domain::CharacterId::from_bytes(
+        *current.current_character_lease().character_id().as_bytes(),
+    )
+    .map_err(qualification_build::debug)?;
+    let deadline = deadline.min(tokio::time::Instant::now() + Duration::from_secs(5));
+    let record = qualification_build::retry_holder(
+        Some(root),
+        deadline,
+        qualification_build::authority_busy,
+        async || root.read_current_character(authority, character).await,
+    )
+    .await
+    .map_err(qualification_build::debug)?;
+    if !P04_DELIVERY_ACCOUNTS.contains(&uuid_text(record.account_id.as_bytes()).as_str())
+        || current.session_state() != crate::foundation::GameSessionState::Active
+        || current.current_transport().is_none()
+    {
+        return Err("P04 delivery fixture requires the dedicated active admission".into());
+    }
     let fence = CurrentCharacterItemFence {
-        character_id: crate::domain::CharacterId::from_bytes(
-            *current.current_character_lease().character_id().as_bytes(),
-        )
-        .map_err(|error| format!("qualification character: {error:?}"))?,
+        character_id: character,
         game_session_id: current.current_game_session_id(),
         connection_generation: current.current_connection_generation(),
         character_lease_generation: current.current_character_lease().generation(),
         runtime_scope: current.current_runtime_scope(),
         scope_ownership_generation: current.current_scope_generation(),
     };
+    let inventory = qualification_build::retry_holder(
+        Some(root),
+        deadline,
+        |error| {
+            matches!(
+                error,
+                crate::durability::item_use::ItemUseError::Unavailable(error) if error.is_holder_unavailable()
+            )
+        },
+        async || root.read_item_use_inventory(authority, proof, fence).await,
+    )
+    .await
+    .map_err(qualification_build::debug)?;
+    let bag = inventory
+        .backpack
+        .as_ref()
+        .ok_or("P04 main backpack absent")?;
+    let backpack = generation_item_facts(native, &bag.backpack.definition)
+        .map_err(qualification_build::debug)?;
+    let index = native.item_index().ok_or("P04 item index absent")?;
+    let facts = |id: u32| {
+        let key = format!("oteryn:item.tibia.i{id}");
+        let definition = TypedDefinitionRef {
+            family: "Item".into(),
+            revision_ref: index
+                .revision(&key)
+                .ok_or("P04 item revision absent")?
+                .into(),
+            production_key: key,
+        };
+        generation_item_facts(native, &definition).map_err(qualification_build::debug)
+    };
+    let reference = std::num::NonZeroU32::new(id).ok_or("P04 delivery item reference is zero")?;
+    let (key, revision) = index
+        .definition_at(reference)
+        .ok_or("P04 delivery item not in active index")?;
+    let delivery_item = oteryn_gameplay_quests::quest::task_board::full::DELIVERY_ITEMS
+        .iter()
+        .find(|entry| {
+            native
+                .item_policy_for_source_id(u32::from(entry.item_id))
+                .is_some_and(|policy| {
+                    let definition = &policy.record().production_definition;
+                    definition.production_key == key && definition.revision_ref == revision
+                })
+        });
+    let count = *delivery_item
+        .ok_or("P04 item is not in the active delivery catalogue")?
+        .quantity
+        .end();
+    let item = generation_item_facts(
+        native,
+        &TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: key.into(),
+            revision_ref: revision.into(),
+        },
+    )
+    .map_err(qualification_build::debug)?;
+    let maximum = match item.stack {
+        ItemStackClass::NonStackable => 1,
+        ItemStackClass::Stackable { proven_maximum } => proven_maximum.unwrap_or(100),
+        ItemStackClass::Unknown => return Err("P04 delivery item stack class unknown".into()),
+    };
+    if maximum == 0 {
+        return Err("P04 delivery item stack capacity is zero".into());
+    }
+    let mut remaining = count;
+    let mut contents = Vec::new();
+    while remaining != 0 {
+        let quantity = remaining.min(maximum);
+        contents.push(RewardClaimMintContent {
+            item: item.clone(),
+            quantity,
+            key_number: None,
+            text: None,
+            fluid_subtype: None,
+            charges_remaining: None,
+        });
+        remaining -= quantity;
+    }
+    let request = RewardClaimMintRequest {
+        cooldown_hours: None,
+        command: crate::foundation::CommandRef::new(
+            fence.game_session_id,
+            crate::foundation::CommandId::new(
+                u64::MAX - (1 << 40) - (u64::from(id) << 16) - u64::from(count),
+            )?,
+        ),
+        claim: TypedDefinitionRef {
+            family: "RewardClaim".into(),
+            production_key: fixture_gear_claim(
+                fence.game_session_id,
+                &format!("p04-i{id}-{count}"),
+            ),
+            revision_ref: "qualification-v1".into(),
+        },
+        source_placement: "oteryn:qualification.node-boot".into(),
+        item: facts(2854)?,
+        quantity: 1,
+        contents,
+        backpack_outputs: false,
+        additional_items: Vec::new(),
+        root_text: None,
+        root_fluid_subtype: None,
+        root_charges_remaining: None,
+        backpack,
+        content_revision: p04_delivery_weight_revision(native.source_digest()),
+        ruleset_revision: inventory.ruleset_revision,
+        sim_revision: "qualification-v1".into(),
+        achievement: None,
+        quest_transition: None,
+        key_number: None,
+    };
+    let weights = FixtureItemContent(native);
+    let mut candidate =
+        reserve_p04_delivery_bag(root, authority, proof, fence, &request, &weights, deadline)
+            .await
+            .map_err(|error| format!("P04 delivery bag reserve: {error:?}"))?;
+    let (outcome, _) = root
+        .commit_reward_claim_mint_weighted_noticed(
+            authority,
+            proof,
+            fence,
+            &mut candidate,
+            None,
+            &weights,
+        )
+        .await
+        .map_err(|error| format!("P04 delivery bag commit: {error:?}"))?;
+    fixture_item_committed(outcome, 1)?;
+    Ok(())
+}
+
+// Fixture claims use the ordinary fenced/audited reward owner, never SQL item
+// inserts. They are setup evidence only, not proof of player chest interaction.
+// `exact` (the `items:` request) mints every requested piece; otherwise an Item
+// the character already carries in the requested count is skipped.
+#[allow(clippy::too_many_arguments)] // The selected fixture gear uses the existing fenced claim.
+async fn prepare_items(
+    root: &DurabilityRoot,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    proof: &NodeIncarnationProof,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    native: &NativeGameplayState,
+    deadline: tokio::time::Instant,
+    item_ids: &[(u32, u32)],
+    command_id_base: u64,
+    exact: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::durability::item_mint::TypedDefinitionRef;
+    use crate::durability::reward_claim_mint::RewardClaimMintRequest;
+    use oteryn_gameplay_items::item_ref_admission::generation_item_facts;
+
     let read_inventory = async || {
         qualification_build::retry_holder(
             Some(root),
@@ -1017,7 +1512,7 @@ async fn prepare_items(
     if inventory.backpack.is_none() {
         use crate::durability::starter_grant::{StarterGrantOutcome, StarterTemplate};
         let template = StarterTemplate {
-            key: fixture_gear_claim(current.current_game_session_id(), "backpack"),
+            key: fixture_gear_claim(fence.game_session_id, "backpack"),
             ..StarterTemplate::main()
         };
         let outcome = qualification_build::retry_holder(
@@ -1061,74 +1556,102 @@ async fn prepare_items(
                 .ok_or("qualification Item absent")?
                 .into(),
         };
-        if inventory
-            .equipment
-            .iter()
-            .chain(bag.entries.iter().map(|entry| &entry.item))
-            .any(|existing| existing.definition == definition && existing.quantity >= quantity)
+        // A gem recipe input counts only as a direct entry of the carried backpack.
+        if !exact
+            && bag
+                .entries
+                .iter()
+                .map(|entry| &entry.item)
+                .chain(inventory.equipment.iter().filter(|_| {
+                    !GEM_USE_GEAR[STANDARD_GEAR.len()..]
+                        .iter()
+                        .any(|&(input, _)| input == id)
+                }))
+                .any(|existing| existing.definition == definition && existing.quantity >= quantity)
         {
             continue;
         }
         let item = generation_item_facts(native, &definition)
             .map_err(|error| format!("qualification Item {key}: {error:?}"))?;
-        let request = RewardClaimMintRequest {
-            backpack_outputs: false,
-            additional_items: Vec::new(),
-            // Reserved fixture ids cannot collide with the client's low command ids.
-            command: crate::foundation::CommandRef::new(
-                current.current_game_session_id(),
-                crate::foundation::CommandId::new(command_id_base - ordinal as u64)?,
-            ),
-            claim: TypedDefinitionRef {
-                family: "RewardClaim".into(),
-                production_key: fixture_gear_claim(
-                    current.current_game_session_id(),
-                    &format!("i{id}"),
-                ),
-                revision_ref: "qualification-v1".into(),
-            },
-            source_placement: "oteryn:qualification.node-boot".into(),
-            item,
-            quantity,
-            contents: Vec::new(),
-            root_text: None,
-            root_fluid_subtype: None,
-            root_charges_remaining: None,
-            backpack: backpack.clone(),
-            content_revision: inventory.content_revision.clone(),
-            ruleset_revision: inventory.ruleset_revision.clone(),
-            sim_revision: "qualification-v1".into(),
-            achievement: None,
-            quest_transition: None,
-            key_number: None,
+        let pieces = if exact {
+            let stackable =
+                item.stack != crate::durability::item_transfer::ItemStackClass::NonStackable;
+            fixture_item_pieces(command_id_base, ordinal, id, quantity, stackable)
+                .ok_or("qualification Item request out of bounds")?
+        } else {
+            vec![(format!("i{id}"), command_id_base - ordinal as u64, quantity)]
         };
-        // Reservation replay retains the same CommandRef and frozen semantic intent.
-        let mut candidate = qualification_build::retry_holder(
-            Some(root),
-            deadline,
-            |error| {
-                matches!(error, crate::durability::reward_claim_mint::RewardClaimMintError::Unavailable(
-                        error) if error.is_holder_unavailable())
-            },
-            async || {
-                root.freeze_reward_claim_mint(authority, proof, fence, request.clone())
-                    .await
-            },
-        )
-        .await
-        .map_err(|error| format!("qualification Item reserve: {error:?}"))?;
-        let outcome = root
-            .commit_reward_claim_mint_waiting(authority, proof, fence, &mut candidate, deadline)
-            .await
-            .map_err(|error| format!("qualification Item commit: {error:?}"))?;
-        fixture_item_committed(outcome, quantity)?;
+        // Within one admission a retry replays each piece's receipt under its own command.
+        for (claim, command, quantity) in pieces {
+            let request = RewardClaimMintRequest {
+                cooldown_hours: None,
+                backpack_outputs: false,
+                additional_items: Vec::new(),
+                // Reserved fixture ids cannot collide with the client's low command ids.
+                command: crate::foundation::CommandRef::new(
+                    fence.game_session_id,
+                    crate::foundation::CommandId::new(command)?,
+                ),
+                claim: TypedDefinitionRef {
+                    family: "RewardClaim".into(),
+                    production_key: fixture_gear_claim(fence.game_session_id, &claim),
+                    revision_ref: "qualification-v1".into(),
+                },
+                source_placement: "oteryn:qualification.node-boot".into(),
+                item: item.clone(),
+                quantity,
+                contents: Vec::new(),
+                root_text: None,
+                root_fluid_subtype: None,
+                root_charges_remaining: None,
+                backpack: backpack.clone(),
+                content_revision: inventory.content_revision.clone(),
+                ruleset_revision: inventory.ruleset_revision.clone(),
+                sim_revision: "qualification-v1".into(),
+                achievement: None,
+                quest_transition: None,
+                key_number: None,
+            };
+            mint_fixture_item(root, authority, proof, fence, deadline, request).await?;
+        }
     }
     Ok(())
 }
 
+/// The mints of the `ordinal`th `items:` entry: `(claim suffix, command id, quantity)`. The mint
+/// holds a non-stackable Item to a stack of one, so its count becomes one-piece mints, each under
+/// its own claim and command. Entry `ordinal` owns the ids `base - ordinal * FIXTURE_ITEM_QUANTITY`
+/// downward, one per piece, so every piece of a request has its own id at or below `base`.
+fn fixture_item_pieces(
+    base: u64,
+    ordinal: usize,
+    id: u32,
+    quantity: u32,
+    stackable: bool,
+) -> Option<Vec<(String, u64, u32)>> {
+    if ordinal >= FIXTURE_ITEM_ENTRIES || !(1..=FIXTURE_ITEM_QUANTITY).contains(&quantity) {
+        return None;
+    }
+    let first =
+        base.checked_sub(u64::try_from(ordinal).ok()? * u64::from(FIXTURE_ITEM_QUANTITY))?;
+    if stackable {
+        return Some(vec![(format!("i{id}"), first, quantity)]);
+    }
+    (0..quantity)
+        .map(|piece| {
+            Some((
+                format!("i{id}.{piece}"),
+                first.checked_sub(u64::from(piece))?,
+                1,
+            ))
+        })
+        .collect()
+}
+
 // A successful setup reloads through a new admission. Inventory determines
-// what needs replacement; within one admission, retries use the same receipt.
-fn fixture_gear_claim(session: crate::foundation::GameSessionId, item: &str) -> String {
+// what gear needs replacement (an `items:` request mints all it names); within
+// one admission, retries use the same receipt.
+pub(crate) fn fixture_gear_claim(session: crate::foundation::GameSessionId, item: &str) -> String {
     let session = u128::from_be_bytes(*session.as_bytes());
     format!("oteryn:qualification.gear.{item}:{session:032x}")
 }
@@ -1163,6 +1686,78 @@ impl crate::durability::item_loop_move::ItemLoopContent for FixtureItemContent<'
     ) -> Option<crate::durability::item_transfer::ItemDefinitionFacts> {
         oteryn_gameplay_items::item_ref_admission::generation_item_facts(self.0, definition).ok()
     }
+}
+
+#[derive(Debug)]
+enum FixtureMintRecovery {
+    NotCommitted,
+    Unavailable,
+}
+
+impl std::fmt::Display for FixtureMintRecovery {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::NotCommitted => "qualification Item mint did not commit",
+            Self::Unavailable => "qualification Item mint outcome is unavailable",
+        })
+    }
+}
+
+impl std::error::Error for FixtureMintRecovery {}
+
+async fn mint_fixture_item(
+    root: &DurabilityRoot,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    proof: &NodeIncarnationProof,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    deadline: tokio::time::Instant,
+    request: crate::durability::reward_claim_mint::RewardClaimMintRequest,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::durability::reward_claim_mint::{RewardClaimMintError, RewardClaimMintOutcome};
+    let quantity = request.quantity;
+    // Reservation replay retains the same CommandRef and frozen semantic intent.
+    let mut candidate = qualification_build::retry_holder(
+        Some(root),
+        deadline,
+        |error| {
+            matches!(
+                error,
+                RewardClaimMintError::Unavailable(error) if error.is_holder_unavailable()
+            )
+        },
+        async || {
+            root.freeze_reward_claim_mint(authority, proof, fence, request.clone())
+                .await
+        },
+    )
+    .await
+    .map_err(|error| format!("qualification Item reserve: {error:?}"))?;
+    let outcome = root
+        .commit_reward_claim_mint_waiting(authority, proof, fence, &mut candidate, deadline)
+        .await;
+    let outcome = match outcome {
+        Ok(outcome) => outcome,
+        Err(RewardClaimMintError::Unavailable(DurabilityError::CommitOutcomeUnknown)) => {
+            // The unknown-outcome pass retires its holder. Recover it before
+            // reading the receipt for the same frozen command.
+            tokio::time::timeout_at(deadline, root.await_ready())
+                .await
+                .map_err(|_| FixtureMintRecovery::Unavailable)?
+                .map_err(|_| FixtureMintRecovery::Unavailable)?;
+            let receipt = root
+                .reconcile_reward_claim_mint_waiting(authority, &mut candidate, deadline)
+                .await
+                .map_err(|_| FixtureMintRecovery::Unavailable)?
+                .ok_or(FixtureMintRecovery::NotCommitted)?;
+            return fixture_item_committed(
+                RewardClaimMintOutcome::AlreadyCommitted(receipt),
+                quantity,
+            )
+            .map_err(|_| FixtureMintRecovery::Unavailable.into());
+        }
+        Err(error) => return Err(format!("qualification Item commit: {error:?}").into()),
+    };
+    fixture_item_committed(outcome, quantity)
 }
 
 fn fixture_item_committed(
@@ -1249,6 +1844,12 @@ async fn grant_premium(
         .require()
         .map_err(|_| "qualification Premium gate remained closed".into())
 }
+
+#[cfg(test)]
+#[path = "qualification_fixture/p04_spawn_bounty_tests.rs"]
+mod p04_spawn_bounty;
+#[cfg(test)]
+pub(crate) use tests::exercise_busy_spawn;
 
 #[cfg(test)]
 mod tests {
@@ -1349,7 +1950,7 @@ mod tests {
                     .map_err(debug)?
                     .block_on(async {
                         let harness = Harness::create(admin, "spawn_holder", false).await?;
-                        let result = exercise_busy_spawn(&harness).await;
+                        let result = exercise_busy_spawn(&harness, 1).await;
                         harness.cleanup().await?;
                         result
                     })
@@ -1360,8 +1961,83 @@ mod tests {
             .map_err(Into::into)
     }
 
-    async fn exercise_busy_spawn(
+    #[test]
+    fn qualification_provision_read_keeps_its_holder_turn()
+    -> crate::bestiary_postgres_harness::TestResult {
+        use crate::bestiary_postgres_harness::{Harness, debug, runtime};
+
+        let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+            return Ok(());
+        };
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(move || {
+                runtime()
+                    .map_err(debug)?
+                    .block_on(async {
+                        let harness = Harness::create(admin, "provision_holder", false).await?;
+                        let result = exercise_provision_holder_turn(&harness.root).await;
+                        harness.cleanup().await?;
+                        result
+                    })
+                    .map_err(debug)
+            })?
+            .join()
+            .map_err(|_| "qualification provision test thread failed")?
+            .map_err(Into::into)
+    }
+
+    /// A provisioning read that waited on a busy holder takes the returned
+    /// connection before a later owner can.
+    async fn exercise_provision_holder_turn(
+        root: &DurabilityRoot,
+    ) -> crate::bestiary_postgres_harness::TestResult {
+        use oteryn_gameplay_durability::durability::{CheckoutOutcome, DurabilityError};
+        use sqlx::pool::PoolConnectionReturnDisposition;
+        use std::future::{Future, poll_fn};
+        use std::task::Poll;
+
+        let checkout = || match root.checkout_ready().checkout_outcome() {
+            CheckoutOutcome::Acquired(value) => Ok(value),
+            CheckoutOutcome::Busy(busy) => Err(DurabilityError::HolderBusy(busy)),
+            CheckoutOutcome::Failed(error) => Err(error),
+        };
+        let mut held = checkout()?;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+        let mut read = std::pin::pin!(DurabilityRoot::with_holder_owner(
+            qualification_build::retry_holder(
+                Some(root),
+                deadline,
+                |error| matches!(error, DurabilityError::HolderBusy(_)),
+                async || checkout(),
+            ),
+        ));
+        poll_fn(|cx| match read.as_mut().poll(cx) {
+            Poll::Pending => Poll::Ready(Ok(())),
+            Poll::Ready(_) => Poll::Ready(Err("provisioning did not wait for the holder")),
+        })
+        .await?;
+        assert_eq!(
+            held.return_to_pool_observed().await,
+            PoolConnectionReturnDisposition::ReturnedToIdle
+        );
+        let competing =
+            DurabilityRoot::with_holder_owner(async { root.checkout_ready().checkout_outcome() })
+                .await;
+        if !matches!(competing, CheckoutOutcome::Busy(_)) {
+            return Err("later owner took the holder before provisioning".into());
+        }
+        let mut acquired = read.await?;
+        assert_eq!(
+            acquired.return_to_pool_observed().await,
+            PoolConnectionReturnDisposition::ReturnedToIdle
+        );
+        Ok(())
+    }
+
+    pub(crate) async fn exercise_busy_spawn(
         harness: &crate::bestiary_postgres_harness::Harness,
+        repetitions: u16,
     ) -> crate::bestiary_postgres_harness::TestResult {
         use crate::bestiary_postgres_harness::{SESSION, debug, id, scope};
         use crate::foundation::GameSessionId;
@@ -1402,6 +2078,18 @@ mod tests {
         let reservation = channel.reserve_fresh_session(session)?;
         let player = channel.commit_fresh_session(reservation)?;
         channel.initialize_first_entry_position(player)?;
+        if repetitions > 1 {
+            let fence = crate::bestiary_postgres_harness::fence(1)?;
+            channel.bind_attacker_lease(
+                player,
+                session,
+                crate::foundation::CharacterLease::new(
+                    crate::foundation::CharacterId::decode(fence.character_id.as_bytes())?,
+                    fence.character_lease_generation,
+                )?,
+            )?;
+            channel.use_classic_creature_deaths()?;
+        }
         let channel = Mutex::new(channel);
         let owners = SpawnOwners {
             runtime: &channel,
@@ -1421,75 +2109,107 @@ mod tests {
         let root = &harness.root;
         let authority = root.open_character_authority(&seal).await.map_err(debug)?;
         assert!(root.maintain_ready_once().await?);
-        let mut busy = (match root.checkout_ready().checkout_outcome() {
-            oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value),
-            oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => {
-                Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy))
-            }
-            oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error),
-        })?;
-        assert!(!root.has_ready_demand());
-        let request = format!(
-            "spawn {} canary:creature/rat\n",
-            uuid_text(session.as_bytes())
-        );
-        let spawn = spawn(
-            root,
-            &authority,
-            &harness.node,
-            &config,
-            Some(&native),
-            Some(owners),
-            request.as_bytes(),
-        );
-        tokio::pin!(spawn);
-        poll_fn(|cx| match spawn.as_mut().poll(cx) {
-            Poll::Ready(reply) => Poll::Ready(Err(format!(
-                "spawn completed while the holder was busy: {reply}"
-            ))),
-            Poll::Pending if root.has_ready_demand() => Poll::Ready(Ok(())),
-            Poll::Pending => Poll::Pending,
-        })
-        .await?;
-
-        assert_eq!(
-            busy.return_to_pool_observed().await,
-            PoolConnectionReturnDisposition::ReturnedToIdle
-        );
-        // Try the later owner before polling spawn again so the race has a fixed order.
-        let competing =
-            DurabilityRoot::with_holder_owner(async { root.checkout_ready().checkout_outcome() })
-                .await;
-        if !matches!(competing, crate::durability::CheckoutOutcome::Busy(_)) {
-            return Err("the later owner took the returned holder before the waiting spawn".into());
-        }
-
-        let reply = spawn.await;
-        let channel = channel.lock().await;
-        let census = channel.positioned_actor_census()?;
-        let [
-            (_, player_position, Some(actual_session)),
-            (creature, creature_position, None),
-        ] = census.as_slice()
-        else {
-            return Err(
-                format!("expected one player and one spawned creature, reply={reply}").into(),
-            );
+        let bounty = if repetitions > 1 {
+            Some(super::p04_spawn_bounty::SpawnBounty::seed(harness, &room, repetitions).await?)
+        } else {
+            None
         };
-        assert_eq!(*actual_session, session);
-        assert!(
-            wild_spawn::adjacent_cells(player_position.position())
-                .contains(&creature_position.position())
-        );
-        let identity = creature
-            .placement_identity()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
-        assert_eq!(
-            reply,
-            format!("spawned {identity} {}", creature.actor_local_generation())
-        );
+        for sequence in 1..=repetitions {
+            let mut busy = (match root.checkout_ready().checkout_outcome() {
+                oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => {
+                    Ok(value)
+                }
+                oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => {
+                    Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy))
+                }
+                oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => {
+                    Err(error)
+                }
+            })?;
+            assert!(!root.has_ready_demand());
+            let request = format!(
+                "spawn {} canary:creature/rat\n",
+                uuid_text(session.as_bytes())
+            );
+            let spawn = spawn(
+                root,
+                &authority,
+                &harness.node,
+                &config,
+                Some(&native),
+                Some(owners),
+                request.as_bytes(),
+            );
+            tokio::pin!(spawn);
+            poll_fn(|cx| match spawn.as_mut().poll(cx) {
+                Poll::Ready(reply) => Poll::Ready(Err(format!(
+                    "spawn completed while the holder was busy: {reply}"
+                ))),
+                Poll::Pending if root.has_ready_demand() => Poll::Ready(Ok(())),
+                Poll::Pending => Poll::Pending,
+            })
+            .await?;
+
+            assert_eq!(
+                busy.return_to_pool_observed().await,
+                PoolConnectionReturnDisposition::ReturnedToIdle
+            );
+            // Try the later owner before polling spawn again so the race has a fixed order.
+            let competing = DurabilityRoot::with_holder_owner(async {
+                root.checkout_ready().checkout_outcome()
+            })
+            .await;
+            if !matches!(competing, crate::durability::CheckoutOutcome::Busy(_)) {
+                return Err(
+                    "the later owner took the returned holder before the waiting spawn".into(),
+                );
+            }
+
+            let reply = spawn.await;
+            let mut runtime = channel.lock().await;
+            let census = runtime.positioned_actor_census()?;
+            let [
+                (_, player_position, Some(actual_session)),
+                (creature, creature_position, None),
+            ] = census.as_slice()
+            else {
+                return Err(
+                    format!("expected one player and one spawned creature, reply={reply}").into(),
+                );
+            };
+            assert_eq!(*actual_session, session);
+            assert!(
+                wild_spawn::adjacent_cells(player_position.position())
+                    .contains(&creature_position.position())
+            );
+            let identity = creature
+                .placement_identity()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>();
+            assert_eq!(
+                reply,
+                format!("spawned {identity} {}", creature.actor_local_generation())
+            );
+            if let Some(bounty) = &bounty {
+                let occurrence = bounty.kill(&mut runtime, *creature, player, session, sequence)?;
+                drop(runtime);
+                bounty.credit(&authority, occurrence, sequence).await?;
+            }
+        }
+        if let Some(bounty) = bounty {
+            {
+                let mut runtime = channel.lock().await;
+                runtime.drive_spawn_respawns(0, |_, _| true)?;
+                // Each killed creature's spawn point is read once in its owner window, and
+                // the drive stops at the first deadline that is not due yet.
+                assert_eq!(
+                    runtime.take_spawn_drive_visits(),
+                    (usize::from(repetitions) + 1, true)
+                );
+            }
+            bounty.assert_credited(repetitions).await?;
+        }
         Ok(())
     }
 
@@ -1762,6 +2482,156 @@ mod tests {
         );
     }
 
+    #[test]
+    fn g23_fixture_provisions_two_crystal_coins() -> crate::bestiary_postgres_harness::TestResult {
+        let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+            return Ok(());
+        };
+        g23_funding_case(admin, "g23_funding", None, "qualified")
+    }
+
+    #[test]
+    fn g23_fixture_reconciles_a_lost_mint_acknowledgement()
+    -> crate::bestiary_postgres_harness::TestResult {
+        let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+            return Ok(());
+        };
+        // The funding call first reads inventory, reserves, and charges a work unit.
+        // Losing the charge ack stops before minting; losing the next ack leaves a receipt.
+        g23_funding_case(admin.clone(), "g23_no_receipt", Some(2), "not_committed")?;
+        g23_funding_case(admin, "g23_late_ack", Some(3), "qualified")
+    }
+
+    fn g23_funding_case(
+        admin: String,
+        tag: &'static str,
+        stall_after: Option<usize>,
+        expected_reply: &'static str,
+    ) -> crate::bestiary_postgres_harness::TestResult {
+        use crate::bestiary_postgres_harness as f;
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(move || {
+                f::runtime()
+                    .map_err(f::debug)?
+                    .block_on(async {
+                        let harness = f::Harness::create(admin, tag, true).await?;
+                        let outcome =
+                            exercise_g23_funding(&harness, stall_after, expected_reply).await;
+                        harness.cleanup().await?;
+                        outcome
+                    })
+                    .map_err(f::debug)
+            })?
+            .join()
+            .map_err(|_| "G23 fixture funding thread failed")?
+            .map_err(Into::into)
+    }
+
+    async fn exercise_g23_funding(
+        h: &crate::bestiary_postgres_harness::Harness,
+        stall_after: Option<usize>,
+        expected_reply: &str,
+    ) -> crate::bestiary_postgres_harness::TestResult {
+        use crate::bestiary_postgres_harness as f;
+        use crate::content::native_gameplay::test_support::activated_with_loot_tables;
+        use crate::domain::currency::Coin;
+        use crate::durability::content_activation::ContentActivationRequest;
+        use crate::durability::with_single_stalled_commit_response;
+
+        let fence = f::item_fence()?;
+        let world = fence.runtime_scope.world_id();
+        let channel = fence
+            .runtime_scope
+            .channel_id()
+            .ok_or("missing G23 channel")?;
+        let (controller, pin) = activated_with_loot_tables(world, None);
+        let native = controller
+            .active()
+            .and_then(|active| active.native_gameplay())
+            .ok_or("missing G23 native content")?;
+        sqlx::query(
+            "INSERT INTO game_control_scope_grants (control_role, world_id, channel_id, operation)
+             VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)",
+        )
+        .bind(world.as_bytes().as_slice())
+        .bind(channel.as_bytes().as_slice())
+        .execute(&h.pool)
+        .await?;
+        h.root
+            .record_content_activation(&ContentActivationRequest {
+                world_id: world,
+                channel_id: channel,
+                activation_sequence: 1,
+                previous_sequence: None,
+                server_artifact_digest: native.source_digest(),
+                client_artifact_digest: pin.identity().client_artifact_digest(),
+                frame_binding_digest: pin.frame_binding().digest(),
+            })
+            .await
+            .map_err(f::debug)?;
+
+        let seal = h.recovery.seal_current().map_err(f::debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(f::debug)?;
+        let funded_gear = g23_gear()?;
+        let prepare = |fund_promotion| {
+            prepare_items(
+                &h.root,
+                &authority,
+                &h.node,
+                fence,
+                native,
+                tokio::time::Instant::now() + Duration::from_secs(15),
+                if fund_promotion {
+                    &funded_gear
+                } else {
+                    &STANDARD_GEAR
+                },
+                u64::MAX,
+                false,
+            )
+        };
+        let outcome = if let Some(skip) = stall_after {
+            prepare(false).await?;
+            let (outcome, stalled) = with_single_stalled_commit_response(skip, prepare(true)).await;
+            assert!(
+                stalled,
+                "expected a late COMMIT acknowledgement for G23: {outcome:?}"
+            );
+            outcome
+        } else {
+            prepare(true).await
+        };
+        assert_eq!(
+            prepare_reply(fence.game_session_id.as_bytes(), "g23", outcome),
+            expected_reply
+        );
+        let inventory = h
+            .root
+            .read_item_use_inventory(&authority, &h.node, fence)
+            .await
+            .map_err(f::debug)?;
+        let bag = inventory.backpack.ok_or("missing G23 backpack")?;
+        let quantities: Vec<_> = bag
+            .entries
+            .iter()
+            .filter(|entry| entry.item.definition.production_key == Coin::Crystal.production_key())
+            .map(|entry| entry.item.quantity)
+            .collect();
+        let expected: &[_] = if expected_reply == "qualified" {
+            &[2]
+        } else {
+            &[]
+        };
+        assert_eq!(quantities, expected);
+        eprintln!("POSTGRES_EXECUTED g23 funding {expected_reply}");
+        Ok(())
+    }
+
     fn assert_early_warning(reason: EarlyRefusal, expected: &str) {
         let line = early_refusal_warning(reason);
         assert_eq!(line.level, oteryn_error_codes::Level::Warn);
@@ -1821,6 +2691,7 @@ mod tests {
                                 "sorcerer",
                                 "explorer",
                                 "monk",
+                                "death-sorcerer",
                                 "levitate",
                                 "magic-rope",
                                 "w19a-shop",
@@ -2065,12 +2936,123 @@ mod tests {
         assert_eq!(request, Err(EarlyRefusal::MalformedRequest));
     }
 
+    const ITEMS_SESSION: &str = "01890f4c-3b2a-7c01-8d11-9a321b7c0004";
+
+    #[test]
+    fn items_request_is_refused_outside_the_fixture_gate() {
+        let bytes = format!("qualify {ITEMS_SESSION} items:10009x1,25244x2\n");
+        // Without the gate the grant never reaches the mint, whatever the list.
+        assert_eq!(
+            prepare_request(false, Some(()), bytes.as_bytes()),
+            Err(EarlyRefusal::FixtureDisabled)
+        );
+        let prepared = prepare_request(true, Some(()), bytes.as_bytes());
+        assert!(matches!(prepared, Ok(((), _, "items:10009x1,25244x2"))));
+        assert_eq!(
+            fixture_items("items:10009x1,25244x2"),
+            Some(vec![(10009, 1), (25244, 2)])
+        );
+    }
+
+    #[test]
+    fn items_request_accepts_only_a_canonical_bounded_list() {
+        for profile in [
+            "items:",
+            "items:10009",
+            "items:10009x0",
+            "items:10009x101",
+            "items:010009x1",
+            "items:10009x01",
+            "items:10009x1,10009x1",
+            "items:25244x1,10009x1",
+            "items:10009x1,",
+            "items:-1x1",
+            "items:99999999999x1",
+            "items:1x1,2x1,3x1,4x1,5x1,6x1,7x1,8x1,9x1",
+            "items:10009x1 knight",
+        ] {
+            assert!(fixture_items(profile).is_none(), "{profile}");
+            let bytes = format!("qualify {ITEMS_SESSION} {profile}\n");
+            assert_eq!(
+                prepare_request(true, Some(()), bytes.as_bytes()),
+                Err(EarlyRefusal::MalformedRequest),
+                "{profile}"
+            );
+        }
+        assert_eq!(
+            fixture_items("items:1x1,2x1,3x1,4x1,5x1,6x1,7x1,8x100").map(|items| items.len()),
+            Some(8)
+        );
+    }
+
+    #[test]
+    fn items_pieces_split_a_non_stackable_count_into_distinct_bounded_mints() {
+        let base = FIXTURE_ITEMS_COMMAND_BASE;
+        assert_eq!(
+            fixture_item_pieces(base, 1, 3035, 40, true),
+            Some(vec![(
+                "i3035".to_owned(),
+                base - u64::from(FIXTURE_ITEM_QUANTITY),
+                40
+            )])
+        );
+        assert_eq!(
+            fixture_item_pieces(base, 0, 3003, 3, false),
+            Some(vec![
+                ("i3003.0".to_owned(), base, 1),
+                ("i3003.1".to_owned(), base - 1, 1),
+                ("i3003.2".to_owned(), base - 2, 1),
+            ])
+        );
+        for (ordinal, quantity) in [
+            (FIXTURE_ITEM_ENTRIES, 1),
+            (0, 0),
+            (0, FIXTURE_ITEM_QUANTITY + 1),
+        ] {
+            assert_eq!(fixture_item_pieces(base, ordinal, 1, quantity, false), None);
+        }
+        // Every piece of the largest request has its own claim and command id, all at or below
+        // the base, so apart from the `i12` (u64::MAX - ordinal) and `w19a-shop`
+        // (u64::MAX - 16 - ordinal) slots above it.
+        let mut claims = std::collections::BTreeSet::new();
+        let mut commands = std::collections::BTreeSet::new();
+        for ordinal in 0..FIXTURE_ITEM_ENTRIES {
+            let id = u32::try_from(ordinal).unwrap_or(u32::MAX) + 1;
+            for (claim, command, quantity) in
+                fixture_item_pieces(base, ordinal, id, FIXTURE_ITEM_QUANTITY, false)
+                    .unwrap_or_default()
+            {
+                assert_eq!(quantity, 1);
+                assert!(command <= base);
+                assert!(claims.insert(claim) && commands.insert(command));
+            }
+        }
+        let pieces = FIXTURE_ITEM_ENTRIES * FIXTURE_ITEM_QUANTITY as usize;
+        assert_eq!((claims.len(), commands.len()), (pieces, pieces));
+    }
+
+    #[test]
+    fn longest_items_request_fits_the_control_request_bound() {
+        let list = (0..FIXTURE_ITEM_ENTRIES as u32)
+            .map(|index| format!("{}x{FIXTURE_ITEM_QUANTITY}", 4_000_000_000 + index))
+            .collect::<Vec<_>>()
+            .join(",");
+        let line = format!("qualify {ITEMS_SESSION} items:{list}\n");
+        assert!(fixture_items(&format!("items:{list}")).is_some());
+        assert!(line.len() <= CONTROL_REQUEST_BYTES, "{}", line.len());
+    }
+
     #[test]
     fn qualification_request_accepts_only_named_profiles_and_v7_sessions() {
         let id = "01890f4c-3b2a-7c01-8d11-9a321b7c0004";
         for profile in ["explorer", "knight", "paladin", "sorcerer", "druid", "monk"] {
             assert!(request(format!("qualify {id} {profile}\n").as_bytes()).is_some());
         }
+        #[cfg(feature = "qualification-spawn")]
+        assert_eq!(
+            request(format!("qualify {id} q_w13\n").as_bytes()).map(|(_, profile)| profile),
+            Some("q_w13"),
+        );
         for text in [
             format!("qualify {id} master_sorcerer"),
             format!("qualify {id} levitate 13"),

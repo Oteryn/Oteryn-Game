@@ -6038,11 +6038,11 @@
   "corpus_manifest_sha256": "9823fd5e25796d5cfcd88a586530a60c0d7a9ca8a4f1130df25afbc2fb21b693",
   "external_wiki_read": false,
   "input_sha256": {
-    "content/quests/definitions/quests-00000-00099.json": "1cc84613837566d7f2705524ef644e5084b0ed3f8da5539f135b538b6958668f",
-    "content/quests/definitions/quests-00100-00199.json": "91d13f489453b42077c51bc120c4dd95e7c652d9a1955027a3c21b658ec0d0e4",
-    "content/quests/definitions/quests-00200-00299.json": "3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+    "content/quests/definitions/quests-00000-00099.json": "974e1f421dc98073813c0bce6ca685cfd757a993de275a272bb4bcd48783920b",
+    "content/quests/definitions/quests-00100-00199.json": "242037a9a03ee728ee567b1f7f3e4cef92c3541b3642099634b8de53cf384874",
+    "content/quests/definitions/quests-00200-00299.json": "d0ab6628381b5de2caca00a06175a0f47dd25a4fab9ed7f84cda59037b90cb3a",
     "content/quests/definitions/quests-00300-00351.json": "d68856be8054fc1d14d77347165623579a5b627e208adfbfb7b84a0faf11b1e7",
-    "tools/content-schema/quest-authoring/samples/binding_packets/source/crosswalk.json": "381a34afe6e0924898e49aef6eabe27b7f84967749e98a173c85b08eedfc3654",
+    "tools/content-schema/quest-authoring/samples/binding_packets/source/crosswalk.json": "2b76f5d333d5ea7c528c0b5f7d4275627cafb3a9d669e184ad097e5b333a7115",
     "tools/content-schema/quest-authoring/samples/source_migration/bundle.json": "5f9c5a6aa180e67f638adc7d234b84dcc2514ffb912495ee12fb0bf7cd81ed1e"
   },
   "quests": [
@@ -10346,10 +10346,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "claim_native_lowering_missing",
-          "source_key": "canary:reward-claim/quest/u8_1/secret_service/lottery_ticket"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -11053,10 +11049,6 @@
           "code": "reported_source_gap",
           "count": 58,
           "field": "unresolved_items"
-        },
-        {
-          "code": "claim_native_lowering_missing",
-          "source_key": "canary:reward-claim/quest/u8_4/the_hidden_city_of_beregar/bpthe_undeath_stare"
         },
         {
           "code": "requirement_unknown",

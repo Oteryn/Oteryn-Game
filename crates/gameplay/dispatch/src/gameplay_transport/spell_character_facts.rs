@@ -1,9 +1,9 @@
 //! Character-owned cast inputs for first admission (SPELL-D4, A13 §4.1).
 //!
 //! These are reads of the existing durable Character owners, not an initializer or a client
-//! profile. The root revision brackets the separate owner reads: every Character mutation
-//! serializes on that root and advances its revision, so a changed bracket refuses a mixed
-//! snapshot. This proves data consistency only. The caller must independently refresh the
+//! profile. The root revision brackets the owner reads in one holder pass. Every Character
+//! mutation serializes on that root and advances its revision, so a changed bracket refuses a
+//! mixed snapshot. The caller must independently refresh the
 //! admitted GameSession and its Character guard before installing a runtime actor's state.
 
 use oteryn_protocol_oteryn::actor_spell::{MAX_SOUL, MAX_VITAL_POOL};
@@ -13,7 +13,7 @@ use crate::durability::DurabilityRoot;
 use crate::durability::character_authority::{
     CharacterAuthorityRecord, ReconciledCharacterAuthority,
 };
-use crate::durability::character_build::{DurableBuildState, NO_VOCATION};
+use crate::durability::character_build::{CharacterCastInputs, DurableBuildState, NO_VOCATION};
 use crate::durability::character_progression::{
     CharacterProgressionState, INITIAL_CHARACTER_LEVEL,
 };
@@ -40,25 +40,21 @@ pub async fn load_character_cast_facts(
     authority: &ReconciledCharacterAuthority<'_, '_>,
     character_id: CharacterId,
 ) -> CastFactsLoad {
-    let Ok(before) = root.read_current_character(authority, character_id).await else {
-        return CastFactsLoad::Unavailable;
-    };
-    let Ok(build) = root
-        .read_character_build_state(authority, character_id)
+    root.read_character_cast_inputs(authority, character_id)
         .await
-    else {
-        return CastFactsLoad::Unavailable;
-    };
-    let Ok(progression) = root
-        .read_character_progression(authority, character_id)
-        .await
-    else {
-        return CastFactsLoad::Unavailable;
-    };
-    let Ok(after) = root.read_current_character(authority, character_id).await else {
-        return CastFactsLoad::Unavailable;
-    };
-    facts_from_owned_state(character_id, &before, &after, &build, progression.as_ref())
+        .map_or(CastFactsLoad::Unavailable, |inputs| {
+            cast_facts(character_id, &inputs)
+        })
+}
+
+pub(super) fn cast_facts(character_id: CharacterId, inputs: &CharacterCastInputs) -> CastFactsLoad {
+    facts_from_owned_state(
+        character_id,
+        &inputs.before,
+        &inputs.after,
+        &inputs.build,
+        inputs.progression.as_ref(),
+    )
 }
 
 fn facts_from_owned_state(
@@ -126,8 +122,9 @@ fn maxima(vocation: &str, level: u32) -> Option<(u32, u32, u32)> {
     maxima_with_bounds(vocation, level, MAX_VITAL_POOL, MAX_SOUL)
 }
 
-pub(super) fn level_maxima(vocation: Vocation, level: u32) -> Option<(u32, u32)> {
-    let vocation = match vocation {
+/// The stored key of a vocation.
+pub(super) const fn vocation_key(vocation: Vocation) -> &'static str {
+    match vocation {
         Vocation::None => NO_VOCATION,
         Vocation::Druid => "druid",
         Vocation::ElderDruid => "elder_druid",
@@ -139,8 +136,11 @@ pub(super) fn level_maxima(vocation: Vocation, level: u32) -> Option<(u32, u32)>
         Vocation::RoyalPaladin => "royal_paladin",
         Vocation::Monk => "monk",
         Vocation::ExaltedMonk => "exalted_monk",
-    };
-    let (health, mana, _) = maxima(vocation, level)?;
+    }
+}
+
+pub(super) fn level_maxima(vocation: Vocation, level: u32) -> Option<(u32, u32)> {
+    let (health, mana, _) = maxima(vocation_key(vocation), level)?;
     Some((health, mana))
 }
 

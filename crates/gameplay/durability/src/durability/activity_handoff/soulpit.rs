@@ -1,5 +1,6 @@
 //! Soulpit composes its debit and encounter with the shared session handoff.
 use super::*;
+pub use crate::durability::db::holder_metrics::SoulpitHolderRetry;
 use crate::durability::soulpit::{SOULPIT_ACTIVITY_KEY, SoulpitEntryRequest};
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
@@ -70,7 +71,8 @@ impl ActivityHandoffOwner {
         let native = native.clone();
         let root = self.root.clone();
         self.root
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
@@ -108,19 +110,55 @@ impl ActivityHandoffOwner {
         world: crate::foundation::WorldId,
         after: Option<[u8; 16]>,
     ) -> Result<Vec<SoulpitBinding>> {
+        self.active_soulpits_with_retry(
+            authority,
+            node,
+            world,
+            after,
+            &mut SoulpitHolderRetry::new("direct"),
+        )
+        .await
+    }
+    pub async fn active_soulpits_with_retry(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        world: crate::foundation::WorldId,
+        after: Option<[u8; 16]>,
+        retry: &mut SoulpitHolderRetry,
+    ) -> Result<Vec<SoulpitBinding>> {
         let recovery = authority
             .record_for(&self.root)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.root.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        retry.attempt();
+        let issued = self.root.try_issue_tagged_semantic_pass(retry.tag());
+        retry.outcome(issued.is_ok());
+        issued?.run_read_as_task(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
+            // An empty page carries no assignment authority. Avoid global
+            // history scans when there is no encounter candidate past the cursor.
+            let has_candidate: bool = sqlx::query_scalar("SELECT EXISTS( \
+                SELECT 1 FROM game_soulpit_encounters f JOIN game_activity_handoff_groups g USING(handoff_id) \
+                WHERE g.world_id=encode($1,'hex')::uuid AND g.activity_key=$2 AND g.state=2 \
+                  AND ($3::bytea IS NULL OR g.handoff_id>encode($3,'hex')::uuid))")
+                .bind(world.as_bytes().as_slice()).bind(SOULPIT_ACTIVITY_KEY)
+                .bind(after.as_ref().map(|id| id.as_slice())).fetch_one(&mut *tx).await?;
+            if !has_candidate {
+                if !super::super::runtime_scope_assignment::observe_current_incarnation(&mut tx, &node).await? {
+                    return Err(DurabilityError::Unavailable);
+                }
+                return Ok(Vec::new());
+            }
             lock_admission_relations(&mut tx).await?;
             if !prove_current_incarnation(&mut tx, &node).await? { return Err(DurabilityError::Unavailable); }
             let history: bool = sqlx::query_scalar("SELECT game_runtime_scope_assignment_history_valid()")
                 .fetch_one(&mut *tx).await?;
             if !history { return Err(DurabilityError::Unavailable); }
             let fact = node.fact();
+            // The transaction already holds the history and incarnation locks. This
+            // query proves and locks each current assignment/readiness pair in the page.
             // Readiness must filter before LIMIT: fifteen unready retained fights must
             // not hide later ready Instances by turning a full page into a short one.
             let rows = sqlx::query("SELECT uuid_send(g.handoff_id) AS handoff,uuid_send(g.instance_id) AS instance,g.ownership_generation::text AS generation \
@@ -142,9 +180,6 @@ impl ActivityHandoffOwner {
             for row in rows {
                 let scope = RuntimeScopeRefV1::instance(world, bytes16(row.try_get("instance")?)?).map_err(|_| DurabilityError::InvalidStoredState)?;
                 let generation = ScopeOwnershipGeneration::new(parse_u64(row.try_get("generation")?)?).map_err(|_| DurabilityError::InvalidStoredState)?;
-                if !assert_runtime_scope_fence(&mut tx, scope, generation, &node).await? {
-                    return Err(DurabilityError::Unavailable);
-                }
                 result.push(SoulpitBinding { handoff_id: bytes16(row.try_get("handoff")?)?, scope, generation });
             }
             Ok(result)
@@ -161,7 +196,7 @@ impl ActivityHandoffOwner {
             .record_for(&self.root)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.root.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.root.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             if !assert_runtime_scope_fence(&mut tx, binding.scope, binding.generation, &node).await? {

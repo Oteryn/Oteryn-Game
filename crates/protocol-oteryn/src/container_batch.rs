@@ -49,13 +49,13 @@ pub enum Reply {
 }
 
 impl Reply {
-    pub fn encode(self) -> [u8; 5] {
+    pub fn encode(self) -> Option<[u8; 5]> {
         let (tag, quantity) = match self {
             Self::Preview(quantity) => (0, quantity),
             Self::Committed(quantity) => (1, quantity),
         };
         let [a, b, c, d] = quantity.to_be_bytes();
-        [tag, a, b, c, d]
+        (quantity > 0).then_some([tag, a, b, c, d])
     }
 
     pub fn decode(bytes: &[u8]) -> Option<Self> {

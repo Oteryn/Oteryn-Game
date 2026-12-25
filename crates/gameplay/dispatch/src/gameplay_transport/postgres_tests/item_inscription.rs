@@ -1,6 +1,7 @@
 //! ITEM_INSCRIPTION_READ_V1 through the real composed owner on PostgreSQL: the carried item's
 //! stored text under the session's item fence, refusals for anything outside that custody.
 use super::fixture::{Harness, debug, id, run};
+use super::holder_turn::complete_after_holder_turn;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::gameplay_transport::{
     capabilities::SelectedCapabilities, connection::FreshAdmissionAuthority, item_view::ItemKey,
@@ -10,11 +11,20 @@ use oteryn_protocol_oteryn::mail::{MailIntent, MailOutcome, encode_intent};
 
 #[test]
 fn item_inscription_read_returns_carried_text_and_refuses_foreign_items_postgres() -> TestResult {
+    inscription_scenario(false)
+}
+
+#[test]
+fn mail_text_receipt_probe_waits_for_busy_holder_postgres() -> TestResult {
+    inscription_scenario(true)
+}
+
+fn inscription_scenario(hold_during_mail: bool) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
-    std::thread::Builder::new().stack_size(64<<20).spawn(|| {
-        run(async |admin| {
+    std::thread::Builder::new().stack_size(64<<20).spawn(move || {
+        run(async move |admin| {
             let h=Harness::create_with_admission_seed(admin,"item_inscription",true,false).await?;
             super::reset();prepare_current_session(&h).await?;
             let seal=h.recovery.seal_current().map_err(debug)?;
@@ -47,14 +57,40 @@ fn item_inscription_read_returns_carried_text_and_refuses_foreign_items_postgres
             // Model that negotiated offer explicitly instead of silently dropping 511.
             admitted.continuity.selected_capabilities=SelectedCapabilities::select(crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,&[4,6,115,511]).ok_or("inscription offer")?;
             assert!(admitted.continuity.selected_capabilities.contains(511));
-            assert_eq!(read(admitted,id(72)).await,Some(Some(Reply{text:String::new(),max_length:1_999,writable:true,writer_name:None,written_at_unix_ms:None})));
+            let blank = Some(Some(Reply {
+                text: String::new(),
+                max_length: 1_999,
+                writable: true,
+                writer_name: None,
+                written_at_unix_ms: None,
+            }));
+            assert_eq!(read(admitted, id(72)).await, blank);
+            assert_eq!(complete_after_holder_turn(&h.root, read(admitted, id(72))).await?, blank);
             let payload=encode_intent(&MailIntent::WriteText{item_handle:1,text:"One inscription: żółw 🐢".into()}).map_err(debug)?;
             assert_eq!(owner.mail_command(deps.actor,admitted,1,&payload,Some(ItemKey::Instance(id(72))),None).await,Some(MailOutcome::TextWritten));
             assert_eq!(read(admitted,id(72)).await,Some(Some(Reply{text:"One inscription: żółw 🐢".into(),max_length:1_999,writable:true,writer_name:None,written_at_unix_ms:None})),"the owned item's stored text");
-            assert_eq!(owner.mail_command(deps.actor,admitted,2,&payload,Some(ItemKey::Instance(id(71))),None).await,Some(MailOutcome::TextWritten));
+            let write_once = owner.mail_command(deps.actor, admitted, 2, &payload, Some(ItemKey::Instance(id(71))), None);
+            let outcome = if hold_during_mail {
+                complete_after_holder_turn(&h.root, write_once).await?
+            } else {
+                write_once.await
+            };
+            assert_eq!(outcome, Some(MailOutcome::TextWritten));
             let sealed=read(admitted,id(71)).await.flatten().ok_or("sealed document")?;
             assert_eq!(sealed.text,"One inscription: żółw 🐢");
             assert!(!sealed.writable,"the write-once target only shows its text");
+            if hold_during_mail {
+                let replay = owner.mail_command(deps.actor, admitted, 2, &payload, Some(ItemKey::Instance(id(71))), None);
+                assert_eq!(complete_after_holder_turn(&h.root, replay).await?, Some(MailOutcome::TextWritten));
+                assert_eq!(read(admitted, id(71)).await, Some(Some(sealed.clone())));
+                let rewrite = encode_intent(&MailIntent::WriteText {
+                    item_handle: 1,
+                    text: "Forbidden rewrite".into(),
+                }).map_err(debug)?;
+                let refused = owner.mail_command(deps.actor, admitted, 3, &rewrite, Some(ItemKey::Instance(id(71))), None);
+                assert_eq!(complete_after_holder_turn(&h.root, refused).await?, Some(MailOutcome::NotWritable));
+                assert_eq!(read(admitted, id(71)).await, Some(Some(sealed)));
+            }
             sqlx::query("INSERT INTO game_character_roots(character_id,account_id,world_id,lifecycle,character_revision,profile_revision,ruleset_revision,content_revision,starter_template_revision,name) SELECT encode($1,'hex')::uuid,account_id,world_id,lifecycle,character_revision,profile_revision,ruleset_revision,content_revision,starter_template_revision,'Foreign Reader' FROM game_character_roots WHERE character_id=encode($2,'hex')::uuid").bind(id(90).as_slice()).bind(id(41).as_slice()).execute(&h.pool).await?;
             super::item_look_fixtures::seed_character_backpack(&h,90,98,&[("oteryn:item.tibia.i3505",1)]).await?;
             let foreign_count:i64=sqlx::query_scalar("SELECT count(*) FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid AND character_id<>encode($2,'hex')::uuid").bind(id(99).as_slice()).bind(id(41).as_slice()).fetch_one(&h.pool).await?;

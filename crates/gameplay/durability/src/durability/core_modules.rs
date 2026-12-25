@@ -12,6 +12,7 @@ pub mod activity_handoff;
 pub mod admission_authority_guards;
 pub mod admission_journal;
 pub mod animus_mastery;
+mod backpack_tree;
 pub mod bank;
 pub mod bank_audit;
 mod bank_credit_headroom;
@@ -58,6 +59,7 @@ pub mod character_wheel;
 pub mod charm_state;
 pub mod chat_text;
 pub mod coin_exchange;
+pub mod command_receipt;
 pub mod consume_transform;
 mod consume_transform_audit;
 pub mod consume_transform_cosmetics;
@@ -101,6 +103,7 @@ pub mod item_imbuement;
 pub mod item_loop_move;
 pub mod item_mint;
 pub mod item_mint_audit;
+pub mod item_queue;
 pub mod item_text;
 pub mod item_timed_repair;
 pub mod item_timed_runtime;
@@ -130,6 +133,7 @@ pub mod npc_trade_audit;
 pub mod npc_travel;
 pub mod offline_character;
 pub mod offline_training_state;
+pub mod owner_watch;
 pub mod party_pz_fact;
 pub mod player_trade;
 pub mod premium_activation_latch;
@@ -143,6 +147,8 @@ pub mod pvp_live;
 mod pvp_skull_storage;
 pub mod pvp_state;
 pub mod quest_state;
+pub mod quest_tracker;
+mod receipt_random;
 pub mod recovery_evidence_composition;
 pub mod reward_claim_mint;
 pub mod reward_claim_mint_audit;
@@ -175,14 +181,30 @@ pub mod world_reset;
 // End sorted module declarations.
 
 pub use admission_journal::AdmissionReconnectJournal;
-#[cfg(any(test, feature = "test-support"))]
-pub use db::{with_store_commit_ack_loss, with_store_write_commit_barrier, with_commit_transport_loss, with_stalled_commit_response, with_stalled_food_mint_response};
+pub use db::{ChannelSaveFuture, ChannelSaveKeys, ChannelSaveOutcome};
 pub use db::{
-    DB_PASS_DEADLINE, DurabilityRoot, DurabilityRootConfig, ForegroundDemand, HolderPoolMetrics, HolderWaiter,
-    IssuedSemanticPass, ROOT_RECOVERY_WINDOW, SemanticPassReturn, fresh_pass_issuance_deadline, holder_deadline,
-    holder_wait_forbidden, observe_checkout_refusal, observe_house_command_commit, observe_store_command_commit, outside_holder_deadline,
-    with_holder_contention, with_holder_deadline, with_pass_issuance_deadline, with_holder_trace,
+    DB_PASS_DEADLINE, DurabilityRoot, DurabilityRootConfig, ForegroundDemand, HolderPoolMetrics, MAX_READ_CONNECTIONS,
+    HolderPlace, HolderWaiter, IssuedSemanticPass, OwnerPlace, ROOT_RECOVERY_WINDOW, SemanticPassReturn,
+    HolderCheckoutRefusal, observe_holder_checkout_refusal, set_holder_session_generations,
+    with_holder_session, fresh_pass_issuance_deadline, holder_deadline, holder_wait_forbidden, observe_checkout_refusal,
+    observe_house_command_commit, observe_refused_checkout, observe_store_command_commit,
+    outside_holder_deadline, report_holder_tag_summary,
+    attempt_only_read, checkout_refusal_ended_attempt, holder_use_fields, note_refused_lane_wait, track_holder_use,
+    with_holder_contention,
+    with_holder_deadline,
+    with_holder_trace, with_pass_issuance_deadline,
 };
+#[cfg(any(test, feature = "test-support"))]
+pub use db::{
+    note_read_pass_for_test, note_refused_checkout_for_test, observe_passes,
+    with_commit_transport_loss, with_single_stalled_commit_response, with_stalled_commit_response,
+    with_stalled_food_mint_response, with_store_commit_ack_loss, with_store_write_commit_barrier,
+};
+pub use db::{
+    HolderCommitError, begin_semantic_transaction, begin_transaction as begin_holder_transaction,
+    commit_holder_transaction, commit_holder_transaction_with_peer,
+};
+pub use db::{MAX_WRITE_CONNECTIONS, SlotMember, WriteSettings};
 pub use schema::{MigrationExecutor, SchemaCompatibility};
 
 #[must_use]
@@ -278,6 +300,17 @@ pub enum SqlxFailureClass {
     /// or transaction timeout (25P04).
     /// Only a caller that knows its operation is read-only may retry this class.
     RetryableStatement,
+    /// PostgreSQL ended the transaction to break a deadlock (40P01). It rolled everything back,
+    /// so the owner may repeat the whole transaction from its start.
+    Deadlock,
+    /// The server cannot do this now, and the statement itself is not the reason: a snapshot
+    /// lost against a concurrent writer (40001), a resource ran out (class 53), the server
+    /// ended or refused the session (57P01, 57P02, 57P03) or its storage failed (class 58).
+    /// The rows of the transaction are not at fault. The one exception is SQL of this repository
+    /// that raises 40001 itself for a stale revision.
+    /// As an error of a statement it proves that nothing was committed. The error of a COMMIT
+    /// carries it only from `HolderCommitError::repeatable`, and then it proves the same.
+    ServerCondition,
     /// A database-raised error, with its registered SQLSTATE kind when it has one; the payload
     /// itself is never kept.
     Database(Option<sqlstate_codes::SqlstateKind>),
@@ -298,6 +331,8 @@ impl SqlxFailureClass {
             sqlx::Error::Configuration(_) | sqlx::Error::InvalidArgument(_) => Self::Configuration,
             sqlx::Error::Database(database) => match database.code().as_deref() {
                 Some("55P03" | "57014" | "25P04") => Self::RetryableStatement,
+                Some("40P01") => Self::Deadlock,
+                Some(code) if is_server_condition(code) => Self::ServerCondition,
                 code => Self::Database(code.and_then(sqlstate_codes::SqlstateKind::from_sqlstate)),
             },
             sqlx::Error::Io(_) => Self::Transport,
@@ -318,6 +353,12 @@ impl SqlxFailureClass {
             _ => Self::Other,
         }
     }
+}
+
+fn is_server_condition(code: &str) -> bool {
+    matches!(code, "40001" | "57P01" | "57P02" | "57P03")
+        || code.starts_with("53")
+        || code.starts_with("58")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -409,9 +450,8 @@ impl Display for DurabilityError {
             Self::CommitRejected => {
                 formatter.write_str("PostgreSQL rejected durability transaction commit")
             }
-            Self::CommitTransactionTimeout => {
-                formatter.write_str("PostgreSQL terminated the durability transaction during commit")
-            }
+            Self::CommitTransactionTimeout => formatter
+                .write_str("PostgreSQL terminated the durability transaction during commit"),
             Self::CommitOutcomeUnknown => {
                 formatter.write_str("game durability commit outcome is unknown")
             }
@@ -430,6 +470,18 @@ impl DurabilityError {
     #[must_use]
     pub const fn is_holder_unavailable(&self) -> bool {
         matches!(self, Self::RootNotReady | Self::HolderBusy(_))
+    }
+
+    /// The fixed log token of a failure that repeating the same work cannot change. Busy, lock,
+    /// timeout, connection and unknown-outcome failures are `None`: they can pass on a retry.
+    #[must_use]
+    pub const fn permanent_reason(&self) -> Option<&'static str> {
+        match self {
+            Self::InvalidStoredState => Some("invalid_stored_state"),
+            Self::SchemaIncompatible(_) => Some("schema_incompatible"),
+            Self::InvalidConfiguration => Some("invalid_configuration"),
+            _ => None,
+        }
     }
 
     #[must_use]
@@ -458,11 +510,29 @@ impl DurabilityError {
         {
             return Self::CommitTransactionTimeout;
         }
+        if let Some(database) = error.as_database_error()
+            && (database
+                .code()
+                .is_some_and(|code| code.starts_with("08") || code == "40003")
+                || database
+                    .try_downcast_ref::<sqlx::postgres::PgDatabaseError>()
+                    .is_some_and(|pg| {
+                        matches!(
+                            pg.severity(),
+                            sqlx::postgres::PgSeverity::Fatal | sqlx::postgres::PgSeverity::Panic
+                        )
+                    }))
+        {
+            return Self::CommitOutcomeUnknown;
+        }
         let class = SqlxFailureClass::classify(&error);
         drop(error);
         if matches!(
             class,
-            SqlxFailureClass::Database(_) | SqlxFailureClass::RetryableStatement
+            SqlxFailureClass::Database(_)
+                | SqlxFailureClass::RetryableStatement
+                | SqlxFailureClass::Deadlock
+                | SqlxFailureClass::ServerCondition
         ) {
             Self::CommitRejected
         } else {
@@ -1283,7 +1353,12 @@ async fn insert_candidate_session_v2(
     )
     .bind(retained_attempt_count)
     .bind(V2_RECONNECTABLE)
-    .bind(record.compatibility().account_security_generation().to_string())
+    .bind(
+        record
+            .compatibility()
+            .account_security_generation()
+            .to_string(),
+    )
     .execute(&mut **transaction)
     .await?;
     if inserted.rows_affected() != 1 {

@@ -105,7 +105,7 @@ pub(super) fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) -> E
             .id();
         let text = commands
             .spawn((BarText(mana), source::text("—", font.clone())))
-            .insert(TextColor(Color::WHITE))
+            .try_insert(TextColor(Color::WHITE))
             .id();
         commands.entity(track).add_children(&[fill, text]);
         commands.entity(vitals).add_child(track);
@@ -125,7 +125,7 @@ pub(super) fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) -> E
         .id();
     let level = commands
         .spawn((LevelText, source::text("—", font.clone())))
-        .insert(TextColor(Color::WHITE))
+        .try_insert(TextColor(Color::WHITE))
         .id();
     let weapon = commands
         .spawn((WeaponText, source::text("", font.clone())))
@@ -179,7 +179,7 @@ pub(super) fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) -> E
         super::super::art::spawn(commands, &skins.font, "status-xp-boost", "XP Boost", BOOST);
     commands
         .entity(boost)
-        .insert(bevy::ui_widgets::Button)
+        .try_insert(bevy::ui_widgets::Button)
         .observe(xp_boost);
     commands
         .entity(experience)

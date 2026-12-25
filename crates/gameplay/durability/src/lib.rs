@@ -7,6 +7,18 @@ extern crate self as oteryn_gameplay_durability;
 pub static GAME_MIGRATOR: sqlx::migrate::Migrator =
     sqlx::migrate!("../../../apps/game-server/migrations");
 
+/// Apply the current schema while leaving the data-only V2 activation off in
+/// historical PostgreSQL fixtures. Mark 3882 in the fixture ledger so the
+/// runtime still checks the exact versions and checksums it was built with.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn migrate_before_type2_activation_for_test(
+    connection: &mut sqlx::PgConnection,
+) -> Result<(), sqlx::migrate::MigrateError> {
+    GAME_MIGRATOR.run_to(3881, &mut *connection).await?;
+    GAME_MIGRATOR.skip(&mut *connection, Some(3882)).await?;
+    GAME_MIGRATOR.run(connection).await
+}
+
 #[cfg(test)]
 #[test]
 fn migration_numbers_are_unique_and_match_embedded_migrator()
@@ -64,6 +76,17 @@ fn migration_numbers_are_unique_and_match_embedded_migrator()
         "embedded migration versions must match the migration directory"
     );
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn guild_premium_deficit_uses_allocated_migration() {
+    let versions: Vec<_> = GAME_MIGRATOR
+        .iter()
+        .filter(|migration| migration.description == "guild premium deficit")
+        .map(|migration| migration.version)
+        .collect();
+    assert_eq!(versions, [3935]);
 }
 
 /// `SHOW server_version_num` of the one PostgreSQL release every native

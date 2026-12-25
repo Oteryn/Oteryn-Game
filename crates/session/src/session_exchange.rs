@@ -1,4 +1,6 @@
 //! Session session exchange.
+mod command_result;
+pub(super) use super::replacement_snapshot::terminal_protocol_error;
 use super::*;
 
 use oteryn_protocol_oteryn::weapon_proficiency_receipt::{self, Reply, Request, Submission};
@@ -148,8 +150,10 @@ impl<S: SessionStream> Session<S> {
         self.legacy_logout_results = true;
     }
 
-    pub(super) fn legacy_result_gate(&self, command_type: u32) -> Result<(), SessionError> {
-        if self.legacy_logout_results && self.logout_gate.permit(command_type).is_none() {
+    /// A pending logout stops only the next first write. A reply already on its way still
+    /// belongs to the player, because the server can refuse the logout.
+    pub(super) fn legacy_result_gate(&self) -> Result<(), SessionError> {
+        if self.legacy_logout_results && self.logout_gate.is_ended() {
             return Err(SessionError::LogoutInterrupted { sent: true });
         }
         Ok(())
@@ -157,7 +161,7 @@ impl<S: SessionStream> Session<S> {
 
     async fn claim_for_adapter(&mut self, domain_id: u32) -> Result<SessionEvent, SessionError> {
         let (event, queued) = self.read_claimed_delta(domain_id).await?;
-        if self.legacy_logout_results && self.logout_gate.is_closed() {
+        if self.legacy_logout_results && self.logout_gate.is_ended() {
             if !queued {
                 self.queue_event(event)?;
             }
@@ -251,7 +255,7 @@ impl<S: SessionStream> Session<S> {
     }
 
     pub(super) fn ensure_usable(&self) -> Result<(), SessionError> {
-        if self.unusable {
+        if self.unusable || self.command_result_pending {
             Err(SessionError::SessionUnusable)
         } else {
             Ok(())
@@ -274,6 +278,7 @@ impl<S: SessionStream> Session<S> {
             error,
             SessionError::ScopeChanged
                 | SessionError::ActivityScopeChanged
+                | SessionError::MapResynchronized { .. }
                 | SessionError::LogoutInterrupted { .. }
         ) {
             self.unusable = true;
@@ -296,22 +301,16 @@ impl<S: SessionStream> Session<S> {
         }
         let payload = world_spatial::encode_step_intent(direction);
         let result = self
-            .exchange_step_with_progress(&payload, Some(progress))
+            .exchange_step_with_progress(&payload, Some(progress), |_, _, _, _| {})
             .await;
         self.poison_on_error(result)
     }
 
-    pub(super) async fn exchange_step(
-        &mut self,
-        payload: &[u8],
-    ) -> Result<StepOutcome, SessionError> {
-        self.exchange_step_with_progress(payload, None).await
-    }
-
-    async fn exchange_step_with_progress(
+    pub(super) async fn exchange_step_with_progress(
         &mut self,
         payload: &[u8],
         progress: Option<&ExchangeProgress>,
+        observe: impl FnOnce(u64, u64, CommandStatus, &[u8]),
     ) -> Result<StepOutcome, SessionError> {
         let command = world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT;
         let result = match progress {
@@ -321,12 +320,31 @@ impl<S: SessionStream> Session<S> {
             }
             None => self.send_and_read_result(command, payload).await?,
         };
-        let (payload, detail) = self.item_result_payload(&result.payload)?;
-        let step_result = world_spatial::decode_step_result_profile(
-            payload,
-            self.is_selected(CAPABILITY_PACED_MOVEMENT_V1),
-            self.is_selected(world_spatial::CAPABILITY_DIAGONAL_MOVEMENT_V1),
-        )?;
+        observe(
+            result.command_id,
+            result.server_sequence,
+            result.status,
+            &result.payload,
+        );
+        let (step_result, detail) = if result.is_busy() {
+            (
+                world_spatial::StepResult {
+                    disposition: StepDisposition::Rejected,
+                    step_wait_ms: 0,
+                },
+                None,
+            )
+        } else {
+            let (payload, detail) = self.item_result_payload(&result.payload)?;
+            (
+                world_spatial::decode_step_result_profile(
+                    payload,
+                    self.is_selected(CAPABILITY_PACED_MOVEMENT_V1),
+                    self.is_selected(world_spatial::CAPABILITY_DIAGONAL_MOVEMENT_V1),
+                )?,
+                detail,
+            )
+        };
         let disposition = step_result.disposition;
         check_status_pairing(
             result.command_id,
@@ -394,12 +412,17 @@ impl<S: SessionStream> Session<S> {
         let result = self
             .send_and_read_result(world_object::COMMAND_TYPE_USE_INTENT, payload)
             .await?;
-        let (receipt, detail) = self.use_receipt_with_detail(&result.payload)?;
-        let UseReceipt {
-            disposition,
-            gate_message_id,
-            ..
-        } = receipt;
+        let (disposition, gate_message_id, detail) = if result.is_busy() {
+            (UseDisposition::Rejected, None, None)
+        } else {
+            let (receipt, detail) = self.use_receipt_with_detail(&result.payload)?;
+            let UseReceipt {
+                disposition,
+                gate_message_id,
+                ..
+            } = receipt;
+            (disposition, gate_message_id, detail)
+        };
         // Dispositions 11 to 17 and the gate message id exist only under capability 11, and
         // dispositions 18 and 19 only under capability 22.
         check_use_result_negotiated(
@@ -437,8 +460,8 @@ impl<S: SessionStream> Session<S> {
                 payload,
             )
             .await?;
-        let (disposition, refusal_detail) = if result.status == CommandStatus::Rejected
-            && result.payload.is_empty()
+        let (disposition, refusal_detail) = if result.is_busy()
+            || (result.status == CommandStatus::Rejected && result.payload.is_empty())
         {
             (SpellCastDisposition::Rejected, None)
         } else if self.is_selected(oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1)
@@ -636,140 +659,47 @@ impl<S: SessionStream> Session<S> {
             .ok_or(SessionError::SessionUnusable)
     }
 
+    /// Retain the original request and reply for a Highscores page or catalogue.
+    pub async fn capture_highscores_command(
+        &mut self,
+        capability: u32,
+        command_type: u32,
+        payload: &[u8],
+    ) -> Result<HighscoresExchange, SessionError> {
+        use oteryn_protocol_oteryn::{highscores, highscores_catalogue as catalogue};
+        self.ensure_usable()?;
+        if !matches!(
+            (capability, command_type),
+            (
+                highscores::CAPABILITY_HIGHSCORES_V1,
+                highscores::COMMAND_TYPE_HIGHSCORES_QUERY_V1
+            ) | (
+                catalogue::CAPABILITY,
+                catalogue::COMMAND_CATALOGUE | catalogue::COMMAND_QUERY
+            )
+        ) {
+            return Err(FoundationProtocolError::NotSupported.into());
+        }
+        if !self.is_selected(capability) {
+            return Err(SessionError::CapabilityNotSelected { capability });
+        }
+        self.exchange_capture = Some(HighscoresExchange {
+            game_session_id: self.join_snapshot.game_session_id,
+            request_frame: Vec::new(),
+            previous_server_sequence: self.last_server_sequence,
+            pushed_frames: Vec::new(),
+            result_frame: Vec::new(),
+            error_code: 0,
+        });
+        let result = self.send_and_read_result(command_type, payload).await;
+        let capture = self.exchange_capture.take();
+        let result = self.poison_on_error(result)?;
+        let mut capture = capture.ok_or(SessionError::SessionUnusable)?;
+        capture.error_code = result.error_code;
+        Ok(capture)
+    }
+
     /// Sends one command under the next `CommandId` and reads its correlated `CommandResult`.
-    pub(super) async fn send_and_read_result(
-        &mut self,
-        command_type: u32,
-        payload: &[u8],
-    ) -> Result<ReceivedResult, SessionError> {
-        let result = self
-            .send_and_read_result_if(command_type, payload, None::<fn() -> Option<()>>, None)
-            .await?
-            .ok_or(SessionError::SessionUnusable)?;
-        self.legacy_result_gate(command_type)?;
-        Ok(result)
-    }
-
-    pub(super) async fn send_and_read_result_if<G>(
-        &mut self,
-        command_type: u32,
-        payload: &[u8],
-        acquire: Option<impl Fn() -> Option<G>>,
-        exchange: Option<&ExchangeProgress>,
-    ) -> Result<Option<ReceivedResult>, SessionError> {
-        let command_id = self.next_command_id;
-        // Consumed before the write: an attempted (possibly half-written) command's id is never
-        // reused.
-        self.next_command_id = command_id
-            .checked_add(1)
-            .ok_or(SessionError::CommandIdExhausted)?;
-        let frame = self.encode_current_command(&ClientCommandValue {
-            command_id,
-            command_type,
-            payload,
-        })?;
-        let gate = &self.logout_gate;
-        if let Err(denied) = bounded(
-            self.deadline,
-            "ClientCommand write",
-            write_guarded_frame(
-                &mut self.stream,
-                &frame,
-                || {
-                    // Device/submission retirement is still the outer fence.
-                    let submission = match &acquire {
-                        Some(acquire) => Some(acquire().ok_or(FirstWriteDenied::Submission)?),
-                        None => None,
-                    };
-                    let permit = gate
-                        .permit(command_type)
-                        .ok_or(FirstWriteDenied::Exchange)?;
-                    if exchange.is_some_and(|progress| !progress.permits_first_write(gate)) {
-                        return Err(FirstWriteDenied::Exchange);
-                    }
-                    Ok((submission, permit))
-                },
-                || {
-                    if let Some(progress) = exchange {
-                        progress.sent(command_id);
-                    }
-                },
-            ),
-        )
-        .await?
-        {
-            self.next_command_id = command_id;
-            return match denied {
-                FirstWriteDenied::Exchange => Err(SessionError::LogoutInterrupted { sent: false }),
-                FirstWriteDenied::Submission
-                    if exchange.is_none()
-                        && self.legacy_logout_results
-                        && gate.permit(command_type).is_none() =>
-                {
-                    Err(SessionError::LogoutInterrupted { sent: false })
-                }
-                FirstWriteDenied::Submission => Ok(None),
-            };
-        }
-
-        loop {
-            let (message_type, server_sequence, result_payload) =
-                self.read_sequenced_push("CommandResult").await?;
-            if message_type == MessageType::StateDelta {
-                // Pushed before the result (the session never predicts the next frame's domain).
-                let event = self
-                    .apply_pushed_delta(server_sequence, &result_payload)
-                    .await?;
-                self.queue_event(event)?;
-                continue;
-            }
-            let result = decode_command_result(&result_payload)?;
-            if matches!(
-                result.status,
-                CommandStatus::DuplicateReplay | CommandStatus::DuplicateOutcomeExpired
-            ) {
-                // FND-02 §13.2: a duplicate names an already reserved lower CommandId and is
-                // never executed again, so it is only ever valid for a CommandId this session
-                // sent before the current one; the current command's own result is never a
-                // duplicate. It carries no delta and does not end the wait for the real result.
-                if result.command_id == command_id {
-                    return Err(SessionError::InconsistentCommandResult {
-                        command_id,
-                        status: result.status,
-                    });
-                }
-                if result.command_id < self.first_command_id || result.command_id > command_id {
-                    return Err(SessionError::DuplicateForUnsentCommand {
-                        command_id: result.command_id,
-                    });
-                }
-                if self.duplicates.len() >= MAX_RETAINED_DUPLICATES {
-                    return Err(FoundationProtocolError::PayloadLimitExceeded.into());
-                }
-                self.duplicates.push(DuplicateOutcome {
-                    command_id: result.command_id,
-                    status: result.status,
-                    server_sequence,
-                    payload: result.payload.to_vec(),
-                });
-                continue;
-            }
-            if result.command_id != command_id {
-                return Err(SessionError::CommandIdMismatch {
-                    expected: command_id,
-                    actual: result.command_id,
-                });
-            }
-            return Ok(Some(ReceivedResult {
-                command_id,
-                status: result.status,
-                error_code: result.error_code,
-                server_sequence,
-                payload: result.payload.to_vec(),
-            }));
-        }
-    }
-
     /// Reads `StateDelta` frames until one names `domain_id` and returns it as the claimed delta:
     /// the first delta of that domain applied after the command's result, by revision alone.
     /// Deltas of other domains apply and queue on the way. `ServerSequence` and revision checks
@@ -797,8 +727,36 @@ impl<S: SessionStream> Session<S> {
         }
     }
 
-    pub(super) fn queue_event(&mut self, event: SessionEvent) -> Result<(), SessionError> {
-        if self.events.len() >= MAX_QUEUED_EVENTS {
+    /// The events the queue bound counts: party loot has its own bound, a category its message's.
+    pub(super) fn bounded_event_count(&self) -> usize {
+        self.events
+            .iter()
+            .filter(|event| {
+                !server_messages::is_party_loot(event) && !server_messages::is_category(event)
+            })
+            .count()
+    }
+
+    pub(super) fn queue_event(&mut self, mut event: SessionEvent) -> Result<(), SessionError> {
+        const MAX_QUEUED_LOOT_NOTICES: usize = 32;
+        if let SessionEvent::ServerMessage(delta) = &mut event
+            && let ServerMessage::PartyLoot(notice) = &mut delta.value
+        {
+            let mut loot = self
+                .events
+                .iter()
+                .enumerate()
+                .filter(|(_, event)| server_messages::is_party_loot(event));
+            if let Some((oldest, _)) = loot.next()
+                && loot.nth(MAX_QUEUED_LOOT_NOTICES - 2).is_some()
+                && let SessionEvent::ServerMessage(evicted) = self.events.remove(oldest)
+                && let ServerMessage::PartyLoot(evicted) = evicted.value
+            {
+                notice.carry_evicted_tracker_loss(&evicted);
+            }
+        } else if self.events.len() >= MAX_QUEUED_EVENTS
+            && self.bounded_event_count() >= MAX_QUEUED_EVENTS
+        {
             return Err(SessionError::EventQueueOverflow {
                 limit: MAX_QUEUED_EVENTS,
             });
@@ -827,6 +785,7 @@ impl<S: SessionStream> Session<S> {
                     npc_service::STATE_DOMAIN_NPC_CONVERSATION
                         | npc_service::STATE_DOMAIN_NPC_TRADE_WINDOW
                         | player_trade::STATE_DOMAIN_PLAYER_TRADE
+                        | oteryn_protocol_oteryn::world_clock::STATE_DOMAIN_WORLD_CLOCK
                 ) {
                     return Err(SessionError::UnexpectedDomain {
                         expected: domain_id,
@@ -865,8 +824,8 @@ impl<S: SessionStream> Session<S> {
             let envelope = decode_wire_envelope(&frame)?;
             envelope.validate(Direction::ServerToClient, true)?;
             self.check_generation(&envelope)?;
-            if let Some(error) = self.terminal_protocol_error(&envelope)? {
-                return Err(error);
+            if let Some(command_id) = self.resolve_protocol_control(&envelope).await? {
+                return Err(SessionError::MapResynchronized { command_id });
             }
             if envelope.message_type() == MessageType::SnapshotBegin {
                 if let Some(changed) = self
@@ -883,28 +842,6 @@ impl<S: SessionStream> Session<S> {
             self.answer_probe(envelope.payload()).await?;
         }
     }
-}
-
-/// A post-admission `ProtocolError` as the terminal `ServerProtocolError`; `None` for any other
-/// message. A trace without the selected trace capability fails closed.
-pub(super) fn terminal_protocol_error(
-    envelope: &oteryn_protocol_oteryn::WireEnvelopeView<'_>,
-    selected_capabilities: &[u32],
-) -> Result<Option<SessionError>, SessionError> {
-    if envelope.message_type() != MessageType::ProtocolError {
-        return Ok(None);
-    }
-    let error = decode_protocol_error(envelope.payload())?;
-    if error.connection_trace.is_some()
-        && !selected_capabilities
-            .contains(&oteryn_protocol_oteryn::connection_trace::CAPABILITY_CONNECTION_TRACE_V1)
-    {
-        return Err(FoundationProtocolError::MalformedEnvelope.into());
-    }
-    Ok(Some(SessionError::ServerProtocolError {
-        code: error.error_code,
-        connection_trace: error.connection_trace,
-    }))
 }
 
 #[cfg(test)]

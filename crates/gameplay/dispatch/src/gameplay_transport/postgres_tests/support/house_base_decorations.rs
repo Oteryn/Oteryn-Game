@@ -2,7 +2,7 @@
 
 use super::TestResult;
 
-use super::fixture::{Harness, debug};
+use super::fixture::{Harness, debug, id};
 
 use crate::gameplay_transport::ComposedFreshAdmission;
 
@@ -11,6 +11,9 @@ use crate::gameplay_transport::connection::AdmittedSession;
 use crate::gameplay_transport::connection::UseCommand;
 
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
+
+/// A podium whose content record has no `blocks_projectile` fact.
+const UNKNOWN_SIGHT_ITEM: &str = "oteryn:item.tibia.i42367";
 
 pub(super) async fn window_scenario(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -218,6 +221,25 @@ pub(super) async fn window_scenario(
         UseDisposition::StaleState
     );
 
+    // W18: a placed item without its own sight fact must not hide the whole House map.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let inserted = [
+        sqlx::query("INSERT INTO game_item_instances SELECT (jsonb_populate_record(NULL::game_item_instances,to_jsonb(i)||jsonb_build_object('item_instance_id',encode($1,'hex')::uuid,'definition_production_key',$2))).* FROM game_item_instances i WHERE i.item_instance_id=encode($3,'hex')::uuid")
+            .bind(id(150).as_slice()).bind(UNKNOWN_SIGHT_ITEM).bind(id(71).as_slice())
+            .execute(&mut *tx).await?.rows_affected(),
+        sqlx::query("INSERT INTO game_item_house_interior_locations SELECT encode($1,'hex')::uuid,world_id,house_key,spatial_position,$2,encode($4,'hex')::uuid FROM game_item_house_interior_locations WHERE item_instance_id=encode($3,'hex')::uuid")
+            .bind(id(150).as_slice()).bind(2_i64).bind(id(71).as_slice()).bind(id(180).as_slice())
+            .execute(&mut *tx).await?.rows_affected(),
+        sqlx::query("INSERT INTO game_item_house_reclaim_provenance(item_instance_id,world_id,house_key,reclaim_subject_character_id,placement_transaction_id,provenance_revision,written_xact_id) SELECT encode($1,'hex')::uuid,world_id,house_key,reclaim_subject_character_id,encode($3,'hex')::uuid,provenance_revision,written_xact_id FROM game_item_house_reclaim_provenance WHERE item_instance_id=encode($2,'hex')::uuid")
+            .bind(id(150).as_slice()).bind(id(71).as_slice()).bind(id(180).as_slice())
+            .execute(&mut *tx).await?.rows_affected(),
+    ];
+    assert_eq!(inserted, [1, 1, 1]);
+    tx.commit().await?;
+
     // Drive the real House observer, encode its native map snapshot, then decode it as
     // the client does. The changed source placement and revision survive a fresh view.
     let mut view = crate::gameplay_transport::world_map::SessionMapView::default();
@@ -263,13 +285,68 @@ pub(super) async fn window_scenario(
             object_revision: 1
         }
     );
+    let facts = native
+        .item_policy(UNKNOWN_SIGHT_ITEM, "definition-r1")
+        .ok_or("podium policy")?
+        .record();
+    assert_eq!(facts.attributes.blocks_projectile, None);
+    let podium = native
+        .item_index()
+        .and_then(|index| index.definition_ref("Item", UNKNOWN_SIGHT_ITEM, "definition-r1"))
+        .ok_or("podium reference")?;
+    assert!(
+        map.tiles.iter().any(|tile| {
+            tile.items.iter().any(|item| {
+                item.definition == oteryn_protocol_oteryn::world_map::MapDefinition::Item(podium)
+                    && item.appearance_id == 42367
+            })
+        }),
+        "the item without a sight fact is shown"
+    );
+    // Remove the actual guest grant while the House session still holds its actor and fence.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let revoked = sqlx::query("DELETE FROM game_house_acl_entries WHERE world_id=encode($1,'hex')::uuid AND house_key=$2 AND list_key='guest' AND character_id=encode($3,'hex')::uuid")
+        .bind(context.house().world_id().as_bytes().as_slice())
+        .bind(context.house().house_key())
+        .bind(fence.character_id.as_bytes().as_slice())
+        .execute(&mut *tx).await?;
+    assert_eq!(revoked.rows_affected(), 1);
+    tx.commit().await?;
+    let denied = owner
+        .use_world_object(
+            actor,
+            UseCommand {
+                command_id: 407,
+                ..command
+            },
+            WorldObjectTarget {
+                placement: bundle.into_iter().chain(placement.to_be_bytes()).collect(),
+                expected_revision: 1,
+            },
+        )
+        .await;
+    // The receipt probe no longer checks access; the fenced decoration read refuses it.
+    assert_eq!(
+        denied.disposition,
+        UseDisposition::NotPossible,
+        "the durable House fence invalidates the session's revoked guest access"
+    );
+    let persisted: (String, String) = sqlx::query_as("SELECT definition_key,revision::text FROM game_house_base_decorations WHERE world_id=encode($1,'hex')::uuid AND house_key=$2 AND bundle_digest=$3 AND placement_key=$4::text::numeric")
+        .bind(context.house().world_id().as_bytes().as_slice()).bind(context.house().house_key())
+        .bind(bundle.as_slice()).bind(placement.to_string()).fetch_one(&h.pool).await?;
+    assert_eq!(persisted, ("oteryn:item.tibia.i6447".into(), "1".into()));
     let total: i64 = sqlx::query_scalar("SELECT count(*) FROM game_house_base_decoration_receipts WHERE game_session_id=encode($1,'hex')::uuid")
         .bind(fence.game_session_id.as_bytes().as_slice()).fetch_one(&h.pool).await?;
     assert_eq!(
         total, 2,
         "actual caller replay and stale input create no extra transition"
     );
-    eprintln!("W18_STATIC_POSTGRES_COMPLETED window_fenced_commit_replay_stale_and_wrong_pair");
+    eprintln!(
+        "W18_STATIC_POSTGRES_COMPLETED window_fenced_commit_replay_stale_wrong_pair_and_revoked_acl"
+    );
     Ok(())
 }
 
@@ -295,7 +372,7 @@ pub(super) async fn aqueduct_scenario(
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,0,$2,'static-fixture',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp()-interval '201.5 seconds',to_char(((statement_timestamp()-interval '201.5 seconds') AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM')) ON CONFLICT(world_id,reset_epoch) DO UPDATE SET target_digest=EXCLUDED.target_digest,activated_at=EXCLUDED.activated_at,reset_month=EXCLUDED.reset_month")
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,0,$2,'static-fixture',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp()-interval '201.5 seconds',to_char(game_server_save_day(statement_timestamp()-interval '201.5 seconds'),'YYYY-MM')) ON CONFLICT(world_id,reset_epoch) DO UPDATE SET target_digest=EXCLUDED.target_digest,activated_at=EXCLUDED.activated_at,reset_month=EXCLUDED.reset_month")
         .bind(context.house().world_id().as_bytes().as_slice()).bind(bundle.as_slice()).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,0) ON CONFLICT(world_id) DO UPDATE SET reset_epoch=0")
         .bind(context.house().world_id().as_bytes().as_slice()).execute(&mut *tx).await?;
@@ -474,10 +551,16 @@ pub(super) async fn bed_scenario(
     assert_eq!(outcome, UseDisposition::Committed);
     let keys: Vec<String> = sqlx::query_scalar("SELECT definition_key FROM game_house_base_decorations WHERE world_id=encode($1,'hex')::uuid AND house_key=$2 ORDER BY placement_key")
         .bind(context.house().world_id().as_bytes().as_slice()).bind(context.house().house_key()).fetch_all(&h.pool).await?;
-    assert_eq!(
-        keys,
-        vec!["oteryn:item.tibia.i734", "oteryn:item.tibia.i735"]
-    );
-    eprintln!("W18_STATIC_POSTGRES_COMPLETED bed_kit_atomic_dual_part");
+    // Crystal 201189f8 bed_modification_kits.lua:1-7, south-facing pairs.
+    let expected = match kit {
+        831 => [734, 735],
+        832 => [742, 743],
+        833 => [738, 739],
+        834 => [2487, 2488],
+        17972 => [17917, 17918],
+        _ => return Err(format!("no Crystal bed kit {kit}").into()),
+    };
+    assert_eq!(keys, expected.map(|id| format!("oteryn:item.tibia.i{id}")));
+    eprintln!("W18_STATIC_POSTGRES_COMPLETED bed_kit_atomic_dual_part kit={kit}");
     Ok(())
 }

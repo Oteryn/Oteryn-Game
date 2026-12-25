@@ -21,7 +21,7 @@ pub const RETENTION_PROFILE_ID: &str = "DUR03_ONE_ITEM_DURABLE_AUDIT_RETENTION_V
 /// The successor tuple of event type 2 (ARCH-BATCH-ROOT-PACKETS-V1 §1.7): revision 2 under
 /// `DUR03_ONE_ITEM_DURABLE_AUDIT_RETENTION_V2`, whose purpose adds the bank part of a fee.
 /// Phase 1 (GOLD-FEE-2) reads and verifies it; every production writer still emits
-/// [`EVENT_SCHEMA_REVISION`] and [`RETENTION_PROFILE_ID`] until GOLD-FEE-ACT-2.
+/// [`EVENT_SCHEMA_REVISION`] and [`RETENTION_PROFILE_ID`] before migration 3882.
 pub const EVENT_SCHEMA_REVISION_V2: u32 = 2;
 pub const RETENTION_PROFILE_ID_V2: &str = "DUR03_ONE_ITEM_DURABLE_AUDIT_RETENTION_V2";
 /// DUR03-AUDIT-RETENTION-S (P90D) in milliseconds; expiry = occurred_at + this.
@@ -179,6 +179,15 @@ impl<'a> Type2Transaction<'a> {
 
     pub async fn commit(self, deadline: tokio::time::Instant) -> Result<(), super::DurabilityError> {
         super::db::commit_semantic_transaction(self.transaction, deadline).await
+    }
+
+    /// Finish a pass that changed no durable state. The pass counts as a proven read, so a holder
+    /// refused later in the same command can still be repeated.
+    pub async fn commit_read(
+        self,
+        deadline: tokio::time::Instant,
+    ) -> Result<(), super::DurabilityError> {
+        super::db::commit_semantic_read(self.transaction, deadline).await
     }
 
     /// Roll back this transaction while its audit activation fence is still held.
@@ -695,13 +704,28 @@ pub fn check_mint(value: &OneItemMintV1) -> Result<(), AuditError> {
         }
         _ => return Err(AuditError::InvalidInput),
     }
+    use super::item_mint::player_death::{PLAYER_DEATH_MINT_CAUSE, PLAYER_DEATH_MINT_FAMILY};
+    let player_corpse = source.typed_cause == PLAYER_DEATH_MINT_CAUSE
+        && source.loot_table.as_ref().is_some_and(|definition| definition.family == PLAYER_DEATH_MINT_FAMILY)
+        && death.actor_local_id == 0 && death.actor_local_generation == 1
+        && source.loot_purpose_key == super::item_mint::CORPSE_MATERIALIZATION_PURPOSE_KEY
+        && source.draw_ordinal == 0 && after.quantity == 1
+        && value.destination.as_ref().is_some_and(|ground| {
+            ground.corpse_ref == ground.native_room_placement_context
+                && check_uuid_v7(&ground.corpse_ref).is_ok()
+                && sqlx::types::Uuid::from_slice(&ground.corpse_ref).is_ok_and(|occurrence| {
+                    source.loot_table.as_ref().is_some_and(|definition| {
+                        definition.production_key == format!("oteryn:death.{}", occurrence.simple())
+                    })
+                })
+        });
     // One live item with explicit semantic absence before it; a key is minted only by a
     // RewardClaim (WORLD-INTERACTION-0 §4.4).
     if !value.before_semantically_absent
         || after.key_number != 0
         || after.quantity == 0
         || after.lifecycle != ITEM_LIFECYCLE_LIVE
-        || source.typed_cause != LOOT_MINT_TYPED_CAUSE
+        || (source.typed_cause != LOOT_MINT_TYPED_CAUSE && !player_corpse)
         || death.scope_ownership_generation == 0
         || death.actor_local_generation == 0
     {
@@ -1245,6 +1269,12 @@ pub mod golden {
 }
 
 #[cfg(test)]
+impl SelectedType2Tuple {
+    /// For the tests of what is planned before its transaction.
+    pub(in crate::durability) const FOR_TEST: Self = Self(Type2EventTuple::V1);
+}
+
+#[cfg(test)]
 pub(super) mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used)]
     mod oneof_wire_tests;
@@ -1501,8 +1531,8 @@ pub(super) mod tests {
             .find(|event| event["id"] == EVENT_TYPE_ID)
             .unwrap();
         assert_eq!(event["name"], "DUR03_NATIVE_ONE_ITEM_TRANSACTION");
-        assert_eq!(event["current_schema_revision"], EVENT_SCHEMA_REVISION);
-        assert_eq!(event["retention_profile_id"], RETENTION_PROFILE_ID);
+        assert_eq!(event["current_schema_revision"], EVENT_SCHEMA_REVISION_V2);
+        assert_eq!(event["retention_profile_id"], RETENTION_PROFILE_ID_V2);
         assert_eq!(event["durability_class"], "DURABLE_AUDIT");
         assert_eq!(event["privacy_class_floor"], "RESTRICTED_PLAYER_LINKED");
     }
@@ -2151,15 +2181,15 @@ pub(super) mod tests {
         );
         assert_eq!(v2["privacy_class"], v1["privacy_class"]);
         assert!(v2["policy_revision"].as_u64().unwrap() > v1["policy_revision"].as_u64().unwrap());
-        // Phase 1: event type 2 stays bound to (1, V1) until GOLD-FEE-ACT-2.
+        // GOLD-FEE-ACT-2 puts the successor tuple in the current type-2 registry binding.
         let event = registry["event_types"]
             .as_array()
             .unwrap()
             .iter()
             .find(|event| event["id"] == EVENT_TYPE_ID)
             .unwrap();
-        assert_eq!(event["current_schema_revision"], EVENT_SCHEMA_REVISION);
-        assert_eq!(event["retention_profile_id"], RETENTION_PROFILE_ID);
+        assert_eq!(event["current_schema_revision"], EVENT_SCHEMA_REVISION_V2);
+        assert_eq!(event["retention_profile_id"], RETENTION_PROFILE_ID_V2);
     }
 
     #[test]
@@ -2307,6 +2337,9 @@ pub(super) mod tests {
                 // production_sources() yields the item_craft/ directory before item_craft.rs,
                 // in path order, so enchanting.rs comes before the soulpit files.
                 // QN1 energy fields retain the existing fenced Type2 tuple.
+                // NPC hand-ins (Tereban) burn through the shared carried debit, which binds
+                // the tuple selected by the caller's Type2Transaction.
+                "crates/gameplay/durability/src/durability/item_craft/carried_debit.rs",
                 "crates/gameplay/durability/src/durability/item_craft/elemental_energy.rs",
                 "crates/gameplay/durability/src/durability/item_craft/enchanting.rs",
                 // W19 map harvest binds the caller's fenced Type2Transaction tuple.
@@ -2328,6 +2361,8 @@ pub(super) mod tests {
                 "crates/gameplay/durability/src/durability/item_loop_move/dreamer_ring.rs",
                 "crates/gameplay/durability/src/durability/item_loop_move/floor_assembly.rs",
                 "crates/gameplay/durability/src/durability/item_loop_move/floor_transform.rs",
+                // Ancient Tombs ground adds bind the caller's fenced Type2 tuple.
+                "crates/gameplay/durability/src/durability/item_loop_move/ground_add.rs",
                 // W19 seed drops share the move owner's Type2 transaction and tuple.
                 "crates/gameplay/durability/src/durability/item_loop_move/seed_drop.rs",
                 "crates/gameplay/durability/src/durability/item_mint.rs",
@@ -2342,12 +2377,12 @@ pub(super) mod tests {
                 "crates/gameplay/durability/src/durability/npc_trade.rs",
                 "crates/gameplay/durability/src/durability/player_death_items.rs",
                 "crates/gameplay/durability/src/durability/player_trade/storage.rs",
-                // NPC hand-ins bind the tuple selected by their Type2Transaction.
-                "crates/gameplay/durability/src/durability/quest_state/npc_program/fathers_burden.rs",
                 // W03 collection keeps the caller's Type2Transaction through delivery
                 // and binds its selected tuple in both the envelope and outbox.
                 // Carried STEP consumes the fenced transaction tuple unchanged.
                 "crates/gameplay/durability/src/durability/quest_world_callback/carried_step.rs",
+                // Quest floor rewards bind the writer's fenced SelectedType2Tuple.
+                "crates/gameplay/durability/src/durability/quest_world_callback/floor_reward.rs",
                 "crates/gameplay/durability/src/durability/reward_claim_mint/boss_reward/delivery.rs",
                 // W15b container children bind the root transaction's selected Type2 tuple.
                 "crates/gameplay/durability/src/durability/reward_claim_mint/contents.rs",
@@ -2455,6 +2490,14 @@ pub(super) mod tests {
                 .count()
         );
         assert_eq!(migration.matches(&key).count(), 3);
+        let activation =
+            std::fs::read_to_string(root.join("migrations/3882_type2_audit_activate_v2.sql"))
+                .unwrap();
+        assert!(activation.contains(&format!("pg_advisory_xact_lock({key})")));
+        assert!(
+            activation.find("pg_advisory_xact_lock(").unwrap()
+                < activation.find("INSERT INTO game_type2_audit_activation").unwrap()
+        );
         // §2.1, grandfather coverage: every reservation table with an `envelope` column.
         let mut persisted = Vec::new();
         let mut paths: Vec<_> = std::fs::read_dir(root.join("migrations"))

@@ -33,6 +33,8 @@ pub const CREATE_COMMAND: &str = "CreateCharacter";
 pub const CLOSE_ACCOUNT_COMMAND: &str = "CloseAccount";
 pub const RESOLVE_ACCOUNT_CLOSURE_COMMAND: &str = "ResolveAccountClosure";
 
+const CANCEL_DELETION_COMMAND: &str = "CancelCharacterDeletion";
+
 /// The v2 service commands whose fresh execution is currently activated.
 #[must_use]
 pub fn character_service_command_enabled(command: &str) -> bool {
@@ -563,7 +565,8 @@ pub trait Decider: Send {
     ) -> impl Future<Output = Decision> + Send {
         async { Decision::Transient }
     }
-    fn maintain_services(&mut self) -> impl Future<Output = ()> + Send {
+    /// Finalize due deletions, except those of the `held` characters.
+    fn maintain_services(&mut self, _held: &BTreeSet<String>) -> impl Future<Output = ()> + Send {
         async {}
     }
 
@@ -619,7 +622,7 @@ pub trait Decider: Send {
     ) -> impl Future<Output = Decision> + Send;
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Known {
     not_before: Duration,
     attempt: u32,
@@ -797,6 +800,7 @@ impl Cursor {
 /// The consumer loop (§4.1): list, read, decide, publish, one exchange at a time.
 #[path = "character_services_consumer.rs"]
 mod services;
+
 pub struct Consumer<C, S, D> {
     services_enabled: bool,
     services_wire: bool,
@@ -809,6 +813,7 @@ pub struct Consumer<C, S, D> {
     source_authority: String,
     event: fn(&str),
     cursor: Cursor,
+    cancels: services::CancelWatch,
 }
 
 /// Outcome of one key's exchanges.
@@ -833,6 +838,7 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
             source_authority,
             event,
             cursor,
+            cancels: services::CancelWatch::default(),
         }
     }
 
@@ -851,15 +857,15 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
                 }
                 continue;
             }
-            if self.services_wire {
-                self.decider.maintain_services().await;
-            }
             let after = self.cursor.next_request(self.clock.elapsed());
             let Ok(body) = self.list_body(after.as_ref()) else {
                 (self.event)("event=character_commands state=refused reason=request");
                 return;
             };
             let started = self.clock.elapsed();
+            if self.services_wire {
+                self.cancels.start_page(started);
+            }
             let page = self
                 .source
                 .exchange(self.list_operation(), &body)
@@ -877,6 +883,9 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
                         failure.label(),
                         started,
                     );
+                    if self.services_wire {
+                        self.report_held_finalization();
+                    }
                     backoff[wire] = if failure.backs_off() {
                         backoff[wire].saturating_mul(2).clamp(POLL, MAX_BACKOFF)
                     } else {
@@ -910,6 +919,9 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
                 }
             }
             if throttled {
+                if self.services_wire {
+                    self.report_held_finalization();
+                }
                 backoff[wire] = backoff[wire].saturating_mul(2).clamp(POLL, MAX_BACKOFF);
                 if self.services_enabled {
                     due[wire] = self.clock.elapsed().saturating_add(backoff[wire]);
@@ -920,6 +932,9 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
             }
             backoff[wire] = POLL;
             let short = entries.len() < MAX_ENTRIES;
+            if self.services_wire {
+                self.finalize_deletions(&entries, short).await;
+            }
             self.cursor.advance(&entries);
             if self.services_enabled {
                 due[wire] =
@@ -955,6 +970,10 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
             self.log("decide", Some(command), "not_issued", started);
             return Step::Settled(Settle::Done);
         }
+        let cancel = self.services_wire && command == CANCEL_DELETION_COMMAND;
+        if cancel {
+            self.cancels.unread(&entry.key);
+        }
         let intent;
         let input = if self.services_wire
             || matches!(command, CREATE_COMMAND | "TransferCharacterOwnership")
@@ -966,6 +985,9 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
             match self.source.exchange(self.read_operation(), &body).await {
                 Ok(raw) => {
                     intent = raw;
+                    if cancel {
+                        self.cancels.read(&entry.key, &intent);
+                    }
                     Input::Intent(&intent)
                 }
                 Err(Failure::Conflict) => Input::ReadConflict,
@@ -983,8 +1005,9 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
                         started,
                     );
                     return match failure {
-                        Failure::NotFound => Step::Settled(Settle::Done),
                         f if f.backs_off() => Step::Throttled,
+                        Failure::NotFound if cancel => Step::Settled(Settle::Retry),
+                        Failure::NotFound => Step::Settled(Settle::Done),
                         _ => Step::Settled(Settle::Retry),
                     };
                 }
@@ -1064,7 +1087,12 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
             Decision::Publish {
                 receipt,
                 result_code,
-            } => (receipt, result_code),
+            } => {
+                if cancel {
+                    self.cancels.decided(&entry.key);
+                }
+                (receipt, result_code)
+            }
             Decision::Conflict => {
                 self.log(
                     "decide",

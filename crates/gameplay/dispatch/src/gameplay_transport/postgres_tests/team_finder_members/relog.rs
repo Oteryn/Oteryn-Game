@@ -176,6 +176,7 @@ pub(super) async fn check(
         continuity,
         item_fence: crate::gameplay_transport::item_fence_of(current),
     };
+    owner.admit_premium(account, session);
     owner.admit_progression_session(&mut admitted).await;
     owner.admit_loop_training(&mut admitted).await;
     assert_eq!(admitted.first_entry, FirstEntryOutcome::Positioned);

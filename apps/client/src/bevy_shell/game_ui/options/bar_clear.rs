@@ -1,6 +1,7 @@
 //! Action Bars page: "Clear ... Action Bars: Bar 1 / Bar 2 / Bar 3" buttons per side.
 use super::*;
 use crate::bevy_shell::game_ui::actions::ROW_SLOTS;
+use crate::play::feature_0287_actor_spell_catalog::view::ArchiveBindings;
 use bevy::ui_widgets::Activate;
 
 /// The bar rows of each side, in the order Tibia numbers them.
@@ -32,7 +33,10 @@ pub(super) fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
                 &format!("action_bars.clear_{}_{}", side.to_lowercase(), number + 1),
                 false,
             );
-            commands.entity(button).insert(ClearBar(row)).observe(clear);
+            commands
+                .entity(button)
+                .try_insert(ClearBar(row))
+                .observe(clear);
         }
     }
 }
@@ -47,22 +51,19 @@ fn clear(
     if !section::editable(&owner, &state, &guard, event.entity, Page::ActionBars) {
         return;
     }
-    let (Ok(&ClearBar(row)), Some(play)) = (bars.get(event.entity), owner.play.as_ref()) else {
+    let Ok(&ClearBar(row)) = bars.get(event.entity) else {
         return;
     };
-    // The same removal as the slot menu's Clear, for every slot of that bar.
+    // The draft only: Apply or OK carries it to the live bars, Cancel drops it.
+    let Ok(empty) = serde_json::from_str::<ArchiveBindings>(r#"{"slots":[{"kind":"Empty"}]}"#)
+    else {
+        return;
+    };
     let slots = row * ROW_SLOTS..(row + 1) * ROW_SLOTS;
-    for slot in slots.clone() {
-        play.link.clear_bar_action(slot);
-        play.link.assign_spell_slot(slot, None);
-    }
-    let owner = &mut *owner;
-    if let Some(play) = &owner.play {
-        owner.settings.sync_archive_bindings(&play.link);
-    }
-    let cleared = owner.settings.preferences.archive_bindings.slots[slots.clone()].to_vec();
     owner.edit_preferences(|draft| {
-        draft.archive_bindings.slots[slots.clone()].clone_from_slice(&cleared);
+        for slot in &mut draft.archive_bindings.slots[slots.clone()] {
+            slot.clone_from(&empty.slots[0]);
+        }
         draft.bar_actions.0.retain(|slot, _| !slots.contains(slot));
     });
 }
@@ -153,6 +154,17 @@ mod tests {
                     .ok_or("Clear Bar button")?;
                 app.world_mut().trigger(Activate { entity: button });
                 app.world_mut().non_send_mut::<HostOwner>().poll([800, 600]);
+                // Nothing changes before Apply or OK.
+                let untouched = app
+                    .world()
+                    .non_send::<HostOwner>()
+                    .play
+                    .as_ref()
+                    .ok_or("play")?
+                    .link
+                    .spell_slot_labels();
+                assert!(untouched[target * ROW_SLOTS].contains("Archived healing"));
+                assert!(untouched[target * ROW_SLOTS + 1].contains(side));
                 let ok = app.world_mut().spawn(Control::Ok).observe(activate).id();
                 app.world_mut().trigger(Activate { entity: ok });
                 app.world_mut().non_send_mut::<HostOwner>().poll([800, 600]);

@@ -24,7 +24,7 @@ use std::collections::BTreeSet;
 pub use crate::charm_wire::CyclopediaWireError as QuestLogWireError;
 use crate::charm_wire::{
     WireResult, push_message_field, push_nonzero_varint_field, push_varint, push_varint_field,
-    read_bytes, read_uint32, read_varint, set_once,
+    read_bytes, read_uint32, read_uint32_fields, read_varint, set_once,
 };
 
 /// Registered capability `QUEST_LOG_V1`: domain 16 and command type 22.
@@ -36,10 +36,44 @@ pub const COMMAND_TYPE_QUEST_LOG_QUERY: u32 = 22;
 
 pub const CAPABILITY_QUEST_MISSION_TRACKING_V1: u32 = 577;
 pub const COMMAND_TYPE_QUEST_MISSION_TRACK: u32 = 6318;
-/// Crystal quests.lua:89–91.
-pub const MAX_FREE_TRACKED_MISSIONS: usize = 10;
+// Tibia Global Premium Features, "Trackable quests".
+pub const MAX_FREE_TRACKED_MISSIONS: usize = 5;
+pub const MAX_PREMIUM_TRACKED_MISSIONS: usize = 20;
+/// Existing mission request and projection wire bound.
 pub const MAX_TRACKED_MISSIONS: usize = 25;
 pub const MAX_QUEST_MISSION_TRACK_BYTES: usize = MAX_TRACKED_MISSIONS * 14;
+
+/// Optional payload of a rejected mission tracking command.
+/// The refusal reason is field 1, `uint32 tracking_cap_reached`, carrying the cap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuestMissionTrackRefusal {
+    TrackingCapReached { cap: u32 },
+}
+
+impl QuestMissionTrackRefusal {
+    pub fn encode(self) -> Vec<u8> {
+        let mut payload = Vec::new();
+        match self {
+            Self::TrackingCapReached { cap } => push_varint_field(&mut payload, 1, u64::from(cap)),
+        }
+        payload
+    }
+
+    pub fn decode(payload: &[u8]) -> WireResult<Self> {
+        let [cap] = read_uint32_fields(payload)?;
+        let refusal = Self::TrackingCapReached { cap };
+        if ![
+            MAX_FREE_TRACKED_MISSIONS as u32,
+            MAX_PREMIUM_TRACKED_MISSIONS as u32,
+        ]
+        .contains(&cap)
+            || refusal.encode() != payload
+        {
+            return malformed();
+        }
+        Ok(refusal)
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct TrackedMission {
@@ -142,7 +176,7 @@ pub const MAX_QUEST_LOG_BYTES: usize =
     (1 + MAX_TRACKED_QUESTS) * MAX_QUEST_LINE_ELEMENT_BYTES + MAX_QUEST_MAP_MARKS * 272;
 /// `QuestLogQueryV1`: the largest query, `track` 1 + 1 + 10 x (1 + 5).
 pub const MAX_QUEST_LOG_QUERY_BYTES: usize = 2 + MAX_TRACKED_QUESTS * 6;
-/// ListOnly returns a list-only QuestLog; original queries retain empty results.
+/// ListOnly returns a list-only QuestLog. FirstUnfinishedMission returns at most one pair.
 pub const MAX_QUEST_LOG_QUERY_RESULT_BYTES: usize = MAX_QUEST_LIST_BYTES + 4;
 
 /// `QuestListEntryV1`.
@@ -266,10 +300,20 @@ pub enum QuestLogQuery {
     Quest {
         quest_index: u32,
     },
+    /// Read the tracker's candidate without changing the journal or tracking.
+    FirstUnfinishedMission {
+        quest_index: u32,
+    },
     /// Replace the tracked set; at most [`MAX_TRACKED_QUESTS`] distinct indexes, empty for none.
     Track {
         quest_indexes: Vec<u32>,
     },
+}
+
+impl QuestLogQuery {
+    pub fn is_read_only(&self) -> bool {
+        matches!(self, Self::ListOnly | Self::FirstUnfinishedMission { .. })
+    }
 }
 
 fn malformed<T>() -> WireResult<T> {
@@ -575,10 +619,12 @@ pub fn encode_quest_log_query(query: &QuestLogQuery) -> WireResult<Vec<u8>> {
     match query {
         QuestLogQuery::List => push_message_field(&mut output, 1, &[]),
         QuestLogQuery::ListOnly => push_message_field(&mut output, 4, &[]),
-        QuestLogQuery::Quest { quest_index } => {
+        QuestLogQuery::Quest { quest_index }
+        | QuestLogQuery::FirstUnfinishedMission { quest_index } => {
             let mut body = Vec::with_capacity(6);
             push_nonzero_varint_field(&mut body, 1, u64::from(*quest_index));
-            push_message_field(&mut output, 2, &body);
+            let field = if query.is_read_only() { 5 } else { 2 };
+            push_message_field(&mut output, field, &body);
         }
         QuestLogQuery::Track { quest_indexes } => {
             validate_tracked_indexes(quest_indexes.iter().copied())?;
@@ -621,14 +667,14 @@ pub fn decode_quest_log_query(payload: &[u8]) -> WireResult<QuestLogQuery> {
     while cursor < payload.len() {
         let key = read_varint(payload, &mut cursor)?;
         let body = match key {
-            0x0a | 0x12 | 0x1a | 0x22 => read_bytes(payload, &mut cursor)?,
+            0x0a | 0x12 | 0x1a | 0x22 | 0x2a => read_bytes(payload, &mut cursor)?,
             _ => return malformed(),
         };
         let decoded = match key {
             0x0a if body.is_empty() => QuestLogQuery::List,
             0x22 if body.is_empty() => QuestLogQuery::ListOnly,
             0x0a | 0x22 => return malformed(),
-            0x12 => {
+            0x12 | 0x2a => {
                 let mut inner = 0;
                 let mut index = None;
                 while inner < body.len() {
@@ -637,8 +683,11 @@ pub fn decode_quest_log_query(payload: &[u8]) -> WireResult<QuestLogQuery> {
                         _ => return malformed(),
                     }
                 }
-                QuestLogQuery::Quest {
-                    quest_index: index.unwrap_or(0),
+                let quest_index = index.unwrap_or(0);
+                if key == 0x2a {
+                    QuestLogQuery::FirstUnfinishedMission { quest_index }
+                } else {
+                    QuestLogQuery::Quest { quest_index }
                 }
             }
             _ => decode_track(body)?,

@@ -32,7 +32,7 @@ DIRECTORY = "content/craft/"
 INDEX = DIRECTORY + "index.json"
 CATALOGUE = DIRECTORY + "recipes.json"
 SOURCES = DIRECTORY + "sources.json"
-SNAPSHOT_SHA256 = "7006bc617fe448151109b90f0bbeda853ef58520ca14b4a1376106de9b921508"
+SNAPSHOT_SHA256 = "91d76185f5437ff9344c984a28c96acfd28df222eb58ebddc34dac0f0eb0c4b9"
 XML_SHA256 = "1cf2992cdd7cc5b97bcf930b8c89676ec1627170008e995fd2576110e26022f2"
 CURVE = {"base": 10000, "per_skill": 597, "skill_offset": 10,
          "minimum": 10000, "maximum": 50000, "roll_scale": 1000, "roll_max": 100}
@@ -188,10 +188,22 @@ def build():
         {"kind": "map_item", "definition": item(9582)}, [operand("USED", 9306, "KEEP")],
         weighted(entries), tool="rod", target_effect={"effect": "RETIRE"})
     append_rows(row, snapshot, items_xml_lines(), item, operand, fixed)
+    import cookie_tray
+    import roshamuul
     import tainted_souls
+    recipes.append(cookie_tray.row(item, operand, fixed, MESSAGES))
+    recipes.extend(roshamuul.rows(item, operand, fixed, MESSAGES))
     recipes.append(tainted_souls.row(item, operand, fixed, MESSAGES))
     recipes.append(tainted_souls.consecration_row(
         item, operand, fixed, MESSAGES, snapshot["sources"]["tainted_holy_water"]))
+    import thornfire_item_profiles
+    bucket = load(ROOT / thornfire_item_profiles.PATH)["prepared_bucket_recipe"]
+    # Crystal's Medusa oil action ignores the bucket's fluid subtype; the item_conversion
+    # contract needs an exact subtype on a fluid container, so the empty bucket (0) is encoded.
+    (target,) = [o for o in bucket["recipe"]["operands"] if o["role"] == "TARGET"]
+    target["sub_type"] = 0
+    target["output_sub_type"] = 0
+    recipes.append(bucket)
     return sorted(recipes, key=lambda r: r["identity"]["key"])
 
 

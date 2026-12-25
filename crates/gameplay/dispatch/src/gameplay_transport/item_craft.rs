@@ -84,10 +84,10 @@ mod skinning;
 #[cfg(test)]
 pub(super) use skinning::FAIL_SKINNING_PROJECTION;
 pub(super) mod terrain;
+mod thornfire;
 
 #[cfg(test)]
 tokio::task_local! {
-    pub(super) static HARVEST_OPERAND_BARRIER: std::sync::Arc<tokio::sync::Barrier>;
     pub(super) static HARVEST_INITIAL_READ_BARRIER: std::sync::Arc<tokio::sync::Barrier>;
     pub(super) static CRAFT_RECEIPT_BARRIER: std::cell::RefCell<Option<std::sync::Arc<tokio::sync::Barrier>>>;
     pub(super) static FISHING_CHECKOUT_BARRIER: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
@@ -167,10 +167,33 @@ fn write_disposition(
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static STALL_EVENT_CRAFT_COMMIT: std::cell::Cell<bool>;
+    /// Taken by the next event craft writer, which then finds this root's holder in use.
+    pub(super) static HOLD_EVENT_CRAFT_HOLDER: std::cell::RefCell<Option<crate::durability::DurabilityRoot>>;
 }
 
 #[cfg(test)]
 pub(super) async fn test_event_craft_writer<F: std::future::Future>(writer: F) -> F::Output {
+    if let Ok(Some(root)) = HOLD_EVENT_CRAFT_HOLDER.try_with(std::cell::RefCell::take) {
+        let held = loop {
+            match root.checkout_semantic_pass().checkout_outcome() {
+                CheckoutOutcome::Acquired(pass) => break Some(pass),
+                CheckoutOutcome::Busy(_) => {
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                }
+                CheckoutOutcome::Failed(error) => {
+                    eprintln!("event craft holder was not held: {error:?}");
+                    break None;
+                }
+            }
+        };
+        let result = writer.await;
+        if let Some(held) = held {
+            let _ = held
+                .run(|_holder, _deadline| Box::pin(async { Ok(()) }))
+                .await;
+        }
+        return result;
+    }
     if STALL_EVENT_CRAFT_COMMIT.try_with(|_| ()).is_err() {
         return writer.await;
     }
@@ -209,8 +232,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(None) => {}
             Err(()) => return None,
         }
+        if matches!(target, Some(ItemKey::MapAdded(_))) {
+            match self
+                .use_quest_tool_object(actor, command, &intent, source, target)
+                .await
+            {
+                Ok(Some(outcome)) => return Some(outcome),
+                Ok(None) => {}
+                Err(()) => return None,
+            }
+        }
         if let Some(outcome) = self
-            .use_shared_callback_handle(actor, command, source, target)
+            .use_shared_callback_handle(actor, command, source, target, Some(&intent))
             .await
         {
             return Some(outcome);
@@ -352,637 +385,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         self.save_trained_levels(due).await;
     }
-
-    async fn use_cooking_conversion_once(
-        &self,
-        actor: ExactActorRef,
-        command: UseCommand,
-        intent: &UseIntent,
-        source: Option<ItemKey>,
-        target: Option<ItemKey>,
-        attempt: &mut CraftAttempt,
-    ) -> Option<UseOutcome> {
-        let disposition = |d| {
-            Some(UseOutcome {
-                disposition: d,
-                ..UseOutcome::rejected()
-            })
-        };
-        let (Some(fence), Ok(id), Some(native)) = (
-            command.item_fence,
-            CommandId::new(command.command_id),
-            self.active_generation
-                .and_then(crate::content::ActiveGeneration::native_gameplay),
-        ) else {
-            return disposition(UseDisposition::Rejected);
-        };
-        self.mark_use_receipt(command, Some(super::session_ingress::UseReceipt::Craft));
-        let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
-            super::CheckoutOutcome::Acquired(permit) => permit,
-            super::CheckoutOutcome::Busy(busy) => {
-                attempt.busy = Some(busy);
-                return None;
-            }
-            super::CheckoutOutcome::Failed(error) => {
-                crate::gameplay_transport::report_checkout_failure(&error);
-                return disposition(UseDisposition::Rejected);
-            }
-        };
-        let Ok(encoded) = oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
-        else {
-            return disposition(UseDisposition::Rejected);
-        };
-        let retry = AdmissionRetryBudget::for_command(self.root);
-        let weights = NativeItemWeights(native).for_admission(self);
-        let mut request = ItemCraftRequest {
-            command: CommandRef::new(command.game_session_id, id),
-            source: [0; 16],
-            tool: None,
-            ingredient: None,
-            gathering: None,
-            enchanting: None,
-            station: None,
-            intent: encoded,
-        };
-        // Replay precedes current handles and custody, including input retirement and reconnect.
-        #[cfg(test)]
-        if let Ok(Some(barrier)) =
-            CRAFT_RECEIPT_BARRIER.try_with(|barrier| barrier.borrow_mut().take())
-        {
-            barrier.wait().await;
-            barrier.wait().await;
-        }
-        match retry
-            .retry_command_guard(async || {
-                self.root
-                    .craft_item(
-                        &permit,
-                        self.character,
-                        self.holder,
-                        fence,
-                        request.clone(),
-                        native,
-                        &weights,
-                        true,
-                    )
-                    .await
-            })
-            .await
-        {
-            Ok(Some(result)) => {
-                if result == UseDisposition::Committed {
-                    self.states.loop_ground.invalidate();
-                }
-                return disposition(result);
-            }
-            Ok(None) => {}
-            // Return holder contention to the outer retry after releasing this lane.
-            Err(error) => {
-                attempt.busy = error.holder_busy();
-                if attempt.busy.is_none() {
-                    super::command_write::record_prewrite_read_error(&error);
-                    return disposition(UseDisposition::Rejected);
-                }
-                return None;
-            }
-        }
-        let Some(ItemKey::Instance(source)) = source else {
-            return disposition(UseDisposition::StaleState);
-        };
-        request.source = source;
-        let mut sculpture_ground = None;
-        let mut consecration_feedback = None;
-        // Crystal 201189f8 data-global/scripts/actions/other/baking.lua:8-37,49-51 uses a
-        // second carried ingredient for dough, chocolate/garlic dough, trays and sugar oat.
-        // Resolve its exact current definition here; the durable owner locks and consumes it.
-        if let Some(ItemKey::Instance(ingredient)) = target {
-            // I11's carried second-ingredient branch is an action in Crystal's baking handler;
-            // unlike the other craft owners above, it must not run while dead or casting.
-            let runtime = self.runtime.lock().await;
-            let states = self.states.spell_states.lock().await;
-            if !carried_ingredient_action_allowed(
-                states.is_dead(actor),
-                states.spell_idle(&runtime, actor, command.game_session_id),
-            ) {
-                return disposition(UseDisposition::Rejected);
-            }
-            drop(states);
-            drop(runtime);
-            let inventory = match attempt.inventory(
-                self.root
-                    .checkout_item_use_inventory(self.character, self.holder, fence)
-                    .await,
-            ) {
-                Ok(inventory) => inventory,
-                Err(error) => return error.use_outcome(),
-            };
-            let mut carried = inventory
-                .backpack
-                .iter()
-                .flat_map(|bag| &bag.entries)
-                .chain(inventory.nested.iter().map(|(_, entry)| entry));
-            let entry = carried
-                .clone()
-                .find(|entry| entry.item.item_instance_id == ingredient);
-            let used = carried.find(|entry| entry.item.item_instance_id == source);
-            let crusher = used.filter(|entry| entry.item.definition.production_key == CRUSHER_KEY);
-            if let Some(crusher) = crusher {
-                if !matches!(intent.use_with_map_item, Some(MapUseTarget::Item(_)))
-                    || intent.use_with.is_some()
-                    || intent.use_with_position.is_some()
-                {
-                    return disposition(UseDisposition::NothingToUse);
-                }
-                if entry.is_none() {
-                    return disposition(UseDisposition::StaleState);
-                }
-                request.source = ingredient;
-                request.tool = Some(source);
-                request.station = Some(crusher.item.definition.clone());
-            } else if let Some(entry) = entry {
-                consecration_feedback = used.and_then(|used| {
-                    sacred_antler_feedback(native, &used.item.definition, &entry.item.definition)
-                });
-                request.ingredient = Some(ingredient);
-                request.station = Some(entry.item.definition.clone());
-            } else {
-                let Some(placement) = sculpture_tile(self, actor).await else {
-                    return disposition(UseDisposition::Rejected);
-                };
-                let (Some(index), Some(map)) = (native.item_index(), self.bundle_map()) else {
-                    return disposition(UseDisposition::Rejected);
-                };
-                let ground = match super::loop_move::loop_ground_in_lane(
-                    self,
-                    &permit,
-                    map.overlay.base(),
-                    index,
-                )
-                .await
-                {
-                    Ok(ground) => ground,
-                    Err(super::loop_move::LaneGroundError::HolderBusy(busy)) => {
-                        attempt.busy = Some(busy);
-                        return None;
-                    }
-                    Err(super::loop_move::LaneGroundError::Unavailable) => {
-                        return disposition(UseDisposition::Rejected);
-                    }
-                };
-                let Some((pos, _)) = ground.ground_entry(&ingredient) else {
-                    return disposition(UseDisposition::Rejected);
-                };
-                let facts = map.facts.pinned();
-                let facts = ground.facts(&facts);
-                let tile = view::compose_tile(ground.overlay(), &facts, pos).ok()??;
-                let entry = tile
-                    .entries
-                    .iter()
-                    .find(|entry| entry.source.key() == MapEntryKey::Ground(ingredient))?;
-                let MapDefinition::Item(reference) = entry.facts.definition else {
-                    return None;
-                };
-                let definition = super::item_look::typed_definition(index, reference)?;
-                let tool = inventory
-                    .backpack
-                    .iter()
-                    .flat_map(|b| &b.entries)
-                    .chain(inventory.nested.iter().map(|(_, entry)| entry))
-                    .find(|entry| entry.item.item_instance_id == source)?;
-                if !item_id(&tool.item.definition.production_key)
-                    .zip(item_id(&definition.production_key))
-                    .is_some_and(|(tool, target)| {
-                        oteryn_gameplay_items::fishing::is_sculpture(tool, target)
-                    })
-                {
-                    return disposition(UseDisposition::NothingToUse);
-                }
-                let actor_cell = crate::durability::spell_items_abi::decode_ground_cell(
-                    &placement.spatial_position,
-                )
-                .ok()?;
-                if actor_cell.z != i32::from(pos.floor)
-                    || actor_cell.x.abs_diff(i32::from(pos.x)) > 1
-                    || actor_cell.y.abs_diff(i32::from(pos.y)) > 1
-                {
-                    return disposition(UseDisposition::TooFar);
-                }
-                if entry.facts.bound
-                    || facts.house_tile(pos)
-                    || entry.facts.count != 1
-                    || entry.facts.sub_type != 0
-                {
-                    return disposition(UseDisposition::NothingToUse);
-                }
-                sculpture_ground = Some(GroundSculpture {
-                    actor: placement,
-                    target: Some(SculptureGroundTarget {
-                        position: ground.pickup_cell(&ingredient)?,
-                        ordinal: ground.ground_ordinal(&ingredient)?,
-                    }),
-                });
-                request.ingredient = Some(ingredient);
-                request.station = Some(definition);
-            }
-        }
-        let (station, map_target) = {
-            if let Some(station) = request.station.clone() {
-                (station, None)
-            } else {
-                let mut runtime = self.runtime.lock().await;
-                let (Some(index), Some(at)) = (
-                    pinned_index(&runtime, self.active_generation),
-                    super::bundle_map_position(&mut runtime, self.movement_cells(), actor),
-                ) else {
-                    return disposition(UseDisposition::Rejected);
-                };
-                let facts = at.map.facts.pinned();
-                let map = super::world_map::MapViewSource {
-                    overlay: &at.map.overlay,
-                    facts: &facts,
-                    content_generation: at.content_generation,
-                    reset_epoch: self.reset_epoch,
-                };
-                let resolved = match &intent.use_with_map_item {
-                    Some(MapUseTarget::Object(object)) => {
-                        super::world_map::resolve_map_target(&map, object, |_| None::<()>)
-                            .ok()
-                            .map(|t| (t.pos, MapEntryKey::Base(t.placement_key)))
-                    }
-                    Some(MapUseTarget::Item(_)) => target
-                        .and_then(|key| super::world_map::resolve_map_handle(&map, key).ok())
-                        .and_then(|t| match t {
-                            super::world_map::MapHandleTarget::Base {
-                                pos, placement_key, ..
-                            } => Some((pos, MapEntryKey::Base(placement_key))),
-                            _ => None,
-                        }),
-                    None => None,
-                };
-                let Some((pos, key)) = resolved else {
-                    return disposition(UseDisposition::StaleState);
-                };
-                if i16::from(pos.floor) != at.at.floor
-                    || at.at.x.abs_diff(i32::from(pos.x)) > 1
-                    || at.at.y.abs_diff(i32::from(pos.y)) > 1
-                {
-                    return disposition(UseDisposition::TooFar);
-                }
-                let Ok(Some(tile)) = view::compose_tile(&at.map.overlay, &facts, pos) else {
-                    return disposition(UseDisposition::Rejected);
-                };
-                let Some(entry) = tile.entries.iter().find(|e| e.source.key() == key) else {
-                    return disposition(UseDisposition::Rejected);
-                };
-                let MapDefinition::Item(reference) = entry.facts.definition else {
-                    return disposition(UseDisposition::NothingToUse);
-                };
-                let map_target = (
-                    key,
-                    facts.object_revision(match key {
-                        MapEntryKey::Base(k) => k,
-                        _ => return disposition(UseDisposition::Rejected),
-                    }),
-                    entry.facts.bound
-                        || facts.house_tile(pos)
-                        || entry.facts.count != 1
-                        || entry.facts.sub_type != 0,
-                    pos,
-                );
-                let Some(definition) = super::item_look::typed_definition(index, reference) else {
-                    return disposition(UseDisposition::Rejected);
-                };
-                (definition, Some(map_target))
-            }
-        };
-        request.station = Some(station);
-        let mut catch_roll = 1;
-        let mut fishing_skill = 10;
-        // Fishing is the same durable consume/mint owner as cooking, but keeps the rod and
-        // consumes a worm only after the skill-scaled catch succeeds.
-        if let Some((_, _, _, target_pos)) = map_target
-            && request
-                .station
-                .as_ref()
-                .is_some_and(|s| oteryn_gameplay_items::fishing::is_water(&s.production_key))
-        {
-            let inventory = match attempt.inventory(
-                self.root
-                    .checkout_item_use_inventory(self.character, self.holder, fence)
-                    .await,
-            ) {
-                Ok(inventory) => inventory,
-                Err(error) => return error.use_outcome(),
-            };
-            let entries = inventory
-                .backpack
-                .iter()
-                .flat_map(|b| &b.entries)
-                .chain(inventory.nested.iter().map(|(_, entry)| entry));
-            let water_key = &request.station.as_ref()?.production_key;
-            let target_id = item_id(water_key)?;
-            let mechanical_sewer = oteryn_gameplay_items::fishing::is_yalahar_sewer_water(
-                target_id,
-                target_pos.x,
-                target_pos.y,
-                target_pos.floor,
-            );
-            let rod = entries.clone().find(|entry| {
-                entry.item.item_instance_id == source
-                    && oteryn_gameplay_items::fishing::accepts_fishing_rod(
-                        &entry.item.definition.production_key,
-                        water_key,
-                    )
-                    || (entry.item.item_instance_id == source
-                        && mechanical_sewer
-                        && entry.item.definition.production_key == "oteryn:item.tibia.i9306")
-            });
-            let Some(rod) = rod else {
-                return disposition(UseDisposition::NothingToUse);
-            };
-            let use_sewer_nail =
-                mechanical_sewer && rod.item.definition.production_key == "oteryn:item.tibia.i9306";
-            let rod = rod.item.item_instance_id;
-            let bait = if use_sewer_nail {
-                oteryn_gameplay_items::fishing::NAIL
-            } else {
-                oteryn_gameplay_items::fishing::WORM
-            };
-            let fish_refusal = |reason| {
-                Some(UseOutcome {
-                    disposition: UseDisposition::NothingToUse,
-                    refusal_detail: Some(reason),
-                    ..UseOutcome::rejected()
-                })
-            };
-            let Some(consumable) = entries
-                .clone()
-                .find(|entry| entry.item.definition.production_key == bait)
-                .map(|entry| entry.item.item_instance_id)
-            else {
-                return fish_refusal(RefusalDetail::FishingMissingBait);
-            };
-            let now = u64::try_from(self.clock_origin.elapsed().as_micros()).unwrap_or(u64::MAX);
-            let skill = {
-                let runtime = self.runtime.lock().await;
-                let states = self.states.spell_states.lock().await;
-                states
-                    .get(&runtime, actor, command.game_session_id)
-                    .and_then(|state| state.live_skill(SkillFamily::Fishing.index(), now))
-                    .and_then(|value| u16::try_from(value).ok())
-                    .unwrap_or(10)
-            };
-            let digest = Sha256::new()
-                .chain_update(b"oteryn.fishing.catch.v1")
-                .chain_update(command.game_session_id.as_bytes())
-                .chain_update(command.command_id.to_be_bytes())
-                .chain_update(&request.intent)
-                .finalize();
-            let mut occurrence = [0; 16];
-            occurrence.copy_from_slice(&digest[..16]);
-            let draw = deterministic_decision_u64(
-                &GameplayDecisionRoot::from_bytes(native.source_digest()),
-                DecisionOccurrenceId::from_bytes(occurrence),
-                "fishing.catch",
-                0,
-            )
-            .ok()?;
-            let roll = u32::try_from(crate::spell::uniform_draw(draw, 1, 100_000)).ok()?;
-            catch_roll = roll;
-            fishing_skill = skill;
-            attempt.fishing_try = Some(Arc::new(FishingTry {
-                at: now,
-                credited: AtomicBool::new(false),
-            }));
-            if !oteryn_gameplay_items::fishing::catches(skill, roll) {
-                return fish_refusal(RefusalDetail::FishingNoCatch);
-            }
-            request.tool = Some(rod);
-            request.source = consumable;
-            #[cfg(test)]
-            if let Ok(barrier) = FISHING_CHECKOUT_BARRIER.try_with(std::sync::Arc::clone) {
-                barrier.0.notify_one();
-                barrier.1.notified().await;
-            }
-        }
-        let inventory = match attempt.inventory(
-            self.root
-                .checkout_item_use_inventory(self.character, self.holder, fence)
-                .await,
-        ) {
-            Ok(inventory) => inventory,
-            Err(error) => return error.use_outcome(),
-        };
-        let tool = inventory
-            .backpack
-            .iter()
-            .flat_map(|b| &b.entries)
-            .chain(inventory.nested.iter().map(|(_, entry)| entry))
-            .find(|entry| entry.item.item_instance_id == source);
-        let target_id = request
-            .station
-            .as_ref()
-            .and_then(|s| item_id(&s.production_key));
-        let tool_id = tool.and_then(|entry| item_id(&entry.item.definition.production_key));
-        if let Some((MapEntryKey::Base(key), revision, invalid, _)) = map_target
-            && let (Some(tool), Some(tool_id), Some(target_id)) = (tool, tool_id, target_id)
-            && let Some(attempt) = oteryn_gameplay_items::event_planting::planting_attempt(
-                tool_id, target_id,
-            )
-            .or_else(|| {
-                oteryn_gameplay_items::fishing::gathering_attempt(
-                    tool_id,
-                    target_id,
-                    fishing_skill,
-                    catch_roll,
-                    gathering_roll(
-                        native.source_digest(),
-                        command.game_session_id,
-                        command.command_id,
-                        &request.intent,
-                    )?,
-                )
-            })
-        {
-            let seed_attempt =
-                oteryn_gameplay_items::event_planting::planting_attempt(tool_id, target_id);
-            if invalid {
-                return disposition(UseDisposition::NothingToUse);
-            }
-            let map = self.bundle_map()?;
-            if map.facts.terrain_tool_action(key) != Some(None)
-                || !map.facts.quest_callback_capacity(key, revision, 0)
-            {
-                return disposition(UseDisposition::NothingToUse);
-            }
-            if seed_attempt.is_some() {
-                let after = attempt.after?;
-                let appearances = std::iter::once(u32::from(after)).chain(
-                    oteryn_gameplay_items::event_planting::planting_decays(after)
-                        .into_iter()
-                        .map(|(state, _)| state),
-                );
-                for appearance in appearances {
-                    let appearance = u16::try_from(appearance).ok()?;
-                    if map
-                        .facts
-                        .quest_callback_replacement(key, appearance)
-                        .is_none()
-                    {
-                        return disposition(UseDisposition::NotPossible);
-                    }
-                }
-            }
-            let mut placement = map.overlay.base().digest().to_vec();
-            placement.extend_from_slice(&key.to_be_bytes());
-            request.gathering = Some(crate::durability::item_craft::GatheringCraft {
-                scope: crate::durability::terrain_tool::TerrainScope {
-                    map_revision: crate::map::overlay::map_revision(map.overlay.base()),
-                    content_generation: native.source_digest(),
-                    reset_epoch: i64::try_from(self.reset_epoch).ok()?,
-                },
-                mutation: crate::durability::terrain_tool::TerrainMutation {
-                    quest_catalogue: None,
-                    tool: source,
-                    tool_key: tool.item.definition.production_key.clone(),
-                    tool_revision: tool.item.definition.revision_ref.clone(),
-                    placement,
-                    expected_revision: i64::try_from(revision).ok()?,
-                    before: u32::from(target_id),
-                    after: attempt.after.map_or(0, u32::from),
-                    // Crystal items.xml:18875-18881: only spent hole 7237 decays;
-                    // the open 7236 made by a pick has no duration/decayTo.
-                    decay: if attempt.after == Some(7237) {
-                        vec![(7200, 900_000)]
-                    } else if tool_id == 9306 && attempt.after == Some(4609) {
-                        // Crystal items.xml:13998-14005: spent sewer water recovers in 20 min.
-                        vec![(4597, 1_200_000)]
-                    } else if seed_attempt.is_some() {
-                        oteryn_gameplay_items::event_planting::planting_decays(attempt.after?)
-                    } else {
-                        Vec::new()
-                    },
-                },
-                attempt,
-            });
-        }
-        let terrain_marble_yield = request
-            .gathering
-            .as_ref()
-            .is_some_and(|g| g.mutation.before == 10426 && g.attempt.yield_item.is_some());
-        let carried_marble_yield = sculpture_ground.is_none()
-            && request.ingredient.is_some()
-            && target_id == Some(10426)
-            && tool_id.is_some_and(|tool| {
-                gathering_roll(
-                    native.source_digest(),
-                    command.game_session_id,
-                    command.command_id,
-                    &request.intent,
-                )
-                .and_then(|roll| {
-                    oteryn_gameplay_items::fishing::gathering_attempt(tool, 10426, 10, 1, roll)
-                })
-                .is_some_and(|attempt| attempt.yield_item.is_some())
-            });
-        if terrain_marble_yield || carried_marble_yield {
-            let placement = sculpture_tile(self, actor).await;
-            if terrain_marble_yield && placement.is_none() {
-                return None;
-            }
-            sculpture_ground = placement.map(|actor| GroundSculpture {
-                actor,
-                target: None,
-            });
-        }
-        if !self.states.player_trades.physical_items(
-            command.game_session_id,
-            [
-                Some(source),
-                request.ingredient,
-                request.tool,
-                Some(request.source),
-            ],
-        ) {
-            return disposition(UseDisposition::Rejected);
-        }
-        // Invalidate even when the write's reply is lost or the task is
-        // cancelled. The next projection waits for the physical owner.
-        let ground_change = sculpture_ground
-            .as_ref()
-            .map(|_| self.states.loop_ground.sculpture_change());
-        if let Some(attempt) = &attempt.fishing_try
-            && !self.bind_use_receipt_owner(
-                command,
-                Some(super::session_ingress::UseReceipt::Fishing(Arc::clone(
-                    attempt,
-                ))),
-            )
-        {
-            return disposition(UseDisposition::Rejected);
-        }
-        let write = retry_busy(&retry, async || {
-            if let Some(ground) = sculpture_ground.clone() {
-                self.root
-                    .craft_item_on_ground(
-                        &permit,
-                        self.character,
-                        self.holder,
-                        fence,
-                        request.clone(),
-                        native,
-                        &weights,
-                        ground,
-                    )
-                    .await
-            } else {
-                self.root
-                    .craft_item(
-                        &permit,
-                        self.character,
-                        self.holder,
-                        fence,
-                        request.clone(),
-                        native,
-                        &weights,
-                        false,
-                    )
-                    .await
-            }
-        });
-        #[cfg(test)]
-        let write = test_event_craft_writer(write);
-        let result = write.await;
-        if let Err(error) = &result
-            && super::checkout_outcome(error).is_some()
-        {
-            attempt.busy = error.holder_busy().or(attempt.busy);
-            return None;
-        }
-        let result = write_disposition(result).ok()?;
-        drop(ground_change);
-        drop(permit);
-        if result == UseDisposition::Committed {
-            if let Some((line, effect)) = consecration_feedback {
-                self.states
-                    .chat
-                    .push_quest_feedback(command.game_session_id, line);
-                let runtime = self.runtime.lock().await;
-                if let Some(map) = self.bundle_map()
-                    && runtime
-                        .player_control_facts(actor, command.game_session_id)
-                        .is_ok()
-                    && let Ok(position) = runtime.read_actor_position(actor)
-                    && let Some(tile) = super::quest_callbacks::native(position.position())
-                {
-                    map.facts.emit_movement_effect(tile, effect);
-                }
-            }
-            self.refresh_terrain_tools().await;
-        }
-        disposition(result)
-    }
 }
+
+include!("item_craft/conversion.rs");
 
 /// Crystal actions_holy_water.lua:48–55 emits this feedback after the conversion succeeds.
 fn sacred_antler_feedback(
@@ -1042,3 +447,58 @@ pub(in crate::gameplay_transport) use crate::durability::item_craft::gathering_r
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "item_craft_crystal_parity_tests.rs"]
 mod crystal_parity_tests;
+/// Draw for the baitless dirty-water table, out of `DIRTY_LOOT_DRAW`.
+pub(super) fn dirty_loot_roll(
+    source_digest: [u8; 32],
+    session: crate::foundation::GameSessionId,
+    command_id: u64,
+    intent: &[u8],
+) -> Option<u32> {
+    let digest = Sha256::new()
+        .chain_update(b"oteryn.fishing.dirty-loot.v1")
+        .chain_update(session.as_bytes())
+        .chain_update(command_id.to_be_bytes())
+        .chain_update(intent)
+        .finalize();
+    let mut occurrence = [0; 16];
+    occurrence.copy_from_slice(&digest[..16]);
+    let draw = deterministic_decision_u64(
+        &GameplayDecisionRoot::from_bytes(source_digest),
+        DecisionOccurrenceId::from_bytes(occurrence),
+        "fishing.dirty-loot",
+        0,
+    )
+    .ok()?;
+    u32::try_from(crate::spell::uniform_draw(
+        draw,
+        1,
+        i64::from(oteryn_gameplay_items::fishing::DIRTY_LOOT_DRAW),
+    ))
+    .ok()
+}
+
+pub(super) struct FishingRolls {
+    pub(super) catch: u32,
+}
+
+pub(super) fn fishing_rolls(
+    source_digest: [u8; 32],
+    session: crate::foundation::GameSessionId,
+    command_id: u64,
+    intent: &[u8],
+) -> Option<FishingRolls> {
+    let digest = Sha256::new()
+        .chain_update(b"oteryn.fishing.catch.v1")
+        .chain_update(session.as_bytes())
+        .chain_update(command_id.to_be_bytes())
+        .chain_update(intent)
+        .finalize();
+    let mut occurrence = [0; 16];
+    occurrence.copy_from_slice(&digest[..16]);
+    let occurrence = DecisionOccurrenceId::from_bytes(occurrence);
+    let root = GameplayDecisionRoot::from_bytes(source_digest);
+    let catch = deterministic_decision_u64(&root, occurrence, "fishing.catch", 0).ok()?;
+    Some(FishingRolls {
+        catch: u32::try_from(crate::spell::uniform_draw(catch, 1, 100_000)).ok()?,
+    })
+}

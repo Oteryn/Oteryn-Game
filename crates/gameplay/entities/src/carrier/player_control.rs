@@ -221,8 +221,8 @@ impl ChannelRuntimeV1 {
         Ok(self
             .carrier
             .slots
-            .iter()
-            .filter(|slot| {
+            .player_slots()
+            .filter(|(_, slot)| {
                 matches!(
                     slot,
                     Slot::Occupied {
@@ -239,7 +239,7 @@ impl ChannelRuntimeV1 {
     /// positionless and control-loss slots count as present too.
     pub fn contains_player_session(&self, session: GameSessionId) -> Result<bool, CarrierError> {
         self.owner_fence()?;
-        Ok(self.carrier.slots.iter().any(|slot| {
+        Ok(self.carrier.slots.player_slots().any(|(_, slot)| {
             matches!(slot,
             Slot::Occupied { game_session_id: Some(current), .. } if *current == session)
         }))
@@ -591,7 +591,11 @@ impl ChannelActorCarrier {
         }
         Ok(authority.lease)
     }
-    fn attacker_authority(&self, index: usize, generation: u64) -> Option<PlayerAttackerAuthority> {
+    pub(super) fn attacker_authority(
+        &self,
+        index: usize,
+        generation: u64,
+    ) -> Option<PlayerAttackerAuthority> {
         self.attackers
             .iter()
             .find(|entry| entry.index == index && entry.generation == generation)

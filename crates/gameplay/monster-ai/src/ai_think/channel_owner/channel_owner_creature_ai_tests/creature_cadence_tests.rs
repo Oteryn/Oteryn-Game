@@ -105,6 +105,42 @@ fn near_duration_is_doubled_speed_zero_stands_and_replay_keeps_draws_and_steps()
 }
 
 #[test]
+fn a_ranged_creature_dances_at_its_distance() {
+    let mut channel = Channel::new();
+    let creature = channel.admit(at(111, 100), 0);
+    let mut behavior = rat(1);
+    behavior.targeting.static_attack_chance_ppm = 0;
+    behavior.targeting.target_distance_tiles = 4;
+    channel
+        .table
+        .entry_mut(creature)
+        .expect("entry")
+        .state
+        .profile =
+        CreatureBehaviourProfile::project(Some(&behavior), &abilities()).expect("profile");
+    channel.thinks(0, true);
+    for _ in 0..4 {
+        let before = channel.position(creature);
+        let due = channel
+            .table
+            .entry(creature)
+            .expect("entry")
+            .motion
+            .due
+            .expect("dance deadline");
+        channel.advance_movement(due, true);
+        assert_ne!(channel.position(creature), before);
+        assert_eq!(
+            crate::movement::path_search::chebyshev(
+                channel.position(creature),
+                channel.position(channel.player)
+            ),
+            4
+        );
+    }
+}
+
+#[test]
 fn wander_waits_its_interval_and_repeats_on_the_step_timer_inside_the_radius() {
     for interval_ms in [950, 2000] {
         let mut channel = Channel::new();
@@ -238,6 +274,7 @@ fn base_zero_stands_before_admitting_a_search_or_step_timer() {
         position: channel.position(channel.player),
         eligible: true,
         invisible: false,
+        recifar_disguise: false,
         health: 100,
         damage: 0,
     }];

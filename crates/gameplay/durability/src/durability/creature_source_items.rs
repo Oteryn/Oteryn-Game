@@ -4,10 +4,14 @@
     dead_code,
     reason = "Source-qualified SQL and native owner component is locally tested; Channel shipping activation remains the explicit #162 single-scheduler integration gate"
 )]
+mod cast_owner;
+pub use cast_owner::CapturedCreatureCast;
+use cast_owner::{CastOwner, CastTileRefusal, LiveCastOwner, NoLocalObjects};
 mod cloak_blood;
 pub use cloak_blood::CloakBloodCallback;
 mod cloak_blood_step;
 pub use cloak_blood_step::{CloakBloodPlayerStep, CloakBloodStepReceipt, cloak_blood_percentage};
+mod herald_fields;
 mod megalomania_flood;
 pub use megalomania_flood::MegalomaniaFloodCleanup;
 mod primal_pod;
@@ -39,6 +43,7 @@ use crate::durability::spell_item_transaction::{
     read_creature_scope_tile_in_transaction, reference, source_map_protection_tags, uuid, uuid_v7,
 };
 use crate::durability::spell_items_abi::*;
+pub use herald_fields::{HeraldFieldClear, HeraldFieldRefresh};
 pub use primal_pod::{
     PrimalPodCallback, PrimalPodExpiry, PrimalPodPlayerStep, PrimalPodStepReceipt,
     drain_primal_pod_expiry_in_transaction, execute_primal_pod_callback_in_transaction,
@@ -71,6 +76,8 @@ enum CreatureEventRule {
     RottenFootprintCreate,
     RottenFootprintTransform,
     RottenFootprintRemove,
+    HeraldFieldRefresh,
+    HeraldFieldClear,
     GazMinionCreate,
     GazMinionExpire,
     CorruptedSoulCreate,
@@ -80,6 +87,9 @@ enum CreatureEventRule {
 impl CreatureEventRule {
     fn permits_source(self, parent: &str, scope_kind: i16) -> bool {
         match self {
+            Self::HeraldFieldRefresh | Self::HeraldFieldClear => {
+                scope_kind == 2 && parent == "oteryn:creature.herald_of_fire"
+            }
             Self::GazMinionCreate | Self::GazMinionExpire => {
                 matches!(scope_kind, 1 | 2) && parent == "oteryn:creature.minion_of_gaz_haragoth"
             }
@@ -107,6 +117,8 @@ impl CreatureEventRule {
             Self::RottenFootprintCreate => "rotten-blood.footprint.create",
             Self::RottenFootprintTransform => "rotten-blood.footprint.transform",
             Self::RottenFootprintRemove => "rotten-blood.footprint.remove",
+            Self::HeraldFieldRefresh => "targuna.herald.fire-fields",
+            Self::HeraldFieldClear => "targuna.herald.red-floors",
             Self::GazMinionCreate => "w01.gaz-minion.create",
             Self::GazMinionExpire => "w01.gaz-minion.expire",
             Self::CorruptedSoulCreate => "w01.corrupted-soul.create",
@@ -124,8 +136,24 @@ impl CreatureEventRule {
         )
         .then_some(50001)
     }
-    fn permits_item(self, key: &str) -> bool {
+    fn permits_items(self, items: &[TypedDefinitionRef]) -> bool {
+        if items
+            .iter()
+            .any(|item| item.family != "Item" || item.revision_ref != "definition-r1")
+        {
+            return false;
+        }
+        if matches!(self, Self::HeraldFieldRefresh | Self::HeraldFieldClear) {
+            return items.iter().map(|item| item.production_key.as_str()).eq(
+                crate::content::bosses::activity_template::herald::HeraldFireFieldAttack::FIRE_ITEMS,
+            );
+        }
+        let [item] = items else {
+            return false;
+        };
+        let key = item.production_key.as_str();
         match self {
+            Self::HeraldFieldRefresh | Self::HeraldFieldClear => false,
             Self::RottenPortalCreate | Self::RottenPortalExpire | Self::RottenPortalStep => {
                 key == "oteryn:item.tibia.i37000"
             }
@@ -880,9 +908,8 @@ async fn prepare_creature_source_fields_in_transaction<
 >(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemScopeAuthority,
-    runtime: &crate::foundation::ChannelRuntimeV1,
+    owner: &CastOwner<'_, O>,
     room: &crate::content::QualifiedNativeEntryRoom,
-    objects: &O,
     compiled: &crate::content::CompiledFirstProductionContent,
     native: &crate::content::native_gameplay::NativeGameplayState,
     cause: &CreatureGroundCause,
@@ -900,21 +927,13 @@ async fn prepare_creature_source_fields_in_transaction<
         || cause.placement != proposal.issuer.placement_identity()
         || cause.generation != proposal.issuer.actor_local_generation()
         || cause.occurrence != proposal.occurrence.id().as_str()
-        || native.source_digest() != runtime.content_pin().server_artifact_digest()
-        || compiled.server_digest() != runtime.content_pin().server_artifact_digest()
-        || cause.map != runtime.content_pin().map_revision_digest()
-        || cause.frame != runtime.content_pin().frame_binding_digest()
+        || !owner.pins(room, compiled, native, cause)
     {
         return Err(SpellItemError::Rejected(
             "Creature source fields current binding",
         ));
     }
-    let source = runtime
-        .read_actor_position(proposal.issuer)
-        .map_err(|_| SpellItemError::Rejected("Creature current position"))?;
-    let target = runtime
-        .read_actor_position(proposal.target)
-        .map_err(|_| SpellItemError::Rejected("Creature target position"))?;
+    let (source, target) = owner.positions(proposal)?;
     let fp = source.position();
     let tp = target.position();
     if fp.floor != tp.floor {
@@ -1010,16 +1029,13 @@ async fn prepare_creature_source_fields_in_transaction<
         if exempt {
             continue;
         }
-        let tile =
-            crate::durability::native_world_read::qualified_creature_source_tile_in_transaction(
-                tx, authority, room, runtime, objects, ray,
-            )
+        let tile = owner
+            .tile(tx, authority, room, ray)
             .await
             .map_err(|_| SpellItemError::Rejected("Creature field ray Map qualification"))?;
-        let address = SpellGroundTarget::for_native_tile_read(room, runtime, ray)
-            .map_err(SpellItemError::Rejected)?;
+        let address = owner.address(room, ray)?;
         let items = read_creature_scope_tile_in_transaction(tx, authority, &address).await?;
-        if tile.block_projectile() || items.items.iter().any(|i| i.blocks_projectile) {
+        if tile.block_projectile || items.items.iter().any(|i| i.blocks_projectile) {
             return Err(SpellItemError::Rejected("Creature field ray blocked"));
         }
     }
@@ -1061,17 +1077,14 @@ async fn prepare_creature_source_fields_in_transaction<
         if !positions.insert((pos.x, pos.y, pos.floor)) {
             return Err(SpellItemError::Rejected("Creature field duplicate tile"));
         }
-        let tile =
-            crate::durability::native_world_read::qualified_creature_source_tile_in_transaction(
-                tx, authority, room, runtime, objects, pos,
-            )
+        let Some(tile) = owner
+            .probe(tx, authority, room, pos)
             .await
-            .map_err(|_| SpellItemError::Rejected("Creature field tile qualification"))?;
-        if !tile.ground_present()
-            || tile.block_solid()
-            || tile.floor_change()
-            || tile.protection_zone()
-        {
+            .map_err(|_| SpellItemError::Rejected("Creature field tile qualification"))?
+        else {
+            continue;
+        };
+        if !tile.ground_present || tile.block_solid || tile.floor_change || tile.protection_zone {
             continue;
         }
         for (ray, exempt) in
@@ -1081,21 +1094,18 @@ async fn prepare_creature_source_fields_in_transaction<
             if exempt {
                 continue;
             }
-            let sight = crate::durability::native_world_read::qualified_creature_source_tile_in_transaction(
-                tx, authority, room, runtime, objects, ray,
-            )
-            .await
-            .map_err(|_| SpellItemError::Rejected("Creature area ray Map qualification"))?;
-            let ray_address = SpellGroundTarget::for_native_tile_read(room, runtime, ray)
-                .map_err(SpellItemError::Rejected)?;
+            let sight = owner
+                .tile(tx, authority, room, ray)
+                .await
+                .map_err(|_| SpellItemError::Rejected("Creature area ray Map qualification"))?;
+            let ray_address = owner.address(room, ray)?;
             let blockers =
                 read_creature_scope_tile_in_transaction(tx, authority, &ray_address).await?;
-            if sight.block_projectile() || blockers.items.iter().any(|i| i.blocks_projectile) {
+            if sight.block_projectile || blockers.items.iter().any(|i| i.blocks_projectile) {
                 continue 'footprint;
             }
         }
-        let address = SpellGroundTarget::for_native_tile_read(room, runtime, pos)
-            .map_err(SpellItemError::Rejected)?;
+        let address = owner.address(room, pos)?;
         let existing = read_creature_scope_tile_in_transaction(tx, authority, &address).await?;
         for current in existing.items {
             let current_policy = native
@@ -1169,9 +1179,8 @@ async fn prepare_creature_source_removals_in_transaction<
 >(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemScopeAuthority,
-    runtime: &crate::foundation::ChannelRuntimeV1,
+    owner: &CastOwner<'_, O>,
     room: &crate::content::QualifiedNativeEntryRoom,
-    objects: &O,
     _compiled: &crate::content::CompiledFirstProductionContent,
     native: &crate::content::native_gameplay::NativeGameplayState,
     cause: &CreatureGroundCause,
@@ -1210,62 +1219,96 @@ async fn prepare_creature_source_removals_in_transaction<
     };
     if *selection == ProjectV2RemoveItemsSelection::TopItemFirstTile {
         return prepare_creature_source_destroy_in_transaction(
-            tx, authority, runtime, room, objects, cause, proposal, items,
+            tx, authority, owner, room, cause, proposal, items,
         )
         .await;
     }
-    if items.iter().map(|r| r.key.as_str()).collect::<Vec<_>>()
-        != ["oteryn:item.tibia.i2130", "oteryn:item.tibia.i2129"]
-    {
-        return Err(SpellItemError::Rejected(
-            "source Anomaly ordered Item identities",
-        ));
-    }
-    let current = runtime
-        .read_actor_position(proposal.issuer)
-        .map_err(|_| SpellItemError::Rejected("Creature removal current caster"))?;
+    let drome = owner.drome(proposal);
+    let keys = items.iter().map(|r| r.key.as_str());
+    let offsets = if drome {
+        use crate::content::ProjectV2AbilityArea;
+        use crate::content::creature_attack_geometry::{Facing, offsets};
+        if !owner.same_drome_run(proposal)
+            || !keys.eq([
+                "oteryn:item.tibia.i2128",
+                "oteryn:item.tibia.i2129",
+                "oteryn:item.tibia.i2130",
+                "oteryn:item.tibia.i10181",
+                "oteryn:item.tibia.i10182",
+            ])
+        {
+            return Err(SpellItemError::Rejected("Drome field removal binding"));
+        }
+        let Some(
+            area @ ProjectV2AbilityArea::Circle {
+                radius_tiles: 2..=5,
+            },
+        ) = &details.area
+        else {
+            return Err(SpellItemError::Rejected("Drome field removal area"));
+        };
+        let mut positions = offsets(area, Facing::North)
+            .map_err(|_| SpellItemError::Rejected("Drome field removal offsets"))?;
+        positions.sort_unstable();
+        positions
+    } else {
+        if !keys.eq(["oteryn:item.tibia.i2130", "oteryn:item.tibia.i2129"]) {
+            return Err(SpellItemError::Rejected(
+                "source Anomaly ordered Item identities",
+            ));
+        }
+        (-1..=1)
+            .flat_map(|dx| (-1..=1).map(move |dy| (dx, dy)))
+            .collect()
+    };
+    let (current, _) = owner.positions(proposal)?;
     let fp = current.position();
     let mut operations = Vec::new();
     // Actual source x-major/y-minor, one first-listed Item per current tile.
-    for dx in -1i32..=1 {
-        for dy in -1i32..=1 {
-            let pos = crate::foundation::MovementLocalPosition {
-                x: fp
-                    .x
-                    .checked_add(dx)
-                    .ok_or(SpellItemError::Rejected("Creature removal x"))?,
-                y: fp
-                    .y
-                    .checked_add(dy)
-                    .ok_or(SpellItemError::Rejected("Creature removal y"))?,
-                floor: fp.floor,
-            };
-            let _tile = crate::durability::native_world_read::qualified_creature_source_tile_in_transaction(
-                tx, authority, room, runtime, objects, pos,
-            )
-            .await
-            .map_err(|_| SpellItemError::Rejected("Creature removal source tile qualification"))?;
-            let address = SpellGroundTarget::for_native_tile_read(room, runtime, pos)
-                .map_err(SpellItemError::Rejected)?;
-            let existing = read_creature_scope_tile_in_transaction(tx, authority, &address).await?;
-            let selected = items.iter().find_map(|wanted| {
-                existing.items.iter().find(|i| {
-                    i.definition.family == "Item"
-                        && i.definition.production_key == wanted.key
-                        && i.definition.revision_ref == wanted.revision
-                })
-            });
-            if let Some(selected) = selected {
-                operations.push(SpellItemOperation::RemoveGround(
-                    prepare_creature_scope_removal_in_transaction(
-                        tx,
-                        authority,
-                        &address,
-                        selected.item_instance_id,
-                    )
-                    .await?,
+    for (dx, dy) in offsets {
+        let pos = crate::foundation::MovementLocalPosition {
+            x: fp
+                .x
+                .checked_add(dx)
+                .ok_or(SpellItemError::Rejected("Creature removal x"))?,
+            y: fp
+                .y
+                .checked_add(dy)
+                .ok_or(SpellItemError::Rejected("Creature removal y"))?,
+            floor: fp.floor,
+        };
+        if drome && !owner.drome_tile(proposal, pos) {
+            continue;
+        }
+        match owner.tile(tx, authority, room, pos).await {
+            Ok(tile) if drome && tile.protection_zone => continue,
+            Ok(_) => {}
+            Err(CastTileRefusal::Missing) if drome => continue,
+            Err(_) => {
+                return Err(SpellItemError::Rejected(
+                    "Creature removal source tile qualification",
                 ));
             }
+        }
+        let address = owner.address(room, pos)?;
+        let existing = read_creature_scope_tile_in_transaction(tx, authority, &address).await?;
+        let selected = items.iter().find_map(|wanted| {
+            existing.items.iter().find(|i| {
+                i.definition.family == "Item"
+                    && i.definition.production_key == wanted.key
+                    && i.definition.revision_ref == wanted.revision
+            })
+        });
+        if let Some(selected) = selected {
+            operations.push(SpellItemOperation::RemoveGround(
+                prepare_creature_scope_removal_in_transaction(
+                    tx,
+                    authority,
+                    &address,
+                    selected.item_instance_id,
+                )
+                .await?,
+            ));
         }
     }
     Ok(PreparedCreatureGroundOperations {
@@ -1299,19 +1342,46 @@ pub async fn execute_creature_source_items_in_transaction<
     let cause = CreatureGroundCause::from_current_native_proposal(
         runtime, fence, stamp, compiled, native, creature, proposal,
     )?;
-    let guard = || {
-        let current = CreatureGroundCause::from_current_native_proposal(
-            runtime, fence, stamp, compiled, native, creature, proposal,
-        )?;
-        if current != cause {
-            return Err(SpellItemError::Rejected(
-                "Creature source current cause changed",
-            ));
-        }
-        Ok(())
-    };
-    if let Some(prior) =
-        reconcile_creature_ground_in_transaction(tx, authority, &cause, guard).await?
+    let owner = CastOwner::Live(LiveCastOwner {
+        runtime,
+        fence,
+        stamp,
+        objects,
+    });
+    execute_creature_cast_in_transaction(
+        tx,
+        authority,
+        &owner,
+        room,
+        (compiled, native),
+        (creature, proposal),
+        &cause,
+    )
+    .await
+}
+
+/// One cast's Ground change and receipt, for the live owner or a captured cast.
+async fn execute_creature_cast_in_transaction<
+    O: crate::durability::native_world_read::NativeWorldObjectRead + Sync + ?Sized,
+>(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemScopeAuthority,
+    owner: &CastOwner<'_, O>,
+    room: &crate::content::QualifiedNativeEntryRoom,
+    (compiled, native): (
+        &crate::content::CompiledFirstProductionContent,
+        &crate::content::native_gameplay::NativeGameplayState,
+    ),
+    (creature, proposal): (
+        &crate::content::ProjectV2DefinitionRef,
+        &ProfileAbilityProposal,
+    ),
+    cause: &CreatureGroundCause,
+) -> Result<CreatureGroundReceipt> {
+    if let Some(prior) = reconcile_creature_ground_in_transaction(tx, authority, cause, || {
+        owner.check(compiled, native, creature, proposal, cause)
+    })
+    .await?
     {
         return Ok(prior);
     }
@@ -1334,13 +1404,13 @@ pub async fn execute_creature_source_items_in_transaction<
     let prepared = match &effect.operation {
         crate::content::ProjectV2InlineEffectOperation::CreateItem { .. } => {
             prepare_creature_source_fields_in_transaction(
-                tx, authority, runtime, room, objects, compiled, native, &cause, proposal,
+                tx, authority, owner, room, compiled, native, cause, proposal,
             )
             .await?
         }
         crate::content::ProjectV2InlineEffectOperation::RemoveItems { .. } => {
             prepare_creature_source_removals_in_transaction(
-                tx, authority, runtime, room, objects, compiled, native, &cause, proposal,
+                tx, authority, owner, room, compiled, native, cause, proposal,
             )
             .await?
         }
@@ -1374,21 +1444,11 @@ pub async fn execute_creature_source_items_in_transaction<
     apply_creature_ground_in_transaction(
         tx,
         authority,
-        &cause,
+        cause,
         transaction,
         event,
         &prepared,
-        || {
-            let current = CreatureGroundCause::from_current_native_proposal(
-                runtime, fence, stamp, compiled, native, creature, proposal,
-            )?;
-            if current != cause {
-                return Err(SpellItemError::Rejected(
-                    "Creature source owner changed before physical write",
-                ));
-            }
-            Ok(())
-        },
+        || owner.check(compiled, native, creature, proposal, cause),
     )
     .await
 }
@@ -1576,9 +1636,8 @@ async fn prepare_creature_source_destroy_in_transaction<
 >(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemScopeAuthority,
-    runtime: &crate::foundation::ChannelRuntimeV1,
+    owner: &CastOwner<'_, O>,
     room: &crate::content::QualifiedNativeEntryRoom,
-    objects: &O,
     cause: &CreatureGroundCause,
     proposal: &ProfileAbilityProposal,
     items: &[crate::content::ProjectV2DefinitionRef],
@@ -1606,12 +1665,8 @@ async fn prepare_creature_source_destroy_in_transaction<
             "Destroy ordered source identities",
         ));
     }
-    let current = runtime
-        .read_actor_position(proposal.issuer)
-        .map_err(|_| SpellItemError::Rejected("Destroy current caster"))?;
-    let census = runtime
-        .positioned_actor_census()
-        .map_err(|_| SpellItemError::Rejected("Destroy current actor census"))?;
+    let (current, _) = owner.positions(proposal)?;
+    let occupied_tiles = owner.occupied(proposal)?;
     let origin = current.position();
     let mut witnesses = Vec::new();
     let mut addresses = Vec::new();
@@ -1638,25 +1693,15 @@ async fn prepare_creature_source_destroy_in_transaction<
                     .ok_or(SpellItemError::Rejected("Destroy y"))?,
                 floor: origin.floor,
             };
-            let tile = crate::durability::native_world_read::qualified_creature_source_tile_in_transaction(
-                tx, authority, room, runtime, objects, pos,
-            )
-            .await
-            .map_err(|_| SpellItemError::Rejected("Destroy current SourceMap tile"))?;
-            let address = SpellGroundTarget::for_native_tile_read(room, runtime, pos)
-                .map_err(SpellItemError::Rejected)?;
+            let tile = owner
+                .tile(tx, authority, room, pos)
+                .await
+                .map_err(|_| SpellItemError::Rejected("Destroy current SourceMap tile"))?;
+            let address = owner.address(room, pos)?;
             let snapshot = read_creature_scope_tile_in_transaction(tx, authority, &address).await?;
-            let occupied = census
-                .iter()
-                .any(|(_, snapshot, _)| snapshot.position() == pos)
-                || runtime
-                    .position_occupied_by_other(proposal.issuer, pos)
-                    .map_err(|_| {
-                        SpellItemError::Rejected("Destroy occupied or unknown reserved actor layer")
-                    })?;
-            let qualified = tile.qualified_tile();
+            let occupied = occupied_tiles.contains(&(pos.x, pos.y, pos.floor));
             let known = conservative_destroy_stack_is_known(
-                qualified.source_step().is_some() && qualified.top_source_ids().is_empty(),
+                tile.plain_stack,
                 occupied,
                 &listed,
                 &snapshot.items,
@@ -1692,9 +1737,6 @@ async fn prepare_creature_source_destroy_in_transaction<
             snapshots.push(snapshot);
         }
     }
-    runtime
-        .validate_positioned_actor_census(&census)
-        .map_err(|_| SpellItemError::Rejected("Destroy census changed"))?;
     let selected = plan_source_item_removals(
         crate::content::ProjectV2RemoveItemsSelection::TopItemFirstTile,
         &listed,
@@ -1885,7 +1927,8 @@ impl DurabilityRoot {
             native,
             scheduled,
         };
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
@@ -1910,6 +1953,64 @@ impl DurabilityRoot {
                             context.compiled,
                             context.native,
                             context.scheduled,
+                        )
+                        .await
+                    }
+                    .await;
+                    match outcome {
+                        Ok(receipt) => {
+                            commit_creature_item_owner_transaction(tx, deadline).await?;
+                            Ok(Ok(receipt))
+                        }
+                        Err(error) => Ok(Err(error)),
+                    }
+                })
+            })
+            .await?
+    }
+}
+
+impl DurabilityRoot {
+    /// Write one captured cast after its turn. No runtime, spell-state or object
+    /// guard is held; the transaction proves the scope and generation itself and
+    /// the cast's receipt makes a repeated write reconcile.
+    pub async fn commit_captured_creature_cast(
+        &self,
+        permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        room: &crate::content::QualifiedNativeEntryRoom,
+        native: &crate::content::native_gameplay::NativeGameplayState,
+        cast: &CapturedCreatureCast,
+    ) -> Result<CreatureGroundReceipt> {
+        let record = creature_item_recovery_record(recovery, self)?;
+        let node = node.clone();
+        let mut context = (permit, room, native, cast);
+        self.try_issue_semantic_pass()?
+            .run_with_context(&mut context, move |holder, deadline, context| {
+                Box::pin(async move {
+                    let (permit, room, native, cast) = *context;
+                    let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
+                    let cause = cast.cause();
+                    let outcome: Result<CreatureGroundReceipt> = async {
+                        let authority = assert_spell_item_scope_with_recovery(
+                            &mut tx,
+                            permit,
+                            &record,
+                            &node,
+                            cause.scope,
+                            cause.scope_generation,
+                        )
+                        .await?;
+                        let owner = CastOwner::<NoLocalObjects>::Captured(cast);
+                        execute_creature_cast_in_transaction(
+                            &mut tx,
+                            &authority,
+                            &owner,
+                            room,
+                            (room.compiled(), native),
+                            cast.parts(),
+                            cause,
                         )
                         .await
                     }

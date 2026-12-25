@@ -136,7 +136,7 @@ impl DurabilityRoot {
         let recovery = authority.record_for(self).map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         let catalogue = BlessingCatalogue::load().map_err(|_| DurabilityError::InvalidStoredState)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_observation_transaction(holder, deadline).await?;
             observe_recovery_fence(&mut tx, &recovery).await?;
             if observe_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
@@ -144,10 +144,11 @@ impl DurabilityRoot {
             }
             let keys: Vec<_> = catalogue.blessings.into_iter().map(|blessing| blessing.storage_key).collect();
             let rows: Vec<(String, bool, i16)> = sqlx::query_as(
-                "SELECT known.key, held.blessing_key IS NOT NULL, LEAST(COALESCE(store.copies, 0), 255)::smallint
+                "SELECT known.key, held.blessing_key IS NOT NULL, LEAST(COALESCE(store.copies, 0)+COALESCE(extra.remaining,0), 255)::smallint
                    FROM unnest($2::text[]) AS known(key)
               LEFT JOIN game_character_blessings held
                      ON held.character_id=encode($1,'hex')::uuid AND held.blessing_key=known.key
+              LEFT JOIN game_character_blessing_extra_charges extra ON extra.character_id=held.character_id AND extra.blessing_key=known.key
               LEFT JOIN game_character_store_blessing_copies store
                      ON store.character_id=encode($1,'hex')::uuid AND store.blessing_key=known.key
                ORDER BY known.key COLLATE \"C\""
@@ -176,7 +177,7 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         let root = self.clone();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move {
             let mut tx=begin_observation_transaction(holder,deadline).await?;observe_recovery_fence(&mut tx,&recovery).await?;
             if observe_item_only_fence(&mut tx,&fence.item_fence(),&node).await?.is_err(){return Ok(Err(CharacterProgressionError::AuthorityRejected));}
             let row=sqlx::query("SELECT p.level,p.total_experience,b.vocation, \
@@ -215,9 +216,9 @@ impl DurabilityRoot {
                      WHERE character_id=encode($1,'hex')::uuid AND cause_kind=3 \
                      ORDER BY committed_character_revision DESC LIMIT 20) UNION ALL \
                     (SELECT committed_character_revision, committed_at, false AS acquired, \
-                     ARRAY(SELECT k FROM unnest(blessings_before) k WHERE NOT k=ANY(blessings_after) ORDER BY k COLLATE \"C\") AS blessings \
+                     ARRAY(SELECT k FROM unnest(blessings_before) k WHERE NOT k=ANY(blessings_after) OR k=ANY(stacked_blessings_consumed) ORDER BY k COLLATE \"C\") AS blessings \
                      FROM game_character_death_receipts \
-                     WHERE character_id=encode($1,'hex')::uuid AND blessings_before<>blessings_after \
+                     WHERE character_id=encode($1,'hex')::uuid AND (blessings_before<>blessings_after OR cardinality(stacked_blessings_consumed)>0) \
                      ORDER BY committed_character_revision DESC LIMIT 20)) events \
                      ORDER BY committed_character_revision DESC LIMIT 20")
                     .bind(fence.character_id.as_bytes().as_slice()).fetch_all(&mut *tx).await?;

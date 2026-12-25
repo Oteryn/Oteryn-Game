@@ -8,6 +8,7 @@ use crate::foundation::{CommandId, CommandRef};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
 use crate::gameplay_transport::store::claim::LOSE_RETRIEVAL_ACK;
+use crate::gameplay_transport::{ROPE_HOLDER_REGISTRATIONS, RopeHolderRegistration};
 use crate::native_admission_source::store::StoreClient;
 use oteryn_protocol_oteryn::{CommandStatus, store as wire};
 use std::sync::{Arc, Mutex};
@@ -433,11 +434,14 @@ fn purchase_fault_case(fault: PurchaseFault) -> TestResult {
             }),
             "oteryn-game/store-consumer".into(),
         ))));
-        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-            owner.offered_capabilities(),
-            &[wire::CAPABILITY_STORE_V1],
-        )
-        .ok_or("Store selection")?;
+        // The negotiated extension must also keep an unresolved paid attempt open.
+        let mut capabilities = vec![wire::CAPABILITY_STORE_V1];
+        if matches!(fault, PurchaseFault::ForegroundAnswer) {
+            capabilities.push(wire::CAPABILITY_STORE_PAID_AWAITING_DELIVERY_V1);
+        }
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(owner.offered_capabilities(), &capabilities)
+                .ok_or("Store selection")?;
 
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4) ON CONFLICT DO NOTHING")
             .bind(admitted.world_id.as_bytes().as_slice()).bind(admitted.channel_id.as_bytes().as_slice()).execute(&h.pool).await?;
@@ -1115,16 +1119,25 @@ fn store_token_noncommit_case(timeout: bool) -> TestResult {
             let barrier = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
             let probe = async {
                 barrier.0.notified().await;
-                sqlx::query("ALTER TABLE store_purchase_requests RENAME TO unreadable_purchase_requests")
-                    .execute(&h.pool).await?;
-                barrier.1.notify_one();
-                Ok::<_, Box<dyn std::error::Error>>(())
+                let renamed = sqlx::query("ALTER TABLE store_purchase_requests RENAME TO unreadable_purchase_requests")
+                    .execute(&h.pool).await;
+                if let Err(error) = renamed {
+                    return error;
+                }
+                // The purchase repeats a proof read that met a busy holder, so every turn passes.
+                loop {
+                    barrier.1.notify_one();
+                    barrier.0.notified().await;
+                }
             };
             let serving = NONCOMMIT_PROBE_BARRIER.scope(
                 Arc::clone(&barrier), serve(&owner, &mut admitted, &commands),
             );
-            let (replies, ()) = tokio::time::timeout(Duration::from_secs(10), async {
-                tokio::try_join!(serving, probe)
+            let replies = tokio::time::timeout(Duration::from_secs(10), async {
+                tokio::select! {
+                    replies = serving => replies,
+                    error = probe => Err(error.into()),
+                }
             }).await??;
             sqlx::query("ALTER TABLE unreadable_purchase_requests RENAME TO store_purchase_requests")
                 .execute(&h.pool).await?;
@@ -1383,11 +1396,13 @@ fn store_purchase_issued_holder_redispatch_preserves_owner_after_fence_read_fail
             CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
         );
         let probe = Arc::new(crate::gameplay_transport::store::StoreRedispatchProbe::default());
+        let (registered, mut registrations) = tokio::sync::mpsc::unbounded_channel();
         let replies = {
-            let mut serving = std::pin::pin!(
+            let mut serving = std::pin::pin!(ROPE_HOLDER_REGISTRATIONS.scope(
+                registered,
                 crate::gameplay_transport::store::STORE_REDISPATCH_PROBE
-                    .scope(probe.clone(), serve_open(&owner, &mut admitted, &commands),)
-            );
+                    .scope(probe.clone(), serve_open(&owner, &mut admitted, &commands)),
+            ));
             tokio::select! {
                 result = &mut serving => return Err(format!("purchase ended before send barrier: {result:?}").into()),
                 result = tokio::time::timeout(Duration::from_secs(10), probe.answer_issued.notified()) => result?,
@@ -1404,11 +1419,24 @@ fn store_purchase_issued_holder_redispatch_preserves_owner_after_fence_read_fail
                 result = &mut serving => return Err(format!("issued command ended before refused checkout: {result:?}").into()),
                 result = tokio::time::timeout(Duration::from_secs(10), probe.answer_refused.notified()) => result?,
             }
-            // Return the pass promptly after the actual Busy conversion. On wake,
-            // the shared Channel gate sends issued non-item commands to receipt
-            // recovery instead of invoking the foreground Store handler again.
-            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
             probe.continue_refused.notify_one();
+            // The purchase itself waits one command window for the holder. Keep the pass
+            // until that window ends and the connection parks the command. On wake, the
+            // shared Channel gate sends issued non-item commands to receipt recovery
+            // instead of invoking the foreground Store handler again.
+            loop {
+                tokio::select! {
+                    result = &mut serving => return Err(format!("issued command ended before it parked: {result:?}").into()),
+                    registration = tokio::time::timeout(Duration::from_secs(10), registrations.recv()) => {
+                        if registration?.ok_or("holder registrations closed")? == RopeHolderRegistration::Command {
+                            break;
+                        }
+                    }
+                }
+            }
+            // A pass that outlived its deadline retires the holder; readiness replaces it.
+            let _ = held.run(|_, _| Box::pin(async { Ok(()) })).await;
+            super::maintain_authority_ready(&owner).await;
             tokio::time::timeout(Duration::from_secs(30), &mut serving).await??
         };
         assert!(

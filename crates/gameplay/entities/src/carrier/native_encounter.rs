@@ -49,7 +49,8 @@ impl ChannelRuntimeV1 {
         key: &str,
     ) -> Result<(), CarrierError> {
         self.owner_fence()?;
-        if !self.matches_live_creature_identity(actor, key.as_bytes())
+        if self.operator_spawn_id(actor).is_some()
+            || !self.matches_live_creature_identity(actor, key.as_bytes())
             || self.native_summon_master(actor).is_some()
             || self
                 .companion_snapshot(actor)
@@ -69,6 +70,32 @@ impl ChannelRuntimeV1 {
     ) -> Result<(), CarrierError> {
         self.check_mount_taming_subject(actor, key)?;
         self.carrier.remove(&self.continuity, actor.0).map(|_| ())
+    }
+
+    /// Realize one domestic Horse Station actor during Channel boot. A
+    /// one-shot source has no native home-spawn or automatic respawn entry.
+    pub fn place_horse_station_boot_creature(
+        &mut self,
+        creature: &str,
+        at: MovementLocalPosition,
+        map_admits: impl FnOnce(&ChannelRuntimeV1, MovementLocalPosition) -> Option<bool>,
+    ) -> Result<ExactActorRef, EncounterSpawnError> {
+        use EncounterSpawnError as E;
+        self.owner_fence().map_err(E::Native)?;
+        if !matches!(
+            creature,
+            "oteryn:creature.horse" | "oteryn:creature.grey_horse" | "oteryn:creature.brown_horse"
+        ) {
+            return Err(E::Native(CarrierError::InvalidSpawnDefinition));
+        }
+        let policy = self.companion_policy(creature).map_err(E::Native)?;
+        self.admit_native_masterless_at(
+            creature,
+            policy.definition_revision.as_str(),
+            self.content_pin().server_artifact_digest(),
+            at,
+            map_admits,
+        )
     }
 
     /// Immediate masterless source spawn, through the same physical admission/position/policy
@@ -258,7 +285,8 @@ impl ChannelRuntimeV1 {
         }
         // `CREATUREAI0-RL-04` (Codex 4242954089), as for native summons: it replaces the D57
         // envelope of 64 live creatures.
-        if self.carrier.occupied.len() >= CREATUREAI0_CREATURE_ACTORS_PER_CHANNEL_MAX
+        if self.carrier.occupied_or_operator_reserved()
+            >= CREATUREAI0_CREATURE_ACTORS_PER_CHANNEL_MAX
             || (!source_occupied_allowed && !self.native_summon_cell_free(at))
         {
             return Err(E::Native(CarrierError::CapacityExceeded));

@@ -5,7 +5,10 @@ use crate::durability::creature_source_items::{
     PreparedSourceCreatureItem, SourceCreatureGroundStep, SourceCreatureGroundTile,
     SourceGroundStep, SourceGroundStepKind,
 };
+use crate::durability::quest_state::escort::EscortStep;
 use crate::foundation::SourceActorReservation;
+use crate::map::view::{MapFacts, placement_key};
+use oteryn_gameplay_entities::carrier::runtime_actor_source_reservation::ScopeCreatureReservationProof;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -34,7 +37,7 @@ impl std::fmt::Debug for SourceCreatureStepQueue {
 
 #[derive(Clone)]
 pub struct PendingSourceCreatureStep {
-    proof: Arc<SourceCreatureGroundStep>,
+    proof: StepProof,
     reservation: SourceActorReservation,
     inputs: Arc<Vec<SourceGroundStep>>,
     cursor: usize,
@@ -43,16 +46,61 @@ pub struct PendingSourceCreatureStep {
     following: Option<special_movement::PreparedStepIn>,
     parent: Option<SourceCreatureStepParent>,
 }
+#[derive(Clone)]
+enum StepProof {
+    Ground(Arc<SourceCreatureGroundStep>),
+    Escort(Arc<EscortStep>),
+}
+
+impl StepProof {
+    fn same_occurrence(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Ground(a), Self::Ground(b)) => Arc::ptr_eq(a, b),
+            (Self::Escort(a), Self::Escort(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+
+    fn as_reservation(&self) -> &dyn ScopeCreatureReservationProof {
+        match self {
+            Self::Ground(step) => step.as_ref(),
+            Self::Escort(step) => step.as_ref(),
+        }
+    }
+    fn observed_us(&self) -> Option<u64> {
+        match self {
+            Self::Ground(step) => step.observed_us(),
+            Self::Escort(step) => step.observed_us(),
+        }
+    }
+    fn actor(&self) -> ExactActorRef {
+        match self {
+            Self::Ground(step) => step.actor(),
+            Self::Escort(step) => step.actor(),
+        }
+    }
+}
+
 impl std::fmt::Debug for PendingSourceCreatureStep {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("PendingSourceCreatureStep")
-            .field("binding", &self.proof.binding())
+            .field(
+                "binding",
+                &self.proof.as_reservation().source_binding_digest(),
+            )
             .field("cursor", &self.cursor)
             .finish_non_exhaustive()
     }
 }
 impl PendingSourceCreatureStep {
+    pub fn escort(&self) -> Option<&EscortStep> {
+        match &self.proof {
+            StepProof::Escort(step) => Some(step),
+            StepProof::Ground(_) => None,
+        }
+    }
+
     pub fn input(&self) -> Option<&SourceGroundStep> {
         self.inputs.get(self.cursor)
     }
@@ -60,7 +108,7 @@ impl PendingSourceCreatureStep {
 
 pub(super) struct PreparedSourceCreatureStep<'a> {
     queue: MutexGuard<'a, VecDeque<PendingSourceCreatureStep>>,
-    proof: Arc<SourceCreatureGroundStep>,
+    proof: StepProof,
     reservation: SourceActorReservation,
     inputs: Arc<Vec<SourceGroundStep>>,
     templates: Vec<PreparedSourceCreatureItem>,
@@ -91,11 +139,13 @@ impl SourceCreatureStepQueue {
         let Some(pending) = queue.front() else {
             return Ok(false);
         };
-        if !Arc::ptr_eq(&pending.proof, &expected.proof) || pending.cursor != expected.cursor {
+        if !pending.proof.same_occurrence(&expected.proof) || pending.cursor != expected.cursor {
             return Ok(false);
         }
-        runtime
-            .validate_scope_creature_reservation(&pending.reservation, pending.proof.as_ref())?;
+        runtime.validate_scope_creature_reservation(
+            &pending.reservation,
+            pending.proof.as_reservation(),
+        )?;
         Ok(true)
     }
     pub fn pending_items(&self) -> Result<usize, CarrierError> {
@@ -105,7 +155,10 @@ impl SourceCreatureStepQueue {
             .iter()
             .try_fold(0usize, |count, pending| {
                 count
-                    .checked_add(pending.inputs.len().saturating_sub(pending.cursor))
+                    .checked_add(
+                        pending.inputs.len().saturating_sub(pending.cursor)
+                            + usize::from(pending.escort().is_some()),
+                    )
                     .ok_or(CarrierError::CapacityArithmeticOverflow)
             })
     }
@@ -122,8 +175,10 @@ impl SourceCreatureStepQueue {
         let Some(pending) = queue.front() else {
             return Ok(None);
         };
-        runtime
-            .validate_scope_creature_reservation(&pending.reservation, pending.proof.as_ref())?;
+        runtime.validate_scope_creature_reservation(
+            &pending.reservation,
+            pending.proof.as_reservation(),
+        )?;
         pending
             .proof
             .observed_us()
@@ -150,8 +205,10 @@ impl SourceCreatureStepQueue {
         let Some(pending) = queue.front() else {
             return Ok(false);
         };
-        runtime
-            .validate_scope_creature_reservation(&pending.reservation, pending.proof.as_ref())?;
+        runtime.validate_scope_creature_reservation(
+            &pending.reservation,
+            pending.proof.as_reservation(),
+        )?;
         Ok(pending
             .parent
             .as_ref()
@@ -162,37 +219,45 @@ impl SourceCreatureStepQueue {
         &'a self,
         runtime: &ChannelRuntimeV1,
         cells: &NativeEntryMovementCells,
-        tile: Arc<SourceCreatureGroundTile>,
-        actor: ExactActorRef,
-        before: MovementPositionSnapshot,
+        proof: StepProof,
         parent: Option<SourceCreatureStepParent>,
     ) -> Result<PreparedSourceCreatureStep<'a>, MovementError> {
         let mut queue = self
             .pending
             .lock()
             .map_err(|_| MovementError::NotQualified)?;
-        let proof = SourceCreatureGroundStep::prepare(runtime, tile, actor, before)
-            .ok_or(MovementError::NotQualified)?;
         if !queue.is_empty() {
             return Err(MovementError::NotQualified);
         }
         queue
             .try_reserve(1)
             .map_err(|_| MovementError::NotQualified)?;
+        let (templates, following) = match &proof {
+            StepProof::Ground(step) => (
+                step.prepare_item_inputs(),
+                (!step.stops_dispatch())
+                    .then(|| {
+                        special_movement::prepare_step_in(
+                            runtime,
+                            cells,
+                            step.actor(),
+                            step.position(),
+                        )
+                    })
+                    .flatten(),
+            ),
+            StepProof::Escort(_) => (Vec::new(), None),
+        };
         let mut inputs = Vec::new();
         inputs
-            .try_reserve_exact(proof.item_count())
+            .try_reserve_exact(templates.len())
             .map_err(|_| MovementError::NotQualified)?;
-        let templates = proof.prepare_item_inputs();
-        let following = (!proof.stops_dispatch())
-            .then(|| special_movement::prepare_step_in(runtime, cells, actor, proof.position()))
-            .flatten();
         let reservation = runtime
-            .prepare_scope_creature_reservation(&proof)
+            .prepare_scope_creature_reservation(proof.as_reservation())
             .map_err(MovementError::Actor)?;
         Ok(PreparedSourceCreatureStep {
             queue,
-            proof: Arc::new(proof),
+            proof,
             reservation,
             inputs: Arc::new(inputs),
             templates,
@@ -200,6 +265,39 @@ impl SourceCreatureStepQueue {
             following,
             parent,
         })
+    }
+
+    pub fn publish_known_escort_outcome(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        expected: &PendingSourceCreatureStep,
+    ) -> Result<(), CarrierError> {
+        let mut queue = self
+            .pending
+            .lock()
+            .map_err(|_| CarrierError::PlanConflict)?;
+        let pending = queue.front().ok_or(CarrierError::PlanConflict)?;
+        if !pending.proof.same_occurrence(&expected.proof) {
+            return Err(CarrierError::PlanConflict);
+        }
+        let step = pending.escort().ok_or(CarrierError::PlanConflict)?;
+        runtime.remove_scope_creature_after_observed_outcome(
+            pending.reservation.clone(),
+            pending.proof.as_reservation(),
+            step.actor(),
+            &step.rule().creature,
+            step.content(),
+        )?;
+        if let NativeMovementCollisionIndex::Bundle(collision) = pending.cells.index()
+            && let Some(position) = tile_position(step.destination())
+        {
+            collision
+                .map()
+                .facts
+                .emit_movement_effect(position, step.rule().effect);
+        }
+        queue.pop_front();
+        Ok(())
     }
 
     /// Called only after the same original physical Item writer returned a
@@ -215,7 +313,7 @@ impl SourceCreatureStepQueue {
             .lock()
             .map_err(|_| CarrierError::PlanConflict)?;
         let pending = queue.front_mut().ok_or(CarrierError::PlanConflict)?;
-        if !Arc::ptr_eq(&pending.proof, &expected.proof)
+        if !pending.proof.same_occurrence(&expected.proof)
             || pending.cursor != expected.cursor
             || pending.input().map(SourceGroundStep::binding)
                 != expected.input().map(SourceGroundStep::binding)
@@ -223,30 +321,35 @@ impl SourceCreatureStepQueue {
         {
             return Err(CarrierError::PlanConflict);
         }
-        runtime
-            .validate_scope_creature_reservation(&pending.reservation, pending.proof.as_ref())?;
+        runtime.validate_scope_creature_reservation(
+            &pending.reservation,
+            pending.proof.as_reservation(),
+        )?;
         let complete = pending.cursor + 1 == pending.inputs.len();
         let any_removed = pending.removed || removed;
+        let StepProof::Ground(step) = &pending.proof else {
+            return Err(CarrierError::PlanConflict);
+        };
         if complete {
-            if any_removed && pending.proof.removes_creature() {
+            if any_removed && step.removes_creature() {
                 // Lua removes the Splinter administratively. The following
                 // transform of the already removed Item is a C++ no-op: no33950.
                 runtime.remove_scope_creature_after_observed_outcome(
                     pending.reservation.clone(),
-                    pending.proof.as_ref(),
-                    pending.proof.actor(),
-                    pending.proof.definition_key(),
-                    pending.proof.content_digest(),
+                    pending.proof.as_reservation(),
+                    step.actor(),
+                    step.definition_key(),
+                    step.content_digest(),
                 )?;
             } else {
                 runtime.release_scope_creatures_after_observed_outcome(
                     pending.reservation.clone(),
-                    pending.proof.as_ref(),
+                    pending.proof.as_reservation(),
                 )?;
             }
         }
         if removed && let NativeMovementCollisionIndex::Bundle(collision) = pending.cells.index() {
-            let at = pending.proof.position();
+            let at = step.position();
             if let (Ok(x), Ok(y), Some(floor)) = (
                 u16::try_from(at.x),
                 u16::try_from(at.y),
@@ -284,27 +387,38 @@ impl PreparedSourceCreatureStep<'_> {
         // The first original callback returned nil for this nonplayer. This
         // is a synchronous refusal, with no Item write or uncertain outcome;
         // no later original callback may be selected from the same movement.
-        if self.templates.is_empty() {
+        if self.templates.is_empty() && matches!(&self.proof, StepProof::Ground(_)) {
             return;
         }
-        let proof = Arc::get_mut(&mut self.proof).expect("unpublished unique Creature STEP proof");
         let movement = runtime
-            .committed_movement_occurrence(proof.actor())
+            .committed_movement_occurrence(self.proof.actor())
             .expect("successful native position commit actor")
             .expect("successful native translation occurrence");
-        proof
-            .bind_committed_movement(runtime, movement)
-            .expect("same committed original destination");
+        match &mut self.proof {
+            StepProof::Ground(step) => {
+                Arc::get_mut(step).and_then(|step| step.bind_committed_movement(runtime, movement))
+            }
+            StepProof::Escort(step) => {
+                Arc::get_mut(step).and_then(|step| step.bind_movement(movement))
+            }
+        }
+        .expect("same committed original destination");
         runtime
-            .reserve_scope_creatures_after_committed_step(&mut self.reservation, proof, movement)
+            .reserve_scope_creatures_after_committed_step(
+                &mut self.reservation,
+                self.proof.as_reservation(),
+                movement,
+            )
             .expect("only the actual position and tile order changed after preflight");
         let inputs = Arc::get_mut(&mut self.inputs).expect("unpublished unique Item cohort");
-        for template in self.templates {
-            inputs.push(
-                template
-                    .bind(proof)
-                    .expect("preallocated exact committed Item input"),
-            );
+        if let StepProof::Ground(step) = &self.proof {
+            for template in self.templates {
+                inputs.push(
+                    template
+                        .bind(step)
+                        .expect("preallocated exact committed Item input"),
+                );
+            }
         }
         self.queue.push_back(PendingSourceCreatureStep {
             proof: self.proof,
@@ -339,24 +453,59 @@ impl MonsterMap {
         let Some((queue, _)) = &self.source_steps.binding else {
             return Ok(None);
         };
-        let Some(tile) =
+        let proof = if let Some(tile) =
             self.source_steps
                 .tiles
                 .get(&(destination.x, destination.y, destination.floor))
-        else {
+        {
+            StepProof::Ground(Arc::new(
+                SourceCreatureGroundStep::prepare(runtime, Arc::clone(tile), actor, before)
+                    .ok_or(MovementError::NotQualified)?,
+            ))
+        } else if let Some(escort) = escort_ground(cells, destination)
+            .and_then(|ground| EscortStep::prepare(runtime, actor, before, destination, ground))
+        {
+            StepProof::Escort(Arc::new(escort))
+        } else {
             return Ok(None);
         };
         queue
-            .prepare(
-                runtime,
-                cells,
-                Arc::clone(tile),
-                actor,
-                before,
-                self.source_steps.parent.clone(),
-            )
+            .prepare(runtime, cells, proof, self.source_steps.parent.clone())
             .map(Some)
     }
+}
+
+fn tile_position(at: MovementLocalPosition) -> Option<crate::map::overlay::TilePos> {
+    Some(crate::map::overlay::TilePos {
+        x: at.x.try_into().ok()?,
+        y: at.y.try_into().ok()?,
+        floor: i8::try_from(at.floor).ok()?.checked_neg()?,
+    })
+}
+
+fn escort_ground(cells: &NativeEntryMovementCells, at: MovementLocalPosition) -> Option<u16> {
+    let NativeMovementCollisionIndex::Bundle(collision) = cells.index() else {
+        return None;
+    };
+    let pos = tile_position(at)?;
+    let rules = oteryn_gameplay_quests::quest::world_callbacks::escort::rules().ok()?;
+    let at = oteryn_gameplay_quests::quest::world_callbacks::Position {
+        x: pos.x,
+        y: pos.y,
+        floor: pos.floor,
+    };
+    if !rules.iter().any(|rule| rule.positions.contains(&at)) {
+        return None;
+    }
+    let map = collision.map();
+    let key = placement_key(pos, 0)?;
+    let base = map.overlay.base().tile(pos.x, pos.y, pos.floor)?;
+    if map.facts.house_tile(pos) || map.facts.base_hidden(key) {
+        return None;
+    }
+    map.facts
+        .base_entry(pos, 0, *base.ids().first()?)
+        .map(|entry| entry.appearance_id)
 }
 
 impl CurrentMonsterMap<'_, '_> {
@@ -431,13 +580,20 @@ impl CurrentMonsterMap<'_, '_> {
         }) {
             return Ok(None);
         }
+        let reset_epoch = *reset_epoch;
+        let (room, content) = (self.room, self.content);
+        let Some((tx, authority)) = self.database() else {
+            return Err(SpellItemError::Rejected(
+                "source ground step needs its rows",
+            ));
+        };
         let tile = SourceCreatureGroundTile::read_in_transaction(
-            self.tx,
-            self.authority,
+            tx,
+            authority,
             runtime,
-            self.room,
-            self.content,
-            *reset_epoch,
+            room,
+            content,
+            reset_epoch,
             at,
         )
         .await?;

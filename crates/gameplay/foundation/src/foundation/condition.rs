@@ -14,6 +14,17 @@
 mod historical_source;
 pub use historical_source::ConditionHistoricalSource;
 
+struct TickClock {
+    now: u64,
+    pass_at: u64,
+}
+
+impl From<u64> for TickClock {
+    fn from(now: u64) -> Self {
+        Self { now, pass_at: now }
+    }
+}
+
 enum TickSelection<'a, S> {
     All,
     SourceApplication(&'a dyn Fn(&ConditionProvenance<S>) -> bool),
@@ -58,7 +69,7 @@ pub const COND0_RL_02_MIN_TICK_INTERVAL_MS: u32 = 1_000;
 /// `COND0-RL-03`: damage ticks per actor per simulation tick. The store also counts regeneration
 /// ticks against it, so a catch-up of any tick kind is bounded per pass (`RUN_EACH_BOUNDED`).
 pub const COND0_RL_03_DAMAGE_TICKS_PER_SIM_TICK: usize = 4;
-/// ITEM-USE-0 §6.1: the food time cap (a parity value, not a resource limit).
+/// Crystal foods.lua:145: a meal that reaches this threshold while fed is refused.
 pub const FOOD_REGENERATION_CAP_MS: u32 = 1_200_000;
 /// §3: paralysis never takes speed below this.
 pub const PARALYSIS_SPEED_FLOOR: i64 = 40;
@@ -74,7 +85,8 @@ const MICROS_PER_MS: u64 = 1_000;
 use oteryn_gameplay_domain::domain::condition::attributes::AttributeModifiers;
 use oteryn_gameplay_domain::domain::condition::{
     ConditionGate, ConditionRefusal, ConditionType, ConditionValues, ConflictKey, DotElement,
-    DotSequenceStep, MAX_DOT_SEQUENCE_STEPS, SpeedRange, StatusKind,
+    DotSequenceStep, FOOD_REGENERATION_MAX_DURATION_MS, MAX_DOT_SEQUENCE_STEPS, SpeedRange,
+    StatusKind,
 };
 #[cfg(test)]
 use oteryn_gameplay_domain::domain::condition::{ExactSpeedRatio, RationalSpeedRange};
@@ -244,7 +256,10 @@ impl ConditionDefinition {
                 ConditionValues::FoodRegeneration {
                     added_ms,
                     interval_ms,
-                } => added_ms > 0 && interval_ok(interval_ms),
+                } => {
+                    (1..=FOOD_REGENERATION_MAX_DURATION_MS).contains(&added_ms)
+                        && interval_ok(interval_ms)
+                }
                 ConditionValues::Recovery {
                     duration_ms,
                     interval_ms,
@@ -784,11 +799,21 @@ struct CleanseImmunity {
     until: u64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct OutfitOverlay {
+    starts_at: u64,
+    ends_at: u64,
+    look_type: u32,
+    appearance: crate::domain::appearance::AppearanceSelection<String>,
+}
+
 /// The per-actor store.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConditionStore<S> {
     /// Sorted by sequence.
     instances: Vec<ConditionInstance<S>>,
+    /// A scripted visual override with its own deadline and no logout persistence.
+    outfit_overlay: Option<Box<OutfitOverlay>>,
     /// At most one immunity per closed conflict key; actor movement retains this same store.
     cleanse_immunities: Vec<CleanseImmunity>,
     /// EQUIP-0 §4: ephemeral equipped suppressions, retained when death clears instances.
@@ -806,6 +831,7 @@ impl<S> Default for ConditionStore<S> {
     fn default() -> Self {
         Self {
             instances: Vec::new(),
+            outfit_overlay: None,
             cleanse_immunities: Vec::new(),
             suppressed: std::collections::BTreeSet::new(),
             next_sequence: 0,
@@ -892,6 +918,11 @@ impl<S: Clone> ConditionStore<S> {
             .is_some_and(|instance| instance.ends_at.is_some_and(|end| now < end))
     }
 
+    /// Periodic turns consume ticks and retire expired instances and cleanse immunities.
+    pub fn has_periodic_state(&self) -> bool {
+        !self.instances.is_empty() || !self.cleanse_immunities.is_empty()
+    }
+
     pub fn instances(&self) -> &[ConditionInstance<S>] {
         &self.instances
     }
@@ -948,6 +979,7 @@ impl<S: Clone> ConditionStore<S> {
         self.instances
             .iter()
             .filter_map(ConditionInstance::non_ticking_ends_at)
+            .chain(self.outfit_overlay.iter().map(|outfit| outfit.ends_at))
             .chain(
                 self.cleanse_immunities
                     .iter()
@@ -964,7 +996,47 @@ impl<S: Clone> ConditionStore<S> {
             .retain(|instance| instance.non_ticking_ends_at().is_none_or(|end| now < end));
         self.cleanse_immunities
             .retain(|immunity| now < immunity.until);
-        before != (self.instances.len(), self.cleanse_immunities.len())
+        let outfit_expired = self.expire_outfit_overlay(now);
+        outfit_expired || before != (self.instances.len(), self.cleanse_immunities.len())
+    }
+
+    /// Temporarily display a qualified outfit while any underlying condition keeps its timer.
+    pub fn overlay_outfit(
+        &mut self,
+        look_type: u32,
+        appearance: crate::domain::appearance::AppearanceSelection<String>,
+        duration_ms: u32,
+        now: u64,
+    ) -> Result<(), ConditionRefusal> {
+        if look_type == 0
+            || appearance.outfit_key.is_empty()
+            || duration_ms == 0
+            || !self.accepts_time(now)
+        {
+            return Err(ConditionRefusal::ArithmeticBounds);
+        }
+        let ends_at = now
+            .checked_add(u64::from(duration_ms) * MICROS_PER_MS)
+            .ok_or(ConditionRefusal::TimeOverflow)?;
+        self.outfit_overlay = Some(Box::new(OutfitOverlay {
+            starts_at: now,
+            ends_at,
+            look_type,
+            appearance,
+        }));
+        Ok(())
+    }
+
+    fn expire_outfit_overlay(&mut self, now: u64) -> bool {
+        if self
+            .outfit_overlay
+            .as_ref()
+            .is_some_and(|outfit| now >= outfit.ends_at)
+        {
+            self.outfit_overlay = None;
+            return true;
+        }
+        false
     }
 
     /// One application at admission (§3, §3.1, §6.1). The provenance is frozen here (§3.2): the
@@ -1074,7 +1146,10 @@ impl<S: Clone> ConditionStore<S> {
             | ConditionValues::Outfit { duration_ms, .. } => duration_ms,
             ConditionValues::DamageOverTime { interval_ms, .. }
             | ConditionValues::Agony { interval_ms, .. } => interval_ms,
-            ConditionValues::FoodRegeneration { .. } => FOOD_REGENERATION_CAP_MS,
+            ConditionValues::FoodRegeneration {
+                added_ms,
+                interval_ms,
+            } => added_ms.max(interval_ms),
         };
         let bound_ms = if definition.permanent_outfit {
             0
@@ -1324,17 +1399,28 @@ impl<S: Clone> ConditionStore<S> {
                 interval_ms,
             } => {
                 let remaining = existing.map_or(0, |existing| existing.remaining_at(now));
+                if let Some(existing) = existing.filter(|_| remaining > 0) {
+                    instance.started_at = existing.started_at;
+                }
                 let total = remaining
                     .checked_add(ms(added_ms))
                     .ok_or(ConditionRefusal::TimeOverflow)?;
-                if total >= ms(FOOD_REGENERATION_CAP_MS) {
+                if remaining > 0 && total >= ms(FOOD_REGENERATION_CAP_MS) {
                     return Err(ConditionRefusal::Full);
                 }
                 instance.ends_at = Some(
                     now.checked_add(total)
                         .ok_or(ConditionRefusal::TimeOverflow)?,
                 );
-                instance.next_tick_at = Some(keep_timing(interval_ms)?);
+                if let Some(existing) = existing.filter(|_| remaining > 0) {
+                    instance.started_at = existing.started_at;
+                }
+                instance.next_tick_at = Some(if remaining > 0 {
+                    keep_timing(interval_ms)?
+                } else {
+                    now.checked_add(ms(interval_ms))
+                        .ok_or(ConditionRefusal::TimeOverflow)?
+                });
             }
             ConditionValues::Recovery {
                 duration_ms,
@@ -1595,7 +1681,7 @@ impl<S: Clone> ConditionStore<S> {
     /// Instances whose time is over and whose ticks are all dealt end here.
     pub fn take_due(&mut self, now: u64, facts: TickFacts) -> Vec<ConditionTick<S>> {
         self.take_due_matching(
-            now,
+            now.into(),
             facts,
             true,
             TickSelection::All,
@@ -1607,7 +1693,7 @@ impl<S: Clone> ConditionStore<S> {
     /// The caller can settle its effects before selecting the next occurrence.
     pub fn take_next_due(&mut self, now: u64, facts: TickFacts) -> Option<ConditionTick<S>> {
         self.take_due_matching(
-            now,
+            now.into(),
             facts,
             true,
             TickSelection::All,
@@ -1629,7 +1715,7 @@ impl<S: Clone> ConditionStore<S> {
         let matches =
             |provenance: &ConditionProvenance<S>| provenance.source.as_ref() == Some(source);
         self.take_due_matching(
-            now,
+            now.into(),
             facts,
             true,
             TickSelection::SourceApplication(&matches),
@@ -1640,7 +1726,7 @@ impl<S: Clone> ConditionStore<S> {
     /// Independent qualified regeneration must not drain unknown combat ticks.
     pub fn take_due_non_damage(&mut self, now: u64, facts: TickFacts) -> Vec<ConditionTick<S>> {
         self.take_due_matching(
-            now,
+            now.into(),
             facts,
             false,
             TickSelection::All,
@@ -1654,7 +1740,14 @@ impl<S: Clone> ConditionStore<S> {
         facts: TickFacts,
         rewards: RegenerationPzRewards,
     ) -> Vec<ConditionTick<S>> {
-        self.take_due_matching(now, facts, true, TickSelection::All, rewards, usize::MAX)
+        self.take_due_matching(
+            now.into(),
+            facts,
+            true,
+            TickSelection::All,
+            rewards,
+            usize::MAX,
+        )
     }
     pub fn take_due_non_damage_with_regeneration(
         &mut self,
@@ -1662,12 +1755,19 @@ impl<S: Clone> ConditionStore<S> {
         facts: TickFacts,
         rewards: RegenerationPzRewards,
     ) -> Vec<ConditionTick<S>> {
-        self.take_due_matching(now, facts, false, TickSelection::All, rewards, usize::MAX)
+        self.take_due_matching(
+            now.into(),
+            facts,
+            false,
+            TickSelection::All,
+            rewards,
+            usize::MAX,
+        )
     }
     /// Tick just the named regeneration condition for an owner without combat cadence.
     pub fn take_due_spell_regeneration(&mut self, now: u64, key: &str) -> Vec<ConditionTick<S>> {
         self.take_due_matching(
-            now,
+            now.into(),
             TickFacts::default(),
             false,
             TickSelection::SpellRegeneration(key),
@@ -1676,21 +1776,41 @@ impl<S: Clone> ConditionStore<S> {
         )
     }
 
-    fn take_due_matching(
+    /// Player periodic turns compare actual deadlines while sharing the existing
+    /// millisecond pass with legacy player condition writes.
+    pub fn take_due_in_player_pass(
         &mut self,
         now: u64,
+        facts: TickFacts,
+        damage: bool,
+    ) -> Vec<ConditionTick<S>> {
+        let pass_at = self.pass_at.max(now - now % MICROS_PER_MS);
+        self.take_due_matching(
+            TickClock { now, pass_at },
+            facts,
+            damage,
+            TickSelection::All,
+            RegenerationPzRewards::default(),
+            usize::MAX,
+        )
+    }
+
+    fn take_due_matching(
+        &mut self,
+        clock: TickClock,
         facts: TickFacts,
         damage: bool,
         selection: TickSelection<'_, S>,
         regeneration_rewards: RegenerationPzRewards,
         limit: usize,
     ) -> Vec<ConditionTick<S>> {
+        let TickClock { now, pass_at } = clock;
         if !matches!(selection, TickSelection::SpellRegeneration(_)) {
             self.cleanse_immunities
                 .retain(|immunity| immunity.until > now);
         }
-        if self.pass_at != now {
-            self.pass_at = now;
+        if self.pass_at != pass_at {
+            self.pass_at = pass_at;
             self.pass_ticks = 0;
         }
         let mut ticks = Vec::new();
@@ -2029,6 +2149,7 @@ impl<S: Clone> ConditionStore<S> {
                 Some(end) => end > now || instance.next_tick_at.is_some_and(|due| due <= end),
             }
         });
+        self.expire_outfit_overlay(now);
         ticks
     }
 
@@ -2056,6 +2177,7 @@ impl<S: Clone> ConditionStore<S> {
     /// would otherwise be measured against.
     pub fn clear_on_death(&mut self) {
         self.instances.clear();
+        self.outfit_overlay = None;
         self.cleanse_immunities.clear();
         self.pacified_applied_at = None;
     }

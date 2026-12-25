@@ -67,7 +67,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -93,8 +94,6 @@ impl DurabilityRoot {
                     // Same carried authority bound as Atelier materials: 500 tree
                     // nodes (including the main bag), nine equipped roots, depth 8.
                     // The sentinel and excess depth/cycle are rejected as a whole.
-                    // Each positive stash row uses >=1 of the existing 15000 depot
-                    // slots (0189 game_stash_capacity); zero rows do not contribute.
                     // The Inbox Gold Pouch has its separate existing coin owner:
                     // pouch_weight admits at most three definition groups, not a
                     // carried-tree slot limit. Count it for display only.
@@ -123,11 +122,6 @@ impl DurabilityRoot {
                            SELECT c.*,i.world_id AS item_world,i.lifecycle,i.quantity,
                                   i.definition_family,i.definition_production_key
                              FROM bounded c LEFT JOIN game_item_instances i ON i.item_instance_id=c.item
-                         ), stash AS MATERIALIZED (
-                           SELECT definition_key,quantity FROM game_character_stash_balances
-                            WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
-                              AND quantity>0 AND definition_key IN ('oteryn:item.tibia.i46625','oteryn:item.tibia.i46626')
-                            LIMIT 15001
                          ), pouch AS MATERIALIZED (
                            SELECT i.definition_family,i.definition_production_key,i.definition_revision_ref,
                                   sum(i.quantity) AS quantity,
@@ -161,10 +155,11 @@ impl DurabilityRoot {
                                   COALESCE(sum(quantity) FILTER(WHERE definition_family='Item' AND definition_production_key='oteryn:item.tibia.i46626'),0)::text AS carried_supreme
                              FROM inventory
                          ), stash_totals AS (
-                           SELECT count(*)<=15000 AND COALESCE(sum((quantity+99)/100),0)<=15000 AS stash_valid,
-                                  COALESCE(sum(quantity) FILTER(WHERE definition_key='oteryn:item.tibia.i46625'),0)::text AS stash_basic,
+                           SELECT COALESCE(sum(quantity) FILTER(WHERE definition_key='oteryn:item.tibia.i46625'),0)::text AS stash_basic,
                                   COALESCE(sum(quantity) FILTER(WHERE definition_key='oteryn:item.tibia.i46626'),0)::text AS stash_supreme
-                             FROM stash
+                             FROM game_character_stash_balances
+                            WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
+                              AND quantity>0 AND definition_key IN ('oteryn:item.tibia.i46625','oteryn:item.tibia.i46626')
                          ), pouch_totals AS (
                            SELECT count(*)<=3 AND COALESCE(bool_and(valid AND definition_family='Item'
                                       AND definition_production_key IN ('oteryn:item.tibia.i3031','oteryn:item.tibia.i3035','oteryn:item.tibia.i3043')),true) AS pouch_valid,
@@ -187,7 +182,6 @@ impl DurabilityRoot {
                     .fetch_one(&mut *tx)
                     .await?;
                     if !row.try_get::<bool, _>("valid")?
-                        || !row.try_get::<bool, _>("stash_valid")?
                         || !row.try_get::<bool, _>("pouch_valid")?
                     {
                         return Err(DurabilityError::InvalidStoredState);

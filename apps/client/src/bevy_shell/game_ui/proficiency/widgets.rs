@@ -482,7 +482,7 @@ fn pane(commands: &mut Commands, skin: &Skins, parent: Entity, width: Val, role:
 fn text(commands: &mut Commands, skin: &Skins, parent: Entity, value: &str) {
     let entity = commands
         .spawn(source::text(value, source::font(skin.font.clone(), false)))
-        .insert((
+        .try_insert((
             TextLayout::default(),
             Node {
                 width: percent(100.),
@@ -503,7 +503,7 @@ fn button(
 ) {
     let entity = commands
         .spawn((source::button(skin.buttons.clone(), 100.), control))
-        .insert(Node {
+        .try_insert(Node {
             width: percent(100.),
             min_height: px(24.),
             flex_shrink: 0.,
@@ -515,11 +515,11 @@ fn button(
         .observe(activate)
         .id();
     if !enabled {
-        commands.entity(entity).insert(InteractionDisabled);
+        commands.entity(entity).try_insert(InteractionDisabled);
     }
     let caption = commands
         .spawn(source::button_caption(value, skin.font.clone()))
-        .insert((
+        .try_insert((
             TextLayout::default(),
             Node {
                 width: percent(100.),

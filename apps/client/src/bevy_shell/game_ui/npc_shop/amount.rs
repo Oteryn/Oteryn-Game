@@ -159,11 +159,13 @@ impl Projection<'_, '_> {
         let end = max.map_or_else(|| old_range.end().max(amount), |max| max as f32);
         let range = SliderRange::new(1., end);
         if *old_range != range {
-            commands.entity(widgets.slider).insert(range);
+            commands.entity(widgets.slider).try_insert(range);
         }
         let amount = range.clamp(amount);
         if value.0 != amount {
-            commands.entity(widgets.slider).insert(SliderValue(amount));
+            commands
+                .entity(widgets.slider)
+                .try_insert(SliderValue(amount));
         }
         if let Ok(mut thumb) = self.nodes.get_mut(widgets.thumb) {
             let position = percent(100. * range.thumb_position(amount));
@@ -179,7 +181,7 @@ impl Projection<'_, '_> {
                 .is_ok_and(|disabled| disabled != disable)
             {
                 if disable {
-                    commands.entity(entity).insert(InteractionDisabled);
+                    commands.entity(entity).try_insert(InteractionDisabled);
                 } else {
                     commands.entity(entity).remove::<InteractionDisabled>();
                 }
@@ -283,7 +285,7 @@ fn update(
         if let Some(widgets) = state.widgets {
             commands
                 .entity(widgets.amount.slider)
-                .insert(SliderValue(amount as f32));
+                .try_insert(SliderValue(amount as f32));
         }
         state.feedback.clear();
     }

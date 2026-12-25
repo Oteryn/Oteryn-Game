@@ -17,6 +17,20 @@ mod prey_expansion;
 mod prey_purchase;
 mod purchase;
 mod purchase_history;
+pub(in crate::durability) mod reward_access;
+pub(in crate::durability) mod service_blessings;
+mod service_decision;
+mod service_recovery;
+pub(in crate::durability) mod services;
+pub use service_decision::{
+    StoreServiceDecision, StoreServiceEffect, StoreServiceOffer, StoreServiceOperation,
+    StoreServicePresence, StoreServicePublication, StoreServiceWait,
+};
+pub use service_recovery::{
+    OpenStoreServicePurchase, OpenStoreServiceState, StoreServiceOutcome, StoreServicePurchase,
+    UnansweredStoreService,
+};
+pub use services::{StorePreyPack, StoreService, StoreServiceDelivery};
 mod storage;
 pub use blessing_delivery::{StoreBlessingDelivery, TwistOfFateCheckout};
 pub use character_services::{CHARACTER_SEX_CHANGE_OFFER, StoreCharacterService, StoreCharacterServiceDelivery};

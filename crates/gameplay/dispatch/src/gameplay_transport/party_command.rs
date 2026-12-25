@@ -55,8 +55,33 @@ pub(super) fn party_notice_fence(
     .then_some((fence, None))
 }
 
+#[cfg(test)]
 pub(super) fn party_member_handle(admitted: AdmittedSession, id: [u8; 16]) -> Option<u64> {
     party_handle(admitted, 1, id)
+}
+
+/// The recipient-local handle of a membership notice, or `None` when this connection does not
+/// receive it. Invitation and disband notices need capability 754, whose decoder knows them; an
+/// invitation names the Party by the invitation handle that query 46 returns to the invitee.
+pub(super) fn party_notice_handle(
+    admitted: AdmittedSession,
+    notice: &crate::durability::world_party::MembershipNotice,
+) -> Option<u64> {
+    use oteryn_protocol_oteryn::party::{
+        CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V2, PartyMembershipChange,
+    };
+    let v2 = admitted
+        .continuity
+        .selected_capabilities
+        .contains(CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V2);
+    match notice.change {
+        PartyMembershipChange::Joined | PartyMembershipChange::Left => {
+            party_handle(admitted, 1, notice.character)
+        }
+        PartyMembershipChange::Invited if v2 => party_handle(admitted, 2, notice.character),
+        PartyMembershipChange::Disbanded if v2 => party_handle(admitted, 1, notice.character),
+        PartyMembershipChange::Invited | PartyMembershipChange::Disbanded => None,
+    }
 }
 
 fn party_handle(admitted: AdmittedSession, kind: u8, id: [u8; 16]) -> Option<u64> {
@@ -323,7 +348,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let now = self.owner_now();
         let visible_target =
             if let Some(PartyIntent::Invite(target) | PartyIntent::Revoke(target)) = intent {
-                let visible = runtime.visible_entities();
+                let visible = runtime.visible_players_and_npcs();
                 let Some(target_actor) = visible
                     .players
                     .iter()
@@ -584,9 +609,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     **hunt_reply = Some((payload, snapshot));
                     return Ok(Ok(None));
                 }
+                let icon_recipients = if matches!(intent, Some(PartyIntent::PassLeadership(_)))
+                    && let Some(receipt) = &receipt
+                    && receipt.disposition == "APPLIED"
+                    && !receipt.replayed
+                    && let Some(party) = view.source.party_id.filter(|id| receipt.party_id == Some(*id))
+                {
+                    **step = "party_icon_recipients";
+                    Some(world_party::ingress::notify_party_icons_in_transaction(&mut tx, &authority, party)
+                        .await.map_err(|_| DurabilityError::Unavailable)?)
+                } else {
+                    None
+                };
                 **step = "transaction_commit";
                 crate::durability::party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
-                Ok(Ok(Some((receipt, view, refused, shared_hunt))))
+                Ok(Ok(Some((receipt, view, refused, shared_hunt, icon_recipients))))
             })
         }).await;
             if retry_commit && matches!(&outcome, Err(DurabilityError::CommitOutcomeUnknown)) {
@@ -598,14 +635,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         match outcome {
             Ok(Ok(None)) if let Some((payload, snapshot)) = hunt_reply => {
                 let _ = runtime.project_world_party(actor, admitted.game_session_id, snapshot);
+                self.states.kill_copies.forget_all();
                 super::command_write::record_committed();
                 view.hunt_reply = Some(Ok(payload));
                 None
             }
-            Ok(Ok(Some((receipt, source, refused, shared_hunt)))) => {
+            Ok(Ok(Some((receipt, source, refused, shared_hunt, icon_recipients)))) => {
+                if let Some(tokens) = &icon_recipients {
+                    self.states.party_icon_updates.publish(tokens);
+                }
                 if let Some(plan) = &shared_hunt {
                     plan.apply(&self.states.analyser)?;
                 }
+                self.states.kill_copies.forget_all();
                 if runtime
                     .project_world_party(actor, admitted.game_session_id, source.source.clone())
                     .is_err()

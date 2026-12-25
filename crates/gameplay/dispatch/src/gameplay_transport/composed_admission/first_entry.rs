@@ -1,4 +1,6 @@
 use super::*;
+use crate::durability::login_entry_state::{EntryGrants, EntryState};
+use crate::durability::login_reads::LoginFacts;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// [`Self::initialize_first_entry`], repeated from fresh reads while it is refused before
@@ -16,13 +18,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Option<CurrentCharacterItemFence>,
         Option<last_position::AdmissionPosition>,
     ) {
+        // Start the authenticated account's pull before Wheel can restore saved pools.
+        let premium_entry = super::super::store::uuid_bytes(&request.binding().account_id)
+            .filter(|account| self.session_account(game_session_id) != Some(*account))
+            .map(|account| self.register_pending_premium(account, game_session_id));
         #[cfg(test)]
         if let Ok(barrier) = FRESH_ENTRY_BARRIER.try_with(std::sync::Arc::clone) {
             barrier.resolving.notify_one();
             barrier.writer_locked.notified().await;
         }
         let phase = EntryPhase::default();
-        enter_with_retry(budget, &phase, async || {
+        let result = enter_with_retry(budget, &phase, async || {
             self.initialize_first_entry_traced(
                 request,
                 game_session_id,
@@ -33,7 +39,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
         })
-        .await
+        .await;
+        if let Some(entry) = premium_entry {
+            entry.retain();
+        }
+        result
     }
 
     #[cfg(test)]
@@ -45,15 +55,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
     ) -> EntryResult {
         let budget = AdmissionRetryBudget::for_root(&game_session_id, self.root);
-        self.initialize_first_entry_traced(
-            request,
-            game_session_id,
-            transport,
-            actor,
-            &EntryPhase::default(),
-            &budget,
-        )
-        .await
+        let phase = EntryPhase::default();
+        let result = self
+            .initialize_first_entry_traced(
+                request,
+                game_session_id,
+                transport,
+                actor,
+                &phase,
+                &budget,
+            )
+            .await;
+        if !matches!(
+            result.0,
+            FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled
+        ) {
+            eprintln!("FIRST_ENTRY outcome={:?} phase={}", result.0, phase.name());
+        }
+        result
     }
 
     /// Immediately before the position write, resolve independently current
@@ -82,6 +101,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         };
         #[cfg(test)]
+        let _ = FIRST_ENTRY_LANE.try_with(|probe| probe.loads.set(probe.loads.get() + 1));
+        #[cfg(test)]
         stage("resolve_session");
         phase.set("resolve_session");
         let store = FreshAdmissionStore::from_root(self.root.clone());
@@ -93,7 +114,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             Ok(Some(current)) => current,
             Ok(None) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
-            Err(_) => return (FirstEntryOutcome::RefusedUnavailable, None, None),
+            Err(error) => return phase.unavailable(format_args!("{error:?}")),
         };
         #[cfg(test)]
         if let Ok(barrier) = FRESH_ENTRY_BARRIER.try_with(std::sync::Arc::clone) {
@@ -103,161 +124,91 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.writer_released.notify_one();
         }
         phase.set("reserve_precondition");
-        match self.reserve_precondition().await {
-            Ok(()) => {}
-            Err(AdmissionRefusal::Unavailable) => {
-                return (FirstEntryOutcome::RefusedUnavailable, None, None);
-            }
-            Err(_) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
+        match self.observed_assignment_precondition().await {
+            Ok(true) => {}
+            Ok(false) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
+            Err(error) => return phase.unavailable(format_args!("{error:?}")),
         }
         // SPELL-D8 §8.2: a new runtime actor loads the durable Harmony and remaining forced
         // Serene time, read before the Channel-owner lock; a failed or corrupt load fails closed.
         let character_id =
             match domain::CharacterId::from_bytes(*current.commit().character_id().as_bytes()) {
                 Ok(character_id) => character_id,
-                Err(_) => return (FirstEntryOutcome::RefusedUnavailable, None, None),
+                Err(error) => return phase.unavailable(format_args!("{error:?}")),
             };
         phase.set("conditions");
-        let saved_conditions = match self
-            .root
-            .read_character_conditions(self.character, character_id)
-            .await
-        {
-            Ok(saved) => saved,
-            Err(_) => return (FirstEntryOutcome::RefusedUnavailable, None, None),
-        };
-        phase.set("gourmet");
-        let gourmet = match self
-            .root
-            .read_gourmet_conditions(self.character, character_id)
-            .await
-        {
-            Ok(saved) => saved,
-            Err(_) => return (FirstEntryOutcome::RefusedUnavailable, None, None),
-        };
-        phase.set("daily_streak");
-        let daily_streak = match self
-            .root
-            .read_daily_reward_streak(self.character, character_id, self.world_id)
-            .await
-        {
-            Ok(streak) => streak,
-            Err(_) => return (FirstEntryOutcome::RefusedUnavailable, None, None),
+        // One snapshot for everything the actor restores. It is data, not authority: the
+        // session, the Character and the assignment are proven again below.
+        let login_facts = budget
+            .retry_durability("entry", async || {
+                let mut step = "conditions";
+                let read = self
+                    .root
+                    .read_login_facts(self.character, character_id, self.world_id, &mut step)
+                    .await;
+                phase.set(step);
+                read
+            })
+            .await;
+        let LoginFacts {
+            conditions: saved_conditions,
+            gourmet,
+            daily_streak,
+            cast_inputs,
+            known_spells: learned,
+            monk,
+            stamina_minutes: stamina,
+            stance,
+            interpretation,
+        } = match login_facts {
+            Ok(facts) => facts,
+            Err(error) => return phase.unavailable(format_args!("{error:?}")),
         };
         phase.set("cast_facts");
-        let (facts, character_revision) = match spell_character_facts::load_character_cast_facts(
-            self.root,
-            self.character,
-            character_id,
-        )
-        .await
-        {
-            spell_character_facts::CastFactsLoad::Ready {
-                facts,
-                character_revision,
-            }
-            | spell_character_facts::CastFactsLoad::NoVocation {
-                facts,
-                character_revision,
-            } => (facts, character_revision),
-            spell_character_facts::CastFactsLoad::Unavailable => {
-                return (FirstEntryOutcome::RefusedUnavailable, None, None);
-            }
-        };
-        phase.set("known_spells");
-        let learned = match self
-            .root
-            .read_character_known_spells(self.character, character_id)
-            .await
-        {
-            Ok(learned) => learned,
-            Err(_) => return (FirstEntryOutcome::RefusedUnavailable, None, None),
-        };
+        let (facts, character_revision) =
+            match spell_character_facts::cast_facts(character_id, &cast_inputs) {
+                spell_character_facts::CastFactsLoad::Ready {
+                    facts,
+                    character_revision,
+                }
+                | spell_character_facts::CastFactsLoad::NoVocation {
+                    facts,
+                    character_revision,
+                } => (facts, character_revision),
+                spell_character_facts::CastFactsLoad::Unavailable => {
+                    return phase.unavailable("cast_facts_snapshot_rejected");
+                }
+            };
         #[cfg(test)]
         stage("character_facts_loaded");
-        phase.set("monk");
-        let Some(monk) = self.load_monk_state(character_id).await else {
-            return (FirstEntryOutcome::RefusedUnavailable, None, None);
-        };
-        phase.set("build");
-        let build = match self
-            .root
-            .read_character_build_state(self.character, character_id)
-            .await
-        {
-            Ok(build) => build,
-            Err(_) => return (FirstEntryOutcome::RefusedUnavailable, None, None),
-        };
-        phase.set("stamina");
-        let stamina = match self
-            .root
-            .read_hunting_stamina(self.character, character_id)
-            .await
-        {
-            Ok(minutes) => minutes,
-            Err(_) => return (FirstEntryOutcome::RefusedUnavailable, None, None),
-        };
-        phase.set("stance");
-        let stance = match self
-            .root
-            .read_character_stance(self.character, character_id)
-            .await
-        {
-            Ok(stance) => stance,
-            Err(_) => return (FirstEntryOutcome::RefusedUnavailable, None, None),
-        };
-        if let Some(native) = self
+        let monk = super::super::monk_save::monk_values_of(
+            facts.vocation,
+            (monk.harmony(), monk.serene_forced_remaining_micros()),
+        );
+        let native = self
             .active_generation
-            .and_then(|active| active.native_gameplay())
-        {
-            let Some(fence) = item_fence_of(current) else {
-                return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
-            };
+            .and_then(|active| active.native_gameplay());
+        phase.set("build");
+        let Some(fence) = item_fence_of(current) else {
+            return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
+        };
+        let combat_build = match self.load_admission_combat_build(budget, fence, None).await {
+            Ok(snapshot) => snapshot,
+            Err(AdmissionRefusal::Unavailable) => {
+                return phase.unavailable("combat build unavailable");
+            }
+            Err(_) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
+        };
+        let mut entry_state = EntryState::default();
+        if let Some(native) = native {
             // Equipment also checks interpretation, but reports a generic durability failure.
             // Classify the stale starter authority before asking the equipment owner to write.
             phase.set("interpretation");
-            let interpretation = match self
-                .root
-                .read_character_root_interpretation(self.character, character_id)
-                .await
-            {
-                Ok(Some(interpretation)) => interpretation,
-                Ok(None) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
-                Err(_) => return (FirstEntryOutcome::RefusedUnavailable, None, None),
+            let Some(interpretation) = interpretation else {
+                return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
             };
             let newhaven_template = interpretation.revisions()[3]
                 == oteryn_gameplay_items::starter_grant::NEWHAVEN_STARTER_TEMPLATE_REVISION;
-            #[cfg(test)]
-            stage("equipment_initialize");
-            phase.set("equipment");
-            if let Err(_error) = self
-                .root
-                .initialize_admission_equipment(
-                    self.character,
-                    self.holder,
-                    &fence,
-                    native.source_digest(),
-                    request.operation(),
-                )
-                .await
-            {
-                #[cfg(test)]
-                stage(&format!("equipment_refused:{_error:?}"));
-                return (FirstEntryOutcome::RefusedUnavailable, None, None);
-            }
-            if let Err(outcome) = self
-                .initialize_starter_items(
-                    native,
-                    newhaven_template,
-                    fence,
-                    &build,
-                    facts.vocation,
-                    phase,
-                )
-                .await
-            {
-                return (outcome, None, None);
-            }
             let gameplay =
                 crate::durability::character_progression::CurrentCharacterGameplayFence {
                     character_id,
@@ -268,28 +219,117 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     scope_ownership_generation: current.current_scope_generation(),
                     expected_character_revision: character_revision,
                 };
+            // A returning Character has all of this. One locked read says so, and the steps
+            // it names are skipped; every other step still proves and writes for itself.
+            phase.set("entry_state");
+            let grants = EntryGrants {
+                main_backpack: newhaven_template
+                    || oteryn_gameplay_items::starter_grant::starting_loadout::items(
+                        combat_build.build.vocation(),
+                    )
+                    .is_some(),
+                newhaven_kit: newhaven_template && facts.vocation != crate::spell::Vocation::None,
+            };
+            entry_state = match budget
+                .retry_durability("entry", async || {
+                    self.root
+                        .read_entry_state(
+                            self.character,
+                            self.holder,
+                            gameplay,
+                            native.source_digest(),
+                            grants,
+                        )
+                        .await
+                })
+                .await
+            {
+                Ok(state) => state,
+                Err(error) => return phase.unavailable(format_args!("{error:?}")),
+            };
+            #[cfg(test)]
+            stage("equipment_initialize");
+            phase.set("equipment");
+            if !entry_state.equipment
+                && let Err(error) = self
+                    .root
+                    .initialize_admission_equipment(
+                        self.character,
+                        self.holder,
+                        &fence,
+                        native.source_digest(),
+                        request.operation(),
+                    )
+                    .await
+            {
+                #[cfg(test)]
+                stage(&format!("equipment_refused:{error:?}"));
+                use crate::durability::character_equipment::EquipmentError;
+                return match error {
+                    EquipmentError::Durability(error) => {
+                        phase.unavailable(format_args!("{error:?}"))
+                    }
+                    EquipmentError::Database(error) => phase.unavailable(format_args!(
+                        "{:?}",
+                        crate::durability::DurabilityError::from(error)
+                    )),
+                    EquipmentError::Rejected(reason) => phase.unavailable(reason),
+                };
+            }
+            if !entry_state.starter_items
+                && let Err(outcome) = self
+                    .initialize_starter_items(
+                        native,
+                        newhaven_template,
+                        fence,
+                        &combat_build.build,
+                        facts.vocation,
+                        phase,
+                    )
+                    .await
+            {
+                return (outcome, None, None);
+            }
             #[cfg(test)]
             stage("familiar_initialize");
             phase.set("familiar_group");
-            if let Err(_error) = self
-                .root
-                .initialize_familiar_group(self.character, self.holder, gameplay)
-                .await
+            if !entry_state.familiar_group
+                && let Err(error) = self
+                    .root
+                    .initialize_familiar_group(self.character, self.holder, gameplay)
+                    .await
             {
                 #[cfg(test)]
-                stage(&format!("familiar_refused:{_error:?}"));
-                return (FirstEntryOutcome::RefusedUnavailable, None, None);
+                stage(&format!("familiar_refused:{error:?}"));
+                return phase.unavailable(format_args!("{error:?}"));
             }
         }
+        let account = super::super::store::uuid_bytes(&request.binding().account_id);
+        phase.set("wheel_vitals");
+        let Ok(Ok(wheel_bonus)) = tokio::time::timeout_at(
+            budget.deadline,
+            self.read_admission_wheel_vital_bonuses(
+                character_id,
+                account,
+                combat_build.build.vocation(),
+                facts.level,
+                true,
+            ),
+        )
+        .await
+        else {
+            return (FirstEntryOutcome::RefusedUnavailable, None, None);
+        };
         // Character facts, monk and stance loads are data reads, never current session authority.
         // Reject a changed root and resolve session, guard and assignment again after them.
         phase.set("revalidate_character");
-        let Ok(latest_character) = self
+        let latest_character = match self
             .root
-            .read_current_character(self.character, character_id)
+            .observe_current_character(self.character, character_id)
             .await
-        else {
-            return (FirstEntryOutcome::RefusedUnavailable, None, None);
+        {
+            Ok(character) => character,
+            Err(error) => return phase.unavailable(format_args!("{error:?}")),
         };
         if latest_character.revision != character_revision {
             return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
@@ -298,7 +338,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let current = match store.observe_committed_admission(request.operation()).await {
             Ok(Some(current)) => current,
             Ok(None) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
-            Err(_) => return (FirstEntryOutcome::RefusedUnavailable, None, None),
+            Err(error) => return phase.unavailable(format_args!("{error:?}")),
         };
         if current.commit().character_id().as_bytes() != character_id.as_bytes() {
             return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
@@ -306,11 +346,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         phase.set("authority_guard");
         let key = AdmissionAuthorityGuardKeyV1::Character(current.commit().character_id());
         let character = match AdmissionGuardStore::from_root(self.root.clone())
-            .load(&[key])
+            .observe(key)
             .await
         {
-            Ok(rows) => rows.into_iter().next().flatten().map(|row| row.state),
-            Err(_) => return (FirstEntryOutcome::RefusedUnavailable, None, None),
+            Ok(row) => row.map(|row| row.state),
+            Err(error) => return phase.unavailable(format_args!("{error:?}")),
         };
         // CHAR-POSITION-0 §3.3: the durable position replaces `entry_start` as the input of the
         // owner step below, so it is read now, under this admission's session fence and before
@@ -327,77 +367,150 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 expected_character_revision: character_revision,
             };
         phase.set("death_items");
-        if self
-            .resume_pending_entry_death_items(position_fence)
-            .await
-            .is_err()
-        {
-            return (FirstEntryOutcome::RefusedUnavailable, None, None);
-        }
+        let pending_death = if entry_state.no_pending_death {
+            None
+        } else {
+            match self.resume_pending_entry_death_items(position_fence).await {
+                Ok(death) => death,
+                Err(error) => return phase.unavailable(format_args!("{error:?}")),
+            }
+        };
         phase.set("home_town");
-        if self
-            .bundle_map()
-            .and_then(|map| map.overlay.base().subareas.default_town)
-            .is_some()
-            && self.home_town(game_session_id, None).await.is_none()
+        if !entry_state.home_town
+            && self
+                .bundle_map()
+                .and_then(|map| map.overlay.base().subareas.default_town)
+                .is_some()
+            && let Err(cause) = self.initialize_entry_home_town(game_session_id).await
         {
-            return (FirstEntryOutcome::RefusedUnavailable, None, None);
+            return phase.unavailable(cause);
         }
         phase.set("tutorial_position");
-        let Ok(decided) = self.read_tutorial_admission_position(position_fence).await else {
-            return (FirstEntryOutcome::RefusedUnavailable, None, None);
+        let Ok(mut read) = self.read_login_position(position_fence).await else {
+            return phase.unavailable("tutorial_position_unavailable");
         };
-        // P20: Crystal's login check (`login.lua:8-15`) runs before the owner places the actor.
-        let account = super::super::store::uuid_bytes(&request.binding().account_id);
+        let left_house = read.house.take();
+        let Ok(decided) = self.tutorial_admission_position(position_fence, read).await else {
+            return phase.unavailable("tutorial_position_unavailable");
+        };
+        // P20: check Crystal's hometown and special-tile rules before the owner places the actor.
         phase.set("premium_temple");
+        let on_premium_tile = self.saved_premium_tile(&decided).await;
         let temple = match account {
-            Some(account) => self.premium_ended_temple(account, game_session_id).await,
+            Some(account) => {
+                self.premium_ended_entry_temple(account, game_session_id, on_premium_tile)
+                    .await
+            }
             None => None,
         };
         let relocated = temple.map(|temple| decided.relocated(temple, self.world_id));
         let placement = relocated.as_ref().unwrap_or(&decided);
+        let respawn_vitals = if let last_position::AdmissionPosition::Respawn(pending) = &decided {
+            let Some(death) = pending_death.filter(|death| death.occurrence == pending.occurrence)
+            else {
+                return (FirstEntryOutcome::RefusedUnavailable, None, None);
+            };
+            super::death::black_skull_vitals(&death)
+        } else {
+            None
+        };
         #[cfg(test)]
         stage("durable_position_read");
         phase.set("reserve_precondition");
-        match self.reserve_precondition().await {
-            Ok(()) => {}
-            Err(AdmissionRefusal::Unavailable) => {
-                return (FirstEntryOutcome::RefusedUnavailable, None, None);
-            }
-            Err(_) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
+        // A lost holder repeats this read, not the state loaded above.
+        let assignment =
+            budget
+                .retry_durability("entry_assignment", async || {
+                    match self.observed_assignment_precondition().await {
+                    Err(crate::durability::runtime_scope_assignment::AssignmentError::Unavailable(
+                        error,
+                    )) => Err(error),
+                    current => Ok(current),
+                }
+                })
+                .await;
+        match assignment {
+            Ok(Ok(true)) => {}
+            Ok(Ok(false)) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
+            Ok(Err(error)) => return phase.unavailable(format_args!("{error:?}")),
+            Err(error) => return phase.unavailable(format_args!("{error:?}")),
         }
         phase.set("equipment_effects");
-        let Ok(equipment_effects) = self.read_admission_effects(game_session_id).await else {
-            return (FirstEntryOutcome::RefusedUnavailable, None, None);
+        // P18: a busy holder waits at the failing dependency within this budget
+        // instead of replaying first entry.
+        let Ok(equipment_effects) = self
+            .read_admission_effects_within(game_session_id, Some((budget, position_fence)))
+            .await
+        else {
+            return phase.unavailable("equipment_effects_unavailable");
         };
         // Finish detached reads under one captured lane predecessor. The final
         // session read proves the exact transport/lease before local publication.
-        phase.set("spell_lane");
-        let Some(permit) = self.optional_spell_lane_permit().await else {
-            return (FirstEntryOutcome::RefusedUnavailable, None, None);
-        };
-        let lane = permit.read_fence();
-        drop(permit);
-        let Ok(latest) = self
-            .root
-            .read_current_character(self.character, character_id)
-            .await
-        else {
-            return (FirstEntryOutcome::RefusedUnavailable, None, None);
-        };
-        if latest.revision != character_revision {
-            return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
-        }
-        let Ok(Some(fresh)) = store.observe_committed_admission(request.operation()).await else {
-            return (FirstEntryOutcome::RefusedUnavailable, None, None);
-        };
-        if item_fence_of(fresh) != item_fence_of(current)
-            || fresh.current_transport() != current.current_transport()
-        {
-            return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
-        }
-        let Some(permit) = self.spell_lane.try_resume_read(&lane) else {
-            return (FirstEntryOutcome::RefusedUnavailable, None, None);
+        // Every monster cast moves the lane, so a changed predecessor repeats only these proofs:
+        // the state loaded above stays exact while the Character revision does.
+        let permit = loop {
+            phase.set("spell_lane");
+            let permit = match self.spell_lane_permit().await {
+                Ok(permit) => permit,
+                Err(error) => return phase.unavailable(format_args!("{error:?}")),
+            };
+            let lane = permit.read_fence();
+            drop(permit);
+            #[cfg(test)]
+            let _ = FIRST_ENTRY_LANE.try_with(|probe| {
+                if probe.interventions.borrow().len() < probe.casts
+                    && self.spell_lane.try_acquire().is_some()
+                {
+                    probe.interventions.borrow_mut().push(probe.loads.get());
+                }
+            });
+            let latest = match budget
+                .retry_durability("entry_character", async || {
+                    match self
+                        .root
+                        .observe_current_character(self.character, character_id)
+                        .await
+                    {
+                        Err(
+                            crate::durability::character_authority::CharacterAuthorityError::Unavailable(
+                                error,
+                            ),
+                        ) => Err(error),
+                        current => Ok(current),
+                    }
+                })
+                .await
+            {
+                Ok(Ok(character)) => character,
+                Ok(Err(error)) => return phase.unavailable(format_args!("{error:?}")),
+                Err(error) => return phase.unavailable(format_args!("{error:?}")),
+            };
+            if latest.revision != character_revision {
+                return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
+            }
+            phase.set("final_session");
+            let fresh = match budget
+                .retry_durability("entry_session", async || {
+                    store.observe_committed_admission(request.operation()).await
+                })
+                .await
+            {
+                Ok(Some(fresh)) => fresh,
+                Ok(None) => return phase.unavailable("committed_session_missing"),
+                Err(error) => return phase.unavailable(format_args!("{error:?}")),
+            };
+            if item_fence_of(fresh) != item_fence_of(current)
+                || fresh.current_transport() != current.current_transport()
+            {
+                return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
+            }
+            phase.set("resume_spell_lane");
+            if let Some(permit) = self.spell_lane.try_resume_read(&lane) {
+                break permit;
+            }
+            if tokio::time::Instant::now() >= budget.deadline {
+                return phase.unavailable("spell_lane_predecessor_changed");
+            }
         };
         // One Channel-owner lock covers the binding comparison and the write.
         phase.set("channel_owner");
@@ -413,13 +526,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !first_entry_authority_is_current(&expected, current, character.as_ref()) {
             return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
         }
+        phase.set("restore_conditions");
         let Some(prepared_conditions) = super::super::condition_persistence::prepare(
             saved_conditions.as_ref(),
             current.current_character_lease().generation(),
             runtime.content_pin().server_artifact_digest(),
             self.owner_now().get(),
         ) else {
-            return (FirstEntryOutcome::RefusedUnavailable, None, None);
+            return phase.unavailable("saved_conditions_rejected");
         };
         // A2 (D295 item 4): bind the admitted session's lease to its slot in this owner step,
         // from the read that just proved it current. No damage write is admitted before.
@@ -427,7 +541,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .bind_attacker_lease(actor, game_session_id, current.current_character_lease())
             .is_err()
         {
-            return (FirstEntryOutcome::RefusedByChannel, None, None);
+            return phase.channel_refused("channel_bind_lease");
         }
         // CHAR-POSITION-0 §3.3: initialized and placed at the durable position in this one
         // owner step, before the lock is released and any owner reads the actor's position.
@@ -435,13 +549,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let _ = FAMILIAR_LOGIN_CHECKOUT.try_with(|probe| {
             probe.placement.set(probe.placement.get() + 1);
         });
-        let outcome = match self
-            .initialize_admitted_position(&mut runtime, actor, game_session_id, placement)
+        let (outcome, position) = match self
+            .initialize_admitted_position_from(
+                &mut runtime,
+                actor,
+                game_session_id,
+                placement,
+                left_house.as_ref(),
+            )
             .await
         {
-            Ok(FirstEntryPosition::Initialized(_)) => FirstEntryOutcome::Positioned,
-            Ok(FirstEntryPosition::Reconciled(_)) => FirstEntryOutcome::Reconciled,
-            Err(_) => return (FirstEntryOutcome::RefusedByChannel, None, None),
+            Ok(FirstEntryPosition::Initialized(position)) => {
+                (FirstEntryOutcome::Positioned, position)
+            }
+            Ok(FirstEntryPosition::Reconciled(position)) => {
+                (FirstEntryOutcome::Reconciled, position)
+            }
+            Err(_) => return phase.channel_refused("channel_position"),
         };
         #[cfg(test)]
         stage("position_initialized");
@@ -453,7 +577,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // evaluated here too (§8.2). CHAR-VITALS-1: a newly placed actor whose last-position row
         // saved its health and mana takes them, capped at its maxima, in this same step.
         let saved_vitals = (outcome == FirstEntryOutcome::Positioned)
-            .then(|| last_position::admitted_vitals(placement, self.world_id))
+            .then(|| {
+                respawn_vitals
+                    .map(|vitals| (vitals.health(), vitals.mana()))
+                    .or_else(|| last_position::admitted_vitals(placement, self.world_id))
+            })
             .flatten();
         let admitted_rest = (outcome == FirstEntryOutcome::Positioned)
             .then(|| bed_regen::admitted_rest(placement, self.world_id))
@@ -480,10 +608,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.owner_now(),
                 saved_vitals,
                 admitted_rest,
+                wheel_bonus,
             )
             .is_none()
         {
-            return (FirstEntryOutcome::RefusedByChannel, None, None);
+            return phase.channel_refused("channel_spell_state");
         }
         if let Some(state) =
             self.states
@@ -497,18 +626,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if gourmet_created {
             let mut states = self.states.spell_states.lock().await;
             let Some(state) = states.get_mut(&runtime, actor, game_session_id) else {
-                return (FirstEntryOutcome::RefusedByChannel, None, None);
+                return phase.channel_refused("channel_condition_owner");
             };
             if super::super::condition_persistence::restore(
                 state,
-                prepared_conditions.as_ref(),
+                prepared_conditions,
                 gourmet,
                 self.owner_now().get(),
                 admitted_rest,
             )
             .is_none()
             {
-                return (FirstEntryOutcome::RefusedByChannel, None, None);
+                return phase.channel_refused("channel_conditions");
             }
             super::super::item_use::gourmet::remember(
                 &mut states,
@@ -523,7 +652,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .is_none()
         {
-            return (FirstEntryOutcome::RefusedByChannel, None, None);
+            return phase.channel_refused("channel_equipment");
         }
         if !self.states.spell_states.lock().await.load_owned_stance(
             &runtime,
@@ -532,28 +661,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             &stance,
             self.spells,
         ) {
-            return (FirstEntryOutcome::RefusedByChannel, None, None);
+            return phase.channel_refused("channel_stance");
         }
-        if !self.states.spell_states.lock().await.load_owned_build(
-            &runtime,
-            actor,
-            game_session_id,
-            &build,
-        ) {
-            return (FirstEntryOutcome::RefusedByChannel, None, None);
-        }
-        if let Some(formula) = self
-            .active_generation
-            .and_then(|active| active.native_gameplay())
-            .and_then(|native| native.training_formula())
+        if self
+            .states
+            .spell_states
+            .lock()
+            .await
+            .get_mut(&runtime, actor, game_session_id)
+            .and_then(|state| combat_build.install(state))
+            .is_none()
         {
-            let mut states = self.states.spell_states.lock().await;
-            if states
-                .get_mut(&runtime, actor, game_session_id)
-                .is_none_or(|state| state.enable_owned_training(&build, formula).is_err())
-            {
-                return (FirstEntryOutcome::RefusedByChannel, None, None);
-            }
+            return phase.channel_refused("channel_combat_build");
+        }
+        if !self
+            .restore_pve_logout_block(&runtime, actor, game_session_id, saved_conditions.as_ref())
+            .await
+        {
+            return phase.channel_refused("channel_pve_logout_block");
         }
         self.states.spell_states.lock().await.load_stamina_at(
             &runtime,
@@ -565,15 +690,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.states
             .resting_areas
             .install(game_session_id, actor, daily_streak);
+        // Crystal Tile::postAddNotification runs StepIn on placement. Use the
+        // admitted cell, including a fallback or relocation, after equipment
+        // suppression is installed. A reconciled live actor already entered it.
+        if gourmet_created && let Some(map) = self.bundle_map() {
+            use super::super::paced_movement::underwater_drown::underwater;
+            let destination = position.position();
+            let now = self.owner_now().get();
+            let mut states = self.states.spell_states.lock().await;
+            states.stage_special_movement_step(
+                &runtime,
+                map,
+                actor,
+                game_session_id,
+                now,
+                None,
+                destination,
+                None,
+            );
+            states.stage_underwater_step(
+                &runtime,
+                actor,
+                game_session_id,
+                now,
+                false,
+                underwater(map, destination),
+            );
+        }
         let relocation = if temple.is_some() {
             let Ok(position) = runtime.read_actor_position(actor) else {
-                return (FirstEntryOutcome::RefusedByChannel, None, None);
+                return phase.channel_refused("channel_relocation");
             };
             let mut placed = self.placed_record(&runtime, position.position());
-            placed.record.vitals = last_position::admitted_vitals(placement, self.world_id)
-                .and_then(|(health, mana)| {
-                    crate::durability::character_last_position::LastVitals::new(health, mana)
-                });
+            placed.record.vitals = saved_vitals.and_then(|(health, mana)| {
+                crate::durability::character_last_position::LastVitals::new(health, mana)
+            });
             placed.record.rest = bed_regen::admitted_rest(placement, self.world_id);
             Some(placed)
         } else {
@@ -582,11 +733,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         drop(runtime);
         phase.set("premium_relocation");
         if let Some(placed) = relocation
-            && !self
-                .commit_premium_ended_relocation(game_session_id, actor, &decided, placed)
+            && let Err(cause) = self
+                .commit_premium_ended_relocation(
+                    game_session_id,
+                    actor,
+                    &decided,
+                    placed,
+                    on_premium_tile,
+                )
                 .await
         {
-            return (FirstEntryOutcome::RefusedUnavailable, None, None);
+            return phase.unavailable(cause);
         }
         let decided = relocated.unwrap_or(decided);
         drop(permit);
@@ -605,13 +762,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // ARCH-PROGRESSION-SOURCE-0 §1.5: the committed, positioned session now has its
         // gameplay fence. Familiar Login reads the durable progression this step owns.
         phase.set("progression");
-        if budget
+        if let Err(refusal) = budget
             .retry_unavailable(async || self.bind_positioned_progression(game_session_id).await)
             .await
-            .is_err()
         {
             return (
-                FirstEntryOutcome::RefusedUnavailable,
+                phase.refuse(format_args!("{refusal:?}")),
                 item_fence,
                 Some(decided),
             );
@@ -675,10 +831,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // Retain the placement marker so the outer first-entry retry cannot
                 // replay placement and post-entry writes stay gated on unavailable storage.
                 if error.unavailable() {
-                    return (FirstEntryOutcome::RefusedUnavailable, None, Some(decided));
+                    return (phase.refuse(format_args!("{error:?}")), None, Some(decided));
                 }
                 return (familiar_login_first_entry(outcome, false), None, None);
             }
+        }
+        if self.wheel_ruleset.is_some() {
+            // Fresh actors start with the persisted remainder. A failed read
+            // leaves the perk closed and the normal vitals owner can retry it.
+            let _ = budget
+                .retry_until(async || self.load_wheel_gift(actor, game_session_id).await)
+                .await;
         }
         (outcome, item_fence, Some(decided))
     }

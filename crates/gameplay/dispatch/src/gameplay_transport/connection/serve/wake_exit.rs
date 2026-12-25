@@ -11,6 +11,7 @@ use oteryn_protocol_oteryn::{
     item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
     logout::COMMAND_TYPE_LOGOUT_INTENT,
     pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
+    quick_loot::{COMMAND_TYPE_QUICK_LOOT, COMMAND_TYPE_QUICK_LOOT_V2},
     weapon_proficiency_receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT,
     world_object::COMMAND_TYPE_USE_INTENT,
 };
@@ -162,6 +163,10 @@ fn unissued_refusal(
         | COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER => {
             ParkedCommandExit::Reply(CommandStatus::Rejected, Vec::new())
         }
+        // Quick Loot uses an empty Foundation rejection before issuing a write.
+        COMMAND_TYPE_QUICK_LOOT | COMMAND_TYPE_QUICK_LOOT_V2 => {
+            ParkedCommandExit::Reply(CommandStatus::Rejected, Vec::new())
+        }
         command_type if integrity::has_typed_guard_refusal(command_type) => {
             match integrity::refusal(&selected, command_type) {
                 Dispatch::Reply(status, payload) => ParkedCommandExit::Reply(status, payload),
@@ -180,7 +185,16 @@ fn unissued_refusal(
             })
             .map_err(|_| "chat_refusal_encoding")?,
         ),
+        // A peer without command refusal details keeps the generic busy refusal.
+        oteryn_protocol_oteryn::house::COMMAND_TYPE_GUILDHALL_LEADERSHIP
+            if !oteryn_protocol_oteryn::refusal_detail::command_refusal_detail_selected(
+                &selected.to_vec(),
+            ) =>
+        {
+            ParkedCommandExit::Unregistered
+        }
         oteryn_protocol_oteryn::attack::COMMAND_TYPE_ATTACK_TARGET_INTENT
+        | oteryn_protocol_oteryn::house::COMMAND_TYPE_GUILDHALL_LEADERSHIP
         | COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => {
             use oteryn_protocol_oteryn::{
                 attack::{AttackIntentDisposition, encode_attack_intent_result},
@@ -191,7 +205,7 @@ fn unissued_refusal(
             } else {
                 Vec::new()
             };
-            append_command_refusal_detail(&mut payload, selected.as_slice(), RefusalDetail::Busy);
+            append_command_refusal_detail(&mut payload, &selected.to_vec(), RefusalDetail::Busy);
             ParkedCommandExit::Reply(CommandStatus::Rejected, payload)
         }
         oteryn_protocol_oteryn::daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY

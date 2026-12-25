@@ -288,7 +288,7 @@ fn project(
         }
     }
     let status = label(&mut commands, &skins, window, "");
-    commands.entity(status).insert(Status);
+    commands.entity(status).try_insert(Status);
     button(
         &mut commands,
         &skins,
@@ -338,7 +338,7 @@ fn project(
 fn label(commands: &mut Commands, skins: &Skins, parent: Entity, value: &str) -> Entity {
     let entity = commands
         .spawn(source::text(value, source::font(skins.font.clone(), false)))
-        .insert((
+        .try_insert((
             TextLayout::default(),
             Node {
                 width: percent(100.),
@@ -499,7 +499,7 @@ fn sync(
         play.link
             .player_report_edit(field.0, text.value().to_string());
         if panel.pending {
-            commands.entity(entity).insert(InteractionDisabled);
+            commands.entity(entity).try_insert(InteractionDisabled);
         } else {
             commands.entity(entity).remove::<InteractionDisabled>();
         }
@@ -520,7 +520,7 @@ fn sync(
             Kind::Reason(_) | Kind::Action(_) | Kind::Suggestion(_) => panel.pending,
         };
         if disabled {
-            commands.entity(entity).insert(InteractionDisabled);
+            commands.entity(entity).try_insert(InteractionDisabled);
         } else {
             commands.entity(entity).remove::<InteractionDisabled>();
         }

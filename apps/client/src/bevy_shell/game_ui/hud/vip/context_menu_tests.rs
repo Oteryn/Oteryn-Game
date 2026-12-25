@@ -352,3 +352,86 @@ fn vip_group_switch_shows_each_membership_and_restores_flat_rows() -> TestResult
     }
     Ok(())
 }
+
+#[test]
+fn vip_grouped_edit_updates_icon_and_membership_together() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), String> {
+            let (mut app, _, outbox) = super::super::tests::app().map_err(|err| err.to_string())?;
+            app.world_mut()
+                .resource_mut::<presentation::Preferences>()
+                .grouped = true;
+            publish(&outbox, CONTACTS, 4, VipPresenceStatus::Online);
+            app.update();
+
+            let updated = CONTACTS.replace(
+                r#""icon":2,"notify":true,"groups":[1]"#,
+                r#""icon":3,"notify":true,"groups":[]"#,
+            );
+            publish(&outbox, &updated, 5, VipPresenceStatus::Online);
+            assert!(
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| app.update())).is_ok(),
+                "projecting the grouped VIP edit must not panic"
+            );
+
+            let world = app.world_mut();
+            let groups: Vec<_> = world
+                .query::<&Row>()
+                .iter(world)
+                .filter(|row| row.entry == 73)
+                .map(|row| row.group)
+                .collect();
+            assert_eq!(groups, [None]);
+            let icons: Vec<_> = world
+                .query::<(&VipMetadata, &Text)>()
+                .iter(world)
+                .filter(|(role, _)| role.entry == 73 && !role.description)
+                .map(|(_, text)| text.0.as_str())
+                .collect();
+            assert_eq!(icons, ["ϟ"]);
+            Ok(())
+        })?
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
+    Ok(())
+}
+
+#[test]
+fn vip_copy_result_shows_over_an_earlier_refusal() -> TestResult {
+    let (mut app, _, outbox) = super::super::tests::app()?;
+    app.init_resource::<bevy::clipboard::Clipboard>();
+    publish(&outbox, CONTACTS, 4, VipPresenceStatus::Online);
+    app.update();
+    outbox.bevy_vip_refusal_fixture(2);
+    app.update();
+    let row = control(&mut app, |action| matches!(action, Action::Edit(73)))?;
+    app.world_mut().trigger(secondary_click(row));
+    app.update();
+    let button = app
+        .world_mut()
+        .query::<(Entity, &Name)>()
+        .iter(app.world())
+        .find_map(|(id, name)| (name.as_str() == "vip.copy").then_some(id))
+        .ok_or("copy name")?;
+    app.world_mut().trigger(Activate { entity: button });
+    app.update();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while app.world().resource::<State>().clipboard_feedback.is_none() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "clipboard worker did not finish"
+        );
+        app.update();
+        std::thread::yield_now();
+    }
+    app.update();
+    assert!(
+        app.world_mut()
+            .query_filtered::<&Text, With<Message>>()
+            .iter(app.world())
+            .any(|text| text.0.contains("Alice")),
+        "the copy result is shown"
+    );
+    Ok(())
+}

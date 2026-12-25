@@ -8,6 +8,8 @@ use oteryn_client_ui::social_channel::{
     channel_text, party_member_on_other_channel, party_member_text,
 };
 use std::borrow::Cow;
+// The reused control entities join the widget inputs; bundling them would add a type for one call.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn build(
     commands: &mut Commands,
     skin: &Skins,
@@ -16,6 +18,7 @@ pub(super) fn build(
     panel: &PartyPanel,
     outgoing: &[(EntityRef, String)],
     portraits: &std::collections::BTreeMap<EntityRef, Handle<Image>>,
+    kept: &mut Vec<(Kind, Entity)>,
 ) -> Entity {
     // TibiaStyle.sidebarWidth176; Party is an ordinary battle-list sidebar, not a modal.
     let root = commands
@@ -50,6 +53,7 @@ pub(super) fn build(
     button(
         commands,
         skin,
+        kept,
         header,
         Control {
             generation,
@@ -58,11 +62,12 @@ pub(super) fn build(
         },
         "Refresh",
         68.,
-        panel.selected && panel.pending.is_none(),
+        panel.selected && !panel.busy(),
     );
     button(
         commands,
         skin,
+        kept,
         header,
         Control {
             generation,
@@ -77,7 +82,7 @@ pub(super) fn build(
         label(commands, skin, root, "Party unavailable in this session");
         return root;
     }
-    let pending = panel.pending.is_some();
+    let pending = panel.busy();
     if let Some(state) = &panel.state {
         let elapsed_ms = panel.received_at.map_or(0, |received| {
             u64::try_from(received.elapsed().as_millis()).unwrap_or(u64::MAX)
@@ -92,7 +97,7 @@ pub(super) fn build(
                 "Shared experience: disabled"
             },
         );
-        combat::controls(commands, skin, root, generation, serial, panel);
+        combat::controls(commands, skin, kept, root, generation, serial, panel);
         label(commands, skin, root, "Members");
         let members = list(commands, root, 0);
         let rows = panel.list_rows();
@@ -110,13 +115,23 @@ pub(super) fn build(
                 state
                     .members
                     .iter()
-                    .filter(|m| m.list.is_empty())
+                    .filter(|m| m.list.is_empty() && !panel.list_hidden[0])
                     .map(|m| (m.handle, m.name.as_str(), Some(m), None)),
             );
         for (handle, member_name, member, combat_row) in entries {
             let summon = combat_row.is_some_and(|row| row.summon);
             let selected = !summon && panel.selected_member == Some(handle);
-            let mut row = commands.spawn((
+            let reused = (!summon)
+                .then(|| take(kept, Kind::Member(handle)))
+                .flatten();
+            let mut row = if let Some(entity) = reused {
+                let mut row = commands.entity(entity);
+                row.despawn_children().remove::<InteractionDisabled>();
+                row
+            } else {
+                commands.spawn_empty()
+            };
+            row.try_insert((
                 Name::new("party.member"),
                 Node {
                     width: percent(100.),
@@ -132,14 +147,17 @@ pub(super) fn build(
                     Color::NONE
                 }),
             ));
-            if !summon {
-                row.insert((
+            let control = Control {
+                generation,
+                serial,
+                kind: Kind::Member(handle),
+            };
+            if reused.is_some() {
+                row.try_insert(control);
+            } else if !summon {
+                row.try_insert((
                     Button,
-                    Control {
-                        generation,
-                        serial,
-                        kind: Kind::Member(handle),
-                    },
+                    control,
                     bevy::input_focus::tab_navigation::TabIndex(0),
                 ))
                 // Keep the accessibility role, then handle clicks with their actual button.
@@ -147,9 +165,10 @@ pub(super) fn build(
                 .observe(member_click)
                 .observe(super::super::actions::key_activate)
                 .observe(activate);
-                if pending {
-                    row.insert(InteractionDisabled);
-                }
+            }
+            if !summon && pending {
+                row.try_insert(InteractionDisabled)
+                    .remove::<bevy::ui::Pressed>();
             }
             let button = row.id();
             let mut caption = match (member.filter(|_| panel.own_channel.is_some()), combat_row) {
@@ -201,11 +220,11 @@ pub(super) fn build(
             {
                 commands
                     .entity(name)
-                    .insert(TextColor(Color::srgb_u8(128, 128, 128)));
+                    .try_insert(TextColor(Color::srgb_u8(128, 128, 128)));
             } else if member.is_some_and(|member| member.leader) {
                 commands
                     .entity(name)
-                    .insert(TextColor(Color::srgb_u8(248, 219, 56)));
+                    .try_insert(TextColor(Color::srgb_u8(248, 219, 56)));
             }
             commands.entity(members).add_child(button);
         }
@@ -219,6 +238,7 @@ pub(super) fn build(
                 let entry = button(
                     commands,
                     skin,
+                    kept,
                     invitations,
                     Control {
                         generation,
@@ -230,7 +250,7 @@ pub(super) fn build(
                     !pending,
                 );
                 if panel.selected_invitation == Some(invitation.handle) {
-                    commands.entity(entry).insert(bevy::ui::Checked);
+                    commands.entity(entry).try_insert(bevy::ui::Checked);
                 }
             }
         }
@@ -243,6 +263,7 @@ pub(super) fn build(
                 button(
                     commands,
                     skin,
+                    kept,
                     entry,
                     Control {
                         generation,
@@ -259,6 +280,7 @@ pub(super) fn build(
         button(
             commands,
             skin,
+            kept,
             actions,
             Control {
                 generation,
@@ -272,6 +294,7 @@ pub(super) fn build(
         button(
             commands,
             skin,
+            kept,
             actions,
             Control {
                 generation,
@@ -286,6 +309,7 @@ pub(super) fn build(
         button(
             commands,
             skin,
+            kept,
             actions,
             Control {
                 generation,
@@ -299,6 +323,7 @@ pub(super) fn build(
         button(
             commands,
             skin,
+            kept,
             actions,
             Control {
                 generation,
@@ -312,6 +337,7 @@ pub(super) fn build(
         button(
             commands,
             skin,
+            kept,
             root,
             Control {
                 generation,
@@ -372,7 +398,7 @@ fn list(commands: &mut Commands, parent: Entity, role: u32) -> Entity {
 pub(super) fn label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) -> Entity {
     let entity = commands
         .spawn(source::text(text, source::font(skin.font.clone(), false)))
-        .insert((
+        .try_insert((
             TextLayout::default(),
             Node {
                 width: percent(100.),
@@ -384,27 +410,46 @@ pub(super) fn label(commands: &mut Commands, skin: &Skins, parent: Entity, text:
     commands.entity(parent).add_child(entity);
     entity
 }
+fn take(kept: &mut Vec<(Kind, Entity)>, kind: Kind) -> Option<Entity> {
+    let index = kept.iter().position(|(held, _)| *held == kind)?;
+    Some(kept.swap_remove(index).1)
+}
+// The reused control entities join the widget inputs; bundling them would add a type for one call.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn button(
     commands: &mut Commands,
     skin: &Skins,
+    kept: &mut Vec<(Kind, Entity)>,
     parent: Entity,
     control: Control,
     label: &str,
     width: f32,
     enabled: bool,
 ) -> Entity {
-    let entity = commands
-        .spawn((source::button(skin.buttons.clone(), width), control))
-        .observe(activate)
-        .id();
+    let entity = if let Some(entity) = take(kept, control.kind) {
+        commands
+            .entity(entity)
+            .despawn_children()
+            .remove::<(InteractionDisabled, bevy::ui::Checked)>()
+            .try_insert(control);
+        entity
+    } else {
+        commands
+            .spawn((source::button(skin.buttons.clone(), width), control))
+            .observe(activate)
+            .id()
+    };
     if !enabled {
-        commands.entity(entity).insert(InteractionDisabled);
+        commands
+            .entity(entity)
+            .try_insert(InteractionDisabled)
+            .remove::<bevy::ui::Pressed>();
     }
     let caption = commands
         .spawn(source::button_caption(label, skin.font.clone()))
         .id();
     if matches!(control.kind, Kind::Invitation(_)) {
-        commands.entity(entity).insert(Node {
+        commands.entity(entity).try_insert(Node {
             width: px(width),
             max_width: percent(100.),
             min_height: px(20.),
@@ -414,7 +459,7 @@ pub(super) fn button(
             justify_content: JustifyContent::Center,
             ..default()
         });
-        commands.entity(caption).insert((
+        commands.entity(caption).try_insert((
             TextLayout::default(),
             Node {
                 width: percent(100.),

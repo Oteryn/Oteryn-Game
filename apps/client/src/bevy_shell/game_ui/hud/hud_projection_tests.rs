@@ -557,3 +557,41 @@ fn status_bar_placement_and_style_follow_saved_options() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn hud_resource_and_monk_options_hide_their_widgets() -> TestResult {
+    let (mut app, _, outbox) = app()?;
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        let preferences = &mut owner.settings.preferences;
+        preferences.resource_hud.values = false;
+        preferences.show_harmony = false;
+        preferences.show_serene = false;
+    }
+    outbox.bevy_hud_fixture(
+        &[row(7)],
+        Some(ActorVitals {
+            health: 91,
+            max_health: 100,
+            mana: 47,
+            max_mana: 50,
+            harmony: 3,
+            serene: true,
+            ..default()
+        }),
+    );
+    app.update();
+    let world = app.world_mut();
+    assert!(
+        world
+            .query::<&Text>()
+            .iter(world)
+            .all(|text| text.0 != "91" && text.0 != "47"),
+        "hit point and mana values are hidden"
+    );
+    let node = world
+        .query_filtered::<&Node, With<MonkRow>>()
+        .single(world)?;
+    assert_eq!(node.display, Display::None);
+    Ok(())
+}

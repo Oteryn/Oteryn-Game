@@ -4,14 +4,22 @@ use bevy::{
 };
 use oteryn_client_ui_bevy as source;
 
+/// One scroll position per catalogue category and page, search results apart.
+fn scroll_key(catalogue: &oteryn_client_ui::charm_progression::catalogue::Catalogue) -> u32 {
+    (u32::from(catalogue.search.is_some()) << 24)
+        | (u32::from(catalogue.category) << 16)
+        | u32::from(catalogue.cursor)
+}
+
 pub(super) fn build(
     commands: &mut Commands,
     skin: &Skins,
     control: Control,
-    panel: &Panel,
+    (panel, draft): (&Panel, Option<&str>),
     loot: Option<&quick_loot::Panel>,
     confirm: Option<Pending>,
-) -> Entity {
+    tracking: Option<Tracking>,
+) -> (Entity, Entity) {
     let root = commands
         .spawn((
             GameModal,
@@ -93,7 +101,9 @@ pub(super) fn build(
             CreatureSearch,
             bevy::ui_widgets::TextInput,
             bevy::input_focus::tab_navigation::TabIndex(0),
-            bevy::text::EditableText::new(panel.catalogue.search.as_ref().map_or("", |s| &s.name)),
+            bevy::text::EditableText::new(
+                draft.unwrap_or_else(|| panel.catalogue.search.as_ref().map_or("", |s| &s.name)),
+            ),
             source::font(skin.font.clone(), false),
             Node {
                 width: px(180.),
@@ -158,6 +168,10 @@ pub(super) fn build(
     let body = commands
         .spawn((
             ScrollArea,
+            crate::bevy_shell::game_ui::install::RememberScroll(
+                "bestiary",
+                scroll_key(&panel.catalogue),
+            ),
             Node {
                 flex_direction: FlexDirection::Column,
                 flex_grow: 1.,
@@ -256,10 +270,39 @@ pub(super) fn build(
             } else {
                 text(commands, skin, body, detail.detail.as_str());
             }
+            if let Some(tracking) = tracking {
+                let entity = commands
+                    .spawn((
+                        source::checkbox(source::checkbox_row(false)),
+                        Control {
+                            kind: Kind::TrackKills,
+                            ..control
+                        },
+                    ))
+                    .observe(super::toggle_tracking)
+                    .id();
+                if tracking.checked {
+                    commands.entity(entity).try_insert(bevy::ui::Checked);
+                }
+                if tracking.busy || panel.pending {
+                    commands.entity(entity).try_insert(InteractionDisabled);
+                }
+                let image = if tracking.checked {
+                    &skin.checked
+                } else {
+                    &skin.unchecked
+                };
+                let indicator = commands
+                    .spawn(source::checkbox_indicator(image.clone()))
+                    .id();
+                commands.entity(entity).add_child(indicator);
+                text(commands, skin, entity, "Track Kills");
+                commands.entity(body).add_child(entity);
+            }
         }
     }
     charms(commands, skin, body, control, panel, confirm);
-    root
+    (root, editor)
 }
 fn loot_rows(
     commands: &mut Commands,
@@ -562,7 +605,7 @@ fn button(
         .observe(activate)
         .id();
     if matches!(control.kind, Kind::Select(_)) {
-        commands.entity(entity).insert(Node {
+        commands.entity(entity).try_insert(Node {
             width: percent(100.),
             min_height: px(24.),
             border: UiRect::all(px(1.)),
@@ -573,7 +616,7 @@ fn button(
         });
     }
     if disabled {
-        commands.entity(entity).insert(InteractionDisabled);
+        commands.entity(entity).try_insert(InteractionDisabled);
     }
     let caption = commands
         .spawn(source::button_caption(label, skin.font.clone()))

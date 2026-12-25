@@ -25,9 +25,13 @@ unicode-normalization = "=0.1.26"
 unicode-properties = "=0.1.5"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-cap-fs-ext.workspace = true
 cap-std.workspace = true
 rustix.workspace = true
+
+[dev-dependencies]
+futures = "=0.3.34"
+rcgen.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

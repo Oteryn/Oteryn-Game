@@ -34,6 +34,8 @@ mod replay_visibility;
 pub(super) use replay_visibility::RetainedCommand;
 #[path = "session_ingress/pending_use.rs"]
 mod pending_use;
+#[path = "session_ingress/receipt_recovery.rs"]
+mod receipt_recovery;
 pub(super) use pending_use::{
     ItemMutationReceipt, MapPickupReply, RotationReply, TerrainQuestController, TimedReply,
     UseReceipt,
@@ -49,6 +51,7 @@ struct SessionIngress {
     active: bool,
     activity_recovery: bool,
     pending_delivery: Option<PendingDelivery>,
+    team_finder_notice: Option<super::team_finder_leader::TeamFinderNotice>,
     pending_owner_receipt: Option<PendingOwnerReceipt>,
     pending_use: Option<pending_use::PendingUseReceipt>,
     // The terminal USE can precede restoration of the controller needed by its quest.
@@ -83,8 +86,10 @@ struct PendingDelivery {
     command: u64,
     selected: SelectedCapabilities,
     proven_native: Option<ProvenNativeReply>,
+    reply_receipt: Option<crate::durability::command_receipt::ReplyReceipt>,
     committed_receipt: Option<CommittedCommandKey>,
     buffered_step: bool,
+    bed_use: bool,
     buffered_guard: Option<BufferedGuard>,
     chat: bool,
     binding: RetainedCommand,
@@ -126,7 +131,7 @@ impl ProvenNativeReply {
                     oteryn_protocol_oteryn::world_object::encode_use_result(disposition).ok()?;
                 oteryn_protocol_oteryn::refusal_detail::append_refusal_detail(
                     &mut payload,
-                    selected.as_slice(),
+                    &selected.to_vec(),
                     oteryn_protocol_oteryn::refusal_detail::RefusalDetail::of_use(disposition),
                 );
                 Some((
@@ -221,6 +226,45 @@ impl SessionCommands {
         }
     }
 
+    /// Reserve `command` on the live stream, as the serve loop does, for a test that
+    /// drives a route directly.
+    #[cfg(test)]
+    pub(super) fn reserve_for_test(&self, admitted: &AdmittedSession, command: u64) -> Option<()> {
+        let entry = Arc::clone(self.0.lock().ok()?.get(&admitted.game_session_id)?);
+        let mut stream = SessionCommandStream {
+            state: Some(entry),
+            next: command,
+            selected: admitted.continuity.selected_capabilities,
+        };
+        let reserved = stream.begin(
+            command,
+            admitted.continuity.connection_generation,
+            admitted.continuity.server_sequence,
+            false,
+        );
+        // The live connection still owns the stream; dropping this view must not close it.
+        stream.state = None;
+        matches!(reserved, Ok(CommandAction::Execute)).then_some(())
+    }
+
+    /// Continue the session at `next`, as after earlier answered commands, for a test that
+    /// needs a later command without the time the earlier ones take.
+    #[cfg(test)]
+    pub(super) fn start_at_for_test(&self, session: GameSessionId, next: u64) -> Option<()> {
+        let mut commands = self.0.lock().ok()?;
+        let mut state = commands.entry(session).or_default().lock().ok()?;
+        for command in state.ingress.next_command_id()?.get()..next {
+            let id = CommandId::new(command).ok()?;
+            if state.ingress.reserve(id, semantic(id)?) != IngressDecision::Reserved(id) {
+                return None;
+            }
+            let outcome = TerminalSemanticOutcome::new("command-result", "answered", 0).ok()?;
+            state.ingress.terminalize(id, outcome, || {}).ok()?;
+            state.retained = Some(Vec::new());
+        }
+        Some(())
+    }
+
     #[cfg(test)]
     pub(super) fn retain_for_test(
         &self,
@@ -247,6 +291,25 @@ impl SessionCommands {
         {
             pending.write = pending.write.max(write);
         }
+    }
+
+    /// The live stream dispatches this reserved command for the first time and no writer has
+    /// started for it, so no receipt of it can exist. A reconnect, a replay or a caller that
+    /// reserved nothing answers `false` and proves the receipt.
+    pub(super) fn first_dispatch(&self, command: crate::foundation::CommandRef) -> bool {
+        self.0.lock().is_ok_and(|commands| {
+            commands
+                .get(&command.game_session_id())
+                .is_some_and(|entry| {
+                    entry.lock().is_ok_and(|state| {
+                        state.active
+                            && state.pending_delivery.is_some_and(|pending| {
+                                pending.command == command.command_id().get()
+                                    && pending.write == WriteState::NotIssued
+                            })
+                    })
+                })
+        })
     }
 
     pub(super) fn pending(&self, command: crate::foundation::CommandRef) -> bool {
@@ -433,6 +496,59 @@ impl SessionCommands {
         state.complete_reconciled(command.command_id(), rejected, &payload)
     }
 
+    /// Remember the family of the native operation before it can write a receipt.
+    pub(super) fn mark_bed_use(&self, command: crate::foundation::CommandRef) {
+        if let Ok(commands) = self.0.lock()
+            && let Some(entry) = commands.get(&command.game_session_id())
+            && let Ok(mut state) = entry.lock()
+            && state.active
+            && let Some(pending) = state.pending_delivery.as_mut()
+            && pending.command == command.command_id().get()
+        {
+            pending.bed_use = true;
+        }
+    }
+
+    /// A parked checkout reuses the admission of its original bed USE.
+    pub(super) fn bed_use_admitted(&self, admitted: &AdmittedSession, ordinal: u64) -> bool {
+        self.0.lock().is_ok_and(|commands| {
+            commands
+                .get(&admitted.game_session_id)
+                .is_some_and(|entry| {
+                    entry.lock().is_ok_and(|state| {
+                        state.active
+                            && state.pending_delivery.is_some_and(|pending| {
+                                pending.bed_use
+                                    && pending.command == ordinal
+                                    && pending.generation
+                                        == admitted.continuity.connection_generation
+                            })
+                    })
+                })
+        })
+    }
+
+    /// Recover the exact inactive reservation from the lost transport.
+    pub(super) fn pending_bed_use(
+        &self,
+        lost: &AdmittedSession,
+    ) -> Option<crate::foundation::CommandRef> {
+        let commands = self.0.lock().ok()?;
+        let state = commands.get(&lost.game_session_id)?.lock().ok()?;
+        let pending = state.pending_delivery?;
+        if state.active
+            || !pending.bed_use
+            || pending.generation != lost.continuity.connection_generation
+            || state.ingress.outstanding() != 1
+        {
+            return None;
+        }
+        Some(crate::foundation::CommandRef::new(
+            lost.game_session_id,
+            CommandId::new(pending.command).ok()?,
+        ))
+    }
+
     /// A native USE without a gate message has a proven durable outcome. The
     /// active connection still owns its normal reply; disconnected recovery
     /// completes only this exact reservation through the same retained ledger.
@@ -595,7 +711,7 @@ impl SessionCommands {
         .ok()?;
         refusal_detail::append_refusal_detail(
             &mut payload,
-            selected.as_slice(),
+            &selected.to_vec(),
             refusal_detail::RefusalDetail::of_item_move(outcome),
         );
         state.complete_reconciled(command.command_id(), false, &payload)
@@ -847,6 +963,18 @@ impl SessionCommands {
     }
 }
 
+pub(super) fn encode_map_resync(
+    generation: u64,
+    command_id: u64,
+) -> Result<Vec<u8>, FoundationProtocolError> {
+    oteryn_protocol_oteryn::encode_command_protocol_error(
+        FoundationProtocolError::StateRevisionMismatch,
+        generation,
+        command_id,
+        0,
+    )
+}
+
 #[derive(Clone)]
 pub(super) struct RetainedLook {
     pub target: oteryn_protocol_oteryn::item_look::ItemLookTarget,
@@ -863,6 +991,7 @@ pub(super) enum CommandAction {
     Execute,
     Pending,
     Replay(Vec<u8>, Box<RetainedReply>),
+    ReplayControl(Vec<u8>),
 }
 
 /// The connection borrows its session's stream; cancellation releases the active claim
@@ -1068,10 +1197,17 @@ impl SessionCommandStream {
                 });
             }
             DuplicateDisposition::ReplayRetainedOutcome(_) => {
+                let retained = state.retained.as_deref().ok_or(unavailable)?;
+                let envelope = oteryn_protocol_oteryn::decode_wire_envelope(retained)
+                    .map_err(|_| unavailable)?;
+                if envelope.message_type() == oteryn_protocol_oteryn::MessageType::ProtocolError {
+                    let frame = encode_map_resync(generation, command).map_err(|_| unavailable)?;
+                    return Ok(CommandAction::ReplayControl(frame));
+                }
                 let frame = encode_duplicate_replay(
                     generation,
                     sequence.checked_add(1).ok_or(unavailable)?,
-                    state.retained.as_deref().ok_or(unavailable)?,
+                    retained,
                 )
                 .map_err(|_| unavailable)?;
                 state.result_sequence_floor = sequence + 1;
@@ -1095,14 +1231,17 @@ impl SessionCommandStream {
             IngressDecision::Reserved(_) => {
                 // Exhaustion is refused before domain execution; the namespace never wraps.
                 self.next = state.ingress.next_command_id().ok_or(unavailable)?.get();
+                state.team_finder_notice = None;
                 state.pending_delivery = Some(PendingDelivery {
                     generation,
                     sequence: sequence + 1,
                     command,
                     selected: self.selected,
                     proven_native: None,
+                    reply_receipt: None,
                     committed_receipt: None,
                     buffered_step: false,
+                    bed_use: false,
                     buffered_guard: None,
                     chat: false,
                     binding: binding(),
@@ -1233,7 +1372,7 @@ impl SessionCommandStream {
         let envelope = oteryn_protocol_oteryn::decode_wire_envelope(frame).ok()?;
         let command = envelope.client_command(generation).ok()?;
         if command.command_type != COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
-            || decode_step_intent_selected(self.selected.as_slice(), command.payload).is_err()
+            || decode_step_intent_selected(&self.selected.to_vec(), command.payload).is_err()
         {
             return None;
         }
@@ -1242,7 +1381,7 @@ impl SessionCommandStream {
             generation,
             server_sequence,
             true,
-            &encode_step_outcome(self.selected.as_slice(), StepDisposition::Rejected, 0),
+            &encode_step_outcome(&self.selected.to_vec(), StepDisposition::Rejected, 0),
         )
     }
 
@@ -1306,7 +1445,18 @@ impl SessionCommandStream {
         result: &[u8],
         effect: impl FnOnce(),
     ) -> Option<()> {
-        self.terminalize_with_look(command, result, None, effect)
+        self.terminalize_at(command, result, None, None, effect)
+    }
+
+    /// A correlated map resync consumes the CommandId and leaves the wire sequence unchanged.
+    pub(super) fn terminalize_map_resync(
+        &mut self,
+        command: u64,
+        result: &[u8],
+        server_sequence: u64,
+        effect: impl FnOnce(),
+    ) -> Option<()> {
+        self.terminalize_at(command, result, Some(server_sequence), None, effect)
     }
 
     pub(super) fn terminalize_with_look(
@@ -1316,15 +1466,41 @@ impl SessionCommandStream {
         look: Option<RetainedLook>,
         effect: impl FnOnce(),
     ) -> Option<()> {
+        self.terminalize_at(command, result, None, look, effect)
+    }
+    fn terminalize_at(
+        &mut self,
+        command: u64,
+        result: &[u8],
+        map_resync_sequence: Option<u64>,
+        look: Option<RetainedLook>,
+        effect: impl FnOnce(),
+    ) -> Option<()> {
         if let Some(state) = &self.state {
             if result.len() > MAX_RETAINED_RESULT_BYTES {
                 return None;
             }
             let envelope = oteryn_protocol_oteryn::decode_wire_envelope(result).ok()?;
+            let (disposition, sequence) = match (envelope.message_type(), map_resync_sequence) {
+                (oteryn_protocol_oteryn::MessageType::CommandResult, None) => {
+                    ("command-result", envelope.server_sequence())
+                }
+                (oteryn_protocol_oteryn::MessageType::ProtocolError, Some(sequence)) => {
+                    let error =
+                        oteryn_protocol_oteryn::decode_protocol_error(envelope.payload()).ok()?;
+                    if error.error_code != FoundationProtocolError::StateRevisionMismatch.code()
+                        || error.related_command_id != command
+                        || error.disposition
+                            != oteryn_protocol_oteryn::ProtocolDisposition::ResyncRequired
+                    {
+                        return None;
+                    }
+                    ("map-resync", sequence)
+                }
+                _ => return None,
+            };
             let digest = base64::engine::general_purpose::STANDARD.encode(Sha256::digest(result));
-            let outcome =
-                TerminalSemanticOutcome::new("command-result", &digest, envelope.server_sequence())
-                    .ok()?;
+            let outcome = TerminalSemanticOutcome::new(disposition, &digest, sequence).ok()?;
             let mut state = state.lock().ok()?;
             let binding = state
                 .pending_delivery
@@ -1345,10 +1521,11 @@ impl SessionCommandStream {
                         command: binding,
                         look,
                     });
-                    *result_sequence_floor = envelope.server_sequence();
+                    *result_sequence_floor = sequence;
                 })
                 .ok()?;
             state.pending_delivery = None;
+            state.team_finder_notice = None;
             state.pending_owner_receipt = None;
             state.pending_use = None;
             state.reconciled_sequence = None;

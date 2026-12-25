@@ -27,6 +27,17 @@
       "note": "Seeded from current server code."
     },
     {
+      "event": "adm_creature_spawn",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "state",
+        "error"
+      ],
+      "codes": [],
+      "note": "An ADM creature placement reconcile will retry."
+    },
+    {
       "event": "assignment_received",
       "level": "info",
       "span": false,
@@ -141,6 +152,17 @@
       "note": "The boot database maintenance task failed to join during shutdown."
     },
     {
+      "event": "boot_stage",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "ms",
+        "stage"
+      ],
+      "codes": [],
+      "note": "Elapsed milliseconds when a node boot step completes."
+    },
+    {
       "event": "boot_step_failed",
       "level": "info",
       "span": false,
@@ -213,6 +235,17 @@
       "fields": [],
       "codes": [],
       "note": "Seeded from current server code."
+    },
+    {
+      "event": "character_bootstrap_retry",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "stage",
+        "reason"
+      ],
+      "codes": [],
+      "note": "S7-1 port: character bootstrap retries a retryable source error within its budget. Stage is account_security, reason is evidence, followed by the source error text. No player identity."
     },
     {
       "event": "character_commands",
@@ -333,12 +366,31 @@
       "note": "Seeded from current server code."
     },
     {
+      "event": "house_auction_catalogue",
+      "level": "info",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "The node could not qualify ordinary auction listings from the checked map."
+    },
+    {
       "event": "house_rent_world_pass",
       "level": "info",
       "span": false,
       "fields": [],
       "codes": [],
       "note": "Seeded from current server code."
+    },
+    {
+      "event": "light_period_projection",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "state",
+        "reason"
+      ],
+      "codes": [],
+      "note": "World light-period projection retry after a failed projection."
     },
     {
       "event": "listener_bound",
@@ -455,6 +507,16 @@
       "note": "The optional Loyalty stream could not be prepared. Required streams are evaluated independently."
     },
     {
+      "event": "platform_store_disabled",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "Store requests and receipt reconciliation are unavailable when [platform.store] is omitted."
+    },
+    {
       "event": "platform_streams_disabled",
       "level": "info",
       "span": false,
@@ -515,6 +577,19 @@
       "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Qualification-spawn diagnostic for the forge probe (test or qualification-spawn feature builds only)."
     },
     {
+      "event": "qualification_logout_release",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "command_id",
+        "release_committed_ns",
+        "result_server_sequence"
+      ],
+      "codes": [],
+      "note": "Disposable qualification trace. The monotonic timestamp records durable release confirmation. The server sequence identifies the encoded Accepted logout result."
+    },
+    {
       "event": "qualification_spawn_cleanup_failed",
       "level": "warn",
       "span": false,
@@ -535,6 +610,34 @@
       ],
       "codes": [],
       "note": "Qualification fixture spawn refused; detail is bounded to 200 characters."
+    },
+    {
+      "event": "qualification_step_moved",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "command_id",
+        "committed_ns",
+        "duration_ns",
+        "deadline_ns"
+      ],
+      "codes": [],
+      "note": "Disposable qualification trace of a committed step and its next pacing deadline."
+    },
+    {
+      "event": "qualification_step_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "command_id",
+        "received_ns",
+        "before_ns",
+        "after_ns"
+      ],
+      "codes": [],
+      "note": "Disposable qualification trace of a refused step and its pacing deadline before and after refusal."
     },
     {
       "event": "quest_catalogue",
@@ -567,6 +670,17 @@
       "fields": [],
       "codes": [],
       "note": "Seeded from current server code."
+    },
+    {
+      "event": "raid_operator_schedule",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "state",
+        "error"
+      ],
+      "codes": [],
+      "note": "Firing a due ADM raid reservation will retry."
     },
     {
       "event": "raid_schedule",
@@ -623,6 +737,17 @@
       "fields": [],
       "codes": [],
       "note": "Seeded from current server code."
+    },
+    {
+      "event": "seasonal_world_change_projection",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "state",
+        "error"
+      ],
+      "codes": [],
+      "note": "Registered by the q115 integration: retry warning when a projection or poll step fails; state is retry."
     },
     {
       "event": "shutdown",
@@ -725,6 +850,55 @@
       "fields": [],
       "codes": [],
       "note": "Seeded from current server code."
+    },
+    {
+      "event": "world_creature_cycle_poll",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "state",
+        "error"
+      ],
+      "codes": [],
+      "note": "Registered by the q115 integration: retry warning when a projection or poll step fails; state is retry."
+    },
+    {
+      "event": "world_creature_cycle_projection",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "state",
+        "error"
+      ],
+      "codes": [],
+      "note": "Registered by the q115 integration: retry warning when a projection or poll step fails; state is retry."
+    },
+    {
+      "event": "world_epoch_mismatch",
+      "level": "error",
+      "span": false,
+      "fields": [
+        "world_id",
+        "reset_epoch",
+        "phase",
+        "field",
+        "expected_digest",
+        "configured_digest"
+      ],
+      "codes": [
+        "E2018"
+      ],
+      "note": "Boot refused: the World epoch names other content than this node serves. Field is the first differing part; the digests are its two values."
+    },
+    {
+      "event": "world_epoch_missing",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "detail"
+      ],
+      "codes": [],
+      "note": "The World has no reset epoch and boots as epoch 0; detail names the operator command that writes one."
     },
     {
       "event": "world_reset_activated",

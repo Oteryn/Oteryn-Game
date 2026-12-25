@@ -1,15 +1,18 @@
 """Exact greeting owners coexist without weakening the native duplicate guard."""
 import copy
 import json
-from pathlib import Path
 import re
+import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 import qengine_rewards
 
-
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "tools/content-schema/cosmetics-authoring"))
+from s06_population import entry_documents  # noqa: E402
+
 SHARED = "content/dialogues/quests/shared-reward-greetings.json"
 CALLBACK_DOCUMENTS = (
     "content/quests/shared-reward-callbacks.json",
@@ -20,21 +23,24 @@ CALLBACK_DOCUMENTS = (
     "content/quests/npc-callbacks/l2-ready-stories.json",
     "content/quests/npc-callbacks/l13-outfits.json",
     "content/quests/npc-callbacks/numbered-keys.json",
+    "content/quests/npc-callbacks/q115-dream-warden.json",
     "content/quests/npc-callbacks/questpc7-programmes.json",
     "content/quests/npc-callbacks/token-exchanges.json",
 )
 
 
-def registered_documents():
-    owner = ROOT / "crates/gameplay/npc/src/npc_talk.rs"
+def registered_documents(root=ROOT):
+    owner = root / "crates/gameplay/npc/src/npc_talk.rs"
     source = owner.read_text()
-    registry = re.search(r"const REWARD_GREETINGS:.*?= &\[(.*?)\];", source, re.S)
+    registry = re.search(r"const REWARD_GREETINGS:.*?= &\[(.*?)\];", source, re.DOTALL)
     if registry is None:
         raise AssertionError("native reward greeting registry missing")
     paths = re.findall(r'include_str!\("([^\"]+)"\)', registry.group(1))
     if not paths:
         raise AssertionError("native reward greeting registry empty")
-    return [(owner.parent / path).resolve() for path in paths]
+    # The build embeds every r4_ entry file after the listed documents.
+    entries = entry_documents(root / "content/dialogues/quests")
+    return [(owner.parent / path).resolve() for path in paths] + entries
 
 
 class RewardGreetingOwnership(unittest.TestCase):
@@ -47,14 +53,24 @@ class RewardGreetingOwnership(unittest.TestCase):
         ]
         cls.inputs = qengine_rewards.donor_inputs()
 
-    def test_arito_keeps_his_greeting_while_the_referral_is_disabled(self):
+    def test_arito_keeps_his_greeting_beside_his_task_callbacks(self):
         callbacks = json.loads(
             (ROOT / "content/quests/npc-callbacks/nomads-land.json").read_bytes()
         )["callbacks"]
         offers = json.loads(
             (ROOT / "content/quests/npc-offers/nomads-land.json").read_bytes()
         )["offers"]
-        self.assertNotIn("oteryn:npc.arito", [row["npc"] for row in callbacks + offers])
+        self.assertEqual(
+            sorted(row["key"] for row in callbacks if row["npc"] == "oteryn:npc.arito"),
+            [
+                "oteryn:quest-reward/aritos-task/accept",
+                "oteryn:quest-reward/aritos-task/acquitted",
+                "oteryn:quest-reward/nomads-land-arito-acquitted",
+                "oteryn:quest-reward/nomads-land-arito-referral",
+            ],
+        )
+        self.assertTrue(any(row["npc"] == "oteryn:npc.arito" and row["keywords"] == ["nomads"]
+                            for row in offers))
         (greeting,) = [
             row for row in qengine_rewards.reward_greetings(self.callbacks, self.inputs)
             if row["npc"] == "oteryn:npc.arito"
@@ -73,6 +89,31 @@ class RewardGreetingOwnership(unittest.TestCase):
                 seen[row["npc"]] = path
         for npc, path in qengine_rewards.REWARD_GREETING_OWNERS.items():
             self.assertEqual(seen[npc], ROOT / path)
+
+    def test_a_greeting_entry_file_is_a_registered_document(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            owner = root / "crates/gameplay/npc/src/npc_talk.rs"
+            owner.parent.mkdir(parents=True)
+            owner.write_bytes((ROOT / "crates/gameplay/npc/src/npc_talk.rs").read_bytes())
+            directory = root / "content/dialogues/quests"
+            directory.mkdir(parents=True)
+            listed = registered_documents(root)
+            entry = directory / "r4_entry_test.json"
+            entry.write_text("{}")
+            (directory / "unlisted.json").write_text("{}")
+            self.assertEqual(registered_documents(root), [*listed, entry])
+
+            for name in ("r4_Upper.json", "r4_bad-name.json", "r4_wrong.txt", "r4_.json", "r4_link.json"):
+                bad = directory / name
+                if name == "r4_link.json":
+                    bad.symlink_to(entry)
+                else:
+                    bad.write_text("{}")
+                with self.assertRaisesRegex(ValueError, re.escape(name)):
+                    registered_documents(root)
+                bad.unlink()
+            self.assertEqual(registered_documents(root), [*listed, entry])
 
     def test_actual_shared_output_uses_canonical_producer_and_stable_order(self):
         before = {
@@ -118,7 +159,7 @@ class RewardGreetingOwnership(unittest.TestCase):
         for npc in qengine_rewards.REWARD_GREETING_OWNERS:
             with self.subTest(npc=npc):
                 root = self.owner_root()
-                self.alter(root, npc, lambda rows: rows.append(copy.deepcopy(next(r for r in rows if r["npc"] == npc))))
+                self.alter(root, npc, lambda rows, npc=npc: rows.append(copy.deepcopy(next(r for r in rows if r["npc"] == npc))))
                 self.reject(root)
 
     def test_wrong_npc_cannot_satisfy_the_declared_owner(self):
@@ -135,6 +176,14 @@ class RewardGreetingOwnership(unittest.TestCase):
         self.alter(root, npc, lambda rows: rows.__setitem__(slice(None), [r for r in rows if r["npc"] != npc]))
         self.alter(root, "oteryn:npc.henricus", lambda rows: rows.append(row))
         self.reject(root)
+
+
+    def test_king_tibianus_uses_the_global_greeting(self):
+        (greeting,) = [
+            row for row in qengine_rewards.reward_greetings(self.callbacks, self.inputs)
+            if row["npc"] == "oteryn:npc.king_tibianus"
+        ]
+        self.assertEqual(greeting["greet"], "I greet thee, my loyal subject.")
 
 
 if __name__ == "__main__":

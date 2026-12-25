@@ -34,6 +34,8 @@ struct Peer {
     commands: Vec<ServerMechanicCommand>,
     previews: Vec<FeatureCommand>,
     ordinary_uses: usize,
+    /// The logout fence closes between the object use and the preview read.
+    logout_before_preview: bool,
 }
 
 impl Stepper for Peer {
@@ -58,6 +60,9 @@ impl Stepper for Peer {
         &mut self,
         request: &FeatureCommand,
     ) -> Result<GatedCommandResult, SessionError> {
+        if self.logout_before_preview {
+            return Err(SessionError::LogoutInterrupted { sent: false });
+        }
         self.previews.push(request.clone());
         Ok(GatedCommandResult {
             command_id: 2,
@@ -117,6 +122,18 @@ async fn use_map_item(
     at: TileCoord,
     appearance_id: u16,
 ) -> TestResult<(PlayLink, Peer)> {
+    let (link, peer, result) = run_map_item_use(caps, reply, at, appearance_id, false).await?;
+    result?;
+    Ok((link, peer))
+}
+
+async fn run_map_item_use(
+    caps: &'static [u32],
+    reply: Status,
+    at: TileCoord,
+    appearance_id: u16,
+    logout_before_preview: bool,
+) -> TestResult<(PlayLink, Peer, Result<(), SessionError>)> {
     let (link, mut rx, outbox) = play_channel();
     outbox.world_context_initialize(true, false);
     outbox.item_forge_initialize(caps.contains(&CAPABILITY_ITEM_FORGE_V1));
@@ -145,11 +162,12 @@ async fn use_map_item(
         commands: Vec::new(),
         previews: Vec::new(),
         ordinary_uses: 0,
+        logout_before_preview,
     };
-    outbox.world_context_run(&mut peer, &command).await?;
+    let result = outbox.world_context_run(&mut peer, &command).await;
     assert!(!lock(&link.mailbox).world_context.pending);
     assert!(rx.try_recv().is_err());
-    Ok((link, peer))
+    Ok((link, peer, result))
 }
 
 #[tokio::test]
@@ -274,6 +292,25 @@ async fn forge_world_open_opens_existing_panel_and_refreshes_preview() -> TestRe
             ..
         })
     ));
+    Ok(())
+}
+
+/// The worker knows only the object use, so the stopped preview read frees its own panel.
+#[tokio::test]
+async fn forge_world_open_frees_the_preview_a_logout_stopped() -> TestResult {
+    let (link, _, result) =
+        run_map_item_use(BOTH, Status::Opened, FORGE_TILE, FORGE_APPEARANCE, true).await?;
+    assert!(matches!(
+        result,
+        Err(SessionError::LogoutInterrupted { sent: false })
+    ));
+    let panel = link.item_forge_panel();
+    assert!(panel.open);
+    assert!(panel.preview.pending.is_none(), "the preview stays locked");
+    assert_eq!(
+        panel.preview.feedback.as_deref(),
+        Some("Not sent. Try again.")
+    );
     Ok(())
 }
 

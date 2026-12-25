@@ -20,6 +20,7 @@ DIRECTORIES = (
     'content/creatures/authoring/ctgap-crev-b',
     f'{AUTHORING}/samples/ctgap-crev-c',
     f'{AUTHORING}/samples/ctgap-crev-d',
+    f'{AUTHORING}/wiki-authored/cook-quest',
 )
 SOURCE = 'oteryn:source.tibiawiki'
 REVISION = 'tibiawiki-fandom:890a5121eed999f0818c1797fff8b9c2:ctgap'
@@ -132,7 +133,7 @@ def stage(root, *, expected_digest=None):
             'identity_namespace': 'mediawiki/page_id',
             'external_id': sources[key],
         })
-    if len(sources) != 244 or CHAYENNE not in sources:
+    if len(sources) != 246 or CHAYENNE not in sources:
         raise ValueError(f'CTGAP Creature cohort drift: {len(sources)} bundles')
     cohort.bindings.append({
         'source_key': SOURCE, 'source_revision': REVISION,
@@ -149,6 +150,36 @@ def identity(row):
     return row['family'], row['key'], row['revision']
 
 
+def ours(binding):
+    """A source is its key plus its revision; another source may carry this batch's revision string."""
+    return (binding['source_key'], binding['source_revision']) == (SOURCE, REVISION)
+
+
+def foreign_loot_keys(reference, bindings):
+    """Installed Loot tables that another source binds or that a Creature not solely bound to this batch references."""
+    other = {row['target']['key'] for row in bindings if not ours(row)}
+    solely = {row['target']['key'] for row in bindings
+              if ours(row) and row['target']['family'] == 'Creature'} - other
+    keys = {row['target']['key'] for row in bindings
+            if not ours(row) and row['target']['family'] == 'Loot'}
+    for row in reference:
+        if row['identity']['family'] != 'Loot' and row['identity']['key'] not in solely:
+            keys.update(key for family, key, _ in exact_definition_refs(row) if family == 'Loot')
+    return keys & {row['identity']['key'] for row in reference if row['identity']['family'] == 'Loot'}
+
+
+def admit_row(by_identity, row, field, source_profile):
+    """Add one cohort row; a re-sourced Loot table of the same identity replaces the installed one."""
+    key = identity(row[field])
+    previous = by_identity.setdefault(key, row)
+    if previous == row:
+        return
+    if key[0] == 'Loot':
+        by_identity[key] = row
+    elif field != 'target' or source_profile(previous) != source_profile(row):
+        raise ValueError(f'CTGAP conflicts with an existing {field}: {key}')
+
+
 def illusion_targets(document):
     return {identity(row['creature']) for row in document['records'] if row['creature'] is not None}
 
@@ -163,14 +194,37 @@ def native_authoring(authoring, presentation, has_illusion_source):
     return authoring
 
 
+def admit_drome_outfits(root, creatures, presentations):
+    """Join the named 15.30 client outfits to the admitted Drome presentations."""
+    source = root / 'tools/content-schema/native-gameplay/tibiadrome-source-profile.json'
+    pool = json.loads(source.read_bytes())['pool']
+    targets = {row['profile']['target']['key']: identity(row['presentation'])
+               for row in creatures['records']}
+    profiles = {identity(row['target']): row['data']['profile']
+                for row in presentations['records']}
+    if len(pool) != 5 or len({row['asset_binding'] for row in pool}) != 5:
+        raise ValueError('Drome requires five distinct source outfits')
+    for row in pool:
+        key = 'oteryn:creature.' + row['name'].lower()
+        profile = profiles[targets[key]]
+        binding = row['asset_binding']
+        if profile.get('selection') != 'Invisible' and profile.get('asset_binding') != binding:
+            raise ValueError(f'Drome source outfit conflicts with {key}')
+        profile.pop('selection', None)
+        profile['asset_binding'] = binding
+
+
 def install(root, world):
-    """Add the cohort before generating World pins and the playable content tree."""
+    """Add the cohort before generating World pins and the playable content tree.
+
+    Returns the creatures whose Loot table another source owns; their chances stay as installed.
+    """
     receipts = json.loads((root / 'content/world/provenance/imports.json').read_bytes())
     pins = [row['source_artifact_sha256'] for row in receipts['batches']
             if (row['batch_id'], row['source_revision']) == (BATCH, REVISION)]
     if len(pins) != 1 or not isinstance(pins[0], str) or not re.fullmatch('[0-9a-f]{64}', pins[0]):
         raise ValueError('CTGAP Creature cohort requires one valid provenance digest')
-    _write_cohort(root, world, *stage(root, expected_digest=pins[0]))
+    return _write_cohort(root, world, *stage(root, expected_digest=pins[0]))
 
 
 def refresh_authoring(root, world):
@@ -180,9 +234,14 @@ def refresh_authoring(root, world):
 
 def _write_cohort(root, world, cohort, digest):
     from cake_native_successor import source_profile
+    from creature_reference_corrections import corrected, load_facts
     from import_spell_families import canonical_bytes
     from questpc7_world_seal import refresh
 
+    # An installed package already carries the reviewed corrections of these rows.
+    records, profiles = corrected(
+        list(cohort.records.values()), list(cohort.profiles.values()), load_facts(root)
+    )
     locators = (
         'definitions/reference.json',
         'definitions/declarations.json',
@@ -193,11 +252,11 @@ def _write_cohort(root, world, cohort, digest):
     reference, declarations, sources, imports = documents
 
     existing = {identity(row['identity']): row for row in reference['records']}
-    available = existing | {identity(row['identity']): row for row in cohort.records.values()}
+    available = existing | {identity(row['identity']): row for row in records}
     for binding in cohort.bindings:
         if identity(binding['target']) not in available:
             raise ValueError(f'CTGAP source binding target missing: {binding}')
-    for row in (*cohort.records.values(), *cohort.profiles.values()):
+    for row in (*records, *profiles):
         missing = set(exact_definition_refs(row)) - available.keys()
         if missing:
             raise ValueError(f'CTGAP references missing from WorldProject: {sorted(missing)}')
@@ -209,31 +268,32 @@ def _write_cohort(root, world, cohort, digest):
         for index, name in enumerate(re.findall(r'^    ([A-Za-z]+),$', families, re.MULTILINE))
     }
 
+    foreign_loot = foreign_loot_keys(reference['records'], sources['source_identity_bindings'])
+    skipped = set()
     for rows, additions, field in (
-        (reference['records'], cohort.records.values(), 'identity'),
-        (declarations['authoring_profiles'], cohort.profiles.values(), 'target'),
+        (reference['records'], records, 'identity'),
+        (declarations['authoring_profiles'], profiles, 'target'),
     ):
         by_identity = {identity(row[field]): row for row in rows}
         for row in additions:
-            key = identity(row[field])
-            previous = by_identity.setdefault(key, row)
-            if previous != row and (
-                field != 'target' or source_profile(previous) != source_profile(row)
-            ):
-                raise ValueError(f'CTGAP conflicts with an existing {field}: {key}')
+            if row[field]['family'] == 'Loot' and row[field]['key'] in foreign_loot:
+                skipped.add(row[field]['key'])  # another source owns this table: keep it as installed
+                continue
+            admit_row(by_identity, row, field, source_profile)
         rows[:] = sorted(by_identity.values(), key=lambda row: (
             order[row[field]['family']] if field == 'target' else row[field]['family'],
             row[field]['key'], row[field]['revision'],
         ))
 
     sources['sources'] = sorted([
-        row for row in sources['sources'] if row['import_batch_id'] != BATCH
+        # Another source may share this batch's import receipt; drop only this source's row.
+        row for row in sources['sources'] if (row['key'], row['revision']) != (SOURCE, REVISION)
     ] + [{
         'key': SOURCE, 'import_batch_id': BATCH, 'revision': REVISION,
         'sha256': digest, 'evidence': 'Derived',
     }], key=lambda row: (row['key'], row['revision']))
     sources['source_identity_bindings'] = sorted([
-        row for row in sources['source_identity_bindings'] if row['source_revision'] != REVISION
+        row for row in sources['source_identity_bindings'] if not ours(row)
     ] + cohort.bindings, key=lambda row: tuple(row[field] for field in (
         'source_key', 'source_revision', 'identity_namespace', 'external_id',
     )))
@@ -259,6 +319,8 @@ def _write_cohort(root, world, cohort, digest):
     for path, document in zip(locators, documents, strict=True):
         (world / path).write_bytes(canonical_bytes(document))
     refresh(root, world)
+    return sorted(row['identity']['key'] for row in records
+                  if (row.get('loot') or {}).get('key') in skipped)
 
 
 def apply_native(root, generated):
@@ -270,11 +332,11 @@ def apply_native(root, generated):
     sources = json.loads((root / 'content/world/provenance/sources.json').read_bytes())
     keys = {
         row['target']['key'] for row in sources['source_identity_bindings']
-        if row['source_revision'] == REVISION
+        if ours(row)
     }
     if not keys:
         return
-    if len(keys) != 244 or CHAYENNE not in keys:
+    if len(keys) != 246 or CHAYENNE not in keys:
         raise ValueError('CTGAP native source cohort drift')
     keys.remove(CHAYENNE)
     declarations = read_project_document(root, 'definitions/declarations.json')['authoring_profiles']
@@ -311,6 +373,7 @@ def apply_native(root, generated):
     missing = keys - {row['key'] for row in appended}
     if missing:
         raise ValueError(f'CTGAP native Creature admission incomplete: {sorted(missing)}')
+    admit_drome_outfits(root, creatures, presentations)
     creatures['records'].sort(key=lambda row: identity(row['profile']['target']))
     presentations['records'].sort(key=lambda row: identity(row['target']))
     generated[CREATURES] = canonical_bytes(creatures)

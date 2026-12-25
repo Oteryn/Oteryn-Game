@@ -269,6 +269,12 @@ fn scenario(busy_refresh: bool) -> TestResult {
         owner.clock_origin -= std::time::Duration::from_millis(60_001);
         owner.tick_timed_items().await;
         assert!((3_530_000..3_540_000).contains(&budget(&h).await?));
+        let sessions = &owner.states.timed_items.sessions;
+        let refresh_pending = || async {
+            sessions.lock().await
+                .get(&session)
+                .is_some_and(|clock| clock.equipment_move_refresh_pending)
+        };
         if busy_refresh {
             let command = crate::gameplay_transport::connection::UseCommand {
                 game_session_id: session,
@@ -299,6 +305,7 @@ fn scenario(busy_refresh: bool) -> TestResult {
             ).await?;
             held?.run(|_, _| Box::pin(async { Ok(()) })).await?;
             assert_eq!(outcome, Ok(crate::gameplay_transport::item_move::EquipmentMoveResult::Committed));
+            assert!(refresh_pending().await, "the failed post-move refresh is owed");
             assert!(drunk_refused(&owner, deps.actor, session).await?, "the failed refresh left the old effect installed");
         } else {
             move_ring(&owner, admitted, 2, 2, ItemMoveDestination::MainBackpack).await?;
@@ -306,6 +313,9 @@ fn scenario(busy_refresh: bool) -> TestResult {
         let paused = budget(&h).await?;
         owner.clock_origin -= std::time::Duration::from_secs(100);
         owner.tick_timed_items().await;
+        if busy_refresh {
+            assert!(!refresh_pending().await, "the cadence settles the owed refresh");
+        }
         assert_eq!(budget(&h).await?, paused, "stopduration: backpack time is paused");
         assert!(
             !drunk_refused(&owner, deps.actor, session).await?,

@@ -36,6 +36,103 @@
       ]
     },
     {
+      "active": true,
+      "boss_names": [],
+      "end": {
+        "despawn_after_ms": 600000,
+        "kind": "despawn_after"
+      },
+      "inactive_reasons": [],
+      "key": "oteryn:raid.bewitched",
+      "kind": "calendar",
+      "name": "Bewitched",
+      "schedule": {
+        "interval_ms": 28800000,
+        "kind": "calendar",
+        "repeat": true,
+        "source": {
+          "basis": "Oteryn encounter placement and population; source event and cadence",
+          "url": "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+        },
+        "window": {
+          "end_day": 25,
+          "end_month": 6,
+          "start_day": 21,
+          "start_month": 6
+        }
+      },
+      "sources": [
+        {
+          "basis": "Oteryn encounter placement and population; source event and cadence",
+          "url": "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+        }
+      ],
+      "variant_group": null,
+      "variants": [
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "warning",
+              "source": {
+                "basis": "Oteryn encounter placement and population; source event and cadence",
+                "url": "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+              },
+              "text": "The swamp witches need new reagents for their brew!"
+            }
+          ],
+          "key": "oteryn:bewitched",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 0,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 5,
+                    "min": 3
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 8,
+                      "x": 32768,
+                      "y": 32025
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z08-x128-y125.b3",
+                        "sha256": "c5d2aefe37c52ffa0648e346bbd928e3291cc9541d1fc6d4fdae3583719318ef"
+                      }
+                    ],
+                    "to": {
+                      "floor": 8,
+                      "x": 32771,
+                      "y": 32029
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "raid-anchor:32768_32025_8-32771_32029_8",
+                  "boss": false,
+                  "creature": "oteryn:creature.bane_bringer",
+                  "source": {
+                    "basis": "Oteryn encounter placement and population; source event and cadence",
+                    "url": "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+                  },
+                  "source_name": "Bane Bringer",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "wiki_area": "Green Claw Swamp",
+      "wiki_records": [],
+      "wiki_sources": []
+    },
+    {
       "active": false,
       "boss_names": [],
       "end": {
@@ -10004,7 +10101,7 @@
               "regions": [
                 {
                   "path": "content/world/placements/region-z07-x127-y127.b3",
-                  "sha256": "73a839c9ca9f5aa623bd1e6deade1babd23fd656dae8ae5ced8c6192184fc2e8"
+                  "sha256": "3064d09e9a97fff6c4f01ea6277b48f75ef3778de12422877b2fa45b160e035b"
                 },
                 {
                   "path": "content/world/placements/region-z07-x127-y128.b3",
@@ -10049,7 +10146,7 @@
               "regions": [
                 {
                   "path": "content/world/placements/region-z11-x129-y124.b3",
-                  "sha256": "8953e7ddf00ae2d33eea54d28c5b9b52811105532c45a5e406fef4942327f1d3"
+                  "sha256": "ecbe757be2f6fad3c427b2d75919e05d760161438f20c54e92b68a46fa5298a7"
                 },
                 {
                   "path": "content/world/placements/region-z11-x129-y125.b3",
@@ -10318,7 +10415,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x127-y127.b3",
-                        "sha256": "73a839c9ca9f5aa623bd1e6deade1babd23fd656dae8ae5ced8c6192184fc2e8"
+                        "sha256": "3064d09e9a97fff6c4f01ea6277b48f75ef3778de12422877b2fa45b160e035b"
                       },
                       {
                         "path": "content/world/placements/region-z07-x127-y128.b3",
@@ -10375,7 +10472,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z11-x129-y124.b3",
-                        "sha256": "8953e7ddf00ae2d33eea54d28c5b9b52811105532c45a5e406fef4942327f1d3"
+                        "sha256": "ecbe757be2f6fad3c427b2d75919e05d760161438f20c54e92b68a46fa5298a7"
                       },
                       {
                         "path": "content/world/placements/region-z11-x129-y125.b3",
@@ -10426,25 +10523,18 @@
       ]
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [],
       "end": {
         "despawn_after_ms": null,
-        "kind": "unknown"
+        "kind": "until_reset"
       },
-      "inactive_reasons": [
-        "calendar_firing_rule_unresolved",
-        "message_kind_or_timing_unresolved",
-        "native_wave_area_unknown",
-        "waves_unknown",
-        "wiki_donor_identity_unresolved"
-      ],
+      "inactive_reasons": [],
       "key": "oteryn:raid.raid.grynch_clan_goblin_invasion",
       "kind": "calendar",
       "name": "Grynch Clan Goblin Invasion",
       "schedule": {
-        "interval_ms": null,
-        "kind": "calendar",
+        "kind": "post_save",
         "observations": {
           "end": "December 28 server save",
           "frequency": "once per day",
@@ -10457,9 +10547,2090 @@
           "start_month": 12
         }
       },
-      "sources": [],
+      "seasonal_wave_evidence": "docs/reference/content-prep/raid-content-1/daily-seasonal-raids.json",
+      "sources": [
+        {
+          "evidence": "OTS_HYPOTHESIS_ONLY",
+          "line": 6,
+          "path": "data-global/raids/edron/goblins.xml",
+          "repository": "zimbadev/crystalserver",
+          "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+          "sha256": "d6fd02af3b3dc1ea78b45242a2c25e7faac727ea7a54c2b8661665fe2426ebfd"
+        },
+        {
+          "evidence": "OTS_HYPOTHESIS_ONLY",
+          "line": 107,
+          "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+          "repository": "zimbadev/crystalserver",
+          "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+          "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+        },
+        {
+          "evidence": "OTS_HYPOTHESIS_ONLY",
+          "line": 397,
+          "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+          "repository": "zimbadev/crystalserver",
+          "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+          "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+        }
+      ],
       "variant_group": null,
-      "variants": [],
+      "variants": [
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "advance",
+              "text": "Goblins of the infamous Grynch Clan are invading Svargrond to steal all presents, beware!"
+            },
+            {
+              "delay_ms": 120000,
+              "kind": "advance",
+              "text": "The Goblins sometimes have stolen presents with them! Confiscate them!"
+            },
+            {
+              "delay_ms": 180000,
+              "kind": "advance",
+              "text": "Return the stolen presents to Ruprecht on Vega at Santa's home for a reward."
+            }
+          ],
+          "key": "oteryn:grynch_clan_goblin_invasion.svargrond",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 1000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32217,
+                      "y": 31142
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x125-y121.b3",
+                        "sha256": "37a429b8a66338e4217b835ed934eac8454af0b55660db2be1c88bbc8d0a3501"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32223,
+                      "y": 31148
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.svargrond",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 120000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32217,
+                      "y": 31142
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x125-y121.b3",
+                        "sha256": "37a429b8a66338e4217b835ed934eac8454af0b55660db2be1c88bbc8d0a3501"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32223,
+                      "y": 31148
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.svargrond",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 180000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32217,
+                      "y": 31142
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x125-y121.b3",
+                        "sha256": "37a429b8a66338e4217b835ed934eac8454af0b55660db2be1c88bbc8d0a3501"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32223,
+                      "y": 31148
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.svargrond",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "advance",
+              "text": "Goblins of the infamous Grynch Clan are invading Yalahar to steal all presents, beware!"
+            },
+            {
+              "delay_ms": 120000,
+              "kind": "advance",
+              "text": "The Goblins sometimes have stolen presents with them! Confiscate them!"
+            },
+            {
+              "delay_ms": 180000,
+              "kind": "advance",
+              "text": "Return the stolen presents to Ruprecht on Vega at Santa's home for a reward."
+            }
+          ],
+          "key": "oteryn:grynch_clan_goblin_invasion.yalahar",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 1000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32848,
+                      "y": 31233
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x128-y122.b3",
+                        "sha256": "c341a0fbe1737e05423f14616191b281f3c37a2a1b86f8acafa4b162ca85e20d"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32854,
+                      "y": 31239
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.yalahar",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 120000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32848,
+                      "y": 31233
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x128-y122.b3",
+                        "sha256": "c341a0fbe1737e05423f14616191b281f3c37a2a1b86f8acafa4b162ca85e20d"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32854,
+                      "y": 31239
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.yalahar",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 180000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32848,
+                      "y": 31233
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x128-y122.b3",
+                        "sha256": "c341a0fbe1737e05423f14616191b281f3c37a2a1b86f8acafa4b162ca85e20d"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32854,
+                      "y": 31239
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.yalahar",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "advance",
+              "text": "Goblins of the infamous Grynch Clan are invading Carlin to steal all presents, beware!"
+            },
+            {
+              "delay_ms": 120000,
+              "kind": "advance",
+              "text": "The Goblins sometimes have stolen presents with them! Confiscate them!"
+            },
+            {
+              "delay_ms": 180000,
+              "kind": "advance",
+              "text": "Return the stolen presents to Ruprecht on Vega at Santa's home for a reward."
+            }
+          ],
+          "key": "oteryn:grynch_clan_goblin_invasion.carlin",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 1000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32338,
+                      "y": 31786
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x126-y124.b3",
+                        "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32344,
+                      "y": 31792
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.carlin",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 120000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32338,
+                      "y": 31786
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x126-y124.b3",
+                        "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32344,
+                      "y": 31792
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.carlin",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 180000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32338,
+                      "y": 31786
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x126-y124.b3",
+                        "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32344,
+                      "y": 31792
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.carlin",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "advance",
+              "text": "Goblins of the infamous Grynch Clan are invading Ab'Dendriel to steal all presents, beware!"
+            },
+            {
+              "delay_ms": 120000,
+              "kind": "advance",
+              "text": "The Goblins sometimes have stolen presents with them! Confiscate them!"
+            },
+            {
+              "delay_ms": 180000,
+              "kind": "advance",
+              "text": "Return the stolen presents to Ruprecht on Vega at Santa's home for a reward."
+            }
+          ],
+          "key": "oteryn:grynch_clan_goblin_invasion.ab_dendriel",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 1000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32658,
+                      "y": 31660
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x127-y123.b3",
+                        "sha256": "d3eab921dcbe55c2708d5eee3dd8285e50becbca661a4c2da08e40c5b2dcea61"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32664,
+                      "y": 31666
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.ab_dendriel",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 120000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32658,
+                      "y": 31660
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x127-y123.b3",
+                        "sha256": "d3eab921dcbe55c2708d5eee3dd8285e50becbca661a4c2da08e40c5b2dcea61"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32664,
+                      "y": 31666
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.ab_dendriel",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 180000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32658,
+                      "y": 31660
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x127-y123.b3",
+                        "sha256": "d3eab921dcbe55c2708d5eee3dd8285e50becbca661a4c2da08e40c5b2dcea61"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32664,
+                      "y": 31666
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.ab_dendriel",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "advance",
+              "text": "Goblins of the infamous Grynch Clan are invading Kazordoon to steal all presents, beware!"
+            },
+            {
+              "delay_ms": 120000,
+              "kind": "advance",
+              "text": "The Goblins sometimes have stolen presents with them! Confiscate them!"
+            },
+            {
+              "delay_ms": 180000,
+              "kind": "advance",
+              "text": "Return the stolen presents to Ruprecht on Vega at Santa's home for a reward."
+            }
+          ],
+          "key": "oteryn:grynch_clan_goblin_invasion.kazordoon",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 1000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 8,
+                      "x": 32630,
+                      "y": 31917
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z08-x127-y124.b3",
+                        "sha256": "d87ae75b8b75e467b6346635966b7a5786e920fdb79af29dc4f42a950bb46f34"
+                      }
+                    ],
+                    "to": {
+                      "floor": 8,
+                      "x": 32636,
+                      "y": 31923
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.kazordoon",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 120000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 8,
+                      "x": 32630,
+                      "y": 31917
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z08-x127-y124.b3",
+                        "sha256": "d87ae75b8b75e467b6346635966b7a5786e920fdb79af29dc4f42a950bb46f34"
+                      }
+                    ],
+                    "to": {
+                      "floor": 8,
+                      "x": 32636,
+                      "y": 31923
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.kazordoon",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 180000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 8,
+                      "x": 32630,
+                      "y": 31917
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z08-x127-y124.b3",
+                        "sha256": "d87ae75b8b75e467b6346635966b7a5786e920fdb79af29dc4f42a950bb46f34"
+                      }
+                    ],
+                    "to": {
+                      "floor": 8,
+                      "x": 32636,
+                      "y": 31923
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.kazordoon",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "advance",
+              "text": "Goblins of the infamous Grynch Clan are invading Edron to steal all presents, beware!"
+            },
+            {
+              "delay_ms": 120000,
+              "kind": "advance",
+              "text": "The Goblins sometimes have stolen presents with them! Confiscate them!"
+            },
+            {
+              "delay_ms": 180000,
+              "kind": "advance",
+              "text": "Return the stolen presents to Ruprecht on Vega at Santa's home for a reward."
+            }
+          ],
+          "key": "oteryn:grynch_clan_goblin_invasion.edron",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 1000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 33232,
+                      "y": 31834
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x129-y124.b3",
+                        "sha256": "9b47c8b4541cce80f9482df5834d87386817f89fb435a1084d1ef918fd4c8f15"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 33238,
+                      "y": 31840
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.edron",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 120000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 33232,
+                      "y": 31834
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x129-y124.b3",
+                        "sha256": "9b47c8b4541cce80f9482df5834d87386817f89fb435a1084d1ef918fd4c8f15"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 33238,
+                      "y": 31840
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.edron",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 180000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 33232,
+                      "y": 31834
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x129-y124.b3",
+                        "sha256": "9b47c8b4541cce80f9482df5834d87386817f89fb435a1084d1ef918fd4c8f15"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 33238,
+                      "y": 31840
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.edron",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "advance",
+              "text": "Goblins of the infamous Grynch Clan are invading Rathleton to steal all presents, beware!"
+            },
+            {
+              "delay_ms": 120000,
+              "kind": "advance",
+              "text": "The Goblins sometimes have stolen presents with them! Confiscate them!"
+            },
+            {
+              "delay_ms": 180000,
+              "kind": "advance",
+              "text": "Return the stolen presents to Ruprecht on Vega at Santa's home for a reward."
+            }
+          ],
+          "key": "oteryn:grynch_clan_goblin_invasion.rathleton",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 1000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 6,
+                      "x": 33603,
+                      "y": 31889
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z06-x131-y124.b3",
+                        "sha256": "739c11a3d192989e1b1be3181fe0fa40571a2794edfb8667221840f8d922bd9b"
+                      }
+                    ],
+                    "to": {
+                      "floor": 6,
+                      "x": 33609,
+                      "y": 31895
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.rathleton",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 120000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 6,
+                      "x": 33603,
+                      "y": 31889
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z06-x131-y124.b3",
+                        "sha256": "739c11a3d192989e1b1be3181fe0fa40571a2794edfb8667221840f8d922bd9b"
+                      }
+                    ],
+                    "to": {
+                      "floor": 6,
+                      "x": 33609,
+                      "y": 31895
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.rathleton",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 180000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 6,
+                      "x": 33603,
+                      "y": 31889
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z06-x131-y124.b3",
+                        "sha256": "739c11a3d192989e1b1be3181fe0fa40571a2794edfb8667221840f8d922bd9b"
+                      }
+                    ],
+                    "to": {
+                      "floor": 6,
+                      "x": 33609,
+                      "y": 31895
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.rathleton",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "advance",
+              "text": "Goblins of the infamous Grynch Clan are invading Thais to steal all presents, beware!"
+            },
+            {
+              "delay_ms": 120000,
+              "kind": "advance",
+              "text": "The Goblins sometimes have stolen presents with them! Confiscate them!"
+            },
+            {
+              "delay_ms": 180000,
+              "kind": "advance",
+              "text": "Return the stolen presents to Ruprecht on Vega at Santa's home for a reward."
+            }
+          ],
+          "key": "oteryn:grynch_clan_goblin_invasion.thais",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 1000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32366,
+                      "y": 32212
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x126-y125.b3",
+                        "sha256": "b7f4b09e880cc1637e2d056e058c37e8b2a77b614751333d4b89496a7fdfe037"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32372,
+                      "y": 32218
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.thais",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 120000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32366,
+                      "y": 32212
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x126-y125.b3",
+                        "sha256": "b7f4b09e880cc1637e2d056e058c37e8b2a77b614751333d4b89496a7fdfe037"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32372,
+                      "y": 32218
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.thais",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 180000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32366,
+                      "y": 32212
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x126-y125.b3",
+                        "sha256": "b7f4b09e880cc1637e2d056e058c37e8b2a77b614751333d4b89496a7fdfe037"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32372,
+                      "y": 32218
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.thais",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "advance",
+              "text": "Goblins of the infamous Grynch Clan are invading Venore to steal all presents, beware!"
+            },
+            {
+              "delay_ms": 120000,
+              "kind": "advance",
+              "text": "The Goblins sometimes have stolen presents with them! Confiscate them!"
+            },
+            {
+              "delay_ms": 180000,
+              "kind": "advance",
+              "text": "Return the stolen presents to Ruprecht on Vega at Santa's home for a reward."
+            }
+          ],
+          "key": "oteryn:grynch_clan_goblin_invasion.venore",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 1000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 6,
+                      "x": 32956,
+                      "y": 32074
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z06-x128-y125.b3",
+                        "sha256": "be13f2a3b44ccf04d0a8f9bf09c463beb5d2d3880014c476eaddffe7761d38aa"
+                      }
+                    ],
+                    "to": {
+                      "floor": 6,
+                      "x": 32962,
+                      "y": 32080
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.venore",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 120000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 6,
+                      "x": 32956,
+                      "y": 32074
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z06-x128-y125.b3",
+                        "sha256": "be13f2a3b44ccf04d0a8f9bf09c463beb5d2d3880014c476eaddffe7761d38aa"
+                      }
+                    ],
+                    "to": {
+                      "floor": 6,
+                      "x": 32962,
+                      "y": 32080
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.venore",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 180000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 6,
+                      "x": 32956,
+                      "y": 32074
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z06-x128-y125.b3",
+                        "sha256": "be13f2a3b44ccf04d0a8f9bf09c463beb5d2d3880014c476eaddffe7761d38aa"
+                      }
+                    ],
+                    "to": {
+                      "floor": 6,
+                      "x": 32962,
+                      "y": 32080
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.venore",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "advance",
+              "text": "Goblins of the infamous Grynch Clan are invading Darashia to steal all presents, beware!"
+            },
+            {
+              "delay_ms": 120000,
+              "kind": "advance",
+              "text": "The Goblins sometimes have stolen presents with them! Confiscate them!"
+            },
+            {
+              "delay_ms": 180000,
+              "kind": "advance",
+              "text": "Return the stolen presents to Ruprecht on Vega at Santa's home for a reward."
+            }
+          ],
+          "key": "oteryn:grynch_clan_goblin_invasion.darashia",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 1000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 33221,
+                      "y": 32420
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x129-y126.b3",
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 33227,
+                      "y": 32426
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.darashia",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 120000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 33221,
+                      "y": 32420
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x129-y126.b3",
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 33227,
+                      "y": 32426
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.darashia",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 180000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 33221,
+                      "y": 32420
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x129-y126.b3",
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 33227,
+                      "y": 32426
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.darashia",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "advance",
+              "text": "Goblins of the infamous Grynch Clan are invading Liberty Bay to steal all presents, beware!"
+            },
+            {
+              "delay_ms": 120000,
+              "kind": "advance",
+              "text": "The Goblins sometimes have stolen presents with them! Confiscate them!"
+            },
+            {
+              "delay_ms": 180000,
+              "kind": "advance",
+              "text": "Return the stolen presents to Ruprecht on Vega at Santa's home for a reward."
+            }
+          ],
+          "key": "oteryn:grynch_clan_goblin_invasion.liberty_bay",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 1000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32302,
+                      "y": 32824
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x126-y128.b3",
+                        "sha256": "46d3a36326bdd77729f3610fa405f4996c55f49b9d5b2fa58a956e47e36de207"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32308,
+                      "y": 32830
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.liberty_bay",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 120000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32302,
+                      "y": 32824
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x126-y128.b3",
+                        "sha256": "46d3a36326bdd77729f3610fa405f4996c55f49b9d5b2fa58a956e47e36de207"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32308,
+                      "y": 32830
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.liberty_bay",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 180000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32302,
+                      "y": 32824
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x126-y128.b3",
+                        "sha256": "46d3a36326bdd77729f3610fa405f4996c55f49b9d5b2fa58a956e47e36de207"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32308,
+                      "y": 32830
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.liberty_bay",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "advance",
+              "text": "Goblins of the infamous Grynch Clan are invading Port Hope to steal all presents, beware!"
+            },
+            {
+              "delay_ms": 120000,
+              "kind": "advance",
+              "text": "The Goblins sometimes have stolen presents with them! Confiscate them!"
+            },
+            {
+              "delay_ms": 180000,
+              "kind": "advance",
+              "text": "Return the stolen presents to Ruprecht on Vega at Santa's home for a reward."
+            }
+          ],
+          "key": "oteryn:grynch_clan_goblin_invasion.port_hope",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 1000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32620,
+                      "y": 32756
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x127-y127.b3",
+                        "sha256": "3064d09e9a97fff6c4f01ea6277b48f75ef3778de12422877b2fa45b160e035b"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32626,
+                      "y": 32762
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.port_hope",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 120000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32620,
+                      "y": 32756
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x127-y127.b3",
+                        "sha256": "3064d09e9a97fff6c4f01ea6277b48f75ef3778de12422877b2fa45b160e035b"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32626,
+                      "y": 32762
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.port_hope",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 180000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32620,
+                      "y": 32756
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x127-y127.b3",
+                        "sha256": "3064d09e9a97fff6c4f01ea6277b48f75ef3778de12422877b2fa45b160e035b"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32626,
+                      "y": 32762
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.port_hope",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "advance",
+              "text": "Goblins of the infamous Grynch Clan are invading Ankrahmun to steal all presents, beware!"
+            },
+            {
+              "delay_ms": 120000,
+              "kind": "advance",
+              "text": "The Goblins sometimes have stolen presents with them! Confiscate them!"
+            },
+            {
+              "delay_ms": 180000,
+              "kind": "advance",
+              "text": "Return the stolen presents to Ruprecht on Vega at Santa's home for a reward."
+            }
+          ],
+          "key": "oteryn:grynch_clan_goblin_invasion.ankrahmun",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 1000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 33140,
+                      "y": 32824
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x129-y128.b3",
+                        "sha256": "7f335f791c1f5ac47e8f080a22d4428ca1bbacc552c7fd8c2ffdcd039cf17495"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 33146,
+                      "y": 32830
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.ankrahmun",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 120000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 33140,
+                      "y": 32824
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x129-y128.b3",
+                        "sha256": "7f335f791c1f5ac47e8f080a22d4428ca1bbacc552c7fd8c2ffdcd039cf17495"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 33146,
+                      "y": 32830
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.ankrahmun",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 180000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 33140,
+                      "y": 32824
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x129-y128.b3",
+                        "sha256": "7f335f791c1f5ac47e8f080a22d4428ca1bbacc552c7fd8c2ffdcd039cf17495"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 33146,
+                      "y": 32830
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.grynch_clan_goblin_invasion.ankrahmun",
+                  "boss": false,
+                  "creature": "oteryn:creature.grynch_clan_goblin",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Grynch Clan Goblin",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        }
+      ],
       "wiki_area": "Raid",
       "wiki_records": [
         "oteryn:raid.raid.grynch_clan_goblin_invasion"
@@ -10470,25 +12641,18 @@
       ]
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [],
       "end": {
         "despawn_after_ms": null,
-        "kind": "unknown"
+        "kind": "until_reset"
       },
-      "inactive_reasons": [
-        "calendar_firing_rule_unresolved",
-        "message_kind_or_timing_unresolved",
-        "native_wave_area_unknown",
-        "waves_unknown",
-        "wiki_donor_identity_unresolved"
-      ],
+      "inactive_reasons": [],
       "key": "oteryn:raid.raid.undead_jester_invasion",
       "kind": "calendar",
       "name": "Undead Jester Invasion",
       "schedule": {
-        "interval_ms": null,
-        "kind": "calendar",
+        "kind": "post_save",
         "observations": {
           "city": "announced randomly",
           "end": "April 15 server save",
@@ -10501,9 +12665,674 @@
           "start_month": 4
         }
       },
-      "sources": [],
+      "seasonal_wave_evidence": "docs/reference/content-prep/raid-content-1/daily-seasonal-raids.json",
+      "sources": [
+        {
+          "evidence": "OTS_HYPOTHESIS_ONLY",
+          "line": 4,
+          "path": "data-global/raids/thais/rats.xml",
+          "repository": "zimbadev/crystalserver",
+          "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+          "sha256": "48a28ac333ed7e70a0ff4f2fe6fbb9c222e79e0a9fb0681f23f25e5bb80e11da"
+        },
+        {
+          "evidence": "OTS_HYPOTHESIS_ONLY",
+          "line": 107,
+          "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+          "repository": "zimbadev/crystalserver",
+          "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+          "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+        },
+        {
+          "evidence": "OTS_HYPOTHESIS_ONLY",
+          "line": 397,
+          "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+          "repository": "zimbadev/crystalserver",
+          "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+          "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+        }
+      ],
       "variant_group": null,
-      "variants": [],
+      "variants": [
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "advance",
+              "text": "Oh no! Svargrond beware! All bad entertainers are returning from their graves to haunt their audience once again!"
+            }
+          ],
+          "key": "oteryn:undead_jester_invasion.svargrond",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 1000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32215,
+                      "y": 31142
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x125-y121.b3",
+                        "sha256": "37a429b8a66338e4217b835ed934eac8454af0b55660db2be1c88bbc8d0a3501"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32221,
+                      "y": 31148
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.undead_jester_invasion.svargrond",
+                  "boss": false,
+                  "creature": "oteryn:creature.undead_jester",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Undead Jester",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "advance",
+              "text": "Oh no! Yalahar beware! All bad entertainers are returning from their graves to haunt their audience once again!"
+            }
+          ],
+          "key": "oteryn:undead_jester_invasion.yalahar",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 1000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32848,
+                      "y": 31233
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x128-y122.b3",
+                        "sha256": "c341a0fbe1737e05423f14616191b281f3c37a2a1b86f8acafa4b162ca85e20d"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32854,
+                      "y": 31239
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.undead_jester_invasion.yalahar",
+                  "boss": false,
+                  "creature": "oteryn:creature.undead_jester",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Undead Jester",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "advance",
+              "text": "Oh no! Carlin beware! All bad entertainers are returning from their graves to haunt their audience once again!"
+            }
+          ],
+          "key": "oteryn:undead_jester_invasion.carlin",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 1000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32311,
+                      "y": 31769
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x126-y124.b3",
+                        "sha256": "60b3f79588ba54c9ab9d270249a5216cc2943bf1dff8d5954ef80a9fadd59ada"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32317,
+                      "y": 31775
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.undead_jester_invasion.carlin",
+                  "boss": false,
+                  "creature": "oteryn:creature.undead_jester",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Undead Jester",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "advance",
+              "text": "Oh no! Ab'Dendriel beware! All bad entertainers are returning from their graves to haunt their audience once again!"
+            }
+          ],
+          "key": "oteryn:undead_jester_invasion.ab_dendriel",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 1000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32649,
+                      "y": 31692
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x127-y123.b3",
+                        "sha256": "d3eab921dcbe55c2708d5eee3dd8285e50becbca661a4c2da08e40c5b2dcea61"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32655,
+                      "y": 31698
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.undead_jester_invasion.ab_dendriel",
+                  "boss": false,
+                  "creature": "oteryn:creature.undead_jester",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Undead Jester",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "advance",
+              "text": "Oh no! Kazordoon beware! All bad entertainers are returning from their graves to haunt their audience once again!"
+            }
+          ],
+          "key": "oteryn:undead_jester_invasion.kazordoon",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 1000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 8,
+                      "x": 32629,
+                      "y": 31910
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z08-x127-y124.b3",
+                        "sha256": "d87ae75b8b75e467b6346635966b7a5786e920fdb79af29dc4f42a950bb46f34"
+                      }
+                    ],
+                    "to": {
+                      "floor": 8,
+                      "x": 32635,
+                      "y": 31916
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.undead_jester_invasion.kazordoon",
+                  "boss": false,
+                  "creature": "oteryn:creature.undead_jester",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Undead Jester",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "advance",
+              "text": "Oh no! Edron beware! All bad entertainers are returning from their graves to haunt their audience once again!"
+            }
+          ],
+          "key": "oteryn:undead_jester_invasion.edron",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 1000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 33188,
+                      "y": 31816
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x129-y124.b3",
+                        "sha256": "9b47c8b4541cce80f9482df5834d87386817f89fb435a1084d1ef918fd4c8f15"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 33194,
+                      "y": 31822
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.undead_jester_invasion.edron",
+                  "boss": false,
+                  "creature": "oteryn:creature.undead_jester",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Undead Jester",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "advance",
+              "text": "Oh no! Thais beware! All bad entertainers are returning from their graves to haunt their audience once again!"
+            }
+          ],
+          "key": "oteryn:undead_jester_invasion.thais",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 1000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32366,
+                      "y": 32213
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x126-y125.b3",
+                        "sha256": "b7f4b09e880cc1637e2d056e058c37e8b2a77b614751333d4b89496a7fdfe037"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32372,
+                      "y": 32219
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.undead_jester_invasion.thais",
+                  "boss": false,
+                  "creature": "oteryn:creature.undead_jester",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Undead Jester",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "advance",
+              "text": "Oh no! Darashia beware! All bad entertainers are returning from their graves to haunt their audience once again!"
+            }
+          ],
+          "key": "oteryn:undead_jester_invasion.darashia",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 1000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 33213,
+                      "y": 32413
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x129-y126.b3",
+                        "sha256": "1b2e2b5ce4d37fd72d67dbfac59c004860df86f9209447d9faa173930019ef7b"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 33219,
+                      "y": 32419
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.undead_jester_invasion.darashia",
+                  "boss": false,
+                  "creature": "oteryn:creature.undead_jester",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Undead Jester",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "advance",
+              "text": "Oh no! Liberty Bay beware! All bad entertainers are returning from their graves to haunt their audience once again!"
+            }
+          ],
+          "key": "oteryn:undead_jester_invasion.liberty_bay",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 1000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32302,
+                      "y": 32861
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x126-y128.b3",
+                        "sha256": "46d3a36326bdd77729f3610fa405f4996c55f49b9d5b2fa58a956e47e36de207"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32308,
+                      "y": 32867
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.undead_jester_invasion.liberty_bay",
+                  "boss": false,
+                  "creature": "oteryn:creature.undead_jester",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Undead Jester",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "advance",
+              "text": "Oh no! Port Hope beware! All bad entertainers are returning from their graves to haunt their audience once again!"
+            }
+          ],
+          "key": "oteryn:undead_jester_invasion.port_hope",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 1000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 32584,
+                      "y": 32749
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x127-y127.b3",
+                        "sha256": "3064d09e9a97fff6c4f01ea6277b48f75ef3778de12422877b2fa45b160e035b"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 32590,
+                      "y": 32755
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.undead_jester_invasion.port_hope",
+                  "boss": false,
+                  "creature": "oteryn:creature.undead_jester",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Undead Jester",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "advance",
+              "text": "Oh no! Ankrahmun beware! All bad entertainers are returning from their graves to haunt their audience once again!"
+            }
+          ],
+          "key": "oteryn:undead_jester_invasion.ankrahmun",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 1000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 20,
+                    "min": 20
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 33117,
+                      "y": 32828
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x129-y128.b3",
+                        "sha256": "7f335f791c1f5ac47e8f080a22d4428ca1bbacc552c7fd8c2ffdcd039cf17495"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 33123,
+                      "y": 32834
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.undead_jester_invasion.ankrahmun",
+                  "boss": false,
+                  "creature": "oteryn:creature.undead_jester",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 397,
+                    "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "044d68d0ed8a6b73b860365f6c7e917de62e249c7e176aa575788a0de51f4da9"
+                  },
+                  "source_name": "Undead Jester",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        }
+      ],
       "wiki_area": "Raid",
       "wiki_records": [
         "oteryn:raid.raid.undead_jester_invasion"
@@ -10676,6 +13505,178 @@
         "wiki:65857:1192021",
         "wiki:66034:1192023",
         "wiki:84386:889809"
+      ]
+    },
+    {
+      "active": true,
+      "boss_names": [],
+      "end": {
+        "despawn_after_ms": 360000,
+        "kind": "despawn_after"
+      },
+      "inactive_reasons": [],
+      "key": "oteryn:raid.salgadora_moonspawn_invasion",
+      "kind": "calendar",
+      "name": "Salgadora Moonspawn Invasion",
+      "schedule": {
+        "interval_ms": 1800000,
+        "kind": "calendar",
+        "repeat": true,
+        "source": {
+          "source": "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735"
+        },
+        "window": {
+          "end_day": 31,
+          "end_month": 12,
+          "start_day": 1,
+          "start_month": 1
+        }
+      },
+      "sources": [
+        {
+          "evidence": "The city is invaded every thirty minutes; the Juggernaut appears in a later wave.",
+          "source": "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735"
+        },
+        {
+          "evidence": "Two waves on the east approach: four moonspawn followed by a single Juggernaut.",
+          "source": "oteryn-authored:salgadora-invasion/quest-r1"
+        }
+      ],
+      "variant_group": null,
+      "variants": [
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "warning",
+              "text": "Moonspawn are approaching Salgadora from the east!"
+            }
+          ],
+          "key": "oteryn:raid-variant.salgadora_moonspawn_invasion",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 0,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 2,
+                    "min": 2
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 34093,
+                      "y": 32519
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x133-y127.b3",
+                        "sha256": "59ee06adc28dcadf1a5bf21bc58b2d30ca0d553a3c170820bd57214233d2a3ef"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 34097,
+                      "y": 32523
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.salgadora_moonspawn_invasion.east_defences.moonspawn_blightspitter",
+                  "boss": false,
+                  "creature": "oteryn:creature.moonspawn_blightspitter",
+                  "source": {
+                    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/moonspawn_blightspitter.lua"
+                  },
+                  "source_name": "Moonspawn Blightspitter",
+                  "spawn_mode": "area"
+                },
+                {
+                  "amount": {
+                    "max": 2,
+                    "min": 2
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 34098,
+                      "y": 32521
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x133-y127.b3",
+                        "sha256": "59ee06adc28dcadf1a5bf21bc58b2d30ca0d553a3c170820bd57214233d2a3ef"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 34102,
+                      "y": 32525
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.salgadora_moonspawn_invasion.east_defences.moonspawn_oozecrown",
+                  "boss": false,
+                  "creature": "oteryn:creature.moonspawn_oozecrown",
+                  "source": {
+                    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/moonspawn_oozecrown.lua"
+                  },
+                  "source_name": "Moonspawn Oozecrown",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 25000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 1,
+                    "min": 1
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 34096,
+                      "y": 32521
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x133-y127.b3",
+                        "sha256": "59ee06adc28dcadf1a5bf21bc58b2d30ca0d553a3c170820bd57214233d2a3ef"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 34098,
+                      "y": 32523
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.salgadora_moonspawn_invasion.east_defences.moonspawn_juggernaut",
+                  "boss": false,
+                  "creature": "oteryn:creature.moonspawn_juggernaut",
+                  "source": {
+                    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/moonspawn_juggernaut.lua"
+                  },
+                  "source_name": "Moonspawn Juggernaut",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "wiki_area": "Salgadora",
+      "wiki_records": [],
+      "wiki_sources": [
+        "wiki:67437:440735"
       ]
     },
     {
@@ -11178,6 +14179,222 @@
       "wiki_sources": [
         "wiki:1554:1192274",
         "wiki:20166:1175236"
+      ]
+    },
+    {
+      "active": true,
+      "boss_names": [],
+      "end": {
+        "despawn_after_ms": 3600000,
+        "kind": "despawn_after"
+      },
+      "inactive_reasons": [],
+      "key": "oteryn:raid.timed_hatch.spring_nest_1",
+      "kind": "calendar",
+      "name": "Spring into Life nest",
+      "schedule": {
+        "interval_ms": 3600000,
+        "kind": "calendar",
+        "window": {
+          "end_day": 22,
+          "end_month": 4,
+          "start_day": 16,
+          "start_month": 4
+        }
+      },
+      "sources": [
+        {
+          "evidence": "OTERYN_AUTHORED_POLICY",
+          "policy": "content/encounters/world-changes/owner-catalogue.json",
+          "sha256": "d06c3d7fba411a4c9f75a715d07ff1387bd5e7fe3298b62e2d30b3752bca7cf8"
+        }
+      ],
+      "variant_group": null,
+      "variants": [
+        {
+          "announcements": [],
+          "key": "oteryn:raid.timed_hatch.spring_nest_1",
+          "sources": [
+            {
+              "evidence": "OTERYN_AUTHORED_POLICY",
+              "policy": "content/encounters/world-changes/owner-catalogue.json",
+              "sha256": "d06c3d7fba411a4c9f75a715d07ff1387bd5e7fe3298b62e2d30b3752bca7cf8"
+            }
+          ],
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 0,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 1,
+                    "min": 1
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 6,
+                      "x": 32342,
+                      "y": 31602
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z06-x126-y123.b3",
+                        "sha256": "762540567dd84ddeb1a3448ca0de4f5c2f5ef053ac675c37c13f7a9fa7fa6e2a"
+                      }
+                    ],
+                    "to": {
+                      "floor": 6,
+                      "x": 32346,
+                      "y": 31606
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "raid-anchor:32342_31602_6-32346_31606_6",
+                  "boss": false,
+                  "creature": "oteryn:creature.dragon_hatchling",
+                  "source": {
+                    "evidence": "OTERYN_AUTHORED_POLICY",
+                    "policy": "content/encounters/world-changes/owner-catalogue.json",
+                    "sha256": "d06c3d7fba411a4c9f75a715d07ff1387bd5e7fe3298b62e2d30b3752bca7cf8"
+                  },
+                  "source_name": "Dragon Hatchling",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "wiki_area": "Public dragon nest",
+      "wiki_records": [],
+      "wiki_sources": [
+        {
+          "content_sha256": "f140039686a5ba9d1f95bced72d01927b794bd5e6e310eb1b28d582745fb9f60",
+          "pageid": 58901,
+          "provider": "tibia_fandom",
+          "relation": "base",
+          "revid": 845338,
+          "url": "https://tibia.fandom.com/index.php?curid=58901&oldid=845338"
+        },
+        {
+          "content_sha256": "accf6e1779a1ead105020838ca1c779f46a4bede6fd42353bf738facd9365a9a",
+          "pageid": 59009,
+          "provider": "tibia_fandom",
+          "relation": "spoiler",
+          "revid": 1099118,
+          "url": "https://tibia.fandom.com/index.php?curid=59009&oldid=1099118"
+        }
+      ]
+    },
+    {
+      "active": true,
+      "boss_names": [],
+      "end": {
+        "despawn_after_ms": 3600000,
+        "kind": "despawn_after"
+      },
+      "inactive_reasons": [],
+      "key": "oteryn:raid.timed_hatch.spring_nest_2",
+      "kind": "calendar",
+      "name": "Spring into Life nest",
+      "schedule": {
+        "interval_ms": 3600000,
+        "kind": "calendar",
+        "window": {
+          "end_day": 22,
+          "end_month": 4,
+          "start_day": 16,
+          "start_month": 4
+        }
+      },
+      "sources": [
+        {
+          "evidence": "OTERYN_AUTHORED_POLICY",
+          "policy": "content/encounters/world-changes/owner-catalogue.json",
+          "sha256": "d06c3d7fba411a4c9f75a715d07ff1387bd5e7fe3298b62e2d30b3752bca7cf8"
+        }
+      ],
+      "variant_group": null,
+      "variants": [
+        {
+          "announcements": [],
+          "key": "oteryn:raid.timed_hatch.spring_nest_2",
+          "sources": [
+            {
+              "evidence": "OTERYN_AUTHORED_POLICY",
+              "policy": "content/encounters/world-changes/owner-catalogue.json",
+              "sha256": "d06c3d7fba411a4c9f75a715d07ff1387bd5e7fe3298b62e2d30b3752bca7cf8"
+            }
+          ],
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 0,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 1,
+                    "min": 1
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 6,
+                      "x": 33975,
+                      "y": 32644
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z06-x132-y127.b3",
+                        "sha256": "4e1ea1caa375784daad020cad4d706fed1bb4c832585316962a2e790ab54ce04"
+                      }
+                    ],
+                    "to": {
+                      "floor": 6,
+                      "x": 33979,
+                      "y": 32648
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "raid-anchor:33975_32644_6-33979_32648_6",
+                  "boss": false,
+                  "creature": "oteryn:creature.dragon_hatchling",
+                  "source": {
+                    "evidence": "OTERYN_AUTHORED_POLICY",
+                    "policy": "content/encounters/world-changes/owner-catalogue.json",
+                    "sha256": "d06c3d7fba411a4c9f75a715d07ff1387bd5e7fe3298b62e2d30b3752bca7cf8"
+                  },
+                  "source_name": "Dragon Hatchling",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "wiki_area": "Public dragon nest",
+      "wiki_records": [],
+      "wiki_sources": [
+        {
+          "content_sha256": "f140039686a5ba9d1f95bced72d01927b794bd5e6e310eb1b28d582745fb9f60",
+          "pageid": 58901,
+          "provider": "tibia_fandom",
+          "relation": "base",
+          "revid": 845338,
+          "url": "https://tibia.fandom.com/index.php?curid=58901&oldid=845338"
+        },
+        {
+          "content_sha256": "accf6e1779a1ead105020838ca1c779f46a4bede6fd42353bf738facd9365a9a",
+          "pageid": 59009,
+          "provider": "tibia_fandom",
+          "relation": "spoiler",
+          "revid": 1099118,
+          "url": "https://tibia.fandom.com/index.php?curid=59009&oldid=1099118"
+        }
       ]
     },
     {
@@ -15538,7 +18755,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z11-x127-y123.b3",
-                        "sha256": "7d41a7c38b1d8364ac7d54fcefc12701450f3df932976928c91586629cca6e99"
+                        "sha256": "48a4f83ab5b65590d5adb0890156c0ef0dc0b6d6e191350b90f9be416b347c58"
                       }
                     ],
                     "to": {
@@ -21081,7 +24298,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z12-x128-y126.b3",
-                        "sha256": "8ae2672395c8a96b68df0c8e62d5d339b65892bc34ef5497a7333ba235d74fd2"
+                        "sha256": "1e4b6c42991ef27bd132c055c92c54e1e0d70655157f48df16ae3603cb45ac98"
                       }
                     ],
                     "to": {
@@ -21295,7 +24512,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z12-x128-y126.b3",
-                        "sha256": "8ae2672395c8a96b68df0c8e62d5d339b65892bc34ef5497a7333ba235d74fd2"
+                        "sha256": "1e4b6c42991ef27bd132c055c92c54e1e0d70655157f48df16ae3603cb45ac98"
                       }
                     ],
                     "to": {
@@ -21802,7 +25019,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z10-x129-y126.b3",
-                        "sha256": "9860888b55a3a9f666a16759136d5ae64d0d66d00ed482242ffce550a12eb9df"
+                        "sha256": "8f6f871fca75a59ed498f6d4bf249229b6af8dfc14b90ae06c90e8ffa30a1d2d"
                       }
                     ],
                     "to": {
@@ -22283,14 +25500,15 @@
       "wiki_sources": []
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [
         "The Pale Count"
       ],
       "end": {
-        "despawn_after_ms": null,
-        "kind": "until_reset"
+        "despawn_after_ms": 899000,
+        "kind": "despawn_after"
       },
+      "end_source": "https://tibia.fandom.com/wiki/Northern_Darama_Raids#The_Pale_Count",
       "global_observations": [
         {
           "facts": {
@@ -22390,12 +25608,39 @@
           "key": "oteryn:raid.northern_darama_raids.the_pale_count"
         }
       ],
-      "inactive_reasons": [
-        "global_access_end_rule_unbound:15_minute_room_exit_and_access_gate"
-      ],
+      "inactive_reasons": [],
       "key": "raid:darashia.thepalecount",
       "kind": "boss",
       "name": "The Pale Count",
+      "pale_count_lair": {
+        "entrance": [
+          {
+            "floor": 12,
+            "x": 33001,
+            "y": 32432
+          },
+          {
+            "floor": 12,
+            "x": 33002,
+            "y": 32432
+          }
+        ],
+        "exit": {
+          "floor": 12,
+          "x": 33001,
+          "y": 32431
+        },
+        "from": {
+          "floor": 14,
+          "x": 32940,
+          "y": 32406
+        },
+        "to": {
+          "floor": 15,
+          "x": 32982,
+          "y": 32429
+        }
+      },
       "schedule": {
         "interval_s": 86400,
         "kind": "legacy_xml",
@@ -23075,7 +26320,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z11-x129-y124.b3",
-                        "sha256": "8953e7ddf00ae2d33eea54d28c5b9b52811105532c45a5e406fef4942327f1d3"
+                        "sha256": "ecbe757be2f6fad3c427b2d75919e05d760161438f20c54e92b68a46fa5298a7"
                       }
                     ],
                     "to": {
@@ -23725,7 +26970,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z11-x130-y123.b3",
-                        "sha256": "d2d37319a334a62251391ffdb9901a3ccdadfc4fed047ec06934a0c595436a18"
+                        "sha256": "7d023549aba8b1a7129de1a4e0a9b509ec6b5ae517ec4d52c9d300e6d40af1ac"
                       }
                     ],
                     "to": {
@@ -25119,7 +28364,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z09-x129-y123.b3",
-                        "sha256": "74e381afd07a245b173e921d7b33640e6dc0b570a4cc593cd7a6cf7c2f9a3e7f"
+                        "sha256": "39150928dab4e815a2e567b34033fb8654c71d1ecfdf2a5a763de1f780d4f49f"
                       }
                     ],
                     "to": {
@@ -25241,7 +28486,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z10-x129-y124.b3",
-                        "sha256": "edd3df00bd8efeb1b29e923fe6f1327839cbddecaf594fe4a7630a566b886892"
+                        "sha256": "c01a8063fe76cf968aa4e4c27af2682163395afe0a03bddef8915baca82275d6"
                       }
                     ],
                     "to": {
@@ -27845,7 +31090,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z11-x127-y123.b3",
-                        "sha256": "7d41a7c38b1d8364ac7d54fcefc12701450f3df932976928c91586629cca6e99"
+                        "sha256": "48a4f83ab5b65590d5adb0890156c0ef0dc0b6d6e191350b90f9be416b347c58"
                       }
                     ],
                     "to": {
@@ -28561,7 +31806,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z15-x129-y124.b3",
-                        "sha256": "73a15050d2f1891204e44e440b155b493932d7e082c7fdf627da0fdb86ef5480"
+                        "sha256": "067b296e150737972c23051b148edec372d87bedb6adbb482c1ea16722c36b84"
                       },
                       {
                         "path": "content/world/placements/region-z15-x130-y124.b3",
@@ -35702,6 +38947,173 @@
       "wiki_sources": []
     },
     {
+      "active": true,
+      "compatibility_decision": "Oteryn: Port Hope Stampede's schedule and six-hour margin supply the cadence and lifetime; Crystal's 90-second Chakoya respawn supplies the wave spacing.",
+      "end": {
+        "despawn_after_ms": 21600000,
+        "kind": "despawn_after"
+      },
+      "inactive_reasons": [],
+      "key": "raid:porthope.chakoya_iceberg",
+      "kind": "area",
+      "name": "porthope.chakoya_iceberg",
+      "schedule": {
+        "interval_s": 86400,
+        "kind": "legacy_xml",
+        "margin_ms": 21600000,
+        "repeat": false,
+        "source_order": 65535
+      },
+      "sources": [
+        {
+          "donor": "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/world/world-monster.xml#L20474",
+          "url": "https://www.tibiawiki.com.br/index.php?curid=36564&oldid=442219"
+        }
+      ],
+      "variant_group": null,
+      "variants": [
+        {
+          "announcements": [
+            {
+              "delay_ms": 1000,
+              "kind": "advance",
+              "source": {
+                "donor": "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/world/world-monster.xml#L20474",
+                "url": "https://www.tibiawiki.com.br/index.php?curid=36564&oldid=442219"
+              },
+              "text": "A Chakoya iceberg has washed ashore north of Port Hope."
+            }
+          ],
+          "key": "oteryn:chakoya_iceberg",
+          "waves": [
+            {
+              "delay_ms": 2000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 3,
+                    "min": 3
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 6,
+                      "x": 32609,
+                      "y": 32547
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z06-x127-y127.b3",
+                        "sha256": "cbcc1f01b84d5f1edddfe2917ba8cae987169eb26c0f303065529b5da1acfd6f"
+                      }
+                    ],
+                    "to": {
+                      "floor": 6,
+                      "x": 32619,
+                      "y": 32557
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "raid-anchor:32609_32547_6-32619_32557_6",
+                  "boss": false,
+                  "creature": "oteryn:creature.chakoya_windcaller",
+                  "source": {
+                    "donor": "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/world/world-monster.xml#L20474",
+                    "url": "https://www.tibiawiki.com.br/index.php?curid=36564&oldid=442219"
+                  },
+                  "source_name": "Chakoya Windcaller",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 92000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 3,
+                    "min": 3
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 6,
+                      "x": 32609,
+                      "y": 32547
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z06-x127-y127.b3",
+                        "sha256": "cbcc1f01b84d5f1edddfe2917ba8cae987169eb26c0f303065529b5da1acfd6f"
+                      }
+                    ],
+                    "to": {
+                      "floor": 6,
+                      "x": 32619,
+                      "y": 32557
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "raid-anchor:32609_32547_6-32619_32557_6",
+                  "boss": false,
+                  "creature": "oteryn:creature.chakoya_tribewarden",
+                  "source": {
+                    "donor": "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/world/world-monster.xml#L20474",
+                    "url": "https://www.tibiawiki.com.br/index.php?curid=36564&oldid=442219"
+                  },
+                  "source_name": "Chakoya Tribewarden",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 182000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 3,
+                    "min": 3
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 6,
+                      "x": 32609,
+                      "y": 32547
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z06-x127-y127.b3",
+                        "sha256": "cbcc1f01b84d5f1edddfe2917ba8cae987169eb26c0f303065529b5da1acfd6f"
+                      }
+                    ],
+                    "to": {
+                      "floor": 6,
+                      "x": 32619,
+                      "y": 32557
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "raid-anchor:32609_32547_6-32619_32557_6",
+                  "boss": false,
+                  "creature": "oteryn:creature.chakoya_toolshaper",
+                  "source": {
+                    "donor": "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/world/world-monster.xml#L20474",
+                    "url": "https://www.tibiawiki.com.br/index.php?curid=36564&oldid=442219"
+                  },
+                  "source_name": "Chakoya Toolshaper",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
       "active": false,
       "boss_names": [],
       "end": {
@@ -39232,10 +42644,15 @@
       ]
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [
         "Gaz'haragoth"
       ],
+      "compatibility_decision": "Crystal prison tile, announcements, 86400 second mean and 720 minute margin.",
+      "defeat_gate": {
+        "opening_raid": "raid:roshamuul.gaz_haragoth_opening",
+        "phase": "after_first_defeat"
+      },
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -39281,10 +42698,7 @@
           "key": "oteryn:raid.roshamuul_raids.gaz_haragoth"
         }
       ],
-      "inactive_reasons": [
-        "global_broadcast_sequence_conflict:oteryn:raid.roshamuul_raids.gaz_haragoth",
-        "global_schedule_state_unbound:before_first_defeat_server_save_then_rare_prison_raid"
-      ],
+      "inactive_reasons": [],
       "key": "raid:roshamuul.gaz_haragoth",
       "kind": "boss",
       "name": "Gaz'haragoth",
@@ -39417,6 +42831,166 @@
                     "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
                   },
                   "area_anchor": "raid-anchor:33538_32381_12-33538_32381_12",
+                  "boss": true,
+                  "boss_source": null,
+                  "creature": "oteryn:creature.gaz_haragoth",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 10,
+                    "path": "data-global/raids/roshamuul/gaz_haragoth.xml",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "48f7a25281746ac461425dea67a87d57f365593bc814c06eda011513adadc583"
+                  },
+                  "source_name": "Gaz'Haragoth",
+                  "spawn_mode": "single"
+                }
+              ],
+              "raw_delay_ms": 80000
+            }
+          ]
+        }
+      ],
+      "wiki_area": "Roshamuul",
+      "wiki_records": [
+        "oteryn:raid.roshamuul_raids.gaz_haragoth"
+      ],
+      "wiki_sources": [
+        "wiki:66063:1089282",
+        "wiki:66065:1181615",
+        "wiki:84386:889809"
+      ]
+    },
+    {
+      "active": true,
+      "boss_names": [
+        "Gaz'haragoth"
+      ],
+      "compatibility_decision": "Spawn at Dreamcatcher Hill once after each reset until the first defeat. https://www.tibiawiki.com.br/index.php?oldid=420666",
+      "defeat_gate": {
+        "phase": "before_first_defeat"
+      },
+      "end": {
+        "despawn_after_ms": null,
+        "kind": "until_reset"
+      },
+      "global_observations": [
+        {
+          "facts": {
+            "broadcast_timeline": {
+              "classification": "DERIVED",
+              "continuity": "LATEST_REVISION_REVALIDATED_AT_FETCH",
+              "note": "Timing/message pairs preserved. Blank messages are unknown/unannounced entries; timestamps are not a proof of spawn-wave composition.",
+              "sources": [
+                {
+                  "selector": "Gaz'haragoth / Raid Message",
+                  "source": "wiki:84386:889809"
+                }
+              ],
+              "target_cut": "2026-10-18",
+              "value": [
+                {
+                  "message": "Gaz'haragoth will shatter your dreams in a barrage of nightmares!",
+                  "offset": "00:00"
+                }
+              ]
+            },
+            "schedule": {
+              "classification": "PROVEN",
+              "continuity": "LATEST_SOURCE_RETRIEVED_AT_FETCH",
+              "note": "Current source observation; native/runtime qualification remains separate.",
+              "sources": [
+                {
+                  "selector": "Infobox Creature / location",
+                  "source": "wiki:66065:1181615"
+                }
+              ],
+              "target_cut": "2026-10-18",
+              "value": {
+                "after_first_defeat": "rare prison raid; exact interval not established here",
+                "before_first_defeat": "every server save at Upper Roshamuul mountain"
+              }
+            }
+          },
+          "key": "oteryn:raid.roshamuul_raids.gaz_haragoth"
+        }
+      ],
+      "inactive_reasons": [],
+      "key": "raid:roshamuul.gaz_haragoth_opening",
+      "kind": "boss",
+      "name": "Gaz'haragoth (Dreamcatcher Hill)",
+      "schedule": {
+        "interval_s": 86400,
+        "kind": "legacy_xml",
+        "margin_ms": 43200000,
+        "repeat": false,
+        "source_order": 107
+      },
+      "sources": [
+        {
+          "evidence": "OTS_HYPOTHESIS_ONLY",
+          "line": 1,
+          "path": "data-global/raids/roshamuul/gaz_haragoth.xml",
+          "repository": "zimbadev/crystalserver",
+          "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+          "sha256": "48f7a25281746ac461425dea67a87d57f365593bc814c06eda011513adadc583"
+        },
+        {
+          "evidence": "OTS_HYPOTHESIS_ONLY",
+          "line": 137,
+          "path": "data-global/raids/raids.xml",
+          "repository": "zimbadev/crystalserver",
+          "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+          "sha256": "590841d11807081e7d0a6a39a8e6218b10f8c8932377e5fb87daf13c6958d653"
+        }
+      ],
+      "variant_group": null,
+      "variants": [
+        {
+          "announcements": [],
+          "key": "data-global/raids/roshamuul/gaz_haragoth.xml",
+          "sources": [
+            {
+              "evidence": "OTS_HYPOTHESIS_ONLY",
+              "line": 1,
+              "path": "data-global/raids/roshamuul/gaz_haragoth.xml",
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "sha256": "48f7a25281746ac461425dea67a87d57f365593bc814c06eda011513adadc583"
+            }
+          ],
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 0,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 1,
+                    "min": 1
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 5,
+                      "x": 33630,
+                      "y": 32371
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z05-x131-y126.b3",
+                        "sha256": "5482b787f94f8276bcd238407c8e37b4d8b8e7a1a1f31e4a31b2bd4f2df7497e"
+                      }
+                    ],
+                    "to": {
+                      "floor": 5,
+                      "x": 33630,
+                      "y": 32371
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "raid-anchor:33630_32371_5-33630_32371_5",
                   "boss": true,
                   "boss_source": null,
                   "creature": "oteryn:creature.gaz_haragoth",
@@ -40439,7 +44013,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x125-y121.b3",
-                        "sha256": "8b274b29f26d0078bab60f9da03255f17c5d8b167d320c1f2e08976d2e930f21"
+                        "sha256": "37a429b8a66338e4217b835ed934eac8454af0b55660db2be1c88bbc8d0a3501"
                       }
                     ],
                     "to": {
@@ -40480,7 +44054,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x125-y121.b3",
-                        "sha256": "8b274b29f26d0078bab60f9da03255f17c5d8b167d320c1f2e08976d2e930f21"
+                        "sha256": "37a429b8a66338e4217b835ed934eac8454af0b55660db2be1c88bbc8d0a3501"
                       }
                     ],
                     "to": {
@@ -40521,7 +44095,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x125-y121.b3",
-                        "sha256": "8b274b29f26d0078bab60f9da03255f17c5d8b167d320c1f2e08976d2e930f21"
+                        "sha256": "37a429b8a66338e4217b835ed934eac8454af0b55660db2be1c88bbc8d0a3501"
                       }
                     ],
                     "to": {
@@ -40562,7 +44136,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x125-y121.b3",
-                        "sha256": "8b274b29f26d0078bab60f9da03255f17c5d8b167d320c1f2e08976d2e930f21"
+                        "sha256": "37a429b8a66338e4217b835ed934eac8454af0b55660db2be1c88bbc8d0a3501"
                       }
                     ],
                     "to": {
@@ -40609,7 +44183,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x125-y121.b3",
-                        "sha256": "8b274b29f26d0078bab60f9da03255f17c5d8b167d320c1f2e08976d2e930f21"
+                        "sha256": "37a429b8a66338e4217b835ed934eac8454af0b55660db2be1c88bbc8d0a3501"
                       }
                     ],
                     "to": {
@@ -40650,7 +44224,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x125-y121.b3",
-                        "sha256": "8b274b29f26d0078bab60f9da03255f17c5d8b167d320c1f2e08976d2e930f21"
+                        "sha256": "37a429b8a66338e4217b835ed934eac8454af0b55660db2be1c88bbc8d0a3501"
                       }
                     ],
                     "to": {
@@ -40691,7 +44265,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x125-y121.b3",
-                        "sha256": "8b274b29f26d0078bab60f9da03255f17c5d8b167d320c1f2e08976d2e930f21"
+                        "sha256": "37a429b8a66338e4217b835ed934eac8454af0b55660db2be1c88bbc8d0a3501"
                       }
                     ],
                     "to": {
@@ -40732,7 +44306,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x125-y121.b3",
-                        "sha256": "8b274b29f26d0078bab60f9da03255f17c5d8b167d320c1f2e08976d2e930f21"
+                        "sha256": "37a429b8a66338e4217b835ed934eac8454af0b55660db2be1c88bbc8d0a3501"
                       }
                     ],
                     "to": {
@@ -40779,7 +44353,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x125-y121.b3",
-                        "sha256": "8b274b29f26d0078bab60f9da03255f17c5d8b167d320c1f2e08976d2e930f21"
+                        "sha256": "37a429b8a66338e4217b835ed934eac8454af0b55660db2be1c88bbc8d0a3501"
                       }
                     ],
                     "to": {
@@ -40820,7 +44394,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x125-y121.b3",
-                        "sha256": "8b274b29f26d0078bab60f9da03255f17c5d8b167d320c1f2e08976d2e930f21"
+                        "sha256": "37a429b8a66338e4217b835ed934eac8454af0b55660db2be1c88bbc8d0a3501"
                       }
                     ],
                     "to": {
@@ -40861,7 +44435,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x125-y121.b3",
-                        "sha256": "8b274b29f26d0078bab60f9da03255f17c5d8b167d320c1f2e08976d2e930f21"
+                        "sha256": "37a429b8a66338e4217b835ed934eac8454af0b55660db2be1c88bbc8d0a3501"
                       }
                     ],
                     "to": {
@@ -40902,7 +44476,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x125-y121.b3",
-                        "sha256": "8b274b29f26d0078bab60f9da03255f17c5d8b167d320c1f2e08976d2e930f21"
+                        "sha256": "37a429b8a66338e4217b835ed934eac8454af0b55660db2be1c88bbc8d0a3501"
                       }
                     ],
                     "to": {
@@ -41760,7 +45334,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x125-y121.b3",
-                        "sha256": "8b274b29f26d0078bab60f9da03255f17c5d8b167d320c1f2e08976d2e930f21"
+                        "sha256": "37a429b8a66338e4217b835ed934eac8454af0b55660db2be1c88bbc8d0a3501"
                       }
                     ],
                     "to": {
@@ -41867,7 +45441,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x125-y121.b3",
-                        "sha256": "8b274b29f26d0078bab60f9da03255f17c5d8b167d320c1f2e08976d2e930f21"
+                        "sha256": "37a429b8a66338e4217b835ed934eac8454af0b55660db2be1c88bbc8d0a3501"
                       }
                     ],
                     "to": {
@@ -42081,7 +45655,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x125-y121.b3",
-                        "sha256": "8b274b29f26d0078bab60f9da03255f17c5d8b167d320c1f2e08976d2e930f21"
+                        "sha256": "37a429b8a66338e4217b835ed934eac8454af0b55660db2be1c88bbc8d0a3501"
                       }
                     ],
                     "to": {
@@ -43653,7 +47227,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z09-x126-y125.b3",
-                        "sha256": "78aecf4d7a0bdb9ae49bc52246708d7f449caec0b8853b13370b6d5f830e0b40"
+                        "sha256": "ba8335456bd77fe57aa5bfa0b1a85e1ec371485af0f711d73b40e0dfe2d11b3f"
                       },
                       {
                         "path": "content/world/placements/region-z09-x127-y125.b3",
@@ -43698,7 +47272,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z09-x126-y125.b3",
-                        "sha256": "78aecf4d7a0bdb9ae49bc52246708d7f449caec0b8853b13370b6d5f830e0b40"
+                        "sha256": "ba8335456bd77fe57aa5bfa0b1a85e1ec371485af0f711d73b40e0dfe2d11b3f"
                       },
                       {
                         "path": "content/world/placements/region-z09-x127-y125.b3",
@@ -43743,7 +47317,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z09-x126-y125.b3",
-                        "sha256": "78aecf4d7a0bdb9ae49bc52246708d7f449caec0b8853b13370b6d5f830e0b40"
+                        "sha256": "ba8335456bd77fe57aa5bfa0b1a85e1ec371485af0f711d73b40e0dfe2d11b3f"
                       },
                       {
                         "path": "content/world/placements/region-z09-x127-y125.b3",
@@ -46743,7 +50317,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z10-x128-y126.b3",
-                        "sha256": "ae00f29584cee8b40935cd06ed3d627d1acc37d53ac6d69733b6c8be51966889"
+                        "sha256": "2dfe64ad3dd32288ddb15893cefc70c11e544443a080d067f7e92ca879034b15"
                       }
                     ],
                     "to": {
@@ -46790,7 +50364,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z10-x128-y126.b3",
-                        "sha256": "ae00f29584cee8b40935cd06ed3d627d1acc37d53ac6d69733b6c8be51966889"
+                        "sha256": "2dfe64ad3dd32288ddb15893cefc70c11e544443a080d067f7e92ca879034b15"
                       }
                     ],
                     "to": {
@@ -46837,7 +50411,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z10-x128-y126.b3",
-                        "sha256": "ae00f29584cee8b40935cd06ed3d627d1acc37d53ac6d69733b6c8be51966889"
+                        "sha256": "2dfe64ad3dd32288ddb15893cefc70c11e544443a080d067f7e92ca879034b15"
                       }
                     ],
                     "to": {
@@ -46944,7 +50518,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z12-x128-y126.b3",
-                        "sha256": "8ae2672395c8a96b68df0c8e62d5d339b65892bc34ef5497a7333ba235d74fd2"
+                        "sha256": "1e4b6c42991ef27bd132c055c92c54e1e0d70655157f48df16ae3603cb45ac98"
                       }
                     ],
                     "to": {
@@ -46991,7 +50565,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z12-x128-y126.b3",
-                        "sha256": "8ae2672395c8a96b68df0c8e62d5d339b65892bc34ef5497a7333ba235d74fd2"
+                        "sha256": "1e4b6c42991ef27bd132c055c92c54e1e0d70655157f48df16ae3603cb45ac98"
                       }
                     ],
                     "to": {
@@ -47038,7 +50612,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z12-x128-y126.b3",
-                        "sha256": "8ae2672395c8a96b68df0c8e62d5d339b65892bc34ef5497a7333ba235d74fd2"
+                        "sha256": "1e4b6c42991ef27bd132c055c92c54e1e0d70655157f48df16ae3603cb45ac98"
                       }
                     ],
                     "to": {
@@ -50864,16 +54438,16 @@
   "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
   "totals": {
     "area": {
-      "active": 50,
-      "total": 100
+      "active": 51,
+      "total": 101
     },
     "boss": {
-      "active": 73,
-      "total": 88
+      "active": 76,
+      "total": 89
     },
     "calendar": {
-      "active": 3,
-      "total": 6
+      "active": 9,
+      "total": 10
     },
     "city": {
       "active": 2,

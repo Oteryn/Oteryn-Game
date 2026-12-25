@@ -8,6 +8,7 @@ type Error = Box<dyn std::error::Error>;
 struct Captured {
     query: Vec<u8>,
     after: Vec<u8>,
+    refused: Vec<u8>,
     expected: String,
 }
 
@@ -25,23 +26,26 @@ fn reply(values: [i64; 8], deaths: u16, kills: u16, earned: &[u8], selected: u8)
     bytes
 }
 
-fn fixture() -> Captured {
+fn fixture() -> Result<Captured, Error> {
     let query = reply([37, 120_500, 4, 6, 12, 3, 1, 0], 1, 0, &[1, 2], 2);
-    Captured {
+    let title = wire::CharacterTitle::from_id(3).ok_or("fixture title")?;
+    Ok(Captured {
+        refused: wire::encode_ineligible_title(title).to_vec(),
         after: query.clone(),
         query,
         expected: "values=37,120500,4,6,12,3,1,0\ndeaths=1\nkills=0\nearned=1,2\nselected=2\nrefused_title=3\nrefused_status=Rejected\n".into(),
-    }
+    })
 }
 
 fn captured() -> Result<Captured, Error> {
     let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
-        return Ok(fixture());
+        return fixture();
     };
     let path = std::path::Path::new(&path);
     Ok(Captured {
         query: std::fs::read(path.join("p12a-query.bin"))?,
         after: std::fs::read(path.join("p12a-query-after.bin"))?,
+        refused: std::fs::read(path.join("p12a-refused.bin"))?,
         expected: std::fs::read_to_string(path.join("p12a-expected.txt"))?,
     })
 }
@@ -93,11 +97,44 @@ fn result(status: CommandStatus, payload: &[u8]) -> GatedCommandResult {
 }
 
 #[test]
+fn character_info_applies_replies_with_unknown_titles() -> Result<(), Error> {
+    let mut panel = Panel::default();
+    panel.fields[2] = "01020304-0506-7008-800a-0b0c0d0e0f01".into();
+    let known = wire::CharacterTitle::AdeptArmorer;
+    let unknown = u8::MAX;
+    for intent in [Intent::Query, Intent::Visible, Intent::Look] {
+        for (selected, name) in [
+            (0, "None"),
+            (known.id(), known.name()),
+            (unknown, "Unknown title"),
+        ] {
+            let command = pend(&mut panel, intent)?;
+            let bytes = reply(
+                [37, 120_500, 4, 6, 12, 3, 1, 0],
+                0,
+                0,
+                &[known.id(), unknown],
+                selected,
+            );
+            apply(&mut panel, &command, &result(CommandStatus::Accepted, &bytes));
+            assert_eq!(panel.feedback, "Character information updated");
+            assert!(panel.summary.contains("Level 37"));
+            assert!(panel.summary.ends_with(&format!("Titles: Adept Armorer\r\nSelected: {name}")));
+        }
+    }
+    let own = panel.own_titles.ok_or("self query title state")?;
+    assert_eq!(own.earned, [known]);
+    assert_eq!(own.selected, None);
+    Ok(())
+}
+
+#[test]
 fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     let captured = captured()?;
     let e = captured.expected.as_str();
     let mut panel = Panel {
         selected: true,
+        title_refusal_selected: true,
         ..Panel::default()
     };
 
@@ -113,8 +150,12 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     let select = pend(&mut panel, Intent::Select)?;
     assert_eq!(select.payload, [3, value(e, "refused_title")?.parse()?]);
     assert_eq!(value(e, "refused_status")?, "Rejected");
-    apply(&mut panel, &select, &result(CommandStatus::Rejected, &[]));
-    assert_eq!(panel.feedback, "The server refused the request");
+    apply(
+        &mut panel,
+        &select,
+        &result(CommandStatus::Rejected, &captured.refused),
+    );
+    assert_eq!(panel.feedback, "Locked or ineligible");
     assert_eq!(panel.summary, confirmed);
     assert!(!panel.pending);
 
@@ -130,5 +171,67 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     apply(&mut panel, &query, &result(CommandStatus::Accepted, &trailing));
     assert_eq!(panel.feedback, "Invalid character information reply");
     assert_eq!(panel.summary, confirmed);
+    Ok(())
+}
+
+#[test]
+fn e2e_p12a_typed_refusal_names_the_unearned_select() -> Result<(), Error> {
+    let mut panel = Panel {
+        selected: true,
+        title_refusal_selected: true,
+        summary: "Previously loaded character information".into(),
+        ..Panel::default()
+    };
+    let title = wire::CharacterTitle::AdeptArmorer;
+    let other = wire::CharacterTitle::AdeptEnhancer;
+    for (payload, message) in [
+        (
+            wire::encode_ineligible_title(title).to_vec(),
+            "Locked or ineligible",
+        ),
+        (
+            wire::encode_ineligible_title(other).to_vec(),
+            "The server refused the request",
+        ),
+        (Vec::new(), "The server refused the request"),
+    ] {
+        panel.fields[3] = title.id().to_string();
+        let select = pend(&mut panel, Intent::Select)?;
+        apply(&mut panel, &select, &result(CommandStatus::Rejected, &payload));
+        assert_eq!(panel.feedback, message);
+        assert!(!panel.pending);
+        assert_eq!(panel.summary, "Previously loaded character information");
+    }
+    // A typed title refusal on a non-Select command is not a title refusal.
+    panel.fields[2] = "0123456789abcdef0123456789abcdef".into();
+    let visible = pend(&mut panel, Intent::Visible)?;
+    let typed = wire::encode_ineligible_title(title);
+    apply(&mut panel, &visible, &result(CommandStatus::Rejected, &typed));
+    assert_eq!(panel.feedback, "The server refused the request");
+    Ok(())
+}
+
+#[test]
+fn p12a_typed_refusal_requires_negotiation_and_accepts_a_duplicate_reply() -> Result<(), Error> {
+    let title = wire::CharacterTitle::Globetrotter;
+    let typed = wire::encode_ineligible_title(title);
+    let mut panel = Panel {
+        selected: true,
+        summary: "Previously loaded character information".into(),
+        ..Panel::default()
+    };
+    panel.fields[3] = title.id().to_string();
+    for (selected, status, feedback) in [
+        (false, CommandStatus::Rejected, "The server refused the request"),
+        (true, CommandStatus::DuplicateReplay, "Locked or ineligible"),
+        (true, CommandStatus::Accepted, "Invalid character information reply"),
+    ] {
+        panel.title_refusal_selected = selected;
+        let select = pend(&mut panel, Intent::Select)?;
+        apply(&mut panel, &select, &result(status, &typed));
+        assert_eq!(panel.feedback, feedback);
+        assert_eq!(panel.summary, "Previously loaded character information");
+        assert!(!panel.pending);
+    }
     Ok(())
 }

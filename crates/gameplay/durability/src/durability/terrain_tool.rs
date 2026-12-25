@@ -12,6 +12,7 @@ use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::spell_owner_commit::SpellLanePermit;
 use super::{DurabilityError, DurabilityRoot};
 use crate::foundation::CommandRef;
+use oteryn_gameplay_progression::achievement_granters::{SLIMER, TERRAIN_TOOL_SOURCE_KIND};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use sha2::{Digest, Sha256};
 use sqlx::Row;
@@ -142,7 +143,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let (world, channel) = scope_of(&fence).map_err(|_| DurabilityError::InvalidStoredState)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             super::character_authority::assert_recovery_fence(&mut tx, &record).await?;
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:terrain-command:' || encode($1,'hex') || ':' || $2,0))")
@@ -175,7 +176,7 @@ impl DurabilityRoot {
                 .bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).bind(mutation.tool.as_slice()).fetch_optional(&mut **tx).await?;
             if tool.as_ref().map(|(key, revision)| (key.as_str(), revision.as_str())) != Some((mutation.tool_key.as_str(), mutation.tool_revision.as_str())) { return Ok(Some(UseDisposition::StaleState)); }
             let mut voice_period = None;
-            if mutation.tool_key == "oteryn:item.tibia.i12077" {
+            if voice {
                 // Crystal their_masters_voice.lua:43,111-149. Prove the exact physical
                 // operation again at the durable boundary, then consult this World's
                 // committed epoch inside the same fenced resource transaction.
@@ -264,6 +265,13 @@ impl DurabilityRoot {
                 {
                     return Ok(Some(UseDisposition::Rejected));
                 }
+                if voice {
+                    seed_slimer_progress(&mut tx, fence.character_id).await?;
+                    let event = [fence.game_session_id.as_bytes().as_slice(), &command.command_id().get().to_be_bytes()].concat();
+                    super::account_achievement::add_progress(
+                        &mut tx, fence.character_id, SLIMER.key, SLIMER.total, TERRAIN_TOOL_SOURCE_KIND, &event,
+                    ).await?;
+                }
                 tx.commit(deadline).await?;
             }
             Ok(Some(if applied { UseDisposition::Committed } else { UseDisposition::StaleState }))
@@ -294,7 +302,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             super::character_authority::assert_recovery_fence(&mut tx, &record).await?;
             if !fence_is_live(&mut tx, &fence, &node).await? { return Err(DurabilityError::Unavailable); }
@@ -351,6 +359,35 @@ pub(super) async fn apply_in_transaction(
     Ok(applied)
 }
 
+/// Initialize the lifetime projection from pre-existing committed Gobbler receipts. The
+/// Character root lock serializes initialization and progress updates. The indexed 12065
+/// receipt set includes the current use, which the caller counts separately.
+async fn seed_slimer_progress(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: crate::domain::CharacterId,
+) -> Result<(), DurabilityError> {
+    sqlx::query(
+        "INSERT INTO game_character_achievement_progress (character_id, achievement_key, progress)
+         SELECT encode($1,'hex')::uuid, $2, count(*) - 1
+           FROM (
+               SELECT 1 FROM game_terrain_tool_receipts
+                WHERE character_id = encode($1,'hex')::uuid AND transformed_item_id = 12065
+                  AND NOT EXISTS (
+                      SELECT 1 FROM game_character_achievement_progress
+                       WHERE character_id = encode($1,'hex')::uuid AND achievement_key = $2
+                  )
+                LIMIT $3
+           ) AS receipts
+         HAVING count(*) > 1",
+    )
+    .bind(character.as_bytes().as_slice())
+    .bind(SLIMER.key)
+    .bind(i64::from(SLIMER.total))
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 /// Shared with source map harvesting and world-event consumption. The caller holds the
 /// complete current Character/Channel fence and commits its value/counter receipt in this
 /// same transaction. A failed CAS must abort every promised consequence.
@@ -365,8 +402,8 @@ pub(super) async fn apply_map_in_transaction(
     apply_object_in_transaction(tx, fence, command, intent, scope, None, mutation).await
 }
 
-async fn apply_object_in_transaction(
-    tx: &mut super::item_mint_audit::Type2Transaction<'_>,
+pub(super) async fn apply_object_in_transaction(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     fence: CurrentCharacterItemFence,
     command: CommandRef,
     intent: &[u8],
@@ -396,7 +433,7 @@ async fn apply_object_in_transaction(
             .map_err(|_| DurabilityError::InvalidStoredState)?,
     );
     let taken: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_map_item_mint_receipts WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid AND base_bundle_digest=$3 AND placement_key=$4::text::numeric AND reset_epoch=$5::text::numeric)")
-        .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).bind(&placement[..32]).bind(placement_key.to_string()).bind(reset_epoch.to_string()).fetch_one(&mut ***tx).await?;
+        .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).bind(&placement[..32]).bind(placement_key.to_string()).bind(reset_epoch.to_string()).fetch_one(&mut **tx).await?;
     if taken {
         return Ok(false);
     }
@@ -412,6 +449,6 @@ async fn apply_object_in_transaction(
                 .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).bind(&mutation.placement)
                 .bind(&scope.map_revision).bind(scope.content_generation.as_slice()).bind(scope.reset_epoch)
                 .bind(mutation.expected_revision).bind(i64::from(mutation.before)).bind(i64::from(mutation.after))
-                .bind(states).bind(delays).fetch_one(&mut ***tx).await?;
+                .bind(states).bind(delays).fetch_one(&mut **tx).await?;
     Ok(applied)
 }

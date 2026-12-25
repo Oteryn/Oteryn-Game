@@ -181,6 +181,14 @@ Derived engineering notes (not owner decisions):
 
 - Names under revision 1 are a strict subset of the `ListCharactersForAccount` v1 `name` wire rule.
 
+**Revision 2: reserved and blocked names.** Revision 2 keeps every revision 1 rule and adds a list of names that no Character may newly take. The rules are owned by Oteryn-Platform, `docs/contracts/OTERYN_V2_CHARACTER_NAME_POLICY.md` at `12119163ecd5a5281fdac8e1b4d2c42122851317`. Game keeps byte-for-byte copies of its `policy.json` and `vectors.json` in `crates/gameplay/domain/src/domain/character_name_policy/`.
+
+- **New names only.** The check runs for a create, a portal or staff rename and a Store name change, after the replay lookup and before the name is reserved. An accepted operation returns its stored result, also when its name would be refused today. Reading, delivering, restoring or transferring a name that a Character already holds never depends on revision 2.
+- **Results.** A create or a portal or staff rename returns `CHAR_CMD_NAME_INVALID`; an operator bootstrap is rejected without a write. The Store refuses the name before the purchase is sent to Platform, and checks it again at delivery, where a `SERVICE` unit gets the final refusal `STORE_SERVICE_NAME_UNAVAILABLE`. A paid Store rename of another unit kind that was accepted before revision 2 is delivered.
+- **Fail closed.** An unreadable policy refuses every new name.
+- **Stored revision.** The grammar and the comparison key do not change, so the stored `naming_policy_revision` stays 1.
+- Hireling names are outside this policy.
+
 ## 7. Identity continuity
 
 The following preserve `CharacterId`:

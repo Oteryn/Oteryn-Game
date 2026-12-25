@@ -3,7 +3,10 @@
 use super::super::super as transport;
 use super::super::{AdmittedSession, ExactActorRef, FreshAdmissionAuthority};
 use super::Dispatch;
-use oteryn_protocol_oteryn::ClientCommandView;
+use oteryn_protocol_oteryn::{
+    ClientCommandView,
+    chat::{encode_chat_intent_result, guild_guest},
+};
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     authority: &A,
@@ -29,6 +32,37 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     Dispatch::Reply(crate::foundation::CommandStatus::Accepted, payload)
                 }
                 None => Dispatch::Reply(crate::foundation::CommandStatus::Rejected, Vec::new()),
+            },
+        );
+    }
+    if guild_guest::is_extension(command.payload) {
+        if !admitted
+            .continuity
+            .selected_capabilities
+            .contains(guild_guest::CAPABILITY_CHAT_GUILD_GUEST_V1)
+        {
+            return Some(Dispatch::Unregistered);
+        }
+        let Ok(intent) = guild_guest::decode_intent(command.payload) else {
+            return Some(Dispatch::Unregistered);
+        };
+        if !admitted
+            .continuity
+            .selected_capabilities
+            .contains(intent.required_capability())
+        {
+            return Some(Dispatch::Unregistered);
+        }
+        return Some(
+            match authority
+                .chat_guild_guest_intent(*admitted, intent)
+                .await
+                .and_then(|result| encode_chat_intent_result(&result).ok())
+            {
+                Some(payload) => {
+                    Dispatch::Reply(crate::foundation::CommandStatus::Accepted, payload)
+                }
+                None => Dispatch::Unregistered,
             },
         );
     }

@@ -30,6 +30,7 @@ mod actor_conditions;
     reason = "Private source-qualified monster owner ABI is native-tested; shipping gameplay loop activation remains a separate integration gate"
 )]
 mod actor_invisibility;
+use crate::durability::character_last_position::LastVitals;
 #[cfg(test)]
 use crate::foundation::MovementLocalPosition;
 pub use crate::monster_combat_lane::native_conditions::{
@@ -41,6 +42,9 @@ pub use crate::monster_combat_lane::native_invisibility::{
 };
 pub use crate::monster_combat_lane::native_invisibility::{SelfInvisibleSource, SelfSpeedSource};
 use oteryn_gameplay_combat_rules::elite_bounty;
+
+/// The pending commit that only the training checkpoint's background owner settles.
+pub(super) const PENDING_TRAINING: &str = "training";
 
 #[path = "actor_movement.rs"]
 pub(super) mod actor_movement;
@@ -63,6 +67,8 @@ mod familiar_defense;
 pub(in crate::gameplay_transport) mod field_step_ingress;
 #[path = "native_combat_cast.rs"]
 pub(in crate::gameplay_transport) mod native_combat_cast;
+#[path = "actor_spell_non_player_field_contact.rs"]
+mod non_player_field_contact;
 #[path = "parameter_cast.rs"]
 mod parameter_cast;
 #[cfg(test)]
@@ -82,6 +88,7 @@ pub(in crate::gameplay_transport) use native_combat_cast::{
         current_revision as current_rune_revision, source_context as rune_source_context,
     },
 };
+pub(in crate::gameplay_transport) use world_item_cast::grants_items;
 #[path = "spell_periodic.rs"]
 mod spell_periodic;
 #[path = "training_save.rs"]
@@ -95,8 +102,8 @@ mod owner_commit;
 mod stance_cast;
 pub(in crate::gameplay_transport) use owner_commit::DamageSplit;
 pub use owner_commit::{
-    CheckedOwnerBatch, PlayerBatchPreflight, check_owner_batch, commit_owner_batch,
-    install_owner_batch, stage_player_batch, stage_player_batch_with_attack,
+    CheckedOwnerBatch, PlayerBatchPreflight, check_committed_owner_batch, check_owner_batch,
+    commit_owner_batch, install_owner_batch, stage_player_batch, stage_player_batch_with_attack,
     stage_player_batch_with_magnitude,
 };
 
@@ -105,6 +112,7 @@ use oteryn_simulation_determinism::{
 };
 use sha2::{Digest, Sha256};
 
+use super::spell_cooldowns::CooldownCommit;
 use crate::ability::creature_bite::{CreatureBiteVitals, CreatureHit};
 use crate::ability::{AbilityOccurrence, RevisionSet};
 use crate::durability::character_death::PlayerDeathOccurrence;
@@ -125,9 +133,14 @@ use crate::spell::cast::{CastContext, CharacterCastFacts, PlayerSpellState, cast
 /// command, no damage and no credit, and its death record goes with its entry.
 #[derive(Debug)]
 pub struct ChannelSpellStates {
+    pub(super) pale_count_access: Option<super::raid_live_world::PaleCountAccess>,
     #[cfg(test)]
     pub(super) drunk_seed_fixture: Option<[u8; 32]>,
     pub(super) encounter_phases: super::encounter_phases::Registry,
+    pub(super) herald_field_schedule: super::herald_fire_fields::HeraldFieldSchedule,
+    pub(super) maior_attempt: std::sync::Mutex<Option<super::quest_callbacks::maior::Attempt>>,
+    pub(super) timira_ending: std::sync::Mutex<Option<super::quest_callbacks::timira::Ending>>,
+    pub(super) phosphorus_trial: std::sync::Mutex<Option<super::quest_callbacks::phosphorus::Trial>>,
     pub(super) native_self_heals: crate::foundation::CreatureSelfHealLedger,
     pub(super) native_self_heal_content: Option<[u8; 32]>,
     pub(super) analyser: std::sync::Arc<super::analyser::AnalyserStreams>,
@@ -200,7 +213,9 @@ pub struct ChannelSpellStates {
         Option<crate::durability::native_map_items_abi::NativeMapOwnerBinding>,
     pub(in crate::gameplay_transport) next_map_initialization_pass_us: u64,
     pub(in crate::gameplay_transport) next_party_deadline_pass_us: u64,
+    pub(in crate::gameplay_transport) next_splash_expiry_pass_us: u64,
     pub(in crate::gameplay_transport) monster_summons: crate::monster_summon::NativeSummonOwner,
+    pub(super) quest_combat_gates: super::quest_callbacks::personal_encounter::CombatGates,
     pub(super) soul_war_callbacks: super::soul_war_callbacks::SoulWarCallbacks,
     pub(super) cloak_blood_steps: Vec<std::sync::Arc<super::soul_war_cloak_blood::step::PendingBloodStep>>,
     /// Routing hint only; SQL re-proves the actual pool and its source at entry.
@@ -215,6 +230,8 @@ pub struct ChannelSpellStates {
     pub(super) source_death_action: Option<super::source_death::PreparedSourceDeathAction>,
     pub(super) source_death_action_ready: bool,
     pub(super) source_death_corpse: Option<std::sync::Arc<tokio::sync::Mutex<super::source_death::PendingSourceCorpse>>>,
+    /// The held death whose hold is already reported; only the FIFO head is ever held.
+    pub(super) source_death_held: Option<crate::foundation::CreatureDeathOccurrenceKey>,
     pub(super) source_death_action_reservation: Option<oteryn_gameplay_entities::carrier::runtime_actor_source_reservation::SourceDeathActionReservation>,
     pub(in crate::gameplay_transport) rotten_waves:
         super::monster_profile_cycle::rotten_waves::RoomWaveStates,
@@ -350,9 +367,14 @@ impl<I, T> PendingSpellMarker<I, T> {
 impl Default for ChannelSpellStates {
     fn default() -> Self {
         Self {
+            pale_count_access: None,
             #[cfg(test)]
             drunk_seed_fixture: None,
             encounter_phases: Default::default(),
+            herald_field_schedule: Default::default(),
+            maior_attempt: Default::default(),
+            timira_ending: Default::default(),
+            phosphorus_trial: Default::default(),
             native_self_heals: Default::default(),
             native_self_heal_content: None,
             enchanting_pending: Vec::new(),
@@ -385,11 +407,13 @@ impl Default for ChannelSpellStates {
             source_map_initialized: Default::default(),
             next_map_initialization_pass_us: Default::default(),
             next_party_deadline_pass_us: Default::default(),
+            next_splash_expiry_pass_us: Default::default(),
             monster_melee: Default::default(),
             monster_spells: Default::default(),
             monster_chains: None,
             monster_composed: Default::default(),
             monster_summons: Default::default(),
+            quest_combat_gates: Default::default(),
             soul_war_callbacks: Default::default(),
             cloak_blood_steps: Vec::new(),
             cloak_blood_cells: Default::default(),
@@ -403,6 +427,7 @@ impl Default for ChannelSpellStates {
             source_death_action: None,
             source_death_action_ready: false,
             source_death_corpse: None,
+            source_death_held: None,
             source_death_action_reservation: None,
             rotten_waves: Default::default(),
             next_monster_ai_pass_us: Default::default(),
@@ -478,6 +503,16 @@ impl ChannelSpellStates {
         true
     }
 
+    /// One splash expiry pass per second for the whole Channel: the caller that gets `true`
+    /// makes it.
+    pub(in crate::gameplay_transport) fn claim_splash_expiry_pass(&mut self, now_us: u64) -> bool {
+        let due = now_us >= self.next_splash_expiry_pass_us;
+        if due {
+            self.next_splash_expiry_pass_us = now_us.saturating_add(1_000_000);
+        }
+        due
+    }
+
     pub(in crate::gameplay_transport) fn charm_state(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -505,33 +540,64 @@ impl ChannelSpellStates {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> bool {
-        self.rotten_area.pending_for(actor, session)
-            || self.primal_callbacks.has_pending_step(actor, session)
-            || self
-                .rotten_blood_callbacks
-                .pending_for_player(actor, session)
-            || self.pending_item_effects.iter().any(|memo| {
-                memo.actor == actor && memo.request.command.game_session_id() == session
-            })
-            || self
-                .pending_gourmet
+        self.pending_spell_commit_kind(actor, session).is_some()
+    }
+
+    /// Names one pending commit; [`PENDING_TRAINING`] only when no other one is left.
+    pub(in crate::gameplay_transport) fn pending_spell_commit_kind(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<&'static str> {
+        let state = |pending: fn(&PlayerSpellState) -> bool| {
+            self.actors
                 .iter()
-                .any(|pending| pending.actor == actor && pending.session == session)
-            || self
-                .pending_hireling_lamps
-                .iter()
-                .any(|pending| pending.actor == actor && pending.session == session)
-            || self.enchanting_pending.contains(&(actor, session))
-            || self.has_pending_native(actor, session)
-            || self.has_pending_world_items(actor, session)
-            || self.has_pending_parameters(actor, session)
-            || self.has_pending_familiar_cast(actor, session)
-            || self.actors.iter().any(|(a, s, state)| {
-                *a == actor
-                    && *s == session
-                    && (state.pending_stance().is_some()
-                        || state.pending_training_checkpoint().is_some())
-            })
+                .any(|(a, s, state)| *a == actor && *s == session && pending(state))
+        };
+        if self.rotten_area.pending_for(actor, session) {
+            Some("rotten_area")
+        } else if self.primal_callbacks.has_pending_step(actor, session) {
+            Some("primal_step")
+        } else if self
+            .rotten_blood_callbacks
+            .pending_for_player(actor, session)
+        {
+            Some("rotten_blood")
+        } else if self
+            .pending_item_effects
+            .iter()
+            .any(|memo| memo.actor == actor && memo.request.command.game_session_id() == session)
+        {
+            Some("item_effect")
+        } else if self
+            .pending_gourmet
+            .iter()
+            .any(|pending| pending.actor == actor && pending.session == session)
+        {
+            Some("gourmet")
+        } else if self
+            .pending_hireling_lamps
+            .iter()
+            .any(|pending| pending.actor == actor && pending.session == session)
+        {
+            Some("hireling_lamp")
+        } else if self.enchanting_pending.contains(&(actor, session)) {
+            Some("enchanting")
+        } else if self.has_pending_native(actor, session) {
+            Some("native")
+        } else if self.has_pending_world_items(actor, session) {
+            Some("world_items")
+        } else if self.has_pending_parameters(actor, session) {
+            Some("parameters")
+        } else if self.has_pending_familiar_cast(actor, session) {
+            Some("familiar")
+        } else if state(|state| state.pending_stance().is_some()) {
+            Some("stance")
+        } else if state(|state| state.pending_training_checkpoint().is_some()) {
+            Some(PENDING_TRAINING)
+        } else {
+            None
+        }
     }
     /// Account evidence is only data. Resolve the actual present controlled actor
     /// and exact current player revision independently before applying its transition.
@@ -562,12 +628,13 @@ impl ChannelSpellStates {
         // in between. Stage both transitions on a clone so failure publishes neither.
         let mut next = state.clone();
         let expired = next.expire_owner_premium(now_micros)?;
-        let changed = next.apply_owner_promotion_transition(
+        let changed = next.apply_owner_promotion_transition_at(
             promoted,
             projection.is_some_and(|value| value.value),
             projection
                 .filter(|value| value.value)
                 .map(|value| value.valid_until_micros),
+            now_micros,
         )?;
         *state = next;
         Ok(expired || changed)
@@ -668,6 +735,9 @@ impl ChannelSpellStates {
             Some(index) => index,
             None => {
                 let mut state = PlayerSpellState::new(facts, harmony, serene_forced_micros)?;
+                state.set_seasonal_regeneration_multiplier(
+                    runtime.seasonal_regeneration_multiplier(),
+                );
                 state.make_playable(now).ok()?;
                 self.actors.try_reserve(1).ok()?;
                 self.actors.push((actor, game_session_id, state));
@@ -787,7 +857,7 @@ impl ChannelSpellStates {
         now: SemanticTimeMicros,
     ) -> bool {
         self.get_mut(runtime, actor, game_session_id)
-            .is_some_and(|state| state.make_playable(now).is_ok())
+            .is_some_and(|state| state.reattach(now).is_ok())
     }
 
     /// The session left the actor (control loss): no command is accepted until [`Self::resume`].
@@ -819,7 +889,7 @@ impl ChannelSpellStates {
         }
         self.index(actor, game_session_id)
             .and_then(|index| self.actors.get_mut(index))
-            .is_some_and(|(_, _, state)| state.make_playable(now).is_ok())
+            .is_some_and(|(_, _, state)| state.reattach(now).is_ok())
     }
 
     /// The House path retains the exact same condition owner across control
@@ -989,15 +1059,16 @@ impl ChannelSpellStates {
         now: SemanticTimeMicros,
         saved: Option<(u32, u32)>,
         rest: Option<[u32; 4]>,
+        wheel_bonus: Option<(u32, u32)>,
     ) -> Option<&PlayerSpellState> {
         let created = self.index(actor, game_session_id).is_none();
         self.initialize(runtime, actor, game_session_id, facts, monk, now)?;
         let index = self.index(actor, game_session_id)?;
-        if created && let Some((health, mana)) = saved {
+        if created {
             self.actors
                 .get_mut(index)?
                 .2
-                .restore_saved_vitals(health, mana);
+                .restore_admitted_vitals(saved, wheel_bonus);
         }
         if created
             && let Some(rest) = rest
@@ -1164,7 +1235,7 @@ impl ChannelSpellStates {
     }
 
     /// DEATH-2 §4.5 (D63): the respawn of `occurrence` in one owner step, after the caller placed
-    /// the actor at its respawn position. Health and mana are refilled to their maxima under one
+    /// the actor at its respawn position. Health and mana are initialized under one
     /// new `ACTOR_VITALS` revision, a monk's Harmony and forced Serene are reset with its Serene
     /// evaluation initialized at `now`, and the death record ends; the new revision and value are
     /// returned for the owner to publish. `None` changes nothing: the actor is not this death's
@@ -1177,10 +1248,24 @@ impl ChannelSpellStates {
         occurrence: PlayerDeathOccurrence,
         now: SemanticTimeMicros,
     ) -> Option<(u64, ActorVitals)> {
+        self.respawn_with_vitals(runtime, actor, game_session_id, occurrence, now, None)
+    }
+
+    pub(super) fn respawn_with_vitals(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        game_session_id: GameSessionId,
+        occurrence: PlayerDeathOccurrence,
+        now: SemanticTimeMicros,
+        vitals: Option<LastVitals>,
+    ) -> Option<(u64, ActorVitals)> {
         let death = self.deaths.iter().position(|(dead, session, death)| {
             *dead == actor && *session == game_session_id && death.occurrence == occurrence
         })?;
-        let next = self.get(runtime, actor, game_session_id)?.respawned(now)?;
+        let next = self
+            .get(runtime, actor, game_session_id)?
+            .respawned_with_vitals(now, vitals.map(|vitals| (vitals.health(), vitals.mana())))?;
         let vitals = (next.revision(), next.vitals());
         if !self.commit(runtime, actor, game_session_id, next) {
             return None;
@@ -1256,7 +1341,9 @@ impl ChannelSpellStates {
     }
 
     /// Compare-commit (SPELL-D3): `next` replaces the state only as the direct successor of the
-    /// current revision, so one write carries the heal and the whole anchor payment.
+    /// current revision, so one write carries the heal and the whole anchor payment. A player
+    /// that an unresolved spell or PvP batch holds is refused, as [`Self::get_mut`] refuses it:
+    /// that batch installs the successor of the state it staged.
     pub(in crate::gameplay_transport) fn commit(
         &mut self,
         runtime: &ChannelRuntimeV1,
@@ -1264,9 +1351,21 @@ impl ChannelSpellStates {
         game_session_id: GameSessionId,
         next: PlayerSpellState,
     ) -> bool {
+        self.commit_with_cooldown_origin(runtime, actor, game_session_id, next, None)
+    }
+
+    fn commit_with_cooldown_origin(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        game_session_id: GameSessionId,
+        next: PlayerSpellState,
+        commit: Option<CooldownCommit>,
+    ) -> bool {
         if runtime
             .player_control_facts(actor, game_session_id)
             .is_err()
+            || runtime.spell_batch_pending(actor)
         {
             return false;
         }
@@ -1283,6 +1382,7 @@ impl ChannelSpellStates {
             game_session_id,
             &before,
             &self.actors[index].2,
+            commit,
         );
         true
     }
@@ -1291,6 +1391,57 @@ impl ChannelSpellStates {
         self.actors
             .iter()
             .position(|(present, session, _)| *present == actor && *session == game_session_id)
+    }
+}
+
+impl ChannelSpellStates {
+    fn has_timed_regeneration(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> bool {
+        self.get(runtime, actor, session).is_some_and(|state| {
+            state
+                .equipped_regeneration()
+                .iter()
+                .any(|clock| clock.worn.timed)
+        })
+    }
+
+    pub(super) fn settle_wear_before_movement(
+        &mut self,
+        runtime: &mut ChannelRuntimeV1,
+        cells: &crate::content::NativeEntryMovementCells,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now_us: u64,
+    ) {
+        if self.has_timed_regeneration(runtime, actor, session) {
+            let in_pz = qualified_protection_zone(runtime, cells, actor) != Some(false);
+            if let Some(state) = self.get_mut(runtime, actor, session) {
+                state.settle_equipped_wear(now_us / 1_000, in_pz);
+            }
+        }
+    }
+
+    /// Direct relocations share the outgoing eligibility sample with paced movement.
+    pub(super) fn commit_relocation(
+        &mut self,
+        runtime: &mut ChannelRuntimeV1,
+        cells: &crate::content::NativeEntryMovementCells,
+        session: GameSessionId,
+        now_us: u64,
+        proof: impl crate::foundation::SourceStepCommitProof,
+    ) -> bool {
+        let (actor, _, _, _) = proof.parts();
+        if self.has_timed_regeneration(runtime, actor, session)
+            && !self.spell_idle(runtime, actor, session)
+        {
+            return false;
+        }
+        self.settle_wear_before_movement(runtime, cells, actor, session, now_us);
+        runtime.commit_source_step(proof).is_ok()
     }
 }
 
@@ -1365,6 +1516,49 @@ enum PlayerHitOrigin<'a> {
 }
 
 impl ChannelSpellStates {
+    pub(in crate::gameplay_transport) fn apply_phosphorus_rift_health_loss(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> bool {
+        let Some(after) = self
+            .get(runtime, actor, session)
+            .and_then(|state| state.after_current_health_loss(40))
+        else {
+            return false;
+        };
+        if self.is_dead(actor)
+            || !self.spell_idle(runtime, actor, session)
+            || !self.commit(runtime, actor, session, after)
+        {
+            return false;
+        }
+        self.owner_wake.notify_one();
+        true
+    }
+
+    pub(super) fn apply_npc_dialogue_damage(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        target: ExactActorRef,
+        session: GameSessionId,
+        amount: u32,
+    ) -> Option<CreatureHit> {
+        self.apply_player_damage_stage(
+            runtime,
+            target,
+            session,
+            crate::player_lethal::PlayerHitKind::Physical,
+            oteryn_protocol_oteryn::analyser::AnalyserDamageSource::None,
+            None,
+            |state| {
+                let available = state.vitals().health.saturating_sub(1);
+                state.after_creature_damage(amount.min(available))
+            },
+        )
+    }
+
     pub(in crate::gameplay_transport) fn apply_creature_damage_native(
         &mut self,
         runtime: &ChannelRuntimeV1,
@@ -1544,6 +1738,43 @@ impl ChannelSpellStates {
         )
     }
 
+    /// Crystal mechanical_fishing.lua:109-112,227-235. Direct health loss and
+    /// the temporary outfit publish through the same Player state comparison.
+    pub(super) fn apply_mechanical_fishing_shock(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now: u64,
+    ) -> Option<CreatureHit> {
+        use oteryn_gameplay_domain::domain::appearance::{AppearanceSelection, Colours};
+
+        let appearance = AppearanceSelection {
+            outfit_key: "oteryn:outfit.source.canary.look33".into(),
+            colours: Colours::default(),
+            addons: 0,
+            mount_key: None,
+        };
+        self.apply_player_damage_stage(
+            runtime,
+            actor,
+            session,
+            crate::player_lethal::PlayerHitKind::Undefined,
+            oteryn_protocol_oteryn::analyser::AnalyserDamageSource::Creature(None),
+            None,
+            |state| {
+                let (mut after, damage) =
+                    crate::spell::actor_conditions::stage_soul_war_lua_health_loss(state, 35, now)
+                        .ok()?;
+                after
+                    .conditions
+                    .overlay_outfit(33, appearance, 4_000, now)
+                    .ok()?;
+                Some((after, damage))
+            },
+        )
+    }
+
     /// Crystal soul_war.lua:1074: fixed 8000 death damage from the retained
     /// room callback. This shares the existing shield/lethal/HP owner.
     pub(super) fn apply_soul_war_white_tile_damage(
@@ -1571,6 +1802,31 @@ impl ChannelSpellStates {
             PlayerHitOrigin::DirectHealth,
             None,
         )
+    }
+
+    pub(super) fn apply_received_damage_reflection(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        attacker: ExactActorRef,
+        session: GameSessionId,
+        components: [u32; 2],
+        now: crate::foundation::owner_timer::SemanticTimeMicros,
+    ) {
+        for amount in components {
+            if amount > 0 {
+                self.apply_creature_damage_kind_inner(
+                    runtime,
+                    attacker,
+                    session,
+                    amount,
+                    crate::player_lethal::PlayerHitKind::from_element(None),
+                    now,
+                    oteryn_protocol_oteryn::analyser::AnalyserDamageSource::Creature(None),
+                    PlayerHitOrigin::DirectHealth,
+                    None,
+                );
+            }
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1689,6 +1945,40 @@ impl ChannelSpellStates {
             crate::ability::creature_bite::FlooredDamage,
         )>,
     ) -> Option<CreatureHit> {
+        self.apply_player_damage_components(
+            runtime,
+            target,
+            target_session,
+            [kind, kind],
+            analyser_source,
+            public_cause,
+            |state| {
+                let (next, damage) = stage(state)?;
+                Some((next, damage, damage.applied))
+            },
+        )
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one HP commit retains per-element accounting and independently qualified death metadata"
+    )]
+    pub(super) fn apply_player_damage_components(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        target: ExactActorRef,
+        target_session: GameSessionId,
+        kinds: [crate::player_lethal::PlayerHitKind; 2],
+        analyser_source: impl Into<super::analyser::HitSource>,
+        public_cause: Option<crate::durability::character_death::PublicDeathCause>,
+        stage: impl FnOnce(
+            &PlayerSpellState,
+        ) -> Option<(
+            PlayerSpellState,
+            crate::ability::creature_bite::FlooredDamage,
+            u32,
+        )>,
+    ) -> Option<CreatureHit> {
         let analyser_source = analyser_source.into();
         // Durable unknown outcomes retain their exact before-state, including
         // another caster's reserved target. All source hit variants share this
@@ -1700,8 +1990,7 @@ impl ChannelSpellStates {
             return None;
         }
         let state = self.get(runtime, target, target_session)?;
-        let health_before = state.vitals().health;
-        let (next, damage) = stage(state)?;
+        let (next, damage, primary_applied) = stage(state)?;
         if next.revision() == state.revision() {
             return Some(CreatureHit {
                 damage,
@@ -1724,20 +2013,14 @@ impl ChannelSpellStates {
         if !self.commit(runtime, target, target_session, next) {
             return None;
         }
-        if let Some(value) =
-            std::num::NonZeroU32::new(health_before.saturating_sub(damage.health_after))
-        {
-            self.analyser.push_hit(
-                target,
-                target_session,
-                oteryn_protocol_oteryn::analyser::AnalyserFact::DamageInput {
-                    value,
-                    element: super::analyser::element(kind),
-                    source: analyser_source.source,
-                },
-                analyser_source.attacker,
-            );
-        }
+        self.analyser.damage_input(
+            (target, target_session),
+            analyser_source,
+            [
+                (primary_applied, kinds[0]),
+                (damage.applied - primary_applied, kinds[1]),
+            ],
+        );
         if let Some(death) = death {
             self.deaths.push((target, target_session, death));
         }
@@ -1855,6 +2138,24 @@ pub fn condition_gated_cast(
     cast_condition_gate(runtime, actor, game_session_id, state, spell, now)
 }
 
+/// Whether a fresh cast must stop at the Channel owner's gates: a staff mute, a chat mute or a
+/// condition gate. A cast asks before it starts, and again once it holds the guards after its
+/// reads, because each of the three may begin while the guards are free.
+pub(super) fn fresh_cast_stopped(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    (actor, session): (ExactActorRef, GameSessionId),
+    intent: &SpellCastIntent,
+    staff_mute_end: u64,
+    now: SemanticTimeMicros,
+) -> bool {
+    super::staff::staff_mute_end_is_active(staff_mute_end)
+        || owner.states.chat.muted_cast(session, now).is_some()
+        || condition_gated_cast(runtime, states, owner.spells, actor, session, intent, now)
+            .is_some()
+}
+
 pub(super) fn cast_condition_gate(
     runtime: &ChannelRuntimeV1,
     actor: ExactActorRef,
@@ -1868,7 +2169,22 @@ pub(super) fn cast_condition_gate(
         .ok()
         .and_then(|store| crate::spell::cast::store_condition_gate(store, spell, now).err());
     let own = crate::spell::cast::condition_gate(state, spell, now).err();
-    own.into_iter().chain(slot).min()
+    let cargo_crate = cargo_disguise_cast_gate(state, now);
+    own.into_iter().chain(slot).chain(cargo_crate).min()
+}
+
+fn cargo_disguise_cast_gate(
+    state: &PlayerSpellState,
+    now: SemanticTimeMicros,
+) -> Option<oteryn_gameplay_domain::domain::condition::ConditionGate> {
+    use oteryn_gameplay_domain::domain::condition::{ConditionGate, ConflictKey};
+
+    let gate = ConditionGate::Powerless;
+    state
+        .owned_conditions()
+        .active_at(ConflictKey::Gate(gate), now.get())
+        .filter(|effect| effect.definition().key() == super::quest_callbacks::CARGO_CRATE_DISGUISE)
+        .map(|_| gate)
 }
 
 /// One cast of `intent` by the admitted actor, as one Channel-owner work item under the runtime
@@ -1893,6 +2209,9 @@ pub fn cast_in_channel(
     let Some(state) = states.get(runtime, actor, game_session_id) else {
         return SpellCastOutcome::rejected();
     };
+    if cargo_disguise_cast_gate(state, now).is_some() {
+        return SpellCastOutcome::rejected();
+    }
     let placement = actor.placement_identity();
     let occurrence_bytes: [u8; 16] = {
         let digest = Sha256::new()
@@ -1944,7 +2263,16 @@ pub fn cast_in_channel(
     match next {
         Ok(next) => {
             let vitals = (next.revision(), next.vitals());
-            if states.commit(runtime, actor, game_session_id, next) {
+            if states.commit_with_cooldown_origin(
+                runtime,
+                actor,
+                game_session_id,
+                next,
+                Some(CooldownCommit {
+                    command_id,
+                    clock_us: now.get(),
+                }),
+            ) {
                 SpellCastOutcome {
                     refusal_detail: None,
                     disposition: SpellCastDisposition::Cast,
@@ -2859,7 +3187,9 @@ impl ChannelSpellStates {
                     // creature hit.
                     if !tick.provenance.is_unattributed() && !tick.provenance.is_self_inflicted() && !crate::gameplay_transport::paced_movement::underwater_drown::is_environment_drown(
                         &tick.provenance,
-                    ) && (tick.provenance.source_kind != ConditionSourceKind::Creature
+                    ) && !super::quest_tool_use::corpse_transform::is_corpse_damage(&tick.provenance)
+                    && !super::encounter_phases::is_curse(&tick.provenance)
+                    && (tick.provenance.source_kind != ConditionSourceKind::Creature
                         || !tick
                             .provenance
                             .source
@@ -3109,14 +3439,16 @@ impl ChannelSpellStates {
             .ok()??;
         for ((source, _), result) in reflections.iter().zip(reflected) {
             if result.applied {
-                self.analyser.impact_amount(
+                self.analyser.charm_impact(
+                    runtime,
                     target,
                     session,
-                    u64::try_from(result.health_before.saturating_sub(result.health_after))
-                        .unwrap_or(0),
-                    Some(super::analyser::charm_element(
-                        oteryn_gameplay_progression::charm_effects::CharmElement::Physical,
-                    )),
+                    super::analyser::CharmImpact {
+                        target: *source,
+                        result,
+                        element: oteryn_gameplay_progression::charm_effects::CharmElement::Physical,
+                        key: super::attack::charm_combat::PARRY_KEY,
+                    },
                 );
                 if result.health_after == 0
                     && let Some(principal) = &principal
@@ -3221,7 +3553,7 @@ impl ChannelSpellStates {
     /// Same locked Channel turn reads the canonical live attacker owner and
     /// commits Creature HP+store together. No player slot condition fallback.
     pub fn tick_source_creature_conditions(
-        &self,
+        &mut self,
         runtime: &mut ChannelRuntimeV1,
         target: ExactActorRef,
         facts: crate::foundation::TickFacts,
@@ -3240,7 +3572,7 @@ impl ChannelSpellStates {
     }
 
     pub fn tick_source_creature_conditions_with_health_observations(
-        &self,
+        &mut self,
         runtime: &mut ChannelRuntimeV1,
         target: ExactActorRef,
         facts: crate::foundation::TickFacts,
@@ -3250,81 +3582,141 @@ impl ChannelSpellStates {
         crate::foundation::CreaturePeriodicReceipt,
         oteryn_gameplay_domain::domain::carrier_values::CarrierError,
     > {
-        let mut lookup = |r: &ChannelRuntimeV1, source: ExactActorRef, at: u64| {
-            if !r.borrow_exact_actor_lookup().contains(source) {
-                return Ok(None);
-            }
-            let position = r.read_actor_position(source)?;
-            if position.context() != r.pinned_movement_context() {
-                return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PositionContextMismatch);
-            }
-            let Some((_, session, state)) = self.actors.iter().find(|(a, _, _)| *a == source)
-            else {
-                // An extant live actor with no canonical state is UNKNOWN, not
-                // a positive no-attacker fact. A retired exact generation is absent.
-                return Err(
-                    oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict,
-                );
-            };
-            let current = r.player_control_facts(source, *session)?;
-            if current.control_loss.is_some() || self.is_dead(source) || state.vitals().health == 0
-            {
-                return Ok(None);
-            }
-            if !state.owned_conditions().accepts_time(at) {
-                return Err(
-                    oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict,
-                );
-            }
-            if self.has_pending_spell_commit(source, *session) {
-                return Err(
-                    oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict,
-                );
-            }
-            r.assert_actor_spell_unreserved(source)?;
-            use oteryn_gameplay_domain::domain::condition::ConditionValues;
-            let percent = match state.owned_conditions().attributes_at(at) {
-                Some(ConditionValues::Attributes {
-                    damage_dealt_percent,
-                    ..
-                }) => damage_dealt_percent,
-                _ => 100,
-            };
-            let elite = r.companion_snapshot(target).is_ok_and(|victim| {
-                self.elite_bounty(r, source, *session, &victim.state.policy.definition_key)
-            });
-            Ok(Some(if elite {
-                elite_bounty::outgoing(percent)
-            } else {
-                percent
-            }))
+        let mut receipt = crate::foundation::CreaturePeriodicReceipt {
+            impacts: Vec::new(),
+            actor: target,
+            health_before: runtime.companion_snapshot(target)?.health,
+            health_after: 0,
+            ticks: Vec::new(),
         };
-        let receipt = runtime.apply_creature_periodic_turn_with_sources_and_health_observations(
-            target,
-            now.get(),
-            facts,
-            &mut lookup,
-            observations,
-        )?;
-        for impact in &receipt.impacts {
-            if let Some(source) = impact.source
-                && let Some((_, session, _)) = self.actors.iter().find(|(actor, session, _)| {
-                    *actor == source && runtime.bound_attacker_lease(*actor, *session).is_ok()
-                })
-            {
-                self.analyser.impact_amount(
-                    source,
-                    *session,
-                    impact.damage,
-                    Some(impact.element.map_or(
-                        oteryn_protocol_oteryn::damage_element::DamageElement::Untyped,
-                        |element| {
-                            super::analyser::element(crate::player_lethal::PlayerHitKind::from_dot(
-                                element,
-                            ))
-                        },
-                    )),
-                );
+        loop {
+            let mut lookup = |r: &ChannelRuntimeV1, source: ExactActorRef, at: u64| {
+                if !r.borrow_exact_actor_lookup().contains(source) {
+                    return Ok(None);
+                }
+                let position = r.read_actor_position(source)?;
+                if position.context() != r.pinned_movement_context() {
+                    return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PositionContextMismatch);
+                }
+                let Some((_, session, state)) = self.actors.iter().find(|(a, _, _)| *a == source)
+                else {
+                    // An extant live actor with no canonical state is UNKNOWN, not
+                    // a positive no-attacker fact. A retired exact generation is absent.
+                    return Err(
+                        oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict,
+                    );
+                };
+                let current = r.player_control_facts(source, *session)?;
+                if current.control_loss.is_some()
+                    || self.is_dead(source)
+                    || state.vitals().health == 0
+                {
+                    return Ok(None);
+                }
+                if !state.owned_conditions().accepts_time(at) {
+                    return Err(
+                        oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict,
+                    );
+                }
+                if self.has_pending_spell_commit(source, *session) {
+                    return Err(
+                        oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict,
+                    );
+                }
+                r.assert_actor_spell_unreserved(source)?;
+                use oteryn_gameplay_domain::domain::condition::ConditionValues;
+                let percent = match state.owned_conditions().attributes_at(at) {
+                    Some(ConditionValues::Attributes {
+                        damage_dealt_percent,
+                        ..
+                    }) => damage_dealt_percent,
+                    _ => 100,
+                };
+                let elite = r.companion_snapshot(target).is_ok_and(|victim| {
+                    self.elite_bounty(r, source, *session, &victim.state.policy.definition_key)
+                });
+                Ok(Some(if elite {
+                    elite_bounty::outgoing(percent)
+                } else {
+                    percent
+                }))
+            };
+            let tick = match runtime.apply_next_creature_periodic_tick(
+                target,
+                now.get(),
+                facts,
+                &mut lookup,
+                observations,
+            ) {
+                Ok(tick) => tick,
+                // Earlier ticks and their recoil have already committed.
+                Err(_) if !receipt.ticks.is_empty() => break,
+                Err(error) => return Err(error),
+            };
+            for impact in &tick.impacts {
+                if let Some(source) = impact.source
+                    && let Some((_, session, _)) = self.actors.iter().find(|(actor, session, _)| {
+                        *actor == source && runtime.bound_attacker_lease(*actor, *session).is_ok()
+                    })
+                {
+                    let session = *session;
+                    self.analyser.impact_amount(
+                        source,
+                        session,
+                        impact.damage,
+                        Some(impact.element.map_or(
+                            oteryn_protocol_oteryn::damage_element::DamageElement::Untyped,
+                            |element| {
+                                super::analyser::element(
+                                    crate::player_lethal::PlayerHitKind::from_dot(element),
+                                )
+                            },
+                        )),
+                    );
+                    if impact.player_post_block_damage > 0
+                        && let Some(element) = impact.element
+                        && let Some((element, _)) =
+                            super::monster_reflection::element(match element {
+                                crate::foundation::DotElement::Drown => {
+                                    crate::player_lethal::PlayerHitKind::Drowning
+                                }
+                                other => crate::player_lethal::PlayerHitKind::from_dot(other),
+                            })
+                        && let Some(state) = self.get(runtime, source, session)
+                        && let Ok(reflector) = runtime.companion_snapshot_including_dead(target)
+                        && let Some(reflection) =
+                            super::monster_reflection::MonsterReflection::prepare(
+                                runtime,
+                                target,
+                                reflector.state.policy.definition_key.as_bytes(),
+                                [(impact.player_post_block_damage, element), (0, "")],
+                                state.vitals().max_health,
+                            )
+                    {
+                        reflection.apply(
+                            runtime,
+                            self,
+                            (source, session),
+                            &reflector.state.policy.definition_key,
+                            now,
+                        );
+                    }
+                }
+            }
+            receipt.health_after = tick.health_after;
+            let finished = tick.ticks.is_empty() || tick.health_after == 0;
+            // Each single-tick receipt numbers its ticks from zero; rebase the
+            // impacts onto the aggregated tick list.
+            let base = receipt.ticks.len();
+            receipt.ticks.extend(tick.ticks);
+            receipt
+                .impacts
+                .extend(tick.impacts.into_iter().map(|mut impact| {
+                    impact.tick_index += base;
+                    impact
+                }));
+            if finished {
+                break;
             }
         }
         Ok(receipt)
@@ -3350,6 +3742,14 @@ pub(in crate::gameplay_transport) struct NonPlayerFieldContact {
         Option<oteryn_gameplay_domain::domain::condition::DotElement>,
     pub(in crate::gameplay_transport) content: [u8; 32],
 }
+pub(in crate::gameplay_transport) struct PreparedNonPlayerFieldContact {
+    index: usize,
+    next: PlayerSpellState,
+    changed: bool,
+    death: Option<PlayerDeathOccurrence>,
+    origin: NonPlayerFieldOrigin,
+}
+
 impl ChannelSpellStates {
     /// Real STEP and field initial HP/DOT are staged before movement. This is an
     /// owner method, not a callback that can mutate the stores during preflight.
@@ -3386,34 +3786,6 @@ impl ChannelSpellStates {
                 commit_now,
             );
         };
-        if contact.content != runtime.content_pin().server_artifact_digest()
-            || runtime.assert_actor_spell_unreserved(actor).is_err()
-        {
-            return Err(crate::movement::MovementError::NotQualified);
-        }
-        let index = self
-            .index(actor, session)
-            .ok_or(crate::movement::MovementError::NotQualified)?;
-        let before = self
-            .get(runtime, actor, session)
-            .ok_or(crate::movement::MovementError::NotQualified)?;
-        let protected = runtime
-            .current_player_reentry_protection(actor, session, now_us)
-            .map_err(crate::movement::MovementError::Actor)?;
-        let root = GameplayDecisionRoot::from_bytes(contact.content);
-        let mut occurrence_bytes = [0; 16];
-        let digest = Sha256::digest(contact.source.as_bytes());
-        occurrence_bytes.copy_from_slice(&digest[..16]);
-        let facts = oteryn_gameplay_foundation::foundation::condition::ApplicationFacts {
-            now: now_us,
-            base_speed: 1,
-            mana_shield_capacity: 0,
-            target_reentry_protected: protected,
-            source_reentry_protected: false,
-            target_is_player: true,
-            decision_root: &root,
-            occurrence: DecisionOccurrenceId::from_bytes(occurrence_bytes),
-        };
         let expected = runtime
             .read_actor_position(actor)
             .map_err(crate::movement::MovementError::Actor)?;
@@ -3428,44 +3800,14 @@ impl ChannelSpellStates {
                 runtime, cells, actor, session, expected, direction, blocking,
             )?
         };
-        let stage_hit = |state: &PlayerSpellState, amount, element, now| {
-            crate::spell::actor_conditions::stage_typed_hit_at_position(
-                runtime,
-                actor,
-                destination,
-                state,
-                amount,
-                crate::player_lethal::PlayerHitKind::from_dot(element),
-                now,
-            )
-            .ok()
-        };
-        let staged = match contact.origin {
-            NonPlayerFieldOrigin::Creature => before.stage_creature_field_contact(
-                contact.source,
-                &contact.definition,
-                &facts,
-                contact.element,
-                stage_hit,
-            ),
-            NonPlayerFieldOrigin::Environment => before.stage_environment_field_contact(
-                contact.source,
-                &contact.definition,
-                &facts,
-                contact.element,
-                stage_hit,
-            ),
-        };
-        let (mut next, _damage) = staged.ok_or(crate::movement::MovementError::NotQualified)?;
-        let changed = next != *before;
-        let death = if next.vitals().health == 0 {
-            self.deaths
-                .try_reserve(1)
-                .map_err(|_| crate::movement::MovementError::NotQualified)?;
-            Some((self.mint_death)().ok_or(crate::movement::MovementError::NotQualified)?)
-        } else {
-            None
-        };
+        let field = self.prepare_non_player_field_contact(
+            runtime,
+            actor,
+            session,
+            now_us,
+            destination,
+            contact,
+        )?;
         // Existing movement computes speed/ground/duration/current proof before
         // committing its one physical position and any movement exhaust.
         let result = actor_movement::step_in_channel_with_source_step(
@@ -3481,6 +3823,25 @@ impl ChannelSpellStates {
             proof,
             commit_now,
         )?;
+        self.publish_non_player_field_contact(runtime, actor, session, result.0.position(), field);
+        Ok(result)
+    }
+
+    pub(in crate::gameplay_transport) fn publish_non_player_field_contact(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        destination: crate::foundation::MovementLocalPosition,
+        field: PreparedNonPlayerFieldContact,
+    ) {
+        let PreparedNonPlayerFieldContact {
+            index,
+            mut next,
+            changed,
+            death,
+            origin,
+        } = field;
         if changed {
             // The committed step may have started movement exhaust in the same cooldown
             // owner. Preserve it when publishing the staged field contact.
@@ -3491,23 +3852,28 @@ impl ChannelSpellStates {
                 }
             }
             let before = std::mem::replace(&mut self.actors[index].2, next);
-            self.committed_cooldowns(runtime, actor, session, &before, &self.actors[index].2);
+            self.committed_cooldowns(
+                runtime,
+                actor,
+                session,
+                &before,
+                &self.actors[index].2,
+                None,
+            );
         }
         if let Some(occurrence) = death {
             self.deaths.push((
                 actor,
                 session,
                 PlayerDeath {
-                    public_cause: matches!(contact.origin, NonPlayerFieldOrigin::Creature)
-                        .then_some(
+                    public_cause: matches!(origin, NonPlayerFieldOrigin::Creature).then_some(
                         crate::durability::character_death::PublicDeathCause::UnidentifiedCreature,
                     ),
                     occurrence,
-                    cell: result.0.position(),
+                    cell: destination,
                 },
             ));
         }
-        Ok(result)
     }
 }
 
@@ -3634,6 +4000,13 @@ pub(in crate::gameplay_transport) fn native_public_death_cause(
     source: ExactActorRef,
 ) -> Option<crate::durability::character_death::PublicDeathCause> {
     let source = runtime.companion_snapshot(source).ok()?;
+    public_death_cause_for_creature(runtime, &source)
+}
+
+pub(super) fn public_death_cause_for_creature(
+    runtime: &ChannelRuntimeV1,
+    source: &oteryn_gameplay_entities::CompanionSnapshot,
+) -> Option<crate::durability::character_death::PublicDeathCause> {
     if let Some(master) = source.state.master {
         // Donor death.lua resolves player-owned summons to their master. Preserve
         // classified PvP/privacy: never publish a summon as an anonymous PvE killer.

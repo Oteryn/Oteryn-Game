@@ -146,7 +146,7 @@ pub(super) async fn issue_content_and_reset_with_runtime_pin(
         .bind(pin.frame_binding_digest().as_slice()).execute(&h.pool).await?;
     // Initial reset fixture follows the existing kill-reward PG harness. Runtime
     // entry never writes a control grant, activation or world-reset row.
-    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,0,$2,$5,$2,$3,$4,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char((statement_timestamp() AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM'))")
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,0,$2,$5,$2,$3,$4,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char(game_server_save_day(statement_timestamp()),'YYYY-MM'))")
         .bind(world_id.as_bytes().as_slice()).bind(runtime_pin.server_artifact_digest().as_slice())
         .bind(runtime_pin.client_artifact_digest().as_slice()).bind(runtime_pin.frame_binding_digest().as_slice()).bind(runtime_map_revision).execute(&h.pool).await?;
     sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,0)")
@@ -216,6 +216,37 @@ pub(super) async fn exchange_command_capture(
     command_type: u32,
     capture: &mut Vec<Vec<u8>>,
 ) -> TestResult<(u64, BossActivityReply, Option<ActivityScopeSnapshot>)> {
+    exchange_wire(owner, admitted, boss, expect_switch, command_type, capture, false).await
+}
+
+/// Send one refused lever, then resend the same CommandId on the same stream and require
+/// the retained refusal to answer it unchanged.
+pub(super) async fn exchange_replayed_refusal(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    boss: &str,
+) -> TestResult<(u64, BossActivityReply, Option<ActivityScopeSnapshot>)> {
+    exchange_wire(
+        owner,
+        admitted,
+        boss,
+        false,
+        wire::COMMAND_TYPE_BOSS_LEVER,
+        &mut Vec::new(),
+        true,
+    )
+    .await
+}
+
+async fn exchange_wire(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    boss: &str,
+    expect_switch: bool,
+    command_type: u32,
+    capture: &mut Vec<Vec<u8>>,
+    replay_refusal: bool,
+) -> TestResult<(u64, BossActivityReply, Option<ActivityScopeSnapshot>)> {
     let before = *admitted;
     let id = before.continuity.next_command_id;
     let body = wire::encode_boss_key(boss).map_err(debug)?;
@@ -246,20 +277,17 @@ pub(super) async fn exchange_command_capture(
             }
         }
         stage = "write boss command";
-        write_frame(
-            &mut client,
-            &encode_client_command_for_session(
-                before.continuity.connection_generation,
-                &ClientCommandValue {
-                    command_id: id,
-                    command_type,
-                    payload: &body,
-                },
-                before.game_session_id.as_bytes(),
-            )
-            .map_err(debug)?,
+        let command_frame = encode_client_command_for_session(
+            before.continuity.connection_generation,
+            &ClientCommandValue {
+                command_id: id,
+                command_type,
+                payload: &body,
+            },
+            before.game_session_id.as_bytes(),
         )
-        .await?;
+        .map_err(debug)?;
+        write_frame(&mut client, &command_frame).await?;
         stage = "command result";
         let mut reply = None;
         let mut barrier = None;
@@ -285,6 +313,8 @@ pub(super) async fn exchange_command_capture(
                         result.status,
                         if expect_switch {
                             CommandStatus::Accepted
+                        } else if replay_refusal && reply.is_some() {
+                            CommandStatus::DuplicateReplay
                         } else {
                             CommandStatus::Rejected
                         },
@@ -293,7 +323,18 @@ pub(super) async fn exchange_command_capture(
                         before.continuity.connection_generation,
                         result.payload
                     );
-                    reply = Some(decoded.map_err(debug)?);
+                    let decoded = decoded.map_err(debug)?;
+                    if !expect_switch && replay_refusal {
+                        if let Some(original) = reply.as_ref() {
+                            assert_eq!(original, &decoded, "retained refusal on the same stream");
+                            break;
+                        }
+                        stage = "replay refused boss command";
+                        reply = Some(decoded);
+                        write_frame(&mut client, &command_frame).await?;
+                        continue;
+                    }
+                    reply = Some(decoded);
                     if !expect_switch {
                         break;
                     }

@@ -695,17 +695,30 @@ async fn refuse_live_instance_scope(
         .await;
         // The live session refresh may detect the changed scope before this
         // write. A closed peer is the only permitted send error; either order
-        // must end in EOF without a command result below.
+        // must refuse the command without disclosing a row below.
         if let Err(error) = sent {
             assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
         }
-        // A stale current-session fence terminates the connection before the
-        // command can disclose rows. Only clean EOF is a successful refusal.
-        let error = read_frame(&mut client)
-            .await
-            .err()
-            .ok_or("stale scope emitted a frame")?;
-        assert_eq!(error.kind(), std::io::ErrorKind::UnexpectedEof);
+        // The session joined as an ordinary one, so no activity input guard reads
+        // the changed scope first. The command's own durable fence refuses it like
+        // every other stale fence: Rejected, without a row. A connection that the
+        // refresh closed first is a clean EOF.
+        let frame = match read_frame(&mut client).await {
+            Err(error) => {
+                assert_eq!(error.kind(), std::io::ErrorKind::UnexpectedEof);
+                return Ok(());
+            }
+            Ok(frame) => frame,
+        };
+        let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+        if envelope.message_type() != MessageType::CommandResult {
+            let kind = envelope.message_type();
+            return Err(format!("stale scope emitted a frame: {kind:?}").into());
+        }
+        let refused = decode_command_result(envelope.payload()).map_err(debug)?;
+        assert_eq!(refused.command_id, admitted.continuity.next_command_id);
+        assert_eq!(refused.status, CommandStatus::Rejected);
+        assert!(refused.payload.is_empty(), "a stale scope discloses no row");
         Ok(())
     };
     let (ended, result): (_, TestResult) = tokio::time::timeout(
@@ -973,7 +986,7 @@ fn scenario(history_probe: HistoryProbe, client: bool) -> TestResult {
         // Seed admission outcomes through the admin connection. This test qualifies the
         // dispatched read, not a boss-admission writer. Deadlines include expired rows.
         let world = fence.runtime_scope.world_id();
-        sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) SELECT encode($1,'hex')::uuid,epoch,$2,'cooldown-list-fixture',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char((statement_timestamp() AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM') FROM generate_series(0,2) AS epoch")
+        sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) SELECT encode($1,'hex')::uuid,epoch,$2,'cooldown-list-fixture',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char(game_server_save_day(statement_timestamp()),'YYYY-MM') FROM generate_series(0,2) AS epoch")
             .bind(world.as_bytes().as_slice()).bind([7_u8;32].as_slice()).execute(&h.pool).await?;
         sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,2)")
             .bind(world.as_bytes().as_slice()).execute(&h.pool).await?;

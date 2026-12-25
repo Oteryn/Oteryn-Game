@@ -77,6 +77,9 @@ impl ItemLoopContent for MoveContent<'_> {
 }
 
 async fn scenario(h: &Harness) -> TestResult {
+    // The first use parses the embedded callbacks, which a debug build may not finish within the
+    // holder time of one inspection.
+    oteryn_gameplay_quests::quest::reward_callbacks::embedded_callbacks()?;
     let entered = super::activity_runtime_fixtures::enter_fixture(h).await?;
     let fence = entered.fence;
     let scope = fence.runtime_scope;

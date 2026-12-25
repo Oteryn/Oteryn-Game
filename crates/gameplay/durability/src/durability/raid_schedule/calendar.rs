@@ -19,8 +19,10 @@ pub enum CalendarRaidCadence {
     PostSave,
 }
 
+#[derive(Debug, Clone, Copy)]
 pub(super) struct RaidCalendarClock {
     pub day: i64,
+    pub civil_day: i64,
     pub minute_of_day: u16,
     pub minute_started_at_ms: i64,
     pub weekday: u8,
@@ -44,19 +46,20 @@ pub(super) async fn clock(
     let row = sqlx::query(
         "WITH instant AS (SELECT to_timestamp($2::double precision/1000.0) AS now), \
          local AS (SELECT now, now AT TIME ZONE 'Europe/Berlin' AS t FROM instant), \
-         c AS (SELECT *, date_trunc('day',t-interval '6 hours') AS save_day FROM local) \
-         SELECT (c.t::date-DATE '1970-01-01')::bigint AS day, \
+         c AS (SELECT *, game_server_save_day(now) AS save_day FROM local) \
+         SELECT (c.save_day-DATE '1970-01-01')::bigint AS day, \
+                (c.t::date-DATE '1970-01-01')::bigint AS civil_day, \
                 (extract(hour FROM c.t)::int*60+extract(minute FROM c.t)::int)::int AS minute_of_day, \
                 floor(extract(epoch FROM date_trunc('minute',c.now))*1000)::bigint AS minute_started_at_ms, \
-                extract(isodow FROM c.t)::smallint AS weekday, \
+                extract(isodow FROM c.save_day)::smallint AS weekday, \
                 extract(month FROM c.t)::smallint AS month, extract(day FROM c.t)::smallint AS month_day, \
-                extract(month FROM e.activated_at AT TIME ZONE 'Europe/Berlin')::smallint AS epoch_month, \
-                extract(day FROM e.activated_at AT TIME ZONE 'Europe/Berlin')::smallint AS epoch_month_day, \
-                floor(extract(epoch FROM ((date_trunc('day',c.t-interval '6 hours')+interval '1 day 6 hours') AT TIME ZONE 'Europe/Berlin'))*1000)::bigint AS server_save, \
+                extract(month FROM game_server_save_event_day(e.activated_at,e.legacy_six_am))::smallint AS epoch_month, \
+                extract(day FROM game_server_save_event_day(e.activated_at,e.legacy_six_am))::smallint AS epoch_month_day, \
+                floor(extract(epoch FROM game_server_save_next(c.now,game_server_save_day(e.activated_at,e.legacy_six_am)))*1000)::bigint AS server_save, \
                 extract(month FROM c.save_day)::smallint AS save_month, \
                 extract(day FROM c.save_day)::smallint AS save_month_day, \
-                CASE WHEN e.activated_at BETWEEN ((c.save_day+interval '6 hours') AT TIME ZONE 'Europe/Berlin') AND c.now \
-                     THEN (extract(epoch FROM ((c.save_day+interval '6 hours') AT TIME ZONE 'Europe/Berlin'))*1000)::bigint END AS activated_save_start_ms \
+                CASE WHEN e.activated_at BETWEEN game_server_save_at(c.save_day) AND c.now \
+                     THEN (extract(epoch FROM game_server_save_at(c.save_day))*1000)::bigint END AS activated_save_start_ms \
          FROM c,game_world_reset_active a JOIN game_world_reset_epochs e USING(world_id,reset_epoch) \
          WHERE a.world_id=encode($1,'hex')::uuid AND e.calendar='TIBIA_SERVER_SAVE_BERLIN_06'",
     )
@@ -67,6 +70,7 @@ pub(super) async fn clock(
     };
     Ok(RaidCalendarClock {
         day: row.try_get("day")?,
+        civil_day: row.try_get("civil_day")?,
         minute_of_day: u16::try_from(row.try_get::<i32, _>("minute_of_day")?)
             .map_err(|_| DurabilityError::InvalidStoredState)?,
         minute_started_at_ms: row.try_get("minute_started_at_ms")?,

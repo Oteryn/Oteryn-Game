@@ -74,7 +74,7 @@ fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins:
         commands.entity(header).add_child(line);
     }
     let (track, fill) = progress(&mut commands);
-    commands.entity(fill).insert(LevelFill);
+    commands.entity(fill).try_insert(LevelFill);
     commands.entity(header).add_child(track);
     commands.entity(root).add_child(header);
     for index in 0..8 {
@@ -104,8 +104,8 @@ fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins:
             ))
             .id();
         let (track, fill) = progress(&mut commands);
-        commands.entity(track).insert(Track(index));
-        commands.entity(fill).insert(Fill(index));
+        commands.entity(track).try_insert(Track(index));
+        commands.entity(fill).try_insert(Fill(index));
         commands.entity(line).add_children(&[label, value]);
         commands.entity(slot).add_children(&[line, track]);
         commands.entity(root).add_child(slot);

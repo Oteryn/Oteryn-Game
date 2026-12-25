@@ -64,6 +64,7 @@ condition_status	492	pending
 container_pages	6375	pending
 container_sort	168	pending
 container_view	21	pending
+creature_push	15	pending
 creature_push	98	pending
 cyclopedia	72	pending
 cyclopedia	73	pending
@@ -101,6 +102,7 @@ guild	41	pending
 guild	68	pending
 guild	69	pending
 guild	119	pending
+guild_text	6411	pending
 guildhall	115	pending
 hazard	169	pending
 highscores	14	pending
@@ -170,6 +172,7 @@ pvp_expert	103	pending
 quest_log	22	pending
 quest_log	6318	pending
 quick_loot	114	pending
+quick_loot	6253	pending
 quick_loot	6376	pending
 quick_loot	6377	pending
 raid_schedule	171	pending

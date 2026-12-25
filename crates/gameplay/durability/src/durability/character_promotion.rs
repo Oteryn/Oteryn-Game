@@ -2,7 +2,8 @@
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{CharacterProgressionError, assert_item_only_fence};
 use super::db::{
-    begin_semantic_transaction, commit_semantic_read, lock_admission_relations,
+    begin_background_sensitive_transaction, begin_semantic_transaction, commit_semantic_read,
+    lock_admission_relations,
 };
 use super::item_transfer::CurrentCharacterItemFence;
 use super::npc_purchase::PurchaseReceipt;
@@ -31,7 +32,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -78,10 +80,11 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    let mut tx = begin_background_sensitive_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_admission_relations(&mut tx).await?;
                     if let Err(error) = assert_item_only_fence(&mut tx, &fence, &node).await? {

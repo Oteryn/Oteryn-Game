@@ -14,7 +14,11 @@ the GPO-0 acknowledgment. [ADM-01](../architecture/ADM-01_ADMIN_CONTROL_PLANE_CO
    with Platform staging. Bind the certificate CN and verified DNS SAN in
    `PORTAL_ADMIN_CONTROL_AGENTS_JSON` for the internal mTLS listener. Use the
    registered World UUID for `world_id`. Keep the Channel ID in the
-   GameNode's existing topology configuration.
+   GameNode's existing topology configuration. A GameNode registers under a new
+   Node ID at every start, so set `nodes = []` in the agent config: the agent
+   then looks up the Nodes that hold its Worlds for each request, and
+   a restart needs no config change. A list with Node IDs keeps its exact
+   meaning and has to be updated after every restart.
 2. Obtain the dedicated mTLS client certificate for
    `oteryn-admin-agent/<agent_id>`, its private key, the staging ingress CA,
    and Platform's staging request-signing public keys and validity windows.
@@ -25,6 +29,7 @@ the GPO-0 acknowledgment. [ADM-01](../architecture/ADM-01_ADMIN_CONTROL_PLANE_CO
 3. Apply the release's Game migrations through the existing owner migration
    route. Give the dedicated agent PostgreSQL login membership in
    `oteryn_game_admin_agent`. If enabling a query that uses `admin_read`,
+   or if the agent runs with `nodes = []`,
    give a separate login membership in `oteryn_game_admin_read` and set
    `read_db_url_env_name` in the agent config. Use the same staging Game
    database for both connections. Keep these logins separate from the node
@@ -89,13 +94,22 @@ with write access limited to their owner.
 Add `deploy/admin-agent/node-admin.toml.template` to the GameNode's host
 configuration and set `agent_uid` to the agent UID. Add the corresponding
 `[node_admin]` table to `agent.toml`. Set `node_uid` to the node UID,
-`socket_path` to the same path, and `world_id` and `node_id` to the
-registered local World and Node. Keep it distinct from the node bootstrap
+`socket_path` to the same path, and `world_id` to the local World. Set
+`node_id` only when `nodes` lists the local Node; with `nodes = []` leave it
+out. Keep the path distinct from the node bootstrap
 socket. Restart the node through the staging node service and verify
 `/run/oteryn-admin/node.sock` is a node-owned Unix socket. The node creates
 the socket with mode `0666` inside the restricted directory and verifies
 the peer UID before reading requests. The agent verifies the node UID
-before sending a request.
+before sending a request. The node refuses a command that names another Node.
+
+With `nodes = []`, a request for a Node that no longer holds one of the agent's
+Worlds gets a signed, final `ADM_TARGET_NOT_FOUND`, and nothing is sent to the
+node. Without the read connection a request that names a Node gets
+`ADM_TARGET_UNAVAILABLE` and `node.list` is empty. A `[[diagnostics.metrics]]` or
+`[[diagnostics.logs]]` source is matched by its World; its `node_id` is then only
+a label. If several Nodes hold that World, the source is refused with
+`ADM_TARGET_UNAVAILABLE`, because it can belong to any of them.
 
 ## 4. Start and verify
 
@@ -146,4 +160,6 @@ the old key and restart again. Pin each change through a controlled restart.
   recovery before destructive operations.
 - Signed fleet deployments and destructive world delete or merge require
   their own owner decisions. Host restart and deployment authority follow
-  ADM-03 and use separate credentials.
+  ADM-03 and use separate credentials. The test/staging host supervisor
+  is installed separately, as `deploy/admin-host-lifecycle/README.md` describes.
+  This agent neither starts it nor issues its delegations.

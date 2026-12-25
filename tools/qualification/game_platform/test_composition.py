@@ -26,9 +26,13 @@ class CompositionTests(unittest.TestCase):
         self.assertEqual(set(ops["node_certificate_files"]), {san})
         self.assertEqual(ops["assignment_epoch"], node["platform"]["runtime_status"]["assignment_epoch"])
         paths = {node["platform"][purpose]["client_certificate_file"]
-                 for purpose in ["runtime_status", "bootstrap_intents", "account_characters"]}
-        self.assertEqual(len(paths), 3)
+                 for purpose in ["runtime_status", "bootstrap_intents", "account_characters", "store"]}
+        self.assertEqual(len(paths), 4)
         self.assertNotIn(ops["client_certificate_file"], paths)
+        self.assertEqual(node["platform"]["store"], {
+            "client_certificate_file": "/srv/test-game-platform/node/secrets/store.crt",
+            "client_key_file": "/srv/test-game-platform/node/secrets/store.key",
+        })
         self.assertEqual(node["platform"]["account_characters"]["source_authority"], "oteryn-game-e2e")
         self.assertEqual(len(ops["other_producer_certificate_files"]), 2)
 

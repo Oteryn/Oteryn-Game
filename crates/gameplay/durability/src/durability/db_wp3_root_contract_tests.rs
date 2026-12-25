@@ -259,6 +259,7 @@ fn selected_root_profile_is_strict_lazy_and_max_one() -> Result<(), Box<dyn std:
         assert_eq!(options.get_username(), "explicit");
         assert_eq!(options.get_database(), Some("oteryn"));
         assert!(matches!(options.get_ssl_mode(), PgSslMode::VerifyFull));
+        assert_eq!(options.get_options(), Some("-c jit=off"));
         assert!(matches!(
             options.get_authentication_policy(),
             PgAuthenticationPolicy::ScramSha256
@@ -412,10 +413,15 @@ fn retained_config_is_reserved_against_same_root_i_for_its_full_lifetime()
 #[test]
 fn foreground_preference_is_shared_only_by_clones_without_requesting_maintenance()
 -> Result<(), Box<dyn std::error::Error>> {
-    let root = DurabilityRoot::new(config()?)?;
+    // A ready miss starts the recovery worker, which connects. The worker is spawned on
+    // this undriven runtime, so a connection seen below can only come from an admission.
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let _context = runtime.enter();
+    let root = DurabilityRoot::connect_test_runtime("postgres://node@127.0.0.1:1/game")?;
     let clone = root.clone();
-    let other = DurabilityRoot::new(config()?)?;
-    root.ready_demand.store(false, Ordering::Release);
+    let other = DurabilityRoot::connect_test_runtime("postgres://node@127.0.0.1:1/game")?;
     let demand = root.foreground_demand()?;
     let now = Instant::now();
     assert_eq!(
@@ -434,7 +440,7 @@ fn foreground_preference_is_shared_only_by_clones_without_requesting_maintenance
         clone.try_issue_background_semantic_pass(),
         Err(DurabilityError::RootNotReady)
     ));
-    assert!(!root.has_ready_demand());
+    assert!(!root.recovery.started.load(Ordering::Acquire));
     assert_eq!(root.pool.size(), 0);
     drop(demand);
     assert!(matches!(
@@ -445,6 +451,7 @@ fn foreground_preference_is_shared_only_by_clones_without_requesting_maintenance
         root.has_ready_demand(),
         "a real ready miss must request recovery"
     );
+    assert!(root.recovery.started.load(Ordering::Acquire));
     assert_eq!(
         root.pool.size(),
         0,
@@ -454,17 +461,18 @@ fn foreground_preference_is_shared_only_by_clones_without_requesting_maintenance
 }
 
 #[test]
-fn no_demand_maintenance_is_a_noop_and_never_connects() -> Result<(), Box<dyn std::error::Error>> {
+fn expired_readiness_wait_never_connects() -> Result<(), Box<dyn std::error::Error>> {
     let root = DurabilityRoot::new(config()?)?;
-    root.ready_demand.store(false, Ordering::Release);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
     runtime.block_on(async {
-        let maintained = root.maintain_ready_once().await?;
-        assert!(!maintained);
+        assert!(matches!(
+            root.await_ready_by(TokioInstant::now()).await,
+            Err(DurabilityError::RootNotReady)
+        ));
         assert!(!root.is_ready());
-        assert!(!root.has_ready_demand());
+        assert!(!root.recovery.started.load(Ordering::Acquire));
         assert_eq!(root.pool.size(), 0);
         Ok::<(), DurabilityError>(())
     })?;
@@ -487,40 +495,17 @@ fn explicit_pass_budget_bounds_the_pass_and_expired_budget_refuses_start()
     );
     // An expired budget issues no pass and records no ready demand.
     let root = DurabilityRoot::new(config()?)?;
-    root.ready_demand.store(false, Ordering::Release);
     assert!(matches!(
         root.try_issue_semantic_pass_by(TokioInstant::now()),
         Err(DurabilityError::RootPassDeadlineExceeded)
     ));
-    assert!(!root.ready_demand.load(Ordering::Acquire));
+    assert!(!root.recovery.started.load(Ordering::Acquire));
     Ok(())
 }
 
 #[test]
 fn expired_join_deadline_does_not_refuse_a_pass_start() -> Result<(), Box<dyn std::error::Error>> {
-    let Ok(database_url) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
-        return Ok(());
-    };
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?;
-    runtime.block_on(async {
-        let root = DurabilityRoot::connect_test_runtime(&database_url)?;
-        let holder = root.pool.acquire().await?;
-        drop(holder);
-        while root.pool.num_idle() == 0 {
-            tokio::task::yield_now().await;
-        }
-        let join_deadline = TokioInstant::now();
-        with_holder_deadline(join_deadline, async {
-            let issued =
-                root.try_issue_semantic_pass_by(TokioInstant::now() + Duration::from_secs(1))?;
-            assert!(issued.deadline > join_deadline);
-            Ok::<(), DurabilityError>(())
-        })
-        .await
-    })?;
-    Ok(())
+    super::runtime_scope_identity_red_tests::expired_join_deadline_case()
 }
 
 #[test]
@@ -559,14 +544,16 @@ fn expired_commit_deadline_is_known_uncommitted_and_does_not_send_commit()
         .enable_all()
         .build()?;
     let mut commit_sent = false;
-    let result = runtime.block_on(commit_semantic_transaction_by(TokioInstant::now(), || {
+    let result = runtime.block_on(issue_holder_commit(TokioInstant::now(), || {
         commit_sent = true;
         std::future::ready(Ok(()))
     }));
 
     assert!(matches!(
         result,
-        Err(DurabilityError::RootPassDeadlineExceeded)
+        Err(HolderCommitError::BeforeCommit(
+            DurabilityError::RootPassDeadlineExceeded
+        ))
     ));
     assert!(!commit_sent);
     Ok(())
@@ -620,5 +607,109 @@ fn boot_pass_deadline_is_bounded_shared_by_clones_and_ends_with_its_guard()
         drop(boot);
         assert_eq!(root.pass_deadline(), DB_PASS_DEADLINE);
     }
+    Ok(())
+}
+
+#[test]
+fn read_connections_are_off_by_default_and_keep_the_transport_policy()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = DurabilityRoot::new(config()?)?;
+    assert!(root.read_pool()?.is_none());
+
+    let root = DurabilityRoot::new(config()?.with_read_connections(6))?;
+    let clone = root.clone();
+    let reads = root.read_pool()?.ok_or("no read pool")?;
+    assert!(std::ptr::eq(reads, clone.read_pool()?.ok_or("no read pool")?));
+    assert_eq!(reads.options().get_max_connections(), 6);
+    assert_eq!(reads.options().get_min_connections(), 0);
+    assert_eq!(reads.size(), 0);
+    assert_eq!(root.pool.options().get_max_connections(), 1);
+    let options = reads.connect_options();
+    assert_eq!(options.get_host(), "db.example");
+    assert!(matches!(options.get_ssl_mode(), PgSslMode::VerifyFull));
+    assert!(matches!(
+        options.get_authentication_policy(),
+        PgAuthenticationPolicy::ScramSha256
+    ));
+    assert!(options.get_ssl_tls13_only());
+    assert!(!options.get_ssl_use_default_roots());
+    assert!(!options.get_ssl_session_resumption());
+    assert!(
+        options
+            .get_options()
+            .is_some_and(|options| options.contains("default_transaction_read_only=on"))
+    );
+    assert!(
+        root.pool
+            .connect_options()
+            .get_options()
+            .is_none_or(|options| !options.contains("default_transaction_read_only"))
+    );
+
+    let root = DurabilityRoot::new(config()?.with_read_connections(u32::MAX))?;
+    let reads = root.read_pool()?.ok_or("no read pool")?;
+    assert_eq!(reads.options().get_max_connections(), MAX_READ_CONNECTIONS);
+    Ok(())
+}
+
+#[tokio::test]
+async fn fixture_pool_close_disables_a_lazy_read_pool() -> Result<(), DurabilityError> {
+    let url = "postgres://localhost/unused";
+    let root = DurabilityRoot::connect_test_runtime(url)?.with_test_read_connections(2);
+    let clone = root.clone();
+    let reads = clone.read_pool()?.ok_or(DurabilityError::Unavailable)?;
+    root.close_test_pools().await;
+    assert!(reads.is_closed());
+
+    let root = DurabilityRoot::connect_test_runtime(url)?.with_test_read_connections(2);
+    root.close_test_pools().await;
+    assert!(matches!(
+        root.read_pool(),
+        Err(DurabilityError::RootNotReady)
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn monster_facts_leave_one_read_connection_to_players() -> Result<(), DurabilityError> {
+    let url = "postgres://localhost/unused";
+    let soon = || TokioInstant::now() + Duration::from_millis(20);
+    for few in [0, 1] {
+        let root = DurabilityRoot::connect_test_runtime(url)?.with_test_read_connections(few);
+        let publisher = root.retained_receipt_publisher_pool()?;
+        assert!(std::ptr::eq(root.monster_facts_pool()?, publisher));
+        assert!(root.monster_facts_place(soon()).await?.is_none());
+    }
+
+    let root = DurabilityRoot::connect_test_runtime(url)?.with_test_read_connections(3);
+    let reads = root.read_pool()?.ok_or(DurabilityError::Unavailable)?;
+    assert!(std::ptr::eq(root.monster_facts_pool()?, reads));
+    let clone = root.clone();
+    let first = root.monster_facts_place(soon()).await?;
+    let second = clone.monster_facts_place(soon()).await?;
+    assert!(first.is_some() && second.is_some());
+    // The third connection is left, whichever clone of the root asks.
+    assert!(matches!(
+        root.monster_facts_place(soon()).await,
+        Err(DurabilityError::RootPassDeadlineExceeded)
+    ));
+    drop(second);
+    assert!(root.monster_facts_place(soon()).await?.is_some());
+    Ok(())
+}
+
+#[tokio::test]
+async fn pooled_read_is_refused_before_the_holder_is_established() -> Result<(), DurabilityError> {
+    let root = DurabilityRoot::connect_test_runtime("postgres://localhost/unused")?
+        .with_test_read_connections(1);
+    let read = root
+        .run_pooled_read(&mut (), |_, _, ()| Box::pin(async { Ok(()) }))
+        .await;
+    assert!(matches!(read, Err(DurabilityError::HolderBusy(_))), "{read:?}");
+    assert_eq!(
+        root.read_pool()?.ok_or(DurabilityError::Unavailable)?.size(),
+        0,
+        "a refused read must not open a connection"
+    );
     Ok(())
 }

@@ -77,6 +77,7 @@ async fn native_kill(
     fence: crate::durability::item_transfer::CurrentCharacterItemFence,
     source_id: u16,
     position: MovementLocalPosition,
+    busy_writer: bool,
 ) -> TestResult {
     let native = owner
         .active_generation
@@ -167,8 +168,35 @@ async fn native_kill(
         receipt
     };
     assert!(receipt.applied);
+    let session = admitted.game_session_id;
+    if busy_writer {
+        use crate::gameplay_transport::{detect_parked_command, fixture_checkout};
+        let held = fixture_checkout(owner.root.checkout_semantic_pass())?;
+        for _ in 0..2 {
+            let refused = detect_parked_command(owner.drain_kill_rewards_typed(session)).await;
+            assert!(
+                matches!(refused, Ok(Err(_)) | Err(_)),
+                "a held writer settles no kill: {refused:?}"
+            );
+            assert!(
+                owner
+                    .states
+                    .attack
+                    .lock()
+                    .await
+                    .kills()
+                    .has_session(session)
+            );
+        }
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    }
     assert_eq!(
-        owner.drain_kill_rewards(admitted.game_session_id).await,
+        owner.drain_kill_rewards(session).await,
+        DrainOutcome::Drained
+    );
+    // A drain with nothing queued credits nothing again.
+    assert_eq!(
+        owner.drain_kill_rewards(session).await,
         DrainOutcome::Drained
     );
     Ok(())
@@ -220,27 +248,33 @@ async fn seed_exact_1250(h: &Harness) -> TestResult<String> {
 
 #[test]
 fn bosstiary_slot_loot_bonus_adds_exact_equipment_roll_to_native_kill_postgres() -> TestResult {
-    run_case(true)
+    run_case(true, false)
 }
 
 #[test]
 fn bosstiary_slot_loot_bonus_unassigned_boss_gets_no_extra_roll_postgres() -> TestResult {
-    run_case(false)
+    run_case(false, false)
 }
 
-fn run_case(assigned: bool) -> TestResult {
+/// The first kill finds the writer busy twice: its credit and its corpse land once, later.
+#[test]
+fn a_kill_that_finds_the_writer_busy_is_credited_once_postgres() -> TestResult {
+    run_case(false, true)
+}
+
+fn run_case(assigned: bool, busy_writer: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(move || scenario(assigned).map_err(|error| error.to_string()))?
+        .spawn(move || scenario(assigned, busy_writer).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "P02 slot loot scenario panicked")??;
     Ok(())
 }
 
-fn scenario(assigned: bool) -> TestResult {
+fn scenario(assigned: bool, busy_writer: bool) -> TestResult {
     run(async |admin| {
         let h = Harness::create_with_admission_seed(admin, "p02_slot_loot", true, false).await?;
         prepare_current_session(&h).await?;
@@ -297,6 +331,7 @@ fn scenario(assigned: bool) -> TestResult {
                 y: 0,
                 floor: 7,
             },
+            busy_writer,
         )
         .await?;
         assert_eq!(item_count(&h, "oteryn:item.tibia.i3051").await?, 1);
@@ -335,6 +370,7 @@ fn scenario(assigned: bool) -> TestResult {
                 y: 0,
                 floor: 7,
             },
+            false,
         )
         .await?;
         assert_eq!(

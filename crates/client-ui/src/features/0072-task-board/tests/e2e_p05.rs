@@ -1,5 +1,4 @@
-//! P05 replay: server TASK_BOARD replies for a Talisman purchase and the refused repeat, applied
-//! through the production `talisman::request`, `apply_full_result` and `panel_text`.
+//! P05 replay of a Task Board query and a Bounty Point upgrade.
 use super::*;
 use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
 use task_board::full::{Bounty, Reply, TalismanPath, Weekly, decode_request, encode_reply};
@@ -8,12 +7,16 @@ type Error = Box<dyn std::error::Error>;
 
 struct Captured {
     query: Vec<u8>,
-    buy: Vec<u8>,
-    repeat: Vec<u8>,
+    upgrade: Vec<u8>,
     expected: String,
 }
 
 fn reply(refusal: u8, bounty_points: u64, damage: TalismanPath) -> Reply {
+    let mut talisman = [TalismanPath {
+        next_cost: 5,
+        ..TalismanPath::default()
+    }; 4];
+    talisman[0] = damage;
     Reply {
         weekly_results: None,
         refusal,
@@ -46,17 +49,12 @@ fn reply(refusal: u8, bounty_points: u64, damage: TalismanPath) -> Reply {
             active: None,
             lists: Vec::new(),
         },
-        talisman: [
-            damage,
-            TalismanPath::default(),
-            TalismanPath::default(),
-            TalismanPath::default(),
-        ],
+        talisman,
         shop: Vec::new(),
     }
 }
 
-fn fixture() -> Result<Captured, Error> {
+fn fixture(funded: bool) -> Result<Captured, Error> {
     let encode = |reply: &Reply| encode_reply(reply).map_err(|e| format!("{e:?}"));
     let before = TalismanPath {
         level: 0,
@@ -65,26 +63,32 @@ fn fixture() -> Result<Captured, Error> {
     };
     let after = TalismanPath {
         level: 1,
-        bonus: 1,
-        next_cost: 10,
+        bonus: 300,
+        next_cost: 17,
     };
-    Ok(Captured {
-        query: encode(&reply(0, 30, before))?,
-        buy: encode(&reply(0, 25, after))?,
-        repeat: encode(&reply(2, 25, after))?,
-        expected: "bounty_points_before=30\nbounty_points_after=25\ntalisman_before=0,0,5|0,0,0|0,0,0|0,0,0\ntalisman_after=1,1,10|0,0,0|0,0,0|0,0,0\nrefusal=2\n".into(),
-    })
+    if funded {
+        Ok(Captured {
+            query: encode(&reply(0, 30, before))?,
+            upgrade: encode(&reply(0, 25, after))?,
+            expected: "bounty_points_before=30\nbounty_points_after=25\ntalisman_before=0,0,5|0,0,5|0,0,5|0,0,5\ntalisman_after=1,300,17|0,0,5|0,0,5|0,0,5\nrefusal=0\n".into(),
+        })
+    } else {
+        Ok(Captured {
+            query: encode(&reply(0, 0, before))?,
+            upgrade: encode(&reply(4, 0, before))?,
+            expected: "bounty_points_before=0\nbounty_points_after=0\ntalisman_before=0,0,5|0,0,5|0,0,5|0,0,5\ntalisman_after=0,0,5|0,0,5|0,0,5|0,0,5\nrefusal=4\n".into(),
+        })
+    }
 }
 
 fn captured() -> Result<Captured, Error> {
     let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
-        return fixture();
+        return fixture(true);
     };
     let path = std::path::Path::new(&path);
     Ok(Captured {
         query: std::fs::read(path.join("p05-query.bin"))?,
-        buy: std::fs::read(path.join("p05-buy.bin"))?,
-        repeat: std::fs::read(path.join("p05-repeat.bin"))?,
+        upgrade: std::fs::read(path.join("p05-upgrade.bin"))?,
         expected: std::fs::read_to_string(path.join("p05-expected.txt"))?,
     })
 }
@@ -133,8 +137,16 @@ fn shown(panel: &TaskBoardPanel) -> Vec<String> {
 }
 
 #[test]
-fn e2e_p05_replays_purchase_and_refused_repeat() -> Result<(), Error> {
-    let captured = captured()?;
+fn e2e_p05_replays_bounty_point_upgrade() -> Result<(), Error> {
+    check_replay(captured()?)
+}
+
+#[test]
+fn e2e_p05_preserves_talisman_when_bounty_points_are_insufficient() -> Result<(), Error> {
+    check_replay(fixture(false)?)
+}
+
+fn check_replay(captured: Captured) -> Result<(), Error> {
     let e = captured.expected.as_str();
     let mut panel = TaskBoardPanel {
         selected: true,
@@ -156,11 +168,22 @@ fn e2e_p05_replays_purchase_and_refused_repeat() -> Result<(), Error> {
         Some(value(e, "bounty_points_before")?)
     );
 
-    let buy = talisman::request(&mut panel, talisman::Intent::Buy).ok_or("buy request")?;
-    let sent = decode_request(&buy.payload).map_err(|e| format!("{e:?}"))?;
-    assert_eq!((sent.action, sent.selection), (17, 0));
-    apply_full_result(&mut panel, &result(CommandStatus::Accepted, &captured.buy));
-    assert_eq!(panel.feedback(), None);
+    let upgrade =
+        talisman::request(&mut panel, talisman::Intent::Upgrade(0)).ok_or("upgrade request")?;
+    let sent = decode_request(&upgrade.payload).map_err(|e| format!("{e:?}"))?;
+    assert_eq!((sent.action, sent.selection), (18, 0));
+    apply_full_result(
+        &mut panel,
+        &result(CommandStatus::Accepted, &captured.upgrade),
+    );
+    let refusal = value(e, "refusal")?;
+    let expected_feedback = match refusal {
+        "0" => None,
+        "4" => Some("The server refused: insufficient points, tokens, or rule resources"),
+        "6" => Some("The server refused: progression or claim limit reached"),
+        _ => return Err(format!("unexpected upgrade refusal {refusal}").into()),
+    };
+    assert_eq!(panel.feedback(), expected_feedback);
     assert_eq!(shown(&panel), talisman_lines(value(e, "talisman_after")?));
     assert_eq!(
         panel
@@ -170,27 +193,15 @@ fn e2e_p05_replays_purchase_and_refused_repeat() -> Result<(), Error> {
             .as_deref(),
         Some(value(e, "bounty_points_after")?)
     );
-    assert_ne!(value(e, "talisman_before")?, value(e, "talisman_after")?);
-
-    // The repeated purchase is refused: feedback shows and the Talisman lines do not move.
-    let confirmed = panel.weekly.clone();
-    talisman::request(&mut panel, talisman::Intent::Buy).ok_or("buy request")?;
-    apply_full_result(
-        &mut panel,
-        &result(CommandStatus::Accepted, &captured.repeat),
-    );
-    assert_eq!(
-        panel.feedback(),
-        Some("The server refused: task or bounty is not in the required state")
-    );
-    assert_eq!(shown(&panel), talisman_lines(value(e, "talisman_after")?));
-    let repeated = panel.weekly.as_ref().ok_or("weekly state")?;
-    assert_eq!(value(e, "refusal")?, "2");
-    assert_eq!(repeated.refusal.to_string(), value(e, "refusal")?);
-    assert_eq!(
-        repeated.talisman,
-        confirmed.ok_or("confirmed board")?.talisman
-    );
+    if refusal == "0" {
+        assert_ne!(value(e, "talisman_before")?, value(e, "talisman_after")?);
+    } else {
+        assert_eq!(value(e, "talisman_before")?, value(e, "talisman_after")?);
+        assert_eq!(
+            value(e, "bounty_points_before")?,
+            value(e, "bounty_points_after")?
+        );
+    }
 
     // A malformed reply keeps the confirmed board.
     let kept = panel.weekly.clone();

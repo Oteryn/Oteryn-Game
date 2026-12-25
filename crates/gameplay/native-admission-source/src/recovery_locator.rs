@@ -176,6 +176,10 @@ pub fn classify_response(status: u16, body: &[u8]) -> Delivery {
 }
 
 #[cfg(test)]
+#[path = "recovery_locator_fixture_tests.rs"]
+mod fixture_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

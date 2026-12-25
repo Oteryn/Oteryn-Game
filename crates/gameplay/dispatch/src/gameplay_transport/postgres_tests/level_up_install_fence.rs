@@ -133,6 +133,68 @@ async fn exercise(h: &Harness, retry: bool) -> TestResult {
     let expected = before
         .after_level_up(facts)
         .ok_or("latest level-up vitals")?;
+    // A writer owns this Character revision until its durable change commits.
+    let writer = owner.revision_sequencer.acquire(fence.character_id).await;
+    Box::pin(owner.refresh_level_up_vitals(actor, session)).await;
+    assert_eq!(live(&owner, actor, session).await?, before);
+    assert!(owner.states.level_refresh.is_marked(fence.character_id));
+    drop(writer);
+
+    let reservation = {
+        use crate::foundation::{CharacterId, CharacterLease, CommandId, CommandRef};
+        use oteryn_gameplay_entities::carrier::runtime_actor_spell_types::{
+            OwnerCombatBatch, SpellAnchor, SpellOccurrenceBinding,
+        };
+
+        let mut runtime = owner.runtime.lock().await;
+        let attacker = CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?;
+        runtime
+            .bind_attacker_lease(
+                actor,
+                session,
+                CharacterLease::new(attacker, fence.character_lease_generation).map_err(debug)?,
+            )
+            .map_err(debug)?;
+        let now = owner.owner_now();
+        let occurrence = "level-up-spell-reservation";
+        let mut staged = runtime
+            .stage_spell_batch(&OwnerCombatBatch {
+                caster: actor,
+                attacker,
+                current_lease_generation: fence.character_lease_generation,
+                command: CommandRef::new(session, CommandId::new(37).map_err(debug)?),
+                occurrence: SpellOccurrenceBinding {
+                    id: occurrence.into(),
+                    revisions: std::array::from_fn(|_| "fixture:1".into()),
+                },
+                binding: occurrence.as_bytes().to_vec(),
+                anchor: Some(SpellAnchor {
+                    expected_revision: before.revision(),
+                    next_revision: before.revision() + 1,
+                    paid_mana: 0,
+                    paid_soul: 0,
+                    cooldown_deadlines: vec![],
+                }),
+                now_us: Some(now),
+                now_ms: now.get() / 1_000,
+                effects: vec![],
+                deferred: None,
+            })
+            .map_err(debug)?;
+        runtime.reserve_spell_batch(&mut staged).map_err(debug)?;
+        assert!(runtime.actor_spell_reserved(actor));
+        staged
+    };
+    Box::pin(owner.refresh_level_up_vitals(actor, session)).await;
+    assert_eq!(live(&owner, actor, session).await?, before);
+    assert!(owner.states.level_refresh.is_marked(fence.character_id));
+    owner
+        .runtime
+        .lock()
+        .await
+        .release_definitely_uncommitted_spell_batch(&reservation)
+        .map_err(debug)?;
+
     Box::pin(owner.refresh_level_up_vitals(actor, session)).await;
     let installed = live(&owner, actor, session).await?;
     assert_eq!(

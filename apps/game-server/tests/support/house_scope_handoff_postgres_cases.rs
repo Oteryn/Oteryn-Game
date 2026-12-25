@@ -1300,5 +1300,5 @@ async fn harness_count(pool: &sqlx::PgPool, sql: &'static str) -> TestResult<i64
 }
 
 #[path = "house_scope_handoff_fixture.rs"]
-mod fixture;
+pub(super) mod fixture;
 use fixture::*;

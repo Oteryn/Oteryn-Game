@@ -8,6 +8,14 @@ mod player_trade_78;
 use super::TestResult;
 
 #[test]
+fn player_trade_postgres_observation_closes_trade_with_missing_partner() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::player_trade_fixtures::run_missing_partner()
+}
+
+#[test]
 fn player_trade_postgres_two_real_sessions_atomic_replay_and_cancellation() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -46,4 +54,30 @@ fn suspended_featherweight_refuses_player_trade() -> TestResult {
 #[test]
 fn value_command_guard() -> TestResult {
     antidup::value_command_guard()
+}
+
+#[test]
+fn player_trade_postgres_accept_rechecks_range_after_admission_lock() -> TestResult {
+    super::player_trade_fixtures::run_accept_during_movement()
+}
+
+#[test]
+fn player_trade_postgres_stale_look_keeps_trade_open_after_movement() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::player_trade_fixtures::run_look_during_movement()
+}
+
+#[test]
+fn player_trade_postgres_sight_rejects_a_stale_partner_fence() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::player_trade_fixtures::run_sight_with_stale_partner_fence()
+}
+
+#[test]
+fn player_trade_postgres_recovery_settles_frozen_exchange_after_movement() -> TestResult {
+    super::player_trade_fixtures::run_recover_after_movement()
 }

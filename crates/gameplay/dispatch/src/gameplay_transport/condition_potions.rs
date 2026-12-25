@@ -12,7 +12,7 @@ use crate::foundation::{
     ConditionStore, StagedSpellBatch,
 };
 use crate::gameplay_transport::actor_spell::{
-    PlayerBatchPreflight, check_owner_batch, install_owner_batch, stage_player_batch,
+    PlayerBatchPreflight, check_committed_owner_batch, install_owner_batch, stage_player_batch,
 };
 #[cfg(test)]
 use oteryn_gameplay_progression::condition_potions::ConditionPotion;
@@ -108,7 +108,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fence: CurrentCharacterItemFence,
         native: &NativeGameplayState,
         inventory: &ItemUseInventory,
-        entry: &BackpackEntry,
+        item: &InventoryItem,
+        equipped: bool,
         record: &ItemProfileRecord,
         potion: PotionCondition,
     ) -> Result<UseDisposition, UseDisposition> {
@@ -117,7 +118,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             flask_plan(
                 native,
                 inventory,
-                entry,
+                item,
                 &ReferenceItemField::Known(ReferenceItemTarget {
                     key: "oteryn:item.tibia.i285".to_owned(),
                     revision: "definition-r1".to_owned(),
@@ -151,9 +152,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             event_id: crate::operator_files::uuid_v7().map_err(|_| UseDisposition::Rejected)?,
             occurred_at_unix_ms: unix_ms().map_err(|_| UseDisposition::Rejected)?,
             server_build_id: SERVER_BUILD_ID.to_owned(),
-            source_item_instance_id: entry.item.item_instance_id,
-            source_definition: entry.item.definition.clone(),
-            source_quantity_before: entry.item.quantity,
+            source_item_instance_id: item.item_instance_id,
+            source_definition: item.definition.clone(),
+            source_quantity_before: item.quantity,
             flask,
         };
         let now = self.owner_now();
@@ -234,6 +235,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             &request,
             native.source_digest(),
             mana_shield_capacity,
+            equipped,
         )
         .map_err(|_| UseDisposition::Rejected)?
         .with_wire_intent(crate::gameplay_transport::connection::original_wire(
@@ -260,6 +262,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // The actual actor is reserved. Cancellation anywhere after this point retains the
         // whole immutable application; only the receipt resolver can prove it uncommitted.
         window.mark_already_committed();
+        drop(states);
+        drop(runtime);
         #[cfg(test)]
         if take_fault(1) {
             return Err(UseDisposition::Rejected);
@@ -275,13 +279,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)]
         let result = crate::gameplay_transport::command_write::test_use_writer(result);
         let result = result.await;
+        let mut runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
         match result {
             Ok(_) => {
                 #[cfg(test)]
                 if take_fault(2) {
                     return Err(UseDisposition::Rejected);
                 }
-                let checked = check_owner_batch(
+                if runtime.bound_attacker_lease(actor, session) != Ok(lease)
+                    || !states.current_cooldown_transport(
+                        actor,
+                        session,
+                        fence.connection_generation.get(),
+                    )
+                {
+                    return Err(UseDisposition::Rejected);
+                }
+                let checked = check_committed_owner_batch(
                     &runtime,
                     &states,
                     &window.attempt().physical,
@@ -401,7 +416,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let potion =
             PotionCondition::from_key(&window.attempt().request.source_definition.production_key);
         let disposition = if committed {
-            let Ok(checked) = check_owner_batch(
+            let Ok(checked) = check_committed_owner_batch(
                 &runtime,
                 &states,
                 &window.attempt().physical,

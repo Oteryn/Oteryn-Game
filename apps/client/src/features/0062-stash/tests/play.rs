@@ -8,6 +8,9 @@ use oteryn_session::{
 use std::time::Duration;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
+#[path = "stow.rs"]
+mod stow;
+
 #[derive(Default)]
 struct Peer {
     logout_gate: oteryn_session::LogoutGate,
@@ -198,7 +201,7 @@ impl Stepper for Peer {
                 command_id: 1,
                 server_sequence: 1,
                 status: CommandStatus::Accepted,
-                payload: encode_quick_loot_result(&QuickLootResult { items: Vec::new() })
+                payload: encode_quick_loot_result(&QuickLootResult { items: Vec::new(), committed_corpse_count: None })
                     .map_err(|_| SessionError::SessionUnusable)?,
             },
         )

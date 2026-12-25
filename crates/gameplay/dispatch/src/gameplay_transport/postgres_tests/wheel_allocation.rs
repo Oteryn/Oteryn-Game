@@ -138,7 +138,19 @@ fn wheel_allocation_postgres_unsocket_refusals_replay_and_relogin() -> TestResul
 
 #[test]
 fn wheel_allocation_postgres_gift_trigger_snapshot_receipts_and_relogin() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
     run_wheel_case(Some(WheelExtensionCase::Gift))
+}
+
+#[test]
+fn wheel_gift_status_preserves_active_vitals_across_busy_join() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    run_wheel_case(Some(WheelExtensionCase::GiftBusyJoin))
 }
 
 #[test]
@@ -183,7 +195,9 @@ enum WheelExtensionCase {
     Socket,
     Unsocket,
     Gift,
+    GiftBusyJoin,
     Capacity,
+    CapacityPublication { on_admission: bool },
     ReplaceVessel,
     ReplaceVesselRefusal { mismatch: bool },
 }
@@ -277,7 +291,7 @@ fn scenario(transition: Option<WheelExtensionCase>, combat: Option<WheelCombatCa
             room,
             crate::spell::cast::v1_spell_book().map_err(debug)?,
         )?;
-        let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+        let (consumer, clock, activation, mut denial) = purchase_fixture::current(id(40));
         h.root
             .latch_premium_activation(
                 &activation.activation_id,
@@ -286,8 +300,19 @@ fn scenario(transition: Option<WheelExtensionCase>, combat: Option<WheelCombatCa
             )
             .await
             .map_err(debug)?;
+        // Only a known end of Premium removes installed Wheel bonuses; no evidence keeps them.
+        denial.state = crate::durability::premium_fence::EntitlementState::Expired;
+        denial.effective_until_us = denial.authority_issued_at_us;
+        let unpaid = Arc::new(crate::premium::PremiumConsumer::default());
+        unpaid.prove_for_test(denial);
         let free = SpellPremiumCoordinator::new(
-            Default::default(),
+            unpaid,
+            Some(clock.clone()),
+            Some(activation.clone()),
+            Some(h.root.clone()),
+        );
+        let cold_gate = SpellPremiumCoordinator::new(
+            Arc::clone(&consumer),
             Some(clock.clone()),
             Some(activation.clone()),
             Some(h.root.clone()),
@@ -388,6 +413,13 @@ fn scenario(transition: Option<WheelExtensionCase>, combat: Option<WheelCombatCa
         if matches!(transition, Some(WheelExtensionCase::Capacity)) {
             capacity::incoming_transfer(&h, &owner, &mut admitted, &gate, &free).await?;
             eprintln!("WHEEL_CAPACITY POSTGRES_CASE_COMPLETED");
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
+        if let Some(WheelExtensionCase::CapacityPublication { on_admission }) = transition {
+            Box::pin(capacity::publication(&mut owner, admitted, &cold_gate, on_admission)).await?;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -513,6 +545,14 @@ fn scenario(transition: Option<WheelExtensionCase>, combat: Option<WheelCombatCa
             assert_eq!(send(&owner, &mut admitted, &wire::encode_wheel_request(&unpaid).map_err(debug)?).await?,
                 expected(true, 1, vessels)?, "free accounts cannot change vessels");
             owner.premium_coordinator = Some(&gate);
+            if matches!(transition, WheelExtensionCase::GiftBusyJoin) {
+                assert!(owner.refresh_wheel_vitals(deps.actor, session).await);
+                assert_gift_survives_busy_join(&owner, admitted).await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
             let gift_remaining = if matches!(transition, WheelExtensionCase::Gift) {
                 h.seed_pvp_target().await?;
                 for target in [id(101), id(199)] {
@@ -677,7 +717,7 @@ fn scenario(transition: Option<WheelExtensionCase>, combat: Option<WheelCombatCa
                     assert_eq!(send(&restarted, &mut admitted, &[8, 0]).await?, reply(false, 2, points)?);
                     ([None; 4], 2)
                 }
-                WheelExtensionCase::Capacity | WheelExtensionCase::ReplaceVessel | WheelExtensionCase::ReplaceVesselRefusal { .. } => {
+                WheelExtensionCase::GiftBusyJoin | WheelExtensionCase::Capacity | WheelExtensionCase::CapacityPublication { .. } | WheelExtensionCase::ReplaceVessel | WheelExtensionCase::ReplaceVesselRefusal { .. } => {
                     return Err("case already handled".into());
                 }
             };
@@ -698,8 +738,13 @@ fn scenario(transition: Option<WheelExtensionCase>, combat: Option<WheelCombatCa
             match transition {
                 WheelExtensionCase::Socket => eprintln!("WHEEL_SOCKET POSTGRES_CASE_COMPLETED"),
                 WheelExtensionCase::Unsocket => eprintln!("WHEEL_UNSOCKET POSTGRES_CASE_COMPLETED"),
-                WheelExtensionCase::Gift => eprintln!("WHEEL_GIFT POSTGRES_CASE_COMPLETED"),
-                WheelExtensionCase::Capacity | WheelExtensionCase::ReplaceVessel | WheelExtensionCase::ReplaceVesselRefusal { .. } => {
+                WheelExtensionCase::Gift => {
+                    gift_battle_relogin(
+                        &restarted, &h, admitted, gift_remaining.ok_or("Gift remainder")?,
+                    ).await?;
+                    eprintln!("WHEEL_GIFT POSTGRES_CASE_COMPLETED");
+                }
+                WheelExtensionCase::GiftBusyJoin | WheelExtensionCase::Capacity | WheelExtensionCase::CapacityPublication { .. } | WheelExtensionCase::ReplaceVessel | WheelExtensionCase::ReplaceVesselRefusal { .. } => {
                     return Err("case already handled".into());
                 }
             }
@@ -726,10 +771,21 @@ fn scenario(transition: Option<WheelExtensionCase>, combat: Option<WheelCombatCa
             CommandStatus::Rejected
         );
         admitted.item_fence = original_fence;
-        assert_eq!(
-            send(&owner, &mut admitted, &bytes).await?,
-            reply(false, 1, points)?
-        );
+        use crate::gameplay_transport::atelier::checkout_probe::{BUSY, Read};
+        BUSY.scope((Read::Fence, std::cell::Cell::new(false)), async {
+            let attempt = owner.wheel_allocation_wire(admitted, wire::COMMAND_TYPE_WHEEL_ALLOCATION, &bytes);
+            assert!(
+                crate::gameplay_transport::detect_parked_command(attempt).await.is_err(),
+                "Wheel must park when its Character fence cannot be read",
+            );
+            assert!(BUSY.with(|(_, fired)| fired.get()));
+        }).await;
+        let paid = BUSY.scope((Read::GemBuildProjection, std::cell::Cell::new(false)), async {
+            let paid = send(&owner, &mut admitted, &bytes).await?;
+            assert!(BUSY.with(|(_, fired)| fired.get()));
+            Ok::<_, Box<dyn std::error::Error>>(paid)
+        }).await?;
+        assert_eq!(paid, reply(false, 1, points)?);
         if let Some(case) = combat {
             let in_pz = matches!(case, WheelCombatCase::ProtectionZone);
             {
@@ -1021,6 +1077,182 @@ fn scenario(transition: Option<WheelExtensionCase>, combat: Option<WheelCombatCa
         drop(seal);
         h.cleanup().await
     })
+}
+
+async fn gift_battle_relogin(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    admitted: AdmittedSession,
+    remaining: u64,
+) -> TestResult {
+    use crate::durability::fresh_admission::FreshAdmissionStore;
+    use crate::gameplay_transport::connection::{ControllerBinding, FirstEntryOutcome, LogoutReply};
+    use oteryn_protocol_oteryn::logout::LogoutResult;
+    use std::sync::atomic::Ordering;
+
+    let actor = admitted.runtime_actor.ok_or("Gift actor")?;
+    let session = admitted.game_session_id;
+    let _clock = owner.freeze_owner_clock_for_test();
+    let set_time = |at| owner.states.test_owner_time.store(at + 1, Ordering::Relaxed);
+    let status = |admitted| async move {
+        let payload = crate::gameplay_transport::wheel_presentation::gift_status(owner, admitted)
+            .await.map_err(|()| "Gift status unavailable")?.ok_or("Gift status")?;
+        Ok::<_, Box<dyn std::error::Error>>((payload[0], u64::from_le_bytes(payload[1..].try_into()?)))
+    };
+
+    // Advancing the owner clock alone leaves the visible cooldown unchanged.
+    let started = owner.owner_now().get();
+    assert_eq!(status(admitted).await?, (3, remaining.div_ceil(1_000)));
+    let hit_at = started + 2_000_000;
+    set_time(hit_at);
+    assert_eq!(status(admitted).await?, (3, remaining.div_ceil(1_000)));
+
+    // A status read reloads the effects of a current allocation, so unallocate that too.
+    let allocation = owner
+        .states
+        .wheel_sessions
+        .lock()
+        .map_err(|_| "Wheel sessions")?
+        .remove(&session)
+        .ok_or("current Wheel allocation")?;
+    let (effects, battle_until) = {
+        let runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        let player = states.get_mut(&runtime, actor, session).ok_or("Gift actor")?;
+        let effects = player.wheel_effects_at(hit_at).ok_or("active Wheel effects")?.clone();
+        player.install_wheel_effects_at(Default::default(), hit_at);
+        let mut attack = owner.states.attack.lock().await;
+        let now = owner.owner_now();
+        attack.record_player_hit_taken(&runtime, &mut states, actor, session, now);
+        (effects, attack.in_fight_until(actor, session, now).ok_or("battle sign")?.get())
+    };
+    // An existing battle sign cannot spend time while the perk is unallocated.
+    let enabled_at = hit_at + 2_000_000;
+    set_time(enabled_at);
+    assert_eq!(status(admitted).await?, (0, 0));
+    owner
+        .states
+        .wheel_sessions
+        .lock()
+        .map_err(|_| "Wheel sessions")?
+        .insert(session, allocation);
+    {
+        let runtime = owner.runtime.lock().await;
+        owner.states.spell_states.lock().await.get_mut(&runtime, actor, session)
+            .ok_or("Gift actor")?.install_wheel_effects_at(effects, enabled_at);
+    }
+    assert_eq!(status(admitted).await?, (3, remaining.div_ceil(1_000)));
+    let tick = enabled_at + 2_000_001;
+    set_time(tick);
+    assert_eq!(status(admitted).await?, (3, (remaining - (tick - enabled_at)).div_ceil(1_000)));
+
+    // Let the battle sign expire with no intervening tick. Force-save at the
+    // terminal release must deduct only the part where the two gates overlapped.
+    let expected = remaining - (battle_until - enabled_at);
+    set_time(battle_until + 10_000_000);
+    assert_eq!(status(admitted).await?, (3, expected.div_ceil(1_000)));
+    assert_eq!(owner.logout_session(admitted).await, LogoutReply::Result(LogoutResult::Accepted));
+    let character = admitted.item_fence.ok_or("previous Gift fence")?.character_id;
+    assert_eq!(h.root.read_character_wheel_gift(owner.character, character).await.map_err(debug)?, expected);
+
+    let (session, request) = super::full_world_support::relogin_request(h).await?;
+    assert_ne!(session, admitted.game_session_id);
+    let transport = FreshAdmissionStore::from_root(h.root.clone()).current_session(session)
+        .await?.current_transport().ok_or("relog transport")?;
+    let next_actor = {
+        let mut runtime = owner.runtime.lock().await;
+        let reserved = runtime.reserve_fresh_session(session).map_err(debug)?;
+        runtime.commit_fresh_session(reserved).map_err(debug)?
+    };
+    // Skip time between terminal logout and the fresh actor's initialization.
+    set_time(battle_until + 30_000_000);
+    owner.admit_premium(id(40), session);
+    let (first_entry, item_fence, _) =
+        Box::pin(owner.initialize_first_entry(&request, session, transport, next_actor)).await;
+    assert!(matches!(first_entry, FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled));
+    let next_fence = item_fence.ok_or("fresh relog fence")?;
+    assert!(next_fence.character_lease_generation
+        > admitted.item_fence.ok_or("original lease")?.character_lease_generation);
+    let readmitted = AdmittedSession {
+        game_session_id: session,
+        runtime_actor: Some(next_actor),
+        controller: Some(ControllerBinding { transport, account_id: id(40) }),
+        item_fence,
+        first_entry,
+        ..admitted
+    };
+    owner.admit_wheel_session(session).await;
+    assert!(owner.refresh_wheel_vitals(next_actor, session).await);
+    assert_eq!(status(readmitted).await?, (3, expected.div_ceil(1_000)));
+    let runtime = owner.runtime.lock().await;
+    let states = owner.states.spell_states.lock().await;
+    assert_eq!(
+        states.get(&runtime, next_actor, session).ok_or("fresh Gift actor")?
+            .wheel_gift_save(owner.owner_now().get(), true),
+        Some((0, expected)),
+    );
+    Ok(())
+}
+
+async fn assert_gift_survives_busy_join(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    use crate::gameplay_transport::connection::route_wheel_gift_status_for_test;
+    use std::future::{Future, poll_fn};
+    use std::task::Poll;
+    let actor = admitted.runtime_actor.ok_or("Gift actor")?;
+    let session = admitted.game_session_id;
+    assert!(owner.refresh_pvp_locks(actor, session).await);
+    let before = {
+        let runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        let state = states.get_mut(&runtime, actor, session).ok_or("Gift actor")?;
+        let facts = state.character_facts();
+        state.restore_saved_vitals(facts.max_health, facts.max_mana);
+        state.vitals()
+    };
+    owner.root.maintain_ready_once().await?;
+    let busy = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
+    let _ = owner.observe_join_vitals(actor, admitted, false).await;
+    {
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        let state = states.get(&runtime, actor, session).ok_or("Gift actor")?;
+        assert_eq!(
+            state.vitals(),
+            before,
+            "a busy join preserves Wheel maxima and current vitals"
+        );
+    }
+    busy.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    let (status, body) = route_wheel_gift_status_for_test(owner, &admitted)
+        .await
+        .ok_or("Gift status reply")?;
+    assert_eq!(status, CommandStatus::Accepted);
+    assert_eq!(
+        body.first(),
+        Some(&3),
+        "the busy join still reports active Gift III"
+    );
+
+    // Model a join that loaded the timer but missed its first Wheel projection.
+    {
+        let runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        let state = states.get_mut(&runtime, actor, session).ok_or("Gift actor")?;
+        assert!(state.wheel_gift_loaded());
+        state.install_wheel_effects(Default::default());
+    }
+    let busy = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
+    let mut query = std::pin::pin!(route_wheel_gift_status_for_test(owner, &admitted));
+    assert!(
+        poll_fn(|cx| Poll::Ready(query.as_mut().poll(cx).is_pending())).await,
+        "a loaded timer cannot turn unknown eligibility into inactive Gift"
+    );
+    busy.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    assert_eq!(query.await, Some((CommandStatus::Accepted, body)));
+    Ok(())
 }
 
 async fn assert_gift_runtime_guards(h: &Harness) -> TestResult {

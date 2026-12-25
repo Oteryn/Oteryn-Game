@@ -52,8 +52,14 @@ light-decay interval at a time after the cast, cooldown and relog assertions.
 The original transition, color, rate, mana, decay and expiry assertions remain
 in place and measure elapsed game time. Each accelerated row has a 120-second
 wall-time budget, plus its existing cleanup budget (together under five minutes).
-Other rows do not advance the offset. Ordinary builds omit the clock input;
+Other rows do not advance the World clock offset. Ordinary builds omit the clock input;
 even a qualification build requires the existing disposable fixture configuration.
+
+E06 uses a market-only clock installed by the administrator of the disposable
+World database. It advances the clock by the native offer lifetime while the
+buyer is offline, then waits for PostgreSQL to record the node scheduler's
+settlement. The runtime role can read market time and the administrator alone
+can advance the offset. The shipped migration uses PostgreSQL wall time.
 
 To retain the original real-clock observations and build the ordinary binary:
 
@@ -138,9 +144,56 @@ Docker and the exact pinned Platform checkout are required. Set
 Pass multiple groups as separate arguments, for example
 `tools/qualification/node_boot/cloud_run.sh core f6`. The Cloud runner uses
 the bundled environment, runs every group sequentially in the same checkout
-and inherits `OTERYN_E2E_CREATURE_BATCH` for `creature_sweep`. It prints a
-summary for each group and writes private logs under `/tmp/node-boot-cloud.*`
-at the path reported on stderr. It exits nonzero if any group fails.
+and inherits batch selectors for the opt-in content sweeps.
+
+| Group | Batch selector | Default |
+| --- | --- | --- |
+| `creature_sweep` | `OTERYN_E2E_CREATURE_BATCH` | `0:3` |
+| `interaction_sweep` | `OTERYN_E2E_INTERACTION_SWEEP_BATCH` | `0:3` |
+| `npc_sweep` | `OTERYN_E2E_NPC_SWEEP_BATCH` | `0:3` |
+| `quest_sweep` | `OTERYN_E2E_QUEST_SWEEP_BATCH` | `0:3` |
+
+Select `interaction_sweep` explicitly with `NODE_BOOT_E2E_ONLY`. A
+`start:len` batch slices the key-sorted census across all families. To slice
+families independently in one run, set the batch to a comma-separated list
+such as `documents=0:40,map_documents=0:40,interactions=0:60,claims=0:40`.
+The `shrines` family is also selectable. Map entries come from the World
+bundle served by the selected profile.
+
+Select `npc_sweep` explicitly with `NODE_BOOT_E2E_ONLY`. It batches NPCs by
+key and checks every live placement for each selected NPC. It uses a seeded
+fixture, checks Premium through the Platform snapshot, and classifies unplaced
+definitions against the pinned Crystal placement census.
+
+Select `quest_sweep` explicitly with `NODE_BOOT_E2E_ONLY`; it never runs in a
+default batch. Its key-sorted census includes definition quests, authored
+bindings, and classic NPC reply branches. It uses seeded qualification
+characters and logs each `QS.*` step and a batch summary.
+
+The runner prints a summary for each group and writes private logs under `/tmp/node-boot-cloud.*`
+at the path reported on stderr. It exits nonzero if any group fails. For a
+`rows` batch, the wrapper gives the server a fresh capture directory and runs
+each selected client row's named replays against that directory; the names come
+from `tools/qualification/e2e_all/capture_replays.txt`. A client row requires
+successful server evidence and exactly one passing run of each named replay test.
+Each `SEAM_EVIDENCE` verdict names the replay and any failure cause. Node boot
+rejects a malformed or empty row batch and requires exactly one
+server verdict for every selected scenario.
+
+A captured row counts as passed in the shard summary only when every replay
+registered for it passed. A replay gets 25 minutes, build included; one that
+fails prints the last 40 lines of its output. The full log per test stays in the
+work directory, which the cleanup removes. The S16a and
+E01 PostgreSQL captures report `<row>_dispatch_capture`; a failure there fails
+that row alone. A `SKIPPED` row passes only with a reason listed in
+`ACCEPTED_SKIPS` (`matrix.py`), and each journey group must report the rows
+listed in `GROUP_ROWS`; the seam stage checks both itself, so a direct run fails too. `known_fail_rows.txt` excuses a row only while its cause,
+root and first failing assertion all equal the recorded ones. For a row whose
+evidence is empty or the same for every failure, only the cause and root tell
+two failures apart.
+
+Every stage that waits for a node notices when the node has exited and reports
+its exit code and last error line. Shutdown stages require exit code 0.
 
 ## Parallel stacks, the single-row loop and diagnostics
 
@@ -155,9 +208,20 @@ values: `NODE_BOOT_SERVICE_USER` (`oteryn-node-boot[-suffix]`), `NODE_BOOT_BASE`
 On a host without sudo, set `NODE_BOOT_UNPRIVILEGED=1` for a disposable
 `qualification-unprivileged` run. The runner uses a private temporary deployment
 directory and runs Game's operator and service with the caller's UID. Docker
-and the pinned Platform checkout are still required. Operator/service isolation
-checks are skipped and the output records `mode=unprivileged` so a successful
-run cannot satisfy privileged qualification.
+provides the PostgreSQL commands. If `PLATFORM_SOURCE` is unset and `_platform`
+is absent, the runner clones the exact Platform pin there. A supplied checkout
+must already be at that pin.
+
+In Codex Cloud, source the bundled `env.sh` and select one group per task.
+
+```sh
+NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY=core bash tools/qualification/node_boot/run.sh
+```
+
+With a group selected, the runner starts the World pass directly. It verifies
+that the shared UID can read a ready response from the control socket.
+Operator/service isolation checks are skipped and the output records
+`mode=unprivileged`. The privileged qualification remains the isolation gate.
 
 Set `RUNNER_TEMP` to a short path you own, such as `/workspace/nbtmp` (mode
 0700). The directory and each ancestor up to `/` must be owned by you or root.

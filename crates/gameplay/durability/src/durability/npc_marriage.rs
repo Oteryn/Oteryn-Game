@@ -4,7 +4,10 @@ use super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence, numeric_u64,
     state_matches_root,
 };
-use super::db::{begin_type2_transaction, lock_admission_relations};
+use super::db::{
+    begin_semantic_transaction, begin_type2_transaction, commit_semantic_read,
+    lock_admission_relations,
+};
 use super::item_loop_move::ItemLoopContent;
 use super::item_mint::TypedDefinitionRef;
 use super::item_mint_audit::check_uuid_v7;
@@ -259,15 +262,16 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
-                    let mut tx = begin_type2_transaction(holder, deadline).await?;
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     let result = load(&mut tx, character, command)
                         .await?
                         .map(|(_, receipt)| receipt);
-                    tx.commit(deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(result)
                 })
             })
@@ -286,7 +290,7 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         let mut content = content;
-        self.try_issue_semantic_pass()?.run_with_context(&mut content,move |holder,deadline,content|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut content,move |holder,deadline,content|Box::pin(async move {
             let mut tx=begin_type2_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?; lock_admission_relations(&mut tx).await?;
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:npc-marriage:'||encode($1,'hex')||':'||$2,0))")
@@ -356,6 +360,44 @@ impl DurabilityRoot {
     }
 }
 
+/// Meluna admits newlyweds within 24 hours of the celebration (Tibia Fandom archive, Meluna).
+/// The caller holds the fenced Character root lock, which also serializes pair changes.
+pub(super) async fn eligible_for_honeymoon(
+    connection: &mut PgConnection,
+    fence: CurrentCharacterGameplayFence,
+) -> Result<bool, DurabilityError> {
+    const HONEYMOON_WINDOW_MS: i64 = 24 * 60 * 60 * 1_000;
+    let eligible = sqlx::query_scalar(
+        "WITH db_time AS (
+            SELECT floor(extract(epoch FROM statement_timestamp()) * 1000)::bigint AS now_ms
+         )
+         SELECT EXISTS(
+            SELECT 1 FROM game_character_marriages marriage
+            JOIN game_character_marriages spouse
+              ON spouse.character_id = marriage.partner_id
+             AND spouse.partner_id = marriage.character_id
+             AND spouse.last_receipt = marriage.last_receipt
+            JOIN game_character_marriage_receipts wedding
+              ON wedding.purchase_occurrence_id = marriage.last_receipt
+            CROSS JOIN db_time
+            WHERE marriage.character_id = $1 AND marriage.status = 2 AND spouse.status = 2
+              AND wedding.operation = 4 AND wedding.world_id = $2
+              AND ((wedding.character_id, wedding.partner_id) =
+                   (marriage.character_id, marriage.partner_id)
+                OR (wedding.character_id, wedding.partner_id) =
+                   (marriage.partner_id, marriage.character_id))
+              AND wedding.committed_at <= db_time.now_ms
+              AND wedding.committed_at > db_time.now_ms - $3
+         )",
+    )
+    .bind(Uuid::from_bytes(*fence.character_id.as_bytes()))
+    .bind(Uuid::from_bytes(*fence.runtime_scope.world_id().as_bytes()))
+    .bind(HONEYMOON_WINDOW_MS)
+    .fetch_one(connection)
+    .await?;
+    Ok(eligible)
+}
+
 pub(super) async fn verify_integrity(connection: &mut PgConnection) -> Result<(), DurabilityError> {
     let invalid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_marriages s LEFT JOIN game_character_marriage_receipts r ON r.purchase_occurrence_id=s.last_receipt LEFT JOIN game_character_marriages p ON p.character_id=s.partner_id WHERE r.purchase_occurrence_id IS NULL OR NOT ((r.character_id=s.character_id AND r.actor_after=to_jsonb(s)) OR (r.partner_id=s.character_id AND r.partner_after=to_jsonb(s))) OR (s.status IN(2,3) AND (p.status IS DISTINCT FROM s.status OR p.partner_id IS DISTINCT FROM s.character_id)))")
         .fetch_one(&mut *connection).await?;
@@ -382,12 +424,12 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_type2_transaction(holder,deadline).await?; assert_recovery_fence(&mut tx,&recovery).await?;
             let row:Option<(Option<String>,Option<bool>)>=sqlx::query_as("SELECT t.text,sha256(convert_to(t.text,'UTF8'))=r.inscription_sha256 FROM game_item_marriage_records r JOIN game_item_instances i ON i.item_instance_id=r.anchor_item_id LEFT JOIN game_item_texts t ON t.item_instance_id=i.item_instance_id WHERE r.anchor_item_id=encode($1,'hex')::uuid AND r.world_id=encode($2,'hex')::uuid AND i.world_id=r.world_id AND i.lifecycle=1 AND r.inscription_sha256 IS NOT NULL")
                 .bind(item.as_slice()).bind(world.as_slice()).fetch_optional(&mut **tx).await?;
             let text=match row {None=>None,Some((Some(text),Some(true)))=>Some(text),_=>return Err(DurabilityError::InvalidStoredState)};
-            tx.commit(deadline).await?; Ok(text)
+            tx.commit_read(deadline).await?; Ok(text)
         })).await
     }
 }

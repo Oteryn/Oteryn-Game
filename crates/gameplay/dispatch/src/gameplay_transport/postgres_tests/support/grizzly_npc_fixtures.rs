@@ -43,6 +43,9 @@ mod progression;
 #[path = "grizzly_npc/questpc8_campaign.rs"]
 pub(super) mod questpc8_campaign;
 
+#[path = "grizzly_npc/spell_batch_notice.rs"]
+mod spell_batch_notice;
+
 #[path = "grizzly_npc/wire.rs"]
 pub(super) mod wire;
 
@@ -106,7 +109,10 @@ pub(super) fn scenario(case: u8) -> TestResult {
         // The native build formula must be activated under the same content
         // interpretation as the fixture's Character root and progression state.
         let (controller, pin) =
-            super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
+            super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+                world,
+                "content-1",
+            )?;
         let active = controller.active().ok_or("active content")?;
         let bundle = if case == 5 {
             super::grizzly_boss_fixtures::world::source_rooms(
@@ -133,9 +139,10 @@ pub(super) fn scenario(case: u8) -> TestResult {
             .map_err(debug)?;
         let progression =
             crate::gameplay_transport::SessionProgressionBinding::from_content(policy);
+        let level_up = matches!(case, 4 | 8);
         let level = if reward || case == 7 {
             130
-        } else if case == 4 {
+        } else if level_up {
             49
         } else {
             8
@@ -144,11 +151,11 @@ pub(super) fn scenario(case: u8) -> TestResult {
             .policy
             .thresholds
             .iter()
-            .find(|entry| entry.level == if case == 4 { 50 } else { level })
+            .find(|entry| entry.level == if level_up { 50 } else { level })
             .ok_or("level threshold")?
             .minimum_experience
             .get()
-            - if case == 4 { 800 } else { 0 };
+            - if level_up { 800 } else { 0 };
         let mut tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica")
             .execute(&mut *tx)
@@ -186,7 +193,13 @@ pub(super) fn scenario(case: u8) -> TestResult {
             channel_pin,
             crate::content::qualify_native_entry_room(world).map_err(debug)?,
             crate::spell::cast::v1_spell_book().map_err(debug)?,
-            if case == 5 { 5 } else { 2 },
+            match case {
+                // The campaign retains defeated bosses alongside the hunter, NPC and next target.
+                5 => 12,
+                // The spell batch needs two live targets alongside the hunter and NPC.
+                9 => 4,
+                _ => 2,
+            },
         )?;
         let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
         h.root
@@ -406,16 +419,53 @@ pub(super) fn scenario(case: u8) -> TestResult {
             );
             assert!(!states.is_dead(deps.actor));
         }
+        let capabilities: &[u32] = if case == 8 {
+            &[3, 4, 6, 16, 508]
+        } else if case == 9 {
+            &[
+                3,
+                16,
+                oteryn_protocol_oteryn::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1,
+            ]
+        } else {
+            &[3, 16]
+        };
         admitted.continuity.selected_capabilities =
             crate::gameplay_transport::capabilities::SelectedCapabilities::select(
                 owner.offered_capabilities(),
-                &[3, 16],
+                capabilities,
             )
             .ok_or("NPC and journal capabilities")?;
         assert_eq!(
             admitted.continuity.selected_capabilities.as_slice(),
-            &[3, 16]
+            capabilities
         );
+        if case == 5 {
+            assert_eq!(value(&owner, &authority, quest::JOIN_STORAGE).await?, -1);
+            assert_eq!(
+                value(&owner, &authority, quest::QUEST_LOG_STORAGE).await?,
+                -1
+            );
+        }
+        if matches!(case, 10 | 11) {
+            let exhaust = case == 11;
+            wire::talk_with_busy_holder(&mut owner, &mut admitted, npc, exhaust).await?;
+            assert_eq!(value(&owner, &authority, quest::JOIN_STORAGE).await?, 1);
+            let joined_by: Vec<String> = sqlx::query_scalar(
+                "SELECT cause_ordinal::text FROM game_character_quest_receipts
+                 WHERE cause_kind='command' AND cause_id=encode($1,'hex')::uuid
+                   AND transition_key=$2",
+            )
+            .bind(admitted.game_session_id.as_bytes().as_slice())
+            .bind(quest::GrizzlyAction::Join.transition_key())
+            .fetch_all(&h.pool)
+            .await?;
+            assert_eq!(joined_by, if exhaust { ["3"] } else { ["2"] });
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         wire::talk(&mut owner, &mut admitted, npc, &[(1, "hi"), (2, "yes")]).await?;
         assert_eq!(value(&owner, &authority, quest::JOIN_STORAGE).await?, 1);
         assert_eq!(
@@ -438,7 +488,18 @@ pub(super) fn scenario(case: u8) -> TestResult {
         }
         owner.premium_coordinator = Some(&premium);
         owner.admit_premium(id(40), admitted.game_session_id);
-        if case == 7 {
+        if case == 8 {
+            progression::step_capacity(&mut owner, &mut admitted, npc, &h).await?;
+        } else if case == 9 {
+            wire::talk(
+                &mut owner,
+                &mut admitted,
+                npc,
+                &[(3, "hi"), (4, "crocodiles"), (5, "yes")],
+            )
+            .await?;
+            spell_batch_notice::spell_batch_notice(&owner, &admitted, &authority).await?;
+        } else if case == 7 {
             rank_achievements(&mut owner, &mut admitted, npc, &h, &authority).await?;
         } else if case == 6 {
             wire::talk(
@@ -498,7 +559,12 @@ async fn value(
     use crate::durability::{DurabilityError, character_progression::CharacterProgressionError};
 
     let character = crate::domain::CharacterId::from_bytes(id(41)).map_err(debug)?;
-    let read = async || owner.root.read_character_quest_state(authority, character).await;
+    let read = async || {
+        owner
+            .root
+            .read_character_quest_state(authority, character)
+            .await
+    };
     let copy = match read().await {
         Err(CharacterProgressionError::Unavailable(
             DurabilityError::RootNotReady | DurabilityError::RootPassDeadlineExceeded,
@@ -533,14 +599,28 @@ async fn rank_achievements(
     assert_eq!(grants().await?, (0, 0));
 
     seed(h, &[(quest::POINTS_STORAGE, 100)]).await?;
-    owner.refresh_quest_session(admitted.game_session_id, false).await;
-    assert_eq!(grants().await?, (0, 0), "points alone do not confirm a rank");
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    assert_eq!(
+        grants().await?,
+        (0, 0),
+        "points alone do not confirm a rank"
+    );
     let mut awards_by_rank = Vec::new();
     for (i, rank) in [0, 2, 4, 6, 7].into_iter().enumerate() {
         let id = 5 + 2 * u64::try_from(i)?;
-        wire::talk(owner, admitted, npc, &[(id, "hi"), (id + 1, "promotion"), (id + 1, "promotion")])
-            .await?;
-        assert_eq!(value(owner, authority, quest::PROMOTION_STORAGE).await?, rank);
+        wire::talk(
+            owner,
+            admitted,
+            npc,
+            &[(id, "hi"), (id + 1, "promotion"), (id + 1, "promotion")],
+        )
+        .await?;
+        assert_eq!(
+            value(owner, authority, quest::PROMOTION_STORAGE).await?,
+            rank
+        );
         awards_by_rank.push(grants().await?);
     }
     assert_eq!(awards_by_rank, [(1, 0), (1, 0), (1, 0), (1, 0), (1, 1)]);

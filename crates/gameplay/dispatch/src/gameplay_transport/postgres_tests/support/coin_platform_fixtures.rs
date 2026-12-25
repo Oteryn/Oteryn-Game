@@ -1,10 +1,13 @@
 //! Contract-exact test producer. This is never mounted by a production node.
-use crate::native_admission_source::{coins as c,store,descriptor::Operation};
+use crate::native_admission_source::coins as c;
 use std::{collections::BTreeMap,future::Future,pin::Pin,sync::{Arc,Mutex}};
 #[derive(Default)]pub(super) struct Wallet{pub transferable:i64,pub non_transferable:i64,pub reserved:i64}
 #[derive(Default)]pub(super) struct State {
+ pub unavailable:std::collections::BTreeSet<String>,
  pub wallets:BTreeMap<String,Wallet>,pub reservations:BTreeMap<String,(String,i64)>,pub receipts:BTreeMap<String,(String,c::Mutation)>,
  pub entries:BTreeMap<String,Vec<c::Entry>>,pub dropped_ack:bool,pub mutations:usize,sequence:u64,
+ /// Refuses the next mutation with this terminal code before it reaches any state.
+ pub refuse_next:Option<&'static str>,
 }
 pub(super) type Shared=Arc<Mutex<State>>;
 pub(super) struct Peer(pub Shared);
@@ -25,8 +28,10 @@ impl c::Transport for Peer {
     let mut rows=s.entries.get(a).cloned().unwrap_or_default();rows.sort_by(|a,b|b.entry_id.cmp(&a.entry_id));rows.retain(|e|cursor.is_empty()||e.entry_id.as_str()<cursor);rows.truncate(25);
     let next=rows.last().map(|e|e.entry_id.clone());return Ok((200,serde_json::to_vec(&c::History{result:"ok".into(),entries:rows,next_cursor:next})?));
    }
-   assert_eq!(method,"POST");let value:serde_json::Value=serde_json::from_str(body)?;
+   assert_eq!(method,"POST");if let Some(code)=s.refuse_next.take(){return Ok(refusal(code,409));}
+   let value:serde_json::Value=serde_json::from_str(body)?;
    let id=value["operation_id"].as_str().ok_or(c::Error::Invalid)?.to_owned();
+   if s.unavailable.contains(&id){return Ok(refusal("unavailable",503));}
    let binding=format!("{method} {path} {body}");
    if let Some((original,r))=s.receipts.get(&id){
     if original!=&binding{return Ok(refusal("idempotency_conflict",409));}
@@ -69,9 +74,5 @@ impl c::Transport for Peer {
    Ok((200,serde_json::to_vec(&r)?))
   })
  }
-}
-pub(super) struct NoStore;
-impl store::StoreTransport for NoStore {
- fn exchange<'a>(&'a mut self,_operation:Operation,_body:&'a str)->Pin<Box<dyn Future<Output=Result<Vec<u8>,store::TransportFailure>>+Send+'a>>{Box::pin(async{Err(store::TransportFailure::Unavailable)})}
 }
 pub(super) fn client(state:&Shared)->c::CoinClient{c::CoinClient::new(Box::new(Peer(Arc::clone(state)))).with_market_enabled(true).with_transfers_enabled(true)}

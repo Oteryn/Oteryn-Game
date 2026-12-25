@@ -152,7 +152,12 @@ pub(super) async fn exercise(
         .active_generation
         .and_then(|g| g.native_gameplay())
         .ok_or("native")?;
-    let rat = {
+    let stacked_cell = MovementLocalPosition {
+        x: 32411,
+        y: 32232,
+        floor: 10,
+    };
+    let (lower_rat, top_rat) = {
         let mut runtime = owner.runtime.lock().await;
         native
             .install_companion_policies(&mut runtime)
@@ -161,21 +166,16 @@ pub(super) async fn exercise(
             .companion_policy("oteryn:creature.rat")
             .map_err(debug)?
             .maximum_health;
-        let actor = runtime
-            .admit_encounter_actor(
-                "oteryn:creature.rat",
-                health,
-                MovementLocalPosition {
-                    x: 32411,
-                    y: 32232,
-                    floor: 10,
-                },
-            )
-            .map_err(debug)?;
-        runtime
-            .install_creature_policy(actor, "oteryn:creature.rat")
-            .map_err(debug)?;
-        actor
+        let mut admit_rat = || -> TestResult<_> {
+            let actor = runtime
+                .admit_encounter_actor("oteryn:creature.rat", health, stacked_cell)
+                .map_err(debug)?;
+            runtime
+                .install_creature_policy(actor, "oteryn:creature.rat")
+                .map_err(debug)?;
+            Ok(actor)
+        };
+        (admit_rat()?, admit_rat()?)
     };
     let target = object_target(owner, LEVER, 1)?;
     assert_eq!(
@@ -204,9 +204,14 @@ pub(super) async fn exercise(
             "closing the bridge must evacuate the activating player"
         );
         assert_eq!(
-            runtime.read_actor_position(rat).map_err(debug)?.position(),
+            runtime.read_actor_position(top_rat).map_err(debug)?.position(),
             LANDING,
-            "the other top creature must share the source landing"
+            "the top creature on the other cell must share the source landing"
+        );
+        assert_eq!(
+            runtime.read_actor_position(lower_rat).map_err(debug)?.position(),
+            stacked_cell,
+            "closing moves only the top occupant of a stacked cell"
         );
     }
     assert_eq!(

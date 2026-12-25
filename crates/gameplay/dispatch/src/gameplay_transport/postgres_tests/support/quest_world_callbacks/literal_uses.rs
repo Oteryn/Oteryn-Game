@@ -71,6 +71,14 @@ fn exercise_case(
                 "content-1",
             )?;
         let generation = controller.active().ok_or("generation")?;
+        let world = if callback.effects.timed_item_placement.is_some() {
+            world_with_extra(
+                &callback, trigger, appearance, ordinal, &[], &[],
+                Some((generation.native_gameplay().ok_or("native")?, &[])),
+            )?
+        } else {
+            world
+        };
         let cells = world
             .movement_cells(activated.qualified_room().movement_cells())
             .map_err(debug)?;
@@ -190,8 +198,11 @@ fn exercise_case(
             };
             let storage = callback.storage.first().ok_or("guard storage")?;
             // Advance the fixture revision before loading a mailbox's persisted
-            // predecessor. The actual Postman tracks are owned by their callbacks.
-            let (quest, track) = if mailbox_selection.is_some() {
+            // predecessor. The actual Postman tracks are owned by their callbacks,
+            // and so is the Thieves Guild track the timed wall note writes.
+            let owned_track =
+                mailbox_selection.is_some() || callback.effects.timed_item_placement.is_some();
+            let (quest, track) = if owned_track {
                 ("oteryn:quest.fixture_mailbox_setup", "oteryn:quest-progress/fixture/mailbox-setup")
             } else {
                 (callback.quest.as_str(), storage.track.as_str())
@@ -247,7 +258,7 @@ fn exercise_case(
                 crate::durability::quest_state::QuestTransitionOutcome::Committed(_)
             ));
             drop(slot);
-            if main_era_save {
+            if main_era_save && callback.effects.timed_item_placement.is_none() {
                 let main = owner.quest_catalogue.as_deref().ok_or("main catalogue")?;
                 let active = main
                     .with_fixture_transition(
@@ -293,7 +304,7 @@ fn exercise_case(
                 save.commit().await?;
                 historical_hash = Some(hash);
                 owner.quest_catalogue = Some(std::sync::Arc::new(active));
-            } else if mailbox_selection.is_none() {
+            } else if !owned_track {
                 owner.quest_catalogue = Some(catalogue);
             }
         }
@@ -319,6 +330,23 @@ fn exercise_case(
         if let Some(selected) = mailbox_selection {
             let result = super::super::postman_mailbox_fixtures::exercise(
                 &h, &mut owner, admitted, &callback, target, stage.ok_or("mailbox stage")?, selected,
+            )
+            .await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            return result;
+        }
+        if callback.effects.timed_item_placement.is_some() {
+            let result = super::super::q115_thieves_guild_fixtures::exercise(
+                &h,
+                &mut owner,
+                admitted,
+                &callback,
+                target,
+                stage.ok_or("Cathedral stage")?,
+                main_era_save,
             )
             .await;
             drop(owner);

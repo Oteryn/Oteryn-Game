@@ -347,3 +347,52 @@ fn successful_trade_reports_completion_without_assuming_inventory_refresh() {
     assert!(!shop.pending);
     assert_eq!(shop.text().lines().nth(1), Some("Completed"));
 }
+
+#[test]
+fn a_settled_purchase_stays_with_its_merchant_and_ends_with_the_next_action() -> Result<(), String>
+{
+    let npc = |marker| EntityRef {
+        identity: [marker; 16],
+        generation: 1,
+    };
+    let window = |marker, revision| npc_service::NpcTradeWindow {
+        details: Vec::new(),
+        open: Some((npc(marker), revision)),
+        offers: vec![npc_service::NpcOffer {
+            item_definition_ref: 42,
+            side: NpcTradeSide::Buy,
+            count: 1,
+            unit_price: 17,
+        }],
+    };
+    let bought = Some("Bought 3 × item #42".to_owned());
+    let buy = || -> Result<NpcShopPanel, String> {
+        let mut panel = NpcShopPanel {
+            selected: true,
+            ..Default::default()
+        };
+        panel.live.selected = true;
+        panel.live.attribution_selected = true;
+        panel.live.apply_window(window(1, 1));
+        let quote = panel.live.quotes()[0];
+        panel.live.trade(quote, 3).ok_or("trade")?;
+        panel.live.result(NpcIntentDisposition::Ok);
+        Ok(panel)
+    };
+    let mut panel = buy()?;
+    panel.live.apply_window(window(1, 2));
+    assert_eq!(panel.live.purchase_text(), bought, "a new quote, same shop");
+    panel.live.apply_window(Default::default());
+    assert_eq!(panel.live.purchase_text(), bought);
+    panel.live.apply_window(window(2, 1));
+    assert_eq!(panel.live.purchase_text(), None);
+    assert!(!panel.live.text().contains("Bought"));
+    for action in [Intent::Look, Intent::SellAll] {
+        let mut panel = buy()?;
+        let quote = panel.live.quotes()[0];
+        let look = panel.live.look(quote).ok_or("look")?;
+        assert!(request(&mut panel, action(look)).is_some());
+        assert_eq!(panel.live.purchase_text(), None);
+    }
+    Ok(())
+}

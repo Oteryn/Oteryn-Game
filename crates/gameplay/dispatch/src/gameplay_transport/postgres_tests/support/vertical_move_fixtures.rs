@@ -24,10 +24,13 @@ use crate::gameplay_transport::spell_access_facts::UnavailableAccessOwner;
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent, SpellTarget};
 
 use oteryn_protocol_oteryn::actor_spell_v2::{ParameterSpellCastIntent, PrivateSpellEffect};
+use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 
 use serde_json::json;
 
 use std::num::NonZeroU32;
+
+pub(super) const ROPE_AFTER_STEP: u8 = 5;
 
 fn at(x: i32, y: i32, floor: i16) -> MovementLocalPosition {
     MovementLocalPosition { x, y, floor }
@@ -72,6 +75,7 @@ pub(super) async fn rope_client_scenario(
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum RopeUse {
     Climb,
+    ClimbDuringCheckout,
     Pull,
     PullLostAck,
     PullAuthoredMintAckLost,
@@ -107,7 +111,7 @@ impl RopeUse {
     fn climbs(self) -> bool {
         matches!(
             self,
-            Self::Climb | Self::CoveredObject | Self::CoveredHandle
+            Self::Climb | Self::ClimbDuringCheckout | Self::CoveredObject | Self::CoveredHandle
         ) || self.ground_handle()
     }
 
@@ -197,6 +201,10 @@ async fn run(
     let probe_exhausted = crate::gameplay_transport::item_craft::rope::ROPE_INSTANCE_PROBE_BUSY
         .try_with(std::cell::Cell::get)
         .is_ok();
+    // Boot loads this catalogue; here the first carried drop would parse it inside its held pass.
+    if tool.is_some() {
+        oteryn_gameplay_quests::quest::reward_callbacks::embedded_callbacks()?;
+    }
     let h =
         Harness::create_with_admission_seed(admin, &format!("vertical_move_{case}"), false, false)
             .await?;
@@ -311,6 +319,7 @@ async fn run(
             0 => at(1, 5, -6),
             1 => at(1, 4, -5),
             2 => at(-4, -3, -6),
+            ROPE_AFTER_STEP => at(6, 14, -8),
             _ => at(7, 14, -8),
         }
     };
@@ -360,6 +369,8 @@ async fn run(
     owner.admit_progression_session(&mut admitted).await;
     if use_bundle {
         owner.admit_premium(id(40), session);
+    }
+    if use_bundle || case == ROPE_AFTER_STEP {
         owner
             .states
             .chat
@@ -753,11 +764,78 @@ async fn run(
         } else {
             None
         };
-        let current =
-            crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
-                .current_session_at(session)
+        let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+            .current_session_at(session).await?.0;
+        if action == RopeUse::ClimbDuringCheckout {
+            use super::item_craft_fixtures::{CRAFT_INPUT_BARRIER, exchange};
+            use crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
+            use crate::gameplay_transport::capabilities::SelectedCapabilities;
+            use crate::gameplay_transport::connection::{FirstEntryOutcome, IDLE_LIVENESS};
+
+            admitted.runtime_actor = Some(actor);
+            admitted.first_entry = FirstEntryOutcome::Positioned;
+            admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+            admitted.continuity.selected_capabilities =
+                SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 11, 15, 18])
+                    .ok_or("rope capability offer")?;
+            let command_id = admitted.continuity.next_command_id;
+            let payload = oteryn_protocol_oteryn::world_object::encode_item_use_intent(&UseIntent {
+                target: UseTarget::ItemByDefinition(definition),
+                use_with: None,
+                use_with_map_item: Some(map_target),
+                use_with_position: None,
+            })
+            .map_err(debug)?;
+            let barrier = std::sync::Arc::new(tokio::sync::Barrier::new(2));
+            let wire = CRAFT_INPUT_BARRIER.scope(
+                barrier.clone(),
+                exchange(&owner, admitted, command_id, &payload, Some(definition)),
+            );
+            let holding = async {
+                barrier.wait().await;
+                let holder = h.root.issue_ready_semantic_pass().await;
+                barrier.wait().await;
+                let holder = holder?;
+                assert!(!h.root.is_ready());
+                holder
+                    .run(|_, _| {
+                        Box::pin(async {
+                            tokio::time::sleep(COMMAND_HOLDER_WINDOW / 2).await;
+                            Ok(())
+                        })
+                    })
+                    .await?;
+                Ok::<_, Box<dyn std::error::Error>>(())
+            };
+            let (wire, held) =
+                tokio::time::timeout(IDLE_LIVENESS.interval, super::fixture::join_two(wire, holding))
+                    .await?;
+            held?;
+            let (_, disposition, _) = wire?;
+            assert_eq!(disposition, UseDisposition::Committed);
+            assert_eq!(
+                deps.runtime
+                    .lock()
+                    .await
+                    .read_actor_position(actor)
+                    .map_err(debug)?
+                    .position(),
+                at(10, 11, 7),
+            );
+            let character = current_fence(&owner, session).await?.character_id;
+            let backpack = h
+                .root
+                .read_character_backpack(&authority, character)
                 .await?
-                .0;
+                .ok_or("rope backpack after climb")?;
+            assert!(backpack.entries.iter().any(|entry| {
+                entry.item.definition.production_key == tool && entry.item.quantity == 1
+            }));
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         let mut previous_command = 0;
         for offset in 0..repetitions {
             let item = id(71 + u8::try_from(offset)?);
@@ -1437,8 +1515,23 @@ async fn run(
         },
         parameter: (case < 3).then(|| if case == 1 { "down" } else { "up" }.into()),
     };
+    let clock = (case == ROPE_AFTER_STEP)
+        .then(|| super::srx3_native_source_cast_fixtures::NativeOwnerClock::new(&owner));
+    let command_id = if let Some(clock) = &clock {
+        clock.set(owner.owner_now().get());
+        let (step, wait) = owner.paced_step(actor, session, StepDirection::East).await;
+        assert_eq!(step.disposition, StepDisposition::Moved);
+        assert!(wait.is_some_and(|wait| !wait.is_zero()));
+        assert_eq!(
+            deps.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position(),
+            at(7, 14, -8)
+        );
+        2
+    } else {
+        1
+    };
     let before = owner.observe_vitals(actor, session).await.ok_or("vitals")?;
-    if use_bundle {
+    if use_bundle || case == ROPE_AFTER_STEP {
         let text = match case {
             0 => "exani hur \"up",
             1 => "exani hur \"down",
@@ -1448,7 +1541,7 @@ async fn run(
             .complete_chat_intent(
                 actor,
                 session,
-                1,
+                command_id,
                 &oteryn_protocol_oteryn::chat::ChatIntent::Say {
                     mode: oteryn_protocol_oteryn::chat::ChatSpeechMode::Say,
                     text: text.into(),
@@ -1467,7 +1560,7 @@ async fn run(
         );
     }
     let dispatch = owner
-        .cast_parameters(actor, session, 1, &intent, &UnavailableAccessOwner)
+        .cast_parameters(actor, session, command_id, &intent, &UnavailableAccessOwner)
         .await;
     assert!(
         matches!(dispatch.cast, NativeCastDispatch::Outcome(_)),
@@ -1507,7 +1600,7 @@ async fn run(
         match case {
             0 => at(1, 4, -5),
             1 => at(1, 5, -6),
-            3 => at(7, 13, -7),
+            3 | ROPE_AFTER_STEP => at(7, 13, -7),
             4 => at(7, 15, -7),
             _ => start,
         }
@@ -1530,13 +1623,13 @@ async fn run(
         before.1.mana
             - match case {
                 2 => 0,
-                3 | 4 => 20,
+                3 | 4 | ROPE_AFTER_STEP => 20,
                 _ => 50,
             }
     );
     // All candidates reject the projectile barrier; the source south fallback ignores it.
     let replay = owner
-        .cast_parameters(actor, session, 1, &intent, &UnavailableAccessOwner)
+        .cast_parameters(actor, session, command_id, &intent, &UnavailableAccessOwner)
         .await;
     assert_eq!(replay.result, Some(result));
     assert_eq!(owner.observe_vitals(actor, session).await, Some(after));
@@ -1549,6 +1642,7 @@ async fn run(
             .position(),
         destination
     );
+    drop(clock);
     drop(owner);
     drop(authority);
     drop(seal);

@@ -201,6 +201,9 @@ async fn activate_and_initialize(
     harness: &Harness,
     authority: &ReconciledCharacterAuthority<'_, '_>,
 ) -> TestResult {
+    // Node boot parses these callbacks. The first drop reads them inside its holder pass
+    // (`breaks_on_drop`), and an unoptimized build needs most of that pass to parse them.
+    oteryn_gameplay_quests::quest::reward_callbacks::load()?;
     sqlx::query(
         "INSERT INTO game_control_scope_grants \
          VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)",
@@ -837,6 +840,12 @@ async fn seed_copies(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    // Autovacuum keeps these statistics current outside a bulk seed.
+    sqlx::query(
+        "ANALYZE game_item_instances, game_item_ground_locations, game_item_nested_entries",
+    )
+    .execute(&harness.pool)
+    .await?;
     Ok(())
 }
 

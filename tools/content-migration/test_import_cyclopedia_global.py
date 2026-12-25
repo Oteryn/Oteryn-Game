@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -27,7 +28,10 @@ class ClientWeightAdmission(unittest.TestCase):
     def test_capture_weights_match_client(self):
         weights = cyclopedia.load_weights(ROOT)
         for identifier, expected in {
-            3031: 10,
+            283: 100,
+            284: 135,
+            285: 75,
+            3031: 1,
             3035: 10,
             3043: 10,
             9147: 100,
@@ -172,6 +176,22 @@ class ClientWeightAdmission(unittest.TestCase):
                 10,
             )
 
+    def test_overlay_refresh_does_not_require_current_creature_shards(self):
+        import compose_monster_current_sources as composition
+        import register_spell_families as registration
+
+        with (
+            patch.object(composition, "compose", side_effect=ValueError("stale Creature shards")),
+            patch.object(cyclopedia, "apply_overlay_weights", return_value={}),
+            patch.object(Path, "write_text", autospec=True) as write,
+        ):
+            self.assertEqual(cyclopedia.refresh_overlay_weights(ROOT, cyclopedia.load_weights(ROOT)), {})
+
+        receipts = [ROOT / registration.COIN_PROFILES, ROOT / registration.DOOR_PROFILES]
+        self.assertEqual([call.args[0] for call in write.call_args_list], receipts)
+        for path, updated in (call.args for call in write.call_args_list):
+            self.assertEqual(json.loads(updated), json.loads(path.read_bytes()))
+
     def test_profile_weights_replace_known_weight_only(self):
         record = {
             "production_definition": {"production_key": "oteryn:item.tibia.i7439"},
@@ -237,6 +257,123 @@ class SharedDetailsGeneration(unittest.TestCase):
                 and row.get("sub_type") is None
                 for row in ahmet["offers"]
             )
+        )
+
+    def test_a_shop_never_gains_a_second_row_for_an_alias(self):
+        rows = cyclopedia.load_capture(ROOT)
+        ref = {"family": "Item", "revision": "definition-r1"}
+        identities = {i: {**ref, "key": f"oteryn:item.tibia.i{i}"} for i in (2920, 2922)}
+        shop = "oteryn:service.trade.ahmet"
+        offer = {"item": identities[2920], "direction": "SellToPlayer", "unit_price": 2}
+        declarations = [
+            {"kind": "NPC", "identity": {"key": "oteryn:npc.ahmet"}, "services": [{"key": shop}]},
+            {"kind": "Service", "identity": {"key": shop}, "offers": [offer]},
+        ]
+        cyclopedia.apply_trades(
+            declarations, {i: rows[i] for i in identities}, identities, cyclopedia.Counter()
+        )
+        sold = [o["item"]["key"] for o in declarations[1]["offers"]]
+        self.assertEqual(sold, ["oteryn:item.tibia.i2920"])
+
+    def test_capture_creates_only_unheld_gold_shops(self):
+        ref = {"family": "Item", "revision": "definition-r1"}
+        identities = {
+            i: {**ref, "key": f"oteryn:item.tibia.i{i}"} for i in (3031, 3507, 53168)
+        }
+
+        def quote(npc, **extra):
+            return {"npc": npc, "price": 2, **extra}
+
+        rows = {
+            3507: {
+                "id": 3507,
+                "npc_buy_from": [
+                    quote("Kiru"),
+                    quote("Cillia"),
+                    quote("Jorge", currency_object_type_id=3031),
+                ],
+            },
+            # CAPTURE_SHOP_LEFT_OUT: Kiru's new shop leaves it out.
+            53168: {"id": 53168, "npc_buy_from": [quote("Kiru")]},
+        }
+        declarations = [
+            {
+                "kind": "NPC",
+                "identity": {"key": f"oteryn:npc.{name}"},
+                "services": [],
+            }
+            for name in ("cillia", "jorge", "kiru")
+        ]
+        # The second pass meets the shop it created and must leave it as it is.
+        for _ in range(2):
+            cyclopedia.apply_trades(
+                declarations,
+                rows,
+                identities,
+                cyclopedia.Counter(),
+                cyclopedia.shop_held_npcs(ROOT),
+            )
+        shops = [d for d in declarations if d["kind"] == "Service"]
+        self.assertEqual(
+            [d["identity"]["key"] for d in shops], ["oteryn:service.trade.kiru"]
+        )
+        self.assertEqual([o["unit_price"] for o in shops[0]["offers"]], [2])
+        self.assertEqual(
+            [[r["key"] for r in d["services"]] for d in declarations[:3]],
+            [[], [], ["oteryn:service.trade.kiru"]],
+        )
+
+    def test_older_shop_takes_the_storm_arrow_quote(self):
+        # A package built from its predecessor must sell what the tracked one sells.
+        ref = {"family": "Item", "revision": "definition-r1"}
+        identities = {i: {**ref, "key": f"oteryn:item.tibia.i{i}"} for i in (3447, 53168)}
+        shop = "oteryn:service.trade.willard"
+        arrow = {"item": identities[3447], "direction": "SellToPlayer", "unit_price": 3}
+        declarations = [
+            {
+                "kind": "NPC",
+                "identity": {"key": "oteryn:npc.willard"},
+                "services": [{"key": shop}],
+            },
+            {"kind": "Service", "identity": {"key": shop}, "offers": [arrow]},
+        ]
+        rows = {53168: {"id": 53168, "npc_buy_from": [{"npc": "Willard", "price": 45}]}}
+        cyclopedia.apply_trades(declarations, rows, identities, cyclopedia.Counter())
+        self.assertEqual(
+            {o["item"]["key"]: o["unit_price"] for o in declarations[1]["offers"]},
+            {"oteryn:item.tibia.i3447": 3, "oteryn:item.tibia.i53168": 45},
+        )
+
+    def test_capture_shop_holds_reach_the_importer(self):
+        held = cyclopedia.shop_held_npcs(ROOT)
+        for name in cyclopedia.CAPTURE_SHOP_HELD:
+            self.assertIn(cyclopedia.npc_name(name), held)
+
+    def test_weak_ammunition_takes_the_wiki_attack(self):
+        import item_detail_source_facts
+
+        raw = (ROOT / "content/items/definitions/spell-native-profiles.json").read_bytes()
+        keys = {"oteryn:item.tibia.i22046", "oteryn:item.tibia.i22050"}
+        profiles = {
+            "records": [
+                row
+                for row in json.loads(raw)["records"]
+                if row["production_definition"]["production_key"] in keys
+            ]
+        }
+        item_detail_source_facts.apply_global_item_values(profiles, {})
+        self.assertEqual(
+            [
+                (
+                    row["semantics"]["weapon"]["value"]["attack"]["value"],
+                    row["authoring"]["ranged"]["attack"],
+                )
+                for row in sorted(
+                    profiles["records"],
+                    key=lambda row: row["production_definition"]["production_key"],
+                )
+            ],
+            [(24, 24), (16, 16)],
         )
 
     def test_baltim_wrap_quote_has_exact_full_charge_evidence(self):

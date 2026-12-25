@@ -150,6 +150,14 @@ impl PlayLink {
             value,
         )
     }
+    /// Sets the kill goal of one creature race, or removes it without a target.
+    pub fn analyser_kill_goal(&self, race: &str, target: Option<&str>) -> bool {
+        oteryn_client_ui::analyser::kills::goal(
+            &mut crate::play::mailbox::lock(&self.mailbox).analyser,
+            race,
+            target,
+        )
+    }
     pub fn analyser_item_price(&self, item: &str, price: &str) -> bool {
         oteryn_client_ui::analyser::set_item_price(
             &mut crate::play::mailbox::lock(&self.mailbox).analyser,
@@ -174,6 +182,13 @@ impl PlayLink {
     }
     pub fn analyser_resolve_items(&self) {
         resolve_items(&mut lock(&self.mailbox), &self.commands);
+    }
+    #[cfg(bevy_shell)]
+    pub(crate) fn analyser_resolve_pending_drops(&self) {
+        let mut mailbox = lock(&self.mailbox);
+        if !mailbox.analyser.pending_drop_groups.is_empty() {
+            resolve_items(&mut mailbox, &self.commands);
+        }
     }
     pub fn analyser_select(&self, key: &str) -> bool {
         oteryn_client_ui::analyser::select_tool(
@@ -208,6 +223,9 @@ pub(in crate::play) fn resolve_items(
         && commands.send(PlayCommand::Feature(command)).is_err()
     {
         mailbox.analyser.catalogue_pending.clear();
+        if std::mem::take(&mut mailbox.analyser.supply_quote_pending) {
+            mailbox.analyser.npc_prices_pending.clear();
+        }
         mailbox.analyser.feedback = Some(tr!("Session ended"));
     }
 }

@@ -200,6 +200,36 @@ impl RevisionSlot {
         .await
     }
 
+    /// Vintage uses the same Quest receipt revision cursor as ordinary NPC quests.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn commit_vintage_handover(
+        &mut self,
+        root: &DurabilityRoot,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
+        permit: &super::spell_owner_commit::SpellLanePermit,
+        handover: super::world_event::vintage::Handover,
+        catalogue: Arc<QuestStateCatalogue>,
+    ) -> Result<QuestTransitionOutcome, CharacterProgressionError> {
+        self.sequenced(
+            root_revision(root, authority),
+            fence,
+            Expect::Cursor(OnMismatch::RetryOnce),
+            |fence| {
+                root.commit_vintage_handover(
+                    authority,
+                    node,
+                    fence,
+                    permit,
+                    handover.clone(),
+                    Arc::clone(&catalogue),
+                )
+            },
+        )
+        .await
+    }
+
     /// Source essence USE shares the Quest revision cursor with its Item burn.
     pub async fn commit_rotten_blood_essence_use(
         &mut self,
@@ -276,7 +306,7 @@ impl RevisionSlot {
         catalogue: std::sync::Arc<super::task_board::TaskBoardCatalogue>,
         permit: Option<&super::spell_owner_commit::SpellLanePermit>,
     ) -> Result<super::task_board::TaskBoardCommit, CharacterProgressionError> {
-        self.sequenced(
+        self.sequenced_with_cursor_error(
             root_revision(root, authority),
             fence,
             Expect::Cursor(OnMismatch::RetryOnce),
@@ -289,6 +319,12 @@ impl RevisionSlot {
                     std::sync::Arc::clone(&catalogue),
                     permit,
                 )
+            },
+            |error| match error {
+                CharacterAuthorityError::Unavailable(error) if !error.is_holder_unavailable() => {
+                    CharacterProgressionError::TaskBoardReadFailed(error)
+                }
+                error => CharacterProgressionError::from_authority(error),
             },
         )
         .await

@@ -1,6 +1,8 @@
 //! Real command bytes -> production connection/composed owner -> runtime-role PostgreSQL -> result.
 #[path = "house_wire/bid.rs"]
 mod bid;
+#[path = "house_wire/opening.rs"]
+mod opening;
 #[path = "house_wire/runtime_gate.rs"]
 mod runtime_gate;
 
@@ -252,6 +254,22 @@ fn scenario_with_fault(lose_ack: bool) -> TestResult {
         // connections start there from this continuity to reach the durable House receipts.
         let initial = admitted;
         assert_eq!(initial.continuity.next_command_id, 1);
+        let owned: bool = sqlx::query_scalar(
+            "SELECT p.state=3 AND p.content_digest=$3 AND
+                    game_house_effective_owner(p.world_id,p.house_key)=encode($4,'hex')::uuid
+             FROM game_house_properties p WHERE p.world_id=encode($1,'hex')::uuid AND p.house_key=$2",
+        )
+        .bind(id(42).as_slice())
+        .bind(HOUSE)
+        .bind(digest.as_slice())
+        .bind(id(41).as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert!(
+            owned,
+            "the fixture must reproduce S7's settled, served owner"
+        );
+        super::journal_inventory::runtime_role(&h.root).await?;
         let owned: bool = sqlx::query_scalar(
             "SELECT p.state=3 AND p.content_digest=$3 AND
                     game_house_effective_owner(p.world_id,p.house_key)=encode($4,'hex')::uuid
@@ -611,6 +629,14 @@ fn scenario_with_fault(lose_ack: bool) -> TestResult {
         );
         // Field 11 carries the qualified Guildhall class (enum value 3).
         assert!(guildhall_page.windows(2).any(|field| field == [88, 3]));
+        let generation = initial.continuity.connection_generation.to_string();
+        let bound_receipts: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_house_management_receipts WHERE connection_generation=$1::text::numeric",
+        )
+        .bind(generation)
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(bound_receipts, count);
         verify_guild_acl(&h, &restarted, &mut admitted).await?;
         drop(replayed);
         drop(restarted);
@@ -641,6 +667,15 @@ async fn verify_guild_acl(
     sqlx::query("INSERT INTO game_guild_members(character_id,guild_id,rank_level,joined_at) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,2,1)")
         .bind(actor.as_slice()).bind(id(90).as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;
+    verify_guild_rank_write_fence(h).await?;
+
+    let name: String = sqlx::query_scalar(
+        "SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(actor.as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(name, "House Member");
 
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), &[6, 49, 515])
@@ -835,8 +870,408 @@ async fn verify_guild_acl(
         guild_house_role(h, actor).await?.as_deref(),
         Some("SUBOWNER")
     );
+    for (offset, lines, role) in [
+        (0, ["!House M?mber", "House *"], None),
+        (1, ["house *", "!House Member"], Some("SUBOWNER")),
+    ] {
+        let mut replacement = Vec::new();
+        scalar(&mut replacement, 1, 2);
+        scalar(&mut replacement, 2, snapshot.revision + offset);
+        for line in lines { bytes(&mut replacement, 3, line.as_bytes()); }
+        scalar(&mut replacement, 4, 1);
+        assert_eq!(send(owner, admitted, 6252, &intent(4, &replacement)).await?,
+            (CommandStatus::Accepted,wire::encode_house_result(wire::HouseDisposition::Ok, snapshot.revision + offset + 1)));
+        assert_eq!(guild_house_role(h, actor).await?.as_deref(), role);
+        let query=wire::encode_house_acl_rules_query(id(42),"oteryn:content.area.city.liberty_bay",
+            &wire::HouseAclRead{house:HOUSE.into(), selector:wire::HouseAclSelector::Subowner}).map_err(debug)?;
+        let (status,payload)=send(owner,admitted,57,&query).await?;
+        assert_eq!(status,CommandStatus::Accepted);
+        let (read,rules)=wire::decode_house_acl_rules_snapshot(&payload).map_err(debug)?;
+        assert_eq!(read.revision,snapshot.revision+offset+1);
+        assert!(rules.ordered);
+        assert_eq!(rules.lines,lines);
+    }
+    let legacy = guild_snapshot(owner, admitted, wire::HouseAclSelector::Subowner).await?;
+    assert_eq!(legacy.guild_selectors, Some(vec![]));
+    let query = wire::encode_house_acl_rules_query(
+        id(42),
+        "oteryn:content.area.city.liberty_bay",
+        &wire::HouseAclRead {
+            house: HOUSE.into(),
+            selector: wire::HouseAclSelector::Subowner,
+        },
+    )
+    .map_err(debug)?;
+    let before = send(owner, admitted, 57, &query).await?;
+    let legacy_save =
+        wire::encode_house_guild_acl(id(42), HOUSE, true, legacy.revision, &["@House Guild"])
+            .map_err(debug)?;
+    assert_eq!(
+        send(owner, admitted, 6252, &legacy_save).await?,
+        (
+            CommandStatus::Accepted,
+            wire::encode_house_result(wire::HouseDisposition::Conflict, 0)
+        )
+    );
+    assert_eq!(send(owner, admitted, 57, &query).await?, before);
+    assert_eq!(guild_house_role(h, actor).await?.as_deref(), Some("SUBOWNER"));
+    verify_ordered_acl(h, owner, admitted, actor).await?;
     eprintln!("HOUSE_GUILD_ACL_SNAPSHOT_POSTGRES_EXECUTED");
     Ok(())
+}
+
+#[test]
+fn legacy_acl_save_after_ordered_acl_move_out_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::item_look_fixtures::large_stack(|| {
+        run(async |admin| {
+            reset();
+            let h = Harness::create_with_admission_seed(admin, "house_acl_move_out", true, false)
+                .await?;
+            h.run_clean(legacy_acl_after_move_out).await
+        })
+    })
+}
+
+async fn legacy_acl_after_move_out(h: &Harness) -> TestResult {
+    use crate::durability::{fresh_admission::FreshAdmissionStore, guild_chat_fixture as history};
+
+    prepare_current_session(h).await?;
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let deps = Dependencies::new()?;
+    // The House guild ACL capability is offered only on a bundle map.
+    let world =
+        super::house_wire_bundle::house_bundle(deps.admitted.world_id, deps.admitted.channel_id)?;
+    let cells = world
+        .movement_cells(deps.room.movement_cells())
+        .map_err(debug)?;
+    let mut owner = deps.owner(h, &authority);
+    owner.movement_cells = (&cells).into();
+    super::initialize_positioned_actor_with_lease(&owner, &deps).await?;
+    let mut seller = deps.admitted;
+    seller.first_entry = FirstEntryOutcome::Positioned;
+    seller.item_fence = item_fence_of(
+        FreshAdmissionStore::from_root(h.root.clone())
+            .current_session_at(seller.game_session_id)
+            .await?
+            .0,
+    );
+    seller.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), &[6, 49, 515])
+            .ok_or("House guild ACL capability")?;
+    let digest = owner
+        .runtime
+        .lock()
+        .await
+        .content_pin()
+        .server_artifact_digest();
+    sqlx::query(
+        "WITH property AS (
+            INSERT INTO game_house_properties(world_id,house_key,kind,state,rent_gold,content_digest,
+                owner_character_id,owner_account_id,acquisition_receipt_ref,paid_until)
+            SELECT world_id,$1,'private_house',3,100,$2,character_id,account_id,
+                game_character_uuid_v7(),statement_timestamp()+interval '30 days'
+            FROM game_character_roots WHERE character_id=encode($3,'hex')::uuid RETURNING *
+         ), slot AS (
+            INSERT INTO game_account_housing_slots(account_id,world_id,house_key)
+            SELECT owner_account_id,world_id,house_key FROM property
+         )
+         INSERT INTO game_house_ownership(world_id,house_key,owner_character_id,ownership_revision,acquisition_receipt_ref)
+         SELECT world_id,house_key,owner_character_id,ownership_generation,acquisition_receipt_ref FROM property",
+    )
+    .bind(HOUSE)
+    .bind(digest.as_slice())
+    .bind(id(41).as_slice())
+    .execute(&h.pool)
+    .await?;
+    let mut ordered = Vec::new();
+    scalar(&mut ordered, 1, 1);
+    scalar(&mut ordered, 2, 1);
+    bytes(&mut ordered, 3, b"House *");
+    scalar(&mut ordered, 4, 1);
+    assert_eq!(
+        send(&owner, &mut seller, 6252, &intent(4, &ordered)).await?,
+        (
+            CommandStatus::Accepted,
+            wire::encode_house_result(wire::HouseDisposition::Ok, 2)
+        )
+    );
+
+    // Seed an empty, drained disposition and its release audit in the release transaction.
+    let mut tx = h.pool.begin().await?;
+    let operation: String = sqlx::query_scalar(
+        "WITH clock AS (SELECT floor(extract(epoch FROM statement_timestamp())*1000)::bigint AS ms)
+         INSERT INTO game_house_dispositions(world_id,house_key,owner_character_id,ownership_revision,
+            state,noticed_at,due_at,frozen_at,drained_at,census_count,census_digest)
+         SELECT world_id,house_key,owner_character_id,ownership_generation,
+            3,ms-86400000,ms,ms,ms,0,sha256(''::bytea)
+         FROM game_house_properties CROSS JOIN clock WHERE house_key=$1
+         RETURNING operation_id::text",
+    )
+    .bind(HOUSE)
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO game_house_disposition_audit_outbox(event_id,operation_id,envelope,occurred_at,expires_at,envelope_sha256)
+         SELECT game_character_uuid_v7(),operation_id,decode('01','hex'),drained_at,
+            drained_at+2592000000,sha256(decode('01','hex'))
+         FROM game_house_dispositions WHERE operation_id=$1::text::uuid",
+    )
+    .bind(&operation)
+    .execute(&mut *tx)
+    .await?;
+    let released: bool = sqlx::query_scalar("SELECT game_house_move_out_release($1::text::uuid)")
+        .bind(&operation)
+        .fetch_one(&mut *tx)
+        .await?;
+    assert!(released);
+    tx.commit().await?;
+
+    let buyer_id = history::sid(90, 1);
+    history::historical_character(
+        &h.pool,
+        90,
+        crate::domain::CharacterId::from_bytes(buyer_id).map_err(debug)?,
+        history::sid(90, 2),
+        id(42),
+        "House Buyer",
+    )
+    .await?;
+    let buyer_fence =
+        history::historical_session(&h.pool, 90, super::fixture::fence(1)?.item_fence()).await?;
+    // The historical session starts reconnectable. Seed the buyer's active holder
+    // before exercising the normal ACL authority checks.
+    let mut session_seed = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *session_seed)
+        .await?;
+    sqlx::query(
+        "UPDATE game_durability_reconnect_sessions SET session_state=2
+         WHERE game_session_id=encode($1,'hex')::uuid",
+    )
+    .bind(buyer_fence.game_session_id.as_bytes().as_slice())
+    .execute(&mut *session_seed)
+    .await?;
+    session_seed.commit().await?;
+    // Install the buyer's acquisition on the vacant property and keep its anchor and slot in sync.
+    sqlx::query(
+        "WITH property AS (
+            UPDATE game_house_properties p SET state=3,owner_character_id=b.character_id,
+                owner_account_id=b.account_id,ownership_generation=p.ownership_generation+1,
+                revision=p.revision+1,acquisition_receipt_ref=game_character_uuid_v7(),
+                paid_until=statement_timestamp()+interval '30 days'
+            FROM game_character_roots b WHERE p.house_key=$1 AND p.state=1
+                AND b.character_id=encode($2,'hex')::uuid RETURNING p.*
+         ), slot AS (
+            INSERT INTO game_account_housing_slots(account_id,world_id,house_key)
+            SELECT owner_account_id,world_id,house_key FROM property
+         )
+         UPDATE game_house_ownership a SET owner_character_id=p.owner_character_id,
+            ownership_revision=p.ownership_generation,acquisition_receipt_ref=p.acquisition_receipt_ref
+         FROM property p WHERE (a.world_id,a.house_key)=(p.world_id,p.house_key)",
+    )
+    .bind(HOUSE)
+    .bind(buyer_id.as_slice())
+    .execute(&h.pool)
+    .await?;
+    let stale: (String, String, bool) = sqlx::query_as(
+        "SELECT a.ownership_generation::text,p.ownership_generation::text,a.ordered_rules
+         FROM game_house_acl_guild_ranks a JOIN game_house_properties p USING(world_id,house_key)
+         WHERE a.house_key=$1 AND a.list_key='guest'",
+    )
+    .bind(HOUSE)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(stale, ("1".into(), "3".into(), true));
+
+    let actor = {
+        let mut runtime = owner.runtime.lock().await;
+        let reservation = runtime
+            .reserve_fresh_session(buyer_fence.game_session_id)
+            .map_err(debug)?;
+        let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+        runtime
+            .initialize_first_entry_position(actor)
+            .map_err(debug)?;
+        actor
+    };
+    super::bind_admitted_lease(&deps.runtime, actor, buyer_fence).await?;
+    deps.initialize_player(&owner, actor, buyer_fence.game_session_id)
+        .await;
+    let mut buyer = AdmittedSession {
+        game_session_id: buyer_fence.game_session_id,
+        runtime_actor: Some(actor),
+        item_fence: Some(buyer_fence),
+        controller: None,
+        ..seller
+    };
+    buyer.continuity.next_command_id = 1;
+    // Only the read carries the guild selectors capability; the legacy save below does not.
+    let without_snapshot = buyer.continuity.selected_capabilities;
+    buyer.continuity.selected_capabilities = SelectedCapabilities::select(
+        owner.offered_capabilities(),
+        &[6, 49, 515, wire::CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1],
+    )
+    .ok_or("House guild selectors capability")?;
+    let snapshot = guild_snapshot(&owner, &mut buyer, wire::HouseAclSelector::Guest).await?;
+    assert_eq!(snapshot.revision, 3);
+    assert_eq!(snapshot.guild_selectors, Some(vec![]));
+    buyer.continuity.selected_capabilities = without_snapshot;
+    let legacy = wire::encode_house_guild_acl(id(42), HOUSE, false, snapshot.revision, &[])
+        .map_err(debug)?;
+    assert_eq!(
+        send(&owner, &mut buyer, 6252, &legacy).await?,
+        (
+            CommandStatus::Accepted,
+            wire::encode_house_result(wire::HouseDisposition::Ok, 4)
+        )
+    );
+    Ok(())
+}
+
+/// Ordered Global access rules: the first matching line decides, `!` denies, `#` lines are
+/// comments, `?`/`*` are the only wildcards and the list keeps its 100-line, 1999-character
+/// and single-line bounds.
+async fn verify_ordered_acl(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    actor: [u8; 16],
+) -> TestResult {
+    let (mut revision, _, _) =
+        read_acl_rules(owner, admitted, wire::HouseAclSelector::Subowner).await?;
+    // Clear the subowner list so the guest list alone decides the role below.
+    assert_eq!(
+        send(
+            owner,
+            admitted,
+            6252,
+            &textual_acl(2, revision, &["# none"])
+        )
+        .await?,
+        (
+            CommandStatus::Accepted,
+            wire::encode_house_result(wire::HouseDisposition::Ok, revision + 1)
+        )
+    );
+    revision += 1;
+    assert_eq!(guild_house_role(h, actor).await?, None);
+    let comment = format!("#{}", "a".repeat(1998));
+    let overlong = format!("{comment}a");
+    let too_many = vec!["#"; 101];
+    let max_lines = vec!["#"; 100];
+    let cases: &[(&[&str], Option<&str>, bool)] = &[
+        (&["# ignored", "!House Member", "House M*"], None, true),
+        (&["ho?se m*b?r", "!House Member"], Some("GUEST"), true),
+        (&["House Member?"], None, true),
+        (&["House Member*"], Some("GUEST"), true),
+        (&["House", "%", "House Membe_"], None, true),
+        (&["House Member"], Some("GUEST"), true),
+        (&["*", "!House Member"], Some("GUEST"), true),
+        (&["!House Member", "*@House Guild"], None, true),
+        (&["*@House Guild", "!House Member"], Some("GUEST"), true),
+        (&["Veteran@House Guild"], Some("GUEST"), true),
+        (&max_lines, None, true),
+        (&too_many, None, false),
+        (&[&overlong], None, false),
+        (&[&comment, "#"], None, false),
+        (&["# embedded\nLF"], None, false),
+        (&["# embedded\rCR"], None, false),
+        (&["# embedded\0NUL"], None, false),
+        (&[&comment], None, true),
+        (&[""], None, true),
+    ];
+    for &(lines, role, accepted) in cases {
+        let (status, reply) = send(owner, admitted, 6252, &textual_acl(1, revision, lines)).await?;
+        if accepted {
+            assert_eq!(
+                (status, reply),
+                (
+                    CommandStatus::Accepted,
+                    wire::encode_house_result(wire::HouseDisposition::Ok, revision + 1)
+                ),
+                "House list {lines:?}"
+            );
+            revision += 1;
+            assert_eq!(
+                read_acl_rules(owner, admitted, wire::HouseAclSelector::Guest).await?,
+                (
+                    revision,
+                    lines.iter().map(|line| (*line).to_owned()).collect(),
+                    true
+                )
+            );
+        } else {
+            assert_ne!(
+                reply,
+                wire::encode_house_result(wire::HouseDisposition::Ok, revision + 1),
+                "House list {lines:?}"
+            );
+        }
+        assert_eq!(
+            guild_house_role(h, actor).await?.as_deref(),
+            role,
+            "House list {lines:?}"
+        );
+    }
+    assert_eq!(
+        send(
+            owner,
+            admitted,
+            6252,
+            &textual_acl(2, revision, &["House M*"])
+        )
+        .await?
+        .1,
+        wire::encode_house_result(wire::HouseDisposition::Ok, revision + 1)
+    );
+    assert_eq!(
+        guild_house_role(h, actor).await?.as_deref(),
+        Some("SUBOWNER")
+    );
+    assert_eq!(
+        read_acl_rules(owner, admitted, wire::HouseAclSelector::Subowner).await?,
+        (revision + 1, vec!["House M*".to_owned()], true)
+    );
+    Ok(())
+}
+
+fn textual_acl(kind: u64, revision: u64, lines: &[&str]) -> Vec<u8> {
+    let mut replacement = Vec::new();
+    scalar(&mut replacement, 1, kind);
+    scalar(&mut replacement, 2, revision);
+    for line in lines {
+        bytes(&mut replacement, 3, line.as_bytes());
+    }
+    scalar(&mut replacement, 4, 1);
+    intent(4, &replacement)
+}
+
+async fn read_acl_rules(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    selector: wire::HouseAclSelector,
+) -> TestResult<(u64, Vec<String>, bool)> {
+    let query = wire::encode_house_acl_rules_query(
+        id(42),
+        "oteryn:content.area.city.liberty_bay",
+        &wire::HouseAclRead {
+            house: HOUSE.into(),
+            selector,
+        },
+    )
+    .map_err(debug)?;
+    let (status, reply) = send(owner, admitted, 57, &query).await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    let (snapshot, rules) = wire::decode_house_acl_rules_snapshot(&reply).map_err(debug)?;
+    Ok((snapshot.revision, rules.lines, rules.ordered))
 }
 
 async fn guild_snapshot(
@@ -874,6 +1309,75 @@ async fn guild_house_lists(h: &Harness, actor: [u8; 16]) -> TestResult<Vec<Strin
         .bind(id(42).as_slice()).bind(HOUSE).bind(actor.as_slice()).fetch_all(&h.pool).await?)
 }
 
+#[test]
+fn legacy_guild_rank_writes_still_reach_the_operation_fence_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |_| {
+        let h = Harness::create_with_admission_seed(admin, "legacy_guild_rank", true, false).await?;
+        for statement in [
+            "INSERT INTO game_guild_ranks(guild_id,level,name) VALUES(encode($1,'hex')::uuid,$2,$3)",
+            "INSERT INTO game_guild_ranks(guild_id,level,name) VALUES(encode($1,'hex')::uuid,$2,$3)
+             ON CONFLICT(guild_id,level) DO UPDATE SET name=EXCLUDED.name",
+        ] {
+            let mut tx = h.pool.begin().await?;
+            sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
+                .execute(&mut *tx)
+                .await?;
+            let error = sqlx::query(statement)
+                .bind(id(90).as_slice())
+                .bind(1_i16)
+                .bind("Leader")
+                .execute(&mut *tx)
+                .await
+                .err()
+                .ok_or("legacy rank write bypassed the Guild operation fence")?;
+            assert_eq!(
+                error.as_database_error().and_then(|error| error.code()).as_deref(),
+                Some("23514")
+            );
+            tx.rollback().await?;
+        }
+        verify_guild_rank_write_fence(&h).await?;
+        h.cleanup().await
+    })
+}
+
+async fn verify_guild_rank_write_fence(h: &Harness) -> TestResult {
+    for (statement, expected) in [
+        (
+            "INSERT INTO game_guild_ranks(guild_id,level,name,house_acl_identity)
+             OVERRIDING SYSTEM VALUE VALUES(encode($1,'hex')::uuid,3,'Forged',1)",
+            "42501",
+        ),
+        (
+            "SELECT game_guild_write_rank(encode($1,'hex')::uuid,3::smallint,'Forged',false)",
+            "23514",
+        ),
+    ] {
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
+            .execute(&mut *tx)
+            .await?;
+        let error = sqlx::query(statement)
+            .bind(id(90).as_slice())
+            .execute(&mut *tx)
+            .await
+            .err()
+            .ok_or("unbound rank write succeeded")?;
+        assert_eq!(
+            error
+                .as_database_error()
+                .and_then(|error| error.code())
+                .as_deref(),
+            Some(expected)
+        );
+        tx.rollback().await?;
+    }
+    Ok(())
+}
+
 async fn verify_guild_acl_write_fence(h: &Harness, admitted: &AdmittedSession) -> TestResult {
     let writable: bool = sqlx::query_scalar(
         "SELECT has_table_privilege('oteryn_game_runtime','game_house_acl_guild_ranks','INSERT,UPDATE,DELETE')",
@@ -891,10 +1395,14 @@ async fn verify_guild_acl_write_fence(h: &Harness, admitted: &AdmittedSession) -
         (current, 9, "House ACL lacks current owner receipt"),
     ] {
         let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
+            .execute(&mut *tx)
+            .await?;
         let session = admitted.game_session_id.as_bytes().as_slice();
-        sqlx::query("INSERT INTO game_house_management_receipts(game_session_id,command_id,character_id,world_id,house_key,request_binding,result_revision,action_kind,list_key) VALUES(encode($1,'hex')::uuid,10000,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4,decode(repeat('01',32),'hex'),$5,1,'guest')")
+        let stamped: String = sqlx::query_scalar("INSERT INTO game_house_management_receipts(game_session_id,command_id,character_id,world_id,house_key,request_binding,result_revision,action_kind,list_key) VALUES(encode($1,'hex')::uuid,10000,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4,decode(repeat('01',32),'hex'),$5,1,'guest') RETURNING connection_generation::text")
             .bind(session).bind(actor.as_slice()).bind(id(42).as_slice()).bind(HOUSE).bind(revision)
-            .execute(&mut *tx).await?;
+            .fetch_one(&mut *tx).await?;
+        assert_eq!(stamped, current.to_string());
         let error = sqlx::query("SELECT game_house_management_guild_acl_advance(encode($1,'hex')::uuid,10000,$2::text::numeric,'[]'::jsonb)")
             .bind(session).bind(generation.to_string()).execute(&mut *tx).await
             .expect_err("unfenced House guild ACL");

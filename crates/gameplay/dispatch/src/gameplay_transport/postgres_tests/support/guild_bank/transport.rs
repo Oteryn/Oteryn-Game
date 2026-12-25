@@ -18,6 +18,17 @@ pub(in super::super) async fn exchange(
     kind: u32,
     payload: &[u8],
 ) -> TestResult<(CommandStatus, Vec<u8>)> {
+    exchange_with_reply(owner, admitted, id, kind, payload, async || Ok(())).await
+}
+
+pub(in super::super) async fn exchange_with_reply(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    id: u64,
+    kind: u32,
+    payload: &[u8],
+    on_reply: impl AsyncFnOnce() -> TestResult,
+) -> TestResult<(CommandStatus, Vec<u8>)> {
     let before = *admitted;
     let (mut server, mut client) = tokio::io::duplex(1024);
     let serving = async move {
@@ -56,6 +67,7 @@ pub(in super::super) async fn exchange(
                 break (r.status, r.payload.to_vec());
             }
         };
+        on_reply().await?;
         client.shutdown().await?;
         Ok(reply)
     };

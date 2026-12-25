@@ -239,11 +239,26 @@ pub(super) fn revision(revision: &str) {
 }
 
 pub(super) fn loaded(step: Step, count: usize) {
-    report().update(step, Status::Ok, None, Some(count as u64));
+    completed(step, Some(count as u64));
 }
 
 pub(super) fn ok(step: Step) {
-    report().update(step, Status::Ok, None, None);
+    completed(step, None);
+}
+
+fn completed(step: Step, loaded: Option<u64>) {
+    let duration = {
+        let mut report = report();
+        report.update(step, Status::Ok, None, loaded);
+        report.steps[step as usize].duration_ms
+    };
+    if let Some(ms) = duration {
+        let mut line = Line::new(Level::Info, "node", "boot_stage")
+            .field("stage", FieldValue::Token(step.name()))
+            .field("ms", FieldValue::U64(ms));
+        line.trace = BOOT_TRACE.get().map(String::as_str);
+        emit(PROCESS, &line);
+    }
 }
 
 pub(super) fn complete<T>(step: Step, result: Result<T, BootError>) -> Result<T, BootError> {
@@ -252,6 +267,58 @@ pub(super) fn complete<T>(step: Step, result: Result<T, BootError>) -> Result<T,
         Err(error) => failed(step, error.code()),
     }
     result
+}
+
+/// A boot refusal with the text of the loader that caused it, such as the broken file's name.
+#[derive(Debug)]
+pub(super) struct Refusal {
+    error: BootError,
+    detail: Option<String>,
+}
+
+impl Refusal {
+    /// Refuse content activation of `what`, keeping the loader's own error text.
+    pub(super) fn content(what: &'static str, detail: impl std::fmt::Display) -> Self {
+        Self {
+            error: BootError::ContentActivation(what),
+            detail: Some(format!("{what}: {detail}")),
+        }
+    }
+}
+
+impl From<BootError> for Refusal {
+    fn from(error: BootError) -> Self {
+        Self {
+            error,
+            detail: None,
+        }
+    }
+}
+
+impl From<Refusal> for BootError {
+    fn from(refusal: Refusal) -> Self {
+        refusal.error
+    }
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.error.fmt(formatter)
+    }
+}
+
+/// Like [`complete`], logging the refusal's detail.
+pub(super) fn complete_detailed<T>(step: Step, result: Result<T, Refusal>) -> Result<T, BootError> {
+    match result {
+        Ok(value) => {
+            ok(step);
+            Ok(value)
+        }
+        Err(Refusal { error, detail }) => {
+            failed_detail(step, error.code(), detail.as_deref());
+            Err(error)
+        }
+    }
 }
 
 pub(super) fn failed(step: Step, code: ErrorCode) {
@@ -279,6 +346,28 @@ fn log(step: &'static str, event: &'static str, code: ErrorCode, detail: Option<
     line.trace = BOOT_TRACE.get().map(String::as_str);
     line.detail = detail;
     emit(PROCESS, &line);
+}
+
+pub(super) fn log_completed_stages() {
+    let snapshot = snapshot();
+    for step in [
+        Step::Configuration,
+        Step::Bundle,
+        Step::Database,
+        Step::Activation,
+        Step::Maps,
+        Step::Spawns,
+        Step::Bind,
+    ] {
+        let row = &snapshot.steps[step as usize];
+        if let (Status::Ok, Some(duration)) = (row.status, row.duration_ms) {
+            let mut line = Line::new(Level::Info, "node", "boot_stage")
+                .field("stage", FieldValue::Token(step.name()))
+                .field("ms", FieldValue::U64(duration));
+            line.trace = BOOT_TRACE.get().map(String::as_str);
+            emit(PROCESS, &line);
+        }
+    }
 }
 
 pub(super) fn ready() {

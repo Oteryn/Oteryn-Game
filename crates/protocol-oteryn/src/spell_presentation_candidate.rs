@@ -459,6 +459,11 @@ pub fn decode_batch(bytes: &[u8]) -> Result<Batch, Error> {
     if count > MAX_EVENTS {
         return Err(Error::Limit);
     }
+    // Every event carries at least its one-byte length prefix, so a count the
+    // remaining input cannot hold is rejected before the vector is reserved.
+    if count > bytes.len() - r.at {
+        return Err(Error::Malformed);
+    }
     #[cfg(test)]
     crate::count_bounds_tests::allocation(count);
     let mut events = Vec::with_capacity(count);

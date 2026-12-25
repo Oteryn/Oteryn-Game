@@ -77,10 +77,17 @@ def callback_items(callback):
         or callback.get("item_reward")
         or effects.get("item_reward")
     )
-    if give:
-        yield give["item"]
+    rewards = [give] + [
+        entry.get("reward")
+        for entry in (effects.get("reward_draw") or {}).get("outcomes", [])
+    ]
+    for reward in filter(None, rewards):
+        yield reward["item"]
         for field in ("contents", "backpack_outputs", "additional"):
-            yield from (child["item"] for child in give.get(field, []))
+            yield from (child["item"] for child in reward.get(field, []))
+    pool = effects.get("mount_filtered_rewards")
+    if pool:
+        yield from (entry["item"] for entry in pool["alternatives"])
     for field in ("take", "present", "offerings"):
         yield from (item["item"] for item in callback.get(field, []))
     yield from (item["item"] for item in effects.get("carried_inputs", []))
@@ -147,6 +154,7 @@ def admit_route_scenery(root, generated, profile_path, manifest_path, order, can
         4851: True,
         4995: True,
         4996: True,
+        7872: False,  # Crystal Cathedral wall note (actions_note.lua:19).
     }
     # Crystal 201189f8 data/items/items.xml:4618-4624,7640-7647 agrees with the retained XML.
     # The appearance flags make intact bars solid and trashed bars walkable.
@@ -156,6 +164,9 @@ def admit_route_scenery(root, generated, profile_path, manifest_path, order, can
     # second Alawar door also needs its unlocked and open counterparts.
     doors = {6251: True, 7033: True, 7034: True, 7035: False, 7042: True}
     movement.update(doors)
+    # Crystal action_fairies_release.lua:46–48 transforms the solid captive
+    # fairy into a solid free fairy until the thirty-second reset.
+    movement[25797] = True
     key_doors = {
         row["production_definition"]["production_key"]: row
         for row in json.loads((root / key_door_item_profiles.PATH).read_bytes())[
@@ -428,7 +439,12 @@ def requested_keys(root, extra_keys=()):
     return keys
 
 
-def _requested_inputs(root, extra_keys=()):
+Q115_ROSHAMUUL_ITEMS = frozenset(
+    f"oteryn:item.tibia.i{number}" for number in (20029, 20047, 20094, 20189, 20190)
+)
+
+
+def _requested_inputs(root, extra_keys=(), railway=True, *, native_profile_admission=False):
     # Retain both the selected startup source cohort and authored callback custody.
     sys.path.insert(0, str(root / "tools/content-schema/world-authoring"))
     from quest_chest_bindings import (
@@ -463,15 +479,27 @@ def _requested_inputs(root, extra_keys=()):
     # Crystal 201189f: quest_system2.lua and Lazaran both grant the same skull.
     authored_keys.add("oteryn:item.tibia.i10159")
     authored_keys.add(MOLTEN_GOLD)
+    # The Chyllfroest recipe joins the tinder box and the fireproof horn into this
+    # portable melting horn (Crystal 201189f data/items/items.xml:41285-41289).
+    authored_keys.add("oteryn:item.tibia.i20355")
     # Troubled Animals grants the notes, whelp fur, feathers, and Fae Talisman.
     authored_keys.update(f"oteryn:item.tibia.i{number}" for number in (25238, 25242, 25244, 25295))
+    # Crystal 201189f quest rewards handed out by callbacks outside the lists below:
+    # Dreamer's Challenge tokens (actions_tic_tac.lua), the Shattered Isles letter to
+    # Eremo, the Rookie Guard war wolf skin and the two Lightbearer Fafnar trophies.
+    authored_keys.update(
+        f"oteryn:item.tibia.i{number}" for number in (3547, 3548, 6113, 9626, 9627, 12740)
+    )
     keys.update(authored_keys)
     authored_callbacks = []
     explorer_npc = root / "content/quests/npc-callbacks/explorer-society.json"
     quest_content = [
         callback
         for callback in callbacks["callbacks"]
-        if callback["quest"] == EXPLORER_QUEST or callback["key"] == OUTLAW_TREASURE
+        if callback["quest"] == EXPLORER_QUEST
+        or callback["key"] == OUTLAW_TREASURE
+        or isinstance(callback.get("effects"), dict)
+        and callback["effects"].get("mount_filtered_rewards")
     ]
     if explorer_npc.is_file():
         quest_content.extend(json.loads(explorer_npc.read_bytes())["callbacks"])
@@ -481,17 +509,36 @@ def _requested_inputs(root, extra_keys=()):
     quest_content_items.difference_update(EXPLORER_WORLD_CHANGE_ITEMS)
     keys.update(quest_content_items)
     authored_keys.update(quest_content_items - {ICE_SAMPLE})
+    if railway:
+        beregar = json.loads((root / "content/quests/world-callbacks/beregar-railway.json").read_bytes())
+        beregar_inputs = {key for callback in beregar["callbacks"] for key in callback_items(callback)}
+        keys.update(beregar_inputs)
+        authored_keys.update(beregar_inputs)
     # Executable authored callbacks use the same exact canonical/native Item
     # qualification as source chests. Include every output, never a partial bag.
+    itemcap_packet = (
+        root / "tools/content-schema/native-gameplay/itemcap-portable-source.json"
+    )
+    itemcap_cohort = (
+        {
+            f"oteryn:item.tibia.i{row['id']}"
+            for row in json.loads(itemcap_packet.read_bytes())["candidates"]
+        }
+        if itemcap_packet.is_file()
+        else set()
+    )
     for relative in (
         "authored-world-callbacks.json",
         "chosen-reward-callbacks.json",
         "npc-callbacks/quest-contacts.json",
+        "npc-callbacks/too-hot-finale.json",
+        "npc-callbacks/unnatural-selection-journey.json",
         "world-callbacks/quest-contacts.json",
         "world-callbacks/children-grease.json",
         "world-callbacks/crystal-wand.json",
         "world-callbacks/m07-realm-trial.json",
         "world-callbacks/qm48-mammoth.json",
+        "world-callbacks/unnatural-selection-journey.json",
     ):
         path = root / "content/quests" / relative
         if not path.is_file():
@@ -499,6 +546,10 @@ def _requested_inputs(root, extra_keys=()):
         for callback in json.loads(path.read_bytes())["callbacks"]:
             authored_callbacks.append(callback)
             items = set(callback_items(callback))
+            # Typed intake uses the existing native fluid Item owner.
+            items.difference_update(
+                part["item"] for part in callback.get("take", []) if "fluid_subtype" in part
+            )
             # Their Master's Voice shares the existing World Change provider.
             if (
                 callback.get("key")
@@ -507,8 +558,39 @@ def _requested_inputs(root, extra_keys=()):
                 items.discard(callback["give"]["item"])
             # The Writing provider already qualifies the Tactical Map.
             items.discard("oteryn:item.tibia.i637")
+            # The q115 Roshamuul tea and dream callbacks use Items that the
+            # global lowering and the QENGINE reward provider already qualify;
+            # sealing their headers here would drop that portable admission.
+            if callback.get("key", "").startswith("oteryn:quest-callback/authored-q115-"):
+                items.difference_update(Q115_ROSHAMUUL_ITEMS)
+            # The closed ITEMCAP cohort owns these Items' headers and typed
+            # custody facts; a callback that names one uses that owner.
+            items.difference_update(itemcap_cohort)
             authored_keys.update(items)
             keys.update(items)
+    # Feyrist uses the exact qualified custody owner for Fairy Treasure and
+    # the barrier's new rewards. The six ordinary vessel forms already have
+    # native source profiles, including their verified movement attributes.
+    journey = root / "content/quests/authored-bindings/threatened_dreams_journey.json"
+    if journey.is_file():
+        for quest in json.loads(journey.read_bytes())["quests"]:
+            for stage in quest["stages"]:
+                trigger = stage["trigger"]
+                key = stage["key"]
+                if trigger["kind"] == "carried_use" or key.startswith("deliver-present-"):
+                    callback = trigger["callback"]
+                    authored_callbacks.append(callback)
+                    items = set(callback_items(callback))
+                elif key in {"light-moon-permanent", "light-star-permanent", "light-sun-permanent"}:
+                    items = {trigger["callback"]["item_on_target"]["replacement"]}
+                elif key == "maelyrra-barrier-restored":
+                    items = {trigger["callback"]["give"]["item"]}
+                elif key.startswith("swan-pond-"):
+                    items = {trigger["callback"]["effects"]["item_reward"]["item"]}
+                else:
+                    continue
+                authored_keys.update(items)
+                keys.update(items)
     classic_pickups = root / "content/quests/world-callbacks/cursed-crystal.json"
     if classic_pickups.is_file():
         keys.update(
@@ -570,6 +652,10 @@ def _requested_inputs(root, extra_keys=()):
     }
     keys.update(extra_keys)
     for callback in callbacks["callbacks"]:
+        if callback.get("effects", {}).get("reward_draw"):
+            draw_items = set(callback_items(callback))
+            keys.update(draw_items)
+            authored_keys.update(draw_items)
         item = callback.get("item_on_target")
         if item:
             keys.add(item["item"])
@@ -705,6 +791,10 @@ def _requested_inputs(root, extra_keys=()):
             for task in grizzly["tasks"]
             if task.get("item")
         )
+    if not native_profile_admission:
+        # Header lowering leaves the ITEMCAP cohort to its own registrar.
+        # Native callbacks still need their source-qualified custody profiles.
+        authored_keys.difference_update(itemcap_cohort)
     return keys, authored_keys, authored_callbacks
 
 
@@ -746,6 +836,43 @@ def complete_numbered_copper_key(record, source_items):
         )
     elif classification.get("value", {}).get("item_type") != writing.known("KEY"):
         raise ValueError("QUEST_CALLBACK_COPPER_KEY_CLASSIFICATION")
+
+
+def complete_feyrist_light_equip(document, source_items):
+    """The permanent vessels have an ungated Ammo moveevent in Crystal and Canary."""
+    slots = {
+        "25975": ("absorbpercentdeath", "DEATH"),
+        "25976": ("absorbpercentmanadrain", "MANA_DRAIN"),
+        "25977": ("absorbpercentfire", "FIRE"),
+    }
+    for record in document["records"]:
+        binding = record["production_binding"]
+        if not binding or binding["external_id"] not in slots:
+            continue
+        source_id = binding["external_id"]
+        if record["production_definition"]["production_key"] != f"oteryn:item.tibia.i{source_id}":
+            continue
+        xml_key, element = slots[source_id]
+        source = [row for row in source_items if row.get("id") == source_id]
+        if len(source) != 1:
+            raise ValueError("FEYRIST_WORN_LIGHT_SOURCE")
+        script = source[0].findall("attribute[@key='script']")
+        protection = source[0].findall(f"attribute[@key='{xml_key}']")
+        equipment = record["semantics"]["equipment"]["value"]["patterns"]["value"]
+        if (
+            len(script) != 1
+            or script[0].get("value") != "moveevent"
+            or [(child.get("key"), child.get("value")) for child in script[0]] != [("slot", "ammo")]
+            or [row.get("value") for row in protection] != ["5"]
+            or len(equipment) != 1
+            or equipment[0]["primary_slot"] != writing.known("EXTRA")
+            or record["semantics"]["protection"]["value"]["resistances"] != writing.known([
+                {"kind": element, "percent": writing.known({"numerator": 5, "denominator": 1})}
+            ])
+        ):
+            raise ValueError("FEYRIST_WORN_LIGHT_EQUIPMENT")
+        equipment[0]["level"] = writing.known(0)
+        equipment[0]["vocations"] = writing.known([])
 
 
 def canonical_native_profile(root, definition, matches, source_items):
@@ -809,7 +936,9 @@ def canonical_native_profile(root, definition, matches, source_items):
 def admit(
     root, generated, profile_path, manifest_path, order, canonical, extra_keys=()
 ):
-    keys, authored_keys, authored_callbacks = _requested_inputs(root, extra_keys)
+    keys, authored_keys, authored_callbacks = _requested_inputs(
+        root, extra_keys, native_profile_admission=True
+    )
     import container_native
     import lion_trial_item_profiles
 
@@ -1199,6 +1328,7 @@ def admit(
                 }
         if key == "oteryn:item.tibia.i2970":
             complete_numbered_copper_key(record, source_items)
+    complete_feyrist_light_equip(document, source_items)
     write_provider(generated, profile_path, manifest_path, order, canonical, document)
 
 

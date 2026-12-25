@@ -37,6 +37,11 @@ impl View {
                 && status.expires_at_us.is_some_and(|expiry| expiry > now),
         )
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn current_quest_tracker_premium(&self) -> Option<(Instant, bool)> {
+        Some((self.requested_at?, self.current_premium()?))
+    }
+
     pub fn fresh(&self) -> bool {
         self.fresh_until.is_some_and(|t| t > Instant::now())
     }

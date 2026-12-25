@@ -10,25 +10,36 @@ import sys
 import tempfile
 import time
 import unittest
+
 from pathlib import Path
 
+from node_boot_test_support import read_runner, ready_log
+
 # The workflows run this file only; it carries the node boot tool tests with it.
+from test_provisioning_diagnostics import LogoutDiagnosticsTests, ProvisioningDiagnosticsTests, SoulpitAssignmentTests  # noqa: F401
+from test_row_fixtures import RowFixtureTests  # noqa: F401
 from test_node_boot_tools import (  # noqa: F401
+    ClassARowWiringTests,
+    CloudRunSummaryTests,
+    ControlSocketPeerTests,
     FailureSummaryTests,
+    TimelineTests,
     KnobTests,
+    NodeSignalTests,
     PgObserveTests,
+    PgSamplerLifecycleTests,
+    ReadyActivationTests,
     ReuseTests,
     SeamPassThroughTests,
+    SecretLoggingTests,
     StageDumpTests,
-    TimelineTests,
     WorldFixtureTests,
 )
 
 SOURCE = Path(__file__).resolve().with_name("run.sh")
-# An explicit source path also runs the same fixture against a saved baseline.
 if len(sys.argv) > 1 and sys.argv[1].endswith("run.sh"):
     SOURCE = Path(sys.argv.pop(1))
-TEXT = SOURCE.read_text()
+TEXT = read_runner(SOURCE)
 
 
 def function(name):
@@ -42,6 +53,30 @@ def function(name):
 
 
 class RuntimeEvidenceTests(unittest.TestCase):
+    def test_terminal_join_phase_survives_normal_quota(self):
+        monitor = function("start_runtime_diagnostics").split(
+            "<<'PY_RUNTIME_DIAGNOSTICS' &\n", 1
+        )[1]
+        script = monitor.split("print(f'NODE_BOOT_RUNTIME_MONITOR", 1)[0] + """
+emitted = 128
+report('oteryn-game-server event=join_progress phase=spell_repair_returned_false '
+       'entry_stage=spell_repair cause=repair_returned_false first_entry=AwaitingSpellRepair')
+for phase in ('held_unplayable', 'spell_repair_returned_false', 'spell_repair_deadline_expired'):
+    report('oteryn-game-server event=join_progress phase=' + phase +
+           ' entry_stage=resolve_session first_entry=AwaitingSpellRepair cause=private')
+"""
+        result = subprocess.run(
+            [sys.executable, "-c", script, "unused", "test", "1", "0"],
+            capture_output=True, text=True, check=True,
+        )
+        self.assertIn("phase=held_unplayable", result.stdout)
+        self.assertIn("phase=spell_repair_returned_false", result.stdout)
+        self.assertIn("phase=spell_repair_deadline_expired", result.stdout)
+        self.assertIn("entry_stage=resolve_session", result.stdout)
+        self.assertIn("entry_stage=spell_repair", result.stdout)
+        self.assertIn("cause=repair_returned_false", result.stdout)
+        self.assertNotIn("private", result.stdout)
+
     def test_served_content_revision_is_the_characters_interpretation(self):
         # NBSEAM: the quest and Task Board owners refuse a Character whose stored progression
         # content differs from the served readiness.content_revision (ProgressionContextMismatch).
@@ -80,6 +115,10 @@ class RuntimeEvidenceTests(unittest.TestCase):
             "oteryn-game-server event=logout_unknown stage=pvp_refresh kind=unknown",
             "oteryn-game-server event=session_durability_failed stage=secret kind=secret",
         ]
+        cube_stages = (
+            "drome_cube_commit", "drome_cube_inventory", "drome_cube_receipt", "drome_cube_reconcile",
+        )
+        lines.extend(f"oteryn-game-server event=session_durability_failed stage={stage} kind=holder_busy" for stage in cube_stages)
         script = prefix + "\n" + "\n".join(f"report({line!r})" for line in lines)
         result = subprocess.run(
             [sys.executable, "-c", script, "unused", "test", "1", "0"],
@@ -94,6 +133,8 @@ class RuntimeEvidenceTests(unittest.TestCase):
         self.assertIn(
             "event=logout_unknown kind=unknown failure_stage=pvp_refresh", result.stdout
         )
+        for stage in cube_stages:
+            self.assertIn(f"event=session_durability_failed kind=holder_busy failure_stage={stage}", result.stdout)
         self.assertNotIn("secret", result.stdout)
 
     def test_loss_blockers_keep_closed_stages_without_sensitive_fields(self):
@@ -147,10 +188,10 @@ class RuntimeEvidenceTests(unittest.TestCase):
         ]
         lines = [
             f"oteryn-game-server event={event} stage={stage} "
-            "account=secret transport=secret receipt=secret"
+            "elapsed_ms=900 account=secret transport=secret receipt=secret"
             for event, stage in expected
         ]
-        lines.append("oteryn-game-server event=logout_busy stage=secret")
+        lines.append("oteryn-game-server event=logout_busy stage=secret elapsed_ms=secret")
         script = prefix + "\n" + "\n".join(f"report({line!r})" for line in lines)
         result = subprocess.run(
             [sys.executable, "-c", script, "unused", "test", "1", "0"],
@@ -160,7 +201,39 @@ class RuntimeEvidenceTests(unittest.TestCase):
         )
         for event, stage in expected:
             self.assertIn(f"event={event} failure_stage={stage}", result.stdout)
+        self.assertIn("event=logout_busy failure_stage=release_retry_lifted elapsed_ms=900 observed_ms=", result.stdout)
         self.assertNotIn("secret", result.stdout)
+
+    def test_every_emitted_release_stage_is_kept_without_sensitive_fields(self):
+        monitor = function("start_runtime_diagnostics").split(
+            "<<'PY_RUNTIME_DIAGNOSTICS' &\n", 1
+        )[1]
+        prefix = monitor.split("print(f'NODE_BOOT_RUNTIME_MONITOR", 1)[0]
+        # The attempt stages a logout reports as Busy, and the unfenced retry.
+        source = (Path(__file__).resolve().parents[3] / "crates/gameplay/dispatch/src/"
+                  "gameplay_transport/composed_admission/release.rs").read_text()
+        stages = set(re.findall(r'ReleaseAttempt::Retry\("(release_[a-z_]+)"\)', source))
+        self.assertIn("release_drome_sync", stages)
+        self.assertIn("release_fence_wait", stages)
+        self.assertIn("release_death_save", stages)
+        stages.add("release_retry_unfenced")
+        lines = [
+            f"oteryn-game-server event=logout_busy stage={stage} waiter=secret holder_trace=secret "
+            "account=secret"
+            for stage in sorted(stages)
+        ]
+        lines.append("oteryn-game-server event=logout_busy stage=release_secret")
+        # Stay under the per-event quota: one monitor per group of stages.
+        reported = ""
+        for start in range(0, len(lines), 8):
+            script = prefix + "\n" + "\n".join(f"report({line!r})" for line in lines[start:start + 8])
+            reported += subprocess.run(
+                [sys.executable, "-c", script, "unused", "test", "1", "0"],
+                capture_output=True, text=True, check=True,
+            ).stdout
+        for stage in stages:
+            self.assertIn(f"event=logout_busy failure_stage={stage} observed_ms=", reported)
+        self.assertNotIn("secret", reported)
 
     def test_loss_publication_and_grace_keep_only_fixed_results_and_stages(self):
         monitor = function("start_runtime_diagnostics").split(
@@ -487,6 +560,7 @@ class RuntimeEvidenceTests(unittest.TestCase):
                     "pg_observability_dump",
                     "interrupted",
                     "cleanup",
+                    "save_failed_node_log",
                     "stage",
                 ]
             )
@@ -710,15 +784,21 @@ class KnownFailRowsTests(unittest.TestCase):
         script = "\n".join(
             (
                 "set -Eeuo pipefail",
-                "WORK=$1; VARS=/dev/null; GAME_SOURCE=$2",
+                'WORK=$1; VARS=/dev/null; GAME_SOURCE=$2; node_log="$WORK/node.log"',
+                'failed_node_log="$WORK/failed-node.log"',
                 "OTERYN_E2E_ROW_BATCH=$3; NODE_BOOT_E2E_ONLY=rows",
                 "NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0",
                 "declare -A STATUS=(); ORDER=()",
                 "evidence() { :; }; start_runtime_diagnostics() { :; }",
                 "stop_runtime_diagnostics() { :; }; pg_observability_dump() { :; }",
+                # The client replay gate has its own tests; this one covers the W19a check.
+                'python3() { [[ "${1:-}" == */client_replay.py || "${2:-}" == */client_replay.py ]] '
+                '|| command python3 "$@"; }',
                 helpers,
+                function("stage_fail_rows"),
                 function("node_boot_row_selection"),
                 function("w19a_rows"),
+                function("save_failed_node_log"),
                 function("stage"),
                 "stage seam_stages -- printf '%s\\n' \"$4\"",
                 'echo "verdict=${STATUS[seam_stages]}"',
@@ -731,6 +811,7 @@ class KnownFailRowsTests(unittest.TestCase):
             ("12:1", client, "FAIL(rows)"),
             ("216:1", client, "PASS"),
             ("216:1", full, "FAIL(rows)"),
+            ("216:1", "e2e_all scenario=W19a.client status=PASS", "FAIL(rows)"),
             ("+12:1", "", "FAIL(rows)"),
             ("+12:+1", full, "PASS"),
             ("0:18446744073709551615", "", "FAIL(rows)"),
@@ -738,7 +819,7 @@ class KnownFailRowsTests(unittest.TestCase):
             ("0:18446744073709551615", full + "\n" + client, "PASS"),
             ("18446744073709551628:1", "", "PASS"),
             ("0:18446744073709551616", "", "PASS"),
-            ("all", full + "\n" + client, "PASS"),
+            ("all", full + "\n" + client.replace("e2e_all", "e2e_capture"), "PASS"),
             ("all", full, "FAIL(rows)"),
             ("13:1", "", "PASS"),
         )
@@ -776,17 +857,35 @@ class KnownFailRowsTests(unittest.TestCase):
 
 
 class ChristmasFixtureTests(unittest.TestCase):
-    def test_world_seam_passes_normalized_row_batch_to_journeys(self):
+    def test_world_seam_passes_normalized_row_batch_and_clock_evidence(self):
         script = r"""
 set -Eeuo pipefail
-GAME_SOURCE=$PWD; NODE_BOOT_LIBTEST=$1
+GAME_SOURCE=$PWD; NODE_BOOT_LIBTEST=$1; node_log="$PWD/node.log"
 export OTERYN_E2E_ROW_BATCH=$2
+unset OTERYN_QUALIFICATION_CLOCK_FILE NODE_BOOT_STEP_CLOCK_LOG
+if [[ "$3" == clock ]]; then
+  export OTERYN_QUALIFICATION_CLOCK_FILE="$PWD/qualification-clock"
+fi
 NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0; NODE_BOOT_LIFECYCLE=native_reference
 BASE=/x; MAP_REVISION=m; WP5_PKI=/x; ADMIN_URL=u; WORLD_ID=w; CHANNEL_ID=c; WP5_PORT=1
 ACCOUNT_ID=a; SECOND_ACCOUNT_ID=b; FRESH_KEY_ID=f; FRESH_SEED_HEX=s
 RECOVERY_KEY_ID=r; RECOVERY_SEED_HEX=t
 PACKET_ACCOUNT_ID=p; SECOND_PACKET_ACCOUNT_ID=q; LIGHT_ACCOUNT_ID=l
-W10_ACCOUNT_ID=w10; C16C_ACCOUNT_ID=c16c; G17_ACCOUNT=g17; G01_ACCOUNT=g01
+W10_ACCOUNT_ID=w10; C16C_ACCOUNT_ID=c16c; G17_ACCOUNT=g17; G01_ACCOUNT=g01; G23_ACCOUNT=g23
+C20D_ACCOUNT=c20d; E03_CLIENT_ACCOUNT=e03; I08_ACCOUNT=i08; C20B_ACCOUNT=c20b; I17_ACCOUNT=i17; P22D_CLIENT_ACCOUNT=p22dclient
+G02_ACCOUNT=g02
+W02_ACCOUNT=w02; W03_ACCOUNT=w03; W13_ACCOUNT=w13; W23_ACCOUNT=w23; W15D_ACCOUNT=w15d; W21_ACCOUNT=w21
+C11_ACCOUNT_ID=c11; P04_ACCOUNT_ID=p04; P04_399_ACCOUNT_ID=p04399; P04_400_ACCOUNT_ID=p04400
+C05_EXIVA_ACCOUNT=c05exiva; C05_TARGET_ACCOUNT=c05target; C06_CASTER_ACCOUNT=c06caster
+E2EF5_CASTER_ACCOUNT=e2ef5caster; C17D_ACCOUNT=c17d; C20A_ACCOUNT=c20a; P10_ACCOUNT=p10; W09_ACCOUNT=w09; W15C_ACCOUNT=w15c; C19B_SORCERER_ACCOUNT=c19b_sorcerer; C19B_DRUID_ACCOUNT=c19b_druid; C19B_PALADIN_ACCOUNT=c19b_paladin; C19B_KNIGHT_ACCOUNT=c19b_knight; C19B_MONK_ACCOUNT=c19b_monk; C07_ACCOUNT=c07
+C02_SORCERER_ACCOUNT=c02s; C02_DRUID_ACCOUNT=c02d; C08_ACCOUNT=c08; C10_ACCOUNT=c10; C17B_ACCOUNT=c17b
+P17_CASTER_ACCOUNT=p17; P06_ACCOUNT=p06; P01_ACCOUNT=p01; P22D_ACCOUNT=p22d; P07_ACCOUNT=p07; P02_ACCOUNT=p02; P18_ACCOUNT=p18
+S13_CASTER_ACCOUNT=s13caster
+S13C_ACCOUNT=s13c; W11_CLIENT_ACCOUNT=w11_client; M11A_ACCOUNT=m11a; M11A_CLIENT_ACCOUNT=m11a_client; M11B_ACCOUNT=m11b; M11B_CLIENT_ACCOUNT=m11b_client; I19_ACCOUNT=i19; S04C_ACCOUNT=s04c; S04C_CLIENT_ACCOUNT=s04c_client
+S16B_CLIENT_ACCOUNT=s16b_client; S04B_FIRST_ACCOUNT=s04b_first; S04B_SECOND_ACCOUNT=s04b_second
+C13_OWNER_ACCOUNT=c13_owner; M01_WALKER_ACCOUNT=m01_walker; M01_PEER_ACCOUNT=m01_peer; C03_CLIENT_ACCOUNT=c03_client; C03_KNIGHT_ACCOUNT=c03_knight; C03_SORCERER_ACCOUNT=c03_sorcerer; C20A_CLIENT_ACCOUNT=c20a_client; E05_SELLER_ACCOUNT=e05_seller; E05_BUYER_ACCOUNT=e05_buyer; E04_FIRST_ACCOUNT=e04_first; E04_SECOND_ACCOUNT=e04_second; P14_CLIENT_ACCOUNT=p14_client
+C17A_CLIENT_ACCOUNT=c17a_client; C17B_CLIENT_ACCOUNT=c17b_client; C17D_CLIENT_ACCOUNT=c17d_client; S13_CLIENT_CASTER_ACCOUNT=s13_client_caster; S05_BIDDER_ACCOUNT=s05_bidder; N04_REPORTER_ACCOUNT=n04_reporter
+C06_PEER_ACCOUNT=c06peer; C12_MONK_ACCOUNT=c12monk; G13_MONK_ACCOUNT=g13monk; WORK=$PWD
 EXTRA_WORLD_ACCOUNTS=(e); NODE_GAMEPLAY_ENV=(); NODE_CLOCK_FEATURES=(); NODE_SPAWN_FEATURES=()
 declare -A STATUS=()
 # run.sh sets w11_rows before seam_stages; this fixture selects no W11 row.
@@ -802,33 +901,41 @@ sleep() { :; }
             executable.write_text(
                 '#!/bin/bash\ncase "$1" in\n'
                 '  *qualification_spawn_transaction*) echo "test result: ok. 1 passed; 0 failed; 0 ignored;" ;;\n'
-                '  *) echo "batch=${OTERYN_E2E_ROW_BATCH-unset}" ;;\nesac\n'
+                '  *) echo "batch=${OTERYN_E2E_ROW_BATCH-unset} g23=${NODE_BOOT_G23_ACCOUNT-unset}'
+                ' step_log=${NODE_BOOT_STEP_CLOCK_LOG-unset}" ;;\nesac\n'
             )
             executable.chmod(0o700)
-            for batch, expected in (
-                ("+12:+1", "12:1"),
-                ("0:18446744073709551615", "0:18446744073709551615"),
+            for batch, expected, clock, step_log in (
+                ("+12:+1", "12:1", "no-clock", "unset"),
+                (
+                    "0:18446744073709551615",
+                    "0:18446744073709551615",
+                    "clock",
+                    str(Path(work, "node.log")),
+                ),
             ):
                 with self.subTest(batch=batch):
                     result = subprocess.run(
-                        ["bash", "-c", script, "w19a", executable, batch],
+                        ["bash", "-c", script, "w19a", executable, batch, clock],
                         cwd=work,
                         capture_output=True,
                         text=True,
                         check=True,
                     )
                     self.assertEqual(
-                        result.stdout.splitlines()[-1], f"batch={expected}"
+                        result.stdout.splitlines()[-1],
+                        f"batch={expected} g23=g23 step_log={step_log}",
                     )
 
     def test_assignment_waits_for_rendered_christmas_epoch(self):
         script = r"""
 set -Eeuo pipefail
-GAME_SOURCE=$1; node_log=$2
+GAME_SOURCE=$1; node_log=$2; WORK=${2%/*}; NODE_PID=1
 NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0; NODE_BOOT_UNPRIVILEGED=0
+WORLD_REGIONS=126,125
 NODE_BOOT_E2E_ONLY=rows; OTERYN_E2E_ROW_BATCH=12:1
 BASE=$GAME_SOURCE; SERVICE_UID=123; WORLD_ID=world; CHANNEL_ID=channel
-WORLD_DIGEST=digest; MAP_REVISION=revision; NODE_ACTIVATION_WAIT_SECONDS=1
+WORLD_DIGEST=digest; MAP_REVISION=revision; NODE_ACTIVATION_WAIT_SECONDS=5
 node_field() { echo value; }
 remember() { printf '%s=%s\n' "$1" "$2"; }
 ops() { case "$*" in *ungranted.json*|*content-stale.json*) return 6 ;; esac; }
@@ -837,7 +944,9 @@ assignment_report_args() { :; }
 psql_admin() {
     case "$(cat)" in
         "PREPARE node_boot_christmas"*) echo 1 ;;
+        "PREPARE node_boot_seasonal_raid"*) echo true ;;
         "PREPARE node_boot_world_epoch"*) printf 'f\nf\n' ;;
+        "SELECT EXISTS ("*) echo t ;;
         "SELECT count(*)"*) echo 1 ;;
         *) return 1 ;;
     esac
@@ -857,8 +966,13 @@ sleep() { :; }
             function(name)
             for name in (
                 "node_boot_row_selection",
-                "w19a_rows",
+                "christmas_rows",
+                "node_exited",
+                "node_running",
                 "await_log",
+                "assert_ready_activation",
+                "soulpit_instance_enabled",
+                "retire_seasonal_raid",
                 "node_complete_assignment",
             )
         )
@@ -873,8 +987,7 @@ sleep() { :; }
             ):
                 with self.subTest(detail=detail):
                     log.write_text(
-                        "event=content_activated detail=activation_sequence=1 \n"
-                        "event=readiness detail=ready=true\n" + calendar + detail + "\n"
+                        ready_log() + calendar + detail + "\n"
                     )
                     result = subprocess.run(
                         [
@@ -913,7 +1026,7 @@ sleep() { :; }
                 "trap 'echo \"${result:-}\"' EXIT",
                 'stage() { echo "ran $1"; }',
                 function("node_boot_row_selection"),
-                function("w19a_rows"),
+                function("christmas_rows"),
                 dispatch,
                 "fi",
             )
@@ -923,6 +1036,8 @@ sleep() { :; }
             ("13:1", "", True),
             ("12:1", "", False),
             ("216:1", "", False),
+            ("265:1", "", False),
+            ("332:1", "", False),
             ("+12:1", "", False),
             ("0:18446744073709551615", "", False),
             ("12:1", "christmas_epoch_1", True),

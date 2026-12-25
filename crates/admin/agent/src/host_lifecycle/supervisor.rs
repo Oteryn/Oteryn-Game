@@ -1,6 +1,6 @@
 //! One root-supervisor connection dispatched by systemd socket activation.
 
-use super::{HostExecutor, Refusal, RuntimeTarget, unix_now};
+use super::{HostExecutor, NodeStore, Refusal, RuntimeTarget, unix_now};
 use crate::policy::{Signer, timestamp};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt, OpenOptionsSyncExt};
@@ -25,6 +25,7 @@ use std::{
 use tokio::net::UnixStream;
 
 use super::journal::Journal;
+use super::machine::LocalMachine;
 use super::socket::{RelayPeer, SocketError, read_request, serve_request};
 
 const STATE_DIRECTORY: &str = "/var/lib/oteryn-host-supervisor";
@@ -52,6 +53,8 @@ struct SupervisorConfig {
     revocations_valid_until: String,
     receipt_key_id: HostId,
     runtime_target: RuntimeTarget,
+    #[serde(default)]
+    node_store: Option<NodeStore>,
     postgres_socket: PathBuf,
     postgres_user: String,
     postgres_database: String,
@@ -250,7 +253,8 @@ async fn serve_connection(
             PgConnectOptions::new()
                 .socket(&config.postgres_socket)
                 .username(&config.postgres_user)
-                .database(&config.postgres_database),
+                .database(&config.postgres_database)
+                .options([("jit", "off")]),
         );
     let receipt = receipt_key()?;
     let receipt_id = serde_json::to_value(&config.receipt_key_id)?;
@@ -275,13 +279,16 @@ async fn serve_connection(
         state_directory.into(),
         config.receipt_key_id,
         receipt,
-        config.runtime_target,
-        read_pool,
+        LocalMachine {
+            target: config.runtime_target,
+            read_pool,
+            // This process is the fixed root supervisor from the unit file. The
+            // unprivileged relay has only access to the peer-checked socket.
+            use_sudo: false,
+            store: config.node_store,
+        },
         journal,
     )?;
-    // This process is the fixed root supervisor from the unit file. The
-    // unprivileged relay has only access to the peer-checked socket.
-    executor.machine.use_sudo = false;
     serve_request(connection, &mut executor, &bytes, |wire| {
         authority.verification(wire)
     })

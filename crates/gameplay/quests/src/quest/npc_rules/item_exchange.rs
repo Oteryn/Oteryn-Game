@@ -34,6 +34,7 @@ impl NpcRuleCatalog {
                     | NpcRuleGuard::StorageTime { .. }
                     | NpcRuleGuard::CalendarMonth { .. }
                     | NpcRuleGuard::CalendarWindow { .. }
+                    | NpcRuleGuard::HourlyWindow { .. }
                     | NpcRuleGuard::Level { .. }
                     | NpcRuleGuard::Vocation { .. }
                     | NpcRuleGuard::Premium { .. }
@@ -47,7 +48,7 @@ impl NpcRuleCatalog {
                     } => {
                         keys.insert(item.clone());
                         // An item can qualify a topic without being consumed.
-                        items |= npc == "oteryn:npc.noodles";
+                        items |= matches!(npc, "oteryn:npc.eshaya" | "oteryn:npc.noodles");
                     }
                     NpcRuleGuard::Money {
                         amount: 5,
@@ -78,7 +79,18 @@ impl NpcRuleCatalog {
                     | NpcRuleEffect::SetTopic { .. }
                     | NpcRuleEffect::EndConversation { .. }
                     | NpcRuleEffect::Experience { .. }
+                    | NpcRuleEffect::DamagePlayer { .. }
                     | NpcRuleEffect::Achievement { .. } => {}
+                    // Transit uses the dedicated placement proof and is never
+                    // evaluated by the plain inventory planner.
+                    NpcRuleEffect::Teleport { .. } => {}
+                    NpcRuleEffect::MagicEffect { effect }
+                        if effect == "CONST_ME_TELEPORT"
+                            && rule
+                                .effects
+                                .iter()
+                                .any(|effect| matches!(effect, NpcRuleEffect::Teleport { .. })) => {
+                    }
                     NpcRuleEffect::Outfit { .. } | NpcRuleEffect::OutfitAddon { .. } => {
                         items = true;
                     }
@@ -224,11 +236,13 @@ impl NpcRuleCatalog {
                     | NpcRuleGuard::StorageTime { .. }
                     | NpcRuleGuard::CalendarMonth { .. }
                     | NpcRuleGuard::CalendarWindow { .. }
+                    | NpcRuleGuard::HourlyWindow { .. }
                     | NpcRuleGuard::Level { .. }
                     | NpcRuleGuard::Vocation { .. }
                     | NpcRuleGuard::Premium { .. }
                     | NpcRuleGuard::Outfit { .. }
-                    | NpcRuleGuard::Sex { .. } => {}
+                    | NpcRuleGuard::Sex { .. }
+                    | NpcRuleGuard::CyclopediaAreas { .. } => {}
                     NpcRuleGuard::Item {
                         item,
                         subtype: None,
@@ -252,9 +266,17 @@ impl NpcRuleCatalog {
         &self,
         input: &NpcRuleInput<'_>,
     ) -> Result<Option<NpcRulePlan>, NpcRuleError> {
+        self.plan_outfit_exchange_with_areas(input, None)
+    }
+
+    pub fn plan_outfit_exchange_with_areas(
+        &self,
+        input: &NpcRuleInput<'_>,
+        completed_areas: Option<&BTreeSet<u32>>,
+    ) -> Result<Option<NpcRulePlan>, NpcRuleError> {
         self.outfit_exchange_keys(input.npc)
             .ok_or_else(|| NpcRuleError::MissingNativeResolution("outfit source custody".into()))?;
-        let plan = evaluate::plan(self, input, &BTreeMap::new(), false)?;
+        let plan = evaluate::plan_with_areas(self, input, false, completed_areas)?;
         if let Some(plan) = &plan {
             let gifts = plan
                 .effects
@@ -284,6 +306,7 @@ fn outfit_effect_owned(effect: &NpcRuleEffect) -> bool {
         | NpcRuleEffect::SetTopic { .. }
         | NpcRuleEffect::EndConversation { .. }
         | NpcRuleEffect::Experience { .. }
+        | NpcRuleEffect::Achievement { .. }
         | NpcRuleEffect::Outfit { .. }
         | NpcRuleEffect::OutfitAddon { .. }
         | NpcRuleEffect::TakeItem {

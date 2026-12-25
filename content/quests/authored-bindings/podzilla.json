@@ -1,0 +1,1355 @@
+{
+  "schema": 1,
+  "quests": [
+    {
+      "quest": "oteryn:quest.authored.podzilla_quest",
+      "recipe_sha256": "183768da3a837764f9bf92036b3663326290939dfd4819fdb3851e24d5ff7756",
+      "sources": [
+        "content/quests/definitions/quests-00300-00351.json",
+        "https://www.tibiawiki.com.br/index.php?oldid=445577",
+        "https://tibia.fandom.com/index.php?curid=106903&oldid=1106090",
+        "content/world/placements/region-z06-x129-y124.b3",
+        "content/world/placements/region-z06-x132-y124.b3",
+        "content/world/placements/region-z07-x132-y125.b3",
+        "content/world/placements/region-z08-x132-y125.b3",
+        "content/world/placements/region-z09-x132-y124.b3",
+        "content/world/placements/region-z10-x132-y124.b3",
+        "content/world/placements/region-z11-x132-y124.b3"
+      ],
+      "admission": {
+        "minimum_level": 300,
+        "premium": true
+      },
+      "tracks": [
+        {
+          "key": "oteryn:quest-progress/podzilla/journey",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 15
+        },
+        {
+          "key": "oteryn:quest-progress/podzilla/cuts",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 10
+        },
+        {
+          "key": "oteryn:quest-progress/podzilla/bloom-defense",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 100
+        },
+        {
+          "key": "oteryn:quest-progress/podzilla/dew",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 99
+        },
+        {
+          "key": "oteryn:quest-progress/podzilla/sprout-defense",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 100
+        },
+        {
+          "key": "oteryn:quest-progress/podzilla/cocoons",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 20
+        },
+        {
+          "key": "oteryn:quest-progress/podzilla/generator",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/podzilla/rootkraken",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        }
+      ],
+      "stages": [
+        {
+          "key": "expedition",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/podzilla/expedition",
+              "quest": "oteryn:quest.authored.podzilla_quest",
+              "npc": "oteryn:npc.gunther",
+              "keywords": [
+                "stopped"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/podzilla/journey",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Captain Seahorse is expecting you."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?oldid=445577",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gunther.lua:65-74"
+              ]
+            }
+          }
+        },
+        {
+          "key": "passage",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/podzilla/passage",
+              "quest": "oteryn:quest.authored.podzilla_quest",
+              "npc": "oteryn:npc.captain_seahorse",
+              "keywords": [
+                "gunther"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/podzilla/journey",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Use the deck planks beside me to board the expedition."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?oldid=445577",
+                "https://tibia.fandom.com/index.php?curid=106903&oldid=1106090"
+              ]
+            }
+          }
+        },
+        {
+          "key": "landfall",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/podzilla/landfall",
+              "quest": "oteryn:quest.authored.podzilla_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33175,
+                  "y": 31764,
+                  "floor": -6
+                },
+                "appearance": 408,
+                "action": null,
+                "unique": null,
+                "native": {
+                  "position": {
+                    "x": 33175,
+                    "y": 31764,
+                    "floor": -6
+                  },
+                  "appearance": 408,
+                  "ordinal": 0
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/podzilla/journey",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 3
+                }
+              ],
+              "teleport": {
+                "x": 33832,
+                "y": 32014,
+                "floor": -7
+              },
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?oldid=445577",
+                "https://tibia.fandom.com/index.php?curid=106903&oldid=1106090",
+                "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/25/definition/recipe:sha256:183768da3a837764f9bf92036b3663326290939dfd4819fdb3851e24d5ff7756"
+              ],
+              "requires_world_admission": true
+            }
+          }
+        },
+        {
+          "key": "clues",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/podzilla/clues",
+              "quest": "oteryn:quest.authored.podzilla_quest",
+              "npc": "oteryn:npc.atui",
+              "keywords": [
+                "help"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/podzilla/journey",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 4
+                }
+              ],
+              "take": [],
+              "give": {
+                "item": "oteryn:item.tibia.i48510",
+                "count": 1
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Eat the Demon Root to understand the plant people."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?oldid=445577",
+                "https://tibia.fandom.com/index.php?curid=106903&oldid=1106090"
+              ]
+            }
+          }
+        },
+        {
+          "key": "demon-root",
+          "completes": false,
+          "trigger": {
+            "kind": "carried_use",
+            "callback": {
+              "key": "oteryn:quest-reward/podzilla/demon-root",
+              "quest": "oteryn:quest.authored.podzilla_quest",
+              "npc": "oteryn:npc.atui",
+              "keywords": [],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/podzilla/journey",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 5
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i48510",
+                  "count": 1
+                }
+              ],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "You can now understand the plant people."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?oldid=445577",
+                "https://tibia.fandom.com/index.php?curid=106903&oldid=1106090"
+              ],
+              "carried_item": "oteryn:item.tibia.i48510"
+            }
+          }
+        },
+        {
+          "key": "blossom",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/podzilla/blossom",
+              "quest": "oteryn:quest.authored.podzilla_quest",
+              "npc": "oteryn:npc.two_lips",
+              "keywords": [
+                "worth"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/podzilla/journey",
+                  "minimum": 5,
+                  "maximum": 5,
+                  "set": 6
+                }
+              ],
+              "take": [],
+              "give": {
+                "item": "oteryn:item.tibia.i48413",
+                "count": 1
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Defeat the root guards, then cut the exposed roots with this sickle."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?oldid=445577",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/two_lips.lua:54-65"
+              ]
+            }
+          }
+        },
+        {
+          "key": "roots-entry",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/podzilla/roots-entry",
+              "quest": "oteryn:quest.authored.podzilla_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33848,
+                  "y": 32060,
+                  "floor": -8
+                },
+                "appearance": 4579,
+                "action": null,
+                "unique": null,
+                "native": {
+                  "position": {
+                    "x": 33848,
+                    "y": 32060,
+                    "floor": -8
+                  },
+                  "appearance": 4579,
+                  "ordinal": 1
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [],
+              "teleport": null,
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?oldid=445577",
+                "https://tibia.fandom.com/index.php?curid=106903&oldid=1106090",
+                "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/25/definition/recipe:sha256:183768da3a837764f9bf92036b3663326290939dfd4819fdb3851e24d5ff7756"
+              ],
+              "effects": {
+                "encounter": {
+                  "minimum_level": 300,
+                  "phase": "podzilla_roots",
+                  "players": [
+                    {
+                      "from": {
+                        "x": 33847,
+                        "y": 32060,
+                        "floor": -8
+                      },
+                      "to": {
+                        "x": 33848,
+                        "y": 32063,
+                        "floor": -8
+                      }
+                    }
+                  ],
+                  "monsters": [
+                    {
+                      "creature": "oteryn:creature.rootthing_nutshell",
+                      "position": {
+                        "x": 33846,
+                        "y": 32061,
+                        "floor": -8
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.rootthing_nutshell",
+                      "position": {
+                        "x": 33847,
+                        "y": 32061,
+                        "floor": -8
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.rootthing_nutshell",
+                      "position": {
+                        "x": 33848,
+                        "y": 32061,
+                        "floor": -8
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.rootthing_nutshell",
+                      "position": {
+                        "x": 33843,
+                        "y": 32062,
+                        "floor": -8
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.rootthing_nutshell",
+                      "position": {
+                        "x": 33844,
+                        "y": 32062,
+                        "floor": -8
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.rootthing_nutshell",
+                      "position": {
+                        "x": 33845,
+                        "y": 32062,
+                        "floor": -8
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.rootthing_nutshell",
+                      "position": {
+                        "x": 33846,
+                        "y": 32062,
+                        "floor": -8
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.rootthing_nutshell",
+                      "position": {
+                        "x": 33847,
+                        "y": 32062,
+                        "floor": -8
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.rootthing_nutshell",
+                      "position": {
+                        "x": 33848,
+                        "y": 32062,
+                        "floor": -8
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.rootthing_nutshell",
+                      "position": {
+                        "x": 33849,
+                        "y": 32062,
+                        "floor": -8
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.rootthing_nutshell",
+                      "position": {
+                        "x": 33845,
+                        "y": 32063,
+                        "floor": -8
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.rootthing_nutshell",
+                      "position": {
+                        "x": 33846,
+                        "y": 32063,
+                        "floor": -8
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.rootthing_nutshell",
+                      "position": {
+                        "x": 33847,
+                        "y": 32063,
+                        "floor": -8
+                      }
+                    }
+                  ],
+                  "room_min": {
+                    "x": 33843,
+                    "y": 32061,
+                    "floor": -8
+                  },
+                  "room_max": {
+                    "x": 33850,
+                    "y": 32064,
+                    "floor": -8
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "cut-roots",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/podzilla/cut-roots",
+              "quest": "oteryn:quest.authored.podzilla_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33850,
+                  "y": 32061,
+                  "floor": -8
+                },
+                "appearance": 10856,
+                "action": null,
+                "unique": null,
+                "native": {
+                  "position": {
+                    "x": 33850,
+                    "y": 32061,
+                    "floor": -8
+                  },
+                  "appearance": 10856,
+                  "ordinal": 1
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/podzilla/journey",
+                  "minimum": 6,
+                  "maximum": 6,
+                  "set": 6,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/podzilla/cuts",
+                  "minimum": 0,
+                  "maximum": 9,
+                  "set": 1,
+                  "increment": true
+                }
+              ],
+              "teleport": null,
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?oldid=445577",
+                "https://tibia.fandom.com/index.php?curid=106903&oldid=1106090",
+                "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/25/definition/recipe:sha256:183768da3a837764f9bf92036b3663326290939dfd4819fdb3851e24d5ff7756"
+              ],
+              "requires_world_admission": true,
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i48413",
+                "count": 1,
+                "replacement": null,
+                "target_replacement": null,
+                "reusable": true,
+                "selected_instance": true
+              },
+              "success_message": "You cut the exposed root."
+            }
+          }
+        },
+        {
+          "key": "bloom",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/podzilla/bloom",
+              "quest": "oteryn:quest.authored.podzilla_quest",
+              "npc": "oteryn:npc.two_lips",
+              "keywords": [
+                "worth"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/podzilla/journey",
+                  "minimum": 6,
+                  "maximum": 6,
+                  "set": 7
+                },
+                {
+                  "track": "oteryn:quest-progress/podzilla/cuts",
+                  "minimum": 10,
+                  "maximum": 10,
+                  "set": 10,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Use the garden forcefield and protect the Bloom from the beetles."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?oldid=445577",
+                "https://tibia.fandom.com/index.php?curid=106903&oldid=1106090"
+              ]
+            }
+          }
+        },
+        {
+          "key": "bloom-entry",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/podzilla/bloom-entry",
+              "quest": "oteryn:quest.authored.podzilla_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33836,
+                  "y": 31982,
+                  "floor": -6
+                },
+                "appearance": 34111,
+                "action": null,
+                "unique": null,
+                "native": {
+                  "position": {
+                    "x": 33836,
+                    "y": 31982,
+                    "floor": -6
+                  },
+                  "appearance": 34111,
+                  "ordinal": 3
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/podzilla/journey",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 8
+                }
+              ],
+              "teleport": {
+                "x": 33838,
+                "y": 31989,
+                "floor": -6
+              },
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?oldid=445577",
+                "https://tibia.fandom.com/index.php?curid=106903&oldid=1106090",
+                "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/25/definition/recipe:sha256:183768da3a837764f9bf92036b3663326290939dfd4819fdb3851e24d5ff7756"
+              ],
+              "requires_world_admission": true
+            }
+          }
+        },
+        {
+          "key": "bloom-defense",
+          "completes": false,
+          "trigger": {
+            "kind": "kill",
+            "counter": {
+              "key": "oteryn:quest-transition/native-kills/podzilla-bloom-defense",
+              "creature": "oteryn:creature.herd_weevil",
+              "gate": "oteryn:quest-progress/podzilla/journey",
+              "gate_value": 8,
+              "track": "oteryn:quest-progress/podzilla/bloom-defense",
+              "maximum": 100,
+              "death_area": {
+                "minimum": [
+                  33790,
+                  31955,
+                  6
+                ],
+                "maximum": [
+                  33920,
+                  32100,
+                  6
+                ]
+              },
+              "advance_gate_to": 9
+            }
+          }
+        },
+        {
+          "key": "soothe-heart",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/podzilla/soothe-heart",
+              "quest": "oteryn:quest.authored.podzilla_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33881,
+                  "y": 31981,
+                  "floor": -9
+                },
+                "appearance": 45317,
+                "action": null,
+                "unique": null,
+                "native": {
+                  "position": {
+                    "x": 33881,
+                    "y": 31981,
+                    "floor": -9
+                  },
+                  "appearance": 45317,
+                  "ordinal": 0
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/podzilla/journey",
+                  "minimum": 9,
+                  "maximum": 9,
+                  "set": 9,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/podzilla/dew",
+                  "minimum": 0,
+                  "maximum": 98,
+                  "set": 1,
+                  "increment": true
+                }
+              ],
+              "teleport": null,
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?oldid=445577",
+                "https://tibia.fandom.com/index.php?curid=106903&oldid=1106090",
+                "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/25/definition/recipe:sha256:183768da3a837764f9bf92036b3663326290939dfd4819fdb3851e24d5ff7756"
+              ],
+              "requires_world_admission": true,
+              "success_message": "The dew soothed the burning heart."
+            }
+          }
+        },
+        {
+          "key": "sprout",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/podzilla/sprout",
+              "quest": "oteryn:quest.authored.podzilla_quest",
+              "npc": "oteryn:npc.sprout_sentinel",
+              "keywords": [
+                "help"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/podzilla/journey",
+                  "minimum": 9,
+                  "maximum": 9,
+                  "set": 10
+                },
+                {
+                  "track": "oteryn:quest-progress/podzilla/dew",
+                  "minimum": 99,
+                  "maximum": 99,
+                  "set": 99,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Protect the sprouts from the Rootthing Bug Trackers. Then find the cocoons."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?oldid=445577",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sprout_sentinel.lua:53-63"
+              ]
+            }
+          }
+        },
+        {
+          "key": "sprout-defense",
+          "completes": false,
+          "trigger": {
+            "kind": "kill",
+            "counter": {
+              "key": "oteryn:quest-transition/native-kills/podzilla-sprout-defense",
+              "creature": "oteryn:creature.rootthing_bug_tracker",
+              "gate": "oteryn:quest-progress/podzilla/journey",
+              "gate_value": 10,
+              "track": "oteryn:quest-progress/podzilla/sprout-defense",
+              "maximum": 100,
+              "death_area": {
+                "minimum": [
+                  33790,
+                  31955,
+                  9
+                ],
+                "maximum": [
+                  33920,
+                  32100,
+                  9
+                ]
+              },
+              "advance_gate_to": 11
+            }
+          }
+        },
+        {
+          "key": "cocoons",
+          "completes": false,
+          "trigger": {
+            "kind": "kill",
+            "counter": {
+              "key": "oteryn:quest-transition/native-kills/podzilla-cocoons",
+              "creature": "oteryn:creature.rootthing_cocoon",
+              "gate": "oteryn:quest-progress/podzilla/journey",
+              "gate_value": 11,
+              "track": "oteryn:quest-progress/podzilla/cocoons",
+              "maximum": 20,
+              "death_area": {
+                "minimum": [
+                  33790,
+                  31955,
+                  8
+                ],
+                "maximum": [
+                  33920,
+                  32100,
+                  9
+                ]
+              },
+              "advance_gate_to": 12
+            }
+          }
+        },
+        {
+          "key": "coin-toss-entry",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/podzilla/coin-toss-entry",
+              "quest": "oteryn:quest.authored.podzilla_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33848,
+                  "y": 31986,
+                  "floor": -10
+                },
+                "appearance": 34111,
+                "action": null,
+                "unique": null,
+                "native": {
+                  "position": {
+                    "x": 33848,
+                    "y": 31986,
+                    "floor": -10
+                  },
+                  "appearance": 34111,
+                  "ordinal": 1
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [],
+              "teleport": null,
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?oldid=445577",
+                "https://tibia.fandom.com/index.php?curid=106903&oldid=1106090",
+                "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/25/definition/recipe:sha256:183768da3a837764f9bf92036b3663326290939dfd4819fdb3851e24d5ff7756"
+              ],
+              "effects": {
+                "encounter": {
+                  "minimum_level": 300,
+                  "phase": "podzilla_coin_toss",
+                  "players": [
+                    {
+                      "from": {
+                        "x": 33847,
+                        "y": 31987,
+                        "floor": -10
+                      },
+                      "to": {
+                        "x": 33847,
+                        "y": 31990,
+                        "floor": -10
+                      }
+                    }
+                  ],
+                  "monsters": [
+                    {
+                      "creature": "oteryn:creature.quara_looter",
+                      "position": {
+                        "x": 33846,
+                        "y": 31992,
+                        "floor": -10
+                      }
+                    }
+                  ],
+                  "room_min": {
+                    "x": 33844,
+                    "y": 31989,
+                    "floor": -10
+                  },
+                  "room_max": {
+                    "x": 33850,
+                    "y": 31997,
+                    "floor": -10
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "coin-toss",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/podzilla/coin-toss",
+              "quest": "oteryn:quest.authored.podzilla_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33848,
+                  "y": 31994,
+                  "floor": -10
+                },
+                "appearance": 33017,
+                "action": null,
+                "unique": null,
+                "native": {
+                  "position": {
+                    "x": 33848,
+                    "y": 31994,
+                    "floor": -10
+                  },
+                  "appearance": 33017,
+                  "ordinal": 1
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/podzilla/journey",
+                  "minimum": 12,
+                  "maximum": 12,
+                  "set": 13
+                }
+              ],
+              "teleport": null,
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?oldid=445577",
+                "https://tibia.fandom.com/index.php?curid=106903&oldid=1106090",
+                "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/25/definition/recipe:sha256:183768da3a837764f9bf92036b3663326290939dfd4819fdb3851e24d5ff7756"
+              ],
+              "requires_world_admission": true,
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i3031",
+                "count": 1,
+                "replacement": null,
+                "target_replacement": null,
+                "reusable": false,
+                "selected_instance": true
+              },
+              "success_message": "The generator fails. The passage below is open."
+            }
+          }
+        },
+        {
+          "key": "descent",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/podzilla/descent",
+              "quest": "oteryn:quest.authored.podzilla_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33849,
+                  "y": 31998,
+                  "floor": -10
+                },
+                "appearance": 469,
+                "action": null,
+                "unique": null,
+                "native": {
+                  "position": {
+                    "x": 33849,
+                    "y": 31998,
+                    "floor": -10
+                  },
+                  "appearance": 469,
+                  "ordinal": 0
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/podzilla/journey",
+                  "minimum": 13,
+                  "maximum": 13,
+                  "set": 13,
+                  "read_only": true
+                }
+              ],
+              "teleport": {
+                "x": 33854,
+                "y": 31983,
+                "floor": -11
+              },
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?oldid=445577",
+                "https://tibia.fandom.com/index.php?curid=106903&oldid=1106090",
+                "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/25/definition/recipe:sha256:183768da3a837764f9bf92036b3663326290939dfd4819fdb3851e24d5ff7756"
+              ]
+            }
+          }
+        },
+        {
+          "key": "rootkraken-entry",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/podzilla/rootkraken-entry",
+              "quest": "oteryn:quest.authored.podzilla_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33855,
+                  "y": 31984,
+                  "floor": -11
+                },
+                "appearance": 34111,
+                "action": null,
+                "unique": null,
+                "native": {
+                  "position": {
+                    "x": 33855,
+                    "y": 31984,
+                    "floor": -11
+                  },
+                  "appearance": 34111,
+                  "ordinal": 1
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [],
+              "teleport": null,
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?oldid=445577",
+                "https://tibia.fandom.com/index.php?curid=106903&oldid=1106090",
+                "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/25/definition/recipe:sha256:183768da3a837764f9bf92036b3663326290939dfd4819fdb3851e24d5ff7756"
+              ],
+              "effects": {
+                "encounter": {
+                  "minimum_level": 300,
+                  "phase": "podzilla_rootkraken",
+                  "players": [
+                    {
+                      "from": {
+                        "x": 33854,
+                        "y": 31983,
+                        "floor": -11
+                      },
+                      "to": {
+                        "x": 33853,
+                        "y": 31983,
+                        "floor": -11
+                      }
+                    }
+                  ],
+                  "monsters": [
+                    {
+                      "creature": "oteryn:creature.the_rootkraken",
+                      "position": {
+                        "x": 33850,
+                        "y": 31983,
+                        "floor": -11
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.doctor_marrow",
+                      "position": {
+                        "x": 33850,
+                        "y": 31986,
+                        "floor": -11
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.quara_raider",
+                      "position": {
+                        "x": 33852,
+                        "y": 31985,
+                        "floor": -11
+                      }
+                    }
+                  ],
+                  "room_min": {
+                    "x": 33847,
+                    "y": 31983,
+                    "floor": -11
+                  },
+                  "room_max": {
+                    "x": 33853,
+                    "y": 31986,
+                    "floor": -11
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "final-generator",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/podzilla/final-generator",
+              "quest": "oteryn:quest.authored.podzilla_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33848,
+                  "y": 31983,
+                  "floor": -11
+                },
+                "appearance": 8280,
+                "action": null,
+                "unique": null,
+                "native": {
+                  "position": {
+                    "x": 33848,
+                    "y": 31983,
+                    "floor": -11
+                  },
+                  "appearance": 8280,
+                  "ordinal": 0
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/podzilla/journey",
+                  "minimum": 13,
+                  "maximum": 13,
+                  "set": 13,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/podzilla/generator",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 1
+                }
+              ],
+              "teleport": null,
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?oldid=445577",
+                "https://tibia.fandom.com/index.php?curid=106903&oldid=1106090",
+                "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/25/definition/recipe:sha256:183768da3a837764f9bf92036b3663326290939dfd4819fdb3851e24d5ff7756"
+              ],
+              "requires_world_admission": true,
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i3031",
+                "count": 1,
+                "replacement": null,
+                "target_replacement": null,
+                "reusable": false,
+                "selected_instance": true
+              },
+              "success_message": "The shields around Rootkraken and Doctor Marrow collapse."
+            }
+          }
+        },
+        {
+          "key": "rootkraken",
+          "completes": false,
+          "trigger": {
+            "kind": "kill",
+            "counter": {
+              "key": "oteryn:quest-transition/native-kills/podzilla-rootkraken",
+              "creature": "oteryn:creature.the_rootkraken",
+              "gate": "oteryn:quest-progress/podzilla/journey",
+              "gate_value": 13,
+              "track": "oteryn:quest-progress/podzilla/rootkraken",
+              "maximum": 1,
+              "death_area": {
+                "minimum": [
+                  33847,
+                  31983,
+                  11
+                ],
+                "maximum": [
+                  33853,
+                  31986,
+                  11
+                ]
+              },
+              "advance_gate_to": 14,
+              "encounter_source": "oteryn:quest-callback/podzilla/rootkraken-entry"
+            }
+          }
+        },
+        {
+          "key": "return-to-two-lips",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/podzilla/return-to-two-lips",
+              "quest": "oteryn:quest.authored.podzilla_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33855,
+                  "y": 31983,
+                  "floor": -11
+                },
+                "appearance": 8279,
+                "action": null,
+                "unique": null,
+                "native": {
+                  "position": {
+                    "x": 33855,
+                    "y": 31983,
+                    "floor": -11
+                  },
+                  "appearance": 8279,
+                  "ordinal": 0
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/podzilla/journey",
+                  "minimum": 14,
+                  "maximum": 14,
+                  "set": 14,
+                  "read_only": true
+                }
+              ],
+              "teleport": {
+                "x": 33807,
+                "y": 31981,
+                "floor": -6
+              },
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?oldid=445577",
+                "https://tibia.fandom.com/index.php?curid=106903&oldid=1106090",
+                "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/25/definition/recipe:sha256:183768da3a837764f9bf92036b3663326290939dfd4819fdb3851e24d5ff7756"
+              ]
+            }
+          }
+        },
+        {
+          "key": "leader",
+          "completes": true,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/podzilla/leader",
+              "quest": "oteryn:quest.authored.podzilla_quest",
+              "npc": "oteryn:npc.two_lips",
+              "keywords": [
+                "leader"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/podzilla/journey",
+                  "minimum": 14,
+                  "maximum": 14,
+                  "set": 15
+                }
+              ],
+              "take": [],
+              "give": {
+                "item": "oteryn:item.tibia.i46628",
+                "count": 1
+              },
+              "outfit": {
+                "outfit": "oteryn:outfit.rootwalker",
+                "addons": 0
+              },
+              "achievement": null,
+              "reply": [
+                "<Leader defeated! We save! Receive garment as reward!>"
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?oldid=445577",
+                "https://tibia.fandom.com/index.php?curid=106903&oldid=1106090"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

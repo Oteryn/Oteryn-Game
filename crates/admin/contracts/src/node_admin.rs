@@ -59,6 +59,10 @@ macro_rules! commands {
                 op.validate_target(&request.target).map_err(|_| ErrorCode::AdmInvalidParams)?;
                 op.validate_versioned_params(request.operation_version, &request.params)
                     .map_err(|_| ErrorCode::AdmInvalidParams)?;
+                if matches!(op, Operation::WorldRaidSchedule | Operation::WorldRaidTrigger | Operation::WorldSpawnCreature) {
+                    crate::adm_g13::Command::decode(request)?;
+                }
+                if op == Operation::CharacterOutfitCorrect { crate::gpo_8::validate_controls(request)?; }
                 let decoded = match op {
                     $(Operation::$variant => serde_json::from_value::<$params>(request.params.clone())
                         .map(Self::$variant),)+
@@ -89,10 +93,18 @@ macro_rules! commands {
 commands! {
     CharacterItemCompensate("character.item.compensate"): CompensationParams => CompensationResult,
     CharacterItemConfiscate("character.item.confiscate"): ConfiscationParams => ConfiscationResult,
+    CharacterOutfitCorrect("character.outfit.correct"): OutfitCorrectionParams => OutfitCorrectionResult,
     CharacterRenameStaff("character.rename.staff"): StaffRenameParams => StaffRenameResult,
     CharacterRescueTeleport("character.rescue.teleport"): CharacterRescueParams => CharacterRescueResult,
     CharacterSessionDisconnect("character.session.disconnect"): CharacterDisconnectParams => CharacterDisconnectResult,
     CharacterTransferPlacement("character.transfer.placement"): Box<PlacementParams> => PlacementResult,
+    GuildDisband("guild.disband"): GuildDisbandParams => GuildDisbandResult,
+    GuildMemberRemove("guild.member.remove"): GuildMemberRemoveParams => GuildMemberRemoveResult,
+    GuildRename("guild.rename"): GuildRenameParams => GuildRenameResult,
+    HouseEvict("house.evict"): HouseModerationParams => HouseModerationResult,
+    HouseReset("house.reset"): HouseModerationParams => HouseModerationResult,
+    HouseTransfer("house.transfer"): HouseTransferParams => HouseModerationResult,
+    MarketOfferCancel("market.offer.cancel"): MarketCancelParams => MarketCancelResult,
     NodeDrain("node.drain"): ReadParams => DrainResult,
     PlayerGmGrant("player.gm.grant"): GmGrantParams => NodeGmGrantResult,
     PlayerKick("player.kick"): KickParams => KickResult,
@@ -101,9 +113,13 @@ commands! {
     PlayerTeleport("player.teleport"): TeleportParams => TeleportResult,
     WorldBroadcast("world.broadcast"): MessageParams => BroadcastResult,
     WorldBroadcastPublish("world.broadcast.publish"): BroadcastPublishParams => BroadcastPublishResult,
+    WorldMaintenanceControl("world.maintenance.control"): MaintenanceParams => MaintenanceResult,
     WorldMotdSet("world.motd.set"): MotdParams => MotdResult,
+    WorldRaidSchedule("world.raid.schedule"): adm_g13::RaidScheduleParams => adm_g13::RaidScheduleResult,
+    WorldRaidTrigger("world.raid.trigger"): adm_g13::RaidTriggerParams => adm_g13::RaidTriggerResult,
     WorldRestart("world.restart"): RestartParams => RestartResult,
     WorldSaveNow("world.save_now"): ReadParams => SaveReceipt,
+    WorldSpawnCreature("world.spawn.creature"): adm_g13::CreatureSpawnParams => adm_g13::CreatureSpawnResult,
     WorldStateSet("world.state.set"): WorldStateParams => WorldStateResult,
 }
 
@@ -135,6 +151,9 @@ pub enum NodeAdminReply {
         result: KickResult,
         preview: Preview,
     },
+    MarketCancelPreview {
+        receipt: Box<MarketCancelPreviewReceipt>,
+    },
     NotIssued {
         code: ErrorCode,
     },
@@ -143,11 +162,23 @@ pub enum NodeAdminReply {
 
 /// Operations with a runtime owner wired on this build.
 pub const ACTIVE_NODE_OPERATIONS: &[Operation] = &[
+    Operation::CharacterOutfitCorrect,
     Operation::CharacterRenameStaff,
     Operation::CharacterRescueTeleport,
     Operation::CharacterSessionDisconnect,
+    Operation::GuildDisband,
+    Operation::GuildMemberRemove,
+    Operation::GuildRename,
+    Operation::HouseEvict,
+    Operation::HouseReset,
+    Operation::HouseTransfer,
+    Operation::MarketOfferCancel,
     Operation::PlayerGmGrant,
     Operation::PlayerKick,
+    Operation::WorldMaintenanceControl,
+    Operation::WorldRaidSchedule,
+    Operation::WorldRaidTrigger,
+    Operation::WorldSpawnCreature,
     Operation::WorldStateSet,
 ];
 

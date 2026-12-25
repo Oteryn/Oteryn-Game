@@ -1,6 +1,10 @@
+use super::fixture::{debug, id};
+#[path = "annihilator_route_fixtures/party_wire.rs"]
+mod party_wire;
+use party_wire::lever_moves_party_over_wire;
+
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_world::map::view::MapFacts;
-use super::fixture::{debug, id};
 
 use super::{AdmittedSession, ComposedFreshAdmission, Dependencies, FirstEntryOutcome, TestResult};
 
@@ -16,6 +20,9 @@ pub(super) enum Route {
     Entry,
     Combat,
     Complete,
+    ClaimedStation,
+    ArenaDeadline,
+    DemonHelmetPlates,
     ObjectiveAtomicity,
     ObjectiveAtomicityStale,
     ElvenbaneExploration,
@@ -48,9 +55,26 @@ pub(super) fn elvenbane_source_exploration() -> TestResult {
     run(Route::ElvenbaneExploration)
 }
 
+pub(super) fn elvenbane_with_relog() -> TestResult {
+    run_route(Route::ElvenbaneComplete, true)
+}
+
 pub(super) fn run(route: Route) -> TestResult {
-    let combat = route != Route::Entry;
-    let start = if matches!(
+    run_route(route, false)
+}
+
+fn run_route(route: Route, relog: bool) -> TestResult {
+    let combat = !matches!(
+        route,
+        Route::Entry | Route::ClaimedStation | Route::ArenaDeadline | Route::DemonHelmetPlates
+    );
+    let start = if route == Route::DemonHelmetPlates {
+        Position {
+            x: 33190,
+            y: 31630,
+            floor: -13,
+        }
+    } else if matches!(
         route,
         Route::ObjectiveAtomicity | Route::ObjectiveAtomicityStale
     ) {
@@ -95,10 +119,11 @@ pub(super) fn run(route: Route) -> TestResult {
             .await?;
         eprintln!("ANNIHILATOR_ROUTE POSTGRES_CASE_OBSERVED server_version_num={version}");
         let mut deps = Dependencies::new()?;
-        let (controller, pin) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
-            deps.admitted.world_id,
-            "content-1",
-        )?;
+        let (controller, pin) =
+            super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+                deps.admitted.world_id,
+                "content-1",
+            )?;
         let generation = controller.active().ok_or("active generation")?;
         let (world, _) = source_world(
             generation.native_gameplay().ok_or("native gameplay")?,
@@ -114,7 +139,13 @@ pub(super) fn run(route: Route) -> TestResult {
                 .await?;
         let mut currents = Vec::new();
         let mut operations = Vec::new();
-        for index in 0..4_u8 {
+        let member_count = match route {
+            Route::ElvenbaneComplete if relog => 1,
+            Route::DemonHelmetPlates => 3_u8,
+            Route::ArenaDeadline => 5,
+            _ => 4,
+        };
+        for index in 0..member_count {
             let (current, operation) =
                 crate::world_party_runtime_postgres_cases::committed_fresh_player_with_operation(
                     &crate::world_party_runtime_postgres_cases::FreshPlayerOwners {
@@ -236,7 +267,19 @@ pub(super) fn run(route: Route) -> TestResult {
             runtime
                 .bind_attacker_lease(actor, session, current.current_character_lease())
                 .map_err(debug)?;
-            let at = start;
+            let at = if route == Route::DemonHelmetPlates {
+                match index {
+                    1 => Position { x: 33191, ..start },
+                    2 => Position {
+                        x: 33211,
+                        y: 31631,
+                        ..start
+                    },
+                    _ => start,
+                }
+            } else {
+                start
+            };
             runtime
                 .initialize_pinned_test_position(actor, local(at))
                 .map_err(debug)?;
@@ -276,8 +319,19 @@ pub(super) fn run(route: Route) -> TestResult {
             );
         let mut pending =
             vec![oteryn_protocol_oteryn::world_object::CAPABILITY_WORLD_INTERACTION_V1];
+        if route == Route::Entry {
+            pending.push(
+                oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+            );
+        }
+        if route == Route::Complete {
+            pending.push(oteryn_protocol_oteryn::tutorial_notices::CAPABILITY_TUTORIAL_NOTICES_V1);
+        }
         if matches!(route, Route::ElvenbaneComplete) {
             pending.push(oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1);
+        }
+        if relog {
+            pending.push(oteryn_protocol_oteryn::logout::CAPABILITY_LOGOUT_V1);
         }
         if combat {
             pending.push(oteryn_protocol_oteryn::attack::CAPABILITY_ATTACK_V1);
@@ -351,7 +405,7 @@ pub(super) fn run(route: Route) -> TestResult {
                 _ => return Err("durable cast facts unavailable".into()),
             };
             assert_eq!(facts.level, source_level);
-            if combat {
+            if combat || (route == Route::ClaimedStation && index == 3) {
                 let native = generation.native_gameplay().ok_or("native")?;
                 owner
                     .root
@@ -364,6 +418,16 @@ pub(super) fn run(route: Route) -> TestResult {
                     )
                     .await
                     .map_err(debug)?;
+            }
+            if route == Route::ClaimedStation && index == 3 {
+                // The armor chest puts its reward into a main backpack.
+                super::item_look_fixtures::seed_character_backpack_id(
+                    &h.pool,
+                    *fence.character_id.as_bytes(),
+                    220,
+                    &[],
+                )
+                .await?;
             }
             let build = owner
                 .root
@@ -461,6 +525,16 @@ pub(super) fn run(route: Route) -> TestResult {
             return Err("native bundle collision index".into());
         };
         let map = index.map();
+        if route == Route::DemonHelmetPlates {
+            let result =
+                super::plate_predicates_fixtures::demon_helmet(&mut owner, &mut admitted, map)
+                    .await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            return result;
+        }
         if matches!(
             route,
             Route::ObjectiveAtomicity | Route::ObjectiveAtomicityStale
@@ -485,18 +559,33 @@ pub(super) fn run(route: Route) -> TestResult {
         ) {
             // Replay the Elvenbane native think rolls from before the 1009535a merge.
             const SEED: [u8; 32] = [
-                0xf0, 0xf6, 0x62, 0x2d, 0x18, 0xdc, 0x19, 0x24, 0x99, 0x61, 0x56, 0x21, 0x93,
-                0xfe, 0x19, 0x8a, 0xff, 0x7e, 0xdc, 0x76, 0xd8, 0xc4, 0x20, 0x41, 0x55, 0x28,
-                0x22, 0x76, 0xa6, 0x0a, 0xd7, 0xfc,
+                0xf0, 0xf6, 0x62, 0x2d, 0x18, 0xdc, 0x19, 0x24, 0x99, 0x61, 0x56, 0x21, 0x93, 0xfe,
+                0x19, 0x8a, 0xff, 0x7e, 0xdc, 0x76, 0xd8, 0xc4, 0x20, 0x41, 0x55, 0x28, 0x22, 0x76,
+                0xa6, 0x0a, 0xd7, 0xfc,
             ];
+            if relog {
+                owner.admit_quest_session(&admitted[0]).await;
+                super::elvenbane_journey_fixtures::journal(&owner, &admitted[0], 0, 0).await?;
+            }
             let turn = super::elvenbane_combat_fixtures::scenario(
                 &mut owner,
                 &mut admitted[0],
                 &h.pool,
                 matches!(route, Route::ElvenbaneDefenders | Route::ElvenbaneComplete),
                 route == Route::ElvenbaneComplete,
+                relog,
             );
-            let result = with_native_ai_seed(SEED, turn).await;
+            let result = match with_native_ai_seed(SEED, turn).await {
+                Ok(()) if relog => {
+                    super::elvenbane_journey_fixtures::relog_and_verify(
+                        &mut owner,
+                        &mut admitted[0],
+                        &h.pool,
+                    )
+                    .await
+                }
+                result => result,
+            };
             drop(owner);
             drop(authority);
             drop(seal);
@@ -504,8 +593,13 @@ pub(super) fn run(route: Route) -> TestResult {
             return result;
         }
         if route == Route::ElvenbaneExploration {
-            let result =
-                super::elvenbane_route_fixtures::exploration(&mut owner, &mut admitted[0], &h.pool).await;
+            let result = super::elvenbane_route_fixtures::exploration(
+                &mut owner,
+                &mut admitted[0],
+                &h.pool,
+                false,
+            )
+            .await;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -515,7 +609,7 @@ pub(super) fn run(route: Route) -> TestResult {
         // Fresh admissions share the same source approach tile, as normal login
         // admissions share a configured start. Each walks through the real door
         // to a distinct staging tile; no runtime relocation supplies entry.
-        for (index, member) in admitted.iter_mut().enumerate() {
+        for (index, member) in admitted[..4].iter_mut().enumerate() {
             if route == Route::Complete {
                 super::annihilator_finish::outer_gate(&mut owner, member, map).await?;
             }
@@ -534,10 +628,32 @@ pub(super) fn run(route: Route) -> TestResult {
             }
         }
         let lever = target(map, 33226, 31671)?;
-        assert_eq!(
-            use_target(&mut owner, &mut admitted[0], &lever).await?,
-            UseDisposition::Committed
-        );
+        if route == Route::ClaimedStation {
+            let result = super::plate_predicates_fixtures::claimed_station(
+                &mut owner,
+                &mut admitted,
+                &lever,
+                map,
+            )
+            .await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            return result;
+        }
+        if route == Route::ArenaDeadline {
+            owner.states.test_owner_time.store(
+                owner.owner_now().get() + 1,
+                std::sync::atomic::Ordering::Relaxed,
+            );
+        }
+        let disposition = if route == Route::Entry {
+            check_wire_entry(&mut owner, &mut admitted, map, &lever).await?
+        } else {
+            use_target(&mut owner, &mut admitted[0], &lever).await?
+        };
+        assert_eq!(disposition, UseDisposition::Committed);
         let runtime = owner.runtime.lock().await;
         for (member, x) in admitted.iter().zip([33222, 33221, 33220, 33219]) {
             let at = runtime
@@ -548,6 +664,9 @@ pub(super) fn run(route: Route) -> TestResult {
         }
         assert_eq!(runtime.visible_entities().creatures.len(), 6);
         drop(runtime);
+        if route == Route::ArenaDeadline {
+            super::plate_predicates_fixtures::arena_deadline(&owner, &admitted, map).await?;
+        }
         if combat {
             super::annihilator_combat::clear_corridor(&mut owner, &mut admitted[0]).await?;
         }
@@ -563,6 +682,51 @@ pub(super) fn run(route: Route) -> TestResult {
         drop(seal);
         h.cleanup().await
     })
+}
+
+async fn check_wire_entry(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    members: &mut [AdmittedSession],
+    map: &crate::map::boot::BundleMap,
+    lever: &WorldObjectTarget,
+) -> TestResult<UseDisposition> {
+    for x in 33219..=33222 {
+        let pos = crate::map::overlay::TilePos {
+            x,
+            y: 31659,
+            floor: -13,
+        };
+        let tile = map
+            .overlay
+            .base()
+            .tile(pos.x, pos.y, pos.floor)
+            .ok_or("authored Annihilator arrival tile missing")?;
+        assert!(tile.walkable(), "authored arrival is not walkable: {pos:?}");
+        assert!(
+            !map.facts
+                .quest_callback_blocked(map.overlay.base(), pos, false),
+            "authored arrival is blocked: {pos:?}"
+        );
+    }
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(2))
+        .ok_or("clock")?;
+    for member in members.iter_mut() {
+        member.item_fence = Some(
+            owner
+                .current_quest_fence(member.game_session_id)
+                .await
+                .map_err(|_| "fence")?
+                .ok_or("current session")?
+                .item_fence(),
+        );
+    }
+    let party: [AdmittedSession; 4] = members
+        .try_into()
+        .map(|party: &mut [AdmittedSession; 4]| *party)?;
+    lever_moves_party_over_wire(owner, party, lever).await?;
+    Ok(UseDisposition::Committed)
 }
 
 pub(super) fn target(
@@ -619,6 +783,15 @@ pub(super) async fn use_target(
     member: &mut AdmittedSession,
     target: &WorldObjectTarget,
 ) -> TestResult<UseDisposition> {
+    use_target_with_achievement_status(owner, member, target, None).await
+}
+
+pub(super) async fn use_target_with_achievement_status(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    member: &mut AdmittedSession,
+    target: &WorldObjectTarget,
+    expected: Option<&'static str>,
+) -> TestResult<UseDisposition> {
     owner.clock_origin = owner
         .clock_origin
         .checked_sub(std::time::Duration::from_secs(2))
@@ -632,18 +805,19 @@ pub(super) async fn use_target(
             .item_fence(),
     );
     let command = member.continuity.next_command_id;
-    let reply = super::quest_world_callbacks_fixtures::wire(
+    let reply = super::quest_world_callbacks_fixtures::wire_with_achievement_status(
         owner,
         member,
         command,
         2,
         oteryn_protocol_oteryn::world_object::encode_use_intent(target).map_err(debug)?,
+        expected,
     )
     .await?;
     oteryn_protocol_oteryn::world_object::decode_use_result(&reply).map_err(debug)
 }
 
-async fn level(
+pub(super) async fn level(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     member: AdmittedSession,
     level: u32,
@@ -708,7 +882,10 @@ pub(super) fn source_world(
     native: &crate::content::native_gameplay::NativeGameplayState,
     start: Position,
     elvenbane_combat: bool,
-) -> TestResult<(crate::map::boot::BundleWorld, oteryn_world_bundle::npc::Table)> {
+) -> TestResult<(
+    crate::map::boot::BundleWorld,
+    oteryn_world_bundle::npc::Table,
+)> {
     use oteryn_world_bundle::bundle;
     use oteryn_world_bundle_compiler::{compile, project, source};
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -799,6 +976,8 @@ pub(super) fn source_world(
             door: profile.is_some_and(|p| matches!(&p.semantics.classification, ReferenceItemField::Known(c) if c.item_type == ReferenceItemField::Known(ReferenceItemType::Door))),
         })
     }).map_err(debug)?;
-    let npcs = bundle::visit(&compiled.bytes, |_, _| Ok(())).map_err(debug)?.npcs;
+    let npcs = bundle::visit(&compiled.bytes, |_, _| Ok(()))
+        .map_err(debug)?
+        .npcs;
     Ok((world, npcs))
 }

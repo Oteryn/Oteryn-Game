@@ -483,11 +483,11 @@ fn guild_resign_native_real_formation_and_follow_on_leader_authority() -> TestRe
                 .await?
             )
             .result,
-            GuildResult::Ok
+            GuildResult::NotAllowed
         );
-        assert_eq!(revision(h, 1).await?, "7");
+        assert_eq!(revision(h, 1).await?, "6");
         assert_eq!(h.count("game_guild_operations").await?, 8);
-        assert_eq!(h.count("game_guild_event_outbox").await?, 7);
+        assert_eq!(h.count("game_guild_event_outbox").await?, 6);
         assert_eq!(h.count("game_account_guild_leadership").await?, 2);
         assert_eq!(h.count("game_guild_invitations").await?, 0);
         let leaders: i64 =

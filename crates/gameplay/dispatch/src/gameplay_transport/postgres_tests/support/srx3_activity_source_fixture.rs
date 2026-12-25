@@ -28,17 +28,31 @@ pub(super) struct SourceScene {
 /// rather than retrying it or advancing its original deadline.
 pub(super) async fn drive_native_cycle(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult {
     settle_native_work(owner).await?;
-    native_cycle(owner).await;
+    native_cycle(owner).await?;
     settle_native_work(owner).await
 }
 
-async fn native_cycle(owner: &ComposedFreshAdmission<'_, '_, '_>) {
-    owner.drain_rotten_movement_callbacks().await;
-    let _ = owner.drain_native_ai_timers().await;
-    owner.drain_monster_melee().await;
+/// A whole-World turn can outlive the profile pass budget (`COMMAND_HOLDER_WINDOW / 2`):
+/// PostgreSQL then ends its transaction and the root retires the holder. The scheduler
+/// repeats that refused turn once the root has recovered, and so does this cycle.
+async fn native_cycle(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult {
+    let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+    loop {
+        owner.root.await_ready().await?;
+        owner.drain_rotten_movement_callbacks().await;
+        let _ = owner.drain_native_ai_timers().await;
+        owner.drain_monster_melee().await;
+        if owner.root.is_ready() {
+            break;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("every repeated native turn lost its holder".into());
+        }
+    }
     owner.drain_rotten_movement_callbacks().await;
     owner.drain_bak_first_think_claims().await;
     owner.drain_rotten_portal_callbacks().await;
+    Ok(())
 }
 
 pub(super) async fn settle_native_work(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult {
@@ -47,7 +61,7 @@ pub(super) async fn settle_native_work(owner: &ComposedFreshAdmission<'_, '_, '_
         if !pending {
             return Ok(());
         }
-        native_cycle(owner).await;
+        native_cycle(owner).await?;
         let (_, after) = native_work_state(owner).await?;
         assert_ne!(
             before, after,
@@ -109,6 +123,7 @@ async fn native_work_state(
             runtime.binding().runtime_scope(),
         )
     };
+    owner.root.await_ready().await?;
     let ground = owner.root.read_item_loop_ground_for_scope(scope).await?;
     Ok((pending, format!("{state} {ground:?}")))
 }
@@ -264,43 +279,47 @@ pub(super) async fn prepare_player_with_operation(
             operation,
         )
         .await
-        .map_err(debug)?;
+        .map_err(|error| format!("initialize fixture equipment: {error:?}"))?;
     let formula = native.training_formula().ok_or("actual training formula")?;
     let before = h
         .root
         .read_character_build_state(owner.character, fence.character_id)
         .await
         .map_err(debug)?;
-    let after = convert_vocation(formula, &before, vocation).map_err(debug)?;
-    let quest = owner
-        .current_quest_fence(admitted.game_session_id)
-        .await
-        .map_err(|_| "Character fence")?
-        .ok_or("current Character")?;
-    // Receipt occurrence identities are global, including independently
-    // admitted Party members prepared by this same fixture.
-    let mut build_occurrence = *fence.character_id.as_bytes();
-    build_occurrence[14] = 211;
-    h.root
-        .commit_character_build(
-            owner.character,
-            owner.holder,
-            quest,
-            BuildChangeRequest {
-                occurrence: BuildOccurrence::from_bytes(build_occurrence).map_err(debug)?,
-                cause: if before.vocation() == "none" {
-                    BuildCause::VocationChoice
-                } else {
-                    BuildCause::VocationTrial
+    // The independent bootstrap already selected a vocation for an existing peer.
+    if before.vocation() != vocation {
+        let after = convert_vocation(formula, &before, vocation)
+            .map_err(|error| format!("convert fixture vocation from {} to {vocation}: {error:?}", before.vocation()))?;
+        let quest = owner
+            .current_quest_fence(admitted.game_session_id)
+            .await
+            .map_err(|_| "Character fence")?
+            .ok_or("current Character")?;
+        // Receipt occurrence identities are global, including independently
+        // admitted Party members prepared by this same fixture.
+        let mut build_occurrence = *fence.character_id.as_bytes();
+        build_occurrence[14] = 211;
+        h.root
+            .commit_character_build(
+                owner.character,
+                owner.holder,
+                quest,
+                BuildChangeRequest {
+                    occurrence: BuildOccurrence::from_bytes(build_occurrence).map_err(debug)?,
+                    cause: if before.vocation() == "none" {
+                        BuildCause::VocationChoice
+                    } else {
+                        BuildCause::VocationTrial
+                    },
+                    before,
+                    after,
+                    pruned_stance: None,
                 },
-                before,
-                after,
-                pruned_stance: None,
-            },
-            formula,
-        )
-        .await
-        .map_err(debug)?;
+                formula,
+            )
+            .await
+            .map_err(|error| format!("commit fixture vocation: {error:?}"))?;
+    }
     let progression = owner
         .progression_binding(admitted.game_session_id)
         .ok_or("native progression binding")?;
@@ -342,7 +361,7 @@ pub(super) async fn prepare_player_with_operation(
             },
         )
         .await
-        .map_err(debug)?;
+        .map_err(|error| format!("commit fixture experience: {error:?}"))?;
     admitted.item_fence = item_fence_of(
         FreshAdmissionStore::from_root(h.root.clone())
             .current_session_at(admitted.game_session_id)
@@ -378,6 +397,7 @@ pub(super) async fn prepare_player_with_operation(
                 facts,
                 monk,
                 owner.owner_now(),
+                None,
                 None,
                 None,
             )

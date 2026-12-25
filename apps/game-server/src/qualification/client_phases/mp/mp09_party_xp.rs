@@ -7,7 +7,8 @@ use super::observations::{committed_swing, prepare_mp09_profiles};
 use super::*;
 use bots::{Bot, attack_target, party};
 use oteryn_dev_client::{
-    EntityDetail, EntityKind, EntityRef, SessionEvent, client_ui::cyclopedia_character as panel,
+    DevClientSession, EntityDetail, EntityKind, EntityRef, SessionEvent,
+    client_ui::cyclopedia_character as panel,
 };
 use oteryn_protocol_oteryn::{
     attack::{ChaseMode, FightMode, FightModes},
@@ -55,15 +56,22 @@ pub(super) async fn run(
     mp01_profiles_confirmed: bool,
 ) -> TestResult {
     let started = std::time::Instant::now();
-    let profiles =
-        prepare_mp09_profiles(mp01_profiles_confirmed, profile_roles(core, packets)).await;
+    let profiles: TestResult<String> = async {
+        let profiles =
+            prepare_mp09_profiles(mp01_profiles_confirmed, profile_roles(core, packets)).await?;
+        // Finish the underlevel fixture's provisioning admissions and durable release
+        // before the three eligible peers start their own foreground reads.
+        provision_role(core, packets, (core, 1, "knight-underlevel")).await?;
+        Ok(profiles)
+    }
+    .await;
     let (mut bots, setup) = match profiles {
         Ok(profiles) => {
             let (bots, setup) = bots::connect_bots(&[
                 (core, 0, None),
                 (packets, 0, None),
                 (packets, 1, None),
-                (core, 1, Some("knight-underlevel")),
+                (core, 1, None),
             ])
             .await;
             (
@@ -192,8 +200,8 @@ pub(super) async fn run(
             check(&format!("stop-combat-{index}"), result, &mut failures);
         }
     }
-    if let Some(started_at_ms) = activity_started {
-        let result = out_of_range(&mut bots, world, started_at_ms).await;
+    if let (Some(started_at_ms), Some(after_shared_kill)) = (activity_started, earned) {
+        let result = out_of_range(&mut bots, world, started_at_ms, after_shared_kill).await;
 
         check(
             "distance-inactive",
@@ -309,17 +317,23 @@ async fn profile_roles(core: &SeamClients<'_>, packets: &SeamClients<'_>) -> Tes
         (packets, 0, "druid"),
         (packets, 1, "paladin"),
     ] {
-        let (mut alone, setup) = bots::connect_bots(&[(pair, index, Some(profile))]).await;
-        let released = bots::release_all(&mut alone, core, packets).await;
-        if let Err(error) = setup {
-            return Err(
-                format!("provision role={profile} error={error};release={released:?}").into(),
-            );
-        }
-        released?;
+        provision_role(core, packets, (pair, index, profile)).await?;
         confirmed.push(profile);
     }
     Ok(format!("profiles and items confirmed={confirmed:?}"))
+}
+
+async fn provision_role(
+    core: &SeamClients<'_>,
+    packets: &SeamClients<'_>,
+    (pair, index, profile): (&SeamClients<'_>, usize, &str),
+) -> TestResult {
+    let (mut alone, setup) = bots::connect_bots(&[(pair, index, Some(profile))]).await;
+    let released = bots::release_all(&mut alone, core, packets).await;
+    if let Err(error) = setup {
+        return Err(format!("provision role={profile} error={error};release={released:?}").into());
+    }
+    released
 }
 
 fn native_three_vocation_share(pool: u64) -> u64 {
@@ -333,13 +347,15 @@ async fn stats(bot: &mut Bot<'_, '_>) -> TestResult<(u64, u32, Option<u8>)> {
 
 async fn read_stats(bot: &mut Bot<'_, '_>) -> TestResult<(u64, u32, Option<u8>)> {
     let client = bot.client()?;
+    let selection = general_stats::selected(client);
     let mut view = panel::CyclopediaCharacterPanel {
         selected: true,
         limit: 50,
         extensions: panel::TabExtensions {
-            vocation: general_stats::selected(client),
+            vocation: selection.vocation,
             death_details: false,
         },
+        movement_speed_selected: selection.movement_speed,
         ..Default::default()
     };
     let command = panel::request(
@@ -422,6 +438,7 @@ async fn out_of_range(
     bots: &mut [Bot<'_, '_>],
     world: &BundleWorld,
     activity_started_at_ms: i64,
+    after_shared_kill: [u64; 3],
 ) -> TestResult<(String, [u64; 3])> {
     let own = bots[0].own()?;
     let active = bots::party_icons(&mut bots[0]).await?;
@@ -432,10 +449,7 @@ async fn out_of_range(
         return Err(format!("need active shared leader before distance transition;reply={active:?};source:crates/gameplay/dispatch/src/gameplay_transport/party_skull.rs:27").into());
     }
     let leader = tile(bots[0].client()?.world_spatial().actor_position)?;
-    let path = bots::route_bot(bots, 2, world, |at| {
-        at.floor == leader.floor && at.x.abs_diff(leader.x).max(at.y.abs_diff(leader.y)) > 35
-    })?
-    .ok_or("no walkable tile outside Crystal 30-tile range")?;
+    let path = distance_route(bots, world, leader)?;
     bots::walk_bot(bots, 2, world, &path).await?;
     let reply = bots::party_icons(&mut bots[0]).await?;
     if !reply
@@ -452,13 +466,46 @@ async fn out_of_range(
     {
         return Err(format!("distant C own inactive shield absent;reply={peer_reply:?};source:crates/gameplay/dispatch/src/gameplay_transport/party_skull.rs:28").into());
     }
-    let (award, after) = solo_hunt_award(bots, activity_started_at_ms).await?;
+    let (award, after) = solo_hunt_award(bots, activity_started_at_ms, after_shared_kill).await?;
     Ok((
         format!(
             "C walked beyond 30;A own inactive shield;reply={reply:?};{award};Crystal party.cpp:562"
         ),
         after,
     ))
+}
+
+fn distance_route(
+    bots: &[Bot<'_, '_>],
+    world: &BundleWorld,
+    leader: TilePos,
+) -> TestResult<Vec<StepDirection>> {
+    bots::route_bot(bots, 2, world, |at| {
+        at.floor == leader.floor && at.x.abs_diff(leader.x).max(at.y.abs_diff(leader.y)) > 35
+    })?
+    .ok_or_else(|| "no walkable tile outside Crystal 30-tile range".into())
+}
+
+/// The next step of the distance walk, or none at the last landing within sharing range.
+fn staging_step(
+    walker: &DevClientSession,
+    world: &BundleWorld,
+    leader: TilePos,
+) -> TestResult<Option<StepDirection>> {
+    let range = |at: TilePos| at.x.abs_diff(leader.x).max(at.y.abs_diff(leader.y));
+    let from = tile(walker.world_spatial().actor_position)?;
+    let occupied = full_e2ef3::occupied_tiles(walker);
+    let direction = route_avoiding(
+        world,
+        from,
+        |at| at.floor == leader.floor && range(at) > 35,
+        |next| !occupied.contains(&next),
+    )
+    .and_then(|path| path.first().copied());
+    Ok(direction.filter(|&direction| {
+        destination(world, from, direction)
+            .is_some_and(|next| next.floor == leader.floor && range(next) <= 30)
+    }))
 }
 
 /// `route` limits its planning box to 160 tiles and two floors around the start; the authored dragon
@@ -586,34 +633,46 @@ async fn encounter(bots: &mut [Bot<'_, '_>], world: &BundleWorld) -> TestResult<
             .await?;
     database.close().await?;
     let mut hits = [false; 3];
-    let mut corpse_identity = [0; 16];
-    for index in 0..bots.len() {
-        contribute(bots, index, target, deadline).await?;
-        attack_target(&mut bots[index], None).await?;
-        let (damage, corpse) = inspect_hunt_damage(bots, index, target).await?;
-        if damage == 0 {
-            return Err(format!("no committed damage from hunter {index} on {target:?}").into());
-        }
-        corpse_identity = corpse;
+    // The paladin stops swinging first so their training can settle while the druid fights.
+    for index in (1..bots.len()).rev() {
+        record_hunt_contribution(bots, index, target, deadline).await?;
         hits[index] = true;
-        evidence(&format!(
-            "MP_CHECK MP09 hunt-contribution PASS participant={} target={target:?} damage={damage}",
-            bots[index].name
-        ));
     }
 
-    bots::pump(bots).await?;
-    attack_target(&mut bots[0], Some(&target)).await?;
-    bots::wait_observation(bots, deadline, "exact hunt corpse", |bots, _| {
-        let leader = bots[0].session.as_ref().ok_or("leader closed")?;
-        Ok(leader.world_entities().is_some_and(|view| {
-            view.get(&target).is_none()
-                && view.iter().any(|entity| {
-                    entity.kind == EntityKind::Corpse && entity.entity.identity == corpse_identity
-                })
-        }))
-    })
-    .await?;
+    // Start the distance walk during the leader's fight. Every staged landing
+    // stays within sharing range so the first kill still awards all three members.
+    let leader = tile(bots[0].client()?.world_spatial().actor_position)?;
+    distance_route(bots, world, leader)?;
+    let (hunters, walker) = bots.split_at_mut(2);
+    super::observations::while_servicing_liveness(
+        async {
+            let corpse_identity = record_hunt_contribution(hunters, 0, target, deadline).await?;
+            bots::pump(hunters).await?;
+            attack_target(&mut hunters[0], Some(&target)).await?;
+            bots::wait_observation(hunters, deadline, "exact hunt corpse", |bots, _| {
+                let leader = bots[0].session.as_ref().ok_or("leader closed")?;
+                Ok(leader.world_entities().is_some_and(|view| {
+                    view.get(&target).is_none()
+                        && view.iter().any(|entity| {
+                            entity.kind == EntityKind::Corpse
+                                && entity.entity.identity == corpse_identity
+                        })
+                }))
+            })
+            .await
+        },
+        async || {
+            // The target and its attackers move while the walk runs: plan each step around
+            // what the walker sees now, and plan again when one stepped onto the landing first.
+            if let Some(direction) = staging_step(walker[0].client()?, world, leader)? {
+                bots::step_unless_blocked(walker, 0, world, direction).await?;
+            }
+            bots::pump(walker).await?;
+            Ok(())
+        },
+    )
+    .await??;
+    hits[0] = true;
     evidence(&format!(
         "MP_CHECK MP09 hunt-kill PASS committed kill;attributed_damage={hits:?}"
     ));
@@ -643,6 +702,25 @@ async fn encounter(bots: &mut [Bot<'_, '_>], world: &BundleWorld) -> TestResult<
         pool,
         activity_started_at_ms,
     })
+}
+
+async fn record_hunt_contribution(
+    bots: &mut [Bot<'_, '_>],
+    index: usize,
+    target: EntityRef,
+    deadline: tokio::time::Instant,
+) -> TestResult<[u8; 16]> {
+    contribute(bots, index, target, deadline).await?;
+    attack_target(&mut bots[index], None).await?;
+    let (damage, corpse) = inspect_hunt_damage(bots, index, target).await?;
+    if damage == 0 {
+        return Err(format!("no committed damage from hunter {index} on {target:?}").into());
+    }
+    evidence(&format!(
+        "MP_CHECK MP09 hunt-contribution PASS participant={} target={target:?} damage={damage}",
+        bots[index].name
+    ));
+    Ok(corpse)
 }
 
 const HUNT_MODES: FightModes = FightModes {
@@ -764,14 +842,11 @@ async fn observed_hunt_death(
 async fn solo_hunt_award(
     bots: &mut [Bot<'_, '_>],
     activity_started_at_ms: i64,
+    start: [u64; 3],
 ) -> TestResult<(String, [u64; 3])> {
     let (key, pool) = ELIGIBILITY_TARGET;
     let selection = client_daily_boost::reward_selection(bots[0].client()?).await?;
     let pool = client_daily_boost::boosted_xp(pool, key, &selection)?;
-    let mut start = Vec::new();
-    for bot in bots.iter_mut() {
-        start.push(stats(bot).await?.0);
-    }
     let session = uuid_text(bots[0].client()?.join_snapshot().game_session_id.as_bytes());
     let answer = request_spawn(session, key.to_owned()).await?;
     let target = parse_spawned_entity(&answer)?;
@@ -799,7 +874,17 @@ async fn solo_hunt_award(
                     })
             }))
     })
-    .await?;
+    .await
+    .map_err(|error| {
+        let view = bots[0].session.as_ref().and_then(|client| {
+            let target = client
+                .world_entities()?
+                .get(&target)
+                .map(|entity| (entity.position, hunt_health(entity.detail)));
+            Some((client.world_spatial().actor_position, target))
+        });
+        format!("{error};leader_and_target={view:?}")
+    })?;
     attack_target(&mut bots[0], None).await?;
     let leader = tile(bots[0].client()?.world_spatial().actor_position)?;
     let distant = tile(bots[2].client()?.world_spatial().actor_position)?;

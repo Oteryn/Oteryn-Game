@@ -50,7 +50,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -114,7 +115,7 @@ pub(super) async fn consume(
         transaction_id: payment.transaction_id,
         event_id: payment.event_id,
         occurred_at_unix_ms: payment.occurred_at_unix_ms,
-        server_build_id: "oteryn-game-server".into(),
+        server_build_id: crate::durability::character_authority::SERVER_BUILD_ID.into(),
         change: payment.coins.clone(),
     };
     match burn_fee_in_transaction(tx, &fence, &request).await {

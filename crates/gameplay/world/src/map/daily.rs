@@ -1,6 +1,11 @@
 //! SP02: reset-epoch map projection, before collision, floor, spell and view owners are built.
 //! Source: Crystal 201189f world_changes/{their_masters_voice,oriental_trader}.lua.
 use super::*;
+#[path = "daily/variants.rs"]
+pub(super) mod recipes;
+pub use oteryn_gameplay_world_change::contribution::LakeState;
+use oteryn_gameplay_world_change::phase;
+use oteryn_gameplay_world_change::variants;
 use oteryn_world_bundle::sector::{Attrs, Item, Tile};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -8,14 +13,36 @@ use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DailyMap {
+    pub recipes: oteryn_gameplay_world_change::recipes::Selected,
+    pub unavailable_variants: Vec<&'static str>,
     pub seed: [u8; 32],
     pub fungus: bool,
     pub lumberjack: bool,
+    pub thornfire_stage: u8,
     pub grimvale_full_moon: bool,
     /// Reset-selected map Items appended to existing non-House source tiles.
     pub items: Vec<(u16, (u16, u16, i8))>,
+    pub seasonal_items: Vec<SeasonalItem>,
     /// One of the three committed `oriental_trader/<town>` layer keys.
     pub trader: Option<&'static str>,
+    pub variants: Option<variants::Projection>,
+    pub rotating_spawns: Option<RotatingSpawns>,
+    pub lake_state: Option<LakeState>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RotatingSpawns {
+    pub layer: &'static str,
+    pub creature: &'static str,
+    pub homes: &'static [(u16, u16, i8)],
+    pub respawn_ms: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SeasonalItem {
+    pub appearance: u16,
+    pub at: (u16, u16, i8),
+    pub active: bool,
 }
 
 impl DailyMap {
@@ -36,6 +63,7 @@ impl DailyMap {
 }
 
 pub(super) struct Projection {
+    pub(super) recipes: recipes::VariantProjection,
     daily: DailyMap,
     manifest: Manifest,
 }
@@ -85,6 +113,12 @@ impl Projection {
             needed.insert(13842, None);
             needed.insert(13843, None);
         }
+        if daily.seasonal_items.len() > 256 {
+            return Err(refusal("seasonal item bounds"));
+        }
+        for item in daily.seasonal_items.iter().filter(|item| item.active) {
+            needed.entry(item.appearance).or_insert(None);
+        }
         if daily.fungus
             && let Some(ground) = manifest
                 .palette
@@ -113,6 +147,18 @@ impl Projection {
                 }
             }
         }
+        for tile in variant_tiles(daily).filter(|tile| in_world(&manifest, tile.position)) {
+            for &(appearance, _, _) in &tile.entries {
+                needed.entry(appearance).or_insert(None);
+            }
+        }
+        let recipes = recipes::VariantProjection::new(&manifest, daily)?;
+        for id in recipes.appearances() {
+            needed.entry(id).or_insert(None);
+        }
+        if needed.contains_key(&13989) {
+            needed.insert(13988, None);
+        }
         for (appearance, terrain) in needed {
             if manifest
                 .palette
@@ -131,8 +177,12 @@ impl Projection {
                 terrain,
             });
         }
+        if let Some(state) = daily.lake_state {
+            lake_palette(&mut manifest, state, item)?;
+        }
         Ok(Self {
             daily: daily.clone(),
+            recipes,
             manifest,
         })
     }
@@ -147,11 +197,24 @@ struct Layer {
     key: String,
     tiles: Vec<LayerTile>,
 }
-#[derive(Deserialize)]
-struct LayerTile {
-    position: (u16, u16, i8),
-    flags: Option<u32>,
-    entries: Vec<(u16, Option<u16>, Option<u16>)>,
+type LayerTile = variants::Tile;
+
+fn variant_tiles(daily: &DailyMap) -> impl Iterator<Item = &LayerTile> {
+    daily.variants.iter().flat_map(|projection| {
+        projection.group.inactive_tiles.iter().chain(
+            projection
+                .active()
+                .into_iter()
+                .flat_map(|variant| &variant.tiles),
+        )
+    })
+}
+
+fn in_world(manifest: &Manifest, (x, y, z): (u16, u16, i8)) -> bool {
+    (manifest.world.min_x..manifest.world.max_x).contains(&x)
+        && (manifest.world.min_y..manifest.world.max_y).contains(&y)
+        && z.checked_neg()
+            .is_some_and(|floor| manifest.world.floors.contains(&floor))
 }
 
 fn refusal(message: &str) -> Error {
@@ -184,22 +247,36 @@ fn source_layer(town: &str) -> Result<Layer, Error> {
         .ok_or_else(|| refusal("unknown trader town"))
 }
 
-fn layers(manifest: &Manifest, daily: &DailyMap) -> Result<BTreeMap<u32, Sector>, Error> {
-    let Some(town) = daily.trader else {
-        return Ok(BTreeMap::new());
-    };
-    let layer = source_layer(town)?;
-    let mut out = BTreeMap::<u32, Sector>::new();
-    for tile in layer.tiles {
-        let (x, y, z) = tile.position;
-        if x < manifest.world.min_x
-            || x >= manifest.world.max_x
-            || y < manifest.world.min_y
-            || y >= manifest.world.max_y
-            || !manifest.world.floors.contains(&-z)
-        {
+fn layers(
+    manifest: &Manifest,
+    daily: &DailyMap,
+    recipes: &recipes::VariantProjection,
+) -> Result<BTreeMap<u32, Sector>, Error> {
+    let trader = daily.trader.map(source_layer).transpose()?;
+    let mut tiles = BTreeMap::new();
+    for tile in trader.iter().flat_map(|layer| &layer.tiles) {
+        if !in_world(manifest, tile.position) {
             return Err(refusal("trader layer outside world"));
         }
+        tiles.insert(tile.position, tile);
+    }
+    // Inactive geometry applies first. The selected member replaces it at its own cells.
+    for tile in variant_tiles(daily).filter(|tile| in_world(manifest, tile.position)) {
+        tiles.insert(tile.position, tile);
+    }
+    let extra: Vec<_> = recipes
+        .tiles()
+        .map(|t| LayerTile {
+            position: t.position,
+            flags: t.flags,
+            entries: t.entries.clone(),
+        })
+        .collect();
+    for tile in &extra {
+        tiles.insert(tile.position, tile);
+    }
+    let mut out = BTreeMap::<u32, Sector>::new();
+    for (&(x, y, z), tile) in &tiles {
         let sector = Sector {
             floor: -z,
             sx: x / 32,
@@ -208,8 +285,8 @@ fn layers(manifest: &Manifest, daily: &DailyMap) -> Result<BTreeMap<u32, Sector>
         };
         let items = tile
             .entries
-            .into_iter()
-            .map(|(appearance, action, unique)| {
+            .iter()
+            .map(|&(appearance, action, unique)| {
                 Ok(Item {
                     palette: index(manifest, appearance)?,
                     depth: 0,
@@ -230,7 +307,41 @@ fn layers(manifest: &Manifest, daily: &DailyMap) -> Result<BTreeMap<u32, Sector>
             items,
         });
     }
+    for sector in out.values_mut() {
+        sector.tiles.sort_by_key(|tile| (tile.y, tile.x));
+    }
     Ok(out)
+}
+
+fn thornfire(manifest: &Manifest, sector: &mut Sector, stage: u8) -> Result<(), Error> {
+    if stage != phase::RESTORED {
+        return Ok(());
+    }
+    let data = phase::membership().ok_or_else(|| refusal("Shadowthorn membership"))?;
+    for tile in &mut sector.tiles {
+        if tile.house != 0 {
+            continue;
+        }
+        for appearance in data.tile_stations((tile.x, tile.y, -sector.floor)) {
+            if appearance == phase::BOG {
+                continue;
+            }
+            let present = tile.items.iter().position(|item| {
+                item.depth == 0
+                    && manifest
+                        .palette
+                        .get(item.palette as usize)
+                        .and_then(|entry| palette_appearance(&entry.key))
+                        == Some(appearance)
+            });
+            if let Some(index) = present
+                && tile.items.get(index + 1).is_none_or(|item| item.depth == 0)
+            {
+                tile.items.remove(index);
+            }
+        }
+    }
+    Ok(())
 }
 
 fn fungus(manifest: &Manifest, sector: &mut Sector, daily: &DailyMap) -> Result<(), Error> {
@@ -255,6 +366,78 @@ fn fungus(manifest: &Manifest, sector: &mut Sector, daily: &DailyMap) -> Result<
                 item.palette = index(manifest, appearance)?;
                 break;
             }
+        }
+    }
+    Ok(())
+}
+
+fn lake_appearance(state: LakeState, source: u16) -> Option<u16> {
+    (12558..=12563).contains(&source).then_some(state.water())
+}
+
+fn lake_palette(
+    manifest: &mut Manifest,
+    state: LakeState,
+    item: &impl Fn(&str) -> Option<super::facts::ItemDefinition>,
+) -> Result<(), Error> {
+    let needed: Vec<_> = manifest
+        .palette
+        .iter()
+        .filter_map(|entry| {
+            let appearance = lake_appearance(state, palette_appearance(&entry.key)?)?;
+            Some((appearance, entry.terrain))
+        })
+        .collect();
+    for (appearance, terrain) in needed {
+        // A target appearance with different ground semantics cannot substitute
+        // for this source palette entry. Preserve its exact terrain binding.
+        if manifest.palette.iter().any(|entry| {
+            palette_appearance(&entry.key) == Some(appearance) && entry.terrain == terrain
+        }) {
+            continue;
+        }
+        let key = format!("oteryn:item.tibia.i{appearance}");
+        let definition =
+            item(&key).ok_or_else(|| refusal(&format!("unserved lake appearance {appearance}")))?;
+        manifest.palette.push(bundle::PaletteEntry {
+            key,
+            family: bundle::Family::Item,
+            id: definition.reference.get() - 1,
+            terrain,
+        });
+    }
+    Ok(())
+}
+
+fn lake(manifest: &Manifest, sector: &mut Sector, state: LakeState) -> Result<(), Error> {
+    if sector.floor != -7 {
+        return Ok(());
+    }
+    // The committed native B3 region-z07-x127-y127 contains one connected
+    // 499-tile component of source lake water12558..12563 in these bounds.
+    // Region SHA25673a839c9ca9f5aa623bd1e6deade1babd23fd656dae8ae5ced8c6192184fc2e8.
+    // Appearance policy is an owner-authorized fallback: blue4610 / dirty12561 /
+    // heavily polluted12563. Ground semantics and every placement attribute stay intact.
+    for tile in &mut sector.tiles {
+        if tile.house != 0 || !LakeState::contains(tile.x, tile.y, sector.floor) {
+            continue;
+        }
+        for item in tile.items.iter_mut().filter(|item| item.depth == 0) {
+            let source = &manifest.palette[item.palette as usize];
+            let Some(appearance) = palette_appearance(&source.key)
+                .and_then(|appearance| lake_appearance(state, appearance))
+            else {
+                continue;
+            };
+            item.palette = manifest
+                .palette
+                .iter()
+                .position(|entry| {
+                    palette_appearance(&entry.key) == Some(appearance)
+                        && entry.terrain == source.terrain
+                })
+                .and_then(|index| u32::try_from(index).ok())
+                .ok_or_else(|| refusal("lake palette loses source terrain"))?;
         }
     }
     Ok(())
@@ -325,14 +508,14 @@ fn project(
         let manifest = &projection.manifest;
         let pending = match &mut pending {
             Some(pending) => pending,
-            slot @ None => slot.insert(layers(manifest, daily)?),
+            slot @ None => slot.insert(layers(manifest, daily, &projection.recipes)?),
         };
         while pending
             .first_key_value()
             .is_some_and(|(k, _)| *k < key(&sector))
         {
             if let Some((_, extra)) = pending.pop_first() {
-                visitor(manifest, extra)?;
+                visit_variant_sector(projection, extra, &mut visitor)?;
             }
         }
         if daily.trader == Some("oriental_trader/ankrahmun") && sector.floor == -6 {
@@ -367,7 +550,7 @@ fn project(
                     .get(&(tile.y, tile.x))
                     .is_some_and(|base| base.house != 0)
                 {
-                    return Err(refusal("trader layer overlaps a house"));
+                    return Err(refusal("daily layer overlaps a house"));
                 }
                 tiles.insert((tile.y, tile.x), tile);
             }
@@ -396,6 +579,10 @@ fn project(
             }
         }
         fungus(manifest, &mut sector, daily)?;
+        if let Some(state) = daily.lake_state {
+            lake(manifest, &mut sector, state)?;
+        }
+        thornfire(manifest, &mut sector, daily.thornfire_stage)?;
         for (appearance, (x, y, z)) in &daily.items {
             if sector.floor != -*z || sector.sx != x / 32 || sector.sy != y / 32 {
                 continue;
@@ -422,17 +609,86 @@ fn project(
             }
             placed.insert((*x, *y, *z));
         }
-        visitor(manifest, sector)
+        for item in &daily.seasonal_items {
+            let (x, y, z) = item.at;
+            if sector.floor != -z || sector.sx != x / 32 || sector.sy != y / 32 {
+                continue;
+            }
+            let Some(tile) = sector
+                .tiles
+                .iter_mut()
+                .find(|tile| tile.x == x && tile.y == y && tile.house == 0)
+            else {
+                continue;
+            };
+            let matches = |item_on_tile: &Item| {
+                item_on_tile.depth == 0
+                    && manifest
+                        .palette
+                        .get(item_on_tile.palette as usize)
+                        .and_then(|entry| palette_appearance(&entry.key))
+                        == Some(item.appearance)
+            };
+            if !item.active {
+                tile.items.retain(|entry| !matches(entry));
+            } else if !tile.items.iter().any(matches) {
+                tile.items.push(Item {
+                    palette: index(manifest, item.appearance)?,
+                    depth: 0,
+                    attrs: Attrs::default(),
+                });
+            }
+        }
+        visit_variant_sector(projection, sector, &mut visitor)
     })?;
     if placed.len() != daily.items.len() {
         return Err(refusal("Thawing source sector missing"));
     }
     if let Some(pending) = pending {
         for sector in pending.into_values() {
-            visitor(&projection.manifest, sector)?;
+            visit_variant_sector(projection, sector, &mut visitor)?;
         }
     }
     Ok(())
+}
+
+pub(super) fn rotating_spawns(
+    world: &super::boot::BundleWorld,
+    spawns: &RotatingSpawns,
+    profile: impl Fn(&str) -> Option<(u64, bool)>,
+) -> Option<Vec<super::boot::BundleSpawnFacts>> {
+    if !world
+        .base()
+        .active_layers()
+        .iter()
+        .any(|key| key == spawns.layer)
+    {
+        return Some(Vec::new());
+    }
+    let (health, blockable) = profile(spawns.creature)?;
+    spawns
+        .homes
+        .iter()
+        .map(|&(x, y, z)| {
+            let floor = z.checked_neg()?;
+            let at = super::overlay::TilePos { x, y, floor };
+            if !world.enterable(at) || world.base().tile(x, y, floor)?.protection_zone() {
+                return None;
+            }
+            Some((
+                vec![
+                    oteryn_gameplay_entities::carrier::ActivationSpawnPoint::from((
+                        (i32::from(x), i32::from(y), i16::from(z)),
+                        spawns.respawn_ms,
+                        spawns.creature.to_owned(),
+                        health,
+                        blockable,
+                    )),
+                ],
+                super::boot::BUNDLE_OCCUPANCY_RETRY_MS,
+            ))
+        })
+        .collect()
 }
 
 /// Crystal grimvale_respawn_event.lua:5-29. At most one eligible position per x-column.
@@ -499,4 +755,193 @@ pub(super) fn grimvale_spawns(
         }
     }
     Some(sources)
+}
+
+/// Replace only the managed species at authored spawn points. Other base sources
+/// and non-selected variants do not enter the runtime respawn owner.
+pub(super) fn variant_spawns(
+    world: &super::boot::BundleWorld,
+    projection: &variants::Projection,
+    sources: &mut Vec<super::boot::BundleSpawnFacts>,
+    profile: impl Fn(&str) -> Option<(u64, bool)>,
+) -> Option<()> {
+    let position = |spawn: &variants::Spawn| {
+        let (x, y, z) = spawn.position;
+        (i32::from(x), i32::from(y), i16::from(z))
+    };
+    let managed: std::collections::BTreeSet<_> = projection
+        .group
+        .replaced_spawns
+        .iter()
+        .map(|spawn| (position(spawn), spawn.creature.as_str()))
+        .collect();
+    for (points, _) in sources.iter_mut() {
+        points.retain(|point| !managed.contains(&(point.position, point.creature.as_str())));
+    }
+    sources.retain(|(points, _)| !points.is_empty());
+    for spawn in projection
+        .active()
+        .into_iter()
+        .flat_map(|variant| &variant.spawns)
+    {
+        let (x, y, z) = spawn.position;
+        let floor = z.checked_neg()?;
+        if !world.enterable(super::overlay::TilePos { x, y, floor }) {
+            continue;
+        }
+        let (health, blockable) = profile(&spawn.creature)?;
+        sources.push((
+            vec![
+                (
+                    position(spawn),
+                    u64::from(spawn.respawn_ms),
+                    spawn.creature.clone(),
+                    health,
+                    blockable,
+                )
+                    .into(),
+            ],
+            super::boot::BUNDLE_OCCUPANCY_RETRY_MS,
+        ));
+    }
+    Some(())
+}
+
+fn visit_variant_sector(
+    projection: &Projection,
+    mut sector: Sector,
+    visitor: &mut impl FnMut(&Manifest, Sector) -> Result<(), Error>,
+) -> Result<(), Error> {
+    sector.tiles.retain(|tile| !tile.items.is_empty());
+    projection
+        .recipes
+        .apply_portals(&projection.manifest, &mut sector)?;
+    if !sector.tiles.is_empty() {
+        visitor(&projection.manifest, sector)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wcontrib_lake_projection_preserves_custody_attributes_flags_and_terrain() -> Result<(), Error>
+    {
+        let terrain = bundle::Terrain {
+            kind: bundle::TerrainKind::Ground,
+            walkable: Some(false),
+            ground_speed: Some(0),
+            blocks_projectile: None,
+        };
+        let mut manifest = Manifest {
+            subareas: Default::default(),
+            format: bundle::FORMAT.into(),
+            min_reader_version: bundle::VERSION,
+            projection_class: "server".into(),
+            compiler_version: "wcontrib-test".into(),
+            build_class: bundle::BuildClass::Production,
+            identity: bundle::Identity::default(),
+            world: bundle::Extent {
+                min_x: 32000,
+                min_y: 32000,
+                max_x: 33000,
+                max_y: 33000,
+                floors: vec![-7],
+            },
+            palette: vec![bundle::PaletteEntry {
+                key: "oteryn:item.tibia.i4610".into(),
+                family: bundle::Family::Item,
+                id: 4610,
+                terrain: Some(terrain),
+            }],
+            draft_areas: Vec::new(),
+            skipped_provisional_keys: Vec::new(),
+            dropped_teleports: Vec::new(),
+            spawns: Default::default(),
+            npcs: Default::default(),
+        };
+        for appearance in [12561, 12563, 12562] {
+            manifest.palette.push(bundle::PaletteEntry {
+                key: format!("oteryn:item.tibia.i{appearance}"),
+                family: bundle::Family::Item,
+                id: appearance,
+                terrain: Some(terrain),
+            });
+        }
+        let tile = Tile {
+            x: 32613,
+            y: 32655,
+            flags: 17,
+            house: 0,
+            zones: Vec::new(),
+            items: vec![Item {
+                palette: 3,
+                depth: 0,
+                attrs: Attrs {
+                    action: Some(555),
+                    unique: Some(888),
+                    ..Attrs::default()
+                },
+            }],
+        };
+        let mut outside = tile.clone();
+        outside.x = 32631;
+        let mut house = tile.clone();
+        house.house = 1;
+        let mut nested = tile.clone();
+        nested.items[0].depth = 1;
+        let original = Sector {
+            floor: -7,
+            sx: 32613 / 32,
+            sy: 32655 / 32,
+            tiles: vec![tile, outside, house, nested],
+        };
+        let mut different_terrain = manifest.clone();
+        different_terrain.palette[1].terrain = None;
+        lake_palette(&mut different_terrain, LakeState::Dirty, &|key| {
+            let appearance: u32 = key.strip_prefix("oteryn:item.tibia.i")?.parse().ok()?;
+            Some(super::super::facts::ItemDefinition {
+                reference: std::num::NonZeroU32::new(appearance + 1)?,
+                solid: Some(false),
+                blocks_projectile: false,
+                pickupable: false,
+                door: false,
+            })
+        })?;
+        let mut cloned_terrain = original.clone();
+        lake(&different_terrain, &mut cloned_terrain, LakeState::Dirty)?;
+        assert_ne!(cloned_terrain.tiles[0].items[0].palette, 1);
+        assert_eq!(
+            different_terrain.palette[cloned_terrain.tiles[0].items[0].palette as usize].terrain,
+            Some(terrain)
+        );
+        let mut dirty = original.clone();
+        let mut other_floor = original.clone();
+        other_floor.floor = -8;
+        let original_other_floor = other_floor.clone();
+        lake(&manifest, &mut other_floor, LakeState::Dirty)?;
+        assert_eq!(other_floor, original_other_floor);
+        lake(&manifest, &mut dirty, LakeState::Dirty)?;
+        assert_eq!(dirty.tiles[0].items[0].palette, 1);
+        assert_eq!(
+            dirty.tiles[0].items[0].attrs,
+            original.tiles[0].items[0].attrs
+        );
+        assert_eq!(dirty.tiles[0].flags, 17);
+        assert_eq!(&dirty.tiles[1..], &original.tiles[1..]);
+        assert_eq!(
+            manifest.palette[dirty.tiles[0].items[0].palette as usize].terrain,
+            Some(terrain)
+        );
+        let mut stinking = original.clone();
+        lake(&manifest, &mut stinking, LakeState::Stinking)?;
+        assert_eq!(stinking.tiles[0].items[0].palette, 2);
+        lake(&manifest, &mut dirty, LakeState::Clean)?;
+        let mut clean = original;
+        clean.tiles[0].items[0].palette = 0;
+        assert_eq!(dirty, clean);
+        Ok(())
+    }
 }

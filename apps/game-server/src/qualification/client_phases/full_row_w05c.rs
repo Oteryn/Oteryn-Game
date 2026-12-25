@@ -105,11 +105,14 @@ fn compact(value: &str) -> String {
         .collect()
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(
+    clients: &SeamClients<'_>,
+    fixture: &mut character_prep::PositionFixture,
+) {
     let mut row = Row::new();
     let result = verdict::indexed_timeout(
         Duration::from_secs(W05C_BUDGET_SECONDS),
-        verdict::observe(journey(&mut row, clients)),
+        verdict::observe(journey(&mut row, clients, fixture)),
     )
     .await;
     row.finish(match result {
@@ -199,7 +202,11 @@ pub(super) async fn approach(
     target: TilePos,
 ) -> TestResult<EntityRef> {
     let start = tile(client.world_spatial().actor_position)?;
-    if world.base().tile(target.x, target.y, target.floor).is_none() {
+    if world
+        .base()
+        .tile(target.x, target.y, target.floor)
+        .is_none()
+    {
         return Err(format!(
             "step=walk-weekday-destination observed=Rashid-placement-outside-served-map to={target:?} source=tools/qualification/node_boot/run.sh:139"
         ).into());
@@ -212,7 +219,9 @@ pub(super) async fn approach(
         ), error) })?;
     for _ in 0..8 {
         let actor = {
-            let entities = client.world_entities().ok_or("step=observe-weekday-spawn observed=missing-world-entities")?;
+            let entities = client
+                .world_entities()
+                .ok_or("step=observe-weekday-spawn observed=missing-world-entities")?;
             let mut matches = entities.iter().filter(|entry| rashid_at(entry, target));
             let actor = matches.next().copied().ok_or_else(|| {
                 format!("step=observe-weekday-spawn observed=Rashid-not-visible within-three-tiles-of={target:?}")
@@ -229,7 +238,9 @@ pub(super) async fn approach(
         }
         let path = full_route(world, here, at)
             .ok_or("step=approach-Rashid observed=no-route-to-visible-actor")?;
-        let direction = path.first().ok_or("step=approach-Rashid observed=no-approach-step")?;
+        let direction = path
+            .first()
+            .ok_or("step=approach-Rashid observed=no-approach-step")?;
         walk(client, world, &[*direction]).await?;
     }
     Err("step=approach-Rashid observed=actor-remained-out-of-talk-range".into())
@@ -280,7 +291,7 @@ async fn open_trade(client: &mut DevClientSession, actor: EntityRef) -> TestResu
         .session_mut()
         .read_gated_delta(npc::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
         .await?;
-    let window = qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
+    let window = rashid_window(client.selected_capabilities(), &delta.payload, actor)
         .map_err(|error| format!("trade window delta: {error:?}"))?;
     if delta.server_sequence <= trade
         || window.open.map(|open| open.0) != Some(actor)
@@ -294,9 +305,69 @@ async fn open_trade(client: &mut DevClientSession, actor: EntityRef) -> TestResu
     Ok(())
 }
 
+pub(super) fn rashid_window(
+    selected: &[u32],
+    payload: &[u8],
+    actor: EntityRef,
+) -> TestResult<npc::NpcTradeWindow> {
+    let window = qualification_npc_trade_window(payload, selected)
+    .map_err(|error| format!("Rashid trade window: {error:?}"))?;
+    if window.open.map(|open| open.0) != Some(actor) {
+        return Err("Rashid trade window did not open for the observed NPC".into());
+    }
+    check_rashid_offers(&window.offers, &super::provisioning::item_index()?)?;
+    Ok(window)
+}
+
+fn check_rashid_offers(
+    offers: &[npc::NpcOffer],
+    index: &crate::content::item_ref::ItemDefinitionIndex,
+) -> TestResult {
+    use sha2::{Digest, Sha256};
+    // TibiaWiki Rashid, Trade Details, snapshot 2026-01-14:
+    // https://web.archive.org/web/20260114110949id_/https://tibia.fandom.com/wiki/Rashid
+    // "This NPC does not sell anything." The 157 buy rows are joined by item
+    // name to the Global Cyclopedia capture and hashed as sorted big-endian
+    // (item ID, gold per unit) u32 pairs.
+    const GLOBAL_PRICES: [u8; 32] = [
+        0xe6, 0x4d, 0x36, 0xf8, 0x7e, 0xab, 0x37, 0x6f, 0x74, 0xdc, 0x44, 0xd7,
+        0xa1, 0x94, 0xc3, 0xe4, 0x63, 0x4b, 0xf6, 0x11, 0xf7, 0x07, 0xb0, 0xf1,
+        0xd4, 0x1e, 0x4d, 0xcb, 0x36, 0xe9, 0xb5, 0x16,
+    ];
+    let mut prices = BTreeMap::new();
+    for offer in offers {
+        let reference = std::num::NonZeroU32::new(offer.item_definition_ref)
+            .ok_or("Rashid quote omitted the item reference")?;
+        let (key, _) = index
+            .definition_at(reference)
+            .ok_or("Rashid quoted an unknown item")?;
+        let id: u32 = key
+            .strip_prefix("oteryn:item.tibia.i")
+            .ok_or("Rashid quoted a non-Global item")?
+            .parse()?;
+        if offer.side != npc::NpcTradeSide::Sell
+            || offer.count != 1
+            || prices.insert(id, offer.unit_price).is_some()
+        {
+            return Err(format!("unexpected Rashid quote for {key}: {offer:?}").into());
+        }
+    }
+    let mut digest = Sha256::new();
+    for (id, price) in &prices {
+        digest.update(id.to_be_bytes());
+        digest.update(price.to_be_bytes());
+    }
+    let observed: [u8; 32] = digest.finalize().into();
+    if observed != GLOBAL_PRICES {
+        return Err(format!("Rashid offers differ from Global: {prices:?}").into());
+    }
+    Ok(())
+}
+
 fn outside_rashid_range(at: TilePos, anchor: TilePos) -> bool {
     at.floor == anchor.floor
-        && u32::from(at.x.abs_diff(anchor.x).max(at.y.abs_diff(anchor.y))) > npc::TALK_RANGE_TILES + 3
+        && u32::from(at.x.abs_diff(anchor.x).max(at.y.abs_diff(anchor.y)))
+            > npc::TALK_RANGE_TILES + 3
 }
 
 fn range_refused(status: CommandStatus, disposition: npc::NpcIntentDisposition) -> bool {
@@ -311,7 +382,7 @@ async fn refusal(
 ) -> TestResult {
     let origin = tile(client.world_spatial().actor_position)?;
     let path = route(world, origin, |at| outside_rashid_range(at, npc_position))
-    .ok_or("step=leave-range observed=no-route need=walkable-tile-beyond-NPC-range")?;
+        .ok_or("step=leave-range observed=no-route need=walkable-tile-beyond-NPC-range")?;
     walk(client, world, &path).await?;
     client.take_events();
     let payload = npc::encode_npc_talk_intent(&npc::NpcTalkIntent {
@@ -465,24 +536,39 @@ async fn observe_day_night_transition(
     ).into())
 }
 
-async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
+async fn journey(
+    row: &mut Row,
+    clients: &SeamClients<'_>,
+    fixture: &mut character_prep::PositionFixture,
+) -> TestResult {
     let world = qualification_world(clients)?;
     let mut client = connect_world(clients, 0xe5).await?;
     let target = destination_tile(today()?);
     // A missing weekday destination does not prevent observing the timed NPC.
-    if world.base().tile(target.x, target.y, target.floor).is_none() {
+    if world
+        .base()
+        .tile(target.x, target.y, target.floor)
+        .is_none()
+    {
         let weekday = approach(&mut client, world, target).await;
         let timed = observe_day_night_transition(&mut client, world).await;
         if timed.is_ok() {
             row.pass(DAY_NIGHT_ACTION);
         } else if let Err(error) = timed {
-            evidence(&format!("W05c_GAP step={DAY_NIGHT_ACTION} observed={error}"));
+            evidence(&format!(
+                "W05c_GAP step={DAY_NIGHT_ACTION} observed={error}"
+            ));
         }
         if let Err(error) = logout(&mut client).await {
             evidence(&format!("W05c_GAP step=logout observed={error}"));
         }
         return weekday.map(|_| ());
     }
+    let start = character_prep::interaction_start(world, target, 3)
+        .ok_or("step=weekday-fixture observed=no-walkable-approach-to-scheduled-Rashid")?;
+    fixture
+        .relocate(clients, &mut client, start, "rashid-weekday")
+        .await?;
     let first_session = client.join_snapshot().game_session_id;
     let actor = approach(&mut client, world, target).await?;
     row.pass("walk-weekday-destination");
@@ -498,9 +584,21 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err("step=fresh-admission observed=reused-game-session need=new-session".into());
     }
     let fresh_target = destination_tile(today()?);
+    if fresh_target != target {
+        let start = character_prep::interaction_start(world, fresh_target, 3)
+            .ok_or("step=weekday-fixture observed=no-approach-after-weekday-change")?;
+        fixture
+            .relocate(clients, &mut fresh, start, "rashid-new-weekday")
+            .await?;
+    }
     let actor = approach(&mut fresh, world, fresh_target).await?;
     open_trade(&mut fresh, actor).await?;
     row.pass("fresh-admission-weekday-trade");
+    let start = character_prep::interaction_start(world, FITZMAURICE, 3)
+        .ok_or("step=day-night-fixture observed=no-walkable-approach-to-Fitzmaurice")?;
+    fixture
+        .relocate(clients, &mut fresh, start, "fitzmaurice")
+        .await?;
     let timed = observe_day_night_transition(&mut fresh, world).await;
     let cleanup = logout(&mut fresh).await;
     timed?;
@@ -511,29 +609,122 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn w05c_rashid_catalogue_decodes_with_negotiated_quotes() -> TestResult {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| -> Result<(), String> {
+                verify_rashid_catalogue().map_err(|error| error.to_string())
+            })?
+            .join()
+            .map_err(|_| "Rashid catalogue test thread panicked")??;
+        Ok(())
+    }
+
+    fn verify_rashid_catalogue() -> TestResult {
+        use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
+        use oteryn_gameplay_npc::{npc_command::project_offers, npc_talk::NpcTalkBook};
+        use oteryn_protocol_oteryn::trade_details::{CAPABILITY_TRADE_DETAILS_V1, NpcQuoteDetails};
+
+        let index = super::super::provisioning::item_index()?;
+        let catalogue = NpcDataCatalogue::load(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content"),
+            std::ffi::OsStr::new("world"),
+            npc_catalogue_preproduction_limits(),
+        )?;
+        let model = catalogue.service_model_for_project()?;
+        let book = NpcTalkBook::from_model(&model);
+        let shop = book
+            .get("oteryn:npc.rashid")
+            .ok_or("Rashid missing from the talk book")?;
+        let actor = EntityRef {
+            identity: [1; 16],
+            generation: 1,
+        };
+        let offers = project_offers(shop.offers(), &index);
+        let details = offers
+            .iter()
+            .map(|offer| -> TestResult<NpcQuoteDetails> {
+                let reference = std::num::NonZeroU32::new(offer.item_definition_ref)
+                    .ok_or("Rashid item reference")?;
+                let (name, _) = index
+                    .definition_at(reference)
+                    .ok_or("Rashid item identity")?;
+                Ok(NpcQuoteDetails {
+                    name: name.into(),
+                    maximum_quantity: 1,
+                    packed: None,
+                })
+            })
+            .collect::<TestResult<Vec<_>>>()?;
+        let window = npc::NpcTradeWindow {
+            open: Some((actor, book.catalogue_revision())),
+            offers,
+            details,
+        };
+        let extended = npc::encode_npc_trade_window_for(&window, true)
+            .map_err(|error| format!("encode negotiated Rashid catalogue: {error:?}"))?;
+        assert_eq!(
+            rashid_window(&[CAPABILITY_TRADE_DETAILS_V1], &extended, actor)?,
+            window
+        );
+        let legacy = npc::encode_npc_trade_window(&window)
+            .map_err(|error| format!("encode Rashid replay window: {error:?}"))?;
+        assert_eq!(rashid_window(&[], &legacy, actor)?.offers, window.offers);
+        Ok(())
+    }
+
+
 
     #[test]
     fn review_rashid_refusal_covers_the_whole_wander_area() {
-        let anchor = TilePos { x: 100, y: 100, floor: -7 };
+        let anchor = TilePos {
+            x: 100,
+            y: 100,
+            floor: -7,
+        };
         assert!(!outside_rashid_range(TilePos { x: 107, ..anchor }, anchor));
         assert!(outside_rashid_range(TilePos { x: 108, ..anchor }, anchor));
-        assert!(range_refused(CommandStatus::Rejected, npc::NpcIntentDisposition::NotInRange));
-        assert!(!range_refused(CommandStatus::Rejected, npc::NpcIntentDisposition::RateLimited));
+        assert!(range_refused(
+            CommandStatus::Rejected,
+            npc::NpcIntentDisposition::NotInRange
+        ));
+        assert!(!range_refused(
+            CommandStatus::Rejected,
+            npc::NpcIntentDisposition::RateLimited
+        ));
     }
 
     #[test]
     fn rashid_can_wander_three_tiles_on_the_scheduled_floor() {
-        let target = TilePos { x: 32328, y: 31782, floor: -6 };
-        assert!(rashid_wander_area(TilePos { x: 32331, y: 31779, ..target }, target));
+        let target = TilePos {
+            x: 32328,
+            y: 31782,
+            floor: -6,
+        };
+        assert!(rashid_wander_area(
+            TilePos {
+                x: 32331,
+                y: 31779,
+                ..target
+            },
+            target
+        ));
         assert!(!rashid_wander_area(TilePos { x: 32332, ..target }, target));
-        assert!(!rashid_wander_area(TilePos { floor: -7, ..target }, target));
+        assert!(!rashid_wander_area(
+            TilePos {
+                floor: -7,
+                ..target
+            },
+            target
+        ));
     }
 
     #[test]
     fn rashid_route_uses_the_authored_signed_floor() {
         use oteryn_gameplay_entities::rashid_schedule::destination_at;
 
-        let thursday = destination_at(0);
+        let thursday = destination_at(9 * 3_600_000);
         assert_eq!(
             destination_tile(thursday),
             TilePos {

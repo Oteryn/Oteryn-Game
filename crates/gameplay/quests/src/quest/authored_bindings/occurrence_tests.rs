@@ -2,6 +2,12 @@ use super::*;
 use crate::quest::{QuestComparison, QuestEffectKind};
 
 #[test]
+fn a_malformed_blood_herb_document_is_refused() {
+    assert!(blood_herb_opening().is_some());
+    assert!(occurrence::parse_blood_herb_opening("{").is_none());
+}
+
+#[test]
 fn wyda_blood_herb_opening_is_offered_without_enabling_the_personal_event() -> Result<(), String> {
     use crate::quest::{loader, reward_callbacks};
 
@@ -227,5 +233,49 @@ fn qm55_bank_daily_route_binds_real_recipe_and_orders_kill_custody_and_handin() 
             .iter()
             .all(|track| stored.get(&track.key) == Some(&track.initial))
     );
+    Ok(())
+}
+
+#[test]
+fn wyda_blood_herb_exchange_binds_the_bored_occurrence_and_crystal_rewards() -> Result<(), String> {
+    use crate::quest::{loader, reward_callbacks};
+
+    let state =
+        loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+    let catalogue = state.catalogue();
+    let offers = reward_callbacks::offered_for(catalogue)?;
+    let callback = offers
+        .iter()
+        .find(|callback| callback.key == "oteryn:quest-reward/r4-d06-bored-wyda-herb-exchange")
+        .ok_or("Wyda's turn-in")?;
+    assert_eq!(callback.npc, "oteryn:npc.wyda");
+    assert_eq!(callback.keywords, ["yes"]);
+    assert_eq!(callback.topic, 2);
+    assert_eq!(callback.take.len(), 1);
+    assert_eq!(callback.take[0].item, "oteryn:item.tibia.i3734");
+    assert_eq!(callback.take[0].count, 1);
+    let transition = catalogue
+        .transition(&callback.key)
+        .ok_or("Wyda's transition")?;
+    assert_eq!(transition.world_change.as_deref(), Some("bored"));
+    let exchange = callback
+        .weighted_exchange
+        .as_ref()
+        .ok_or("weighted reward")?;
+    assert_eq!(exchange.total_weight(), 100);
+    for ticket in 1..=100 {
+        let outcome = exchange.outcome(ticket).ok_or("valid reward ticket")?;
+        assert_eq!(
+            outcome.give.item,
+            if ticket <= 70 {
+                "oteryn:item.tibia.i3454"
+            } else {
+                "oteryn:item.tibia.i12617"
+            }
+        );
+        assert_eq!(outcome.give.count, 1);
+    }
+    assert!(exchange.outcome(0).is_none());
+    assert!(exchange.outcome(101).is_none());
     Ok(())
 }

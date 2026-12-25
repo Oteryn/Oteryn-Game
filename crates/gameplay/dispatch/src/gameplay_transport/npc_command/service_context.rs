@@ -31,12 +31,12 @@ impl NpcConversations {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Position {
+pub(in crate::gameplay_transport) struct Position {
     pub x: i32,
     pub y: i32,
     pub floor: i16,
 }
-pub(super) struct LiveNpc {
+pub(in crate::gameplay_transport) struct LiveNpc {
     pub actor: ExactActorRef,
     pub position: Position,
     pub key: String,
@@ -55,7 +55,7 @@ pub(super) fn speaker_position(
         });
     }
     runtime
-        .visible_entities()
+        .visible_players_and_npcs()
         .players
         .into_iter()
         .find(|entry| entry.actor == actor)
@@ -97,7 +97,7 @@ pub(in crate::gameplay_transport) fn at_placement(
 }
 
 /// A House observer sees only its scoped native NPC slots. Channel keys cannot opt into House.
-pub(super) fn live_npc(
+pub(in crate::gameplay_transport) fn live_npc(
     runtime: &ChannelRuntimeV1,
     observer: ExactActorRef,
     session: GameSessionId,
@@ -125,7 +125,7 @@ pub(super) fn live_npc(
             },
         });
     }
-    let visible = runtime.visible_entities();
+    let visible = runtime.visible_players_and_npcs();
     let npc = visible.npcs.into_iter().find(|npc| {
         npc.actor.placement_identity() == named.identity && npc.generation == named.generation
     })?;

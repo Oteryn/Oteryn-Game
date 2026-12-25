@@ -3,6 +3,7 @@ use super::*;
 use crate::durability::character_last_position::{
     FinalLastPosition, LastPositionKey, LastPositionWrite, load_last_position, upsert_last_position,
 };
+use crate::durability::spell_item_transaction::SpellItemError;
 use crate::foundation::{CommandId, CommandRef, GameSessionId};
 use oteryn_gameplay_quests::quest::world_callbacks::{NativeSelector, SceneEdit};
 use sqlx::types::Json;
@@ -165,13 +166,18 @@ impl super::super::DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut permit = permit;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn().await?
             .run_with_context(&mut permit, move |holder, deadline, permit| {
                 Box::pin(async move {
                     let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
                     super::super::spell_item_transaction::assert_spell_item_scope_with_recovery(
                         &mut tx, permit, &recovery, &node, scope, generation,
-                    ).await.map_err(|_| DurabilityError::Unavailable)?;
+                    ).await.map_err(|error| match error {
+                        // Keep the class: startup repeats a read that ran out of time.
+                        SpellItemError::Durability(error) => error,
+                        SpellItemError::Database(error) => error.into(),
+                        _ => DurabilityError::Unavailable,
+                    })?;
                     let mut scenes = Vec::new();
                     let mut cursor: Option<String> = None;
                     loop {
@@ -189,7 +195,7 @@ impl super::super::DurabilityRoot {
                                 AND (before_ground->>'native_room_placement_context')=(to_jsonb($4::bytea)#>>'{}')
                                 AND paid.proof_json #> '{callback,effects,scene,open}' IS NOT NULL
                                 AND ($5::uuid IS NULL OR transaction_id > $5::uuid)
-                              ORDER BY transaction_id LIMIT 128",
+                              ORDER BY game_quest_callback_consumptions.transaction_id LIMIT 128",
                         )
                         .bind(world_id.as_bytes().as_slice())
                         .bind(channel_id.as_bytes().as_slice())
@@ -226,7 +232,7 @@ mod tests {
         use oteryn_gameplay_quests::quest::{carried_step, world_callbacks};
 
         let callbacks = world_callbacks::load()?;
-        for recipe in carried_step::RECIPES {
+        for recipe in carried_step::recipes() {
             let callback = callbacks
                 .iter()
                 .find(|callback| callback.key == recipe.key)

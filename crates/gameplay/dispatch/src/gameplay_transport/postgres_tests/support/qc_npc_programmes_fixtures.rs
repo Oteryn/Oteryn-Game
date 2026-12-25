@@ -279,7 +279,7 @@ async fn exercise_conversation(
                 // A second quote with no input cannot consume the old shield.
                 wire.line("uth'lokr", STEEL_QUOTE).await?;
                 wire.line(word, quote).await?;
-                wire.disposition("yes", NpcIntentDisposition::Rejected).await?;
+                wire.missing_payment("yes").await?;
                 assert_eq!(quantity(h, SHIELD).await?, 1, "{word}");
                 assert_eq!(quantity(h, STEEL).await?, 0);
             }
@@ -320,8 +320,7 @@ async fn exercise_conversation(
         "no-shield" => {
             wire.line("uth'lokr", STEEL_QUOTE).await?;
             let before = snapshot(h).await?;
-            wire.disposition("yes", NpcIntentDisposition::Rejected)
-                .await?;
+            wire.missing_payment("yes").await?;
             assert_eq!(snapshot(h).await?, before);
         }
         "ingredient-retry" => {
@@ -339,8 +338,7 @@ async fn exercise_conversation(
                     .ok_or(word)?;
                 wire.line(word, quote["reply"][0].as_str().ok_or("metal quote")?)
                     .await?;
-                wire.disposition("yes", NpcIntentDisposition::Rejected)
-                    .await?;
+                wire.missing_payment("yes").await?;
                 assert_eq!(quantity(h, output).await?, 0, "{word}");
                 let topic = quote["next_topic"].as_u64().ok_or("metal quote topic")?;
                 assert_eq!(
@@ -592,6 +590,19 @@ impl Wire<'_> {
                 .await
                 .map_err(|_| format!("no wire reply for {text:?}"))??,
             Some((NpcIntentDisposition::Ok, vec![line.to_owned()])),
+            "{text}"
+        );
+        Ok(())
+    }
+
+    /// A hand-in without its input is refused with the shared spoken line.
+    async fn missing_payment(&mut self, text: &str) -> TestResult {
+        assert_eq!(
+            self.talk(text, true).await?,
+            Some((
+                NpcIntentDisposition::Rejected,
+                vec!["You don't have the required items.".to_owned()]
+            )),
             "{text}"
         );
         Ok(())

@@ -11,7 +11,7 @@ fn id(n: u8) -> [u8; 16] {
     [n, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, n]
 }
 
-fn runtime(generation: u64) -> TestResult<ChannelRuntimeV1> {
+pub(in crate::carrier) fn runtime(generation: u64) -> TestResult<ChannelRuntimeV1> {
     let world = checked(WorldId::decode(&id(1)))?;
     let mut runtime = checked(ChannelRuntimeV1::from_committed_assignment(
         world,
@@ -89,6 +89,38 @@ fn position(x: i32) -> MovementLocalPosition {
         y: 100,
         floor: 7,
     }
+}
+
+#[test]
+fn rapid_respawn_does_not_rearm_a_raid_creature() -> TestResult {
+    use oteryn_gameplay_foundation::scheduled_events::{
+        content_schedule, current_rates, test_clock,
+    };
+
+    // Tibia news 8881, at the committed UTC schedule's opening server save.
+    let _clock = test_clock::set(content_schedule().clone(), 1_786_089_600);
+    assert!(current_rates().rapid_respawn);
+    let mut runtime = runtime(1)?;
+    let spec = spec(&runtime, false)?;
+    let stamp = checked(runtime.issue_owner_work())?;
+    let spawned = checked(runtime.realize_raid_spawn(
+        stamp,
+        identity(0),
+        &spec,
+        Some(position(100)),
+        |_, _| Some(true),
+    ))?;
+    let RaidSpawnOutcome::Placed(actor) = spawned.outcome else {
+        return Err("expected live raid actor".into());
+    };
+    checked(runtime.commit_monster_lab_damage(actor, b"raid-creature-death", 20))?;
+    assert!(!runtime.contains_live_creature(actor));
+    assert!(runtime.spawn_point_creatures().is_empty());
+    assert_eq!(
+        checked(runtime.drive_spawn_respawns(0, |_, _| false))?,
+        SpawnDriveReport::default()
+    );
+    Ok(())
 }
 
 #[test]

@@ -8,6 +8,7 @@
 //! signal or the end of any loop. Events are single stderr lines without
 //! secrets (D6).
 
+mod analytics_spool;
 use super::{
     boot_report::{self, Step},
     runtime_status::workers::{self, Worker},
@@ -16,11 +17,16 @@ use super::{
 
 mod audit_collector;
 mod channel_boot;
+mod house_auctions;
 mod journal_worker;
 mod public_house_catalogue;
 mod qualification_fixture;
 #[cfg(test)]
-pub(crate) use qualification_fixture::{W11_BOSS_LEVEL, W11_BOSS_PROFILE, fixture_build_spec};
+pub(crate) use qualification_fixture::{
+    FIXTURE_ITEM_ENTRIES, FIXTURE_ITEM_QUANTITY, W11_BOSS_LEVEL, W11_BOSS_PROFILE,
+    exercise_busy_spawn, fixture_build_spec, fixture_gear_claim, p04_delivery_weight_revision,
+    reserve_p04_delivery_bag,
+};
 #[cfg(test)]
 #[path = "serve/postgres_tests/readiness.rs"]
 mod readiness_postgres_tests;
@@ -28,7 +34,10 @@ mod readiness_postgres_tests;
 mod recovery_locator;
 mod supervision;
 mod t94;
+pub mod world_cutover;
 mod world_reset;
+#[cfg(test)]
+pub(crate) use world_reset::recover_retiring;
 
 use super::cancellation::first;
 use super::config::NodeConfig;
@@ -38,6 +47,7 @@ use super::operator_files::{
 };
 use super::secure_file::{self, FileClass, FileError, effective_uid};
 use super::{StartupError, connect_root, read_file, uuid_text};
+use crate::character_bootstrap_intent::{IntentReadError, read_authenticated_intent};
 use crate::character_recovery_fence::CharacterRecoveryStore;
 use crate::content::native_gameplay::NativeGameplayInput;
 use crate::content::{
@@ -85,7 +95,9 @@ use crate::native_admission_source::recovery_locator::{MAX_COUNTER, RecoveryLoca
 use crate::native_admission_source::runtime_status::{
     RuntimeStatusDescriptor, SystemClock, certificate_key_conflicts, private_key_conflicts,
 };
-use crate::native_admission_source::{CHARACTER_BOOTSTRAP_INTENT_ISSUER, TransientCapacity};
+use crate::native_admission_source::{
+    CHARACTER_BOOTSTRAP_INTENT_ISSUER, SourceError, TransientCapacity,
+};
 use crate::{GameplayListenerConfig, GameplaySeamOwners};
 use oteryn_foundation::CancellationToken;
 use oteryn_gameplay_entities::carrier::ActivationSpawnPoint;
@@ -104,6 +116,8 @@ use tokio::sync::Mutex;
 
 pub(crate) mod bundle_npcs;
 pub(crate) mod daily_world_changes;
+#[cfg(test)]
+mod seasonal_projections;
 
 /// Registered protocol facts fixed by the build (D5).
 const PROTOCOL_MAJOR: u64 = 1;
@@ -128,6 +142,8 @@ const CONTROL_REQUEST_BYTES: usize = 6 + 36 + 1 + 128 + 1;
 const FORGE_CONTROL_REQUEST_BYTES: usize =
     qualification_fixture::FORGE_SPAWN_PREFIX.len() + 36 + 1 + 128 + 12 + 12 + 7 + 13 + 1;
 const CONTROL_DEADLINE: Duration = Duration::from_secs(30);
+/// Allow two complete three-second source exchanges, plus backoff and S2 acceptance.
+const BOOTSTRAP_SECURITY_WINDOW: Duration = Duration::from_secs(8);
 const MAX_GAMEPLAY_KEY_BYTES: usize = 16 * 1024;
 
 /// A boot failure; every variant exits non-zero with a distinct code.
@@ -142,9 +158,23 @@ pub enum BootError {
     Readiness(&'static str),
     ClockSkew,
     Serve,
+    GameplayServe(crate::gameplay_transport::GameplayServeError),
     ContentActivation(&'static str),
     /// MAP-CUTOVER-1a: the configured world bundle failed a boot check.
     WorldBundle(crate::map::boot::BootRefusal),
+    /// The loaded NPC catalogue is not the one the World bundle was compiled against.
+    NpcCatalogueMismatch {
+        bundle: String,
+        loaded: String,
+    },
+    /// The World's RETIRING reset or active epoch names other content than this node serves.
+    WorldEpochMismatch {
+        epoch: u64,
+        phase: &'static str,
+        field: &'static str,
+        expected: String,
+        configured: String,
+    },
 }
 
 oteryn_error_codes::error_kinds! {
@@ -162,6 +192,9 @@ oteryn_error_codes::error_kinds! {
         ServeConfigRejected = (2010, "BOOT_SERVE_CONFIG_REJECTED", InvalidInput, Terminal),
         ContentActivationRefused = (2011, "BOOT_CONTENT_ACTIVATION_REFUSED", Conflict, Terminal),
         WorldBundleRefused = (2012, "BOOT_WORLD_BUNDLE_REFUSED", InvalidInput, Terminal),
+        SchemaMismatch = (2016, "BOOT_SCHEMA_MISMATCH", Conflict, Terminal),
+        NpcCatalogueMismatch = (2017, "BOOT_NPC_CATALOGUE_MISMATCH", Conflict, Terminal),
+        WorldEpochMismatch = (2018, "BOOT_WORLD_EPOCH_MISMATCH", Conflict, Terminal),
     }
 }
 
@@ -178,6 +211,7 @@ impl BootError {
     pub const fn kind(&self) -> BootErrorKind {
         match self {
             Self::Startup(StartupError::Database(_)) => BootErrorKind::DatabaseUnavailable,
+            Self::Startup(StartupError::Schema(_)) => BootErrorKind::SchemaMismatch,
             Self::Startup(_) => BootErrorKind::ConfigInvalid,
             Self::Registration => BootErrorKind::RegistrationRejected,
             Self::SourceCustody(_) => BootErrorKind::SourceCustodyFailed,
@@ -186,9 +220,11 @@ impl BootError {
             Self::Bind(_) => BootErrorKind::BindFailed,
             Self::Readiness(_) => BootErrorKind::ReadinessFailed,
             Self::ClockSkew => BootErrorKind::ClockSkew,
-            Self::Serve => BootErrorKind::ServeConfigRejected,
+            Self::Serve | Self::GameplayServe(_) => BootErrorKind::ServeConfigRejected,
             Self::ContentActivation(_) => BootErrorKind::ContentActivationRefused,
             Self::WorldBundle(_) => BootErrorKind::WorldBundleRefused,
+            Self::NpcCatalogueMismatch { .. } => BootErrorKind::NpcCatalogueMismatch,
+            Self::WorldEpochMismatch { .. } => BootErrorKind::WorldEpochMismatch,
         }
     }
 
@@ -203,6 +239,7 @@ impl BootError {
     pub const fn exit_code(&self) -> u8 {
         match self {
             Self::Startup(StartupError::Database(_)) => 11,
+            Self::Startup(StartupError::Schema(_)) => 22,
             Self::Startup(_) => 10,
             Self::Registration => 12,
             Self::SourceCustody(_) => 13,
@@ -210,9 +247,12 @@ impl BootError {
             Self::AssignmentWait => 15,
             Self::Bind(_) => 16,
             Self::Readiness(_) | Self::ClockSkew => 17,
-            Self::Serve => 18,
+            Self::Serve | Self::GameplayServe(_) => 18,
             Self::ContentActivation(_) => 19,
             Self::WorldBundle(_) => 20,
+            // 21 belonged to the retired BOOT_WORLD_BUNDLE_UNSERVED.
+            Self::NpcCatalogueMismatch { .. } => 23,
+            Self::WorldEpochMismatch { .. } => 24,
         }
     }
 }
@@ -229,6 +269,7 @@ impl std::fmt::Display for BootError {
             Self::Readiness(stage) => write!(formatter, "readiness failed at {stage}"),
             Self::ClockSkew => formatter.write_str("clock skew beyond the uncertainty bound"),
             Self::Serve => formatter.write_str("gameplay listener configuration rejected"),
+            Self::GameplayServe(error) => write!(formatter, "gameplay serving failed: {error}"),
             Self::ContentActivation(stage) => {
                 write!(
                     formatter,
@@ -236,6 +277,23 @@ impl std::fmt::Display for BootError {
                 )
             }
             Self::WorldBundle(refusal) => write!(formatter, "world bundle refused: {refusal}"),
+            Self::NpcCatalogueMismatch { bundle, loaded } => write!(
+                formatter,
+                "NPC catalogue mismatch: the world bundle was compiled against {bundle}, \
+                 the loaded catalogue is {loaded}"
+            ),
+            Self::WorldEpochMismatch {
+                epoch,
+                phase,
+                field,
+                expected,
+                configured,
+            } => write!(
+                formatter,
+                "World epoch mismatch: the {phase} epoch {epoch} names {field} {expected}, this \
+                 server has {configured}; start the matching server release, or move the World to \
+                 this one with `oteryn-game-ops world-reset cutover`"
+            ),
         }
     }
 }
@@ -267,7 +325,7 @@ pub fn emit(process: &str, line: &oteryn_error_codes::Line<'_>) {
     record_error(line);
     if oteryn_error_codes::filter().allows(line.level, line.module, line.code.is_some()) {
         let at = oteryn_error_codes::unix_ms();
-        eprintln!("{}", line.render(process, at));
+        oteryn_error_codes::write_line(process, line, at);
         super::log_file::write(process, line, at);
     }
 }
@@ -518,7 +576,8 @@ type ServiceProjectionMaterial = (
     std::path::PathBuf,
 );
 
-type CommandTransportMaterial = (
+#[doc(hidden)]
+pub type CommandTransportMaterial = (
     CommandDescriptor,
     String,
     crate::durability::character_command::account_deletion::Config,
@@ -578,7 +637,8 @@ struct Material {
     evidence: FreshEvidenceSource,
     intents: ProducerDescriptor,
     platform_client_leaves: Vec<CertificateDer<'static>>,
-    store: ProducerDescriptor,
+    store: Option<ProducerDescriptor>,
+    prey_store_v2: Option<ProducerDescriptor>,
     coins: std::sync::Mutex<Option<[crate::native_admission_source::coins::CoinClient; 2]>>,
     /// Reporting credentials and their shared assignment epoch.
     runtime_status: Option<RuntimeReportingMaterial>,
@@ -627,50 +687,80 @@ fn leaf_spki(chain: &[CertificateDer<'_>]) -> Option<Vec<u8>> {
         .map(|parsed| parsed.subject_public_key_info().as_ref().to_vec())
 }
 
+pub fn store_client(
+    store: &ProducerDescriptor,
+) -> crate::native_admission_source::store::StoreClient {
+    use crate::native_admission_source::store::{MtlsStoreTransport, StoreClient};
+    StoreClient::new(
+        Box::new(MtlsStoreTransport::new(store.clone())),
+        store.source_authority().to_owned(),
+    )
+}
 const STORE_CLIENT_CERTIFICATE: &str = "platform.store.client_certificate_file";
+const PREY_STORE_CLIENT_CERTIFICATE: &str = "platform.prey_store_v2.client_certificate_file";
 
-fn store_descriptor(
+pub fn store_descriptor(
     config: &NodeConfig,
-    evidence: &ProducerDescriptor,
     endpoint: &(String, u16),
     roots: &[CertificateDer<'static>],
     gameplay_chain: &[CertificateDer<'static>],
     secret: impl Fn(&'static str, &Path, usize) -> Result<Vec<u8>, StartupError>,
-) -> Result<(ProducerDescriptor, Option<CertificateDer<'static>>), BootError> {
-    let platform = &config.platform;
-    let Some(store) = &platform.store else {
-        return Ok((evidence.clone(), None));
+) -> Result<(Option<ProducerDescriptor>, Option<CertificateDer<'static>>), BootError> {
+    let Some(store) = &config.platform.store else {
+        return Ok((None, None));
     };
+    dedicated_store_descriptor(
+        config,
+        endpoint,
+        roots,
+        gameplay_chain,
+        (STORE_CLIENT_CERTIFICATE, &store.client_certificate_file),
+        ("platform.store.client_key_file", &store.client_key_file),
+        "platform.store",
+        secret,
+    )
+    .map(|(descriptor, leaf)| (Some(descriptor), Some(leaf)))
+}
+
+/// A Store client identity of its own: distinct from the listener and every other
+/// Platform client identity. Returns the descriptor and its leaf certificate.
+#[allow(clippy::too_many_arguments)] // each dedicated Store identity names its own certificate, key and config section
+fn dedicated_store_descriptor(
+    config: &NodeConfig,
+    endpoint: &(String, u16),
+    roots: &[CertificateDer<'static>],
+    gameplay_chain: &[CertificateDer<'static>],
+    certificate: (&'static str, &Path),
+    key_file: (&'static str, &Path),
+    section: &'static str,
+    secret: impl Fn(&'static str, &Path, usize) -> Result<Vec<u8>, StartupError>,
+) -> Result<(ProducerDescriptor, CertificateDer<'static>), BootError> {
+    let platform = &config.platform;
     let read_chain = |key, path: &Path| {
         certificates(&secret(key, path, MAX_PEM_BYTES)?).map_err(|_| invalid(key))
     };
-    let chain = read_chain(STORE_CLIENT_CERTIFICATE, &store.client_certificate_file)?;
-    let leaf = platform_client_leaf(&chain, STORE_CLIENT_CERTIFICATE)?;
+    let chain = read_chain(certificate.0, certificate.1)?;
+    let leaf = platform_client_leaf(&chain, certificate.0)?;
     let key = private_key(
-        "platform.store.client_key_file",
-        &secret(
-            "platform.store.client_key_file",
-            &store.client_key_file,
-            MAX_GAMEPLAY_KEY_BYTES,
-        )?,
+        key_file.0,
+        &secret(key_file.0, key_file.1, MAX_GAMEPLAY_KEY_BYTES)?,
     )?;
-    let own =
-        webpki::EndEntityCert::try_from(chain.first().ok_or_else(|| invalid("platform.store"))?)
-            .map_err(|_| invalid("platform.store"))?;
+    let own = webpki::EndEntityCert::try_from(chain.first().ok_or_else(|| invalid(section))?)
+        .map_err(|_| invalid(section))?;
     let check_identity = |key, other: &[CertificateDer<'_>]| {
         let other = webpki::EndEntityCert::try_from(other.first().ok_or_else(|| invalid(key))?)
             .map_err(|_| invalid(key))?;
         if own.subject() == other.subject()
             || own.subject_public_key_info() == other.subject_public_key_info()
         {
-            return Err(invalid("platform.store"));
+            return Err(invalid(section));
         }
         Ok(())
     };
     check_identity("listener.certificate_chain_file", gameplay_chain)?;
     for (key, path) in platform_client_identity_paths(config)
         .into_iter()
-        .filter(|(key, _)| *key != STORE_CLIENT_CERTIFICATE)
+        .filter(|(key, _)| *key != certificate.0)
     {
         check_identity(key, &read_chain(key, path)?)?;
     }
@@ -686,8 +776,8 @@ fn store_descriptor(
         chain,
         key,
     )
-    .map(|descriptor| (descriptor, Some(leaf)))
-    .map_err(|_| invalid("platform.store"))
+    .map(|descriptor| (descriptor, leaf))
+    .map_err(|_| invalid(section))
 }
 
 /// The projection identity is its own, never the evidence or status one (§3); the
@@ -1213,14 +1303,31 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
             .iter()
             .filter_map(|material| material.client_leaf.clone()),
     );
-    let (store, store_leaf) = store_descriptor(
-        &config,
-        &evidence,
-        &endpoint,
-        &roots,
-        &gameplay_chain,
-        secret,
-    )?;
+    let (store, store_leaf) =
+        store_descriptor(&config, &endpoint, &roots, &gameplay_chain, secret)?;
+    let prey_store_v2 = platform
+        .prey_store_v2
+        .as_ref()
+        .map(|prey| {
+            dedicated_store_descriptor(
+                &config,
+                &endpoint,
+                &roots,
+                &gameplay_chain,
+                (PREY_STORE_CLIENT_CERTIFICATE, &prey.client_certificate_file),
+                (
+                    "platform.prey_store_v2.client_key_file",
+                    &prey.client_key_file,
+                ),
+                "platform.prey_store_v2",
+                secret,
+            )
+        })
+        .transpose()?
+        .map(|(descriptor, leaf)| {
+            platform_client_leaves.push(leaf);
+            descriptor
+        });
     platform_client_leaves.extend(store_leaf);
     let coins = crate::native_admission_source::coins::CoinClient::configured_pair()
         .map_err(|_| BootError::Serve)?;
@@ -1293,6 +1400,7 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
         gameplay_chain,
         gameplay_key,
         store,
+        prey_store_v2,
         coins: std::sync::Mutex::new(coins),
         evidence: FreshEvidenceSource::new(evidence),
         intents,
@@ -1736,6 +1844,7 @@ struct CommandDecider<'a, 'r, 'c> {
     authority: &'a ReconciledCharacterAuthority<'r, 'c>,
     proof: &'a NodeIncarnationProof,
     evidence: &'a FreshEvidenceSource,
+    deletion_cursor: Option<crate::durability::character_services::DeletionCursor>,
     source_authority: String,
 }
 
@@ -1749,6 +1858,10 @@ pub async fn decide_character_service_for_node(
     entry: (&str, &str, u64),
     input: Input<'_>,
 ) -> Decision {
+    if !crate::native_admission_source::character_commands::source_authority_valid(source_authority)
+    {
+        return Decision::Transient;
+    }
     let (command, operation_id, source_revision) = entry;
     let prior = match root
         .replay_character_service(
@@ -1789,27 +1902,22 @@ pub async fn decide_character_service_for_node(
         Input::ReadConflict => return Decision::Conflict,
         _ => None,
     };
-    let held = if let Some(account) = account {
-        match evidence.refresh_account_held(root, proof, &account).await {
-            Ok(held) => Some(held),
-            Err(_) => return Decision::Transient,
-        }
-    } else {
-        None
-    };
-    let decision = root
-        .decide_character_service(
-            authority,
-            proof,
-            source_authority,
-            (command, operation_id, source_revision),
-            input,
-        )
-        .await;
-    if let Some(held) = held {
-        let _ = held.release().await;
+    if let Some(account) = account
+        && evidence
+            .refresh_account(root, proof, &account)
+            .await
+            .is_err()
+    {
+        return Decision::Transient;
     }
-    decision
+    root.decide_character_service(
+        authority,
+        proof,
+        source_authority,
+        (command, operation_id, source_revision),
+        input,
+    )
+    .await
 }
 
 impl Decider for CommandDecider<'_, '_, '_> {
@@ -1890,14 +1998,24 @@ impl Decider for CommandDecider<'_, '_, '_> {
         )
         .await
     }
-    async fn maintain_services(&mut self) {
-        if self
+    async fn maintain_services(&mut self, held: &std::collections::BTreeSet<String>) {
+        match self
             .root
-            .finalize_character_service_deletion(self.authority, self.proof)
+            .finalize_character_service_deletion_page(
+                self.authority,
+                self.proof,
+                self.deletion_cursor.as_ref(),
+                held,
+            )
             .await
-            .is_err()
         {
-            event("event=character_services state=pending reason=finalization_dependency");
+            Ok(page) => {
+                self.deletion_cursor = page.next;
+                if page.failed != 0 {
+                    event("event=character_services state=pending reason=finalization_dependency");
+                }
+            }
+            Err(_) => event("event=character_services state=pending reason=finalization_scan"),
         }
     }
 
@@ -1985,7 +2103,6 @@ impl Decider for CommandDecider<'_, '_, '_> {
     }
 
     async fn decide(&mut self, command: &str, operation_id: &str, input: Input<'_>) -> Decision {
-        let mut held = None;
         let refresh_account = match input {
             Input::Intent(raw) => match classify_intent(raw, command, operation_id) {
                 Classified::Create(intent) => Some(uuid_text(&intent.account_id)),
@@ -2012,24 +2129,19 @@ impl Decider for CommandDecider<'_, '_, '_> {
             let started = std::time::Instant::now();
             match self
                 .evidence
-                .refresh_account_held(self.root, self.proof, &account)
+                .refresh_account(self.root, self.proof, &account)
                 .await
             {
-                Ok(evidence) => {
-                    event(&format!(
-                        "event=character_commands operation=refresh command={command} result=accepted elapsed_ms={}",
-                        started.elapsed().as_millis()
-                    ));
-                    held = Some(evidence);
-                }
+                Ok(()) => event(&format!(
+                    "event=character_commands operation=refresh command={command} result=accepted elapsed_ms={}",
+                    started.elapsed().as_millis()
+                )),
                 Err(unavailable) => event(&format!(
                     "event=character_commands operation=refresh command={command} result=unavailable {unavailable} elapsed_ms={}",
                     started.elapsed().as_millis()
                 )),
             }
         }
-        // The decision is the next pass after the acceptance; the accepted
-        // slot is cleared only once it has read the evidence.
         let mut deletion = self.deletion.clone();
         if deletion.lifecycle_source
             == crate::durability::character_command::account_deletion::LifecycleSource::PlatformPull
@@ -2038,8 +2150,7 @@ impl Decider for CommandDecider<'_, '_, '_> {
             deletion.lifecycle_source =
                 crate::durability::character_command::account_deletion::LifecycleSource::Pending;
         }
-        let decision = self
-            .root
+        self.root
             .decide_character_command_configured(
                 self.authority,
                 self.proof,
@@ -2048,17 +2159,14 @@ impl Decider for CommandDecider<'_, '_, '_> {
                 input,
                 &deletion,
             )
-            .await;
-        if let Some(evidence) = held {
-            let _ = evidence.release().await;
-        }
-        decision
+            .await
     }
 }
 
 /// The character-command consumer until `stop`; configured only by an explicit
 /// `[platform.character_commands]` section, so disabled by default.
-async fn character_commands_loop(
+#[doc(hidden)]
+pub async fn character_commands_loop(
     root: &DurabilityRoot,
     authority: &ReconciledCharacterAuthority<'_, '_>,
     proof: &NodeIncarnationProof,
@@ -2087,6 +2195,7 @@ async fn character_commands_loop(
         authority,
         proof,
         evidence,
+        deletion_cursor: None,
         source_authority: source_authority.clone(),
     };
     let publisher =
@@ -2246,7 +2355,6 @@ impl bazaar_transport::Authority for BazaarAuthority<'_, '_, '_> {
             return Decision::Transient;
         }
         let value = serde_json::from_slice::<serde_json::Value>(raw).ok();
-        let mut held = Vec::new();
         let mut accounts = std::collections::BTreeSet::new();
         for key in ["seller_account_id", "buyer_account_id"] {
             if let Some(account) = value
@@ -2259,15 +2367,13 @@ impl bazaar_transport::Authority for BazaarAuthority<'_, '_, '_> {
             }
         }
         for account in accounts {
-            if let Ok(evidence) = self
+            // Without fresh evidence the decision reads the account as unknown.
+            let _ = self
                 .evidence
-                .refresh_account_held(self.root, self.proof, account)
-                .await
-            {
-                held.push(evidence);
-            }
+                .refresh_account(self.root, self.proof, account)
+                .await;
         }
-        let result = dispatch_bazaar_intent(
+        dispatch_bazaar_intent(
             self.root,
             self.authority,
             self.proof,
@@ -2276,11 +2382,7 @@ impl bazaar_transport::Authority for BazaarAuthority<'_, '_, '_> {
             operation,
             raw,
         )
-        .await;
-        for evidence in held {
-            let _ = evidence.release().await;
-        }
-        result
+        .await
     }
     async fn read_failure(&mut self, command: &str, operation: &str, input: Input<'_>) -> Decision {
         if !self.enabled {
@@ -2529,11 +2631,15 @@ where
     let mut attempt = 0;
     let mut runs = 0;
     loop {
+        // Each attempt gets its own readiness window: one computed before the loop has
+        // passed by a later attempt, which then neither waits nor lets the holder recover.
+        let ready_by =
+            tokio::time::Instant::now() + deadline.min(crate::durability::ROOT_RECOVERY_WINDOW);
         boot_report::start(step);
         // Earlier boot reads can retire their holder while returning valid
         // results. Prepare a real ready holder before the custody operation;
         // the operation still supplies its own authoritative typed outcome.
-        if root.await_ready().await.is_err() {
+        if !root.is_ready() && root.await_ready_by(ready_by).await.is_err() {
             coded_event(
                 "event=boot_holder_unavailable",
                 BootErrorKind::DatabaseUnavailable,
@@ -2559,21 +2665,13 @@ where
         let detail = boot_step_retry_detail(step.name(), runs, &error);
         boot_report::retry_detail(step, failure.code(), Some(&detail));
         root.request_ready();
-        if root.maintain_ready_once().await.is_err() {
-            coded_event(
-                "event=boot_holder_maintenance_failed",
-                BootErrorKind::DatabaseUnavailable,
-            );
-        }
         if busy(&error) {
-            // The maintenance window waited its turn for the holder and returned it to idle:
-            // retry now, not after a backoff that a background pass outruns (NODEBOOT-1). If
-            // another pass took the holder again, retry when it is returned.
             if !root.is_ready() {
                 let now = tokio::time::Instant::now();
                 let delay = retry_delay(attempt, None);
                 attempt = attempt.saturating_add(1);
-                root.wait_holder_retry(now + HOLDER_RETRY_FLOOR, now + delay)
+                let earliest = now + HOLDER_RETRY_FLOOR;
+                root.wait_holder_retry(earliest, (now + delay).min(ready_by).max(earliest))
                     .await;
             }
         } else {
@@ -2747,11 +2845,7 @@ pub(super) async fn activate_content(
     reset_epoch: u64,
 ) -> Result<(ContentActivationController, NativeEntryContentPin), BootError> {
     activate_content_with_gameplay_input(root, world, channel, || {
-        let manifest = (reset_epoch > 0)
-            .then(|| std::env::var_os("OTERYN_WORLD_RESET_TARGET_MANIFEST"))
-            .flatten()
-            .or_else(|| std::env::var_os("OTERYN_NATIVE_GAMEPLAY_MANIFEST"));
-        manifest
+        world_cutover::native_manifest(reset_epoch > 0)
             .map(|path| NativeGameplayInput::from_manifest(Path::new(&path)))
             .transpose()
             .map_err(|_| BootError::ContentActivation("native gameplay manifest"))
@@ -2902,21 +2996,54 @@ struct Readiness<'a> {
     proof: &'a NodeIncarnationProof,
     scope: RuntimeScopeRefV1,
     generation: u64,
+    activation_sequence: u64,
     config: &'a NodeConfig,
 }
 
-impl Readiness<'_> {
-    /// Replenish or observe the real holder within the boot or shutdown budget;
-    /// requesting maintenance and sleeping alone cannot do so.
-    async fn await_holder(
+struct BootReadiness<'a> {
+    channel: Readiness<'a>,
+    activity: Option<Readiness<'a>>,
+}
+
+impl BootReadiness<'_> {
+    async fn publish(&self) -> Result<AdmissionAuthorityPublicationV1, BootError> {
+        if let Some(activity) = &self.activity {
+            activity.publish(true, None).await?;
+        }
+        self.channel.publish(true, None).await
+    }
+
+    async fn withdraw(
         &self,
-        budget: Option<tokio::time::Instant>,
-    ) -> Result<(), DurabilityError> {
-        let deadline = budget
-            .unwrap_or_else(|| tokio::time::Instant::now() + self.config.boot_pass_deadline());
-        tokio::time::timeout_at(deadline, self.root.await_ready())
-            .await
-            .map_err(|_| DurabilityError::RootNotReady)?
+        budget: tokio::time::Instant,
+    ) -> (
+        Result<AdmissionAuthorityPublicationV1, BootError>,
+        Result<(), BootError>,
+    ) {
+        let channel = self.channel.publish(false, Some(budget)).await;
+        let activity = match &self.activity {
+            Some(activity) => activity.publish(false, Some(budget)).await.map(|_| ()),
+            None => Ok(()),
+        };
+        (channel, activity)
+    }
+}
+
+impl Readiness<'_> {
+    fn holder_deadline(&self, budget: Option<tokio::time::Instant>) -> tokio::time::Instant {
+        let cap = tokio::time::Instant::now()
+            + self
+                .config
+                .boot_pass_deadline()
+                .min(crate::durability::ROOT_RECOVERY_WINDOW);
+        budget.map_or(cap, |deadline| cap.min(deadline))
+    }
+
+    async fn await_holder(&self, deadline: tokio::time::Instant) -> Result<(), DurabilityError> {
+        if self.root.is_ready() {
+            return Ok(());
+        }
+        self.root.await_ready_by(deadline).await
     }
 
     /// Prepare the exact successor of the current Runtime guard chain.
@@ -2932,10 +3059,13 @@ impl Readiness<'_> {
         // shutdown budget, or a bounded number of times at boot.
         let mut attempt = 0;
         let current = loop {
-            let loaded = match self.await_holder(budget).await {
-                Ok(()) => guards.load(std::slice::from_ref(&key)).await,
-                Err(error) => Err(error),
-            };
+            // Per attempt, capped by the budget: a window from before the loop has passed later.
+            let ready_by = self.holder_deadline(budget);
+            let loaded = async {
+                self.await_holder(ready_by).await?;
+                guards.load(std::slice::from_ref(&key)).await
+            }
+            .await;
             match loaded {
                 Ok(mut rows) => break rows.pop().flatten(),
                 Err(error) => {
@@ -3063,6 +3193,17 @@ impl Readiness<'_> {
         ready: bool,
         budget: Option<tokio::time::Instant>,
     ) -> Result<AdmissionAuthorityPublicationV1, BootError> {
+        // Background work keeps running during shutdown. Give the guard read
+        // and its fenced withdrawal a single foreground reservation.
+        let _foreground = if ready {
+            None
+        } else {
+            Some(
+                self.root
+                    .foreground_demand()
+                    .map_err(|_| BootError::Readiness("holder demand"))?,
+            )
+        };
         for _ in 0..2 {
             let publication = self.prepare(ready, budget).await?;
             let mut attempt = 0;
@@ -3074,28 +3215,43 @@ impl Readiness<'_> {
                 if exhausted {
                     return Err(BootError::Readiness("publication budget"));
                 }
-                let outcome = match self.await_holder(budget).await {
+                // Per attempt, capped by the budget, as in `prepare`.
+                let ready_by = self.holder_deadline(budget);
+                let outcome = match self.await_holder(ready_by).await {
                     Ok(()) => {
                         self.root
-                            .publish_runtime_readiness(self.proof, &publication)
+                            .publish_runtime_readiness_for_activation(
+                                self.proof,
+                                &publication,
+                                (ready && self.scope.channel_id().is_some())
+                                    .then_some(self.activation_sequence),
+                            )
                             .await
                     }
                     Err(error) => Err(AssignmentError::from(error)),
                 };
                 match outcome {
-                    Ok(
+                    Ok(None) => {
+                        return Err(BootError::ContentActivation("no issuance for ready scope"));
+                    }
+                    Ok(Some(
                         GuardPublicationDisposition::Applied
                         | GuardPublicationDisposition::Existing,
-                    ) => {
-                        event(&format!(
-                            "event=readiness ready={ready} ownership_generation={}",
-                            self.generation
-                        ));
+                    )) => {
+                        if matches!(self.scope, RuntimeScopeRefV1::Channel { .. }) {
+                            if ready {
+                                boot_report::log_completed_stages();
+                            }
+                            event(&format!(
+                                "event=readiness ready={ready} ownership_generation={}",
+                                self.generation
+                            ));
+                        }
                         return Ok(publication);
                     }
-                    Ok(
+                    Ok(Some(
                         GuardPublicationDisposition::Stale | GuardPublicationDisposition::Conflict,
-                    ) => break,
+                    )) => break,
                     Err(
                         AssignmentError::NotCurrentHolder
                         | AssignmentError::InvalidInput
@@ -3154,46 +3310,72 @@ async fn bootstrap_one(
         Ok(None) => {}
         Err(_) => return bootstrap_unavailable("reconcile", "durability"),
     }
-    let intent = {
-        let Ok(mut permit) = capacity.try_queue() else {
-            return bootstrap_unavailable("intent_queue", "capacity");
+    let mut attempt = 0;
+    let intent = loop {
+        let read = {
+            let Ok(mut permit) = capacity.try_queue() else {
+                return bootstrap_unavailable("intent_queue", "capacity");
+            };
+            if permit.try_activate().is_err() {
+                return bootstrap_unavailable("intent_activation", "capacity");
+            }
+            tokio::time::timeout_at(
+                budget,
+                read_authenticated_intent(intents, operation_id, &mut permit),
+            )
+            .await
         };
-        if permit.try_activate().is_err() {
-            return bootstrap_unavailable("intent_activation", "capacity");
+        let (reason, retryable) = match read {
+            Ok(Ok(intent)) => break intent,
+            Ok(Err(IntentReadError::Source(error))) => bootstrap_intent_source_failure(&error),
+            Ok(Err(IntentReadError::Invalid(_))) => ("invalid_intent", false),
+            Err(_) => ("bootstrap_deadline", false),
+        };
+        if !retryable {
+            return bootstrap_unavailable("intent_read", reason);
         }
-        match crate::character_bootstrap_intent::read_authenticated_intent(
-            intents,
-            operation_id,
-            &mut permit,
-        )
-        .await
-        {
-            Ok(intent) => intent,
-            Err(crate::character_bootstrap_intent::IntentReadError::Source(_)) => {
-                return bootstrap_unavailable("intent_read", "source");
-            }
-            Err(crate::character_bootstrap_intent::IntentReadError::Invalid(_)) => {
-                return bootstrap_unavailable("intent_read", "invalid_intent");
-            }
+        // The intent read is side-effect free. Retry only a known transient failure,
+        // after releasing its capacity permit and within the original bootstrap budget.
+        backoff_within(&mut attempt, Some(budget)).await;
+        if tokio::time::Instant::now() >= budget {
+            return bootstrap_unavailable("intent_read", reason);
         }
     };
     let account = uuid_text(intent.account_id().as_bytes());
     // Current account security is fetched into S2 through the D4 lane; an
     // authenticated denial is accepted there and then rejects the bootstrap.
     // The refresh failure renders as fixed step/cause tokens only.
-    if let Err(unavailable) = retry_busy(
-        Some(root),
-        budget,
-        EvidenceUnavailable::holder_busy,
-        async || evidence.refresh_account(root, proof, &account).await,
+    let security_deadline = tokio::time::Instant::now() + BOOTSTRAP_SECURITY_WINDOW;
+    let mut last_error = None;
+    match tokio::time::timeout_at(
+        security_deadline,
+        bootstrap_account_security(Some(root), security_deadline, async || {
+            evidence
+                .refresh_account_until(root, proof, &account, security_deadline)
+                .await
+                .inspect_err(|error| last_error = Some(*error))
+        }),
     )
     .await
     {
-        event(&format!(
-            "event=character_bootstrap_failure stage=account_security reason=evidence {unavailable}"
-        ));
-        return "unavailable";
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => {
+            event(&format!(
+                "event=character_bootstrap_failure stage=account_security reason=evidence {error}"
+            ));
+            return "unavailable";
+        }
+        Err(_) => {
+            if let Some(error) = last_error {
+                event(&format!(
+                    "event=character_bootstrap_failure stage=account_security reason=retry_deadline {error}"
+                ));
+                return "unavailable";
+            }
+            return bootstrap_unavailable("account_security", "retry_deadline");
+        }
     }
+    let budget = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
     match retry_busy(Some(root), budget, holder_busy, async || {
         root.bootstrap_character(authority, proof, &intent).await
     })
@@ -3206,6 +3388,47 @@ async fn bootstrap_one(
             | crate::durability::character_authority::CharacterAuthorityError::NameUnavailable,
         ) => "rejected",
         Err(_) => bootstrap_unavailable("commit", "durability"),
+    }
+}
+
+fn bootstrap_intent_source_failure(error: &SourceError) -> (&'static str, bool) {
+    use std::io::ErrorKind;
+    match error {
+        SourceError::ServiceUnavailable => ("platform_unavailable", true),
+        SourceError::TimedOut => ("transport_timeout", true),
+        SourceError::Io(error) => match error.kind() {
+            ErrorKind::ConnectionRefused => ("connection_refused", true),
+            ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe => {
+                ("connection_lost", true)
+            }
+            ErrorKind::TimedOut => ("transport_timeout", true),
+            _ => ("transport_io", false),
+        },
+        SourceError::Tls(_) => ("tls", false),
+        SourceError::Unavailable => ("producer_refusal", false),
+        SourceError::Unauthorized => ("unauthorized", false),
+        SourceError::InvalidDescriptor => ("invalid_descriptor", false),
+        SourceError::InvalidInput => ("invalid_response", false),
+        SourceError::CapacityExceeded | SourceError::OversizedOk => ("response_capacity", false),
+    }
+}
+
+pub(crate) async fn bootstrap_account_security(
+    root: Option<&DurabilityRoot>,
+    budget: tokio::time::Instant,
+    mut refresh: impl AsyncFnMut() -> Result<(), EvidenceUnavailable>,
+) -> Result<(), EvidenceUnavailable> {
+    let mut attempt = 0;
+    loop {
+        match retry_busy(root, budget, EvidenceUnavailable::holder_busy, &mut refresh).await {
+            Err(error) if error.source_retryable() && tokio::time::Instant::now() < budget => {
+                event(&format!(
+                    "event=character_bootstrap_retry stage=account_security reason=evidence {error}"
+                ));
+                backoff_within(&mut attempt, Some(budget)).await;
+            }
+            outcome => return outcome,
+        }
     }
 }
 
@@ -3420,6 +3643,16 @@ async fn control_loop(
                         .unwrap_or_else(|| "rejected reason=forge_census_unavailable".to_owned()),
                     "qualification_forge",
                 ),
+                #[cfg(feature = "qualification-spawn")]
+                (_, Some(request)) if request.starts_with(b"qualify-taming-draw ") => (
+                    Box::pin(qualification_fixture::arm_taming_draw(
+                        root, authority, config, &request,
+                    ))
+                    .await
+                    .unwrap_or("rejected")
+                    .to_owned(),
+                    "qualification_taming",
+                ),
                 (_, Some(request)) if is_control_spawn(&request) => (
                     Box::pin(qualification_fixture::spawn(
                         root, authority, proof, config, native, spawn, &request,
@@ -3444,7 +3677,7 @@ async fn control_loop(
             };
             match event_name {
                 "ops_health" => event_traced("event=ops_health result=served", connection),
-                "qualification_damage" => {}
+                "qualification_damage" | "qualification_taming" => {}
                 "qualification_forge" => {
                     event_traced(
                         &format!("event=qualification_forge DIAGNOSTIC marked={answer}"),
@@ -3593,6 +3826,14 @@ async fn run_node(config_path: &Path, npc_data: Option<(&Path, &str)>) -> Result
     // D3 step 1: everything is read and checked before a socket is bound.
     boot_report::start(Step::Configuration);
     let material = boot_report::complete(Step::Configuration, load(config_path))?;
+    if material.store.is_none() {
+        use oteryn_error_codes::{FieldValue, Level, Line};
+        emit(
+            PROCESS,
+            &Line::new(Level::Warn, "node", "platform_store_disabled")
+                .field("reason", FieldValue::Token("missing_platform_store")),
+        );
+    }
     boot_report::start(Step::NpcCatalogue);
     let npc_catalogue = npc_data
         .map(|(root, digest)| crate::content::load_data_only_npc_catalogue(root, digest))
@@ -3641,7 +3882,7 @@ async fn run_node(config_path: &Path, npc_data: Option<(&Path, &str)>) -> Result
             .as_ref()
             .is_some_and(|bundle| bundle.production),
     );
-    let npc_boot = boot_report::complete(Step::NpcBinding, npc_boot)?;
+    let npc_boot = boot_report::complete_detailed(Step::NpcBinding, npc_boot)?;
     let signalled = CancellationToken::new();
     let watcher = {
         let signalled = signalled.clone();
@@ -3678,6 +3919,7 @@ async fn run_node(config_path: &Path, npc_data: Option<(&Path, &str)>) -> Result
             BootErrorKind::DatabaseUnavailable,
         );
     }
+    crate::durability::report_holder_tag_summary();
     watcher.abort();
     drop(npc_catalogue);
     result
@@ -3883,6 +4125,7 @@ const SPAWN_ACTIVATION_WINDOW_MICROS: u64 = 50_000;
 pub(crate) async fn realize_bundle_spawns(
     runtime: &mut ChannelRuntimeV1,
     world: &crate::map::boot::BundleWorld,
+    thornfire_stage: u8,
     signalled: &CancellationToken,
 ) -> Result<Option<(usize, u64)>, BootError> {
     let refuse = || BootError::Readiness("creature spawn realization");
@@ -3898,6 +4141,59 @@ pub(crate) async fn realize_bundle_spawns(
             |key| runtime.bundle_spawn_eligibility(key),
         )
         .ok_or_else(refuse)?;
+    let mut encounter_sources = Vec::new();
+    if let Some(epoch) = world.base().layer_epoch() {
+        let layers = world.base().active_layers();
+        for encounter in oteryn_gameplay_world_change::owner::encounters::definitions() {
+            let open = layers.contains(&encounter.open_layer);
+            if !open && !layers.contains(&encounter.sealed_layer) {
+                continue;
+            }
+            let enterable = |(x, y, z): (u16, u16, i8)| {
+                world.enterable(crate::map::overlay::TilePos { x, y, floor: -z })
+            };
+            if !enterable(encounter.exit.0)
+                || !enterable(encounter.exit.1)
+                || enterable(encounter.entry.0) != open
+                || open && (!enterable(encounter.home) || !enterable(encounter.entry.1))
+            {
+                return Err(BootError::Readiness("world-change encounter geometry"));
+            }
+            let (x, y, z) = encounter.home;
+            let home = (i32::from(x), i32::from(y), i16::from(z));
+            // Both layers own the home. Only the open layer adds a boss to it.
+            for (points, _) in &mut sources {
+                points.retain(|point| point.position != home);
+            }
+            if !open {
+                continue;
+            }
+            let policy = runtime
+                .companion_policy(&encounter.creature)
+                .map_err(|_| refuse())?;
+            encounter_sources.push((
+                encounter.key.as_str(),
+                epoch,
+                (
+                    vec![ActivationSpawnPoint::from((
+                        home,
+                        encounter.respawn_ms,
+                        encounter.creature.clone(),
+                        u64::try_from(policy.maximum_health).map_err(|_| refuse())?,
+                        policy.blocked_by_nearby_players,
+                    ))],
+                    5_000,
+                ),
+            ));
+        }
+    }
+    sources.retain(|(points, _)| !points.is_empty());
+    let mut encounter_cohorts = Vec::new();
+    for (key, epoch, source) in encounter_sources {
+        let index = u16::try_from(sources.len()).map_err(|_| refuse())?;
+        encounter_cohorts.push((index, key, epoch));
+        sources.push(source);
+    }
     let bindings =
         crate::durability::world_event::changes::counters::bindings().map_err(|_| refuse())?;
     for source in &bindings.spawn_sources {
@@ -3924,6 +4220,22 @@ pub(crate) async fn realize_bundle_spawns(
             ))],
             5_000,
         ));
+    }
+    if thornfire_stage != 0 {
+        use oteryn_gameplay_world_change::phase;
+        let data = phase::membership().ok_or_else(refuse)?;
+        let position = |(x, y, z): phase::Position| (i32::from(x), i32::from(y), i16::from(z));
+        for (points, _) in &mut sources {
+            points.retain(|point| {
+                ![phase::RESTORED, phase::BURNING]
+                    .into_iter()
+                    .flat_map(|stage| data.homes(stage))
+                    .any(|(at, creature, _)| {
+                        point.position == position(*at) && &point.creature == creature
+                    })
+            });
+        }
+        sources.retain(|(points, _)| !points.is_empty());
     }
     let mut voice_sources = Vec::new();
     if runtime.world_change_cycles().is_some()
@@ -3961,30 +4273,181 @@ pub(crate) async fn realize_bundle_spawns(
             }
         }
     }
+    use oteryn_gameplay_world_change::counter::ordered_use::mummy;
+    let mut mummy_sources = Vec::new();
+    if runtime.world_change_cycles().is_some() {
+        for ((x, y, floor), creature) in mummy::bindings().ok_or_else(refuse)?.homes() {
+            let Some(tile) = u16::try_from(x)
+                .ok()
+                .zip(u16::try_from(y).ok())
+                .zip(i8::try_from(-floor).ok())
+                .and_then(|((x, y), floor)| world.base().tile(x, y, floor))
+            else {
+                continue;
+            };
+            if !tile.walkable() {
+                return Err(refuse());
+            }
+            let policy = runtime.companion_policy(creature).map_err(|_| refuse())?;
+            mummy_sources.push(u16::try_from(sources.len()).map_err(|_| refuse())?);
+            sources.push((
+                vec![ActivationSpawnPoint::from((
+                    (x, y, floor),
+                    86_400_000,
+                    creature.to_owned(),
+                    u64::try_from(policy.maximum_health).map_err(|_| refuse())?,
+                    false,
+                ))],
+                5_000,
+            ));
+        }
+    }
+    let mut thornfire_sources = Vec::new();
+    if thornfire_stage != 0 {
+        use oteryn_gameplay_world_change::phase;
+        let data = phase::membership().ok_or_else(refuse)?;
+        let position = |(x, y, z): phase::Position| (i32::from(x), i32::from(y), i16::from(z));
+        let mut occupied: std::collections::BTreeSet<_> = sources
+            .iter()
+            .flat_map(|(points, _)| points.iter().map(|point| point.position))
+            .collect();
+        for (ordinal, &((x, y, z), ref creature, respawn)) in
+            data.homes(thornfire_stage).iter().enumerate()
+        {
+            // Anchor to the original cell if available, then the nearest walkable
+            // retained tile on the same floor. The cohort keeps the original home.
+            let anchor = (0..=8_u16).find_map(|radius| {
+                (x.saturating_sub(radius)..=x.saturating_add(radius)).find_map(|ax| {
+                    (y.saturating_sub(radius)..=y.saturating_add(radius)).find_map(|ay| {
+                        let at = position((ax, ay, z));
+                        let tile = crate::map::overlay::TilePos {
+                            x: ax,
+                            y: ay,
+                            floor: -z,
+                        };
+                        (ax.abs_diff(x).max(ay.abs_diff(y)) == radius
+                            && world.enterable(tile)
+                            && world
+                                .base()
+                                .tile(ax, ay, -z)
+                                .is_some_and(|tile| !tile.protection_zone())
+                            && !occupied.contains(&at))
+                        .then_some(at)
+                    })
+                })
+            });
+            let Some(anchor) = anchor else {
+                continue;
+            };
+            let policy = runtime.companion_policy(creature).map_err(|_| refuse())?;
+            occupied.insert(anchor);
+            if thornfire_stage == phase::RESTORED {
+                thornfire_sources.push((
+                    u16::try_from(sources.len()).map_err(|_| refuse())?,
+                    format!("thornfire.home.{ordinal}"),
+                ));
+            }
+            sources.push((
+                vec![ActivationSpawnPoint::from((
+                    anchor,
+                    respawn,
+                    creature.clone(),
+                    u64::try_from(policy.maximum_health).map_err(|_| refuse())?,
+                    policy.blocked_by_nearby_players,
+                ))],
+                5_000,
+            ));
+        }
+    }
+    let variants = daily_world_changes::append_variant_spawns(runtime, world, &mut sources)
+        .map_err(|_| refuse())?;
     let source_count = sources.len();
-    let realized = realize_activation_paced(runtime, sources, signalled).await?;
+    let realized =
+        realize_activation_paced_with_guards(runtime, sources, variants.guards, signalled).await?;
     if realized.is_some() {
+        if let Some((_, cycles)) = runtime.world_change_cycles()
+            && let Some(&generation) = cycles.get("thornfire")
+        {
+            for (source, cohort) in thornfire_sources {
+                runtime
+                    .bind_world_spawn_source(source, &cohort, generation)
+                    .map_err(|_| refuse())?;
+            }
+        }
+        for (source, key, epoch) in encounter_cohorts {
+            runtime
+                .bind_world_spawn_source(source, key, epoch)
+                .map_err(|_| refuse())?;
+        }
         for (source, cohort) in voice_sources {
             runtime
                 .bind_world_spawn_source(source, cohort, 1)
                 .map_err(|_| refuse())?;
         }
+        if !variants.cohorts.is_empty() {
+            let epoch = world.base().layer_epoch().ok_or_else(refuse)?;
+            for (source, cohort) in variants.cohorts {
+                runtime
+                    .bind_world_spawn_source(source, cohort, epoch)
+                    .map_err(|_| refuse())?;
+            }
+        }
         boot_report::loaded(Step::Spawns, source_count);
+        for source in mummy_sources {
+            runtime
+                .bind_world_spawn_source(source, mummy::KEY, 1)
+                .map_err(|_| refuse())?;
+        }
     }
     Ok(realized)
 }
 
 /// Realizes `sources` as one activation paced at most one `CREATUREAI0-RL-14` window per
 /// 50 ms owner window (see [`realize_bundle_spawns`]).
+#[cfg(test)]
 async fn realize_activation_paced(
     runtime: &mut ChannelRuntimeV1,
     sources: Vec<crate::map::boot::BundleSpawnFacts>,
     signalled: &CancellationToken,
 ) -> Result<Option<(usize, u64)>, BootError> {
+    realize_activation_paced_with_guards(runtime, sources, Default::default(), signalled).await
+}
+
+async fn realize_activation_paced_with_guards(
+    runtime: &mut ChannelRuntimeV1,
+    sources: Vec<crate::map::boot::BundleSpawnFacts>,
+    mut guards: std::collections::BTreeMap<u16, Vec<daily_world_changes::GuardHome>>,
+    signalled: &CancellationToken,
+) -> Result<Option<(usize, u64)>, BootError> {
+    use oteryn_gameplay_entities::carrier::SpawnDefinition;
     let refuse = || BootError::Readiness("creature spawn realization");
-    runtime
-        .begin_activation_spawn_sources(sources)
-        .map_err(|_| refuse())?;
+    let dormant = guards.len();
+    if guards.is_empty() {
+        runtime
+            .begin_activation_spawn_sources(sources)
+            .map_err(|_| refuse())?;
+    } else {
+        let definitions = sources
+            .into_iter()
+            .enumerate()
+            .map(|(index, source)| {
+                let index = u16::try_from(index)
+                    .map_err(|_| crate::foundation::CarrierError::CapacityExceeded)?;
+                let definition = SpawnDefinition::from_activation_source(source)?;
+                match guards.remove(&index) {
+                    Some(guard_homes) => definition.with_kill_prerequisites(guard_homes),
+                    None => Ok(definition),
+                }
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| refuse())?;
+        if !guards.is_empty() {
+            return Err(refuse());
+        }
+        runtime
+            .begin_spawn_definitions(definitions)
+            .map_err(|_| refuse())?;
+    }
     let origin = tokio::time::Instant::now();
     let mut windows = 0u64;
     loop {
@@ -3996,7 +4459,10 @@ async fn realize_activation_paced(
             windows += 1;
         }
         if progress.remaining == 0 {
-            return Ok(Some((progress.realized_total, windows)));
+            return Ok(Some((
+                progress.realized_total.saturating_sub(dormant),
+                windows,
+            )));
         }
         let next = (now / SPAWN_ACTIVATION_WINDOW_MICROS)
             .saturating_add(1)
@@ -4118,6 +4584,9 @@ fn platform_client_identity_paths(config: &NodeConfig) -> Vec<(&'static str, &Pa
     )];
     if let Some(v) = &platform.store {
         paths.push((STORE_CLIENT_CERTIFICATE, &v.client_certificate_file));
+    }
+    if let Some(v) = &platform.prey_store_v2 {
+        paths.push((PREY_STORE_CLIENT_CERTIFICATE, &v.client_certificate_file));
     }
     if let Some(v) = &platform.bootstrap_intents {
         paths.push((
@@ -4400,6 +4869,19 @@ async fn boot_and_serve(
     });
     boot_report::ok(Step::Platform);
     let scope = RuntimeScopeRefV1::channel(material.world, material.channel);
+    boot_report::start(Step::ResetRecord);
+    let Some(epoch) = first(
+        world_cutover::check_epoch(root, config, material.world, bundle.as_ref()),
+        signalled.cancelled(),
+    )
+    .await
+    else {
+        stopped_before_ready();
+        return Ok(());
+    };
+    boot_report::complete(Step::ResetRecord, epoch)?;
+    // A check that refuses this server, its database or its World belongs above this line:
+    // registration uses up the launch authorization and fences the serving node.
     boot_report::start(Step::Registration);
     let Some(proof) = first(register(root, &material.launch), signalled.cancelled()).await else {
         stopped_before_ready();
@@ -4530,8 +5012,18 @@ async fn boot_and_serve(
     // The controller holds the active generation for the whole serve lifetime; the Channel
     // runtime pins exactly that generation.
     boot_report::start(Step::Reset);
+    if let Err(refusal) = world_reset::check_schedules() {
+        return boot_report::complete_detailed(Step::Reset, Err(refusal));
+    }
     let Some(reset_recovery) = first(
-        world_reset::recover_retiring(root, material, &authority, &proof),
+        world_reset::recover_retiring(
+            root,
+            config,
+            material.world,
+            &authority,
+            &proof,
+            bundle.as_ref(),
+        ),
         signalled.cancelled(),
     )
     .await
@@ -4563,6 +5055,7 @@ async fn boot_and_serve(
         qualified_room,
         movement_cells,
         bundle,
+        house_catalogue,
         combat_room,
         spells,
         imported_charms,
@@ -4580,6 +5073,46 @@ async fn boot_and_serve(
         stopped_before_ready();
         return Ok(());
     }
+    // The operator assigns this single-use scope with the ordinary control
+    // writer. This node can only publish readiness for its own incarnation.
+    let activity_readiness = match std::env::var_os("OTERYN_ACTIVITY_INSTANCE_ID") {
+        None => None,
+        Some(raw) => {
+            let instance = raw
+                .to_str()
+                .and_then(super::uuid_bytes)
+                .and_then(|id| RuntimeScopeRefV1::instance(material.world, id).ok())
+                .ok_or(BootError::Readiness("invalid activity instance id"))?;
+            if soulpit_template.is_none() {
+                return Err(BootError::Readiness("Soulpit template unavailable"));
+            }
+            let Some(allocation) = first(
+                await_assignment(
+                    root,
+                    &proof,
+                    instance,
+                    Duration::from_millis(config.scope.assignment_wait_ms),
+                ),
+                signalled.cancelled(),
+            )
+            .await
+            else {
+                stopped_before_ready();
+                return Ok(());
+            };
+            Some(Readiness {
+                root,
+                proof: &proof,
+                scope: instance,
+                generation: allocation?.ownership_generation,
+                activation_sequence: active_content
+                    .active()
+                    .ok_or(BootError::ContentActivation("active generation"))?
+                    .activation_sequence(),
+                config,
+            })
+        }
+    };
     // D3 step 7: bind configured listeners before publishing readiness.
     boot_report::start(Step::Bind);
     let metrics_listener = match &config.metrics {
@@ -4610,12 +5143,19 @@ async fn boot_and_serve(
         .map_err(|_| BootError::Bind("gameplay listener address"))?;
     event(&format!("event=listener_bound address={bound_address}"));
     boot_report::ok(Step::Bind);
-    let readiness = Readiness {
-        root,
-        proof: &proof,
-        scope,
-        generation,
-        config,
+    let readiness = BootReadiness {
+        channel: Readiness {
+            root,
+            proof: &proof,
+            scope,
+            generation,
+            activation_sequence: active_content
+                .active()
+                .ok_or(BootError::ContentActivation("active generation"))?
+                .activation_sequence(),
+            config,
+        },
+        activity: activity_readiness,
     };
     // A signal while binding: never publish ready after shutdown was requested.
     if signalled.is_cancelled() {
@@ -4624,16 +5164,17 @@ async fn boot_and_serve(
         return Ok(());
     }
     boot_report::start(Step::Readiness);
-    let committed = match first(readiness.publish(true, None), signalled.cancelled()).await {
+    let committed = match first(readiness.publish(), signalled.cancelled()).await {
         Some(Ok(publication)) => publication,
         failure => {
             // Cancellation or a lost response can follow a committed ready=true.
             // Withdraw even when the publication's outcome is still unknown.
-            let withdrawn = readiness
-                .publish(false, Some(tokio::time::Instant::now() + SHUTDOWN_BUDGET))
+            let (channel, activity) = readiness
+                .withdraw(tokio::time::Instant::now() + SHUTDOWN_BUDGET)
                 .await;
             let _ = std::fs::remove_file(&config.control.socket_path);
-            withdrawn?;
+            channel?;
+            activity?;
             if let Some(Err(error)) = failure {
                 return Err(error);
             }
@@ -4751,12 +5292,14 @@ async fn boot_and_serve(
         max_handshake_units: usize::try_from(config.listener.max_handshake_units)
             .map_err(|_| BootError::Serve)?,
         entry_deadline: Duration::from_millis(config.listener.entry_deadline_ms),
+        handshake_deadline: Duration::from_millis(config.listener.handshake_deadline_ms),
     };
     let last_position_flush = crate::gameplay_transport::LastPositionFlush::default();
     // PREM-WIRE-1: the one Premium fence every Premium gate reads, the system trusted clock
     // (PREMIUM-ACTIVATION-0 §1.1), durable latch and optional activation record (§1.2).
     // The serving path pulls into this coordinator's consumer using the existing client gate.
-    let premium_reads = production_premium_reads(root, config.premium_activation.as_ref());
+    let premium_reads = production_premium_reads(root, config.premium_activation.as_ref())
+        .with_auction_premium_client(premium_client.clone());
     let _profile_b_tasks =
         oteryn_gameplay_social::platform_streams::profile_b::runtime::Tasks::spawn(
             root.clone(),
@@ -4769,25 +5312,47 @@ async fn boot_and_serve(
         "event=store_configuration store_purchases={}",
         config.store_purchases.as_str()
     );
+    let (analytics_spool, analytics_publisher) = analytics_spool::start(
+        root,
+        crate::gameplay_transport::analytics_spool::StreamScope {
+            node_id: proof.fact().node_id(),
+            world_id: material.world,
+            channel_id: material.channel,
+        },
+    )
+    .map_or((None, None), |(spool, publisher)| {
+        (Some(spool), Some(publisher))
+    });
+    let prey_store = || {
+        let descriptor = material.prey_store_v2.as_ref()?;
+        let prey = config.platform.prey_store_v2.as_ref()?;
+        Some(crate::native_admission_source::store::prey_v2::Client::new(
+            Box::new(
+                crate::native_admission_source::store::MtlsStoreTransport::new(descriptor.clone()),
+            ),
+            prey.source_authority.clone(),
+            prey.world_id.clone(),
+            prey.sales_enabled && prey.peer_selected,
+        ))
+    };
     let owners = GameplaySeamOwners {
+        analytics_spool,
         platform_enforcement_enabled: enforcement_clients.is_some(),
+        chat_relay_keys_file: config
+            .chat_relay
+            .as_ref()
+            .map(|relay| relay.keys_file.as_path()),
         premium_client,
         cast,
         activity_templates: &activity_templates,
         soulpit_template: soulpit_template.as_ref(),
         gameplay_idle_policy: config.gameplay_idle,
         store_purchases: config.store_purchases,
-        store: Some(
-            crate::native_admission_source::store::StoreClient::new(
-                Box::new(
-                    crate::native_admission_source::store::MtlsStoreTransport::new(
-                        material.store.clone(),
-                    ),
-                ),
-                material.store.source_authority().to_owned(),
-            )
-            .with_coins(coins),
-        ),
+        store: material
+            .store
+            .as_ref()
+            .map(|store| store_client(store).with_prey_v2(prey_store())),
+        coins,
         emit,
         root,
         character: &authority,
@@ -4798,6 +5363,7 @@ async fn boot_and_serve(
         premium_only: config.scope.premium_only,
         required_capabilities: required_capabilities.clone(),
         runtime: &runtime,
+        revision_sequencer: Default::default(),
         movement_cells: &movement_cells,
         door: &door,
         chest: &chest,
@@ -4814,6 +5380,7 @@ async fn boot_and_serve(
         quest_catalogue: &quest_catalogue,
         quest_log_content: &quest_log_content,
         last_position_flush: Some(&last_position_flush),
+        background_save: config.database.background_save,
     };
     // The long-lived supervisor owns its child jobs on the heap. Keep its state out of
     // the boot future too; boxing only the outer node leaves stacked poll temporaries.
@@ -4878,37 +5445,51 @@ async fn boot_and_serve(
             material,
             &assignment,
             reset_epoch,
-            bundle.as_ref(),
+            house_catalogue.as_ref(),
         )
         .await;
         // Successful capture is no reason to end serving; keep the original
         // enforcement-owner exit authoritative while this auxiliary worker is idle.
         std::future::pending::<()>().await;
     };
-    let receipts = crate::gameplay_transport::run_store_receipt_outbox(
-        root,
-        authority,
-        crate::native_admission_source::store::StoreClient::new(
-            Box::new(
-                crate::native_admission_source::store::MtlsStoreTransport::new(
-                    material.store.clone(),
-                ),
-            ),
-            material.store.source_authority().to_owned(),
-        ),
-    );
+    let auctions = async {
+        if let Some(houses) = house_catalogue.as_ref() {
+            house_auctions::HouseAuctions {
+                root,
+                authority,
+                node: proof,
+                premium: &premium_reads,
+                catalogue: crate::durability::house_ownership::HouseAuctionCatalogue {
+                    scope: RuntimeScopeRefV1::channel(material.world, material.channel),
+                    generation,
+                    reset_epoch,
+                    map_revision: houses.map_revision(),
+                    content_digest: qualified_room.compiled().server_digest(),
+                },
+            }
+            .run(houses, &shutdown)
+            .await;
+        }
+        std::future::pending::<()>().await;
+    };
+    let receipts = async {
+        if let Some(store) = &material.store {
+            crate::gameplay_transport::run_store_receipt_outbox(
+                root,
+                authority,
+                store_client(store).with_prey_v2(prey_store()),
+            )
+            .await;
+        }
+        std::future::pending::<()>().await;
+    };
     let delivery_status = async {
-        if config.store_delivery_status_reconciliation {
+        if config.store_delivery_status_reconciliation
+            && let Some(store) = &material.store
+        {
             crate::gameplay_transport::run_store_delivery_status_reconciliation(
                 root,
-                crate::native_admission_source::store::StoreClient::new(
-                    Box::new(
-                        crate::native_admission_source::store::MtlsStoreTransport::new(
-                            material.store.clone(),
-                        ),
-                    ),
-                    material.store.source_authority().to_owned(),
-                ),
+                store_client(store),
             )
             .await;
         }
@@ -4916,7 +5497,12 @@ async fn boot_and_serve(
     };
     let result = first(
         first(
-            first(first(serving, enforcement_owner), catalogue),
+            first(
+                first(serving, enforcement_owner),
+                Box::pin(async {
+                    first(catalogue, auctions).await;
+                }),
+            ),
             Box::pin(receipts),
         ),
         Box::pin(delivery_status),
@@ -4926,6 +5512,9 @@ async fn boot_and_serve(
     .flatten()
     .flatten()
     .unwrap_or(Err(BootError::Serve));
+    if let Some(publisher) = analytics_publisher {
+        analytics_spool::finish(publisher).await;
+    }
     if let Some(metrics) = metrics {
         metrics.stop().await;
     }
@@ -5786,7 +6375,8 @@ source_authority = "OTERYN_GAME_JOURNAL"
                 let result: TestResult = async {
                     let mut config = NodeConfig::parse(super::super::config::tests::NODE.as_bytes())?;
                     config.readiness.source_authority = "game-runtime-publisher".into();
-                    let readiness = Readiness {root: &h.root, proof: &h.node, scope: scope()?, generation: 1, config: &config};
+                    let readiness = Readiness {root: &h.root, proof: &h.node, scope: scope()?, generation: 1, activation_sequence: 1, config: &config};
+                    readiness_postgres_tests::seed_readiness_issuance(&h, readiness.scope).await?;
                     h.pool.execute("REVOKE EXECUTE ON FUNCTION game_runtime_attest_readiness(BYTEA,UUID,NUMERIC,BYTEA) FROM oteryn_game_runtime").await?;
                     h.root.await_ready().await?;
                     let allowed = (match h.root.checkout_semantic_pass().checkout_outcome() { oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value), oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy)), oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error), })?.run(|holder, _| Box::pin(async move {
@@ -6277,7 +6867,8 @@ client_key_file = "/etc/oteryn/node/store.key"
         store: &rcgen::Certificate,
         key: &rcgen::KeyPair,
         status: Option<&rcgen::Certificate>,
-    ) -> Result<ProducerDescriptor, BootError> {
+        remote: Option<(u16, &rcgen::Certificate)>,
+    ) -> Result<Option<ProducerDescriptor>, BootError> {
         use super::super::config::tests::NODE;
         use base64::Engine as _;
         let pem = |label: &str, der: &[u8]| {
@@ -6297,24 +6888,15 @@ assignment_epoch = 1
         };
         let config = NodeConfig::parse(format!("{NODE}{section}{status_section}").as_bytes())
             .expect("Store node config");
-        let endpoint = ("127.0.0.1".to_owned(), 8443);
-        let roots = vec![evidence.cert.der().clone()];
-        let descriptor = ProducerDescriptor::new(
-            "fixture-evidence".into(),
-            endpoint.clone(),
-            "localhost".into(),
-            "localhost".into(),
-            roots.clone(),
-            roots.clone(),
-            PrivateKeyDer::Pkcs8(evidence.signing_key.serialize_der().into()),
-        )
-        .expect("evidence descriptor");
+        let (port, root) = remote.unwrap_or((8443, &evidence.cert));
+        let endpoint = ("127.0.0.1".to_owned(), port);
+        let roots = [root.der().clone()];
+        let gameplay_chain = [evidence.cert.der().clone()];
         store_descriptor(
             &config,
-            &descriptor,
             &endpoint,
             &roots,
-            &roots,
+            &gameplay_chain,
             |config_key, _, _| {
                 match config_key {
                     "platform.client_certificate_file" => Some(certificate(&evidence.cert)),
@@ -6332,12 +6914,20 @@ assignment_epoch = 1
     }
 
     #[test]
-    fn store_section_absent_keeps_evidence_identity() {
+    fn store_section_absent_disables_the_store_descriptor() {
         let evidence = issue_client_certificate();
-        let descriptor =
-            select_store_descriptor("", &evidence, &evidence.cert, &evidence.signing_key, None)
-                .expect("evidence fallback");
-        assert_eq!(descriptor.source_authority(), "fixture-evidence");
+        assert!(
+            select_store_descriptor(
+                "",
+                &evidence,
+                &evidence.cert,
+                &evidence.signing_key,
+                None,
+                None
+            )
+            .expect("unconfigured Store")
+            .is_none()
+        );
     }
 
     #[test]
@@ -6345,8 +6935,10 @@ assignment_epoch = 1
         let evidence = issue_client_certificate();
         let key = rcgen::KeyPair::generate().expect("Store key");
         let store = store_certificate(&key);
-        let descriptor = select_store_descriptor(STORE_SECTION, &evidence, &store, &key, None)
-            .expect("distinct Store identity");
+        let descriptor =
+            select_store_descriptor(STORE_SECTION, &evidence, &store, &key, None, None)
+                .expect("valid Store configuration")
+                .expect("distinct Store identity");
         assert_eq!(
             descriptor.source_authority(),
             "urn:oteryn:platform:game-auth"
@@ -6357,12 +6949,130 @@ assignment_epoch = 1
                 &evidence,
                 &store,
                 &evidence.signing_key,
-                None
+                None,
+                None,
             ),
             Err(BootError::Startup(StartupError::Invalid {
                 key: "platform.store"
             }))
         ));
+    }
+
+    #[tokio::test]
+    async fn store_catalogue_balance_presents_the_configured_store_identity()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use crate::native_admission_source::store::BALANCE_PATH;
+        use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, IsCa, KeyPair};
+        use std::sync::Arc;
+        use tokio::io::{AsyncBufReadExt, BufReader};
+
+        let balance = include_str!(
+            "../../../../crates/gameplay/native-admission-source/tests/fixtures/store-wire-v1/balance-response.valid.json"
+        );
+        let expected: serde_json::Value = serde_json::from_str(balance)?;
+        let account = expected["account_id"].as_str().ok_or("fixture account")?;
+        // This fixture has no whitespace inside strings. Keep its contract member order.
+        let balance: String = balance.split_ascii_whitespace().collect();
+        let mut ca_params = CertificateParams::new(Vec::<String>::new())?;
+        ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let ca = CertifiedIssuer::self_signed(ca_params, KeyPair::generate()?)?;
+        let server_key = KeyPair::generate()?;
+        let server = CertificateParams::new(vec!["game-auth.internal".to_owned()])?
+            .signed_by(&server_key, &ca)?;
+        let store_key = KeyPair::generate()?;
+        let mut params = CertificateParams::new(Vec::<String>::new())?;
+        params
+            .distinguished_name
+            .push(rcgen::DnType::CommonName, "Fixture Store");
+        let store = params.signed_by(&store_key, &ca)?;
+        let evidence = issue_client_certificate();
+
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(ca.der().clone())?;
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+            Arc::new(roots),
+            provider.clone(),
+        )
+        .build()?;
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(
+            rustls::ServerConfig::builder_with_provider(provider)
+                .with_protocol_versions(&[&rustls::version::TLS13])?
+                .with_client_cert_verifier(verifier)
+                .with_single_cert(
+                    vec![server.der().clone()],
+                    PrivateKeyDer::Pkcs8(server_key.serialize_der().into()),
+                )?,
+        ));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let descriptor = select_store_descriptor(
+            STORE_SECTION,
+            &evidence,
+            &store,
+            &store_key,
+            None,
+            Some((listener.local_addr()?.port(), ca.as_ref())),
+        )
+        .expect("configured Store descriptor")
+        .expect("Store enabled");
+        let mut client = store_client(&descriptor);
+        let peer = async {
+            let (socket, _) = listener.accept().await?;
+            let tls = acceptor.accept(socket).await?;
+            let peer = tls
+                .get_ref()
+                .1
+                .peer_certificates()
+                .ok_or("missing Store peer")?;
+            assert_eq!(peer.first(), Some(store.der()));
+            let mut stream = BufReader::new(tls);
+            let mut line = String::new();
+            stream.read_line(&mut line).await?;
+            assert_eq!(line, format!("POST {BALANCE_PATH} HTTP/1.1\r\n"));
+            let mut length = None;
+            loop {
+                line.clear();
+                if stream.read_line(&mut line).await? == 0 {
+                    return Err("Store request ended before its headers".into());
+                }
+                if line == "\r\n" {
+                    break;
+                }
+                if let Some(value) = line.strip_prefix("Content-Length: ") {
+                    length = Some(value.trim().parse::<usize>()?);
+                }
+            }
+            let mut body = vec![0; length.ok_or("missing Store request content length")?];
+            stream.read_exact(&mut body).await?;
+            let request: serde_json::Value = serde_json::from_slice(&body)?;
+            assert_eq!(request["account_id"], account);
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{balance}",
+                balance.len()
+            );
+            stream.write_all(reply.as_bytes()).await?;
+            stream.shutdown().await?;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (page, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::try_join!(
+                async {
+                    client
+                        .balance(account)
+                        .await
+                        .map_err(|error| format!("{error:?}").into())
+                },
+                peer
+            )
+        })
+        .await??;
+        assert_eq!(page.account_id, account);
+        assert_eq!(page.balances.len(), 1);
+        assert_eq!(
+            page.balances[0].available,
+            expected["balances"][0]["available"]
+        );
+        Ok(())
     }
 
     #[test]
@@ -6375,7 +7085,8 @@ assignment_epoch = 1
                 &evidence,
                 &reissued,
                 &evidence.signing_key,
-                None
+                None,
+                None,
             ),
             Err(BootError::Startup(StartupError::Invalid {
                 key: "platform.store"
@@ -6392,7 +7103,8 @@ assignment_epoch = 1
                 &evidence,
                 &store.cert,
                 &store.signing_key,
-                None
+                None,
+                None,
             ),
             Err(BootError::Startup(StartupError::Invalid {
                 key: "platform.store"
@@ -6409,7 +7121,8 @@ assignment_epoch = 1
                 &evidence,
                 &status.cert,
                 &status.signing_key,
-                Some(&status.cert)
+                Some(&status.cert),
+                None,
             ),
             Err(BootError::Startup(StartupError::Invalid {
                 key: "platform.store"
@@ -7113,6 +7826,35 @@ assignment_epoch = 1
                 20,
                 2012,
             ),
+            (
+                BootError::Startup(StartupError::Schema(
+                    crate::durability::SchemaCompatibility::Newer {
+                        applied: 12,
+                        expected: 11,
+                    },
+                )),
+                22,
+                2016,
+            ),
+            (
+                BootError::NpcCatalogueMismatch {
+                    bundle: "a".into(),
+                    loaded: "b".into(),
+                },
+                23,
+                2017,
+            ),
+            (
+                BootError::WorldEpochMismatch {
+                    epoch: 3,
+                    phase: "active",
+                    field: "world_bundle",
+                    expected: "a".into(),
+                    configured: "b".into(),
+                },
+                24,
+                2018,
+            ),
         ];
         for (error, exit, number) in cases {
             assert_eq!(error.exit_code(), exit);
@@ -7241,6 +7983,23 @@ assignment_epoch = 1
             BootError::Serve.exit_code(),
             BootError::ContentActivation("x").exit_code(),
             BootError::WorldBundle(crate::map::boot::BootRefusal::MapRevision).exit_code(),
+            BootError::Startup(StartupError::Schema(
+                crate::durability::SchemaCompatibility::Incompatible,
+            ))
+            .exit_code(),
+            BootError::NpcCatalogueMismatch {
+                bundle: "a".into(),
+                loaded: "b".into(),
+            }
+            .exit_code(),
+            BootError::WorldEpochMismatch {
+                epoch: 0,
+                phase: "active",
+                field: "world_bundle",
+                expected: "a".into(),
+                configured: "b".into(),
+            }
+            .exit_code(),
         ];
         let unique: std::collections::BTreeSet<_> = codes.iter().collect();
         assert_eq!(unique.len(), codes.len());
@@ -7315,6 +8074,43 @@ assignment_epoch = 1
         })
     }
 
+    /// A boot step whose holder recovers only after the first readiness window still gets
+    /// a full window and a real wait on every later attempt; a window computed once before
+    /// the retry loop let the remaining attempts fail at once.
+    #[test]
+    fn a_boot_step_waits_for_the_holder_on_every_attempt() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .start_paused(true)
+            .build()?;
+        runtime.block_on(async {
+            let root = DurabilityRoot::connect_test_runtime("postgres://node@127.0.0.1:1/game")?;
+            let recovered_at = tokio::time::Instant::now() + Duration::from_millis(2_500);
+            let calls = std::cell::Cell::new(0_u32);
+            let result = with_retries(
+                &root,
+                (Step::CustodyClaim, BootErrorKind::SourceCustodyFailed),
+                Duration::from_secs(2),
+                boot_step_retryable,
+                root_busy,
+                || {
+                    calls.set(calls.get() + 1);
+                    async move {
+                        if tokio::time::Instant::now() < recovered_at {
+                            Err(crate::durability::DurabilityError::RootNotReady)
+                        } else {
+                            Ok(())
+                        }
+                    }
+                },
+            )
+            .await;
+            assert!(result.is_ok(), "{result:?} after {} calls", calls.get());
+            Ok(())
+        })
+    }
+
     #[test]
     fn serving_configuration_is_validated_before_readiness() {
         // Guard the composition boundary: each fallible environment loader must
@@ -7325,9 +8121,7 @@ assignment_epoch = 1
             .expect("boot entry")
             .1;
         let boot = boot.split_once("#[cfg(test)]").expect("test boundary").0;
-        let publication = boot
-            .find("readiness.publish(true,")
-            .expect("ready publication");
+        let publication = boot.find("readiness.publish()").expect("ready publication");
         let stream_preflight = boot
             .find("prepare_platform_stream_clients(")
             .expect("preflight prepares Premium and stream clients");
@@ -7361,6 +8155,7 @@ assignment_epoch = 1
             "prepare_platform_stream_clients(",
             "CastRuntimeConfig::from_env(",
             "material.coins.lock()",
+            "OTERYN_ACTIVITY_INSTANCE_ID",
         ] {
             assert!(
                 boot.find(loader).expect("serving configuration loader") < publication,

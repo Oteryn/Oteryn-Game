@@ -1,0 +1,166 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "runtime",
+      "program": "oteryn:quest-npc-program.first-dragon-calendar"
+    },
+    {
+      "kind": "runtime",
+      "program": "oteryn:quest-npc-program.draconia"
+    },
+    {
+      "kind": "runtime",
+      "program": "oteryn:quest-npc-program.royal-bounacean-advisor"
+    },
+    {
+      "kind": "runtime",
+      "program": "oteryn:quest-npc-program.citizen-source-sagas"
+    },
+    {
+      "kind": "runtime",
+      "program": "oteryn:quest-npc-program.kilmaresh-investigation"
+    },
+    {
+      "kind": "runtime",
+      "program": "oteryn:quest-npc-program.m41_kilmaresh_finale"
+    },
+    {
+      "kind": "runtime",
+      "program": "oteryn:quest-npc-program.hunting-tasks"
+    },
+    {
+      "kind": "runtime",
+      "program": "oteryn:quest-npc-program.wrath-city"
+    },
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.a_father_s_burden_quest"
+    },
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.a_pirates_tail"
+    },
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.adventurers_guild"
+    },
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.blood_brothers_quest"
+    },
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.dangerous_depths_quest"
+    },
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.elemental_spheres_quest"
+    },
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest"
+    },
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.hero_of_rathleton_quest"
+    },
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.hot_cuisine_quest"
+    },
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.in_service_of_yalahar_quest"
+    },
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.the_ape_city_quest"
+    },
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.the_beginning_quest"
+    },
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.the_paradox_tower_quest"
+    },
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.marlin_trophy_quest"
+    },
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.sea_of_light_quest"
+    },
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.oramond_quest"
+    },
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.the_djinn_war_efreet_faction"
+    },
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.the_djinn_war_marid_faction"
+    },
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.the_white_raven_monastery_quest"
+    },
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.the_dream_courts_quest"
+    },
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest"
+    },
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.the_order_of_the_stag_quest"
+    },
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.spike_task"
+    },
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent"
+    },
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.the_postman_missions_quest"
+    },
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.tower_defence_quest"
+    },
+    {
+      "kind": "runtime",
+      "quest": "oteryn:quest.troll_sabotage_quest"
+    },
+    {
+      "kind": "additive_legacy",
+      "quest": "oteryn:quest.elemental_spheres_quest"
+    },
+    {
+      "kind": "additive_legacy",
+      "quest": "oteryn:quest.troll_sabotage_quest"
+    },
+    {
+      "kind": "additive_legacy",
+      "quest": "oteryn:quest.outfit_and_addon_quests",
+      "program": "oteryn:quest-npc-program.citizen-source-sagas"
+    },
+    {
+      "kind": "no_legacy_definition",
+      "quest": "oteryn:quest.draconia_quest"
+    },
+    {
+      "kind": "no_legacy_definition",
+      "quest": "oteryn:quest.the_order_of_the_stag_quest"
+    }
+  ]
+}

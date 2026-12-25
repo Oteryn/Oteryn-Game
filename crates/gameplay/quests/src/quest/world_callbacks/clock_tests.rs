@@ -2,6 +2,48 @@
 use super::*;
 
 #[test]
+fn q115_demon_oak_bird_cut_binds_the_bonebeast_wave() -> Result<(), String> {
+    let callbacks = load()?;
+    let wave = callbacks
+        .iter()
+        .find(|callback| callback.key == "oteryn:quest-callback/demon-oak/begin-cut/bird")
+        .and_then(|callback| callback.effects.wave.as_ref())
+        .ok_or("Demon Oak bird cut wave")?;
+    assert_eq!(wave.monsters, ["oteryn:creature.bonebeast"; 4]);
+    assert_eq!(wave.chance_percent, Some(11));
+    assert_eq!(wave.earth_damage, Some([170, 210]));
+    assert_eq!(wave.positions.len(), 8);
+    assert!(
+        wave.positions
+            .iter()
+            .all(|&position| wave.contains(position))
+    );
+    Ok(())
+}
+
+#[test]
+fn q115_norest_miniboss_offerings_require_selected_items() -> Result<(), String> {
+    let callbacks = load()?;
+    let offerings: Vec<_> = callbacks
+        .iter()
+        .filter(|callback| {
+            callback
+                .key
+                .starts_with("oteryn:quest-callback/shared-offering/nrwicked/")
+        })
+        .collect();
+    assert_eq!(offerings.len(), 3);
+    for callback in offerings {
+        let tool = callback
+            .item_on_target
+            .as_ref()
+            .ok_or_else(|| format!("missing offering input for {}", callback.key))?;
+        assert!(tool.selected_instance, "{}", callback.key);
+    }
+    Ok(())
+}
+
+#[test]
 fn world_callback_clock_operations_are_lowered_and_bounded() -> Result<(), String> {
     let mut value = serde_json::to_value(
         load()?
@@ -98,5 +140,295 @@ fn elapsed_clock_can_own_a_repeatable_world_reward_epoch() -> Result<(), String>
         bad["state_ops"][0]["from"] = from;
         assert!(parse(&serde_json::json!({"schema":1,"callbacks":[bad]}).to_string()).is_err());
     }
+    Ok(())
+}
+
+#[test]
+fn first_dragon_source_finale_registers_claims_and_a_linked_wave() -> Result<(), String> {
+    let callbacks = load()?;
+    let callback = |name: &str| {
+        callbacks
+            .iter()
+            .find(|c| c.key == format!("oteryn:quest-callback/first-dragon-{name}"))
+            .ok_or_else(|| format!("missing First Dragon callback {name}"))
+    };
+    let encounter = callback("source-finale")?
+        .effects
+        .encounter
+        .as_ref()
+        .ok_or("source encounter")?;
+    let Some(EncounterPhase::WaveSequence(sequence)) = &encounter.phase else {
+        return Err("missing wave sequence".into());
+    };
+    assert!(sequence.waves.iter().any(|wave| wave.linked_health));
+    assert!(sequence.waves.iter().any(|wave| wave.morph.is_some()));
+    let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|e| format!("{e:?}"))?;
+    let catalogue = loaded.catalogue();
+    assert!(
+        crate::quest::npc_rules::legacy_defaults(
+            catalogue,
+            "oteryn:quest.the_first_dragon_quest",
+            &crate::quest::published_quest_pins::hash(
+                b"4b8694d760896a03fd774cac416fb65bc82f3277affb5a2c208b6742789d431f",
+            ),
+        )
+        .is_some()
+    );
+    let victory =
+        crate::quest::source_deaths::rule("oteryn:quest-transition/first-dragon/source-victory")
+            .ok_or("source victory")?;
+    assert!(victory.reward_destination.is_some());
+    let eligibility = &victory.effects[0].track;
+    for name in ["mask", "backpack", "feathers"] {
+        let callback = callback(name)?;
+        let track = callback
+            .effects
+            .item_reward_cycle
+            .as_deref()
+            .ok_or("claim epoch")?;
+        assert!(callback.clock_reward_epoch(track));
+        let transition = primary_transition(callback)?;
+        let now = 1_768_348_800;
+        let stored = |stage| std::collections::BTreeMap::from([(eligibility.clone(), stage)]);
+        assert_eq!(
+            catalogue.evaluate(&transition, &stored(1), now),
+            Err(crate::quest::QuestRefusal::StageMismatch)
+        );
+        let changes = catalogue
+            .evaluate(&transition, &stored(2), now)
+            .map_err(|e| format!("{e:?}"))?;
+        assert!(
+            changes
+                .iter()
+                .any(|change| change.track == track && change.after == now)
+        );
+        let mut claimed = stored(2);
+        claimed.insert(track.into(), now);
+        assert_eq!(
+            catalogue.evaluate(&transition, &claimed, now + 30),
+            Err(crate::quest::QuestRefusal::StageMismatch)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn clocked_transfer_evaluates_both_reward_branches() -> Result<(), String> {
+    use std::collections::BTreeMap;
+    let track = "oteryn:quest-progress/clock-test/last-mint";
+    let document = serde_json::json!({"schema":1,"callbacks":[{
+        "key":"oteryn:quest-callback/clocked-transfer-test","quest":"oteryn:quest.clock_test",
+        "trigger":"use","selector":{"native":{"position":{"x":100,"y":100,"floor":-7},
+            "appearance":2772,"ordinal":1}},
+        "teleport":{"x":101,"y":100,"floor":-7},
+        "reversible":false,"passages":[],"storage":[],"offerings":[],
+        "return_on_failure":false,"requires_world_admission":true,
+        "state_operations":[{"track":track,"from":{"kind":"elapsed_at_least","seconds":61},
+            "effect":{"kind":"set_now"}}],
+        "success_message":"Found it.",
+        "effects":{"item_reward":{"item":"oteryn:item.tibia.i36813","count":1,
+            "contents":[{"item":"oteryn:item.tibia.i36810","count":1}]},
+            "item_reward_per_use":true,
+            "item_reward_cooldown":{"track":track,"empty_message":"Empty."}},
+        "sources":["crystal:201189f871d23597b82caf88fd611454a2ddefb8:test"]
+    }]});
+    let callbacks = parse(&document.to_string())?;
+    let callback = callbacks.first().ok_or("callback")?;
+    let empty = QuestStateCatalogue::new("clock-test", vec![], vec![])
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = extend_callbacks(empty, &callbacks)?;
+    let transition = primary_transition(callback)?;
+    for (stored, now, expected) in [
+        (BTreeMap::new(), 100, 100),
+        (BTreeMap::from([(track.to_owned(), 100)]), 160, 100),
+        (BTreeMap::from([(track.to_owned(), 100)]), 161, 161),
+        (BTreeMap::from([(track.to_owned(), 200)]), 161, 200),
+    ] {
+        let changes = catalogue
+            .evaluate(&transition, &stored, now)
+            .map_err(|error| format!("{error:?}"))?;
+        let change = changes.first().ok_or("clock change")?;
+        assert_eq!(change.after, expected);
+        assert_eq!(
+            callback.committed_message(&changes),
+            Some(if change.before == expected {
+                "Empty."
+            } else {
+                "Found it."
+            })
+        );
+    }
+    for field in ["teleport", "state_operations", "requires_world_admission"] {
+        let mut invalid = document.clone();
+        invalid["callbacks"][0]
+            .as_object_mut()
+            .ok_or("callback object")?
+            .remove(field);
+        assert!(parse(&invalid.to_string()).is_err(), "{field}");
+    }
+    Ok(())
+}
+
+#[test]
+fn galthen_tree_uses_the_registered_clocked_transfer() -> Result<(), String> {
+    let callbacks = load()?;
+    let tree = callbacks
+        .iter()
+        .find(|row| row.key == "oteryn:quest-callback/galthen-tree")
+        .ok_or("tree callback")?;
+    assert!(super::per_use_reward::admitted_cooldown(tree));
+    let reward = tree.item_reward().as_ref().ok_or("tree reward")?;
+    assert_eq!(reward.item, "oteryn:item.tibia.i36813");
+    assert!(matches!(reward.contents.as_slice(), [child]
+        if child.item == "oteryn:item.tibia.i36810" && child.count == 1));
+    assert!(matches!(tree.state_operations.as_slice(), [clock]
+    if clock.from == crate::quest::reward_callbacks::StateCondition::ElapsedAtLeast {
+        seconds: 30 * 24 * 60 * 60 + 1
+    }));
+    let transition = primary_transition(tree)?;
+    assert!(crate::quest::admission_binding::validate(&transition, true).is_ok());
+    assert!(crate::quest::admission_binding::validate(&transition, false).is_err());
+    Ok(())
+}
+
+#[test]
+fn cradle_battle_has_four_antennae_and_doctor_marrow() -> Result<(), String> {
+    let battle = load()?
+        .into_iter()
+        .find(|c| c.key == "oteryn:quest-callback/cradle-of-monsters-battle-lever")
+        .and_then(|c| c.effects.encounter.clone())
+        .ok_or("Cradle battle")?;
+    assert_eq!(
+        battle
+            .monsters
+            .iter()
+            .filter(|m| m.creature == "oteryn:creature.antenna")
+            .count(),
+        4
+    );
+    assert!(
+        battle
+            .monsters
+            .iter()
+            .any(|m| m.creature == "oteryn:creature.doctor_marrow")
+    );
+    assert!(battle.phase.is_some());
+    Ok(())
+}
+
+#[test]
+fn lions_rock_fountain_lowers_to_tibia_tales_and_uses_a_personal_clock() -> Result<(), String> {
+    let callback = load()?
+        .into_iter()
+        .find(|c| c.key == "oteryn:quest-callback/lions-rock/fountain")
+        .ok_or("fountain must be reachable from the shipped world registry")?;
+    assert_eq!(callback.quest, "oteryn:quest.tibia_tales");
+    let transition = primary_transition(&callback)?;
+    let catalogue = extend_callbacks(
+        QuestStateCatalogue::new("lions-fountain-test", vec![], vec![])
+            .map_err(|e| format!("{e:?}"))?,
+        &[callback],
+    )?;
+    let now = 1_700_000_000;
+    let clock = transition.effects.last().ok_or("cooldown effect")?;
+    let journal = crate::quest::lions_rock::QUESTLINE;
+    let mut tracks = BTreeMap::from([(journal.into(), 10), (clock.track.clone(), now - 86_400)]);
+    assert_eq!(
+        catalogue.evaluate(&transition, &tracks, now),
+        Err(crate::quest::QuestRefusal::StageMismatch)
+    );
+    tracks.insert(clock.track.clone(), now - 86_401);
+    let changes = catalogue
+        .evaluate(&transition, &tracks, now)
+        .map_err(|e| format!("{e:?}"))?;
+    assert!(
+        changes
+            .iter()
+            .any(|change| change.track == journal && change.after == 11)
+    );
+    assert!(
+        changes
+            .iter()
+            .any(|change| change.track == clock.track && change.after == now)
+    );
+    Ok(())
+}
+
+#[test]
+fn krailos_floating_flask_gives_shark_teeth_once_per_personal_day() -> Result<(), String> {
+    let callback = load()?
+        .into_iter()
+        .find(|c| c.key == "oteryn:quest-callback/authored-krailos-floating-green-flask")
+        .ok_or("floating green flask must be reachable from the shipped world registry")?;
+    assert_eq!(callback.quest, "oteryn:quest.krailos_quest");
+    let reward = callback
+        .effects
+        .item_reward
+        .as_ref()
+        .ok_or("shark teeth reward")?;
+    assert_eq!(
+        (reward.item.as_str(), reward.count),
+        ("oteryn:item.tibia.i22649", 1)
+    );
+    let transition = primary_transition(&callback)?;
+    let catalogue = extend_callbacks(
+        QuestStateCatalogue::new("krailos-flask-test", vec![], vec![])
+            .map_err(|e| format!("{e:?}"))?,
+        &[callback],
+    )?;
+    let now = 1_700_000_000;
+    let clock = transition.effects.last().ok_or("daily clock effect")?;
+    assert_eq!(clock.from, QuestComparison::ElapsedAtLeast(86_400));
+    let mut tracks = BTreeMap::from([(clock.track.clone(), now - 86_399)]);
+    assert_eq!(
+        catalogue.evaluate(&transition, &tracks, now),
+        Err(crate::quest::QuestRefusal::StageMismatch)
+    );
+    tracks.insert(clock.track.clone(), now - 86_400);
+    let changes = catalogue
+        .evaluate(&transition, &tracks, now)
+        .map_err(|e| format!("{e:?}"))?;
+    assert!(
+        changes
+            .iter()
+            .any(|change| change.track == clock.track && change.after == now)
+    );
+    Ok(())
+}
+
+#[test]
+fn lions_rock_fountain_pool_excludes_only_the_heart_for_noble_lion_owners() -> Result<(), String> {
+    let callback = load()?
+        .into_iter()
+        .find(|c| c.key == "oteryn:quest-callback/lions-rock/fountain")
+        .ok_or("fountain")?;
+    let ordinary = callback.item_reward().as_ref().ok_or("ordinary reward")?;
+    let pool = callback
+        .effects
+        .mount_filtered_rewards
+        .as_ref()
+        .ok_or("reward pool")?;
+    assert_eq!(pool.mount, "oteryn:content.mount.noble_lion");
+    let seven: BTreeSet<_> = pool.eligible_items(ordinary, false).collect();
+    let six: BTreeSet<_> = pool.eligible_items(ordinary, true).collect();
+    assert_eq!(seven.len(), 7);
+    assert_eq!(six.len(), 6);
+    assert_eq!(
+        seven.difference(&six).copied().collect::<Vec<_>>(),
+        ["oteryn:item.tibia.i21439"]
+    );
+    let mut duplicate = callback.clone();
+    duplicate
+        .effects
+        .mount_filtered_rewards
+        .as_mut()
+        .ok_or("reward pool")?
+        .alternatives[0]
+        .item = ordinary.item.clone();
+    assert!(validate_callbacks(&[duplicate]).is_err());
+    let mut unclocked = callback;
+    unclocked.state_operations.clear();
+    assert!(validate_callbacks(&[unclocked]).is_err());
     Ok(())
 }

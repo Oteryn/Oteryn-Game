@@ -32,6 +32,12 @@ pub(super) struct PendingItemEffect {
     pub death: Option<super::actor_spell::PlayerDeath>,
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static NOVELTY_PROBE_COMMIT_LOSS: std::sync::Arc<std::sync::atomic::AtomicBool>;
+    pub(super) static BEFORE_NOVELTY_WRITE: std::cell::Cell<Option<super::logout::RetryBarrier>>;
+}
+
 pub(super) fn is_watch(key: &str) -> bool {
     key.strip_prefix("oteryn:item.tibia.i")
         .and_then(|id| id.parse().ok())
@@ -105,11 +111,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         source: Option<ItemKey>,
         visible_target: bool,
     ) -> Result<Option<UseOutcome>, ()> {
+        if let Some(outcome) = self
+            .use_torch_intent(actor, command, &intent, source)
+            .await?
+        {
+            return Ok(Some(outcome));
+        }
+        if intent.use_with_map_item.is_none()
+            && let Some(outcome) = self
+                .use_carried_demand(actor, command, &intent, source, None)
+                .await?
+        {
+            return Ok(Some(outcome));
+        }
         if intent.use_with.is_none()
             && intent.use_with_map_item.is_none()
             && intent.use_with_position.is_none()
             && let Some(outcome) = self
-                .use_shared_callback_handle(actor, command, source, None)
+                .use_shared_callback_handle(actor, command, source, None, None)
                 .await
         {
             return Ok(Some(outcome));
@@ -191,25 +210,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let content = NativeItemWeights(native).for_admission(self);
         // The original bounded USE bytes identify history even when both item and view handle
         // have retired. No current inventory or target read may precede this probe.
-        let replay = self
-            .root
-            .consume_transform_detailed(
-                &permit,
-                self.character,
-                self.holder,
-                fence,
-                request.clone(),
-                native,
-                &content,
-                true,
-            )
-            .await;
+        let replay = self.root.consume_transform_detailed(
+            &permit,
+            self.character,
+            self.holder,
+            fence,
+            request.clone(),
+            native,
+            &content,
+            true,
+        );
+        #[cfg(test)]
+        let replay = async {
+            if let Ok(armed) = NOVELTY_PROBE_COMMIT_LOSS.try_with(Clone::clone) {
+                crate::durability::with_commit_transport_loss(armed, replay).await
+            } else {
+                replay.await
+            }
+        };
+        let replay = replay.await;
         let replay = match replay {
             Ok(replay) => replay,
             Err(_) if pending_source.is_some() => return Err(()),
-            Err(_) => {
+            Err(error) => {
                 self.mark_use_receipt(command, None);
-                super::command_write::record_read_failed();
+                // A busy holder parks the command until its turn instead of refusing it.
+                super::command_write::record_prewrite_read_error(&error);
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
         };
@@ -237,11 +263,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(Some(outcome));
         }
-        let inventory = self
-            .root
-            .read_item_use_inventory(self.character, self.holder, fence)
+        let mut lane = Some(permit);
+        let inventory = match self
+            .read_use_inventory(fence, async |retake| {
+                if retake {
+                    lane = self.optional_spell_lane_permit().await;
+                    lane.is_some()
+                } else {
+                    lane = None;
+                    true
+                }
+            })
             .await
-            .map_err(|_| ())?;
+        {
+            Ok(inventory) => inventory,
+            Err(crate::durability::item_use::ItemUseError::Unavailable(error))
+                if error.is_holder_unavailable() =>
+            {
+                super::command_write::record_prewrite_read_error(&error);
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+            Err(_) => {
+                super::command_write::record_read_failed();
+                return Err(());
+            }
+        };
+        let permit = lane.ok_or(())?;
         if let Some(definition) = definition {
             let states = self.states.spell_states.lock().await;
             let reserved = states
@@ -317,6 +364,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(rule) = novelty_items::rule_for_key(&item.definition.production_key) else {
             return Ok(None);
         };
+        if rule.carried_disguise()
+            && (intent.use_with.is_some()
+                || intent.use_with_map_item.is_some()
+                || intent.use_with_position.is_some())
+        {
+            return Ok(Some(outcome(UseDisposition::Rejected)));
+        }
         if rule.kind == NoveltyKind::Dice {
             let mut runtime = self.runtime.lock().await;
             if bundle_map_position(&mut runtime, self.movement_cells(), actor)
@@ -358,7 +412,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let Some(wanted) = intent.use_with else {
                     return Ok(Some(outcome(UseDisposition::NoTarget)));
                 };
-                let visible = runtime.visible_entities();
+                let visible = runtime.visible_players_and_npcs();
                 let Some(target) = visible.players.iter().find(|entry| {
                     entry.actor.placement_identity() == wanted.identity
                         && entry.generation == wanted.generation
@@ -404,21 +458,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(Some(outcome(disposition)));
             }
         }
-        let receipt = self
-            .root
-            .consume_transform_detailed(
-                &permit,
-                self.character,
-                self.holder,
-                fence,
-                request.clone(),
-                native,
-                &content,
-                false,
-            )
+        #[cfg(test)]
+        if let Ok(Some(barrier)) = BEFORE_NOVELTY_WRITE.try_with(std::cell::Cell::take) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
+        // The reads above return the holder in the background, so another owner can have it
+        // now. A refused checkout has issued nothing: wait for the turn, do not end the session.
+        let receipt = match super::AdmissionRetryBudget::for_command(self.root)
+            .retry_durability("event_item_use", || {
+                self.root.consume_transform_detailed(
+                    &permit,
+                    self.character,
+                    self.holder,
+                    fence,
+                    request.clone(),
+                    native,
+                    &content,
+                    false,
+                )
+            })
             .await
-            .map_err(|_| ())?
-            .ok_or(())?;
+        {
+            Ok(receipt) => receipt.ok_or(())?,
+            // The connection owner waits for the turn itself and then runs the whole USE again.
+            Err(error) if error.is_holder_unavailable() => {
+                self.states
+                    .spell_states
+                    .lock()
+                    .await
+                    .release_novelty_effect(actor, &request);
+                super::command_write::record_prewrite_read_error(&error);
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+            Err(_) => return Err(()),
+        };
         self.finish_novelty_item(actor, &request, receipt)
             .await
             .map(Some)

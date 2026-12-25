@@ -158,6 +158,10 @@ impl crate::play::mailbox::Mailbox {
         if matching_kind && self.battle.pending_command == panel_command {
             self.battle.pending = false;
             self.battle.pending_command = None;
+            let expert = &mut self.properties.pvp_expert;
+            if !expert.pending && expert.feedback == tr!("Waiting for the server") {
+                expert.feedback.clear();
+            }
         }
         self.battle.feedback = report.text().map(oteryn_client_ui::localization::tr);
     }

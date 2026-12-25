@@ -22,7 +22,14 @@ fn apply_timed(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
         } = fact
         {
             receipt = receipt.saturating_add(1);
-            tracking::receive(panel, receipt, *race, corpse_items, &mut tracked_entries);
+            tracking::receive(
+                panel,
+                receipt,
+                now,
+                *race,
+                corpse_items,
+                &mut tracked_entries,
+            );
         }
     }
     // Eviction can unblock an earlier receipt whose history was already recorded.
@@ -43,6 +50,57 @@ fn apply_timed(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
     apply_facts(panel, facts, now, &tracked_entries);
     panel.loot_receipt_sequence = receipt;
 }
+/// Share a confirmed drop with the tracker without changing personal measurements.
+pub fn party_loot_tracker(
+    panel: &mut Panel,
+    race: Option<std::num::NonZeroU32>,
+    items: &[oteryn_client_runtime::analyser::AnalyserItemCount],
+    dropped_tracker_fragments: u64,
+) {
+    if !panel.selected {
+        return;
+    }
+    let now = panel.clock.elapsed();
+    let seconds = now.as_secs();
+    panel.loot_receipt_sequence = panel.loot_receipt_sequence.saturating_add(1);
+    let sequence = panel.loot_receipt_sequence;
+    let mut tracked = tracking::TrackedEntries::new();
+    tracking::receive_drop(panel, sequence, now, race, items, &mut tracked, false);
+    tracking::update_deadlines(panel, &tracked);
+    let key = super::Tool::LootTracker.key();
+    let mut report = panel
+        .reports
+        .remove(key)
+        .unwrap_or_else(|| super::state::Report {
+            loot: panel.loot.clone(),
+            loot_drops: panel.loot_drops.clone(),
+            omitted_drops: panel.omitted_drops,
+            omitted_items: panel.omitted_items,
+            dropped: panel.dropped,
+            ..Default::default()
+        });
+    report.swap(panel);
+    panel.dropped = panel.dropped.saturating_add(dropped_tracker_fragments);
+    for item in items {
+        let id = item.item_type.get();
+        let count = u64::from(item.count.get());
+        tracking::record(
+            panel,
+            id,
+            count,
+            now,
+            race,
+            sequence,
+            tracked.contains(&(sequence, id)),
+        );
+        if super::state::items::record_item(&mut panel.loot, id, count, seconds).is_none() {
+            panel.omitted_items = panel.omitted_items.saturating_add(count);
+        }
+    }
+    report.swap(panel);
+    panel.reports.insert(key, report);
+}
+
 fn apply_facts(
     panel: &mut Panel,
     facts: &[AnalyserFact],
@@ -200,6 +258,10 @@ pub fn reset(panel: &mut Panel) {
         supply_prices: std::mem::take(&mut panel.supply_prices),
         item_info: std::mem::take(&mut panel.item_info),
         npc_prices: std::mem::take(&mut panel.npc_prices),
+        supply_quotes: std::mem::take(&mut panel.supply_quotes),
+        supply_quote_pending: panel.supply_quote_pending,
+        supply_quote_retry_at: panel.supply_quote_retry_at,
+        supply_quote_refusals: panel.supply_quote_refusals,
         npc_prices_pending: std::mem::take(&mut panel.npc_prices_pending),
         price_input: std::mem::take(&mut panel.price_input),
         goal_xp: remaining,
@@ -229,6 +291,34 @@ pub fn recover(panel: &mut Panel) {
         )),
         ..Panel::default()
     };
+}
+
+fn unquoted_supplies(panel: &Panel) -> impl Iterator<Item = u32> + '_ {
+    let ready = panel.open
+        && panel.capabilities.npc_prices
+        && panel.npc_prices_pending.is_empty()
+        && panel
+            .supply_quote_retry_at
+            .is_none_or(|deadline| std::time::Instant::now() >= deadline);
+    panel
+        .supply
+        .keys()
+        .chain(
+            panel
+                .reports
+                .values()
+                .flat_map(|report| report.supply.keys()),
+        )
+        .copied()
+        .filter(move |id| {
+            ready
+                && panel
+                    .item_info
+                    .get(id)
+                    .is_some_and(|info| info.coin_worth == 0)
+                && !panel.supply_quotes.contains_key(id)
+                && !panel.supply_prices.contains_key(id)
+        })
 }
 
 /// Fetch bounded identity pages for observed items and explicit tracker selections.
@@ -263,6 +353,25 @@ pub fn catalogue_request(
         }
     }
     if ids.is_empty() {
+        use oteryn_client_runtime::analyser::{
+            CAPABILITY_ANALYSER_NPC_PRICES_V1, COMMAND_TYPE_ANALYSER_NPC_PRICES,
+            encode_npc_sell_price_request,
+        };
+        let mut seen = std::collections::BTreeSet::new();
+        let supplies: Vec<_> = unquoted_supplies(panel)
+            .filter(|&id| seen.insert(id))
+            .take(MAX_ITEMS)
+            .collect();
+        if !supplies.is_empty() {
+            let payload = encode_npc_sell_price_request(&supplies).ok()?;
+            panel.npc_prices_pending = supplies;
+            panel.supply_quote_pending = true;
+            return Some(oteryn_client_runtime::raw_feature::FeatureCommand {
+                capability: CAPABILITY_ANALYSER_NPC_PRICES_V1,
+                kind: COMMAND_TYPE_ANALYSER_NPC_PRICES,
+                payload,
+            });
+        }
         panel.feedback = if remaining == 0 {
             Some(tr!(
                 "Item identity cache is full; unresolved values remain excluded"
@@ -314,7 +423,8 @@ pub fn catalogue_progress(panel: &Panel) -> Option<(usize, u32)> {
         catalogue_candidates(panel).next()
     } else {
         panel.pending_drop_groups.missing_head_items(panel).next()
-    }?;
+    }
+    .or_else(|| unquoted_supplies(panel).next())?;
     Some((panel.item_info.len(), next))
 }
 
@@ -390,6 +500,7 @@ pub fn npc_prices_request(
         return None;
     }
     let payload = encode_request(&ids).ok()?;
+    panel.supply_quote_pending = false;
     panel.npc_prices_pending = ids;
     panel.feedback = Some(tr!("Reading NPC mean buy prices"));
     Some(oteryn_client_runtime::raw_feature::FeatureCommand {
@@ -404,6 +515,7 @@ pub fn npc_prices_result(
     result: &oteryn_client_runtime::raw_feature::GatedCommandResult,
 ) -> bool {
     use oteryn_client_runtime::{CommandStatus, analyser::decode_npc_prices};
+    let supply = std::mem::take(&mut panel.supply_quote_pending);
     let requested = std::mem::take(&mut panel.npc_prices_pending);
     if requested.is_empty() {
         return false;
@@ -414,11 +526,27 @@ pub fn npc_prices_result(
     ) && let Ok(rows) = decode_npc_prices(&result.payload)
         && rows.iter().map(|row| row.0).eq(requested)
     {
+        if supply {
+            panel.supply_quotes.extend(rows);
+            panel.supply_quote_refusals = 0;
+            panel.supply_quote_retry_at = None;
+            return true;
+        }
         std::sync::Arc::make_mut(&mut panel.npc_prices).extend(rows);
         panel.feedback = Some(tr!(
             "NPC prices received. Request again if more items remain"
         ));
         return true;
+    }
+    if supply {
+        panel.supply_quote_refusals += 1;
+        let delay = if panel.supply_quote_refusals >= 2 {
+            panel.supply_quote_refusals = 0;
+            std::time::Duration::from_secs(5)
+        } else {
+            std::time::Duration::from_secs(1)
+        };
+        panel.supply_quote_retry_at = Some(std::time::Instant::now() + delay);
     }
     panel.feedback = Some(
         refusal_feedback(result.status, &result.payload)

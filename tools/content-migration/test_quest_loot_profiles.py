@@ -2,6 +2,8 @@
 import copy
 import json
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 import quest_loot_profiles as loot
 import build_full_spell_artifact as artifact
@@ -20,6 +22,26 @@ class NativeQuestLootFacts(unittest.TestCase):
         cls.native = {row['production_definition']['production_key']: row for row in cls.profiles['records']}
         cls.bindings = {row['target']['key']: row for row in json.loads(
             (loot.ROOT / 'imports/crystalserver/bindings/items.json').read_bytes())['bindings']}
+
+    def test_conditional_native_drops_preserve_the_ordinary_loot_cohort(self):
+        root = loot.ROOT
+        requirements_path = root / loot.corpse.REQUIREMENTS
+        rules_path = root / loot.corpse.RULES
+        requirements = json.loads(requirements_path.read_bytes())
+        native_drops = requirements.pop("native_drop_corpses")
+        self.assertTrue(native_drops)
+        rules = json.loads(rules_path.read_bytes())
+        rules["rules"] = [rule for rule in rules["rules"] if rule["objective"] not in native_drops]
+        read = Path.read_bytes
+        without_conditional_drops = {
+            requirements_path: json.dumps(requirements).encode(),
+            rules_path: json.dumps(rules).encode(),
+        }
+        with patch.object(Path, "read_bytes", lambda path: (
+            without_conditional_drops[path] if path in without_conditional_drops else read(path)
+        )):
+            baseline = loot.required_items(root, self.creatures, self.tables)
+        self.assertEqual(loot.required_items(root, self.creatures, self.tables), baseline)
 
     def test_quest_loot_bridge_applies_pinned_rates_and_preserves_one_count_ring(self):
         required = loot.required_items(loot.ROOT, self.creatures, self.tables)
@@ -114,12 +136,14 @@ class NativeQuestLootFacts(unittest.TestCase):
                 38634,
             ]
         }
-        # Main now admits these seven canonical Items before native projection.
+        # Main admits most of these canonical Items before native projection (the
+        # native goal loot cohort, 180 source tables, admits all but four).
         # Model the pre-projection admission view this bridge test exercises,
         # retaining every source quantity and all unrelated canonical facts.
         baseline = copy.deepcopy(self.facts)
-        already_admitted = {f'oteryn:item.tibia.i{number}' for number in
-                            [281, 3036, 3037, 3038, 3277, 3355, 3413]}
+        still_bridged = {f'oteryn:item.tibia.i{number}' for number in [3741, 5901, 6558, 7924]}
+        self.assertEqual({key for key in required if not baseline[key]['materializable']}, still_bridged)
+        already_admitted = expected - still_bridged
         self.assertTrue(all(baseline[key]['materializable'] for key in already_admitted))
         for key in already_admitted:
             baseline[key]['materializable'] = False
@@ -189,9 +213,14 @@ class NativeQuestLootFacts(unittest.TestCase):
                 loot.project(fact, native, binding)
 
     def test_missing_native_admission_refuses_without_partial_cohort_mutation(self):
+        # i9689 is now admitted canonically, so remove a profile the bridge
+        # still projects (Crystal loot item 3741 has no canonical admission).
+        key = 'oteryn:item.tibia.i3741'
+        self.assertIn(key, self.native)
+        self.assertFalse(self.facts[key]['materializable'])
         profiles = copy.deepcopy(self.profiles)
         profiles['records'] = [row for row in profiles['records']
-                               if row['production_definition']['production_key'] != 'oteryn:item.tibia.i9689']
+                               if row['production_definition']['production_key'] != key]
         facts = copy.deepcopy(self.facts)
         with self.assertRaisesRegex(ValueError, 'NATIVE_ADMISSION_MISSING'):
             loot.apply_loot_facts(facts, loot.ROOT, self.creatures, self.tables, profiles)

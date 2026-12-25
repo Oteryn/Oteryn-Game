@@ -1,13 +1,25 @@
 use super::*;
 
 fn creatures() -> Vec<TaskBoardCreature> {
+    // Master draws only from its authored pool, so its rows use pool keys.
+    let mut master = include_str!("../../../../../content/quests/weekly-master-creatures.txt")
+        .lines()
+        .filter(|line| !line.starts_with('#'));
     (0..48)
-        .map(|i| TaskBoardCreature {
-            race: format!("oteryn:creature.taskboard_test_{i}"),
-            bestiary_stars: (i % 6) as u8,
-            experience: 100,
-            preyable: true,
-            prey_exclusive: false,
+        .map_while(|i| {
+            let stars = (i % 6) as u8;
+            let race = if stars >= 4 {
+                master.next()?.to_owned()
+            } else {
+                format!("oteryn:creature.taskboard_test_{i}")
+            };
+            Some(TaskBoardCreature {
+                race,
+                bestiary_stars: stars,
+                experience: 100,
+                preyable: true,
+                prey_exclusive: false,
+            })
         })
         .collect()
 }
@@ -20,7 +32,6 @@ fn context(creatures: &[TaskBoardCreature]) -> TaskBoardContext<'_> {
         period: 42,
         reset_day: Some(42),
         creatures,
-        available_gold: 5_000,
         reroll_tokens: 0,
     }
 }
@@ -178,6 +189,69 @@ fn completion_multiplier_uses_executable_thirteen_task_rule() -> Result<(), Task
         finished: false,
     };
     assert_eq!(board.rewards()?, (13_320, 18));
+    Ok(())
+}
+
+/// Whoever skips the credit of an unwanted kill must lose nothing by it.
+#[test]
+fn a_kill_that_no_task_wants_changes_nothing() -> Result<(), TaskBoardRefusal> {
+    let catalogue = creatures();
+    let ctx = context(&catalogue);
+    let mut data = TaskBoardData::default();
+    let mut balances = TaskBoardBalances::default();
+    let start = TaskBoardAction::StartWeekly { difficulty: 0 };
+    apply(&mut data, &mut balances, start, &ctx)?;
+    let week = Some(ctx.period);
+    let any = catalogue[0].race.clone();
+    assert!(
+        data.wanted_kills(week).contains(&any),
+        "any creature counts"
+    );
+
+    let board = data.weekly.as_mut().ok_or(TaskBoardRefusal::WrongState)?;
+    board.any_kills = board.any_required;
+    board.kills[0].current = board.kills[0].required;
+    let (done, open) = (board.kills[0].race.clone(), board.kills[1].race.clone());
+    data.bounty.state = BountyStatus::Active;
+    data.bounty.active = Some(BountyTask {
+        content_generation: None,
+        rarity_bonus_raised_grade: None,
+        elite: false,
+        dust: 0,
+        race: "oteryn:creature.taskboard_bounty".to_owned(),
+        required: 2,
+        current: 1,
+        experience: 0,
+        points: 1,
+        grade: 0,
+        difficulty: 0,
+        slot: 0,
+    });
+    let races = catalogue.iter().map(|creature| creature.race.as_str());
+    let mut wanted = 0;
+    for race in races.chain(["oteryn:creature.taskboard_bounty"]) {
+        let credit = TaskBoardAction::CreditKill {
+            race: race.to_owned(),
+        };
+        let (mut after, mut paid) = (data.clone(), balances.clone());
+        let effects = apply(&mut after, &mut paid, credit, &ctx)?;
+        let changed = after != data || paid != balances || effects.weekly_completions != 0;
+        assert_eq!(data.wanted_kills(week).contains(race), changed, "{race}");
+        wanted += u32::from(changed);
+    }
+    assert!(wanted >= 2, "a weekly task and the bounty");
+    assert!(data.wanted_kills(week).contains(&open));
+    assert!(!data.wanted_kills(week).contains(&done));
+
+    for later in [Some(ctx.period + 7), None] {
+        assert!(data.wanted_kills(later).contains(&done), "the week is paid");
+    }
+    data.bounty.state = BountyStatus::Completed;
+    data.weekly
+        .as_mut()
+        .ok_or(TaskBoardRefusal::WrongState)?
+        .finished = true;
+    assert_eq!(data.wanted_kills(week), WantedKills::default());
     Ok(())
 }
 
@@ -1388,25 +1462,19 @@ fn shop_items_cosmetics_and_progressive_promotions_use_sourced_prices()
 }
 
 #[test]
-fn talisman_purchase_upgrade_and_active_gate_are_bounty_specific() -> Result<(), TaskBoardRefusal> {
+fn talisman_upgrade_and_active_gate_are_bounty_specific() -> Result<(), TaskBoardRefusal> {
     let catalogue = creatures();
-    let mut ctx = context(&catalogue);
+    let ctx = context(&catalogue);
     let mut data = TaskBoardData::default();
     let mut balances = TaskBoardBalances::default();
-    ctx.available_gold = 4_999;
     assert_eq!(
-        apply(&mut data, &mut balances, TaskBoardAction::BuyTalisman, &ctx),
-        Err(TaskBoardRefusal::InsufficientResources)
-    );
-    ctx.available_gold = 5_000;
-    let purchase = apply(&mut data, &mut balances, TaskBoardAction::BuyTalisman, &ctx)?;
-    assert_eq!(purchase.gold_cost, 5_000);
-    assert_eq!(
-        purchase.grant_items,
-        vec![TaskBoardItemQuantity {
-            item_id: 51978,
-            amount: 1
-        }]
+        apply(
+            &mut data,
+            &mut balances,
+            TaskBoardAction::RetiredTalismanPurchase,
+            &ctx
+        ),
+        Err(TaskBoardRefusal::RetiredAction)
     );
     assert_eq!(
         apply(
@@ -1541,11 +1609,11 @@ fn malformed_random_or_missing_catalogue_never_mutates_state() -> Result<(), Tas
 
 #[test]
 fn all_delivery_definitions_are_unique_and_quantities_are_positive() {
-    assert_eq!(DELIVERY_ITEMS.len(), 436);
+    assert_eq!(DELIVERY_ITEMS.len(), 489);
     assert!(
-        DELIVERY_ITEMS
-            .iter()
-            .all(|item| item.item_id > 0 && item.amount > 0)
+        DELIVERY_ITEMS.iter().all(|item| item.item_id > 0
+            && *item.quantity.start() > 0
+            && !item.quantity.is_empty())
     );
     assert_eq!(
         DELIVERY_ITEMS
@@ -1553,8 +1621,128 @@ fn all_delivery_definitions_are_unique_and_quantities_are_positive() {
             .map(|item| item.item_id)
             .collect::<BTreeSet<_>>()
             .len(),
-        436
+        489
     );
+}
+
+#[test]
+fn weekly_delivery_quantities_follow_authored_item_ranges_across_seeds()
+-> Result<(), TaskBoardRefusal> {
+    let creatures = creatures();
+    let mut ctx = context(&creatures);
+    ctx.level = 400;
+    let item_count =
+        u32::try_from(DELIVERY_ITEMS.len()).map_err(|_| TaskBoardRefusal::MissingCatalogue)?;
+    for difficulty in 0..=3 {
+        for seed in 0..item_count {
+            // Force every item into the first slot, then exercise both inclusive
+            // endpoints for that item and the remaining generated deliveries.
+            for upper_endpoint in [false, true] {
+                let mut data = TaskBoardData::default();
+                apply_action(
+                    &mut data,
+                    &mut TaskBoardBalances::default(),
+                    &TaskBoardAction::StartWeekly { difficulty },
+                    &ctx,
+                    &mut |upper| {
+                        if upper == item_count {
+                            seed
+                        } else if upper_endpoint {
+                            upper - 1
+                        } else {
+                            0
+                        }
+                    },
+                )?;
+                let board = data.weekly.ok_or(TaskBoardRefusal::WrongState)?;
+                for (index, delivery) in board.deliveries.iter().enumerate() {
+                    let item = DELIVERY_ITEMS
+                        .iter()
+                        .find(|item| item.item_id == delivery.item_id)
+                        .ok_or(TaskBoardRefusal::MissingCatalogue)?;
+                    assert!(item.quantity.contains(&delivery.required), "{delivery:?}");
+                    if index == 0 {
+                        let expected = if upper_endpoint {
+                            item.quantity.end()
+                        } else {
+                            item.quantity.start()
+                        };
+                        assert_eq!(delivery.required, *expected, "{delivery:?}");
+                    }
+                }
+            }
+        }
+    }
+    assert!(!DELIVERY_ITEMS.iter().any(|item| item.item_id == 3509));
+    // Saved assignments that still name the retired inkwell stay supported.
+    assert!(RETIRED_DELIVERY_ITEMS.contains(&3509));
+    for (item_id, expected) in [
+        (18924, 10..=20),
+        (27593, 100..=200),
+        (28568, 250..=500),
+        (43859, 5..=10),
+        (33929, 25..=50),
+        (33932, 25..=50),
+        (33933, 25..=50),
+        (33935, 10..=20),
+        (33936, 25..=50),
+        (33937, 25..=50),
+        (34014, 10..=20),
+        (34138, 25..=50),
+        (34139, 25..=50),
+        (34142, 25..=50),
+        (34143, 10..=20),
+        (34144, 10..=20),
+        (34145, 25..=50),
+        (34146, 25..=50),
+        (34148, 25..=50),
+        (34149, 25..=50),
+        (36781, 25..=50),
+        (36782, 25..=50),
+        (36783, 10..=20),
+        (36784, 25..=50),
+        (36787, 10..=20),
+        (36788, 25..=50),
+        (40527, 10..=20),
+        (40528, 25..=50),
+        (43847, 5..=10),
+        (43856, 10..=10),
+        (43857, 10..=20),
+        (43858, 10..=20),
+        (44438, 50..=100),
+        (44439, 100..=200),
+        (44440, 50..=100),
+        (44736, 50..=100),
+        (44737, 25..=50),
+        (44738, 100..=200),
+        (44739, 25..=50),
+        (44740, 50..=100),
+        (44741, 25..=50),
+        (44742, 25..=50),
+        (51428, 10..=20),
+        (53002, 25..=50),
+        (53003, 25..=50),
+        (53004, 25..=50),
+        (54355, 25..=50),
+        (54356, 25..=50),
+        (54357, 10..=20),
+        (54358, 25..=50),
+        (54359, 25..=50),
+        (54360, 10..=20),
+        (54361, 10..=20),
+        (54363, 10..=20),
+        (54364, 10..=20),
+        (54639, 10..=20),
+    ] {
+        assert_eq!(
+            DELIVERY_ITEMS
+                .iter()
+                .find(|item| item.item_id == item_id)
+                .map(|item| &item.quantity),
+            Some(&expected)
+        );
+    }
+    Ok(())
 }
 
 #[test]
@@ -1569,12 +1757,14 @@ fn grappling_hook_delivery_uses_approved_portable_source_id() -> Result<(), Task
         .position(|item| item.item_id == 35588)
         .ok_or(TaskBoardRefusal::MissingCatalogue)?;
     let hook_index = u32::try_from(hook_index).map_err(|_| TaskBoardRefusal::InvalidInput)?;
+    let item_count =
+        u32::try_from(DELIVERY_ITEMS.len()).map_err(|_| TaskBoardRefusal::MissingCatalogue)?;
     apply_action(
         &mut data,
         &mut balances,
         &TaskBoardAction::StartWeekly { difficulty: 0 },
         &ctx,
-        &mut |upper| if upper == 436 { hook_index } else { 0 },
+        &mut |upper| if upper == item_count { hook_index } else { 0 },
     )?;
     let board = data.weekly.as_ref().ok_or(TaskBoardRefusal::WrongState)?;
     assert_eq!(
@@ -2167,6 +2357,133 @@ fn bounty_offer_provenance_distinguishes_baseline_and_bonus()
         serde_json::to_value(old)?["bounty"]["active"]
             .get("rarity_bonus_raised_grade")
             .is_none()
+    );
+    Ok(())
+}
+
+#[test]
+fn completed_bounty_requires_claim_before_reroll() -> Result<(), String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| completed_bounty_reroll_scenario().map_err(|error| format!("{error:?}")))
+        .map_err(|error| error.to_string())?
+        .join()
+        .map_err(|_| "completed bounty scenario panicked".to_owned())?
+}
+
+fn completed_bounty_reroll_scenario() -> Result<(), TaskBoardRefusal> {
+    let catalogue = creatures();
+    let mut ctx = context(&catalogue);
+    let mut data = TaskBoardData::default();
+    let mut balances = TaskBoardBalances::default();
+    apply(&mut data, &mut balances, TaskBoardAction::OpenBounty, &ctx)?;
+    apply(
+        &mut data,
+        &mut balances,
+        TaskBoardAction::SelectBounty { slot: 0 },
+        &ctx,
+    )?;
+    let selected = data
+        .bounty
+        .active
+        .clone()
+        .ok_or(TaskBoardRefusal::WrongState)?;
+    for _ in 0..selected.required {
+        apply(
+            &mut data,
+            &mut balances,
+            TaskBoardAction::CreditKill {
+                race: selected.race.clone(),
+            },
+            &ctx,
+        )?;
+    }
+    assert_eq!(data.bounty.state, BountyStatus::Completed);
+
+    let completed = data.clone();
+    for tokens in [1, 0, MAX_REROLL_TOKENS, MAX_REROLL_TOKENS + 1] {
+        ctx.reroll_tokens = tokens;
+        assert_eq!(
+            apply(
+                &mut data,
+                &mut balances,
+                TaskBoardAction::RerollBounty,
+                &ctx
+            ),
+            Err(TaskBoardRefusal::WrongState),
+            "completed bounty with {tokens} reroll tokens"
+        );
+        assert_eq!(data, completed);
+        assert_eq!(balances, TaskBoardBalances::default());
+    }
+
+    ctx.reroll_tokens = 1;
+    let claim = apply(&mut data, &mut balances, TaskBoardAction::ClaimBounty, &ctx)?;
+    assert_eq!(claim.experience, selected.experience);
+    assert_eq!(balances.bounty_points, i64::from(selected.points));
+    assert_eq!(
+        (claim.reroll_tokens_granted, claim.reroll_tokens_spent),
+        (1, 0)
+    );
+    assert_eq!(
+        apply(&mut data, &mut balances, TaskBoardAction::ClaimBounty, &ctx),
+        Err(TaskBoardRefusal::WrongState)
+    );
+    let reroll = apply(
+        &mut data,
+        &mut balances,
+        TaskBoardAction::RerollBounty,
+        &ctx,
+    )?;
+    assert_eq!(
+        (reroll.reroll_tokens_granted, reroll.reroll_tokens_spent),
+        (0, 1)
+    );
+    assert_eq!(data.bounty.state, BountyStatus::Selection);
+    assert_eq!(balances.bounty_points, i64::from(selected.points));
+    Ok(())
+}
+
+#[test]
+fn weekly_master_draws_only_from_the_authored_master_pool() -> Result<(), TaskBoardRefusal> {
+    // A five-star creature outside the Master table never becomes a Master kill task.
+    let mut catalogue = creatures();
+    catalogue.insert(
+        0,
+        TaskBoardCreature {
+            race: "oteryn:creature.taskboard_test_outside_master".into(),
+            bestiary_stars: 5,
+            experience: 100,
+            preyable: true,
+            prey_exclusive: false,
+        },
+    );
+    let pool: BTreeSet<&str> =
+        include_str!("../../../../../content/quests/weekly-master-creatures.txt")
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .collect();
+    let ctx = context(&catalogue);
+    let mut data = TaskBoardData::default();
+    let mut balances = TaskBoardBalances::default();
+    apply(
+        &mut data,
+        &mut balances,
+        TaskBoardAction::StartWeekly { difficulty: 3 },
+        &ctx,
+    )?;
+    let board = data
+        .weekly
+        .as_ref()
+        .ok_or(TaskBoardRefusal::MissingCatalogue)?;
+    assert!(!board.kills.is_empty());
+    assert!(
+        board
+            .kills
+            .iter()
+            .all(|task| pool.contains(task.race.as_str())),
+        "{:?}",
+        board.kills
     );
     Ok(())
 }

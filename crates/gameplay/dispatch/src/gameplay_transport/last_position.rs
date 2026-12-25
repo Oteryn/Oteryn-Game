@@ -8,11 +8,12 @@
 //!   the Character's last position. It replaces `entry_start` as that step's input: the actor
 //!   is placed in the same owner step that initializes its position, before the lock is
 //!   released, so party presence and the familiar's login placement, which run after it, read
-//!   the placed cell. A pending respawn's cell, or a valid last position (same World, same
-//!   coordinate frame, a Walkable cell of the pinned movement cells that no closed door blocks,
-//!   and not a house tile), places the actor there or by the NPC-0 §6.1 fallback (nearest free
-//!   admissible cell within 3, else `entry_start`). Anything else (a house tile, another World
-//!   or frame, no row) leaves the actor at `entry_start`. A read that fails (a storage or fence
+//!   the placed cell. A pending respawn's cell, or a valid last position (same World, a tile
+//!   the pinned movement cells hold, and not a house tile), places the actor there or by the
+//!   NPC-0 §6.1 fallback (nearest free admissible cell within 3, else `entry_start`). The
+//!   row's frame, map and content digests are diagnostics, so a World cutover keeps every
+//!   position its new map still holds. Anything else (a house tile, a missing tile, another
+//!   World, no row) leaves the actor at `entry_start`. A read that fails (a storage or fence
 //!   error) or a placement that cannot complete leaves the admission not playable, as a pending
 //!   respawn that cannot be placed does: the actor never becomes input-eligible at a location
 //!   its durable row did not decide. Resume reads nothing.
@@ -68,6 +69,7 @@ use super::{ComposedFreshAdmission, operator_event, respawn_cell, respawn_cell_a
 use crate::domain::CharacterRevision;
 use crate::durability::DB_PASS_DEADLINE;
 use crate::durability::bed_regen::BedPremiumGate;
+use crate::durability::channel_batch::SaveSession;
 use crate::durability::character_build::BuildOccurrence;
 use crate::durability::character_death::ConsumedRespawn;
 use crate::durability::character_last_position::{
@@ -77,6 +79,7 @@ use crate::durability::character_last_position::{
 };
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::durability::login_position::LoginPosition;
 use {
     crate::foundation::{
         ChannelRuntimeV1, ExactActorRef, FirstEntryPosition, GameSessionId, MovementLocalPosition,
@@ -156,6 +159,11 @@ impl LastPositionFlush {
         self.requested.cancel();
     }
 
+    /// Resolves once the node asked for the shutdown write.
+    pub(super) async fn requested(&self) {
+        self.requested.cancelled().await;
+    }
+
     /// Resolves once the shutdown write is done.
     pub async fn done(&self) {
         self.done.cancelled().await;
@@ -206,7 +214,7 @@ impl LastPositionFlush {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// OPS-SAVE-2: the spell-training checkpoint of every tracked live actor, the forced
+    /// OPS-SAVE-2: the training checkpoint of every tracked live actor, the forced
     /// actor-end save run while the session is still Active (a terminal session is fenced out).
     /// Returns the number of unproven saves, which the caller retries; settled sessions are
     /// skipped. Familiar state is not flushed: its save is a logout save, valid only after the
@@ -236,6 +244,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         failed
     }
     async fn has_training_to_flush(&self, session: GameSessionId, actor: ExactActorRef) -> bool {
+        // Exercise can take the runtime lock while holding its session owner.
+        if self.has_exercise_run(session, actor).await {
+            return true;
+        }
         let runtime = self.runtime.lock().await;
         if runtime.player_control_facts(actor, session).is_ok() {
             // Proficiency progresses independently of spell training. Queued deaths may
@@ -285,6 +297,10 @@ struct Track {
     trial_refill: Option<BuildOccurrence>,
     /// When the cell and vitals the stored row holds (or unchanged ones) were last captured.
     checked: Instant,
+    /// The session as the list of the Channel names it, once a fence told its lease.
+    listed: Option<SaveSession>,
+    /// The list knows that this session has no condition and no cooldown.
+    bare: bool,
 }
 
 impl Track {
@@ -412,6 +428,8 @@ impl LastPositions {
                     written_at: now,
                     trial_refill: None,
                     checked: now,
+                    listed: None,
+                    bare: false,
                 },
             );
         }
@@ -435,6 +453,7 @@ impl LastPositions {
             track.written = Some(Saved::of(record));
             track.checked = Instant::now();
             track.written_at = track.checked;
+            (track.listed, track.bare) = (None, false);
             tracks.insert(destination, track);
             return true;
         }
@@ -541,6 +560,8 @@ const fn position_of(cell: LastPositionCell) -> MovementLocalPosition {
     }
 }
 
+mod listed;
+
 include!("last_position/admission.rs");
 
 include!("last_position/capture.rs");
@@ -548,20 +569,20 @@ include!("last_position/capture.rs");
 include!("last_position/periodic.rs");
 
 impl LastPositions {
-    pub(super) fn transfer_activity(
+    fn transfer_activity(
         &self,
         destination: &Self,
         old: GameSessionId,
         new: GameSessionId,
         actor: ExactActorRef,
-    ) -> Result<(), ()> {
+    ) -> Result<bool, ()> {
         let mut source = self.tracks.lock().map_err(|_| ())?;
         let mut target = destination.tracks.lock().map_err(|_| ())?;
-        if target.contains_key(&new) {
-            return if source.contains_key(&old) {
-                Err(())
+        if let Some(track) = target.get(&new) {
+            return if track.actor == actor && !source.contains_key(&old) {
+                Ok(true)
             } else {
-                Ok(())
+                Err(())
             };
         }
         target.try_reserve(1).map_err(|_| ())?;
@@ -572,7 +593,41 @@ impl LastPositions {
             track.written = None;
             track.checked = Instant::now();
             track.written_at = track.checked;
+            (track.listed, track.bare) = (None, false);
             target.insert(new, track);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) async fn transfer_activity_position(
+        &self,
+        destination: &Self,
+        old: GameSessionId,
+        new: GameSessionId,
+        actor: ExactActorRef,
+        character: crate::domain::CharacterId,
+    ) -> Result<(), ()> {
+        if !self.states.last_positions.transfer_activity(
+            &destination.states.last_positions,
+            old,
+            new,
+            actor,
+        )? {
+            // A concurrent source pass may already have forgotten a moved actor.
+            // The handoff has committed the new placement before this fallback runs.
+            let revision = destination
+                .root
+                .read_current_character(destination.character, character)
+                .await
+                .map_err(|_| ())?
+                .revision;
+            destination
+                .states
+                .last_positions
+                .track(new, actor, None, revision);
         }
         Ok(())
     }

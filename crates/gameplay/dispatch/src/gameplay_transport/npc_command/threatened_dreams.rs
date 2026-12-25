@@ -91,7 +91,7 @@ pub(super) fn prepare(
         command.game_session_id,
         intent,
     )?;
-    if !quest::NPCS.contains(&context.2.as_str()) {
+    if !quest::npcs().contains(&context.2.as_str()) {
         return None;
     }
     let tracks = {
@@ -217,8 +217,10 @@ pub(super) async fn apply(
         .revision_sequencer
         .acquire(item_fence.character_id)
         .await;
-    let Ok(Some(fence)) = admission.current_quest_fence(command.game_session_id).await else {
-        return unknown();
+    let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let fence = match super::read_npc_quest_fence(admission, command, &budget).await {
+        Ok(fence) => fence,
+        Err(error) => return error.reply(&intent, command, "threatened_dreams_fence"),
     };
     if fence.item_fence() != item_fence {
         return rejected();
@@ -303,6 +305,16 @@ pub(super) async fn apply(
             response(&intent, reply)
         }
         Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
+            error,
+        )) if error.is_holder_unavailable() => super::busy(
+            admission,
+            command,
+            &intent,
+            error,
+            "threatened_dreams_commit",
+            |state| state.threatened_dreams = previous.map(Pending::Topic),
+        ),
+        Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
             _,
         )) => unknown(),
         _ => {
@@ -315,6 +327,7 @@ pub(super) async fn apply(
 pub(in crate::gameplay_transport) async fn resume(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     command: UseCommand,
+    lost_actor: Option<ExactActorRef>,
 ) -> Option<NpcTalkOutcome> {
     let pending = admission
         .states
@@ -336,16 +349,41 @@ pub(in crate::gameplay_transport) async fn resume(
         return None;
     };
     let id = CommandId::new(command.command_id).ok()?;
-    if request.cause != QuestCause::Command(CommandRef::new(command.game_session_id, id)) {
+    let original = CommandRef::new(command.game_session_id, id);
+    if request.cause != QuestCause::Command(original) {
         return None;
     }
-    match admission
+    let result = admission
         .root
         .reconcile_character_quest_transition(admission.character, character, request)
-        .await
-    {
+        .await;
+    if let Some(actor) = lost_actor {
+        let Ok(receipt) = result else {
+            return Some(super::held_quest_npc());
+        };
+        let runtime = super::lock_lost_quest_npc_after_read(admission).await;
+        if !super::complete_lost_quest_npc(
+            admission,
+            &runtime,
+            actor,
+            command,
+            original,
+            super::QuestNpcRecovery::ThreatenedDreams,
+            receipt.is_some(),
+        ) {
+            return Some(super::held_quest_npc());
+        }
+        return Some(if let Some(receipt) = receipt {
+            admission.recover_quest_progress_notice(command.game_session_id, &receipt);
+            NpcTalkOutcome::only(NpcIntentDisposition::Ok)
+        } else {
+            NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
+        });
+    }
+    match result {
         Ok(Some(_)) => {
             install_topic(admission, command.game_session_id, next);
+
             admission
                 .refresh_quest_session(command.game_session_id, false)
                 .await;

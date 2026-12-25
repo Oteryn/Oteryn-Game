@@ -107,7 +107,16 @@ class CanonicalVariantTests(unittest.TestCase):
         seen = set()
         for row in self.records:
             d = row['definition']; original = d['source_variant']['source_claim']
-            self.assertEqual(d['claim'], original['claim'])
+            expected_claim = original['claim']
+            if d['identity']['key'] == 'oteryn:reward-claim.quest.u8_6.an_interest_in_botany.botany_almanach':
+                # The authoring step replaces the donor once-only recipe with the
+                # documented seven-day cooldown.
+                self.assertEqual(original['claim']['repeat'], {'kind': 'once'})
+                expected_claim = {**original['claim'], 'repeat': {'kind': 'cooldown', 'hours': 168}}
+            if d['identity']['key'] == 'oteryn:reward-claim.quest.u8_1.strong_potions.reward':
+                self.assertIn('native_contents', d)
+                expected_claim = {**expected_claim, 'requires_premium': True}
+            self.assertEqual(d['claim'], expected_claim)
             for p, old in zip(d['placements'], original['placements']):
                 self.assertEqual(p['reward'].keys(), old['reward'].keys())
                 for field in ('key_binding', 'written_text'):

@@ -15,7 +15,9 @@
 //! - a quest is completed when its state has its completed receipt; one flagged
 //!   `hide_when_completed` then leaves the list;
 //! - a mission is shown while its track lies in `[start_value, end_value]`, and done at
-//!   `end_value`, with the journal entry for the current value;
+//!   `end_value`, or from its `done_from`, with the journal entry for the current value;
+//! - a journal that shows a part of a parent quest is completed when every mission is done, and
+//!   also listed when any mission is;
 //! - an in-progress quest (a state with no completed receipt) resolves against its pinned
 //!   revision; a quest with no state, and a completed one, against the active revision. A pinned
 //!   revision that is not loadable hides the quest (fail closed).
@@ -25,6 +27,8 @@
 //!
 //! The projection uses `std` only; the pure content loader also uses serde and SHA-256.
 
+#[cfg(test)]
+mod civic;
 mod journal_source;
 pub mod loader;
 mod source_texts;
@@ -59,6 +63,13 @@ pub enum JournalPiece {
     Text(String),
     /// A counter: the track's value in decimal.
     Track(String),
+    /// A counter shown in the tracker whose changes do not trigger an advance notice.
+    TrackerCounter(String),
+    /// Completed units as a whole percentage, bounded by the authored total.
+    Percentage {
+        track: String,
+        total: i64,
+    },
 }
 
 /// One journal entry.
@@ -149,6 +160,19 @@ pub enum QuestLogCatalogueError {
     CapacityExceeded,
 }
 
+/// What a journal states about its quest beyond the missions it shows. Entry files set it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct JournalRules {
+    /// The journal shows a part of this quest, on its tracks. It is completed when every mission
+    /// is done, and also listed when any mission is.
+    parent: Option<String>,
+    /// The journal shows only tracks that durability projects from an account grant. No Character
+    /// state completes it: it is completed when every mission's track is at its last value.
+    projected: bool,
+    /// By mission name: the value from which a mission is done while its range goes on.
+    done_from: BTreeMap<String, i64>,
+}
+
 /// The log of one content revision.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuestLogCatalogue {
@@ -157,6 +181,8 @@ pub struct QuestLogCatalogue {
     quests: Vec<QuestLogQuest>,
     /// The declared initial value of every track a quest of the log reads.
     initial: BTreeMap<String, i64>,
+    /// By quest key.
+    rules: BTreeMap<String, JournalRules>,
 }
 
 impl QuestLogCatalogue {
@@ -165,11 +191,28 @@ impl QuestLogCatalogue {
         state: &QuestStateCatalogue,
         quests: Vec<QuestLogQuest>,
     ) -> Result<Self, QuestLogCatalogueError> {
+        Self::with_rules(state, quests, BTreeMap::new())
+    }
+
+    fn with_rules(
+        state: &QuestStateCatalogue,
+        quests: Vec<QuestLogQuest>,
+        rules: BTreeMap<String, JournalRules>,
+    ) -> Result<Self, QuestLogCatalogueError> {
         use QuestLogCatalogueError as E;
         let mut by_key = BTreeMap::new();
         let mut initial = BTreeMap::new();
         for quest in quests {
-            if !valid_quest_key(&quest.key) || state.definition_hash(&quest.key).is_none() {
+            let rule = rules.get(&quest.key);
+            let parent = rule.and_then(|rule| rule.parent.as_deref());
+            let projected = rule.is_some_and(|rule| rule.projected);
+            // A part of a declared quest needs no definition of its own.
+            if !valid_quest_key(&quest.key)
+                || state
+                    .definition_hash(&quest.key)
+                    .or_else(|| state.definition_hash(parent?))
+                    .is_none()
+            {
                 return Err(E::UnknownQuest(quest.key));
             }
             if quest.title.is_empty()
@@ -180,8 +223,17 @@ impl QuestLogCatalogue {
                 return Err(E::CapacityExceeded);
             }
             let mut own = |track: &str| match state.track(track) {
-                Some(declared) if declared.quest == quest.key => {
+                Some(declared)
+                    if declared.quest == quest.key
+                        || parent.is_some_and(|parent| declared.quest == parent) =>
+                {
                     initial.insert(track.to_owned(), declared.initial);
+                    Ok(())
+                }
+                // Voucher progress is a read-only projection of account grants.
+                // It has no durable QuestState writer or definition-pin change.
+                None if projected && super::crystal_warlord::TRACKS.contains(&track) => {
+                    initial.insert(track.to_owned(), 0);
                     Ok(())
                 }
                 _ => Err(E::UnknownTrack(track.to_owned())),
@@ -210,12 +262,21 @@ impl QuestLogCatalogue {
                     }
                     if let JournalText::Template(pieces) = text {
                         for piece in pieces {
-                            if let JournalPiece::Track(track) = piece {
-                                let declared = state
-                                    .track(track)
-                                    .ok_or_else(|| E::UnknownTrack(track.clone()))?;
-                                initial.insert(track.clone(), declared.initial);
-                            }
+                            let track = match piece {
+                                JournalPiece::Text(_) => continue,
+                                JournalPiece::Track(track)
+                                | JournalPiece::TrackerCounter(track) => track,
+                                JournalPiece::Percentage { track, total } => {
+                                    if *total <= 0 {
+                                        return Err(E::InvalidMission(mission.name.clone()));
+                                    }
+                                    track
+                                }
+                            };
+                            let declared = state
+                                .track(track)
+                                .ok_or_else(|| E::UnknownTrack(track.clone()))?;
+                            initial.insert(track.clone(), declared.initial);
                         }
                     }
                 }
@@ -234,6 +295,7 @@ impl QuestLogCatalogue {
             content_revision: state.content_revision().to_owned(),
             quests: by_key.into_values().collect(),
             initial,
+            rules,
         })
     }
 
@@ -254,12 +316,53 @@ impl QuestLogCatalogue {
             .ok()
     }
 
+    fn done_value(&self, quest: &str, mission: &QuestLogMission) -> i64 {
+        self.rules
+            .get(quest)
+            .and_then(|rules| rules.done_from.get(&mission.name))
+            .copied()
+            .unwrap_or(mission.end_value)
+    }
+
     /// The copy's value of `track`, or the declared initial value when it has no row. `None`
     /// for a track this revision does not declare: it never reads as an initial value.
     fn value(&self, facts: &(impl QuestLogFacts + ?Sized), track: &str) -> Option<i64> {
         let initial = *self.initial.get(track)?;
-        let value = facts.track_value(track).unwrap_or(initial);
+        let value = facts
+            .track_value(track)
+            .or_else(|| {
+                super::venore_predecessor::is_job_stage(track)
+                    .then(|| facts.track_value(super::venore_predecessor::STAGE))
+                    .flatten()
+                    .and_then(super::venore_predecessor::inherited_job_stage)
+            })
+            .unwrap_or(initial);
+        let value = magic_sword_journal_value(track, value, facts);
         Some(travelling_trader::journal_value(track, value, facts))
+    }
+}
+
+// The numbered door has its own durable owner. Crossing the corridor after
+// opening it advances the quest stage and marks the journal's passage complete.
+fn magic_sword_journal_value(
+    track: &str,
+    value: i64,
+    facts: &(impl QuestLogFacts + ?Sized),
+) -> i64 {
+    let threshold = match track {
+        "oteryn:quest-progress/chosen/magic_sword/entry" => 1,
+        "oteryn:quest-progress/chosen/magic_sword/passage" => 2,
+        "oteryn:quest-progress/authored/magic_sword_quest/s5" => 3,
+        "oteryn:quest-progress/authored/magic_sword_quest/s6" => 4,
+        _ => return value,
+    };
+    if facts
+        .track_value("oteryn:quest-progress/chosen/magic_sword/stage")
+        .is_some_and(|stage| stage >= threshold)
+    {
+        1
+    } else {
+        value
     }
 }
 
@@ -272,7 +375,8 @@ pub fn worst_case_text_bytes(text: &JournalText) -> usize {
             .iter()
             .map(|piece| match piece {
                 JournalPiece::Text(text) => text.len(),
-                JournalPiece::Track(_) => COUNTER_BYTES,
+                JournalPiece::Track(_) | JournalPiece::TrackerCounter(_) => COUNTER_BYTES,
+                JournalPiece::Percentage { .. } => 4,
             })
             .sum(),
     }
@@ -305,6 +409,41 @@ impl QuestLogContent {
     /// Every catalogue: the active one first.
     pub fn catalogues(&self) -> impl Iterator<Item = &QuestLogCatalogue> {
         std::iter::once(&self.active).chain(self.pinned.values())
+    }
+
+    /// Install a journal whose track is projected by an external World owner.
+    pub fn install_projected_quest(
+        &mut self,
+        quest: QuestLogQuest,
+        track: super::QuestTrack,
+    ) -> Result<(), QuestLogCatalogueError> {
+        let state =
+            QuestStateCatalogue::new(self.active.content_revision.clone(), vec![track], vec![])
+                .map_err(|_| QuestLogCatalogueError::UnknownQuest(quest.key.clone()))?;
+        let checked = QuestLogCatalogue::new(&state, vec![quest.clone()])?;
+        let found = self
+            .active
+            .quests
+            .binary_search_by(|row| row.key.cmp(&quest.key));
+        if let Ok(index) = found {
+            self.active.quests[index] = quest;
+        } else {
+            if self
+                .active
+                .quests
+                .iter()
+                .filter(|row| row.listable())
+                .count()
+                >= QUESTGATE0_RL_07
+            {
+                return Err(QuestLogCatalogueError::CapacityExceeded);
+            }
+            self.active
+                .quests
+                .insert(found.unwrap_or_else(|index| index), quest);
+        }
+        self.active.initial.extend(checked.initial);
+        Ok(())
     }
 
     fn revision(&self, content_revision: &str) -> Option<&QuestLogCatalogue> {
@@ -368,13 +507,37 @@ impl QuestLogContent {
         index: u32,
     ) -> Option<(&QuestLogCatalogue, &QuestLogQuest, bool)> {
         let active = self.active.quests.get(usize::try_from(index).ok()?)?;
+        let projected = self
+            .active
+            .rules
+            .get(&active.key)
+            .is_some_and(|rules| rules.projected);
         let (catalogue, completed) = match facts.quest_state(&active.key) {
+            // The account owns the outfit and both addons. Individual Character
+            // exchange receipts do not complete this journal.
+            _ if projected => (
+                &self.active,
+                !active.missions.is_empty()
+                    && active.missions.iter().all(|mission| {
+                        facts.track_value(&mission.track) == Some(mission.end_value)
+                    }),
+            ),
             None => (&self.active, false),
             Some(state) if state.completed => (&self.active, true),
             Some(state) => (self.revision(state.pinned_content_revision)?, false),
         };
         let quest = &catalogue.quests[catalogue.index_of(&active.key)?];
+        let part = catalogue
+            .rules
+            .get(&quest.key)
+            .is_some_and(|rules| rules.parent.is_some());
+        let reached = |mission: &QuestLogMission| {
+            catalogue
+                .value(facts, &mission.track)
+                .is_some_and(|saved| saved >= catalogue.done_value(&quest.key, mission))
+        };
         let completed = completed
+            || (part && !quest.missions.is_empty() && quest.missions.iter().all(reached))
             || (quest.key == super::arena_completion::JOURNAL_QUEST
                 && super::arena_completion::JOURNAL_TRACKS
                     .iter()
@@ -383,7 +546,18 @@ impl QuestLogContent {
             return None;
         }
         let (track, at_least) = quest.start.as_ref()?;
-        (catalogue.value(facts, track)? >= *at_least).then_some((catalogue, quest, completed))
+        let started = if quest.key == super::venore_predecessor::QUEST {
+            // Norman's three jobs can be accepted independently.
+            quest.missions.iter().any(|mission| {
+                catalogue
+                    .value(facts, &mission.track)
+                    .is_some_and(|value| value >= mission.start_value)
+            })
+        } else {
+            catalogue.value(facts, track)? >= *at_least
+                || (part && quest.missions.iter().any(reached))
+        };
+        started.then_some((catalogue, quest, completed))
     }
 
     /// Detect a committed update to a journal start, completion, mission track or rendered value.
@@ -430,11 +604,14 @@ impl QuestLogContent {
                             && match mission.journal.entry(value) {
                                 Some(JournalText::Template(pieces)) => {
                                     pieces.iter().any(|piece| match piece {
-                                        JournalPiece::Track(track) => {
+                                        JournalPiece::Track(track)
+                                        | JournalPiece::Percentage { track, .. } => {
                                             catalogue.value(before, track)
                                                 != catalogue.value(after, track)
                                         }
-                                        JournalPiece::Text(_) => false,
+                                        JournalPiece::Text(_) | JournalPiece::TrackerCounter(_) => {
+                                            false
+                                        }
                                     })
                                 }
                                 _ => false,
@@ -486,8 +663,14 @@ impl QuestLogContent {
                     for piece in pieces {
                         match piece {
                             JournalPiece::Text(part) => text.push_str(part),
-                            JournalPiece::Track(track) => {
+                            JournalPiece::Track(track) | JournalPiece::TrackerCounter(track) => {
                                 text.push_str(&catalogue.value(facts, track)?.to_string());
+                            }
+                            JournalPiece::Percentage { track, total } => {
+                                let value =
+                                    i128::from(catalogue.value(facts, track)?.clamp(0, *total));
+                                let percent = value * 100 / i128::from(*total);
+                                text.push_str(&format!("{percent}%"));
                             }
                         }
                     }
@@ -498,7 +681,7 @@ impl QuestLogContent {
                 index: u32::try_from(position).ok()?,
                 name: mission.name.clone(),
                 text,
-                done: value == mission.end_value,
+                done: value >= catalogue.done_value(&quest.key, mission),
             });
         }
         Some(ProjectedLine {

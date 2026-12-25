@@ -111,9 +111,15 @@ fn f_p05_purchase_replays_after_lost_ack_and_fences_superseded_upgrade() -> Test
                 use oteryn_gameplay_quests::quest::task_board::full::TaskBoardAction;
                 use tokio::io::AsyncWriteExt;
 
-                seed_purchase_gold(owner, h).await?;
                 seed_ranks(h, 25, [0, 0, 0, 0]).await?;
-                let purchase = request(17, 0)?;
+                // The NPC sells the talisman now; the board action is retired and changes nothing.
+                let unpaid = snapshot(h).await?;
+                let (status, retired) = command(owner, admitted, &request(17, 0)?).await?;
+                assert_eq!(status, CommandStatus::Accepted);
+                let retired = wire::full::decode_reply(&retired).map_err(debug)?;
+                assert_eq!((retired.refusal, retired.bounty_points), (12, 25));
+                assert_eq!(snapshot(h).await?, unpaid);
+                let purchase = request(18, 0)?;
                 let before = *admitted;
                 let command_id = before.continuity.next_command_id;
                 let frame = oteryn_protocol_oteryn::encode_client_command(
@@ -139,7 +145,8 @@ fn f_p05_purchase_replays_after_lost_ack_and_fences_superseded_upgrade() -> Test
                 };
                 drop(server);
                 drop(client);
-                let grant = purchase_proof(h).await?;
+                assert_eq!(ledger(h).await?, (20, [1, 0, 0, 0]));
+                let paid = snapshot(h).await?;
                 let reference = CommandRef::new(lost.game_session_id, CommandId::new(command_id)?);
                 let stale = owner
                     .current_quest_fence(lost.game_session_id)
@@ -163,8 +170,8 @@ fn f_p05_purchase_replays_after_lost_ack_and_fences_superseded_upgrade() -> Test
                 )
                 .await?;
                 let reply = wire::full::decode_reply(&replay).map_err(debug)?;
-                assert_eq!((reply.refusal, reply.bounty_points), (0, 25));
-                assert_eq!(purchase_proof(h).await?, grant);
+                assert_eq!((reply.refusal, reply.bounty_points), (0, 20));
+                assert_eq!(snapshot(h).await?, paid);
                 let current = owner
                     .current_quest_fence(resumed.game_session_id)
                     .await
@@ -196,7 +203,6 @@ fn f_p05_purchase_replays_after_lost_ack_and_fences_superseded_upgrade() -> Test
                                 )),
                                 action: TaskBoardAction::UpgradeTalisman { path: 0 },
                                 payload_binding: request(18, 0)?,
-                                fee_change: None,
                             },
                             owner
                                 .shared_task_board_catalogue()
@@ -217,9 +223,9 @@ fn f_p05_purchase_replays_after_lost_ack_and_fences_superseded_upgrade() -> Test
                         accepted.bounty_points,
                         accepted.talisman[0].level
                     ),
-                    (0, 20, 1)
+                    (0, 3, 2)
                 );
-                assert_eq!(purchase_proof(h).await?, grant);
+                assert_eq!(ledger(h).await?, (3, [2, 0, 0, 0]));
                 Ok(())
             })
         },
@@ -233,7 +239,7 @@ fn f_p05_minted_and_equipped_talisman_doubles_bestiary_but_not_bounty_credit() -
         |owner, admitted, h| {
             Box::pin(async move {
                 seed_ranks(h, 25, [0, 0, 0, 355]).await?;
-                let (item, reply) = buy_and_equip(owner, admitted, h).await?;
+                let (item, reply) = seed_and_equip(owner, admitted, h).await?;
                 assert_eq!(
                     (reply.talisman[3].level, reply.talisman[3].bonus),
                     (355, 10_000)
@@ -269,48 +275,13 @@ fn f_p05_minted_and_equipped_talisman_doubles_bestiary_but_not_bounty_credit() -
     )
 }
 
-async fn buy_and_equip(
+async fn seed_and_equip(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult<([u8; 16], wire::full::Reply)> {
-    seed_purchase_gold(owner, h).await?;
-    let (status, bytes) = command(owner, admitted, &request(17, 0)?).await?;
-    assert_eq!(status, CommandStatus::Accepted);
-    let reply = wire::full::decode_reply(&bytes).map_err(debug)?;
-    assert_eq!(reply.refusal, 0);
-    let item = purchase_proof(h).await?;
+    let item = seed_talisman(owner, h).await?;
     let actor = admitted.runtime_actor.ok_or("attacker")?;
-    // The combat fixture stays in Thalom's open hunting cells. Prepare the
-    // carried item through the fenced depot-search withdrawal writer.
-    {
-        use crate::durability::item_loop_move::DepotSearchRetrieval;
-        use crate::foundation::{CommandId, CommandRef};
-        use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
-        let permit = owner
-            .optional_spell_lane_permit()
-            .await
-            .ok_or("withdrawal lane")?;
-        let native = owner
-            .active_generation
-            .ok_or("active generation")?
-            .native_gameplay()
-            .ok_or("native gameplay")?;
-        let withdrawal = owner
-            .root
-            .commit_depot_search_retrieval(
-                &permit,
-                owner.character,
-                owner.holder,
-                admitted.item_fence.ok_or("withdrawal fence")?,
-                CommandRef::new(admitted.game_session_id, CommandId::new(900_001)?),
-                &NativeItemWeights(native).for_admission(owner),
-                51_978,
-                false,
-            )
-            .await?;
-        assert_eq!(withdrawal, Ok(DepotSearchRetrieval::Retrieved(1)));
-    }
     assert_eq!(
         owner
             .move_equipment(
@@ -324,11 +295,8 @@ async fn buy_and_equip(
             .await,
         EquipmentMoveResult::Committed,
     );
-    assert_eq!(
-        upgrade(owner, admitted, 0).await?.refusal,
-        0,
-        "initial damage upgrade"
-    );
+    let reply = upgrade(owner, admitted, 0).await?;
+    assert_eq!(reply.refusal, 0, "initial damage upgrade");
     Ok((item, reply))
 }
 
@@ -382,7 +350,7 @@ fn f_p05_elite_scales_talisman_damage_before_calculating_life_leech() -> TestRes
         |owner, admitted, h| {
             Box::pin(async move {
                 seed_ranks(h, 10_000, [14, 55, 0, 0]).await?;
-                buy_and_equip(owner, admitted, h).await?;
+                seed_and_equip(owner, admitted, h).await?;
                 seed_active_bounty(h, true).await?;
                 let (first_damage, first_leech) = elite_spell_hit(owner, admitted, 1).await?;
                 assert_eq!((first_damage, first_leech), (104, 24));
@@ -707,8 +675,12 @@ async fn kill_progress(
     Ok((board.bounty.current, kill_count))
 }
 
-async fn seed_purchase_gold(owner: &ComposedFreshAdmission<'_, '_, '_>, h: &Harness) -> TestResult {
-    super::item_look_fixtures::seed_main_backpack(h, &[("oteryn:item.tibia.i3035", 50)]).await?;
+/// The talisman is bought from an NPC, so the case starts with one already carried.
+async fn seed_talisman(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+) -> TestResult<[u8; 16]> {
+    super::item_look_fixtures::seed_main_backpack(h, &[(task_board::TALISMAN_ITEM, 1)]).await?;
     let native = owner
         .active_generation
         .ok_or("active generation")?
@@ -718,7 +690,7 @@ async fn seed_purchase_gold(owner: &ComposedFreshAdmission<'_, '_, '_>, h: &Harn
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
-    for source in [2854, 3035] {
+    for source in [2854, 51_978] {
         let policy = native
             .item_policy_for_source_id(source)
             .ok_or("item policy")?;
@@ -727,28 +699,7 @@ async fn seed_purchase_gold(owner: &ComposedFreshAdmission<'_, '_, '_>, h: &Harn
             .bind(&definition.production_key).bind(&definition.revision_ref).execute(&mut *tx).await?;
     }
     tx.commit().await?;
-    Ok(())
-}
-
-async fn purchase_proof(h: &Harness) -> TestResult<[u8; 16]> {
-    let grants: Vec<(Vec<u8>, i64)> = sqlx::query_as(
-        "SELECT uuid_send(g.item_instance_id),i.quantity FROM game_task_board_item_grants g JOIN game_item_character_inbox_locations l USING(item_instance_id) JOIN game_item_instances i USING(item_instance_id) WHERE g.source_item_id=51978",
-    ).fetch_all(&h.pool).await?;
-    assert_eq!(grants.len(), 1, "one live Inbox grant");
-    assert_eq!(grants[0].1, 1);
-    let fees: Vec<i64> =
-        sqlx::query_scalar("SELECT fee_gold_units FROM game_task_board_fee_proofs")
-            .fetch_all(&h.pool)
-            .await?;
-    assert_eq!(fees, [5000]);
-    let remaining: i64 = sqlx::query_scalar(
-        "SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
-    )
-    .bind(id(71).as_slice())
-    .fetch_one(&h.pool)
-    .await?;
-    assert_eq!(remaining, 0);
-    grants[0].0.as_slice().try_into().map_err(Into::into)
+    Ok(id(71))
 }
 
 async fn assert_refusal(

@@ -4,7 +4,9 @@ use super::character_progression::CharacterProgressionError;
 use super::spell_field_policy::read_world_field_policy_in_transaction;
 use super::spell_item_transaction::{SpellItemAuthority, SpellItemError, check_transaction};
 use super::{DurabilityError, DurabilityRoot};
-use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId};
+use crate::foundation::{
+    ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, RuntimeScopeRefV1,
+};
 use oteryn_gameplay_combat_rules::pvp::{PvpRelation, WorldPvpType};
 use sqlx::{Postgres, Row, Transaction};
 
@@ -61,6 +63,24 @@ pub async fn read_expert_pvp_context_in_transaction(
     Ok((world, read_black_skull(tx, authority).await?))
 }
 
+/// Read the caster's current skull for Animate Dead under the cast's item fence.
+pub async fn read_animate_dead_black_skull_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    authority: &SpellItemAuthority,
+) -> Result<bool> {
+    match authority.runtime_scope() {
+        RuntimeScopeRefV1::Channel { .. } => {
+            let (_, black) = read_expert_pvp_context_in_transaction(tx, root, authority).await?;
+            Ok(black)
+        }
+        RuntimeScopeRefV1::Instance { .. } => {
+            // Animate Dead needs the Character's skull independently of field policy.
+            read_current_black_skull_in_transaction(tx, authority).await
+        }
+    }
+}
+
 /// Current Character skull under the same session and owner fence as the cast.
 pub async fn read_current_black_skull_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
@@ -74,18 +94,26 @@ async fn read_black_skull(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemAuthority,
 ) -> Result<bool> {
-    Ok(sqlx::query_scalar(
+    Ok(observe_black_skull(tx, &authority.character_id_bytes()).await?)
+}
+
+/// The same answer for a copy in memory, which proves its own fence.
+pub(super) async fn observe_black_skull(
+    tx: &mut Transaction<'_, Postgres>,
+    character: &[u8; 16],
+) -> std::result::Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_character_pvp_state
          WHERE character_id=encode($1,'hex')::uuid AND skull=2 AND skull_until>clock_timestamp())",
     )
-    .bind(authority.character_id_bytes().as_slice())
+    .bind(character.as_slice())
     .fetch_one(&mut **tx)
-    .await?)
+    .await
 }
 
 /// Data sampled under current session, lease, scope, World policy and physical owner guards.
 /// This is not a reusable authority token; each harm must re-read it in its own transaction.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct LivePvpFacts {
     pub world: WorldPvpType,
     pub protection_level: u32,
@@ -100,6 +128,24 @@ pub struct LivePvpFacts {
     world_id: [u8; 16],
     actor_placement: [u8; 16],
     target_placement: [u8; 16],
+    target_session: GameSessionId,
+    target_connection: crate::foundation::ConnectionGeneration,
+}
+
+impl LivePvpFacts {
+    /// The harmed Character. PvP writers take their targets in this order.
+    pub fn target(&self) -> [u8; 16] {
+        self.target
+    }
+
+    pub fn matches_equipment_fence(
+        &self,
+        fence: &super::item_transfer::CurrentCharacterItemFence,
+    ) -> bool {
+        fence.character_id.as_bytes() == &self.target
+            && fence.game_session_id == self.target_session
+            && fence.connection_generation == self.target_connection
+    }
 }
 
 /// Both identities come from independently current admitted sessions, never from command bytes.
@@ -131,23 +177,61 @@ impl LivePvpActors {
             source_lease: runtime.bound_attacker_lease(actor, session).ok()?,
             target_lease: runtime.bound_attacker_lease(target, target_session).ok()?,
             target_session,
-            placements: runtime.visible_entities().players.iter()
-                .map(|player| player.actor.placement_identity().to_vec()).collect(),
+            placements: runtime
+                .visible_players_and_npcs()
+                .players
+                .iter()
+                .map(|player| player.actor.placement_identity().to_vec())
+                .collect(),
         })
     }
 
     pub fn matches_current(&self, runtime: &ChannelRuntimeV1, session: GameSessionId) -> bool {
-        let visible = runtime.visible_entities();
+        let visible = runtime.visible_players_and_npcs();
         self.attacker.matches_current(runtime)
             && self.target.matches_current(runtime)
             && runtime.bound_attacker_lease(self.attacker_actor, session) == Ok(self.source_lease)
-            && runtime.bound_attacker_lease(self.target_actor, self.target_session) == Ok(self.target_lease)
-            && visible.players.iter()
+            && runtime.bound_attacker_lease(self.target_actor, self.target_session)
+                == Ok(self.target_lease)
+            && visible
+                .players
+                .iter()
                 .map(|player| player.actor.placement_identity())
                 .zip(self.placements.iter())
                 .all(|(current, previous)| current.as_slice() == previous)
             && visible.players.len() == self.placements.len()
     }
+}
+
+/// Fence membership changes for the two players, including joining a guild
+/// when a character has no membership yet. Unrelated guild writers remain free.
+pub async fn lock_swing_guilds(
+    tx: &mut Transaction<'_, Postgres>,
+    attacker: [u8; 16],
+    target: [u8; 16],
+) -> std::result::Result<(), super::DurabilityError> {
+    sqlx::query(
+        "SELECT 1 FROM game_character_roots
+             WHERE character_id IN (encode($1,'hex')::uuid,encode($2,'hex')::uuid)
+             ORDER BY character_id FOR KEY SHARE NOWAIT",
+    )
+    .bind(attacker.as_slice())
+    .bind(target.as_slice())
+    .execute(&mut **tx)
+    .await?;
+    // Guild writers lock the parent before changing membership. The attacker's guild
+    // also protects the allies used for group retaliation. Read facts after both locks.
+    sqlx::query(
+        "SELECT 1 FROM game_guilds WHERE guild_id IN (
+                 SELECT guild_id FROM game_guild_members
+                 WHERE character_id IN (encode($1,'hex')::uuid,encode($2,'hex')::uuid)
+             ) ORDER BY guild_id FOR SHARE NOWAIT",
+    )
+    .bind(attacker.as_slice())
+    .bind(target.as_slice())
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 pub async fn read_live_pvp_in_transaction(
@@ -159,8 +243,14 @@ pub async fn read_live_pvp_in_transaction(
     target: ExactActorRef,
     target_session: GameSessionId,
 ) -> Result<LivePvpFacts> {
-    let actors = LivePvpActors::capture(runtime, actor, authority.game_session_id(), target, target_session)
-        .ok_or_else(refused)?;
+    let actors = LivePvpActors::capture(
+        runtime,
+        actor,
+        authority.game_session_id(),
+        target,
+        target_session,
+    )
+    .ok_or_else(refused)?;
     read_prepared_live_pvp(tx, root, authority, &actors).await
 }
 
@@ -171,13 +261,31 @@ pub async fn read_prepared_live_pvp(
     actors: &LivePvpActors,
 ) -> Result<LivePvpFacts> {
     check_transaction(tx, authority).await?;
-    let attacker = actors.attacker.read_current_character_in_scope(tx, root, authority.runtime_scope(), authority.scope_generation())
-        .await?.ok_or_else(refused)?;
-    let target_id = actors.target.read_current_character_in_scope(tx, root, authority.runtime_scope(), authority.scope_generation())
-        .await?.ok_or_else(refused)?;
+    let attacker = actors
+        .attacker
+        .read_current_character_in_scope(
+            tx,
+            root,
+            authority.runtime_scope(),
+            authority.scope_generation(),
+        )
+        .await?
+        .ok_or_else(refused)?;
+    let target_id = actors
+        .target
+        .read_current_character_in_scope(
+            tx,
+            root,
+            authority.runtime_scope(),
+            authority.scope_generation(),
+        )
+        .await?
+        .ok_or_else(refused)?;
     let current = super::fresh_admission::FreshAdmissionStore::from_root(root.clone())
-        .current_session_in_transaction(tx, actors.target_session).await?;
-    if attacker != authority.character_id_bytes() || attacker == target_id
+        .current_session_in_transaction(tx, actors.target_session)
+        .await?;
+    if attacker != authority.character_id_bytes()
+        || attacker == target_id
         || actors.source_lease.character_id().as_bytes() != &attacker
         || actors.source_lease.generation() != authority.character_lease_generation()
         || actors.target_lease.character_id().as_bytes() != &target_id
@@ -228,6 +336,24 @@ pub async fn read_prepared_live_pvp(
     .bind(&actors.placements)
     .fetch_one(&mut **tx)
     .await?;
+    let friendly_fire = group
+        && sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM game_character_pvp_aggression a \
+             JOIN game_character_pvp_aggression b USING (target, target_placement, scope_generation) \
+             WHERE a.attacker=encode($1,'hex')::uuid AND b.attacker=encode($2,'hex')::uuid \
+             AND a.scope_generation=$3::text::numeric \
+             AND a.attacker_placement=$4 AND b.attacker_placement=$5 \
+             AND a.target_placement=ANY($6::bytea[]) \
+             AND a.until_at>statement_timestamp() AND b.until_at>statement_timestamp())",
+        )
+        .bind(attacker.as_slice())
+        .bind(target_id.as_slice())
+        .bind(authority.scope_generation().to_string())
+        .bind(actor.placement_identity().as_slice())
+        .bind(target.placement_identity().as_slice())
+        .bind(&actors.placements)
+        .fetch_one(&mut **tx)
+        .await?;
     #[cfg(feature = "test-support")]
     let login_clock = login_protection_clock::sample();
     #[cfg(not(feature = "test-support"))]
@@ -241,12 +367,14 @@ pub async fn read_prepared_live_pvp(
         relation: PvpRelation {
             war_between,
             same_party_or_guild: Some(group),
-            friendly_fire: false,
+            friendly_fire,
             target_aggressor_of_actor: retaliation,
             target_aggressor_of_actor_group: group_aggressor,
         },
-        actor_black: world != WorldPvpType::RetroHardcore && row.try_get::<bool, _>("actor_black")?,
-        target_black: world != WorldPvpType::RetroHardcore && row.try_get::<bool, _>("target_black")?,
+        actor_black: world != WorldPvpType::RetroHardcore
+            && row.try_get::<bool, _>("actor_black")?,
+        target_black: world != WorldPvpType::RetroHardcore
+            && row.try_get::<bool, _>("target_black")?,
         marked: retaliation
             || (world == WorldPvpType::RetroOpen && same_party)
             || row.try_get::<bool, _>("marked")?,
@@ -257,6 +385,8 @@ pub async fn read_prepared_live_pvp(
         world_id,
         actor_placement: actor.placement_identity(),
         target_placement: target.placement_identity(),
+        target_session: actors.target_session,
+        target_connection: current.current_connection_generation(),
     })
 }
 
@@ -291,7 +421,58 @@ pub async fn record_live_pvp_harm_in_transaction(
     binding: [u8; 32],
     damage: u32,
 ) -> Result<()> {
-    record_harm_in_transaction(tx, authority, facts, ordinal, binding, damage, &[]).await
+    record_harm_in_transaction(tx, authority, None, facts, ordinal, binding, damage, &[]).await
+}
+
+/// The PvP state rows of one cast, all locked in one Character order before its first hit.
+pub struct LockedPvpRows(std::collections::BTreeSet<[u8; 16]>);
+
+/// Locks the PvP state rows of the caster and of every target of one cast. A cast that locked
+/// them hit by hit would hold a high Character while it waits for a lower one.
+pub async fn lock_spell_harm_rows_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemAuthority,
+    hits: &[&LivePvpFacts],
+) -> Result<LockedPvpRows> {
+    check_transaction(tx, authority).await?;
+    let mut rows = LockedPvpRows(std::collections::BTreeSet::new());
+    let Some(first) = hits.first() else {
+        return Ok(rows);
+    };
+    if hits
+        .iter()
+        .any(|hit| hit.attacker != authority.character_id_bytes() || hit.world_id != first.world_id)
+    {
+        return Err(refused());
+    }
+    rows.0
+        .extend(hits.iter().flat_map(|hit| [hit.attacker, hit.target]));
+    lock_pvp_rows(tx, &first.world_id, &rows.0).await?;
+    Ok(rows)
+}
+
+/// One hit of a cast whose rows [`lock_spell_harm_rows_in_transaction`] already locked in this
+/// transaction. Otherwise the same write as [`record_live_pvp_harm_in_transaction`].
+pub async fn record_spell_harm_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemAuthority,
+    rows: &LockedPvpRows,
+    facts: &LivePvpFacts,
+    ordinal: u16,
+    binding: [u8; 32],
+    damage: u32,
+) -> Result<()> {
+    record_harm_in_transaction(
+        tx,
+        authority,
+        Some(rows),
+        facts,
+        ordinal,
+        binding,
+        damage,
+        &[],
+    )
+    .await
 }
 
 /// A field occurrence is issued by the real condition/entry store, separately
@@ -304,13 +485,48 @@ pub async fn record_field_pvp_harm_in_transaction(
     binding: [u8; 32],
     damage: u32,
 ) -> Result<()> {
-    record_harm_in_transaction(tx, authority, facts, 0, binding, damage, &occurrence).await
+    record_harm_in_transaction(tx, authority, None, facts, 0, binding, damage, &occurrence).await
+}
+
+/// Creates and locks PvP state rows in ascending Character order. The Party XP lock comes
+/// before each row, because it also covers a row that does not exist yet. Only a missing row is
+/// inserted: the triggers of an INSERT lock the Character root even when the row exists.
+async fn lock_pvp_rows(
+    tx: &mut Transaction<'_, Postgres>,
+    world_id: &[u8; 16],
+    ids: &std::collections::BTreeSet<[u8; 16]>,
+) -> Result<()> {
+    const LOCK: &str = "SELECT world_id=encode($2,'hex')::uuid FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid FOR UPDATE";
+    for id in ids {
+        super::party_pz_fact::lock_in_transaction(tx, id).await?;
+        let stored: Option<bool> = sqlx::query_scalar(LOCK)
+            .bind(id.as_slice())
+            .bind(world_id.as_slice())
+            .fetch_optional(&mut **tx)
+            .await?;
+        let valid = if let Some(valid) = stored {
+            valid
+        } else {
+            sqlx::query("INSERT INTO game_character_pvp_state(character_id,world_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid) ON CONFLICT DO NOTHING")
+                .bind(id.as_slice()).bind(world_id.as_slice()).execute(&mut **tx).await?;
+            sqlx::query_scalar(LOCK)
+                .bind(id.as_slice())
+                .bind(world_id.as_slice())
+                .fetch_one(&mut **tx)
+                .await?
+        };
+        if !valid {
+            return Err(refused());
+        }
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
 async fn record_harm_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemAuthority,
+    rows: Option<&LockedPvpRows>,
     facts: &LivePvpFacts,
     ordinal: u16,
     binding: [u8; 32],
@@ -328,35 +544,31 @@ async fn record_harm_in_transaction(
         }
         return Ok(());
     }
-    let mut ids = [facts.attacker, facts.target];
-    ids.sort();
-    for id in ids {
-        super::party_pz_fact::lock_in_transaction(tx, &id).await?;
-        sqlx::query("INSERT INTO game_character_pvp_state(character_id,world_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid) ON CONFLICT DO NOTHING")
-            .bind(id.as_slice()).bind(facts.world_id.as_slice()).execute(&mut **tx).await?;
-        let valid:bool=sqlx::query_scalar("SELECT world_id=encode($2,'hex')::uuid FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
-            .bind(id.as_slice()).bind(facts.world_id.as_slice()).fetch_one(&mut **tx).await?;
-        if !valid {
-            return Err(refused());
-        }
+    let ids = std::collections::BTreeSet::from([facts.attacker, facts.target]);
+    match rows {
+        Some(rows) if ids.is_subset(&rows.0) => {}
+        Some(_) => return Err(refused()),
+        None => lock_pvp_rows(tx, &facts.world_id, &ids).await?,
     }
     // Only actual HP/MP harm gets a contributor. Zero draws may still hold logout/PZ locks.
     if damage > 0 {
         ledger::record(tx, facts, damage).await?;
     }
+    let ally = facts.same_party || facts.relation.friendly_fire;
     let unjustified = facts.world.uses_frag_penalties()
         && !facts.relation.war_between
-        && !facts.same_party
-        && !(facts.world == WorldPvpType::RetroOpen && facts.relation.same_party_or_guild == Some(true))
+        && !ally
+        && !(facts.world == WorldPvpType::RetroOpen
+            && facts.relation.same_party_or_guild == Some(true))
         && !facts.marked
         && !facts.relation.target_aggressor_of_actor;
-    for id in ids {
+    for id in &ids {
         sqlx::query("UPDATE game_character_pvp_state SET logout_block_until=GREATEST(logout_block_until,clock_timestamp()+interval '60 seconds'), pz_block_until=CASE WHEN $5 OR (character_id=encode($2,'hex')::uuid AND NOT $4) THEN GREATEST(pz_block_until,clock_timestamp()+interval '60 seconds') ELSE pz_block_until END, white_skull_until=CASE WHEN character_id=encode($2,'hex')::uuid AND $3 THEN GREATEST(white_skull_until,clock_timestamp()+interval '60 seconds') ELSE white_skull_until END, adventurer_forfeited=adventurer_forfeited OR (character_id=encode($2,'hex')::uuid AND NOT $4 AND NOT $6), revision=revision+1 WHERE character_id=encode($1,'hex')::uuid")
-            .bind(id.as_slice()).bind(facts.attacker.as_slice()).bind(unjustified).bind(facts.relation.target_aggressor_of_actor || facts.same_party)
+            .bind(id.as_slice()).bind(facts.attacker.as_slice()).bind(unjustified).bind(facts.relation.target_aggressor_of_actor || ally)
             .bind(facts.relation.war_between || facts.world == WorldPvpType::RetroOpen).bind(facts.world.is_retro()).execute(&mut **tx).await?;
     }
     // Defensive hits must not grant the initiator a reverse retaliation right.
-    if !facts.same_party && !facts.relation.target_aggressor_of_actor {
+    if !ally && !facts.relation.target_aggressor_of_actor {
         sqlx::query("DELETE FROM game_character_pvp_aggression WHERE attacker=encode($1,'hex')::uuid AND target IN(SELECT target FROM game_character_pvp_aggression WHERE attacker=encode($1,'hex')::uuid AND (until_at<=clock_timestamp() OR attacker_placement<>$2 OR scope_generation<>$3::text::numeric) ORDER BY until_at LIMIT 64 FOR UPDATE)")
         .bind(facts.attacker.as_slice()).bind(facts.actor_placement.as_slice()).bind(authority.scope_generation().to_string()).execute(&mut **tx).await?;
         let full:bool=sqlx::query_scalar("SELECT (SELECT count(*) FROM game_character_pvp_aggression WHERE attacker=encode($1,'hex')::uuid)>=64 AND NOT EXISTS(SELECT 1 FROM game_character_pvp_aggression WHERE attacker=encode($1,'hex')::uuid AND target=encode($2,'hex')::uuid)")

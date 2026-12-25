@@ -24,9 +24,13 @@ enum Case {
     Accept,
     Deny,
     Notices,
+    LostNotice,
     Remove,
     Logout,
     Refusals,
+    WaitForLane,
+    Lapse,
+    LapsedApplicant,
 }
 
 impl Case {
@@ -38,9 +42,13 @@ impl Case {
             Self::Accept => "tf_accept",
             Self::Deny => "tf_deny",
             Self::Notices => "tf_notices",
+            Self::LostNotice => "tf_lost_notice",
             Self::Remove => "tf_remove",
             Self::Logout => "tf_logout",
             Self::Refusals => "tf_refusals",
+            Self::WaitForLane => "tf_wait_for_lane",
+            Self::Lapse => "tf_lapse",
+            Self::LapsedApplicant => "tf_lapsed_applicant",
         }
     }
 }
@@ -89,6 +97,52 @@ fn run_with_client(admin: String, case: Case, client: Option<TeamClientExercise>
 }
 
 #[test]
+fn team_finder_runtime_wait_leaves_the_durability_holder_ready() -> TestResult {
+    use crate::gameplay_transport::{
+        connection::FreshAdmissionAuthority, team_finder_members::SessionTeamFinderView,
+    };
+    use oteryn_protocol_oteryn::team_finder_members as wire;
+    use crate::durability::ROOT_RECOVERY_WINDOW;
+    use crate::gameplay_transport::team_finder_members::RUNTIME_WAIT;
+    use std::sync::Arc;
+
+    run_client(|_, owner, [admitted, ..]| {
+        Box::pin(async move {
+            let payload = wire::encode_query(wire::TeamFinderQuery::Browse { after: None })
+                .map_err(debug)?;
+            let mut view = SessionTeamFinderView::default();
+            let guard = owner.runtime.lock().await;
+            assert!(owner.root.is_ready());
+            let wait = Arc::new(tokio::sync::Notify::new());
+            let query = owner.team_finder_members_command(
+                admitted,
+                admitted.continuity.next_command_id,
+                wire::COMMAND_TYPE_TEAM_FINDER_QUERY,
+                &payload,
+                &mut view,
+            );
+            let mut query = std::pin::pin!(RUNTIME_WAIT.scope(Arc::clone(&wait), query));
+            tokio::time::timeout(ROOT_RECOVERY_WINDOW, async {
+                tokio::select! {
+                    biased;
+                    _ = &mut query => Err("Team Finder ended before its runtime lock"),
+                    () = wait.notified() => Ok(()),
+                }
+            })
+            .await??;
+            assert!(owner.root.is_ready(), "Team Finder took the holder before it had the runtime");
+            drop(guard);
+            let reply = tokio::time::timeout(ROOT_RECOVERY_WINDOW, query)
+                .await
+                .map_err(|_| "Team Finder query stalled after runtime release")?
+                .ok_or("Team Finder query returned no reply")?;
+            assert!(reply.0, "Team Finder query was refused");
+            Ok(())
+        })
+    })
+}
+
+#[test]
 fn team_finder_members_request_single_pending_and_durable_replay() -> TestResult {
     run_case(Case::Request)
 }
@@ -133,4 +187,28 @@ fn team_finder_members_refuses_malformed_wrong_owner_unknown_handle_and_stale_fe
 fn team_finder_changes_push_categorized_notices_to_owner_and_applicant() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else { return Ok(()) };
     run_with_admin(admin, Case::Notices)
+}
+
+#[test]
+fn team_finder_resume_publishes_owner_notice_after_lost_commit_reply() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run_with_admin(admin, Case::LostNotice)
+}
+
+#[test]
+fn team_finder_rechecks_premium_after_waiting_for_spell_lane() -> TestResult {
+    run_case(Case::WaitForLane)
+}
+
+#[test]
+fn team_finder_lapse_ends_advertisement_and_allows_fenced_remove() -> TestResult {
+    run_case(Case::Lapse)
+}
+
+
+#[test]
+fn team_finder_lapsed_applicant_can_refresh_a_handle_and_cancel() -> TestResult {
+    run_case(Case::LapsedApplicant)
 }

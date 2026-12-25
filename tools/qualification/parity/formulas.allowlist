@@ -1,0 +1,41 @@
+# id lane file:line subject | expected behaviour
+sql-formula-01 C1-STATIC apps/game-server/migrations/0013_corpse_container_mint.sql:280 game_item_corpse_container_entry_proven | Corpse entries stay within the container capacity.
+sql-formula-02 C1-STATIC apps/game-server/migrations/0031_character_gold_fee_change_mint.sql:74 game_item_fee_burn_consistency_guard | The fee receipt agrees with its debit and change.
+sql-formula-03 C1-STATIC apps/game-server/migrations/0072_character_gold_fee_bank_debit.sql:91 game_item_fee_burn_consistency_guard | The fee receipt agrees with its debit and change.
+sql-formula-04 C1-STATIC apps/game-server/migrations/0095_house_interior_shapes.sql:152 game_house_item_apply | House item placement respects room capacity.
+sql-formula-05 C1-STATIC apps/game-server/migrations/0101_mail.sql:362 game_reward_claim_inbox_mint_reserve | Inbox rewards respect destination capacity.
+sql-formula-06 C1-STATIC apps/game-server/migrations/0128_item_loop_move.sql:274 game_item_loop_line_proven | Item movements respect the receiving container capacity.
+sql-formula-07 C1-STATIC apps/game-server/migrations/0132_guild_core.sql:119 game_guild_command_mutation | Guild commands respect roster limits.
+sql-formula-08 C1-STATIC apps/game-server/migrations/0143_house_ownership.sql:183 game_house_operation_proven | House operations agree with the recorded value change.
+sql-formula-09 C1-STATIC apps/game-server/migrations/0143_house_ownership.sql:379 game_house_value_apply | House charges agree with the recorded price.
+trade-01 T2 apps/game-server/migrations/0147_player_trade.sql:72 game_player_trade_line_admit | Trade lines stay within the offered quantity and capacity.
+trade-01 T2 apps/game-server/migrations/0147_player_trade.sql:120 game_player_trade_complete | Completed trades agree with both sides of the exchange.
+sql-formula-12 C1-STATIC apps/game-server/migrations/0157_depot_transfers.sql:84 game_item_loop_line_proven | Item movements respect the receiving container capacity.
+sql-formula-13 C1-STATIC apps/game-server/migrations/0191_market_settlement.sql:124 game_market_complete | A settlement conserves its fee and escrow movements.
+sql-formula-14 C1-STATIC apps/game-server/migrations/0227_quick_loot_settings.sql:208 game_item_loop_line_proven | Item movements respect the receiving container capacity.
+sql-formula-15 C1-STATIC apps/game-server/migrations/0242_summer_corpse_capacity.sql:5 game_item_corpse_container_entry_proven | Corpse entries stay within the container capacity.
+sql-formula-16 C1-STATIC apps/game-server/migrations/0250_imbuement_elapsed.sql:33 game_item_imbuement_checkpoint_write | Imbuement checkpoints respect elapsed duration.
+sql-formula-17 C1-STATIC apps/game-server/migrations/0314_character_gem_atelier_paid.sql:103 game_atelier_item_complete | Atelier effects agree with the paid operation.
+sql-formula-18 C1-STATIC apps/game-server/migrations/0317_coin_exchange_receipts.sql:85 game_coin_exchange_complete | The coin exchange agrees with the quoted amounts.
+sql-formula-19 C1-STATIC apps/game-server/migrations/0320_item_forge_live.sql:225 game_forge_dust_limit_history_guard | Forge history stays within its retention limit.
+sql-formula-20 C1-STATIC apps/game-server/migrations/0595_house_furniture_wrap.sql:64 game_house_furniture_wrap | Furniture wrapping respects the item capacity.
+sql-formula-21 C1-STATIC apps/game-server/migrations/0710_rotten_blood_quest.sql:355 game_rotten_blood_access_fee_complete | Paid quest access agrees with the fee receipt.
+sql-formula-22 C1-STATIC apps/game-server/migrations/0723_native_forge_receipts.sql:162 game_forge_operation_admit | Forge admission respects material and tier limits.
+sql-formula-23 C1-STATIC apps/game-server/migrations/0724_native_forge_atomic_proofs.sql:11 game_forge_complete | A completed Forge operation agrees with its resource charges.
+sql-formula-24 C1-STATIC apps/game-server/migrations/0745_character_atelier_carried_coins.sql:27 game_atelier_carried_coin_sources | Atelier payment considers the admitted carried sources.
+sql-formula-25 C1-STATIC apps/game-server/migrations/0745_character_atelier_carried_coins.sql:127 game_atelier_coin_complete | Atelier coin payment agrees with its fee.
+library-01 T1 apps/game-server/migrations/0785_character_charm_reset.sql:61 game_character_charm_reset_proven | Charm reset fees agree with Rust pricing and the recorded entitlement.
+sql-formula-26 C1-STATIC apps/game-server/migrations/0880_event_item_actions.sql:784 game_item_action_extended_complete | Item action effects agree with the recorded quantity.
+sql-formula-27 C1-STATIC apps/game-server/migrations/1001_quest_reward_participants.sql:32 game_quest_reward_participant_complete | Quest rewards agree with the recorded recipients.
+sql-formula-28 C1-STATIC apps/game-server/migrations/1169_house_container_loop.sql:222 game_house_container_line_proven | House transfers respect the receiving container capacity.
+sql-formula-29 C1-STATIC apps/game-server/migrations/2070_quest_personal_map_marks.sql:32 game_quest_map_mark_row_guard | Quest map marks respect the character limit.
+sql-formula-30 C1-STATIC apps/game-server/migrations/2483_feroxa_corpse_clear.sql:50 game_feroxa_clear_ground_batch | Each ground clear processes a bounded batch.
+sql-formula-31 C1-STATIC apps/game-server/migrations/2484_feroxa_bounded_clear_progress.sql:4 game_feroxa_clear_ground_batch | Each ground clear processes a bounded batch.
+sql-formula-32 C1-STATIC apps/game-server/migrations/2486_feroxa_nested_corpse_clear.sql:68 game_feroxa_clear_ground_batch | Each ground clear processes a bounded batch.
+sql-formula-33 C1-STATIC apps/game-server/migrations/2487_feroxa_ground_container_clear.sql:139 game_feroxa_clear_ground_batch | Each ground clear processes a bounded batch.
+sql-formula-34 C1-STATIC apps/game-server/migrations/2488_feroxa_retained_root_batches.sql:132 game_feroxa_clear_ground_batch | Each ground clear processes a bounded batch.
+sql-formula-35 C1-STATIC apps/game-server/migrations/2501_personal_quest_map_markers.sql:24 game_quest_marker_admit | Quest markers respect the character limit.
+sql-formula-36 C1-STATIC apps/game-server/migrations/2604_house_sale_authority.sql:244 game_house_sale_finish | House sale completion agrees with the recorded payment.
+sql-formula-37 C1-STATIC apps/game-server/migrations/2853_feroxa_semantic_batch_bound.sql:4 game_feroxa_clear_ground_batch | Each ground clear processes a bounded batch.
+sql-formula-38 C1-STATIC apps/game-server/migrations/3705_market_scoped_custody_proof.sql:3 game_market_complete | A settlement conserves its fee and escrow movements.
+sql-formula-39 C1-STATIC apps/game-server/migrations/4135_adm_g12_durable_owners.sql:617 game_house_staff_disposition_snapshot | A staff House disposition respects the native census limit.

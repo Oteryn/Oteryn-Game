@@ -18,14 +18,12 @@ use oteryn_protocol_oteryn::bed::BedSleepIntent;
 
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
-pub(super) async fn production_rest(
+pub(super) async fn prepare_sleeper(
     h: &super::fixture::Harness,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     actor: ExactActorRef,
 ) -> TestResult {
-    let migrated: Option<bool> = sqlx::query_scalar("SELECT success FROM _sqlx_migrations WHERE version=823").fetch_optional(&h.pool).await?;
-    assert_eq!(migrated,Some(true),"the real database must apply the C10 forward migration");
     // This older admission fixture predates native appearance creation. Supply
     // only the historical creation sex, as the existing appearance fixtures do.
     let mut seed = h.pool.begin().await?;
@@ -41,6 +39,17 @@ pub(super) async fn production_rest(
         state.restore_saved_vitals(10, 5);
         state.restore_bed_rest([5, 89_999, 1234, 567], owner.owner_now().get()).ok_or("saved rest")?;
     }
+    Ok(())
+}
+
+pub(super) async fn production_rest(
+    h: &super::fixture::Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    actor: ExactActorRef,
+) -> TestResult {
+    let migrated: Option<bool> = sqlx::query_scalar("SELECT success FROM _sqlx_migrations WHERE version=823").fetch_optional(&h.pool).await?;
+    assert_eq!(migrated,Some(true),"the real database must apply the C10 forward migration");
     let map = owner.bundle_map().ok_or("bundle map")?;
     let target = ItemKey::MapBase {
         bundle_digest: map.overlay.base().digest(),
@@ -140,5 +149,132 @@ pub(super) async fn production_rest(
     assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_house_bed_sleepers").fetch_one(&h.pool).await?,0);
     assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_bed_regen_receipts").fetch_one(&h.pool).await?,1);
     assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_house_bed_sleepers WHERE freed_at IS NULL").fetch_one(&h.pool).await?,0,"fresh admission wakes and releases the reserved pair");
+    Ok(())
+}
+
+pub(super) async fn guildhall(h: &super::fixture::Harness, house: &str, rank: i16) -> TestResult {
+    // Supply historical guild membership only. Property proofs, admission,
+    // the live rank resolver and the sleeper all run with triggers enabled.
+    let mut seed = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *seed)
+        .await?;
+    sqlx::query("INSERT INTO game_guilds(guild_id,world_id,name,state,formation_deadline,revision,created_at)
+                 VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Bed Guild',2,9999999999999,1,1)")
+        .bind(id(90).as_slice()).bind(id(42).as_slice()).execute(&mut *seed).await?;
+    sqlx::query("INSERT INTO game_guild_ranks(guild_id,level,name)
+                 VALUES(encode($1,'hex')::uuid,1,'Leader'),(encode($1,'hex')::uuid,2,'Vice'),(encode($1,'hex')::uuid,3,'Member')")
+        .bind(id(90).as_slice()).execute(&mut *seed).await?;
+    sqlx::query(
+        "INSERT INTO game_guild_members(character_id,guild_id,rank_level,joined_at)
+                 VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,1)",
+    )
+    .bind(id(41).as_slice())
+    .bind(id(90).as_slice())
+    .bind(rank)
+    .execute(&mut *seed)
+    .await?;
+    seed.commit().await?;
+    // Content activation already registered the key as a vacant property with
+    // its anchor. First reclassify it (a metadata-only refresh of a vacant
+    // property), then take it over as an exact successor. Both rows must exist.
+    let mut property = h.pool.begin().await?;
+    let classified = sqlx::query(
+        "UPDATE game_house_properties
+         SET kind='guildhall',rent_gold=0,content_digest=decode(repeat('07',32),'hex')
+         WHERE world_id=encode($1,'hex')::uuid AND house_key=$2 AND state=1
+           AND owner_character_id IS NULL AND owner_guild_id IS NULL",
+    )
+    .bind(id(42).as_slice())
+    .bind(house)
+    .execute(&mut *property)
+    .await?;
+    assert_eq!(classified.rows_affected(), 1, "registered vacant House");
+    let anchored = sqlx::query(
+        "WITH taken AS (
+           UPDATE game_house_properties
+           SET state=3,owner_guild_id=encode($3,'hex')::uuid,
+               ownership_generation=ownership_generation+1,revision=revision+1,
+               acquisition_receipt_ref=game_character_uuid_v7(),
+               paid_until=statement_timestamp()+interval '30 days'
+           WHERE world_id=encode($1,'hex')::uuid AND house_key=$2
+           RETURNING *
+         )
+         UPDATE game_house_ownership AS anchor
+         SET owner_guild_id=taken.owner_guild_id,
+             ownership_revision=taken.ownership_generation,
+             acquisition_receipt_ref=taken.acquisition_receipt_ref
+         FROM taken
+         WHERE anchor.world_id=taken.world_id AND anchor.house_key=taken.house_key",
+    )
+    .bind(id(42).as_slice())
+    .bind(house)
+    .bind(id(90).as_slice())
+    .execute(&mut *property)
+    .await?;
+    assert_eq!(anchored.rows_affected(), 1, "registered House anchor");
+    property.commit().await?;
+    if rank > 2 {
+        // A member is a guest: the closed entrance door also needs its door list.
+        let mut door = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *door)
+            .await?;
+        sqlx::query(
+            "INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id)
+             VALUES(encode($1,'hex')::uuid,$2,'door:32309:32804:-7',encode($3,'hex')::uuid)",
+        )
+        .bind(id(42).as_slice())
+        .bind(house)
+        .bind(id(41).as_slice())
+        .execute(&mut *door)
+        .await?;
+        door.commit().await?;
+    }
+    Ok(())
+}
+
+pub(super) async fn guildhall_sleep(
+    h: &super::fixture::Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    house: &str,
+    rank: i16,
+) -> TestResult {
+    use crate::durability::house_spell_acl::house_access_for_character;
+    use crate::durability::spell_house_abi::HouseAccess;
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
+        .execute(&mut *tx)
+        .await?;
+    let access = house_access_for_character(&mut tx, admitted.world_id, house, id(41))
+        .await
+        .map_err(debug)?;
+    let outsider = house_access_for_character(&mut tx, admitted.world_id, house, id(93))
+        .await
+        .map_err(debug)?;
+    tx.rollback().await?;
+    // The guild takeover is an ownership successor, so the generation is 2 (migration 0228).
+    assert_eq!(outsider, (2, HouseAccess::NotInvited));
+    assert_eq!(
+        access,
+        (
+            2,
+            if rank == 1 {
+                HouseAccess::Owner
+            } else {
+                HouseAccess::Guest
+            }
+        )
+    );
+    super::server_modal_bed::sleep(h, owner, admitted).await?;
+    let sleeper: (String, i32, i32, i32) = sqlx::query_as(
+        "SELECT house_key, bed_x, bed_y, bed_z FROM game_house_bed_sleepers
+         WHERE character_id=encode($1,'hex')::uuid AND freed_at IS NULL",
+    )
+    .bind(id(41).as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(sleeper, (house.to_owned(), 32310, 32804, 7));
     Ok(())
 }

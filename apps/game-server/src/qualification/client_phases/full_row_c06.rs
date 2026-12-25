@@ -18,6 +18,7 @@ const STARTER_CONJURE: &str = "adori dis min vis";
 const ORDINARY_CONJURE: &str = "adori min vis";
 const CONJURED_CHARGES: u64 = 10;
 const XODET: &str = "oteryn:npc.xodet";
+const THAIS_XODET: (u16, u16, i8) = (32398, 32222, -7);
 const XODET_WANDER_RADIUS: u32 = 2;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -28,7 +29,6 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let result = result.unwrap_or_else(|_| {
         Err("step=journey observed=timeout-240s need=all-native-replies-and-deltas".into())
     });
-    let result: TestResult = result.and(Err(super::full_row_c02::PLATFORM_ADMISSION_GAP.into()));
     if let Err(error) = &result {
         evidence(&format!("C06_GAP {error}"));
     }
@@ -45,8 +45,22 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    let started = std::time::Instant::now();
+    let caster = character_prep::dedicated_character(clients, "NODE_BOOT_C06_CASTER_ACCOUNT").await?;
+    let (accounts, characters) = caster.replace_slot(clients, 1)?;
+    let scope = SeamClients { accounts: &accounts, characters: &characters, ..*clients };
+    let peer = character_prep::dedicated_character(&scope, "NODE_BOOT_C06_PEER_ACCOUNT").await?;
+    let (accounts, characters) = peer.replace_slot(&scope, 0)?;
+    let clients = &SeamClients { accounts: &accounts, characters: &characters, ..scope };
+    // Only slots 0 and 1 hold C06 accounts; the other packet accounts are not used here.
+    if clients.accounts[..2].iter().any(|account| !requires_platform_grant(account)) {
+        return Err(full_row_c02::PLATFORM_ADMISSION_GAP.into());
+    }
+    // Both rune legs need level 15 and the healing rune needs magic level.
+    character_prep::declare_seeded("C06", "level-100-sorcerer-magic-level-4-500-gold", "use both runes");
+    character_prep::prepare_build(clients, 1, 100, "c16c-sorcerer").await?;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -58,16 +72,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let damage = provisioning::item_reference(&index, DAMAGE_RUNE_ID)?;
     let healing = provisioning::item_reference(&index, HEAL_RUNE_ID)?;
     let blank = provisioning::item_reference(&index, BLANK_RUNE_ID)?;
-    let mut client = connect_world(clients, 0xc6).await?;
+    let mut client = character_prep::connect_world_with_items(clients, 0xc6, &[(3035, 5)]).await?;
     // Xodet's pinned price is ten gold per blank rune. The second blank
     // makes the immediate repeat test cooldown rather than reagent absence.
-    super::full_row_c02::earn_gold(&mut client, world, &metadata.spawns, 20)
-        .await
-        .map_err(|error| format!("step=1 observed=fund-blank-runes:{error}"))?;
     acquire(&mut client, world, &metadata.npcs, blank, BLANK_RUNE_ID, 2)
         .await
         .map_err(|error| format!("step=1 item={BLANK_RUNE_ID} {error}"))?;
-    check(1, client.last_server_sequence());
+    check(started, 1, client.last_server_sequence());
 
     let spell = conjure_index(&mut client)?;
     let blank_before = quantity(&client, blank)?;
@@ -109,12 +120,23 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             format!("step=2 observed=repeat:{refused:?} need=CoolingDown-unchanged").into(),
         );
     }
-    check(2, refused.result_server_sequence);
+    check(started, 2, refused.result_server_sequence);
 
+    // Both runes come from the town before the hunt: a second trip through the cave to the shop
+    // proves nothing more and spends the row's time.
+    acquire(&mut client, world, &metadata.npcs, healing, HEAL_RUNE_ID, 2)
+        .await
+        .map_err(|error| format!("step=4 item={HEAL_RUNE_ID} {error}"))?;
     require_rune_eligibility(&mut client, DAMAGE_RUNE_ID, 3)?;
     travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat")
         .await
         .map_err(|error| format!("step=3 observed=reach-rune-target:{error}"))?;
+    // The way down changed floors: an aggressive rune is refused for the stairhop time.
+    client
+        .service_liveness(Duration::from_micros(
+            oteryn_gameplay_spell_rules::cast::STAIRHOP_MICROS,
+        ))
+        .await?;
     let position = client.world_spatial().actor_position;
     let target = client
         .world_entities()
@@ -148,7 +170,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                 entry.position == target.position && entry.kind == oteryn_dev_client::EntityKind::Corpse
             }))
     }).await?;
-    check(3, sequence);
+    check(started, 3, sequence);
 
     let healing_spell = require_rune_eligibility(&mut client, HEAL_RUNE_ID, 4)?;
     let (spell, _) = native_spell_book()?
@@ -157,13 +179,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .ok_or("step=4 healing rune absent from pinned spell catalogue")?;
     let cooldown = spell.groups.iter().map(|group| group.cooldown_micros)
         .fold(spell.cooldown_micros, u64::max);
-    super::full_row_c02::earn_gold(&mut client, world, &metadata.spawns, 190)
-        .await
-        .map_err(|e| format!("step=4 observed=fund-healing-runes:{e}"))?;
-    acquire(&mut client, world, &metadata.npcs, healing, HEAL_RUNE_ID, 2)
-        .await
-        .map_err(|error| format!("step=4 item={HEAL_RUNE_ID} {error}"))?;
-    travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await?;
+    // A creature that already stands beside the caster is the encounter; another spawn is a walk
+    // deeper into the cave and back.
+    if !creature_adjacent(&client) {
+        travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await?;
+    }
     let entities = client
         .world_entities()
         .ok_or("step=4 observed=no-entity-view")?;
@@ -215,11 +235,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                     cooldown_until = cooldown_until.max(tokio::time::Instant::now() + Duration::from_millis(remaining));
                 }
             }
-            matches!(event, SessionEvent::ActorVitals(delta) if delta.value.health > damaged)
+            // A regeneration tick is not the rune: require full health or a rune-sized gain.
+            matches!(event, SessionEvent::ActorVitals(delta) if delta.value.health > damaged
+                && (delta.value.health == delta.value.max_health
+                    || delta.value.health - damaged >= 20))
         },
     )
     .await?;
-    check(4, sequence);
+    check(started, 4, sequence);
 
     // Move to a protection tile before baselining health, then use a nearby
     // passive player as the illegal target. Rat attacks cannot race the probe.
@@ -265,7 +288,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    check(5, sequence);
+    check(started, 5, sequence);
     super::full_e2ef4::keep_alive(&mut client, logout(&mut peer)).await?;
 
     let old = client.join_snapshot().game_session_id;
@@ -282,7 +305,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                 .into(),
         );
     }
-    check(6, fresh.last_server_sequence());
+    check(started, 6, fresh.last_server_sequence());
     logout(&mut fresh).await
 }
 
@@ -369,9 +392,26 @@ fn target_health(
         _ => None,
     }
 }
-fn check(step: usize, sequence: u64) {
+fn creature_adjacent(client: &DevClientSession) -> bool {
+    let here = client.world_spatial().actor_position;
+    client.world_entities().is_some_and(|entities| {
+        entities.iter().any(|entry| {
+            entry.kind == oteryn_dev_client::EntityKind::Creature
+                && entry.position.floor == here.floor
+                && entry
+                    .position
+                    .x
+                    .abs_diff(here.x)
+                    .max(entry.position.y.abs_diff(here.y))
+                    <= 1
+        })
+    })
+}
+
+fn check(started: std::time::Instant, step: usize, sequence: u64) {
     evidence(&format!(
-        "C06_CHECK step={step} PASS server_sequence={sequence}"
+        "C06_CHECK step={step} PASS server_sequence={sequence} elapsed_ms={}",
+        started.elapsed().as_millis()
     ));
 }
 
@@ -417,31 +457,35 @@ async fn acquire(
         })
         .collect();
     let here = tile(client.world_spatial().actor_position)?;
-    let placed = npcs
+    let eligible_placement = |placement: &oteryn_world_bundle::npc::Placement| {
+        item_id != BLANK_RUNE_ID
+            || (placement.x, placement.y, placement.floor) == THAIS_XODET
+    };
+    let candidates: Vec<_> = npcs
         .npcs
         .iter()
-        .filter(|n| sellers.contains(&n.key))
-        .count();
-    let (npc, path) = npcs
-        .npcs
-        .iter()
-        .filter(|n| sellers.contains(&n.key))
-        .filter_map(|n| {
+        .filter(|npc| {
+            sellers.contains(&npc.key)
+                && (item_id != BLANK_RUNE_ID || npc.key == XODET)
+                && npc.placements.iter().any(eligible_placement)
+        })
+        .collect();
+    let placed = candidates.len();
+    let (npc, path) = town_actions::nearest_town_goal(world, here, |at| {
+        candidates.iter().copied().find(|n| {
             let wander = if n.key == XODET {
                 XODET_WANDER_RADIUS
             } else {
                 0
             };
             let approach = wire::TALK_RANGE_TILES - wander;
-            rat_followup_route(world, here, |at| {
-                n.placements.iter().any(|p| {
-                    p.floor == at.floor
-                        && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= approach
-                })
+            n.placements.iter().any(|p| {
+                eligible_placement(p)
+                    && p.floor == at.floor
+                    && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= approach
             })
-            .map(|p| (n, p))
         })
-        .min_by_key(|(_, p)| p.len())
+    })
         .ok_or_else(|| seller_gap(item_id, sellers.len(), placed))?;
     walk_town_actions(client, world, &path).await?;
     let position = client.world_spatial().actor_position;
@@ -463,7 +507,7 @@ async fn acquire(
                             .x
                             .abs_diff(i32::from(p.x))
                             .max(entry.position.y.abs_diff(i32::from(p.y)));
-                        position.floor == -i16::from(p.floor)
+                        eligible_placement(p) && position.floor == -i16::from(p.floor)
                             && if npc.key == XODET {
                                 distance <= XODET_WANDER_RADIUS
                                     && entry.display_name.is_none_or(|name| {
@@ -541,18 +585,33 @@ async fn use_rune(
     entity: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
 ) -> TestResult<(oteryn_protocol_oteryn::world_object::UseDisposition, u64)> {
     use oteryn_protocol_oteryn::world_object as wire;
-    let payload = wire::encode_item_use_intent(&wire::UseIntent {
-        target: wire::UseTarget::Item(handle(client, reference)?),
-        use_with: entity,
-        use_with_map_item: None,
-        use_with_position: None,
-    })
-    .map_err(|e| format!("rune encode: {e:?}"))?;
-    let reply = client.session_mut().world_context_use(&payload).await?;
-    let (payload, _) = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&reply.payload)
-        .map_err(|e| format!("rune refusal: {e:?}"))?;
-    let disposition =
-        wire::decode_use_result(payload).map_err(|e| format!("rune result: {e:?}"))?;
+    let carried = quantity(client, reference)?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let (reply, disposition) = loop {
+        let payload = wire::encode_item_use_intent(&wire::UseIntent {
+            target: wire::UseTarget::Item(handle(client, reference)?),
+            use_with: entity,
+            use_with_map_item: None,
+            use_with_position: None,
+        })
+        .map_err(|e| format!("rune encode: {e:?}"))?;
+        let reply = client.session_mut().world_context_use(&payload).await?;
+        let (payload, _) =
+            oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&reply.payload)
+                .map_err(|e| format!("rune refusal: {e:?}"))?;
+        let disposition =
+            wire::decode_use_result(payload).map_err(|e| format!("rune result: {e:?}"))?;
+        // A busy server refuses the USE without spending the rune: press it again, as a player
+        // does. A refusal that has another cause still fails when the time is up.
+        if disposition != wire::UseDisposition::Rejected
+            || quantity(client, reference)? != carried
+            || tokio::time::Instant::now() >= deadline
+        {
+            break (reply, disposition);
+        }
+        evidence("C06_RUNE refused use repeated");
+        client.service_liveness(Duration::from_millis(500)).await?;
+    };
     if reply.status != CommandStatus::Accepted {
         return Err(format!(
             "rune command status={:?} disposition={disposition:?}",

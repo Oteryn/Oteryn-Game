@@ -15,6 +15,9 @@
 //!   tries `data/events/scripts/player.lua:658`. Personal boss loot has its own rate
 //!   (`events_scheduler.cpp:381-384`, `data/libs/functions/monstertype.lua:12-15`).
 //!
+//! - Fast Exercise is a boolean flag from Crystal 201189f8
+//!   `data/json/eventscheduler/events.json:40-46`. Any active Fast Exercise window enables it.
+//!
 //! Crystal reads the host's local clock once at startup. Oteryn reads UTC at each use, as the
 //! Rashid rotation fixes its calendar to UTC (`rashid_schedule.rs`).
 
@@ -24,18 +27,39 @@ use std::sync::OnceLock;
 const SCHEDULE: &str = include_str!("../../../../content/encounters/event-schedule/schedule.json");
 /// `data/global.lua:69-73`: the neutral rate of every schedule.
 pub const NEUTRAL_RATE: u32 = 100;
+/// Rapid Respawn multiplier for eligible home spawns.
+pub const RAPID_RESPAWN_RATE: u32 = 500;
+const EXALTATION_OVERLOAD: &str = "Exaltation Overload";
+const ISLANDS: &str =
+    include_str!("../../../../content/world/areas/islands/islands-00000-00062.json");
 /// `spawn_monster.cpp:35-36`: an event-scaled respawn interval stays within 1 s and one day.
 const MIN_RESPAWN_MICROS: u64 = 1_000_000;
 const MAX_RESPAWN_MICROS: u64 = 86_400_000_000;
 
-/// The admitted multipliers, whole percentages.
+/// Whole-percentage event rates and the event flags.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct EventRates {
     pub experience: u32,
     pub loot: u32,
     pub boss_loot: u32,
     pub spawn: u32,
+    pub rapid_respawn: bool,
     pub skill: u32,
+    pub fast_exercise: bool,
+    pub double_daily_rewards: bool,
+    pub exaltation_overload: bool,
+    pub overload_profile: Option<ExaltationOverload>,
+}
+
+impl EventRates {
+    /// The combined event rate for eligible home spawns.
+    pub fn home_spawn_rate(self) -> u32 {
+        if self.rapid_respawn {
+            self.spawn.saturating_mul(RAPID_RESPAWN_RATE / NEUTRAL_RATE)
+        } else {
+            self.spawn
+        }
+    }
 }
 
 impl Default for EventRates {
@@ -45,7 +69,12 @@ impl Default for EventRates {
             loot: NEUTRAL_RATE,
             boss_loot: NEUTRAL_RATE,
             spawn: NEUTRAL_RATE,
+            rapid_respawn: false,
             skill: NEUTRAL_RATE,
+            fast_exercise: false,
+            double_daily_rewards: false,
+            exaltation_overload: false,
+            overload_profile: None,
         }
     }
 }
@@ -117,11 +146,19 @@ struct SourceRates {
     lootrate: Option<u32>,
     bosslootrate: Option<u32>,
     spawnrate: Option<u32>,
+    #[serde(default)]
+    rapid_respawn: bool,
     skillrate: Option<u32>,
+    #[serde(default)]
+    fastexercise: bool,
+    #[serde(default)]
+    double_daily_rewards: bool,
+    exaltation_overload: Option<ExaltationOverload>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ScheduledEvent {
+    name: String,
     start_unix: i64,
     end_unix: i64,
     rates: EventRates,
@@ -173,6 +210,7 @@ impl Schedule {
                 return Err(ScheduleError::EndBeforeStart(event.name));
             }
             let rate = |rate: Option<u32>| rate.unwrap_or(NEUTRAL_RATE);
+            let legacy_rapid_respawn = event.ingame.spawnrate == Some(RAPID_RESPAWN_RATE);
             events.push(ScheduledEvent {
                 start_unix,
                 end_unix,
@@ -180,9 +218,20 @@ impl Schedule {
                     experience: rate(event.ingame.exprate),
                     loot: rate(event.ingame.lootrate),
                     boss_loot: rate(event.ingame.bosslootrate),
-                    spawn: rate(event.ingame.spawnrate),
+                    spawn: if legacy_rapid_respawn {
+                        NEUTRAL_RATE
+                    } else {
+                        rate(event.ingame.spawnrate)
+                    },
+                    rapid_respawn: legacy_rapid_respawn || event.ingame.rapid_respawn,
                     skill: rate(event.ingame.skillrate),
+                    fast_exercise: event.ingame.fastexercise,
+                    double_daily_rewards: event.ingame.double_daily_rewards,
+                    exaltation_overload: event.name == EXALTATION_OVERLOAD
+                        || event.ingame.exaltation_overload.is_some(),
+                    overload_profile: event.ingame.exaltation_overload,
                 },
+                name: event.name,
             });
         }
         let mut names = std::collections::BTreeSet::new();
@@ -236,6 +285,13 @@ impl Schedule {
             .collect()
     }
 
+    fn active_events_at(&self, unix_seconds: i64) -> impl Iterator<Item = (&str, EventRates)> {
+        self.events
+            .iter()
+            .filter(move |event| (event.start_unix..=event.end_unix).contains(&unix_seconds))
+            .map(|event| (event.name.as_str(), event.rates))
+    }
+
     /// The compounded rates at a UTC instant; both window edges are inclusive.
     /// SV10: Crystal ff7ede59 `src/game/scheduling/events_scheduler.hpp:67-110` multiplies
     /// overlapping percentages; two 200% schedules therefore yield 400%, not 300%.
@@ -244,15 +300,18 @@ impl Schedule {
             u32::try_from(u64::from(schedule) * u64::from(rate) / u64::from(NEUTRAL_RATE))
                 .unwrap_or(u32::MAX)
         };
-        self.events
-            .iter()
-            .filter(|event| (event.start_unix..=event.end_unix).contains(&unix_seconds))
-            .fold(EventRates::default(), |active, event| EventRates {
-                experience: compound(active.experience, event.rates.experience),
-                loot: compound(active.loot, event.rates.loot),
-                boss_loot: compound(active.boss_loot, event.rates.boss_loot),
-                spawn: compound(active.spawn, event.rates.spawn),
-                skill: compound(active.skill, event.rates.skill),
+        self.active_events_at(unix_seconds)
+            .fold(EventRates::default(), |active, (_, rates)| EventRates {
+                experience: compound(active.experience, rates.experience),
+                loot: compound(active.loot, rates.loot),
+                boss_loot: compound(active.boss_loot, rates.boss_loot),
+                spawn: compound(active.spawn, rates.spawn),
+                rapid_respawn: active.rapid_respawn || rates.rapid_respawn,
+                skill: compound(active.skill, rates.skill),
+                fast_exercise: active.fast_exercise || rates.fast_exercise,
+                double_daily_rewards: active.double_daily_rewards || rates.double_daily_rewards,
+                overload_profile: rates.overload_profile.or(active.overload_profile),
+                exaltation_overload: active.exaltation_overload || rates.exaltation_overload,
             })
     }
 
@@ -278,11 +337,25 @@ impl Schedule {
     }
 }
 
-/// The committed schedule under `content/encounters/event-schedule/`. Its parse is pinned by a
-/// test; an unreadable schedule would leave every rate neutral.
+fn embedded_schedule() -> &'static Result<Schedule, ScheduleError> {
+    static SCHEDULE_CELL: OnceLock<Result<Schedule, ScheduleError>> = OnceLock::new();
+    SCHEDULE_CELL.get_or_init(|| Schedule::parse(SCHEDULE))
+}
+
+/// The boot check: it refuses an unreadable schedule, which would leave every rate neutral.
+pub fn check() -> Result<(), ScheduleError> {
+    embedded_schedule()
+        .as_ref()
+        .map(|_| ())
+        .map_err(Clone::clone)
+}
+
+/// The committed schedule under `content/encounters/event-schedule/`.
 pub fn content_schedule() -> &'static Schedule {
-    static SCHEDULE_CELL: OnceLock<Schedule> = OnceLock::new();
-    SCHEDULE_CELL.get_or_init(|| Schedule::parse(SCHEDULE).unwrap_or_default())
+    static NEUTRAL: OnceLock<Schedule> = OnceLock::new();
+    embedded_schedule()
+        .as_ref()
+        .unwrap_or_else(|_| NEUTRAL.get_or_init(Schedule::default))
 }
 
 /// The rates at a captured UTC second, for settlement against the original event window.
@@ -319,6 +392,55 @@ pub fn current_unix_micros() -> i64 {
         .ok()
         .and_then(|elapsed| i64::try_from(elapsed.as_micros()).ok())
         .unwrap_or(0)
+}
+
+/// Global excludes the two starting islands. The surface footprints identify
+/// the islands by horizontal position, including their underground levels.
+pub fn exaltation_overload_allowed_at(x: i32, y: i32) -> bool {
+    #[derive(Deserialize)]
+    struct Islands {
+        records: Vec<Island>,
+    }
+
+    #[derive(Deserialize)]
+    struct Island {
+        declaration: IslandDeclaration,
+    }
+
+    #[derive(Deserialize)]
+    struct IslandDeclaration {
+        name: String,
+        footprint: Option<Footprint>,
+    }
+
+    #[derive(Deserialize)]
+    struct Footprint {
+        min_x: i32,
+        max_x: i32,
+        min_y: i32,
+        max_y: i32,
+    }
+
+    static EXCLUDED: OnceLock<Option<Vec<Footprint>>> = OnceLock::new();
+    EXCLUDED
+        .get_or_init(|| {
+            let islands: Islands = serde_json::from_str(ISLANDS).ok()?;
+            let mut excluded = Vec::new();
+            for island in islands.records {
+                let island = island.declaration;
+                if matches!(island.name.as_str(), "Dawnport" | "Rookgaard") {
+                    excluded.push(island.footprint?);
+                }
+            }
+            (excluded.len() == 2).then_some(excluded)
+        })
+        .as_ref()
+        .is_some_and(|islands| {
+            islands.iter().all(|island| {
+                !((island.min_x..=island.max_x).contains(&x)
+                    && (island.min_y..=island.max_y).contains(&y))
+            })
+        })
 }
 
 /// Experience, a loot chance or skill tries under `percent` (floor).
@@ -440,6 +562,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn double_daily_rewards_window() -> Result<(), ScheduleError> {
+        let schedule = Schedule::parse(
+            r#"{"events":[{"name":"Double Daily Rewards","startdate":"10/02/2026","starthour":"04:00","enddate":"10/06/2026","endhour":"04:00","ingame":{"double_daily_rewards":true}}]}"#,
+        )?;
+        let start = utc_instant("10/02/2026", "04:00").expect("start");
+        let end = utc_instant("10/06/2026", "04:00").expect("end");
+        assert!(!schedule.rates_at(start - 1).double_daily_rewards);
+        assert!(schedule.rates_at(start).double_daily_rewards);
+        assert!(schedule.rates_at(end).double_daily_rewards);
+        assert!(!schedule.rates_at(end + 1).double_daily_rewards);
+        Ok(())
+    }
+
+    #[test]
+    fn exaltation_overload_only_during_the_scheduled_window() -> Result<(), &'static str> {
+        let schedule = content_schedule();
+        let start = utc_instant("04/03/2026", "08:00").ok_or("invalid start")?;
+        let end = utc_instant("04/06/2026", "08:00").ok_or("invalid end")?;
+        assert!(!schedule.rates_at(start - 1).exaltation_overload);
+        assert!(schedule.rates_at(start).exaltation_overload);
+        assert!(schedule.rates_at(end - 1).exaltation_overload);
+        assert!(!schedule.rates_at(end).exaltation_overload);
+        Ok(())
+    }
+
+    #[test]
     fn w05d_annual_calendar_retains_holiday_sources_for_production() -> Result<(), ScheduleError> {
         let schedule = Schedule::parse(SCHEDULE)?;
         assert!(format!("{schedule:?}").contains("halloween"));
@@ -490,11 +638,29 @@ mod tests {
             boss_loot: 250,
             spawn: 200,
             skill: 300,
+            fast_exercise: false,
+            ..EventRates::default()
         };
         assert_eq!(schedule.rates_at(START - 1), EventRates::default());
         assert_eq!(schedule.rates_at(START), active);
         assert_eq!(schedule.rates_at(END), active);
         assert_eq!(schedule.rates_at(END + 1), EventRates::default());
+    }
+
+    #[test]
+    fn legacy_rapid_respawn_normalizes_before_generic_rate_compounding() -> Result<(), ScheduleError>
+    {
+        let schedule = Schedule::parse(
+            r#"{"events":[
+                {"name":"Rapid Respawn","startdate":"01/01/2030","enddate":"01/01/2030","ingame":{"spawnrate":500}},
+                {"name":"Spawn bonus","startdate":"01/01/2030","enddate":"01/01/2030","ingame":{"spawnrate":200}}
+            ]}"#,
+        )?;
+        let rates = schedule.rates_at(1_893_456_000);
+        assert!(rates.rapid_respawn);
+        assert_eq!(rates.spawn, 200);
+        assert_eq!(rates.home_spawn_rate(), 1_000);
+        Ok(())
     }
 
     #[test]
@@ -542,7 +708,9 @@ mod tests {
     fn w05d_content_schedule_parses_and_is_neutral_outside_events() {
         let schedule = Schedule::parse(SCHEDULE).expect("content schedule");
         assert_eq!(&schedule, content_schedule());
-        assert_eq!(schedule.events.len(), 5);
+        assert_eq!(check(), Ok(()));
+        assert!(matches!(Schedule::parse("{"), Err(ScheduleError::Json(_))));
+        assert_eq!(schedule.events.len(), 14);
         let outside_events = 1_704_067_200;
         assert_eq!(schedule.rates_at(outside_events), EventRates::default());
         let _clock = test_clock::set(schedule, outside_events);
@@ -550,28 +718,79 @@ mod tests {
     }
 
     #[test]
-    fn committed_bonus_weekends_apply_only_between_server_saves() -> Result<(), ScheduleError> {
+    fn fast_exercise_schedule_is_inclusive_at_both_window_edges() {
+        // Crystal's 2024-11-12 through 2024-11-17 window in the production UTC schedule.
+        let start = 1_731_369_600;
+        let end = 1_731_887_999;
+        let schedule = content_schedule();
+        assert_eq!(schedule.rates_at(start - 1), EventRates::default());
+        let active = EventRates {
+            loot: 200,
+            fast_exercise: true,
+            ..EventRates::default()
+        };
+        assert_eq!(schedule.rates_at(start), active);
+        assert_eq!(schedule.rates_at(end), active);
+        assert_eq!(schedule.rates_at(end + 1), EventRates::default());
+    }
+
+    #[test]
+    fn global_june_weekend_lists_both_active_events() -> Result<(), ScheduleError> {
         let schedule = Schedule::parse(SCHEDULE)?;
+        let start = utc_instant("06/05/2026", "08:00").expect("server save");
+        assert_eq!(
+            schedule
+                .active_events_at(start)
+                .map(|(name, _)| name)
+                .collect::<Vec<_>>(),
+            ["Rapid Respawn", "Double Skill"]
+        );
+        let loot = utc_instant("10/04/2024", "08:00").expect("server save");
+        assert_eq!(schedule.rates_at(loot - 1).loot, 100);
+        assert_eq!(schedule.rates_at(loot).loot, 200);
+        assert_eq!(schedule.rates_at(loot + 3 * 86400).loot, 100);
+        Ok(())
+    }
+
+    #[test]
+    fn committed_bonus_weekends_apply_only_between_server_saves()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let schedule = Schedule::parse(SCHEDULE).map_err(|error| format!("{error:?}"))?;
         for (start, end, hour, experience, spawn, skill) in [
-            ("06/05/2026", "06/08/2026", "04:00", 100, 500, 200),
-            ("08/07/2026", "08/10/2026", "04:00", 100, 500, 100),
-            ("09/04/2026", "09/07/2026", "04:00", 200, 100, 200),
-            ("11/20/2026", "11/23/2026", "05:00", 200, 100, 200),
+            ("02/06/2026", "02/09/2026", "09:00", 100, 500, 100),
+            ("03/06/2026", "03/09/2026", "09:00", 200, 100, 200),
+            ("05/01/2026", "05/04/2026", "08:00", 200, 100, 200),
+            ("06/05/2026", "06/08/2026", "08:00", 100, 500, 200),
+            ("07/03/2026", "07/06/2026", "08:00", 200, 100, 200),
+            ("08/07/2026", "08/10/2026", "08:00", 100, 500, 100),
+            ("09/04/2026", "09/07/2026", "08:00", 200, 100, 200),
+            ("11/20/2026", "11/23/2026", "09:00", 200, 100, 200),
+            ("12/04/2026", "12/07/2026", "09:00", 100, 500, 100),
         ] {
-            // The World reset calendar uses 06:00 Europe/Berlin.
-            let start = utc_instant(start, hour).expect("start");
-            let end = utc_instant(end, hour).expect("end");
+            let start = utc_instant(start, hour).ok_or("invalid start")?;
+            let end = utc_instant(end, hour).ok_or("invalid end")?;
             let expected = EventRates {
                 experience,
-                spawn,
+                rapid_respawn: spawn == RAPID_RESPAWN_RATE,
                 skill,
                 ..EventRates::default()
             };
             assert_eq!(schedule.rates_at(start - 1), EventRates::default());
             assert_eq!(schedule.rates_at(start), expected);
+            assert_eq!(schedule.rates_at(start).home_spawn_rate(), spawn);
             assert_eq!(schedule.rates_at(end - 1), expected);
             assert_eq!(schedule.rates_at(end), EventRates::default());
         }
+        let start = utc_instant("10/04/2024", "08:00").ok_or("invalid start")?;
+        let end = utc_instant("10/07/2024", "08:00").ok_or("invalid end")?;
+        let expected = EventRates {
+            loot: 200,
+            ..EventRates::default()
+        };
+        assert_eq!(schedule.rates_at(start - 1), EventRates::default());
+        assert_eq!(schedule.rates_at(start), expected);
+        assert_eq!(schedule.rates_at(end - 1), expected);
+        assert_eq!(schedule.rates_at(end), EventRates::default());
         Ok(())
     }
 
@@ -583,6 +802,7 @@ mod tests {
         assert_eq!(schedule.rates_at(start - 1), EventRates::default());
         let expected = EventRates {
             loot: 200,
+            fast_exercise: true,
             ..EventRates::default()
         };
         assert_eq!(schedule.rates_at(start), expected);
@@ -602,5 +822,56 @@ mod tests {
         assert_eq!(scale_respawn_delay_micros(500_000, NEUTRAL_RATE), 500_000);
         let _clock = test_clock::set(double_weekend(), START);
         assert_eq!(current_rates().spawn, 200);
+    }
+}
+
+#[test]
+fn dated_overload_selects_profile_and_expires() -> Result<(), ScheduleError> {
+    let schedule = Schedule::parse(
+        r#"{"events":[{"name":"Exaltation Overload","startdate":"01/01/2030","enddate":"01/01/2030","ingame":{"exaltation_overload":"october_2026"}}]}"#,
+    )?;
+    let rates = schedule.rates_at(1_893_456_000);
+    assert!(rates.exaltation_overload);
+    assert_eq!(
+        rates.overload_profile,
+        Some(ExaltationOverload::October2026)
+    );
+    assert_eq!(schedule.rates_at(1_893_456_000 - 1).overload_profile, None);
+    Ok(())
+}
+
+/// Dated Tibia announcements. The two profiles share the Forge population
+/// and XP rules but grant different additive combat chances.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum ExaltationOverload {
+    /// Tibia news 8634.
+    #[serde(rename = "january_2026")]
+    January2026,
+    /// Tibia news 8947.
+    #[serde(rename = "october_2026")]
+    October2026,
+}
+
+impl ExaltationOverload {
+    pub const fn onslaught_permyriad(self) -> u16 {
+        match self {
+            Self::January2026 => 400,
+            Self::October2026 => 0,
+        }
+    }
+
+    pub const fn ruse_permyriad(self) -> u16 {
+        match self {
+            Self::January2026 => 0,
+            Self::October2026 => 400,
+        }
+    }
+
+    pub const fn transcendence_permyriad(self) -> u16 {
+        match self {
+            Self::January2026 => 100,
+            Self::October2026 => 150,
+        }
     }
 }

@@ -8,7 +8,9 @@ use std::{future::Future, pin::Pin};
 mod inspect;
 mod live;
 mod live_fence;
+mod warning;
 mod world;
+pub use warning::StaffWarning;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct StaffLiveStatus {
@@ -81,7 +83,8 @@ impl DurabilityRoot {
         let trust = self.staff_trust();
         let environment = trust.as_ref().map(|trust| trust.environment().to_owned());
         let activation = trust.as_ref().map(|trust| trust.activation().to_owned());
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

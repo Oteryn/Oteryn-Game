@@ -19,7 +19,8 @@
 //! XP oracle: the authored `experience` through the server's own
 //! `crates/gameplay/characters/src/hunting_experience.rs:13 hunting_experience` (called from
 //! `crates/gameplay/durability/src/durability/party_kill_xp.rs:369`), with no prey, the observed daily boost, full
-//! stamina and no premium for a solo level-100 kill (`animus_mastery_experience` adds nothing without
+//! stamina and Premium only when `npc_sweep` is also selected (provision_stack.sh grants it to the
+//! sweep Account then) for a solo level-100 kill (`animus_mastery_experience` adds nothing without
 //! mastery, `crates/gameplay/combat/src/combat/death_reward.rs:939`).
 //! Loot oracle: the authored loot table. `crates/gameplay/items/src/loot_plan.rs:370 roll_entries`
 //! draws each entry independently with a 95..105% chance factor (`loot_factor_percent`), so an empty
@@ -247,6 +248,30 @@ fn read_shards(directory: &Path, prefix: &str) -> TestResult<Vec<serde_json::Val
     Ok(records)
 }
 
+/// The authored display name of a creature key, as the client sees it on a live actor.
+/// The first call parses the whole catalogue, so `journeys` makes it before any admission.
+pub(super) fn display_name(key: &str) -> TestResult<&'static str> {
+    static NAMES: std::sync::OnceLock<Result<BTreeMap<String, String>, String>> =
+        std::sync::OnceLock::new();
+    NAMES
+        .get_or_init(|| {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            definitions(&root)
+                .map(|found| {
+                    found
+                        .into_iter()
+                        .map(|(key, (definition, _))| (key, definition.name))
+                        .collect()
+                })
+                .map_err(|error| error.to_string())
+        })
+        .as_ref()
+        .map_err(|error| format!("creature definitions: {error}"))?
+        .get(key)
+        .map(String::as_str)
+        .ok_or_else(|| format!("content:{key} has no authored display name").into())
+}
+
 /// Per creature key: its definition and the loot table key it binds (`null` binds none).
 fn definitions(root: &Path) -> TestResult<BTreeMap<String, (Definition, Option<String>)>> {
     let mut found = BTreeMap::new();
@@ -434,19 +459,31 @@ pub(super) async fn run(
         let scenario: &'static str =
             Box::leak(format!("CS.{}.full", species.short).into_boxed_str());
         let started = std::time::Instant::now();
+        let mut finished = false;
         verdict::indexed(
             scenario,
-            Box::pin(sweep_species(
-                clients,
-                world,
-                &items,
-                rewards,
-                &species,
-                &mut session,
-                &mut tally,
-            )),
+            Box::pin(async {
+                let result = sweep_species(
+                    clients,
+                    world,
+                    &items,
+                    rewards,
+                    &species,
+                    &mut session,
+                    &mut tally,
+                )
+                .await;
+                finished = true;
+                result
+            }),
         )
         .await;
+        if !finished {
+            // The watchdog dropped the row before it could count itself, possibly
+            // inside a command: the next species needs a fresh admission.
+            tally.fail += 1;
+            drop(session.take());
+        }
         seconds.push(started.elapsed().as_secs_f64());
     }
     if let Some(mut client) = session.take()
@@ -494,6 +531,8 @@ async fn sweep_species(
     {
         rows.fail(stop.step, stop.cause, &stop.detail);
         rows.block_rest(stop.step);
+        // A hunt can stop mid-fight or mid-command: the next species needs a fresh admission.
+        *session = None;
     }
     rows.finish(started, tally, evidence)
 }
@@ -513,7 +552,7 @@ async fn ready(
     leave_protection_zone(client, world).await
 }
 
-async fn restore_fixture_health(client: &mut DevClientSession) -> TestResult {
+pub(super) async fn restore_fixture_health(client: &mut DevClientSession) -> TestResult {
     use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellTarget};
     let profile = std::env::var("NODE_BOOT_PROFILE").unwrap_or_else(|_| "sorcerer".into());
     let words = match profile.as_str() {
@@ -522,6 +561,7 @@ async fn restore_fixture_health(client: &mut DevClientSession) -> TestResult {
     };
     let mut spell_index = None;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
+    verdict::Harness::global().bounded_wait(deadline, "sweep-recovery");
     tokio::time::timeout_at(deadline, async {
         loop {
             let vitals = client
@@ -539,6 +579,18 @@ async fn restore_fixture_health(client: &mut DevClientSession) -> TestResult {
                 }
             };
             let cast = client.cast_spell(index, SpellTarget::None, false).await?;
+            // A busy server refuses the cast without a detail or a cost: cast it again.
+            if cast.disposition == SpellCastDisposition::Rejected
+                && client
+                    .actor_vitals()
+                    .is_some_and(|vitals| vitals.health > 0)
+            {
+                evidence(&format!(
+                    "sweep recovery cast repeated: {words} reply={cast:?}"
+                ));
+                client.service_liveness(Duration::from_millis(250)).await?;
+                continue;
+            }
             if !(cast.status == CommandStatus::Accepted
                 && cast.disposition == SpellCastDisposition::Cast)
                 && cast.disposition != SpellCastDisposition::CoolingDown
@@ -591,7 +643,7 @@ async fn leave_protection_zone(client: &mut DevClientSession, world: &BundleWorl
     walk(client, world, &path).await
 }
 
-fn creature_named(entry: &oteryn_dev_client::WorldSpatialEntity, name: &str) -> bool {
+pub(super) fn creature_named(entry: &oteryn_dev_client::WorldSpatialEntity, name: &str) -> bool {
     entry.kind == EntityKind::Creature
         && matches!(
             entry.detail,
@@ -910,7 +962,7 @@ async fn hunt(
         0,
         0,
         FULL_STAMINA_MINUTES,
-        false,
+        sweep_account_is_premium(),
         level,
     )
     .map_err(|_| {
@@ -993,6 +1045,18 @@ async fn hunt(
     };
     match open_corpse(client, handle).await {
         Err(error) => rows.fail("loot", "protocol", &error.to_string()),
+        // An empty corpse proves nothing about a reward boss: its loot is a private reward.
+        Ok(got)
+            if definition.reward_boss
+                && got.is_empty()
+                && matches!(&species.loot, LootBinding::Table(entries) if !entries.is_empty()) =>
+        {
+            rows.fail(
+                "loot",
+                "harness-gap.private-reward-oracle-missing",
+                "corpse-empty;private-boss-reward-not-checked",
+            );
+        }
         Ok(got) => {
             let row = if physical {
                 Some(rewards.row(&species.key).map_err(|error| {
@@ -1311,6 +1375,12 @@ fn fixture_ready(_level: u32, classed: bool, equipped_and_supplied: bool) -> boo
     classed && equipped_and_supplied
 }
 
+/// The same condition under which provision_stack.sh grants the sweep Account Premium.
+fn sweep_account_is_premium() -> bool {
+    std::env::var("NODE_BOOT_E2E_ONLY")
+        .is_ok_and(|list| list.split(',').any(|group| group.trim() == "npc_sweep"))
+}
+
 fn expects_physical_loot(private_reward: bool, stamina: u16) -> bool {
     !private_reward && oteryn_gameplay_characters::stamina::hunting_loot_allowed(stamina)
 }
@@ -1369,13 +1439,15 @@ async fn prepare_player(
 
 /// Experience and level from the Cyclopedia GeneralStats tab (the same panel MP09 reads).
 async fn read_stats(client: &mut DevClientSession) -> TestResult<(u64, u32, Option<u8>)> {
+    let selection = general_stats::selected(client);
     let mut view = panel::CyclopediaCharacterPanel {
         selected: true,
         limit: 50,
         extensions: panel::TabExtensions {
-            vocation: general_stats::selected(client),
+            vocation: selection.vocation,
             death_details: false,
         },
+        movement_speed_selected: selection.movement_speed,
         ..Default::default()
     };
     let command = panel::request(
@@ -1402,13 +1474,15 @@ async fn release(client: &mut DevClientSession) -> TestResult {
     let mut activity_due = tokio::time::Instant::now();
     loop {
         verdict::Harness::global().progress("creature-sweep-logout");
-        let (result, reply, attempts, busy_timed_out) = logout_retrying_busy(client).await?;
+        let (result, reply, attempts, busy_timed_out) =
+            fixture_logout_retrying_busy(client).await?;
         match result {
             Some(LogoutResult::Accepted) => return Ok(()),
             Some(LogoutResult::InFight { .. }) => {
                 if tokio::time::Instant::now() >= deadline {
                     return Err("logout combat lock outlasted 930s".into());
                 }
+                evidence("FIXTURE_RETRY step=creature-sweep-logout reason=in-fight");
                 client.service_liveness(Duration::from_millis(50)).await?;
                 client.take_events();
                 if tokio::time::Instant::now() >= activity_due {

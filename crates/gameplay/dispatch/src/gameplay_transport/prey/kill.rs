@@ -3,6 +3,7 @@ use super::*;
 use crate::combat::{CombatDeathRewardLootError, CommittedCorpseLoot};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::character_revision_sequencer::RevisionSlot;
+use crate::durability::prey::loot_value;
 use crate::gameplay_transport::kill_reward::PendingKillSettlement;
 use sha2::{Digest, Sha256};
 
@@ -28,22 +29,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Some(Err(CombatDeathRewardLootError::Mint(_, corpse))) => Some(corpse),
             Some(Ok(None)) | Some(Err(_)) | None => None,
         };
-        checkpoint.loot_gold = if let Some(corpse) = corpse {
+        let prices = &catalogue.rules().npc_sell_prices;
+        checkpoint.loot_gold = if let Some(recorded) = entry.recorded_corpse() {
+            let loot = recorded.committed_loot.iter();
+            let items = loot.map(|(_, item, count)| (item.production_key.as_str(), *count));
+            loot_value(items, prices)?
+        } else if let Some(corpse) = corpse {
             self.root
-                .read_prey_committed_loot_value(
-                    self.character,
-                    fence.character_id,
-                    corpse,
-                    &catalogue.rules().npc_sell_prices,
-                )
+                .read_prey_committed_loot_value(self.character, fence.character_id, corpse, prices)
                 .await?
         } else {
             0
         };
-        let expected_character_revision = revision.cursor(self.root, self.character)
+        let expected_character_revision = revision
+            .cursor(self.root, self.character)
             .await
             .map_err(|error| match error {
-                crate::durability::character_authority::CharacterAuthorityError::Unavailable(error) => Error::Unavailable(error),
+                crate::durability::character_authority::CharacterAuthorityError::Unavailable(
+                    error,
+                ) => Error::Unavailable(error),
                 _ => Error::AuthorityRejected,
             })?;
         let fence = CurrentCharacterGameplayFence {

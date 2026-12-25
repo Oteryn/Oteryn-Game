@@ -117,7 +117,8 @@ impl DurabilityRoot {
         let node = node.clone();
         let root = self.clone();
         let mut context = content;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, content| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;

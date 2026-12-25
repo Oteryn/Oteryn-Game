@@ -116,7 +116,7 @@ pub(super) fn equipment_grid(
             );
             commands
                 .entity(cell)
-                .insert(super::super::expiry::EquipmentCell);
+                .try_insert(super::super::expiry::EquipmentCell);
         } else {
             let cell = commands
                 .spawn((
@@ -254,7 +254,7 @@ pub(super) fn slot_node(
         super::super::tooltips::attach(commands, skins, entity, item);
         commands
             .entity(entity)
-            .insert(super::super::super::ItemDragSource {
+            .try_insert(super::super::super::ItemDragSource {
                 generation: slot.generation,
                 item,
             });
@@ -276,7 +276,7 @@ pub(super) fn slot_node(
         commands.entity(entity).add_child(icon);
     } else if let Some(key) = silhouette {
         let art = super::super::super::art::fixed(commands, &skins.font, key, Vec2::splat(32.));
-        commands.entity(art).insert(Pickable::IGNORE);
+        commands.entity(art).try_insert(Pickable::IGNORE);
         commands.entity(entity).add_child(art);
     }
     entity
@@ -378,7 +378,9 @@ pub(super) fn container(
             .observe(super::super::launch_container_tool)
             .id();
         if !snapshot.sort_available {
-            commands.entity(sort).insert(bevy::ui::InteractionDisabled);
+            commands
+                .entity(sort)
+                .try_insert(bevy::ui::InteractionDisabled);
         }
         let caption = commands
             .spawn(source::button_caption("Sort", skins.font.clone()))
@@ -407,6 +409,11 @@ pub(super) fn container(
         snapshot.windows.get(&view.view_id),
         snapshot.manual_sort,
     );
+    commands.entity(body).try_insert(presentation::Body(
+        view.view_id,
+        view.container_handle,
+        presentation::page_offset(&snapshot.containers, view),
+    ));
     let mut entries = snapshot.containers.visible_rows(view).to_vec();
     if !snapshot.manual_sort
         && snapshot

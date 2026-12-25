@@ -315,7 +315,7 @@ async fn managed_wrong_action(confirm: bool) -> Result<(), Error> {
                 sequence,
                 request.command_id,
                 wire::CommandStatus::Accepted,
-                &Reply::Preview(3).encode(),
+                &Reply::Preview(3).encode().ok_or("valid preview reply")?,
             )?,
         )
         .await?;
@@ -343,7 +343,7 @@ async fn managed_wrong_action(confirm: bool) -> Result<(), Error> {
             sequence,
             request.command_id,
             wire::CommandStatus::Accepted,
-            &body.encode(),
+            &body.encode().ok_or("valid reply")?,
         )?,
     )
     .await?;
@@ -622,6 +622,87 @@ fn rem01c_recovered_admission_dispatches_first_stash_read() -> Result<(), Error>
                 .command_type,
             COMMAND_TYPE_STASH_INTENT,
         );
+        drop(peer);
+        task.await?;
+        Ok(())
+    })
+}
+
+/// Admission refuses steps until it is initialized. A direct request in that window is not queued,
+/// so its caller must not wait for an answer; an arrow stays with the view and goes out afterwards.
+#[test]
+fn step_during_admission_is_refused_and_the_arrow_is_sent_afterwards() -> Result<(), Error> {
+    use crate::{input::StepDir, play::session_initialize::BEFORE_ADMISSION_INITIALIZED};
+    use oteryn_session::read_frame;
+    use std::time::Duration;
+    use wire::world_spatial::{StepDisposition, encode_step_result};
+    scenario(async {
+        let (session, mut peer) = wire_admission(1, &[6], None).await?;
+        let (link, commands, outbox) = play_channel();
+        let link = std::sync::Arc::new(link);
+        let start = oteryn_renderer::TileCoord::new(101, 200);
+        let mut view = crate::play::PlayView::new(start, 7, &[])?;
+
+        // The shell closes admission before it hands the link out, so an early arrow meets it.
+        outbox.begin_exchange_admission();
+        view.arrow(StepDir::East);
+        super::lane01_marks_tests::tick(&mut view, &link)?;
+        assert!(
+            !view.in_flight,
+            "a refused arrow must not wait for an answer"
+        );
+        assert_eq!(view.inputs.len(), 1, "a refused arrow must stay queued");
+
+        // Force a direct request into the window that a parallel worker can otherwise hit.
+        let (answer, accepted) = std::sync::mpsc::channel();
+        let early = link.clone();
+        BEFORE_ADMISSION_INITIALIZED.with(|hook| {
+            hook.replace(Some(Box::new(move || {
+                let _ = answer.send(early.try_ordered_step(StepDir::North));
+            })));
+        });
+        let task = tokio::spawn(run_session(session?, commands, outbox));
+        assert!(
+            tokio::time::timeout(Duration::from_secs(1), read_frame(&mut peer))
+                .await
+                .is_err(),
+            "a step refused during admission must not reach the wire"
+        );
+        assert!(!accepted.try_recv()?, "admission must refuse the step");
+
+        super::lane01_marks_tests::tick(&mut view, &link)?;
+        let frame = tokio::time::timeout(Duration::from_secs(2), read_frame(&mut peer))
+            .await
+            .map_err(|_| "the arrow pressed during admission was lost")??;
+        let step = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+        assert_eq!(step.command_type, 1);
+        assert_eq!(
+            wire::world_spatial::decode_step_intent(step.payload)
+                .map_err(oteryn_session::SessionError::WorldSpatial)?,
+            wire::world_spatial::StepDirection::East
+        );
+        let blocked = encode_step_result(StepDisposition::Blocked);
+        write_frame(
+            &mut peer,
+            &wire::encode_command_result(
+                1,
+                41,
+                step.command_id,
+                wire::CommandStatus::Accepted,
+                &blocked,
+            )?,
+        )
+        .await?;
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while view.in_flight {
+                super::lane01_marks_tests::tick(&mut view, &link)?;
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            Ok::<(), Error>(())
+        })
+        .await??;
+        assert_eq!(view.own(), start);
+        assert!(view.inputs.is_empty(), "the arrow must be sent once");
         drop(peer);
         task.await?;
         Ok(())

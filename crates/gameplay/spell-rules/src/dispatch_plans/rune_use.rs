@@ -5,10 +5,14 @@ use oteryn_gameplay_content::content::spell_data::{
     Carrier, Execution, SpellDefinition, SpellEffect,
 };
 
-/// The CrystalServer 3152 script limits ordinary healing to the caster.
+/// Narrow the ordinary healing rune target rule to the caster. The cast owner widens Ultimate
+/// Healing to `Any` once it has resolved a player target; that widening stays in force.
 pub fn target_rule(spell: &SpellDefinition) -> AllowedTargets {
     match spell.carrier {
         Carrier::Rune { item: 3152, .. } => AllowedTargets::SelfOnly,
+        Carrier::Rune { item: 3160, .. } if spell.allowed_targets != AllowedTargets::Any => {
+            AllowedTargets::SelfOnly
+        }
         _ => spell.allowed_targets,
     }
 }
@@ -69,7 +73,7 @@ pub fn selects_player_for_damage(spell: &SpellDefinition) -> bool {
 /// Rune families implemented by the admitted USE adapter. Geometry, source Item
 /// policy, World policy and payment remain qualified by the existing cast owner.
 pub fn direct_rune(spell: &SpellDefinition) -> bool {
-    if selects_player_for_damage(spell) {
+    if selects_player_for_damage(spell) || player_support_rune(spell) {
         return true;
     }
     match (&spell.carrier, &spell.execution) {
@@ -169,6 +173,7 @@ mod tests {
         for name in ["ultimate_healing_rune", "antidote_rune"] {
             let spell = test_source(&format!("candidate:spell/rune/{name}"));
             assert!(player_support_rune(&spell), "{name}");
+            assert!(direct_rune(&spell), "{name} must support tile-targeted USE");
         }
         for name in [
             "intense_healing_rune",
@@ -200,6 +205,22 @@ mod tests {
         assert!(!rule.allows(&target));
         target.creature = target.caster;
         assert!(rule.allows(&target));
+    }
+
+    #[test]
+    fn ultimate_healing_reaches_another_player_only_when_widened() {
+        use crate::target::{AllowedTargetsExt, CastTarget};
+
+        let mut spell = test_source("candidate:spell/rune/ultimate_healing_rune");
+        let target = CastTarget {
+            caster: 1,
+            creature: 2,
+            actor: String::new(),
+            master: None,
+        };
+        assert!(!target_rule(&spell).allows(&target));
+        spell.allowed_targets = AllowedTargets::Any;
+        assert!(target_rule(&spell).allows(&target));
     }
 
     #[test]

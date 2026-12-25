@@ -21,11 +21,13 @@ pub use death_reward::{
     CombatResourceLimitError, CommittedCorpseLoot, CreatureDeathBestiaryInput,
     CreatureDeathRewardAdmissionError, CreatureDeathRewardInput, CreatureDeathRewardOutcome,
     CreatureDeathRewardWithBestiaryOutcome, DeathGroundContext, DurabilitySession,
-    GAMEITEM01_CORPSE_CONTAINER_ENTRIES_MAX, ProjectedCreatureDeathFacts, RewardPrincipal,
-    RewardProgressionBinding, animus_mastery_bonus_basis_points, animus_mastery_experience,
+    GAMEITEM01_CORPSE_CONTAINER_ENTRIES_MAX, KillCorpse, ProjectedCreatureDeathFacts,
+    RecordedCorpseLoot, RewardPrincipal, RewardProgressionBinding,
+    animus_mastery_bonus_basis_points, animus_mastery_experience, bestiary_kill_is_credited,
     capture_projected_death_facts, check_corpse_container_capacity,
     check_inflight_loot_mint_capacity, check_reward_principal_count, loot_plan_seed,
-    settle_bosstiary, settle_creature_death_rewards, settle_creature_death_rewards_with_bestiary,
+    settle_boss_death_corpse, settle_bosstiary, settle_creature_death_rewards,
+    settle_creature_death_rewards_with_bestiary,
     settle_creature_death_rewards_with_party_experience,
 };
 #[allow(

@@ -6,6 +6,9 @@ use crate::content::channel_content_pin::ChannelContentPin;
 use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
 use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, MovementLocalPosition, NodeId};
 use crate::gameplay_transport::kill_reward::{DrainOutcome, KillSink};
+use crate::gameplay_transport::spell_premium_coordinator::{
+    SpellPremiumCoordinator, purchase_fixture,
+};
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::{
     QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTransition,
@@ -24,7 +27,12 @@ pub(super) fn scenario(name: &'static str, creature: &'static str) -> TestResult
                 .iter()
                 .find(|r| r.creature == format!("oteryn:creature.{creature}"))
                 .ok_or("source rule")?;
-            let h = Harness::create_with_admission_seed(admin, "srvenc_m24", false, false).await?;
+            // A voucher grants its addon only to a Character with a creation sex.
+            let h = if name == "rascoohan_journey" {
+                Harness::create_quest_reward(admin, "srvenc_m24", false).await?
+            } else {
+                Harness::create_with_admission_seed(admin, "srvenc_m24", false, false).await?
+            };
             let result = exercise(&h, rule, name).await;
             let cleanup = h.cleanup().await;
             result?;
@@ -52,6 +60,7 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
     let (controller, activated) = if matches!(
         mode,
         "overlordcr_ended_secondary_xp" | "overlordcr_live_conflict"
+            | "boss_rewards_plan_refusal" | "boss_rewards_overlord_support_cap"
     ) {
         use sha2::{Digest, Sha256};
 
@@ -75,6 +84,13 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
             .collect();
         crate::content::native_gameplay::test_support::try_activate_input(deps.admitted.world_id, &input)
             .map_err(debug)?
+    } else if mode == "rascoohan_unavailable_outfit" {
+        super::death_ml_loss_composed_fixtures::production_generation_with_cosmetics(
+            deps.admitted.world_id,
+            "content-1",
+            None,
+            br#"{"schema":"OTERYN_NATIVE_COSMETICS/v1","availability":"unavailable"}"#.to_vec(),
+        )?
     } else {
         super::death_ml_loss_composed_fixtures::production_generation_with_pin(
             deps.admitted.world_id,
@@ -88,7 +104,11 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
         mode,
         "overlordcr_ended_secondary_xp" | "overlordcr_ended_secondary_no_xp"
     );
-    let rewards = if matches!(mode, "overlordcr_rowless" | "overlordcr_ended_secondary_no_xp") {
+    let fire_fighter = matches!(mode, "q115_fire_fighter" | "q115_fire_fighter_rowless_atomic");
+    let fire_fighter_atomic = mode == "q115_fire_fighter_rowless_atomic";
+    let rewards = if fire_fighter_atomic
+        || matches!(mode, "overlordcr_rowless" | "overlordcr_ended_secondary_no_xp")
+    {
         &without_rewards
     } else {
         native.reward_table()
@@ -139,6 +159,13 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
         .install_companion_policies(&mut runtime)
         .map_err(debug)?;
     deps.runtime = tokio::sync::Mutex::new(runtime);
+    let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+    let premium = SpellPremiumCoordinator::new(
+        consumer,
+        Some(clock),
+        Some(activation),
+        Some(h.root.clone()),
+    );
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(generation);
     let catalogue = load_embedded_quest_state("content-1")
@@ -321,6 +348,7 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
                 lease_generation: fence.character_lease_generation,
                 position,
                 dealt_damage: true,
+protected_victory: None,
                 top_damage_character: imported_predecessor
                     .then_some(*fence.character_id.as_bytes()),
             }),
@@ -351,7 +379,8 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
     owner.refresh_quest_session(session, false).await;
     // Both peers are independently admitted durable Characters in this Channel.
     // Member one damages the boss; member two only stands nearby.
-    let nomad = rule.creature == "oteryn:creature.nomad";
+    let party_case = rule.creature == "oteryn:creature.nomad" || mode=="herald_shared_party_at_death";
+    let solo = rule.top_damage_only || mode=="srvenc_m24_postgres_herald_top_damage";
     let left_party = mode == "nomad_excludes_former_member_with_stale_top_damage_roster";
     let kicked_by_leader = mode == "nomad_excludes_member_kicked_by_leader";
     let shared_xp_disabled = mode == "nomad_respects_leader_disabling_shared_xp";
@@ -361,7 +390,7 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
     let leader_changed_party = kicked_by_leader || shared_xp_disabled;
     let mut death_peers = Vec::new();
     let mut lesser_contributor = None;
-    let peer_source = if nomad || rule.creature.ends_with("_overlord") || rule.top_damage_only {
+    let peer_source = if party_case || fire_fighter || mode == "rascoohan_journey" || rule.top_damage_only || rule.creature.ends_with("_overlord") || solo {
         Some(super::house_transfer_fixtures::RecoverySource::start(h).await?)
     } else {
         None
@@ -370,8 +399,10 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
         use crate::gameplay_transport::connection::{
             AdmittedSession, FirstEntryOutcome, SessionContinuity,
         };
-        let peer_count = if rule.top_damage_only {
+        let peer_count = if solo {
             1
+        } else if mode == "boss_rewards_overlord_support_cap" {
+            16
         } else if mode == "overlordcr_seventeen" {
             17u8
         } else if leader_changed_party {
@@ -434,7 +465,7 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
                 owner.progression_binding(peer_session).is_some(),
                 "peer completed progression admission"
             );
-            if nomad {
+            if party_case {
                 super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
                     h, &owner, &peer, &seeds, member,
                 )
@@ -467,7 +498,7 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
                 owner.refresh_quest_session(peer_session, false).await;
             }
             let peer_character = *fence.character_id.as_bytes();
-            if rule.top_damage_only {
+            if solo {
                 // This actor contributes to durable XP settlement but cannot earn Herald credit.
                 lesser_contributor = Some((
                     peer_actor,
@@ -480,7 +511,7 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
             }
         }
     }
-    if nomad {
+    if party_case {
         // The World owner has committed the toggle, while both killing-Channel
         // projections below still reflect the earlier shared-XP roster.
         let mut tx = h.pool.begin().await?;
@@ -574,9 +605,13 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
     let (actual_kills, batch_size) = if repeat_jaul {
         // The repeat death must capture the already-updated quest snapshot.
         (2, 1)
+    } else if mode == "boss_rewards_plan_refusal" {
+        (2, 2)
     } else {
         (if kills == 20 { 21 } else { 1 }, 2)
     };
+    let mut refused_entry = None;
+    let mut successor_death = None;
     // Two deaths share each frozen quest snapshot. A preceding counter increment
     // must not invalidate the next queued death from the same admitted mission run.
     for batch in (0..actual_kills).step_by(batch_size) {
@@ -605,7 +640,7 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
             let lease = runtime
                 .bound_attacker_lease(actor, session)
                 .map_err(debug)?;
-            if nomad {
+            if party_case {
                 use crate::foundation::{PartyMemberSnapshot, PartyPresence, PartySnapshot};
 
                 let character = *lease.character_id().as_bytes();
@@ -691,11 +726,20 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
                     .map_err(debug)?;
                 health -= prime;
             }
-            let damaging_peers = if mode == "overlordcr_seventeen" {
-                16
-            } else {
-                1
+            let damaging_peers = match mode {
+                "overlordcr_seventeen" => 16,
+                "boss_rewards_overlord_support_cap" => 0,
+                "boss_rewards_plan_refusal" if ordinal == 0 => 0,
+                _ => 1,
             };
+            if mode == "boss_rewards_overlord_support_cap" {
+                queue.boss_damage_received(&runtime, target, actor, session, 1, 1);
+                for (index, &(peer_actor, peer_session, _)) in death_peers.iter().enumerate() {
+                    queue.boss_damage_received(
+                        &runtime, target, peer_actor, peer_session, u64::try_from(index)? + 2, 1,
+                    );
+                }
+            }
             for (peer_actor, peer_session, _) in death_peers.iter().take(damaging_peers) {
                 runtime
                     .borrow_exact_actor_commit_at(now)
@@ -789,6 +833,35 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
                     Some(observed),
                 );
             }
+            if mode == "boss_rewards_overlord_support_cap" || (mode == "boss_rewards_plan_refusal" && ordinal == 0) {
+                use crate::gameplay_transport::kill_reward::{AppendOutcome, TakeOutcome};
+                let TakeOutcome::Taken(taken) = queue.take(session, lease.generation()) else {
+                    return Err("captured Overlord queue head".into());
+                };
+                let entry = taken.entry().ok_or("captured Overlord death")?;
+                let frozen = entry.boss_reward.as_ref().ok_or("admitted private rewards")?;
+                if mode == "boss_rewards_overlord_support_cap" {
+                    let mut received = frozen.participants.iter()
+                        .map(|participant| participant.contribution.damage_received)
+                        .collect::<Vec<_>>();
+                    received.sort_unstable();
+                    assert_eq!(received, (1..=17).collect::<Vec<_>>());
+                } else {
+                    assert!(runtime.corpse_projection_pinned(target));
+                    let mut entry = entry.clone();
+                    let frozen = entry.boss_reward.as_mut().ok_or("frozen rewards")?;
+                    Arc::make_mut(&mut frozen.reward).loot_table_ref = None;
+                    refused_entry = Some(entry.clone());
+                    taken.finish();
+                    assert!(matches!(queue.append(entry), AppendOutcome::Queued));
+                }
+            }
+            if mode == "boss_rewards_plan_refusal" && ordinal == 1 {
+                let receipt = runtime.borrow_combat_death().committed_lethal_receipt(target).map_err(debug)?;
+                successor_death = Some(crate::gameplay_transport::kill_reward::personal_death_id(
+                    receipt.statistics_death_key().map_err(debug)?,
+                ));
+            }
             if repeat_jaul {
                 use crate::gameplay_transport::kill_reward::TakeOutcome;
                 let TakeOutcome::Taken(taken) = queue.take(session, lease.generation()) else {
@@ -848,7 +921,7 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
                     },
                 ];
                 let recipients =
-                    quest_batch3_c::capture(&runtime, entry, true, snapshots.iter().cloned());
+                    quest_batch3_c::capture(&runtime, entry, true, None, snapshots.iter().cloned());
                 assert_eq!(
                     recipients.len(),
                     1,
@@ -857,7 +930,7 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
                 assert_eq!(recipients[0].actor, actor);
                 assert_eq!(recipients[0].character, *lease.character_id().as_bytes());
                 assert!(
-                    quest_batch3_c::capture(&runtime, entry, false, snapshots.into_iter())
+                    quest_batch3_c::capture(&runtime, entry, false, None, snapshots.into_iter())
                         .is_empty(),
                     "a lethal fallback is not the present most-damage player"
                 );
@@ -956,6 +1029,67 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
                 .execute(&h.pool)
                 .await?;
         }
+        if fire_fighter_atomic {
+            sqlx::raw_sql(
+                "CREATE SEQUENCE q115_grant_attempt;
+                 CREATE FUNCTION q115_refuse_second_grant() RETURNS trigger LANGUAGE plpgsql AS $$
+                 BEGIN
+                   IF nextval('q115_grant_attempt') = 2 THEN
+                     RAISE EXCEPTION 'q115 second grant failed' USING ERRCODE='23514';
+                   END IF;
+                   RETURN NEW;
+                 END $$;
+                 CREATE TRIGGER q115_refuse_second_grant BEFORE INSERT
+                   ON game_account_appearance_unlock_receipts FOR EACH ROW
+                   WHEN (NEW.unlock_key='oteryn:outfit.fire_fighter/quest-grant/0')
+                   EXECUTE FUNCTION q115_refuse_second_grant();",
+            ).execute(&h.pool).await?;
+            assert_eq!(owner.drain_kill_rewards(drain_session).await, DrainOutcome::Deferred);
+            let attempts: i64 = sqlx::query_scalar("SELECT last_value FROM q115_grant_attempt")
+                .fetch_one(&h.pool).await?;
+            assert_eq!(attempts, 2, "the failure followed the first recipient's write");
+            let counts: (i64, i64) = sqlx::query_as(
+                "SELECT
+                    (SELECT count(*) FROM game_account_appearance_unlock_receipts WHERE unlock_key=$1),
+                    (SELECT count(*) FROM game_account_appearance_unlocks WHERE unlock_key=$1)",
+            )
+            .bind("oteryn:outfit.fire_fighter/quest-grant/0")
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(counts, (0, 0), "every receipt and unlock rolled back");
+            sqlx::query("DROP TRIGGER q115_refuse_second_grant ON game_account_appearance_unlock_receipts")
+                .execute(&h.pool).await?;
+        }
+        if mode == "nrwicked_arbaziloth_outfit_fault" {
+            sqlx::raw_sql(
+                "CREATE SEQUENCE arbaziloth_outfit_attempt;
+                 CREATE FUNCTION refuse_arbaziloth_outfit() RETURNS trigger LANGUAGE plpgsql AS $$
+                 BEGIN
+                   PERFORM nextval('arbaziloth_outfit_attempt');
+                   RAISE EXCEPTION 'injected Fiend Slayer receipt failure' USING ERRCODE='23514';
+                 END $$;
+                 CREATE TRIGGER refuse_arbaziloth_outfit BEFORE INSERT
+                   ON game_account_appearance_unlock_receipts FOR EACH ROW
+                   WHEN (NEW.unlock_key='oteryn:outfit.fiend_slayer/quest-grant/0')
+                   EXECUTE FUNCTION refuse_arbaziloth_outfit();",
+            ).execute(&h.pool).await?;
+            assert_eq!(owner.drain_kill_rewards(drain_session).await, DrainOutcome::Deferred);
+            let attempted: bool = sqlx::query_scalar("SELECT is_called FROM arbaziloth_outfit_attempt")
+                .fetch_one(&h.pool).await?;
+            assert!(attempted, "the first clear reached the outfit receipt");
+            let counts: (i64, i64, i64) = sqlx::query_as(
+                "SELECT
+                    (SELECT count(*) FROM game_character_quest_tracks WHERE track_key=$1 AND value >= 2),
+                    (SELECT count(*) FROM game_account_appearance_unlock_receipts WHERE unlock_key=$2),
+                    (SELECT count(*) FROM game_account_appearance_unlocks WHERE unlock_key=$2)",
+            )
+            .bind("oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/kill_arbaziloth/questline")
+            .bind("oteryn:outfit.fiend_slayer/quest-grant/0")
+            .fetch_one(&h.pool).await?;
+            assert_eq!(counts, (0, 0, 0), "the first clear and its outfit roll back together");
+            sqlx::query("DROP TRIGGER refuse_arbaziloth_outfit ON game_account_appearance_unlock_receipts")
+                .execute(&h.pool).await?;
+        }
         let drained = owner.drain_kill_rewards(drain_session).await;
         if drained != DrainOutcome::Drained {
             let roots: Vec<(String, String)> = sqlx::query_as(
@@ -973,6 +1107,37 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
             );
         }
         assert_eq!(drained, DrainOutcome::Drained);
+        if mode == "boss_rewards_overlord_support_cap" {
+            assert!(!queue.has_session(drain_session));
+            let census: (i32, i32) = sqlx::query_as(
+                "SELECT participant_count, eligible_count FROM game_boss_reward_deaths",
+            ).fetch_one(&h.pool).await?;
+            assert_eq!(census, (17, 16));
+            let recipients: Vec<Vec<u8>> = sqlx::query_scalar(
+                "SELECT uuid_send(character_id) FROM game_character_boss_reward_chests ORDER BY character_id",
+            ).fetch_all(&h.pool).await?;
+            let mut expected = std::iter::once(id(41).to_vec())
+                .chain(death_peers[1..].iter().map(|(_, _, character)| character.to_vec()))
+                .collect::<Vec<_>>();
+            expected.sort();
+            assert_eq!(recipients, expected);
+            return Ok(());
+        }
+        if let Some(entry) = refused_entry.take() {
+            use crate::gameplay_transport::kill_reward::AppendOutcome;
+            assert!(!queue.has_session(drain_session));
+            assert!(!owner.runtime.lock().await.corpse_projection_pinned(entry.target));
+            assert!(matches!(queue.append(entry), AppendOutcome::Duplicate));
+            let committed: Vec<Vec<u8>> = sqlx::query_scalar(
+                "SELECT uuid_send(death_id) FROM game_boss_reward_deaths",
+            ).fetch_all(&h.pool).await?;
+            assert_eq!(committed, vec![successor_death.ok_or("second death")?.to_vec()]);
+            let counts: (i64, i64) = sqlx::query_as(
+                "SELECT (SELECT count(*) FROM game_boss_death_settlements), (SELECT count(*) FROM game_character_boss_reward_chests)",
+            ).fetch_one(&h.pool).await?;
+            assert_eq!(counts, (1, 2));
+            return Ok(());
+        }
         if ended_secondary {
             assert!(!queue.has_session(drain_session), "the settled death leaves the queue");
             let (xp, chests, deaths): (i64, i64, i64) = sqlx::query_as(
@@ -1060,6 +1225,46 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
         owner.drain_kill_rewards(drain_session).await,
         DrainOutcome::Drained
     );
+    if let Some(reward) = &rule.outfit_reward {
+        let grants: Vec<Vec<u8>> = sqlx::query_scalar(
+            "SELECT uuid_send(granting_character_id) FROM game_account_appearance_unlock_receipts
+             WHERE unlock_key=$1 AND source_kind='quest' ORDER BY granting_character_id",
+        )
+        .bind(reward.grant_key(0))
+        .fetch_all(&h.pool)
+        .await?;
+        let unlocks: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_account_appearance_unlocks WHERE unlock_key=$1",
+        )
+        .bind(reward.grant_key(0))
+        .fetch_one(&h.pool)
+        .await?;
+        if mode == "rascoohan_unavailable_outfit" {
+            assert!(grants.is_empty());
+            assert_eq!(unlocks, 0);
+            let progress: (i64, i64) = sqlx::query_as(
+                "SELECT (SELECT count(*) FROM game_character_quest_tracks WHERE track_key=$1),
+                        (SELECT count(*) FROM game_character_quest_receipts WHERE transition_key=$2)",
+            )
+            .bind(&rule.effects[0].track)
+            .bind(&rule.transition)
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(progress, (0, 0), "missing appearance mapping rolls back death credit");
+            return Ok(());
+        }
+        assert_eq!(grants, [id(41).to_vec(), death_peers[0].2.to_vec()]);
+        assert_eq!(unlocks, 2, "one base entitlement per damaging account");
+        // Both source addons are Premium outfits.
+        owner.premium_coordinator = Some(&premium);
+        owner.admit_premium(id(40), session);
+        redeem_rascoohan_addons(h, &owner, actor, session).await?;
+    }
+    if fire_fighter {
+        let mut expected = vec![id(41).to_vec(), death_peers[0].2.to_vec()];
+        expected.sort_unstable();
+        assert_eq!(fire_fighter_grants(h).await?, expected, "both damagers and no observer");
+    }
     for effect in &rule.effects {
         let value:Option<i64>=sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2")
             .bind(id(41).as_slice()).bind(&effect.track).fetch_optional(&h.pool).await?;
@@ -1086,8 +1291,8 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
     for (index, (_, _, character)) in death_peers.iter().enumerate() {
         let value: Option<i64> = sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2")
             .bind(character.as_slice()).bind(&rule.effects[0].track).fetch_optional(&h.pool).await?;
-        if nomad {
-            let before = seeds.first().ok_or("Nomad mission predecessor")?.1;
+        if party_case {
+            let before = seeds.first().ok_or("Party mission predecessor")?.1;
             assert_eq!(
                 value,
                 if index == 0
@@ -1101,7 +1306,7 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
                 } else {
                     rule.effects[0].set
                 },
-                "Nomad credits the idle party member and excludes the damaging outsider (peer {index})",
+                "The source party rule credits the idle party member and excludes the damaging outsider (peer {index})",
             );
             continue;
         }
@@ -1223,6 +1428,19 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
 }
 
 
+async fn fire_fighter_grants(h: &Harness) -> TestResult<Vec<Vec<u8>>> {
+    Ok(sqlx::query_scalar(
+        "SELECT uuid_send(receipt.granting_character_id)
+         FROM game_account_appearance_unlock_receipts AS receipt
+         JOIN game_account_appearance_unlocks AS unlock
+           USING (account_id, unlock_key, grant_occurrence_id)
+         WHERE receipt.unlock_key='oteryn:outfit.fire_fighter/quest-grant/0'
+         ORDER BY receipt.granting_character_id",
+    )
+    .fetch_all(&h.pool)
+    .await?)
+}
+
 async fn seed_conflicting_overlord_receipt(
     h: &Harness,
     rule: &source_deaths::Rule,
@@ -1266,5 +1484,61 @@ async fn seed_conflicting_overlord_receipt(
     .bind(&rule.quest).bind(&rule.effects[0].track).execute(&mut *tx).await?;
     assert_eq!(inserted.rows_affected(), 1);
     tx.commit().await?;
+    Ok(())
+}
+
+async fn redeem_rascoohan_addons(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+) -> TestResult {
+    use crate::gameplay_transport::{
+        connection::{FreshAdmissionAuthority, UseCommand},
+        item_view::ItemKey,
+    };
+    use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, UseTarget};
+    use std::num::NonZeroU64;
+
+    let vouchers = [
+        ("oteryn:item.tibia.i35595", "oteryn:item-grant.outfit.1371-1372.addon1"),
+        ("oteryn:item.tibia.i35695", "oteryn:item-grant.outfit.1371-1372.addon2"),
+    ];
+    super::item_look_fixtures::seed_main_backpack(h, &vouchers.map(|(item, _)| (item, 1))).await?;
+    for (offset, (_, grant)) in vouchers.into_iter().enumerate() {
+        let fence = super::death_ml_loss_composed_fixtures::current_fence(owner, session).await?;
+        let ordinal = u64::try_from(offset)?;
+        let result = owner
+            .use_event_item(
+                actor,
+                UseCommand {
+                    game_session_id: session,
+                    command_id: 100 + ordinal,
+                    item_fence: Some(fence.item_fence()),
+                },
+                UseIntent {
+                    target: UseTarget::Item(NonZeroU64::new(2 + ordinal).ok_or("item handle")?),
+                    use_with: None,
+                    use_with_map_item: None,
+                    use_with_position: None,
+                },
+                Some(ItemKey::Instance(id(71 + u8::try_from(offset)?))),
+                false,
+            )
+            .await
+            .map_err(debug)?
+            .ok_or("voucher use result")?;
+        assert_eq!(result.disposition, UseDisposition::Committed);
+        let unlocked: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM game_account_appearance_unlocks u
+              JOIN game_character_roots c USING (account_id)
+              WHERE c.character_id=encode($1,'hex')::uuid AND u.unlock_key=$2)",
+        )
+        .bind(id(41).as_slice())
+        .bind(grant)
+        .fetch_one(&h.pool)
+        .await?;
+        assert!(unlocked, "voucher grants its account addon");
+    }
     Ok(())
 }

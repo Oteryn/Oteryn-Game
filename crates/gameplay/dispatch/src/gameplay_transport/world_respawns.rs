@@ -1,5 +1,5 @@
 //! Wake/mutex composition for the World-owned, session-independent respawn job.
-use super::{ComposedFreshAdmission, operator_event};
+use super::{ComposedFreshAdmission, connection, cyclopedia, operator_event};
 use crate::foundation::RuntimeScopeRefV1;
 use crate::foundation::owner_timer::{OwnerClock, SemanticTimeMicros};
 use crate::monster_owner_cycle::respawn_job::{MonsterRespawnJob, RespawnExit};
@@ -9,6 +9,12 @@ use sqlx::types::Uuid;
 
 #[path = "world_respawns/elemental.rs"]
 pub(super) mod elemental;
+#[path = "world_respawns/night_cycle.rs"]
+pub(super) mod night_cycle;
+#[path = "world_respawns/raven_herb.rs"]
+pub(super) mod raven_herb;
+pub(super) mod secret_chamber_blooms;
+pub(super) mod timira_water;
 
 pub(super) trait RespawnWake: OwnerClock {
     fn sleep_until(&self, due: SemanticTimeMicros) -> impl Future<Output = ()> + Send;
@@ -45,21 +51,40 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         shutdown: &CancellationToken,
     ) -> (&'static str, RespawnExit) {
-        // A busy durability holder is transient; never stop the world's existing spawn loop.
+        // The boost enriches kills. A refused draw must leave the spawn owner runnable.
+        if stopping_first(
+            self.root
+                .with_background_operation(self.initialize_daily_boost()),
+            shutdown,
+        )
+        .await
+        .is_none()
+        {
+            return ("unknown", RespawnExit::Shutdown);
+        }
+
+        // A permanent refusal keeps the loop, as an operator can still repair the stored World,
+        // but names itself once: until it is repaired this Channel spawns nothing.
+        let mut reported = None;
         loop {
             let Some(initialized) = stopping_first(
-                self.root.with_background_operation(async {
-                    self.initialize_daily_boost().await?;
-                    self.initialize_cyclopedia_respawn().await
-                }),
+                self.root
+                    .with_background_operation(self.initialize_cyclopedia_respawn()),
                 shutdown,
             )
             .await
             else {
                 return ("unknown", RespawnExit::Shutdown);
             };
-            if initialized.is_ok() {
-                break;
+            match initialized {
+                Ok(()) => break,
+                Err(cyclopedia::RespawnInitRefusal::Permanent(reason))
+                    if reported != Some(reason) =>
+                {
+                    reported = Some(reason);
+                    connection::report_permanent_admission_failure("world_respawns", reason);
+                }
+                Err(_) => {}
             }
             if stopping_first(
                 tokio::time::sleep(std::time::Duration::from_secs(1)),
@@ -72,14 +97,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         let ordinary = async {
+            let mut night_cycle = night_cycle::NightCycle::default();
             drive(
                 &self.runtime,
                 &MonotonicRespawnWake::from_origin(self.clock_origin),
                 shutdown,
+                |runtime, utc_ms| night_cycle.tick_stag(self, runtime, utc_ms),
+                self.bundle_map(),
             )
             .await
         };
         tokio::pin!(ordinary);
+        let trial = self.refresh_competitive_respawn(shutdown);
+        tokio::pin!(trial);
         let bosses = self.run_boss_spawns(shutdown);
         tokio::pin!(bosses);
         let echoes = self.run_echo_wardens(shutdown);
@@ -90,6 +120,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         tokio::pin!(raids);
         std::future::poll_fn(|cx| {
             use std::task::Poll;
+            if trial.as_mut().poll(cx).is_ready() {
+                return Poll::Ready(("ordinary", RespawnExit::Shutdown));
+            }
             let (owner, exit) = if let Poll::Ready(exit) = raids.as_mut().poll(cx) {
                 ("raids", exit)
             } else if let Poll::Ready(exit) = soulpits.as_mut().poll(cx) {
@@ -119,11 +152,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .await
     }
 
+    async fn refresh_competitive_respawn(&self, shutdown: &CancellationToken) {
+        let mut timer = tokio::time::interval(std::time::Duration::from_secs(15));
+        timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        while stopping_first(timer.tick(), shutdown).await.is_some() {
+            let load = self
+                .root
+                .with_background_operation(self.root.competitive_quest_respawn(self.world_id));
+            let Some(result) = stopping_first(load, shutdown).await else {
+                return;
+            };
+            if let Ok(modifier) = result {
+                let modifier = modifier.and_then(|(rate, expiry)| {
+                    let now = crate::world_clock::now_utc_ms()?;
+                    let expires = u64::try_from(expiry).ok()?.checked_mul(1000)?;
+                    let remaining = expires.checked_sub(now)?;
+                    let deadline = std::time::Instant::now()
+                        .checked_add(std::time::Duration::from_millis(remaining))?;
+                    Some((rate, deadline))
+                });
+                let Some(mut runtime) = stopping_first(self.runtime.lock(), shutdown).await else {
+                    return;
+                };
+                let _ = runtime.install_competitive_respawn(modifier);
+            }
+        }
+    }
+
     pub(super) async fn boss_spawn_pass(
         &self,
         timers: &mut std::collections::BTreeMap<String, Option<tokio::time::Instant>>,
     ) -> Result<bool, RespawnExit> {
-        use crate::durability::boss_encounter::{BossClockClaim, BossClockError, BossClockKey};
+        use crate::durability::boss_encounter::{BossClockClaim, BossClockKey};
         let mut checked_all = true;
         let (binding, spawns) = {
             let runtime = self.runtime.lock().await;
@@ -134,6 +194,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(channel) = binding.channel_id() else {
             return Ok(true);
         };
+        self.drain_released_boss_clocks().await;
         let count = spawns.len() + 2;
         let start = self.background_start("boss-turn", count);
         for index in (start..count).chain(0..start) {
@@ -226,9 +287,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     );
                 }
                 Ok(BossClockClaim::CompareFailed) => {}
-                Err(BossClockError::Unavailable(error)) if error.is_holder_unavailable() => {
-                    // This operation emits RootNotReady at pass acquisition, before
-                    // any transaction begins. Normal holder contention is safe to retry.
+                Err(error) if error.retryable_activation() => {
                     checked_all = false;
                 }
                 Err(_) => {
@@ -332,6 +391,11 @@ pub(super) async fn drive(
     runtime: &tokio::sync::Mutex<crate::foundation::ChannelRuntimeV1>,
     wake: &impl RespawnWake,
     shutdown: &CancellationToken,
+    mut drive_world_population: impl FnMut(
+        &mut crate::foundation::ChannelRuntimeV1,
+        Option<u64>,
+    ) -> Result<(), RespawnExit>,
+    map: Option<&crate::map::boot::BundleMap>,
 ) -> RespawnExit {
     let mut installed: Option<(ScopeRuntimeAssignmentBinding, MonsterRespawnJob)> = None;
     loop {
@@ -367,9 +431,25 @@ pub(super) async fn drive(
                 *previous = binding;
             }
             let now = wake.now().get();
-            job.pass(&mut runtime, now, wake.world_clock_utc_ms())?;
-            job.next_owner_window(now)
-                .ok_or(RespawnExit::ClockExhausted)
+            let world_time = wake.world_clock_utc_ms();
+            job.pass(&mut runtime, now, world_time)?;
+            drive_world_population(&mut runtime, world_time)?;
+            let mut next = job
+                .next_owner_window(now)
+                .ok_or(RespawnExit::ClockExhausted)?;
+            if let Some(map) = map.filter(|_| binding.channel_id().is_some()) {
+                raven_herb::sync(map, world_time);
+                for delay_ms in [
+                    secret_chamber_blooms::sync(map, world_time),
+                    timira_water::sync(&runtime, map, world_time),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    next = next.min(now.saturating_add(delay_ms.saturating_mul(1_000)));
+                }
+            }
+            Ok(next)
         };
         let Some(result) = stopping_first(pass, shutdown).await else {
             return RespawnExit::Shutdown;

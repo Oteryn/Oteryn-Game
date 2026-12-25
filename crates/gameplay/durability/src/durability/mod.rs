@@ -1,5 +1,20 @@
 //! PostgreSQL-backed durability and native world adapters.
 
+// Declared before every module so all of them can name it.
+/// The `build_binding` column for the build projection aliased `b`: the binding of the receipt
+/// `b.last_build_occurrence_id` names, or, when that receipt is an admin correction (which keeps
+/// the encoding and binds only its intent digest), of the newest earlier build receipt.
+macro_rules! durable_build_binding_column {
+    () => {
+        "(SELECT mr.command_binding FROM game_character_build_receipts lr \
+          CROSS JOIN LATERAL (SELECT er.command_binding FROM game_character_build_receipts er \
+            WHERE er.character_id = lr.character_id AND er.cause <> 'admin_correction' \
+              AND er.committed_character_revision <= lr.committed_character_revision \
+            ORDER BY er.committed_character_revision DESC LIMIT 1) mr \
+          WHERE lr.build_occurrence_id = b.last_build_occurrence_id) AS build_binding"
+    };
+}
+
 include!("core_modules.rs");
 
 // Keep sorted by module name; insert in order, never append.
@@ -15,6 +30,7 @@ pub mod boss_difficulty;
 pub mod boss_encounter;
 pub mod boss_pity;
 pub mod cake_event;
+pub mod channel_batch;
 pub mod channel_switch;
 pub mod character_condition_snapshot;
 pub mod character_hazard;
@@ -35,6 +51,7 @@ pub mod dawnport_departure;
 pub mod endgame_terminal;
 mod event_instances;
 pub mod exercise_training;
+pub mod experience_gate;
 pub mod field_removal;
 pub mod guild_chat;
 #[cfg(feature = "test-support")]
@@ -50,7 +67,12 @@ pub mod inspection;
 pub mod inventory_capacity;
 pub mod item_rotate;
 pub mod journal;
+pub mod kill_picture;
+pub mod login_entry_state;
+pub mod login_position;
+pub mod login_reads;
 pub mod mail_text_policy;
+pub mod monster_turn_facts;
 #[allow(dead_code)]
 pub mod native_world_items;
 #[allow(dead_code)]
@@ -69,12 +91,16 @@ pub mod quest_world_callback;
 pub mod raid_runner;
 pub mod raid_schedule;
 pub mod sanction_record;
+pub mod server_save_sweep;
+pub mod session_end;
 pub mod staff;
 pub mod stag_beaks;
+mod store_hunting_xp;
 pub mod support_intake;
 pub mod task_board;
 pub mod terrain_tool;
 pub mod tibiadrome;
+pub mod torch_lifecycle;
 pub mod tutorial_viola;
 pub mod vip;
 pub mod vip_presence;

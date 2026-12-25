@@ -7,7 +7,7 @@ use super::item_transfer::{
     CurrentCharacterItemFence, ItemWeightLookup, observe_transfer_capacity_centi_oz,
 };
 use super::runtime_scope_assignment::NodeIncarnationProof;
-use super::{DurabilityError, DurabilityRoot};
+use super::{DurabilityError, DurabilityRoot, SqlxFailureClass};
 
 impl DurabilityRoot {
     /// `(capacity, carried)` in centi-oz under the session's current item fence. `None` when the
@@ -25,7 +25,8 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut context = weights;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, weights| {
                 Box::pin(async move {
                     let weights: &dyn ItemWeightLookup = *weights;
@@ -65,5 +66,12 @@ impl DurabilityRoot {
                 })
             })
             .await
+            .map_err(|error| match error {
+                // This observation is read-only, so callers can retry after SQL yields.
+                DurabilityError::Database(SqlxFailureClass::RetryableStatement) => {
+                    DurabilityError::HolderBusy(super::HolderBusy::deadline())
+                }
+                error => error,
+            })
     }
 }

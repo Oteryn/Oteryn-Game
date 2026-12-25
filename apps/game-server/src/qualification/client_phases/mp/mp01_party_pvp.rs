@@ -44,26 +44,34 @@ pub(super) async fn run(
     } else {
         &profile
     };
-    let (mut bots, setup) = tokio::time::timeout(
+    // The bots stay owned here, so a timed-out admission is still released below.
+    let mut bots = Vec::new();
+    let setup = tokio::time::timeout(
         Duration::from_secs(180),
-        bots::connect_bots(&[
-            (core, 0, Some("knight")),
-            (packets, 0, Some("druid")),
-            (packets, 1, Some("paladin")),
-            (core, 1, None),
-        ]),
+        bots::connect_into(
+            &[
+                (core, 0, Some("knight")),
+                (packets, 0, Some("druid")),
+                (packets, 1, Some("paladin")),
+                (core, 1, None),
+            ],
+            &mut bots,
+        ),
     )
     .await
-    .unwrap_or_else(|_| (Vec::new(), Err("MP01 admission/provision deadline".into())));
+    .unwrap_or_else(|_| Err("MP01 admission/provision deadline".into()));
     // Keep the exact source error in the step rather than translating it into an incomplete row.
     let ready = check("admissions", setup, &mut failures);
     let profiled = ready
         && check(
             "profiles",
             bounded("profiles", 30, async {
-                let (victim, party_members) = bots.split_last_mut().ok_or("MP01 victim missing")?;
-                profiles(party_members, &["knight", "druid", "paladin"]).await?;
-                starter::check_profile(victim, Some(birth)).await
+                let victim = bots.len().checked_sub(1).ok_or("MP01 victim missing")?;
+                profiles(&mut bots, &["knight", "druid", "paladin"]).await?;
+                bots::with_live_peers(&mut bots, victim, async |bot| {
+                    starter::check_profile(bot, Some(birth)).await
+                })
+                .await
             })
             .await,
             &mut failures,
@@ -213,36 +221,44 @@ async fn bounded<T>(
 }
 
 async fn profiles(bots: &mut [Bot<'_, '_>], vocations: &[&str]) -> TestResult {
-    for (bot, &vocation) in bots.iter_mut().zip(vocations) {
-        let view = tab(bot, character::CharacterTab::GeneralStats).await?;
-        let expected =
-            character::vocation_id(vocation).ok_or("MP01 vocation has no protocol id")?;
-        if view.vocation_id != Some(expected)
-            || view.general.as_ref().is_none_or(|stats| stats.level != 100)
-        {
-            return Err(format!(
-                "MP01 role={} expected={vocation} vocation_id={:?} stats={:?}",
-                bot.name, view.vocation_id, view.general
-            )
-            .into());
-        }
-        let mut database = sqlx::PgConnection::connect(bot.pair.url).await?;
-        let stored: String = sqlx::query_scalar("SELECT vocation FROM game_character_build_state WHERE character_id=encode($1,'hex')::uuid")
-            .bind(bot.character.as_slice()).fetch_one(&mut database).await?;
-        database.close().await?;
-        if stored != vocation {
-            return Err(format!(
-                "MP01 role={} PG vocation={stored};expected={vocation}",
-                bot.name
-            )
-            .into());
-        }
-        evidence(&format!(
-            "MP_CHECK MP01 profile-view PASS participant={} vocation={vocation} level={:?} PG_vocation={stored}",
-            bot.name,
-            view.general.as_ref().map(|stats| stats.level)
-        ));
+    for (index, &vocation) in vocations.iter().enumerate() {
+        bots::with_live_peers(bots, index, async |bot| profile_view(bot, vocation).await).await?;
     }
+    Ok(())
+}
+
+async fn profile_view(bot: &mut Bot<'_, '_>, vocation: &str) -> TestResult {
+    let view = tab(bot, character::CharacterTab::GeneralStats).await?;
+    let expected = character::vocation_id(vocation).ok_or("MP01 vocation has no protocol id")?;
+    if view.vocation_id != Some(expected)
+        || view.general.as_ref().is_none_or(|stats| stats.level != 100)
+    {
+        return Err(format!(
+            "MP01 role={} expected={vocation} vocation_id={:?} stats={:?}",
+            bot.name, view.vocation_id, view.general
+        )
+        .into());
+    }
+    let mut database = sqlx::PgConnection::connect(bot.pair.url).await?;
+    let stored: String = sqlx::query_scalar(
+        "SELECT vocation FROM game_character_build_state WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(bot.character.as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    database.close().await?;
+    if stored != vocation {
+        return Err(format!(
+            "MP01 role={} PG vocation={stored};expected={vocation}",
+            bot.name
+        )
+        .into());
+    }
+    evidence(&format!(
+        "MP_CHECK MP01 profile-view PASS participant={} vocation={vocation} level={:?} PG_vocation={stored}",
+        bot.name,
+        view.general.as_ref().map(|stats| stats.level)
+    ));
     Ok(())
 }
 
@@ -251,15 +267,39 @@ async fn party_journey(bots: &mut [Bot<'_, '_>], world: &BundleWorld) -> TestRes
         bots::approach(bots, 0, peer, world, false).await?;
         bots::invite_accept(bots, 0, peer).await?;
     }
-    let mut expected = bots[..3]
-        .iter()
-        .map(|b| b.name.as_str())
-        .collect::<Vec<_>>();
+    {
+        let (outside, members) = bots.split_last_mut().ok_or("MP01 non-member missing")?;
+        super::observations::while_servicing_liveness(party_views(members), async || {
+            bots::pump(std::slice::from_mut(outside)).await.map(|_| ())
+        })
+        .await??;
+    }
+    // The fourth bot stays a live witness while the members remain connected.
+    let (outside, members) = bots.split_last_mut().ok_or("MP01 non-member missing")?;
+    super::observations::while_servicing_liveness(
+        async {
+            if !party(outside, None).await?.members.is_empty()
+                || !durable_party(outside).await?.is_empty()
+            {
+                return Err("MP01 D unexpectedly belongs to the party".into());
+            }
+            Ok(())
+        },
+        async || bots::pump(members).await.map(|_| ()),
+    )
+    .await?
+}
+
+async fn party_views(bots: &mut [Bot<'_, '_>]) -> TestResult {
+    let mut expected = bots.iter().map(|b| b.name.as_str()).collect::<Vec<_>>();
     expected.sort_unstable();
     let expected = expected.into_iter().map(str::to_owned).collect::<Vec<_>>();
     let leader = bots[0].name.to_owned();
     let mut party_id = None;
-    for bot in &mut bots[..3] {
+    for index in 0..bots.len() {
+        // Drain every peer before the next query can see an expired silence window.
+        bots::pump(bots).await?;
+        let bot = &mut bots[index];
         let view = party(bot, None).await?;
         let mut members = view
             .members
@@ -298,11 +338,6 @@ async fn party_journey(bots: &mut [Bot<'_, '_>], world: &BundleWorld) -> TestRes
             bot.name
         ));
     }
-    if !party(&mut bots[3], None).await?.members.is_empty()
-        || !durable_party(&bots[3]).await?.is_empty()
-    {
-        return Err("MP01 D unexpectedly belongs to the party".into());
-    }
     Ok(())
 }
 
@@ -316,20 +351,68 @@ async fn durable_party(bot: &Bot<'_, '_>) -> TestResult<Vec<(String, String, Str
     Ok(rows)
 }
 
+fn profile_panel(selected_capabilities: &[u32]) -> panel::CyclopediaCharacterPanel {
+    panel::CyclopediaCharacterPanel {
+        selected: true,
+        limit: 50,
+        extensions: panel::TabExtensions {
+            vocation: selected_capabilities
+                .contains(&character::CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1),
+            death_details: selected_capabilities
+                .contains(&character::CAPABILITY_CYCLOPEDIA_DEATH_DETAILS_V1),
+        },
+        movement_speed_selected: selected_capabilities
+            .contains(&character::CAPABILITY_CYCLOPEDIA_MOVEMENT_SPEED_V1),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn mp_profile_panel_accepts_the_negotiated_general_stats_extensions() -> TestResult {
+    let vocation = character::vocation_id("knight").ok_or("knight vocation")?;
+    let stats = character::GeneralStats::default();
+    let speed = character::MovementSpeed {
+        current: 229,
+        base: 220,
+    };
+    let mut payload = character::TabView::GeneralStats(stats)
+        .encode_extended(&character::TabExtension {
+            vocation_id: Some(vocation),
+            ..Default::default()
+        })
+        .map_err(|error| format!("{error:?}"))?;
+    character::MovementSpeed::encode_suffix(Some(speed), &mut payload);
+    let mut view = profile_panel(&[
+        character::CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1,
+        character::CAPABILITY_CYCLOPEDIA_MOVEMENT_SPEED_V1,
+    ]);
+    panel::request(
+        &mut view,
+        panel::Intent::SelectTab(character::CharacterTab::GeneralStats),
+    )
+    .ok_or("MP01 character tab request absent")?;
+    let reply = oteryn_dev_client::client_runtime::raw_feature::GatedCommandResult {
+        command_id: 1,
+        status: CommandStatus::Accepted,
+        server_sequence: 1,
+        payload,
+    };
+    assert!(
+        panel::apply_result(&mut view, &reply),
+        "{:?}",
+        view.feedback
+    );
+    assert_eq!(view.vocation_id, Some(vocation));
+    assert_eq!(view.movement_speed, Some(speed));
+    Ok(())
+}
+
 pub(super) async fn tab(
     bot: &mut Bot<'_, '_>,
     tab: character::CharacterTab,
 ) -> TestResult<panel::CyclopediaCharacterPanel> {
     let client = bot.client()?;
-    let mut view = panel::CyclopediaCharacterPanel {
-        selected: true,
-        limit: 50,
-        extensions: panel::TabExtensions {
-            vocation: general_stats::selected(client),
-            death_details: client.selected_capabilities().contains(&488),
-        },
-        ..Default::default()
-    };
+    let mut view = profile_panel(client.selected_capabilities());
     let command = panel::request(&mut view, panel::Intent::SelectTab(tab))
         .ok_or("MP01 character tab request absent")?;
     let reply = client
@@ -435,8 +518,12 @@ async fn set_expert_modes(
                 )
                 .await?;
             if reply.status == CommandStatus::Rejected
-                && decode_attack_intent_result(&reply.payload)
-                    == Ok(AttackIntentDisposition::Rejected)
+                && oteryn_protocol_oteryn::refusal_detail::split_command_refusal_detail(
+                    &reply.payload,
+                )
+                .is_ok_and(|(payload, _)| {
+                    decode_attack_intent_result(payload) == Ok(AttackIntentDisposition::Rejected)
+                })
             {
                 client.service_liveness(Duration::from_millis(50)).await?;
                 continue;
@@ -681,20 +768,19 @@ async fn pvp_world_rows(
         )?;
         TestResult::Ok(world.movement_cells(room.movement_cells())?)
     })();
-    let (mut bots, setup) = tokio::time::timeout(
+    let mut bots = Vec::new();
+    let setup = tokio::time::timeout(
         Duration::from_secs(180),
-        bots::connect_bots(&[
-            (&pair, 0, Some(PVP_VOCATIONS[0])),
-            (&pair, 1, Some(PVP_VOCATIONS[1])),
-        ]),
+        bots::connect_into(
+            &[
+                (&pair, 0, Some(PVP_VOCATIONS[0])),
+                (&pair, 1, Some(PVP_VOCATIONS[1])),
+            ],
+            &mut bots,
+        ),
     )
     .await
-    .unwrap_or_else(|_| {
-        (
-            Vec::new(),
-            Err("MP01 PvP admission/provision deadline".into()),
-        )
-    });
+    .unwrap_or_else(|_| Err("MP01 PvP admission/provision deadline".into()));
     if check("pvp-admissions", setup, failures) {
         check(
             "pvp-profiles",
@@ -716,7 +802,11 @@ async fn pvp_world_rows(
         );
         check(
             "pvp-relog",
-            bounded("pvp-relog", 1100, relog(&mut bots, false, PVP_VOCATIONS[1])).await,
+            bounded("pvp-relog", 1100, async {
+                bots::walk_victim_to_logout_rest(&mut bots, world).await?;
+                relog(&mut bots, false, PVP_VOCATIONS[1]).await
+            })
+            .await,
             failures,
         );
     } else {
@@ -779,7 +869,7 @@ async fn latest_death(bot: &Bot<'_, '_>) -> TestResult<Option<DeathReceipt>> {
          committed_character_revision::text, committed_at, level_before \
          FROM game_character_death_receipts WHERE character_id=encode($1,'hex')::uuid \
          AND death_world_id=encode($2,'hex')::uuid AND death_channel_id=encode($3,'hex')::uuid \
-         ORDER BY committed_at DESC, death_occurrence_id DESC LIMIT 1",
+         ORDER BY committed_at DESC, game_character_death_receipts.death_occurrence_id DESC LIMIT 1",
     )
     .bind(bot.character.as_slice())
     .bind(bot.pair.world.as_slice())
@@ -811,15 +901,26 @@ async fn remove_victim_equipment(bots: &mut [Bot<'_, '_>]) -> TestResult {
         .equipment
         .clone();
     for entry in equipment {
-        let moved = bots[1]
-            .client()?
-            .session_mut()
-            .move_item_counted(MoveRequest {
-                source: entry.item.handle,
-                destination: ItemMoveDestination::MainBackpack,
-                count: None,
-            })
-            .await?;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let moved = loop {
+            let client = bots[1].client()?;
+            let moved = client
+                .session_mut()
+                .move_item_counted(MoveRequest {
+                    source: entry.item.handle,
+                    destination: ItemMoveDestination::MainBackpack,
+                    count: None,
+                })
+                .await?;
+            // A refusal without a reason is the server's busy answer; a steady one still fails.
+            if moved.outcome != ItemMoveOutcome::Rejected
+                || moved.detail.is_some()
+                || tokio::time::Instant::now() >= deadline
+            {
+                break moved;
+            }
+            client.service_liveness(Duration::from_millis(250)).await?;
+        };
         if moved.outcome != ItemMoveOutcome::Moved {
             return Err(format!("MP01 victim could not stow {:?}: {moved:?}", entry.slot).into());
         }

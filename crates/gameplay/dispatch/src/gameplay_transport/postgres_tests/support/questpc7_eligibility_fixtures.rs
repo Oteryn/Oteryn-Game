@@ -7,7 +7,39 @@ use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 
 pub(super) const MAKE_BELIEVE_CASE: &str = "questpc7-eligibility-make-believe-high";
-pub(super) const WAYLAND: Position = Position { x: 32960, y: 32075, floor: -6 };
+pub(super) const OUTFIT_JOURNAL_CASE: &str = "questpc7-eligibility-journal-high";
+pub(super) const STOREHOUSE: Position = Position {
+    x: 32949,
+    y: 32103,
+    floor: -7,
+};
+const CARGO_CRATE: Position = Position {
+    y: 32102,
+    ..STOREHOUSE
+};
+const BOARDING_APPROACH: Position = Position {
+    x: 32955,
+    ..STOREHOUSE
+};
+const SHIP_HOLD: Position = Position {
+    x: 34011,
+    y: 32475,
+    floor: -6,
+};
+const SALGADORA_DOCK: Position = Position {
+    x: 34010,
+    y: 32476,
+    floor: -6,
+};
+const SALGADORA_PLANK: Position = Position {
+    x: 34009,
+    ..SALGADORA_DOCK
+};
+pub(super) const WAYLAND: Position = Position {
+    x: 32960,
+    y: 32075,
+    floor: -6,
+};
 // Centre the existing Thalassara map crop between the dock and Pocaro.
 pub(super) const POCARO: Position = Position {
     x: 34042,
@@ -23,6 +55,8 @@ const MAYOR_POCARO: Position = Position {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum PassageCase {
     Opens,
+    CrateDisguise,
+    WarehouseHazards,
     Refuses,
     StagingAccepted,
     StagingConfirmed,
@@ -34,10 +68,14 @@ std::thread_local! {
 }
 
 pub(super) fn passage_scenario(case: PassageCase) -> TestResult {
-    super::kill_reward_e2e_fixtures::scenario_thread::run(MAKE_BELIEVE_CASE, move || {
-        PASSAGE_CASE.set(Some(case));
-        super::quest_world_callbacks_fixtures::scenario(MAKE_BELIEVE_CASE, WAYLAND, false)
-    })
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        MAKE_BELIEVE_CASE,
+        256 << 20,
+        move || {
+            PASSAGE_CASE.set(Some(case));
+            super::quest_world_callbacks_fixtures::scenario(MAKE_BELIEVE_CASE, WAYLAND, false)
+        },
+    )
 }
 
 pub(super) async fn complete_parent_key(
@@ -126,7 +164,12 @@ pub(super) async fn exercise(
     eprintln!("QUESTPC7_ELIGIBILITY POSTGRES_STARTED version={version}");
     if name == MAKE_BELIEVE_CASE {
         return match PASSAGE_CASE.get() {
-            Some(case) => Box::pin(exercise_passage(owner, admitted, h, case)).await,
+            Some(case) => {
+                super::quest_world_callbacks_fixtures::pin_scenario_future(|| {
+                    exercise_passage(owner, admitted, h, case)
+                })
+                .await
+            }
             None => make_believe_contacts(owner, admitted, h).await,
         };
     }
@@ -299,6 +342,9 @@ pub(super) async fn exercise(
             .fetch_one(&h.pool)
             .await?;
             assert!(!parent_exists, "Wayland leaves Make Believe untouched");
+            if name == OUTFIT_JOURNAL_CASE {
+                assert_completed_commission_journal(owner, admitted).await?;
+            }
         } else {
             assert_eq!(
                 intro,
@@ -314,6 +360,40 @@ pub(super) async fn exercise(
             "denied eligibility creates no quest receipt or progress"
         );
     }
+    Ok(())
+}
+
+async fn assert_completed_commission_journal(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    use crate::gameplay_transport::capabilities::SelectedCapabilities;
+    use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+    use oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1;
+
+    let mut capabilities = admitted
+        .continuity
+        .selected_capabilities
+        .as_slice()
+        .to_vec();
+    capabilities.push(CAPABILITY_QUEST_LOG_V1);
+    capabilities.sort_unstable();
+    capabilities.dedup();
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), &capabilities)
+            .ok_or("Wayland journal capability")?;
+    let journal = super::quest_world_callbacks_fixtures::native_journal_description(
+        owner,
+        *admitted,
+        "Illuminated Warrior Outfits Quest",
+        "Wayland’s commission",
+        true,
+    )
+    .await?;
+    assert!(
+        journal.contains("completed the commission") && journal.contains("halo"),
+        "{journal}"
+    );
     Ok(())
 }
 
@@ -343,15 +423,32 @@ async fn make_believe_contacts(
         [WAYLAND, MAYOR_POCARO],
     )
     .await?;
-    let mut supported = admitted.continuity.selected_capabilities.as_slice().to_vec();
+    let mut supported = admitted
+        .continuity
+        .selected_capabilities
+        .as_slice()
+        .to_vec();
     supported.push(CAPABILITY_NPC_SERVICE_V1);
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &supported)
             .ok_or("NPC capability selection")?;
     let actor = admitted.runtime_actor.ok_or("Make Believe player")?;
     let session = admitted.game_session_id;
-    let entry = owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position();
-    assert_eq!((entry.x, entry.y, entry.floor), (i32::from(WAYLAND.x) - 1, i32::from(WAYLAND.y), -i16::from(WAYLAND.floor)));
+    let entry = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(actor)
+        .map_err(debug)?
+        .position();
+    assert_eq!(
+        (entry.x, entry.y, entry.floor),
+        (
+            i32::from(WAYLAND.x) - 1,
+            i32::from(WAYLAND.y),
+            -i16::from(WAYLAND.floor)
+        )
+    );
     let words = [
         (wayland, "hi", 0, None),
         (wayland, "further", 0, Some(110)),
@@ -387,9 +484,15 @@ async fn make_believe_contacts(
         admitted,
         commands,
         async |index, reply| {
+            // Pocaro enlists only after the Salgadara stage; before it "help" is refused.
+            let expected = if words[index].1 == "help" {
+                NpcIntentDisposition::Rejected
+            } else {
+                NpcIntentDisposition::Ok
+            };
             assert_eq!(
                 decode_npc_intent_result(reply).map_err(debug)?,
-                NpcIntentDisposition::Ok,
+                expected,
                 "Make Believe NPC command {index}",
             );
             let receipts = sqlx::query_scalar::<_, String>(
@@ -422,18 +525,35 @@ async fn make_believe_contacts(
                 return Err("Make Believe journal unavailable".into());
             };
             assert_eq!(
-                journal.titles().iter().any(|(_, name)| name == "Make Believe"),
+                journal
+                    .titles()
+                    .iter()
+                    .any(|(_, name)| name == "Make Believe"),
                 !expected.is_empty(),
                 "journal visibility follows mission acceptance",
             );
-            assert!(journal.copy.quest_state(QUEST).is_none_or(|state| !state.completed));
+            assert!(
+                journal
+                    .copy
+                    .quest_state(QUEST)
+                    .is_none_or(|state| !state.completed)
+            );
             assert_eq!(
-                journal.copy.track_value("oteryn:quest-progress/make-believe/story").unwrap_or(0),
+                journal
+                    .copy
+                    .track_value("oteryn:quest-progress/make-believe/story")
+                    .unwrap_or(0),
                 i64::try_from(expected.len())?,
                 "the live track stops at the confirmed briefing",
             );
             assert_eq!(
-                owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position(),
+                owner
+                    .runtime
+                    .lock()
+                    .await
+                    .read_actor_position(actor)
+                    .map_err(debug)?
+                    .position(),
                 recovery_cell.unwrap_or(entry),
                 "the NPC commands do not relocate the player",
             );
@@ -441,18 +561,39 @@ async fn make_believe_contacts(
                 // Also prove Pocaro refuses progression for a character already
                 // near him with a saved briefing, independent of the held passage.
                 for (x, y) in [
-                    (MAYOR_POCARO.x - 1, MAYOR_POCARO.y), (MAYOR_POCARO.x + 1, MAYOR_POCARO.y),
-                    (MAYOR_POCARO.x, MAYOR_POCARO.y - 1), (MAYOR_POCARO.x, MAYOR_POCARO.y + 1),
+                    (MAYOR_POCARO.x - 1, MAYOR_POCARO.y),
+                    (MAYOR_POCARO.x + 1, MAYOR_POCARO.y),
+                    (MAYOR_POCARO.x, MAYOR_POCARO.y - 1),
+                    (MAYOR_POCARO.x, MAYOR_POCARO.y + 1),
                 ] {
                     if super::classic_quests_fixtures::travel(
-                        owner, &entry_session, Position { x, y, floor: MAYOR_POCARO.floor },
-                    ).await.is_ok() {
-                        recovery_cell = Some(owner.runtime.lock().await
-                            .read_actor_position(actor).map_err(debug)?.position());
+                        owner,
+                        &entry_session,
+                        Position {
+                            x,
+                            y,
+                            floor: MAYOR_POCARO.floor,
+                        },
+                    )
+                    .await
+                    .is_ok()
+                    {
+                        recovery_cell = Some(
+                            owner
+                                .runtime
+                                .lock()
+                                .await
+                                .read_actor_position(actor)
+                                .map_err(debug)?
+                                .position(),
+                        );
                         break;
                     }
                 }
-                assert!(recovery_cell.is_some(), "Pocaro needs a published approach cell");
+                assert!(
+                    recovery_cell.is_some(),
+                    "Pocaro needs a published approach cell"
+                );
             }
             if (index + 1).is_multiple_of(MAX_TALK_INTENTS_PER_SECOND as usize) {
                 // Wait for the production admission window to expire.
@@ -468,7 +609,7 @@ async fn make_believe_contacts(
 
 async fn exercise_passage(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &AdmittedSession,
+    admitted: &mut AdmittedSession,
     h: &Harness,
     case: PassageCase,
 ) -> TestResult {
@@ -477,16 +618,11 @@ async fn exercise_passage(
     use oteryn_protocol_oteryn::world_spatial::StepDirection;
 
     const QUEST: &str = "oteryn:quest.authored.make_believe_quest";
-    const STAGING_HASH: &str =
-        "2499cbae32c26b754dc40eaec5ba104f016ee2a51288bd47bf04b1fa91d9de1c";
+    const STAGING_HASH: &str = "2499cbae32c26b754dc40eaec5ba104f016ee2a51288bd47bf04b1fa91d9de1c";
 
-    const DOCK: Position = Position {
-        x: 34010,
-        y: 32476,
-        floor: -6,
-    };
     const ACKNOWLEDGEMENT: &str =
         "You have access to the storehouse where the supply ships for Thalassara are loaded.";
+    super::fresh_session_fixtures::publish_open_world_policy(h).await?;
     let [wayland, unrelated, _] = super::classic_quests_fixtures::install_positions(
         owner,
         admitted,
@@ -502,8 +638,8 @@ async fn exercise_passage(
                 ..WAYLAND
             },
             Position {
-                y: DOCK.y - 1,
-                ..DOCK
+                y: SALGADORA_DOCK.y - 1,
+                ..SALGADORA_DOCK
             },
         ],
     )
@@ -516,7 +652,7 @@ async fn exercise_passage(
         runtime
             .initialize_pinned_test_position(
                 other,
-                super::quest_world_callbacks_fixtures::local(DOCK),
+                super::quest_world_callbacks_fixtures::local(STOREHOUSE),
             )
             .map_err(debug)?;
         Some(other)
@@ -542,7 +678,8 @@ async fn exercise_passage(
         .fetch_one(&h.pool)
         .await
     };
-    let mut command_id = 0_u64;
+    // Keep direct NPC authority receipts distinct from later connection commands.
+    let mut command_id = 3400_u64;
     let mut talk = async |npc_actor, text: &str| -> TestResult<_> {
         let fence = owner
             .current_quest_fence(session)
@@ -592,6 +729,16 @@ async fn exercise_passage(
     }
     talk(wayland, "further").await?;
     talk(wayland, "yes").await?;
+    if case == PassageCase::CrateDisguise {
+        assert_passage_journal(
+            owner,
+            actor,
+            session,
+            "Ask Wayland about infiltration to hear the Venore storehouse briefing.",
+            false,
+        )
+        .await?;
+    }
     if case == PassageCase::StagingAccepted {
         restore_staging_pin(h, QUEST, STAGING_HASH).await?;
         owner.reload_quest_copy(session).await;
@@ -641,6 +788,16 @@ async fn exercise_passage(
             "{lines:?}"
         );
         assert_eq!(confirmed().await?, 1);
+        if case == PassageCase::CrateDisguise {
+            assert_passage_journal(
+                owner,
+                actor,
+                session,
+                "Enter the Venore storehouse and use the cargo crate.",
+                false,
+            )
+            .await?;
+        }
         talk(wayland, "yes").await?;
         assert_eq!(
             confirmed().await?,
@@ -667,13 +824,33 @@ async fn exercise_passage(
     }
     owner.paced_step(actor, session, StepDirection::North).await;
     let expected = if case != PassageCase::Refuses {
-        super::quest_world_callbacks_fixtures::local(DOCK)
+        super::quest_world_callbacks_fixtures::local(STOREHOUSE)
     } else {
         entry
     };
     assert_eq!(position().await?, expected, "live storehouse step");
+    match case {
+        PassageCase::CrateDisguise => {
+            owner.reload_quest_copy(session).await;
+            assert_passage_journal(
+                owner,
+                actor,
+                session,
+                "Enter the Venore storehouse and use the cargo crate.",
+                false,
+            )
+            .await?;
+            verify_crate_disguise(owner, admitted, actor).await?;
+        }
+        PassageCase::WarehouseHazards => {
+            verify_warehouse_hazards(owner, admitted, h, wayland).await?
+        }
+        _ => {}
+    }
     Ok(())
 }
+
+include!("questpc7_eligibility/warehouse.rs");
 
 // Keep the actual gameplay writes and restore the exact definition pin they
 // would have carried on origin/staging (8da51e1ce).

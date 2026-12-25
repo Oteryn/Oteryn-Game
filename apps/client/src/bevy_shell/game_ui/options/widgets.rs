@@ -165,7 +165,7 @@ pub(super) fn setup(
                 ..default()
             },
         ))
-        .insert(TextLayout::default())
+        .try_insert(TextLayout::default())
         .id();
     let footer = commands
         .spawn(Node {
@@ -249,10 +249,10 @@ fn checkbox(
     if framed {
         commands
             .entity(entity)
-            .insert(source::frame(skins.inset.clone(), [1.; 4]));
+            .try_insert(source::frame(skins.inset.clone(), [1.; 4]));
     }
     if checked {
-        commands.entity(entity).insert(bevy::ui::Checked);
+        commands.entity(entity).try_insert(bevy::ui::Checked);
     }
     let indicator = commands
         .spawn((
@@ -266,7 +266,7 @@ fn checkbox(
         .id();
     let text = commands
         .spawn(source::text(label, source::font(skins.font.clone(), false)))
-        .insert((
+        .try_insert((
             TextLayout::default(),
             Node {
                 // Fill the row after the indicator instead of using min-content width.
@@ -307,7 +307,7 @@ pub(super) fn page(
                     ..default()
                 },
             ))
-            .insert(TextLayout::default())
+            .try_insert(TextLayout::default())
             .id();
         commands.entity(parent).add_child(status);
     }
@@ -362,7 +362,7 @@ pub(super) fn page(
         if !row.enabled(draft) {
             commands
                 .entity(entity)
-                .insert(bevy::ui::InteractionDisabled);
+                .try_insert(bevy::ui::InteractionDisabled);
         }
         let entity = help::wrap(commands, skins, *row, entity);
         commands.entity(parent).add_child(entity);

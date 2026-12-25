@@ -95,6 +95,7 @@ fn response(outbox: &Outbox, status: CommandStatus, accepted: bool) -> TestResul
                 item: [7; 16],
                 accepted,
             }],
+            committed_corpse_count: None,
         })
         .map_err(|error| format!("{error:?}"))?,
     });
@@ -105,8 +106,11 @@ fn config_response(outbox: &Outbox, status: CommandStatus) -> TestResult {
         command_id: 1,
         server_sequence: 1,
         status,
-        payload: encode_quick_loot_result(&QuickLootResult { items: vec![] })
-            .map_err(|error| format!("{error:?}"))?,
+        payload: encode_quick_loot_result(&QuickLootResult {
+            items: vec![],
+            committed_corpse_count: None,
+        })
+        .map_err(|error| format!("{error:?}"))?,
     });
     Ok(())
 }
@@ -873,6 +877,7 @@ fn manage_containers_distributes_from_a_carried_source_and_reports_result() -> T
                         accepted: false,
                     },
                 ],
+                committed_corpse_count: None,
             })
             .map_err(|error| format!("{error:?}"))?,
             ..reply
@@ -956,4 +961,5 @@ fn audit_lane02_free_account_cannot_assign_a_loot_category() -> TestResult {
     Ok(())
 }
 
+mod destination_restore;
 mod premium_expiry;

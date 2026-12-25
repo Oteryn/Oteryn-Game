@@ -32,7 +32,9 @@ use oteryn_gameplay_items::imbuement::{
 };
 use oteryn_protocol_oteryn::imbuement as wire;
 use oteryn_protocol_oteryn::world_map::MapDefinition;
-use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, encode_item_use_intent};
+use oteryn_protocol_oteryn::world_object::{
+    MapUseTarget, UseDisposition, UseIntent, WorldObjectTarget, encode_item_use_intent,
+};
 use sha2::{Digest, Sha256};
 use wire::{ImbuementAction, ImbuementResult};
 
@@ -333,17 +335,134 @@ fn shrine_in_reach(
             let Ok(Some(tile)) = view::compose_tile(&at.map.overlay, &facts, pos) else {
                 return false;
             };
-            tile.entries.iter().any(|entry| {
-                matches!(entry.facts.definition, MapDefinition::Item(reference)
-                    if index.definition_at(reference)
-                        .is_some_and(|(key, _)| SHRINE_KEYS.binary_search(&key).is_ok()))
-            })
+            tile.entries
+                .iter()
+                .any(|entry| is_shrine(index, entry.facts.definition))
         })
 }
 
+const SHRINE_KNOWLEDGE_TRACK: &str = "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/tomes";
+
+/// The tomes every direct shrine imbuement needs, Basic included (IMBUE-FORGE0 §3 Access).
+fn knows_shrines(quests: &crate::durability::quest_state::QuestStateCopy) -> bool {
+    quests
+        .tracks()
+        .get(SHRINE_KNOWLEDGE_TRACK)
+        .is_some_and(|value| *value > 0)
+}
+
+fn is_shrine(index: &ItemDefinitionIndex, definition: MapDefinition) -> bool {
+    matches!(definition, MapDefinition::Item(reference)
+        if index.definition_at(reference)
+            .is_some_and(|(key, _)| SHRINE_KEYS.binary_search(&key).is_ok()))
+}
+
+fn imbuement_actor(
+    runtime: &crate::foundation::ChannelRuntimeV1,
+    admitted: AdmittedSession,
+) -> Option<ExactActorRef> {
+    let fence = admitted.item_fence?;
+    let actor = admitted.runtime_actor?;
+    let binding = runtime.binding();
+    (fence.game_session_id == admitted.game_session_id
+        && fence.connection_generation.get() == admitted.continuity.connection_generation
+        && admitted.world_id == binding.world_id()
+        && Some(admitted.channel_id) == binding.channel_id()
+        && fence.runtime_scope == binding.runtime_scope()
+        && fence.scope_ownership_generation == binding.scope_generation()
+        && runtime.owner_fence().is_ok()
+        && runtime
+            .player_control_facts(actor, admitted.game_session_id)
+            .is_ok_and(|facts| facts.control_loss.is_none()))
+    .then_some(actor)
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// Production USE-with adapter. `None` means this is not an imbuement source and lets the
-    /// next existing item-on-item owner inspect it. A retained receipt is reconciled first.
+    pub(super) async fn imbuing_shrine_use(
+        &self,
+        admitted: AdmittedSession,
+        target: &WorldObjectTarget,
+    ) -> Option<UseOutcome> {
+        use super::world_map::{MapViewSource, resolve_map_target};
+        let mut runtime = self.runtime.lock().await;
+        let actor = imbuement_actor(&runtime, admitted)?;
+        let index = pinned_index(&runtime, self.active_generation)?;
+        let at = super::bundle_map_position(&mut runtime, self.movement_cells(), actor)?;
+        let facts = at.map.facts.pinned();
+        let source = MapViewSource {
+            overlay: &at.map.overlay,
+            facts: &facts,
+            content_generation: at.content_generation,
+            reset_epoch: self.reset_epoch,
+        };
+        let resolved = resolve_map_target(&source, target, |_| None::<()>).ok()?;
+        let tile = view::compose_tile(source.overlay, &facts, resolved.pos).ok()??;
+        if !tile.entries.iter().any(|entry| {
+            entry.source.key() == view::MapEntryKey::Base(resolved.placement_key)
+                && is_shrine(index, entry.facts.definition)
+        }) {
+            return None;
+        }
+        let floor = i16::from(resolved.pos.floor);
+        let reachable = at.at.floor == floor
+            && at.at.x.abs_diff(i32::from(resolved.pos.x)) <= 1
+            && at.at.y.abs_diff(i32::from(resolved.pos.y)) <= 1;
+        let refusal_detail = oteryn_protocol_oteryn::refusal_detail::RefusalDetail::of_floors(
+            i32::from(at.at.floor),
+            i32::from(floor),
+        );
+        drop(runtime);
+        Some(UseOutcome {
+            disposition: if reachable {
+                self.shrine_knowledge(admitted).await
+            } else {
+                UseDisposition::TooFar
+            },
+            refusal_detail,
+            ..UseOutcome::rejected()
+        })
+    }
+
+    /// Direct shrine use needs the Forgotten Knowledge tomes (IMBUE-FORGE0 §3 Access).
+    /// A failed or superseded read opens nothing.
+    async fn shrine_knowledge(&self, admitted: AdmittedSession) -> UseDisposition {
+        use crate::durability::character_progression::CharacterProgressionError;
+
+        // Both reads change nothing, so a busy holder is retried within the command budget.
+        let budget = super::AdmissionRetryBudget::for_command(self.root);
+        let Ok(Some(current)) = budget
+            .retry_command_guard(async || {
+                self.current_quest_fence_durable(admitted.game_session_id)
+                    .await
+            })
+            .await
+        else {
+            return UseDisposition::Rejected;
+        };
+        if Some(current.item_fence()) != admitted.item_fence {
+            return UseDisposition::Rejected;
+        }
+        match budget
+            .retry_command_guard(async || {
+                match self
+                    .root
+                    .read_character_quest_state(self.character, current.character_id)
+                    .await
+                {
+                    Err(CharacterProgressionError::Unavailable(error)) => Err(error),
+                    result => Ok(result),
+                }
+            })
+            .await
+        {
+            Ok(Ok(quests)) if knows_shrines(&quests) => UseDisposition::Committed,
+            Ok(Ok(_)) => UseDisposition::RequirementNotMet,
+            Ok(Err(_)) | Err(_) => UseDisposition::Rejected,
+        }
+    }
+
+    /// Production item-on-item USE adapter. Match the wire target before probing a receipt,
+    /// then reconcile a retained receipt before requiring either handle to still resolve.
     pub(super) async fn use_imbuement_item_impl(
         &self,
         actor: ExactActorRef,
@@ -352,6 +471,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         source: Option<ItemKey>,
         target: Option<ItemKey>,
     ) -> Option<UseOutcome> {
+        if !matches!(intent.use_with_map_item, Some(MapUseTarget::Item(_))) {
+            return None;
+        }
         let outcome = |disposition| UseOutcome {
             disposition,
             ..UseOutcome::rejected()
@@ -534,23 +656,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let pin = {
             let runtime = self.runtime.lock().await;
-            let binding = runtime.binding();
             if !admitted
                 .continuity
                 .selected_capabilities
                 .contains(wire::CAPABILITY_IMBUE_V1)
-                || fence.game_session_id != admitted.game_session_id
-                || fence.connection_generation.get() != admitted.continuity.connection_generation
-                || admitted.world_id != binding.world_id()
-                || Some(admitted.channel_id) != binding.channel_id()
-                || fence.runtime_scope != binding.runtime_scope()
-                || fence.scope_ownership_generation != binding.scope_generation()
-                || runtime.owner_fence().is_err()
-                || !admitted.runtime_actor.is_some_and(|actor| {
-                    runtime
-                        .player_control_facts(actor, admitted.game_session_id)
-                        .is_ok_and(|facts| facts.control_loss.is_none())
-                })
+                || imbuement_actor(&runtime, admitted).is_none()
             {
                 return ImbuementReply::Rejected;
             }
@@ -754,22 +864,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(rule) => rule,
                 Err(_) => return ImbuementReply::Unavailable,
             };
-            if tier == 3 || requirement.is_some() {
-                let Ok(copy) = self
-                    .root
-                    .read_character_quest_state(self.character, current.character_id)
-                    .await
-                else {
-                    return ImbuementReply::Unavailable;
-                };
-                // The following durable write checks the same Character revision. A
-                // concurrent quest write makes the command stale, never a free grant.
-                if copy.character_revision() != Some(current.expected_character_revision) {
-                    return ImbuementReply::Rejected;
-                }
-                if !quest_learning_permits(family, tier, requirement, &copy) {
-                    return encode(&reply(ImbuementResult::RequirementNotMet));
-                }
+            let Ok(copy) = self
+                .root
+                .read_character_quest_state(self.character, current.character_id)
+                .await
+            else {
+                return ImbuementReply::Unavailable;
+            };
+            // The following durable write checks the same Character revision. A
+            // concurrent quest write makes the command stale, never a free grant.
+            if copy.character_revision() != Some(current.expected_character_revision) {
+                return ImbuementReply::Rejected;
+            }
+            if !knows_shrines(&copy)
+                || ((tier == 3 || requirement.is_some())
+                    && !quest_learning_permits(family, tier, requirement, &copy))
+            {
+                return encode(&reply(ImbuementResult::RequirementNotMet));
             }
         }
         let Ok(Some(bag)) = self
@@ -924,6 +1035,27 @@ fn encode_selected(reply: &wire::ImbuementReply, success_chance: bool) -> Imbuem
         .map_or(ImbuementReply::Unavailable, ImbuementReply::Payload)
 }
 
+/// A zero-slot window sends the client to item selection before any handle is named.
+pub(super) fn shrine_picker_reply(admitted: AdmittedSession) -> Option<Vec<u8>> {
+    let picker = wire::ImbuementReply {
+        result: ImbuementResult::Ok,
+        window: Some(wire::ImbuementWindow {
+            slot_count: 0,
+            applied: Vec::new(),
+            offers: Vec::new(),
+            clear_gold: u32::try_from(IMBUEMENT_CLEAR_GOLD).unwrap_or(u32::MAX),
+        }),
+    };
+    let success_chance = admitted
+        .continuity
+        .selected_capabilities
+        .contains(wire::CAPABILITY_IMBUEMENT_SUCCESS_CHANCE_V1);
+    let ImbuementReply::Payload(payload) = encode_selected(&picker, success_chance) else {
+        return None;
+    };
+    Some(payload)
+}
+
 macro_rules! authority_methods {
     () => {
         fn imbuement_command(
@@ -936,6 +1068,16 @@ macro_rules! authority_methods {
         ) -> impl std::future::Future<Output = $crate::gameplay_transport::imbuement::ImbuementReply>
         {
             async { $crate::gameplay_transport::imbuement::ImbuementReply::Rejected }
+        }
+
+        fn use_imbuing_shrine(
+            &self,
+            _admitted: $crate::gameplay_transport::connection::AdmittedSession,
+            _target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+        ) -> impl std::future::Future<
+            Output = Option<$crate::gameplay_transport::connection::UseOutcome>,
+        > {
+            async { None }
         }
     };
 }
@@ -952,6 +1094,14 @@ macro_rules! composed_methods {
         ) -> imbuement::ImbuementReply {
             self.imbuement_wire(admitted, id, kind, payload, views)
                 .await
+        }
+
+        async fn use_imbuing_shrine(
+            &self,
+            admitted: connection::AdmittedSession,
+            target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+        ) -> Option<connection::UseOutcome> {
+            self.imbuing_shrine_use(admitted, target).await
         }
     };
 }
@@ -974,6 +1124,7 @@ mod knowledge_gate_tests {
         let mut copy = QuestStateCopy::default();
         let receipt = CommittedQuestTransition {
             hoard_reward: None,
+            reward_roll: None,
             character_id: CharacterId::from_bytes(id).map_err(|e| format!("{e:?}"))?,
             cause: QuestCause::Command(CommandRef::new(
                 GameSessionId::decode(&id).map_err(|e| format!("{e:?}"))?,
@@ -1014,6 +1165,7 @@ mod knowledge_gate_tests {
         let completed_only = earned(forgotten, true, None)?;
         assert!(quest_learning_permits(3, 3, requirement, &completed_only));
         let neither = QuestStateCopy::default();
+        assert!(!knows_shrines(&neither));
         assert!(!quest_learning_permits(3, 3, requirement, &neither));
         let wrong_boss = earned(forgotten, false, Some("lloyd"))?;
         assert!(!quest_learning_permits(3, 3, requirement, &wrong_boss));

@@ -45,7 +45,7 @@ pub(super) fn build(
             );
             commands
                 .entity(button)
-                .insert(Move { index, down })
+                .try_insert(Move { index, down })
                 .observe(shift);
         }
     }
@@ -65,7 +65,14 @@ fn shift(
         return;
     };
     owner.edit_preferences(|draft| {
-        draft.move_status_entry(true, index, down);
+        if draft.move_status_entry(true, index, down) {
+            // The Skills window widget lists its rows from the saved layout.
+            let order = &draft.skill_order;
+            draft
+                .skills_layout
+                .order
+                .sort_by_key(|field| order.iter().position(|row| row == field));
+        }
     });
     state.revision = state.revision.wrapping_add(1);
 }
@@ -97,6 +104,8 @@ mod tests {
             app.world_mut().non_send_mut::<HostOwner>().apply(true);
             let stored = crate::play::SettingsState::new(Some(path.clone()));
             assert_eq!(stored.preferences.skill_order[..3], [1, 0, 2]);
+            // The Skills window widget lists its rows from this layout.
+            assert_eq!(stored.preferences.skills_layout.order[..3], [1, 0, 2]);
             // The saved order reaches the panel the Skills window lists from.
             let (link, _commands, _outbox) = crate::play::play_channel();
             stored.sync_local_preferences(&link);

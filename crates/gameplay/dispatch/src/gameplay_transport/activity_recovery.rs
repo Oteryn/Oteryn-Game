@@ -1,6 +1,9 @@
 //! Authenticated activity-session routing and authoritative scope projection.
 //! Historical links and authored cells never restore control or reset live state.
-use super::{ComposedFreshAdmission, connection::AdmittedSession};
+use super::{
+    ComposedFreshAdmission,
+    connection::{ActivityScopeProjection, AdmittedSession},
+};
 use crate::durability::activity_handoff::ActivityHandoffOwner;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1;
@@ -43,6 +46,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ActivityHandoffOwner::new(self.root.clone())
                     .note_transfer_input(self.holder, fence, controller.transport)
                     .await
+                    .map_err(|error| match error {
+                        // `retry_input_guard` keeps an unknown commit outcome distinct.
+                        crate::durability::DurabilityError::Database(
+                            crate::durability::SqlxFailureClass::RetryableStatement,
+                        ) => crate::durability::DurabilityError::RootNotReady,
+                        other => other,
+                    })
             })
             .await
     }
@@ -53,24 +63,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn project_activity_scope(
         &self,
         admitted: AdmittedSession,
-    ) -> Result<Option<Vec<u8>>, ()> {
+    ) -> Result<ActivityScopeProjection, ()> {
         if !admitted
             .continuity
             .selected_capabilities
             .contains(oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1)
         {
-            return Ok(None);
+            return Ok(ActivityScopeProjection::Unclassified);
         }
         let (Some(fence), Some(controller), Some(actor)) = (
             admitted.item_fence,
             admitted.controller,
             admitted.runtime_actor,
         ) else {
-            return Ok(None);
+            return Ok(ActivityScopeProjection::Unclassified);
         };
         // House's older virtual custody remains its own accepted protocol path.
         if actor.runtime_scope() != fence.runtime_scope {
-            return Ok(None);
+            return Ok(ActivityScopeProjection::Unclassified);
         }
         let handoffs = ActivityHandoffOwner::new(self.root.clone());
         let retry =
@@ -79,6 +89,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(candidate) = retry
             .retry_unavailable(async || {
                 self.root.await_ready().await.map_err(projection_refusal)?;
+                if !handoffs
+                    .observe_transfer_lineage(admitted.game_session_id)
+                    .await
+                    .map_err(projection_refusal)?
+                {
+                    return Ok(None);
+                }
                 handoffs
                     .transfer_recovery(admitted.game_session_id)
                     .await
@@ -87,7 +104,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .map_err(|_| ())?
         else {
-            return Ok(None);
+            // Destination and return bindings are only inserted on new GameSession IDs.
+            return Ok(ActivityScopeProjection::Ordinary);
         };
         if candidate.current_session != admitted.game_session_id
             || candidate.runtime_scope != fence.runtime_scope
@@ -96,8 +114,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || candidate.lease_generation != fence.character_lease_generation
             || candidate.account != controller.account_id
             || candidate.current.character_id.as_bytes() != fence.character_id.as_bytes()
-            || candidate.selected_capabilities.as_slice()
-                != admitted.continuity.selected_capabilities.as_slice()
+            || !admitted
+                .continuity
+                .selected_capabilities
+                .is_exactly(&candidate.selected_capabilities)
         {
             return Err(());
         }
@@ -175,7 +195,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             lease_generation: fence.character_lease_generation,
             selection: candidate.selected_capabilities,
         })
-        .map(Some)
+        .map(ActivityScopeProjection::Snapshot)
         .map_err(|_| ())
     }
 }

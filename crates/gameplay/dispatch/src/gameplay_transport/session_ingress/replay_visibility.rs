@@ -10,6 +10,8 @@ pub(in crate::gameplay_transport) struct RetainedCommand {
     pub command_type: u32,
     pub target: Option<[u8; 16]>,
     pub receipt_capability: Option<u32>,
+    /// The retained reply is a Cyclopedia profile (selector 132), re-proved under the profile rule.
+    pub profile: bool,
     foreign_badges: bool,
     selected: SelectedCapabilities,
     actor: Option<ExactActorRef>,
@@ -28,11 +30,11 @@ impl RetainedCommand {
         } else {
             None
         };
+        let profile = command.command_type == wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB
+            && command.payload.first() == Some(&wire::profile::SELECTOR);
         let foreign_badges = target.is_some()
             && target != viewer
-            && (command.command_type == wire::COMMAND_TYPE_CYCLOPEDIA_BADGES
-                || (command.command_type == wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB
-                    && command.payload.first() == Some(&wire::profile::SELECTOR)));
+            && (command.command_type == wire::COMMAND_TYPE_CYCLOPEDIA_BADGES || profile);
         use oteryn_protocol_oteryn::{npc_shop, server_modal, weapon_proficiency_receipt};
         let receipt_capability = match command.command_type {
             npc_shop::COMMAND_TYPE_NPC_SHOP
@@ -55,6 +57,7 @@ impl RetainedCommand {
             command_type: command.command_type,
             target,
             receipt_capability,
+            profile,
             foreign_badges,
             selected,
             actor: admitted.runtime_actor,
@@ -66,7 +69,7 @@ impl RetainedCommand {
     pub(in crate::gameplay_transport) fn matches(&self, admitted: &AdmittedSession) -> bool {
         let selected = admitted.continuity.selected_capabilities;
         selected.command_selected(self.command_type)
-            && self.selected.resumable_with(selected.as_slice())
+            && self.selected.ids().all(|id| selected.contains(id))
             && self.actor == admitted.runtime_actor
             && self.fence == admitted.item_fence
             && self.account == admitted.controller.map(|controller| controller.account_id)
@@ -114,6 +117,7 @@ impl RetainedCommand {
             command_type: 0,
             target: None,
             receipt_capability: None,
+            profile: false,
             foreign_badges: false,
             selected,
             actor: None,

@@ -90,7 +90,8 @@ impl DurabilityRoot {
         let mut context = (permit, self, node, proof, &recovery, &request);
         loop {
             let step = self
-                .try_issue_semantic_pass()?
+                .issue_semantic_pass_in_turn()
+                .await?
                 .run_with_context(&mut context, move |holder, deadline, context| {
                     Box::pin(async move {
                         let (permit, root, node, proof, recovery, request) = *context;
@@ -135,8 +136,7 @@ impl DurabilityRoot {
                         {
                             return Ok(Err(PlayerDeathItemError::StaleState));
                         }
-                        let tuple = tx.tuple();
-                        match write(&mut tx, permit, &source, cause, request, burn, tuple).await {
+                        match write(&mut tx, permit, &source, cause, request, burn, node).await {
                             Ok(outcome) => {
                                 tx.commit(deadline).await?;
                                 Ok(Ok(outcome))

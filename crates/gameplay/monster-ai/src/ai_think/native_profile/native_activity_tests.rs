@@ -191,6 +191,7 @@ fn srx3_native_monster_uses_symmetric_eleven_tile_source_perception() -> Result<
             position: at(111, 111),
             eligible: true,
             invisible: false,
+            recifar_disguise: false,
             health: 100,
             damage: 0,
         }];
@@ -202,6 +203,67 @@ fn srx3_native_monster_uses_symmetric_eleven_tile_source_perception() -> Result<
             "source Creature.canSee uses11x11, independently of client8x6 view"
         );
         assert!(!reports[0].1.idle);
+        Ok(())
+    })
+}
+
+#[test]
+fn native_monster_think_emits_one_authored_voice_when_due() -> Result<(), String> {
+    run(|native, mut runtime| {
+        let position = at(100, 100);
+        let rat = actor(&mut runtime, "oteryn:creature.rat", position)?;
+        let session =
+            crate::foundation::GameSessionId::decode(&uuid(4)).map_err(|e| format!("{e:?}"))?;
+        let reserved = runtime
+            .reserve_fresh_session(session)
+            .map_err(|e| format!("{e:?}"))?;
+        let player = runtime
+            .commit_fresh_session(reserved)
+            .map_err(|e| format!("{e:?}"))?;
+        let next_tile = at(101, 100);
+        runtime
+            .initialize_pinned_test_position(player, next_tile)
+            .map_err(|e| format!("{e:?}"))?;
+        let players = [super::super::targeting::TargetCandidate {
+            actor: player,
+            position: next_tile,
+            eligible: true,
+            invisible: false,
+            recifar_disguise: false,
+            health: 100,
+            damage: 0,
+        }];
+
+        let creature = reference(native, "oteryn:creature.rat")?;
+        let profile = project_native(&runtime, native, &creature).map_err(|e| format!("{e:?}"))?;
+        let mut behavior = profile.behavior().clone();
+        let voices = behavior
+            .voices
+            .as_mut()
+            .ok_or("native projection lost the Rat voice")?;
+        assert_eq!(voices.entries[0].text, "Meep!");
+        // Make the due roll certain without changing the admitted content fixture on disk.
+        voices.chance_ppm = 1_000_000;
+        let interval = voices.interval_ms;
+        let profile =
+            CreatureBehaviourProfile::project_native(Some(&behavior), profile.abilities())
+                .map_err(|e| format!("{e:?}"))?;
+        let mut table = CreatureAiTable::default();
+        table.admit(CreatureAiState::new(rat, profile, position), 0);
+
+        let step = CREATURE_THINK_INTERVAL_MILLIS;
+        let due_tick = interval.div_ceil(step);
+        for tick in 1..=due_tick + 1 {
+            let now = table.due(rat).ok_or("active Rat has no scheduled think")?;
+            let reports = think(&mut table, &mut runtime, &players, now)?;
+            assert_eq!(reports.len(), 1);
+            assert_eq!(
+                reports[0].1.voice_index,
+                (tick == due_tick).then_some(0),
+                "one Rat voice on the due think only"
+            );
+            assert!(think(&mut table, &mut runtime, &players, now)?.is_empty());
+        }
         Ok(())
     })
 }
@@ -423,6 +485,7 @@ fn srx3_plagirath_registered_spell_flag_selects_actual_native_target_without_pro
             position: at(101, 100),
             eligible: true,
             invisible: false,
+            recifar_disguise: false,
             health: 100,
             damage: 0,
         }];
@@ -505,6 +568,7 @@ fn srx3_native_cross_floor_target_list_keeps_thinks_without_attack_target() -> R
                 position: player_at,
                 eligible: true,
                 invisible: false,
+                recifar_disguise: false,
                 health: 100,
                 damage: 0,
             });
@@ -615,6 +679,159 @@ fn bloodjaw_source_retarget_uses_native_viewport_on_the_same_floor() -> Result<(
                 "an out-of-range or cross-floor target must clear the previous target"
             );
         }
+        Ok(())
+    })
+}
+
+struct CatalogReader<'a> {
+    native: &'a NativeGameplayState,
+    roster_profile: Option<&'a crate::content::ProjectV2DefinitionRef>,
+}
+
+impl MonsterThinkReader for CatalogReader<'_> {
+    async fn summon_facts(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        occurrence: ThinkOccurrence,
+        target: Option<ExactActorRef>,
+        _: Option<&[MovementLocalPosition]>,
+    ) -> Option<super::super::profile_schedule::MonsterSummonFacts> {
+        // Isolate the real catalog and count reads from the map, which supplies a clear route.
+        use crate::monster_summon::NativeSummonCatalog;
+        let catalog = match self.roster_profile {
+            Some(creature) => NativeSummonCatalog::from_native(runtime, self.native, creature),
+            None => NativeSummonCatalog::for_actor(runtime, self.native, occurrence.actor),
+        }
+        .ok()?;
+        Some(catalog.facts(runtime, occurrence, target))
+    }
+}
+
+fn adjacent_player(
+    runtime: &mut ChannelRuntimeV1,
+) -> Result<super::super::targeting::TargetCandidate, String> {
+    let session = crate::foundation::GameSessionId::decode(&uuid(77))
+        .map_err(|error| format!("{error:?}"))?;
+    let reservation = runtime
+        .reserve_fresh_session(session)
+        .map_err(|error| format!("{error:?}"))?;
+    let actor = runtime
+        .commit_fresh_session(reservation)
+        .map_err(|error| format!("{error:?}"))?;
+    let position = at(101, 100);
+    runtime
+        .initialize_pinned_test_position(actor, position)
+        .map_err(|error| format!("{error:?}"))?;
+    Ok(super::super::targeting::TargetCandidate {
+        actor,
+        position,
+        eligible: true,
+        invisible: false,
+        recifar_disguise: false,
+        health: 100,
+        damage: 0,
+    })
+}
+
+fn catalog_think(
+    state: &mut CreatureAiState,
+    runtime: &ChannelRuntimeV1,
+    reader: &mut CatalogReader<'_>,
+    players: &[super::super::targeting::TargetCandidate],
+    sequence: u64,
+) -> Result<ThinkReport, String> {
+    let facts = CreatureThinkFacts {
+        position: at(100, 100),
+        health: u64::MAX,
+        has_active_condition: false,
+        players,
+        now_us: sequence * 1_000_000,
+        root: &super::super::think_tests::root(),
+        revisions: &super::super::think_tests::revisions(),
+    };
+    let future = state.think_current(sequence, &facts, runtime, Some(reader), None);
+    let mut future = std::pin::pin!(future);
+    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+    match std::future::Future::poll(future.as_mut(), &mut context) {
+        std::task::Poll::Ready(report) => report.map_err(|error| format!("{error:?}")),
+        std::task::Poll::Pending => Err("catalog fixture must be immediately ready".into()),
+    }
+}
+
+#[test]
+fn eshtaba_shaped_native_think_keeps_attacks_with_repeated_summons() -> Result<(), String> {
+    use super::super::profile_schedule::ScheduleList;
+
+    run(|native, mut runtime| {
+        let key = "oteryn:creature.eshtaba_the_conjurer";
+        let creature = reference(native, key)?;
+        let caster = actor(&mut runtime, key, at(100, 100))?;
+        let player = adjacent_player(&mut runtime)?;
+        let profile =
+            project_native(&runtime, native, &creature).map_err(|error| format!("{error:?}"))?;
+        let attack = &profile.behavior().attacks[0].ability;
+        let mut abilities = profile.abilities().clone();
+        // Eshtaba's real attack goes to the melee owner. Use a spell body here so
+        // this think must emit an attack proposal while retaining the authored summons.
+        abilities
+            .get_mut(attack)
+            .and_then(|ability| ability.details.as_deref_mut())
+            .ok_or("Eshtaba attack body")?
+            .kind = crate::content::ProjectV2AbilityKind::Spell;
+        let shaped = CreatureBehaviourProfile::project_native(Some(profile.behavior()), &abilities)
+            .map_err(|error| format!("{error:?}"))?;
+        let mut state = CreatureAiState::new(caster, shaped, at(100, 100));
+        let mut reader = CatalogReader {
+            native,
+            roster_profile: None,
+        };
+
+        let first = catalog_think(&mut state, &runtime, &mut reader, &[player], 0)?;
+        let due = catalog_think(&mut state, &runtime, &mut reader, &[player], 1)?;
+        assert_eq!([first.refusal, due.refusal], [None, None]);
+        assert_eq!(due.target, Some(player.actor));
+        assert_eq!(
+            due.proposals
+                .iter()
+                .filter(|proposal| proposal.list == ScheduleList::Attack)
+                .map(|proposal| (&proposal.ability, proposal.entry_index, proposal.target))
+                .collect::<Vec<_>>(),
+            [(attack, 0, player.actor)]
+        );
+        assert_eq!(
+            catalog_think(&mut state, &runtime, &mut reader, &[player], 1)?,
+            due,
+            "replaying a think preserves the selected proposals"
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn all_native_monster_profiles_think_without_schedule_refusals() -> Result<(), String> {
+    run(|native, mut runtime| {
+        let caster = actor(&mut runtime, "oteryn:creature.rat", at(100, 100))?;
+        let player = adjacent_player(&mut runtime)?;
+        let mut refusals = Vec::new();
+        for record in &native.creature_profiles().records {
+            let creature = &record.profile.target;
+            let profile = project_native(&runtime, native, creature)
+                .map_err(|error| format!("{}: {error:?}", creature.key))?;
+            // The roster sweep reuses one actor and fresh schedule state for each exact profile.
+            let mut state = CreatureAiState::new(caster, profile, at(100, 100));
+            let mut reader = CatalogReader {
+                native,
+                roster_profile: Some(creature),
+            };
+            for sequence in 0..2 {
+                let report = catalog_think(&mut state, &runtime, &mut reader, &[player], sequence)?;
+                assert!(!report.over_budget, "{} at think {sequence}", creature.key);
+                if let Some(refusal) = report.refusal {
+                    refusals.push((creature.key.as_str(), sequence, refusal));
+                }
+            }
+        }
+        assert_eq!(refusals, []);
         Ok(())
     })
 }

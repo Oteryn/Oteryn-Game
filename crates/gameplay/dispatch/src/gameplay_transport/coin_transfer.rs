@@ -33,7 +33,23 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 fn reply(v: Value) -> Option<Vec<u8>> {
-    wire::encode_reply(&v.to_string()).ok()
+    wire::encode_reply(&v.to_string())
+        .map_err(|_| refused_step("reply_encode", "invalid_reply"))
+        .ok()
+}
+/// Names the step that returned no reply; the connection then closes.
+fn refused_step(stage: &'static str, cause: &'static str) {
+    crate::gameplay_transport::operator_event(&format!(
+        "event=coin_transfer_refused stage={stage} cause={cause}"
+    ));
+}
+fn step<T>(
+    stage: &'static str,
+    result: Result<T, crate::durability::DurabilityError>,
+) -> Option<T> {
+    result
+        .map_err(|error| refused_step(stage, super::logout::durability_failure_kind(&error)))
+        .ok()
 }
 fn uuid(v: &[u8; 16]) -> String {
     let h = v.iter().map(|b| format!("{b:02x}")).collect::<String>();
@@ -70,26 +86,23 @@ pub(super) async fn execute(
     {
         return reply(json!({"result":"rejected"}));
     }
-    let coin = owner
-        .root
-        .coin_owner(
+    let coin = step(
+        "coin_owner",
+        owner.root.coin_owner(
             owner.character,
             owner.holder,
             admitted.world_id,
             Some(fence),
-        )
-        .ok()?;
-    let account = coin.account().await.ok()?;
+        ),
+    )?;
+    let account = step("account", coin.account().await)?;
     if r.action == 3 {
-        return reply(coin.detail(uuid(&r.operation)).await.ok()?);
+        return reply(step("detail", coin.detail(uuid(&r.operation)).await)?);
     }
-    let Some(platform) = &owner.store else {
+    let Some(coins) = &owner.coins else {
         return reply(json!({"result":"unavailable"}));
     };
-    let mut platform = platform.lock().await;
-    let Some(coins) = platform.coins() else {
-        return reply(json!({"result":"unavailable"}));
-    };
+    let mut coins = coins.lock().await;
     if owner.store_purchases == super::StorePurchaseMode::DisabledRestoredBackup
         || !coins.transfers_enabled()
     {
@@ -98,15 +111,17 @@ pub(super) async fn execute(
     let value = if r.action == 1 {
         match coins.execute(&PlatformRequest::Balance(account)).await {
             Ok(Reply::Balance(b)) => {
-                let available = b
-                    .transferable
-                    .parse::<u64>()
-                    .ok()?
-                    .saturating_add(b.non_transferable.parse::<u64>().ok()?);
+                let amount = |text: &str| {
+                    text.parse::<u64>()
+                        .map_err(|_| refused_step("balance_amount", "invalid_amount"))
+                        .ok()
+                };
+                let available =
+                    amount(&b.transferable)?.saturating_add(amount(&b.non_transferable)?);
                 if r.amount > available {
                     json!({"result":"insufficient_transferable"})
                 } else {
-                    let mut v = coin.gift_review(r).await.ok()?;
+                    let mut v = step("gift_review", coin.gift_review(r).await)?;
                     if v["result"] == "ok" {
                         v["transferable"] = b.transferable.into();
                         v["non_transferable"] = b.non_transferable.into();
@@ -118,10 +133,10 @@ pub(super) async fn execute(
             _ => json!({"result":"unavailable"}),
         }
     } else {
-        let result = coin.gift_confirm(r.clone()).await.ok()?;
+        let result = step("gift_confirm", coin.gift_confirm(r.clone()).await)?;
         if result["result"] == "ok" {
-            super::coin_market::reconcile_coin_market(&coin, coins).await;
-            coin.detail(uuid(&r.operation)).await.ok()?
+            super::coin_market::reconcile_coin_market(&coin, &mut coins).await;
+            step("confirmed_detail", coin.detail(uuid(&r.operation)).await)?
         } else {
             result
         }

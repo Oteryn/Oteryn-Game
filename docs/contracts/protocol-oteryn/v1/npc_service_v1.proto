@@ -31,6 +31,8 @@ enum NpcIntentDisposition {
   NPC_INTENT_DISPOSITION_OK = 1;
   NPC_INTENT_DISPOSITION_NOT_IN_RANGE = 2;
   NPC_INTENT_DISPOSITION_NO_CONVERSATION = 3;
+  // The command was throttled. Temporary owner contention can also return this disposition.
+  // A caller can retry a refused intent with a new command ID.
   NPC_INTENT_DISPOSITION_RATE_LIMITED = 4;
   // The catalogue revision, the offer or the expected price no longer matches.
   NPC_INTENT_DISPOSITION_STALE = 5;
@@ -55,7 +57,7 @@ message NpcTalkIntentV1 {
 }
 
 // ClientCommand.payload of command type 8. side and quantity are required and non-zero;
-// offer_index is below 1024 (NPC0-RL-03) and indexes the projected offers of domain 8. At most
+// offer_index is below 1382 (NPC0-RL-03) and indexes the projected offers of domain 8. At most
 // 62 bytes (64 with capability 589).
 message NpcTradeIntentV1 {
   oteryn.protocol.v1.world_spatial.EntityRefV1 npc_actor = 1;
@@ -92,8 +94,8 @@ message NpcOfferV1 {
 }
 
 // State domain 8, snapshot type 1 and delta type 1: the whole window, replaced. Absent npc_actor
-// is a closed window with no revision and no offers. At most 1,024 offers (NPC0-RL-03, measured
-// 757). At most 22,570 bytes without capability 501, 170,026 bytes with it.
+// is a closed window with no revision and no offers. At most 1,382 offers (NPC0-RL-03, measured
+// 1,382). At most 30,446 bytes without capability 501, 229,454 bytes with it.
 message NpcTradeWindowV1 {
   oteryn.protocol.v1.world_spatial.EntityRefV1 npc_actor = 1;
   uint64 catalogue_revision = 2;

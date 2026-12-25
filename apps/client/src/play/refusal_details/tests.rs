@@ -130,6 +130,9 @@ fn clhud_step_and_use_driver_present_every_detail_and_clear_success() -> Result<
                         .map(|detail| detail.reference_message().to_owned())
                         .collect();
                     uses.push_back("Use: completed".into());
+                    // Opened before the spawn, as `start_play` does: the wait below cannot
+                    // pass before the session task has reached its own admission.
+                    outbox.begin_exchange_admission();
                     let task = tokio::spawn(run_session(
                         Peer {
                             steps,
@@ -140,10 +143,7 @@ fn clhud_step_and_use_driver_present_every_detail_and_clear_success() -> Result<
                         outbox,
                     ));
                     let mut view = crate::play::tests::view()?;
-                    while {
-                        let mailbox = crate::play::mailbox::lock(&link.mailbox);
-                        mailbox.scope_initialize || mailbox.command_receiver.upgrade().is_none()
-                    } {
+                    while crate::play::mailbox::lock(&link.mailbox).scope_initialize {
                         tokio::task::yield_now().await;
                     }
                     for detail in RefusalDetail::ALL {

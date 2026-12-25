@@ -80,6 +80,9 @@ REGISTRY = (
 )
 # Written by the authoring tools but not listed in the content manifest.
 EXTRA_DERIVED = (
+    "content/dialogues/quest-rules-supplemental/q115-kilmaresh-investigation.json",
+    "content/encounters/bosses/kilmaresh-urmahlullu.json",
+    "content/encounters/world-changes/nomads-camps.json",
     "content/world/placements/index.json",
     "content/world/spawns/held-bosses.json",
     "content/world/spawns/index.json",
@@ -120,6 +123,9 @@ WORLD_FINAL_OUTPUTS = {
     "content/quests/native-death-bindings/qmech-m24-targuna-herald.json",
     "content/quests/questpc7-world-callbacks.json",
     "content/world/areas/islands/index.json",
+    "content/world/placements/authored-questpc7-smith.json",
+    "content/world/placements/authored-questpc7.json",
+    "content/world/placements/index.json",
     "content/world/transitions/index.json",
     "tools/content-schema/world-authoring/samples/islands-capture-v1.json",
     "tools/content-schema/world-authoring/samples/source-capture-v1.json",
@@ -166,10 +172,14 @@ AUTHORING_TOOLS = (
     "tools/content-schema/charm-authoring/charm_authoring.py",
     "tools/content-schema/proficiency-authoring/proficiency_authoring.py",
     "tools/content-schema/reward-claim-authoring/reward_claim_authoring.py",
+    "tools/content-schema/encounters/kilmaresh_activity.py",
+    "tools/content-schema/quest-authoring/kilmaresh_investigation.py",
     "tools/content-schema/quest-authoring/first_dragon_activity.py",
     "tools/content-schema/starter-kit-authoring/starter_kit_authoring.py",
     "tools/content-migration/qengine_equipment_audit.py",
 )
+
+NOMADS_CAMPS_GENERATOR = "tools/content-schema/world-authoring/build_nomads_camps.py"
 
 CHECKS = (
     ["python3", "tools/content-schema/world-object-authoring/activity_static.py", "--check"],
@@ -177,6 +187,7 @@ CHECKS = (
     ["python3", "tools/content-schema/world-authoring/quest_door_bindings.py", "--apply", "--check"],
     ["python3", "tools/content-migration/build_floor_catalogue.py", "--check"],
     ["python3", "tools/content-migration/build_ladder_catalogue.py", "--check"],
+    ["python3", NOMADS_CAMPS_GENERATOR, "--check"],
     ["python3", "tools/content-migration/regional_npc_prices.py", "--check"],
     [
         "python3",
@@ -233,11 +244,18 @@ CHECKS = (
     ["python3", "tools/content-schema/world-authoring/quest_key_door_bindings.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/qh_jimmy_stub.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/spirit_will_pickups.py", "--check"],
+    ["python3", "tools/content-schema/world-object-authoring/crystal_ground.py", "--check"],
     ["python3", "tools/content-schema/world-object-authoring/crystal_npc_ground.py", "--check"],
     ["python3", "tools/world-bundle-compiler/convert_spawns.py", "--check"],
+    ["python3", "tools/content-schema/quest-authoring/inquisition_wards.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/last_creep_native.py", "--check"],
+    ["python3", "tools/content-schema/quest-authoring/ice_islands_ritual.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/native_scene_callbacks.py", "--check"],
+    ["python3", "tools/content-schema/quest-authoring/targuna_arrival.py", "--check"],
+    ["python3", "tools/content-schema/quest-authoring/too_hot_finale.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/qengine_access.py", "--check"],
+    ["python3", "tools/content-schema/quest-authoring/measuring_tibia_rules.py", "--check"],
+    ["python3", "tools/content-schema/quest-authoring/cartography_101.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/qengine_rewards.py", "--check"],
     [
         "python3",
@@ -896,6 +914,15 @@ def repin_rust_inventory() -> None:
     )
     if count != 1:
         raise SystemExit(f"{npc_test.name}: source_tree_digest pin not found")
+    declarations = json.loads((WORLD / "definitions/declarations.json").read_bytes())
+    services = sum(row["kind"] == "Service" for row in declarations["records"])
+    npc_text, count = re.subn(
+        r"assert_eq!\(catalogue\.service_count\(\), [\d_]+\);",
+        f"assert_eq!(catalogue.service_count(), {services:_});",
+        npc_text,
+    )
+    if count != 1:
+        raise SystemExit(f"{npc_test.name}: service count pin not found")
     npc_test.write_text(npc_text, encoding="utf-8", newline="\n")
     # The inert raw intake must retain every normal non-raw batch, including
     # separately qualified source successors. Its historical cohort assertions
@@ -1082,7 +1109,7 @@ def refresh_quest_callback_proof() -> None:
     if approval["compiler_inputs"] != receipt["compiler_inputs"]:
         raise ValueError("source approval/receipt compiler inventory differs")
     sys.path.insert(0, str(directory.parents[1]))
-    from source_fix_guard import frozen_compiler_path
+    from source_fix_guard import WORLD_CALLBACKS, frozen_compiler_path, verify_file
 
     for document in (approval, receipt):
         for descriptor in document["compiler_inputs"]:
@@ -1095,12 +1122,14 @@ def refresh_quest_callback_proof() -> None:
             if compiler_path != relative and digest != descriptor["sha256"]:
                 raise ValueError(f"frozen source compiler input drift: {compiler_path}")
             descriptor["sha256"] = digest
-    callback_path = "content/quests/world-callbacks.json"
-    digest = hashlib.sha256((ROOT / callback_path).read_bytes()).hexdigest()
+    callback_path = frozen_compiler_path(ROOT, WORLD_CALLBACKS)
     for document in (approval, receipt):
         for descriptor in document["proof_inputs"]:
-            if descriptor["path"] == callback_path:
-                descriptor["sha256"] = digest
+            if descriptor["path"] == WORLD_CALLBACKS:
+                if callback_path == WORLD_CALLBACKS:
+                    descriptor["sha256"] = hashlib.sha256((ROOT / WORLD_CALLBACKS).read_bytes()).hexdigest()
+                else:
+                    verify_file(ROOT, descriptor)
     approval_path.write_text(
         json.dumps(approval, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
         encoding="utf-8",
@@ -1154,6 +1183,7 @@ def main() -> int:
         return 0
     if args.native_only:
         run(["python3", "tools/content-schema/quest-authoring/arena_completion.py"])
+        run(["python3", "tools/content-schema/quest-authoring/world_contribution_bindings.py"])
         if args.resolve or args.no_stage or args.check:
             parser.error("--native-only cannot be combined with --resolve, --no-stage or --check")
         refresh_starter_attack_profiles()
@@ -1172,6 +1202,8 @@ def main() -> int:
             ]
         )
         run(["python3", "tools/content-schema/world-object-authoring/feroxa_static.py"])
+        run(["python3", "tools/content-schema/quest-authoring/measuring_tibia_rules.py"])
+        run(["python3", "tools/content-schema/quest-authoring/cartography_101.py"])
         run(["python3", "tools/content-schema/quest-authoring/qengine_rewards.py"])
         refresh_quest_callback_proof()
         run(["python3", "tools/content-migration/register_spell_families.py"])
@@ -1188,6 +1220,8 @@ def main() -> int:
                 "content",
             ]
         )
+        run(["python3", "tools/content-schema/encounters/kilmaresh_activity.py"])
+        run(["python3", "tools/content-schema/quest-authoring/kilmaresh_investigation.py"])
         run(["python3", "tools/content-migration/raid_catalogue.py", "content"])
         run(["python3", "tools/content-migration/refresh_season_creature_inventory.py"])
         for census in ("equipment", "audit_sites", "room_sites"):
@@ -1240,6 +1274,8 @@ def main() -> int:
     bootstrap_item_index()
     refresh_starter_attack_profiles(defer_item_tree=True)
     run(["python3", "tools/content-schema/quest-authoring/arena_completion.py"])
+    run(["python3", "tools/content-schema/quest-authoring/world_contribution_bindings.py"])
+    run(["python3", "tools/content-schema/quest-authoring/cartography_101.py"])
     run(["python3", "tools/content-schema/quest-authoring/qengine_rewards.py"])
     run(["python3", "tools/content-schema/world-authoring/classic_quest_placements.py"])
     run(
@@ -1263,7 +1299,11 @@ def main() -> int:
             "--apply",
         ]
     )
+    run(["python3", "tools/content-schema/quest-authoring/ice_islands_ritual.py"])
+    run(["python3", "tools/content-schema/quest-authoring/inquisition_wards.py"])
     run(["python3", "tools/content-schema/quest-authoring/native_scene_callbacks.py"])
+    run(["python3", "tools/content-schema/quest-authoring/targuna_arrival.py"])
+    run(["python3", "tools/content-schema/quest-authoring/q115_tibia_tales.py"])
     run(
         [
             "python3",
@@ -1271,6 +1311,7 @@ def main() -> int:
             "--available",
         ]
     )
+    run(["python3", NOMADS_CAMPS_GENERATOR])
     refresh_quest_callback_proof()
     # Source-backed field regeneration uses the same explicit source root as its tests.
     # Without local donor checkouts the committed, pinned source catalogue is retained.
@@ -1340,6 +1381,7 @@ def main() -> int:
     run(["python3", "tools/content-schema/world-object-authoring/alawar_static.py"])
     run(["python3", "tools/content-schema/world-object-authoring/blood_vestibule_ground.py"])
     run(["python3", "tools/content-schema/world-object-authoring/cradle_arena_ground.py"])
+    run(["python3", "tools/content-schema/world-object-authoring/crystal_ground.py"])
     run(["python3", "tools/content-schema/world-object-authoring/activity_static.py"])
     run(["python3", "tools/content-schema/world-authoring/quest_startup_bindings.py", "--apply"])
     run(["python3", "tools/content-schema/world-authoring/m01c_key_doors.py"])
@@ -1381,6 +1423,7 @@ def main() -> int:
     run(["python3", "tools/content-schema/quest-authoring/qengine_rewards.py"])
     run(["python3", "tools/content-schema/world-object-authoring/feroxa_static.py"])
     run(["python3", "tools/content-schema/quest-authoring/quest_state_lowering.py"])
+    run(["python3", "tools/content-schema/quest-authoring/measuring_tibia_rules.py"])
     run(
         [
             "python3",
@@ -1391,6 +1434,7 @@ def main() -> int:
     # These standalone compilers consume the final Quest and placement inputs;
     # native qualification and its censuses must see their registered bindings.
     run(["python3", "tools/content-schema/quest-authoring/qengine_access.py"])
+    run(["python3", "tools/content-schema/quest-authoring/too_hot_finale.py"])
     # M24 pins the candidate's bytes, and the completion matrix reads its receipt.
     run(["python3", "tools/content-schema/quest-authoring/quest_completion_import.py"])
     run(["python3", "tools/content-schema/quest-authoring/qmech_m24_kill_bindings.py"])

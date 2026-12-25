@@ -4,12 +4,16 @@ use crate::play::{PlayLink, mailbox::lock};
 use oteryn_client_runtime::{boss_encounter, raw_feature::GatedCommandResult};
 use std::time::{Duration, Instant};
 
+/// Pages one scan may request before it is abandoned; 64 progress rows fit a page.
+const MAX_SCAN_PAGES: u8 = 32;
+
 #[derive(Debug, Default)]
 pub(in crate::play) struct BossCapture {
     last_scan: Option<Instant>,
     previous_total: Option<u128>,
     page_total: u128,
     cursor: String,
+    pages: u8,
     waiting: bool,
     discard: bool,
     advanced: bool,
@@ -18,7 +22,15 @@ pub(in crate::play) struct BossCapture {
 impl BossCapture {
     fn clear_scan(&mut self) {
         self.cursor.clear();
+        self.pages = 0;
         self.page_total = 0;
+    }
+
+    /// The query has no answer. Returns whether it belonged to this scan, which starts over.
+    pub(in crate::play) fn query_dropped(&mut self) -> bool {
+        self.discard = false;
+        self.clear_scan();
+        std::mem::take(&mut self.waiting)
     }
 
     pub(in crate::play) fn receive(&mut self, result: &GatedCommandResult) -> bool {
@@ -44,8 +56,14 @@ impl BossCapture {
             .iter()
             .map(|(_, n)| u128::from(*n))
             .sum::<u128>();
+        self.pages = self.pages.saturating_add(1);
         if let Some(after) = page.progress_next {
-            self.cursor = after;
+            if self.pages >= MAX_SCAN_PAGES {
+                // The decoder keeps cursors strictly advancing; this bounds their count.
+                self.clear_scan();
+            } else {
+                self.cursor = after;
+            }
         } else {
             self.advanced |= self
                 .previous_total
@@ -94,5 +112,44 @@ impl PlayLink {
             scan.previous_total.is_some(),
             std::mem::take(&mut scan.advanced),
         )
+    }
+}
+
+#[cfg(test)]
+mod paging_properties {
+    use super::*;
+    use oteryn_session::CommandStatus;
+
+    #[test]
+    fn boss_capture_bounds_strictly_advancing_cursor_pages() {
+        for namespace in *b"az" {
+            let mut scan = BossCapture::default();
+            for page in 0..64 {
+                let mut payload = vec![8, 0];
+                for row in 0..64 {
+                    let key = format!("{}:{:04}", char::from(namespace), page * 64 + row);
+                    payload.extend_from_slice(&[34, 10, 10, 6]);
+                    payload.extend_from_slice(key.as_bytes());
+                    payload.extend_from_slice(&[16, 1]);
+                }
+                let after = format!("{}:{:04}", char::from(namespace), page * 64 + 63);
+                payload.extend_from_slice(&[50, 6]);
+                payload.extend_from_slice(after.as_bytes());
+                let reply = GatedCommandResult {
+                    command_id: page + 1,
+                    status: CommandStatus::Accepted,
+                    server_sequence: page + 1,
+                    payload,
+                };
+                assert!(boss_encounter::decode(&reply.payload).is_some());
+                scan.waiting = true;
+                assert!(scan.receive(&reply));
+                if scan.cursor.is_empty() {
+                    break;
+                }
+                assert_eq!(scan.cursor, after);
+            }
+            assert!(scan.cursor.is_empty(), "capture did not stop within 64 pages");
+        }
     }
 }

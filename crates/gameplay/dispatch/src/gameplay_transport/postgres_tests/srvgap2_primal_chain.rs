@@ -25,10 +25,26 @@ use std::time::{Duration, Instant};
 
 #[test]
 fn srvgap2_primal_production_entry_cadence_death_settlement_and_return() -> TestResult {
-    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| scenario(admin).await)
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+        scenario(admin, false, false).await
+    })
 }
 
-async fn scenario(admin: String) -> TestResult {
+#[test]
+fn lever_first_use_on_tile_not_rejected() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+        scenario(admin, true, false).await
+    })
+}
+
+#[test]
+fn srvgap2_primal_refused_lane_parks_the_kill_drain_postgres() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+        scenario(admin, false, true).await
+    })
+}
+
+async fn scenario(admin: String, transient_activation: bool, park_probe: bool) -> TestResult {
     let started = Instant::now();
     super::reset();
     // Qualify the real source scene before creating short-lived admission proofs.
@@ -194,6 +210,27 @@ async fn scenario(admin: String) -> TestResult {
     )
     .await?;
     let instance = super::activity_runtime_fixtures::allocate_ready_instance(&h, 88).await?;
+    if transient_activation {
+        // A sequence is nontransactional: the first real activation rolls back with
+        // lock_not_available and the second runs the original, fenced activation.
+        sqlx::raw_sql(
+            "ALTER FUNCTION game_primal_boss_catalogue_activate(UUID,UUID,NUMERIC,UUID,NUMERIC,BYTEA,NUMERIC,BYTEA,BYTEA,TEXT) RENAME TO b50_primal_activate;
+             CREATE SEQUENCE b50_primal_attempts;
+             CREATE FUNCTION game_primal_boss_catalogue_activate(UUID,UUID,NUMERIC,UUID,NUMERIC,BYTEA,NUMERIC,BYTEA,BYTEA,TEXT)
+             RETURNS BOOLEAN LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
+             BEGIN
+               IF nextval('public.b50_primal_attempts') = 1 THEN
+                 RAISE lock_not_available;
+               END IF;
+               RETURN public.b50_primal_activate($1,$2,$3,$4,$5,$6,$7,$8,$9,$10);
+             END $$;
+             REVOKE ALL ON FUNCTION game_primal_boss_catalogue_activate(UUID,UUID,NUMERIC,UUID,NUMERIC,BYTEA,NUMERIC,BYTEA,BYTEA,TEXT) FROM PUBLIC;
+             GRANT EXECUTE ON FUNCTION game_primal_boss_catalogue_activate(UUID,UUID,NUMERIC,UUID,NUMERIC,BYTEA,NUMERIC,BYTEA,BYTEA,TEXT) TO oteryn_game_runtime;",
+        )
+        .execute(&h.pool)
+        .await?;
+        eprintln!("PG_EXECUTED lever_first_use_on_tile_not_rejected");
+    }
     let origin_session = admitted.game_session_id;
     let (_, reply, barrier) = super::boss_activity_fixtures::exchange_command(
         &owner,
@@ -210,6 +247,17 @@ async fn scenario(admin: String) -> TestResult {
         instance
     );
     assert_ne!(admitted.game_session_id, origin_session);
+    if transient_activation {
+        let attempts: i64 = sqlx::query_scalar("SELECT last_value FROM b50_primal_attempts")
+            .fetch_one(&h.pool)
+            .await?;
+        assert_eq!(attempts, 2);
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return h.cleanup().await;
+    }
+
     let mut destination = owner
         .resolve_runtime_view(admitted)
         .await
@@ -599,6 +647,35 @@ async fn scenario(admin: String) -> TestResult {
             now.get() / 1000,
         );
         assert!(runtime.retains_corpse_projection(target));
+    }
+    if park_probe {
+        use crate::durability::CheckoutOutcome;
+        let CheckoutOutcome::Acquired(held) =
+            destination.try_spell_lane_permit().await.checkout_outcome()
+        else {
+            return Err("held spell lane".into());
+        };
+        let outcome = crate::durability::with_holder_deadline(
+            tokio::time::Instant::now() + Duration::from_millis(500),
+            destination.task_board_lane_after_kills(),
+        )
+        .await;
+        assert!(
+            matches!(outcome, CheckoutOutcome::Busy(_)),
+            "a refused Primal checkout must park the command"
+        );
+        drop(outcome);
+        drop(held);
+        assert!(
+            destination
+                .states
+                .attack
+                .lock()
+                .await
+                .kills()
+                .has_session(admitted.game_session_id),
+            "the Primal kill stays queued for the parked retry"
+        );
     }
     assert_eq!(
         destination

@@ -10,7 +10,7 @@ use super::super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence,
 };
 use super::super::db::{
-    begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
+    begin_semantic_transaction, commit_semantic_read, lock_admission_relations,
 };
 use super::super::item_mint::TypedDefinitionRef;
 use super::super::item_mint_audit::Type2Transaction;
@@ -22,35 +22,59 @@ use oteryn_gameplay_quests::quest::task_board::full::{
 };
 use sha2::{Digest, Sha256};
 
+#[cfg(feature = "test-support")]
+tokio::task_local! {
+    static PREPARATION_COMMIT_TRANSPORT_LOSS: std::sync::Arc<std::sync::atomic::AtomicBool>;
+}
+
+#[cfg(feature = "test-support")]
+impl DurabilityRoot {
+    pub async fn with_task_board_preparation_commit_loss<F: std::future::Future>(
+        armed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        operation: F,
+    ) -> F::Output {
+        PREPARATION_COMMIT_TRANSPORT_LOSS
+            .scope(armed, operation)
+            .await
+    }
+}
+
+async fn finish_preparation_read(
+    tx: sqlx::Transaction<'_, sqlx::Postgres>,
+    deadline: tokio::time::Instant,
+) -> Result<(), DurabilityError> {
+    let commit = commit_semantic_read(tx, deadline);
+    #[cfg(feature = "test-support")]
+    if let Ok(armed) = PREPARATION_COMMIT_TRANSPORT_LOSS.try_with(Clone::clone) {
+        return super::super::db::with_commit_transport_loss(armed, commit).await;
+    }
+    commit.await
+}
+
 pub(super) struct Preparation {
     pub replay: Option<TaskBoardCommit>,
     pub candidate: Option<RewardClaimInboxMintCandidate>,
+    /// The holder the candidate's charge kept for the value pass it pays for.
+    pub pass: Option<super::super::db::FinalSemanticPass>,
 }
 
-fn outputs(action: &TaskBoardAction) -> Option<Vec<TaskBoardItemQuantity>> {
-    match action {
-        TaskBoardAction::BuyTalisman => Some(vec![TaskBoardItemQuantity {
-            item_id: 51_978,
-            amount: 1,
-        }]),
-        TaskBoardAction::BuyShop { offer } => SHOP_OFFERS
-            .iter()
-            .find(|item| item.id == *offer)
-            .filter(|item| {
-                matches!(
-                    item.kind,
-                    TaskBoardShopKind::Item | TaskBoardShopKind::ItemDouble
-                )
-            })
-            .filter(|item| !item.requires_decoration_kit())
-            .map(|item| {
-                vec![TaskBoardItemQuantity {
-                    item_id: item.appearance_or_item,
-                    amount: 1,
-                }]
-            }),
-        _ => None,
-    }
+fn shop_outputs(offer: u16) -> Option<Vec<TaskBoardItemQuantity>> {
+    SHOP_OFFERS
+        .iter()
+        .find(|item| item.id == offer)
+        .filter(|item| {
+            matches!(
+                item.kind,
+                TaskBoardShopKind::Item | TaskBoardShopKind::ItemDouble
+            )
+        })
+        .filter(|item| !item.requires_decoration_kit())
+        .map(|item| {
+            vec![TaskBoardItemQuantity {
+                item_id: item.appearance_or_item,
+                amount: 1,
+            }]
+        })
 }
 
 fn identity(binding: &[u8; 32], purpose: &[u8], ordinal: u32) -> [u8; 16] {
@@ -91,10 +115,15 @@ pub(super) async fn prepare(
     binding: [u8; 32],
     catalogue: &TaskBoardCatalogue,
 ) -> Result<Preparation, CharacterProgressionError> {
-    let Some(requested) = outputs(&request.action) else {
+    let pending_shop_mint = match request.action {
+        TaskBoardAction::BuyShop { offer } => shop_outputs(offer).map(|items| (offer, items)),
+        _ => None,
+    };
+    let Some((offer, requested)) = pending_shop_mint else {
         return Ok(Preparation {
             replay: None,
             candidate: None,
+            pass: None,
         });
     };
     let recovery = authority
@@ -103,19 +132,19 @@ pub(super) async fn prepare(
     let node_copy = node.clone();
     let request_copy = request.clone();
     let expected_content = catalogue.gameplay_content_revision.clone();
-    let (replay,revisions)=root.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
+    let (replay,revisions)=root.issue_semantic_pass_in_turn().await?.run(move |holder,deadline|Box::pin(async move {
         let mut tx=begin_semantic_transaction(holder,deadline).await?;
         assert_recovery_fence(&mut tx,&recovery).await?;
         lock_admission_relations(&mut tx).await?;
         match state::replay(&mut tx,fence,&request_copy,&binding).await {
-            Ok(Some(replay))=>{commit_semantic_transaction(tx,deadline).await?;return Ok(Ok((Some(replay),None)));},
+            Ok(Some(replay))=>{finish_preparation_read(tx,deadline).await?;return Ok(Ok((Some(replay),None)));},
             Ok(None)=>{},Err(error)=>return Ok(Err(error)),
         }
         if let Err(error)=assert_gameplay_fence(&mut tx,&fence,&node_copy).await? {return Ok(Err(error));}
         let revisions:(String,String,String)=sqlx::query_as("SELECT content_revision,ruleset_revision,simulation_revision FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid")
             .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
         if revisions.0 != expected_content { return Ok(Err(CharacterProgressionError::ProgressionContextMismatch)); }
-        commit_semantic_transaction(tx,deadline).await?;
+        finish_preparation_read(tx,deadline).await?;
         Ok(Ok((None,Some(revisions))))
     })).await.map_err(|error| {
         if error.holder_busy().is_some() {
@@ -128,6 +157,7 @@ pub(super) async fn prepare(
         return Ok(Preparation {
             replay,
             candidate: None,
+            pass: None,
         });
     }
     let Some((content_revision, ruleset_revision, sim_revision)) = revisions else {
@@ -151,6 +181,7 @@ pub(super) async fn prepare(
             return Ok(Preparation {
                 replay: None,
                 candidate: None,
+                pass: None,
             });
         };
         resolved.push(RewardClaimInboxMintOutput {
@@ -177,14 +208,10 @@ pub(super) async fn prepare(
             .map(|ordinal| identity(&mint_identity, b"item", ordinal as u32))
             .collect(),
     };
-    let claim_key = match request.action {
-        TaskBoardAction::BuyShop { offer } => format!("oteryn:taskboard/shop/{offer}"),
-        _ => "oteryn:taskboard/talisman".to_owned(),
-    };
     let mint = RewardClaimInboxMintRequest {
         claim: TypedDefinitionRef {
             family: "RewardClaim".to_owned(),
-            production_key: claim_key,
+            production_key: format!("oteryn:taskboard/shop/{offer}"),
             revision_ref: content_revision.clone(),
         },
         content_revision,
@@ -196,12 +223,14 @@ pub(super) async fn prepare(
         .prepare_reward_claim_inbox_mint(authority, node, fence.item_fence(), &plan, mint)
         .await
         .map_err(unavailable)?;
-    root.charge_reward_claim_inbox_mint(authority, &mut candidate)
+    let pass = root
+        .charge_reward_claim_inbox_mint(authority, &mut candidate)
         .await
         .map_err(unavailable)?;
     Ok(Preparation {
         replay: None,
         candidate: Some(candidate),
+        pass: Some(pass),
     })
 }
 

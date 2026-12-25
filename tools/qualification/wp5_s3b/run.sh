@@ -11,7 +11,7 @@
 set -Eeuo pipefail
 umask 077
 
-readonly PLATFORM_SHA=90681496a9bfcb11bb735a629a16267b20abc528
+readonly PLATFORM_SHA=08a8b85756b52dc248ec46e02a4402a4ff7dc82a
 readonly TOPOLOGY_REVISION=portal-rs-game-platform-v1
 readonly ACCOUNT_ID=01934f10-7c00-7000-8000-000000000001
 readonly SECOND_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000002
@@ -32,16 +32,19 @@ case "${WP5_QUALIFICATION:-s3b}" in
     TEST_TARGET=(--test wp5_s3b_composition)
     TEST_NAME=real_owners_compose_fresh_admission_and_fence_replacement
     PASS_RESULT=COMPOSED_PASS
+    PASS_EVIDENCE='S3B_EVIDENCE composition=complete'
     ;;
   seam)
     TEST_TARGET=(--lib)
     TEST_NAME=qualification::server_seam_real_owners_over_tcp_tls
     PASS_RESULT=SEAM_PASS
+    PASS_EVIDENCE='SEAM_EVIDENCE shutdown=drained FORMAL_ADR0007_QA_TIER1_TIER2=NOT_EVALUATED'
     ;;
   spell-seam)
     TEST_TARGET=(--lib)
     TEST_NAME=qualification::server_seam_real_owners_over_tcp_tls
     PASS_RESULT=SPELL_SEAM_PASS
+    PASS_EVIDENCE='SEAM_EVIDENCE spell_seam shutdown=drained scope=real_owner_tcp_tls gameplay_complete=false'
     ;;
   *)
     echo 'S3B_RESULT=BLOCKED reason=unknown_qualification'
@@ -124,7 +127,7 @@ fi
 prepare_seam_test() {
   SEAM_TEST_CWD="$GAME_SOURCE"
   SEAM_TEST_COMMAND=(cargo +1.100.1 test --locked -p oteryn-game-server "${TEST_TARGET[@]}"
-    "$TEST_NAME" -- --ignored --exact --nocapture)
+    "$TEST_NAME" -- --ignored --exact --nocapture --color never)
   if [[ -n "${SERVER_SEAM_PREBUILT_DIR:-}" ]]; then
     [[ "${WP5_QUALIFICATION:-s3b}" == seam || "${WP5_QUALIFICATION:-s3b}" == spell-seam ]] \
       || { echo 'S3B_RESULT=BLOCKED reason=prebuilt_variant_mismatch'; return 2; }
@@ -132,7 +135,7 @@ prepare_seam_test() {
       || { echo 'S3B_RESULT=BLOCKED reason=invalid_prebuilt_seam'; return 2; }
     SEAM_TEST_CWD="$GAME_SOURCE/apps/game-server"
     SEAM_TEST_COMMAND=("$SERVER_SEAM_PREBUILT_DIR/server-seam/node-boot-libtest"
-      "$TEST_NAME" --ignored --exact --nocapture)
+      "$TEST_NAME" --ignored --exact --nocapture --color never)
   else
     # Compile before services and short-lived bootstrap intents are created.
     cargo +1.100.1 test --locked -p oteryn-game-server "${TEST_TARGET[@]}" --no-run
@@ -178,6 +181,16 @@ evidence "platform_intents=issued count=2 path=operator_command ttl_seconds=300"
   WP5_S3B_FRESH_KEY_SEED="$FRESH_SEED_HEX" \
   WP5_S3B_RECOVERY_KEY_SEED="$RECOVERY_SEED_HEX" \
     "${SEAM_TEST_COMMAND[@]}"
-)
+) 2>&1 | tee "$WORK/seam-test.log"
 unset FRESH_SEED_HEX RECOVERY_SEED_HEX
+# An exact filter also exits zero when no test matched. The single selected
+# libtest must really pass with its selected name and terminal body marker.
+# Multiple/missing summaries or unrelated body output are not qualification.
+if [[ "$(grep -c '^test result:' "$WORK/seam-test.log")" != 1 ]] ||
+   ! grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored; 0 measured; [0-9]+ filtered out; finished in [0-9]+(\.[0-9]+)?s$' "$WORK/seam-test.log" ||
+   ! grep -Eq "^test $TEST_NAME \.\.\. " "$WORK/seam-test.log" ||
+   ! grep -Fxq "$PASS_EVIDENCE" "$WORK/seam-test.log"; then
+  echo 'S3B qualification did not prove exactly one passing selected test and its terminal body evidence' >&2
+  exit 1
+fi
 result="$PASS_RESULT"

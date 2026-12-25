@@ -11,15 +11,13 @@ impl<S: SessionStream> Session<S> {
         &self,
         command: &ClientCommandValue<'_>,
     ) -> Result<Vec<u8>, FoundationProtocolError> {
-        if self.activity_scope.is_some() {
-            oteryn_protocol_oteryn::encode_client_command_for_session(
-                self.connection_generation,
-                command,
-                self.join_snapshot.game_session_id.as_bytes(),
-            )
-        } else {
-            encode_client_command(self.connection_generation, command)
-        }
+        // L2: every ordinary command names the current admitted GameSession, so a
+        // same-socket destination (activity or House) can require the binding.
+        oteryn_protocol_oteryn::encode_client_command_for_session(
+            self.connection_generation,
+            command,
+            self.join_snapshot.game_session_id.as_bytes(),
+        )
     }
 
     pub fn activity_scope(&self) -> Option<&ActivityScopeSnapshot> {
@@ -179,6 +177,7 @@ impl<S: SessionStream> Session<S> {
         self.last_server_sequence = destination_sequence;
         self.last_probe_id = 0;
         self.duplicates.clear();
+        self.delivered_npc_purchases.clear();
         self.last_refusal_detail = None;
         self.vip_presence = None;
         self.last_received = tokio::time::Instant::now();

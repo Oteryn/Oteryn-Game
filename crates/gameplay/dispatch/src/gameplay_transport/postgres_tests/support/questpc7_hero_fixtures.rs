@@ -117,8 +117,11 @@ async fn use_at(
     appearance: u16,
 ) -> TestResult<oteryn_protocol_oteryn::world_object::UseDisposition> {
     tokio::time::sleep(std::time::Duration::from_millis(210)).await;
-    let target =
-        super::questpc7_hoist_story_fixtures::target(owner, Position { x, y, floor: -14 }, appearance)?;
+    let target = super::questpc7_hoist_story_fixtures::target(
+        owner,
+        Position { x, y, floor: -14 },
+        appearance,
+    )?;
     let n = a.continuity.next_command_id;
     let reply = super::quest_world_callbacks_fixtures::wire(owner, a, n, 2, target).await?;
     oteryn_protocol_oteryn::world_object::decode_use_result(&reply).map_err(debug)
@@ -148,6 +151,7 @@ pub(super) async fn exercise(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
     h: &Harness,
+    shared: bool,
 ) -> TestResult {
     use crate::gameplay_transport::connection::FreshAdmissionAuthority;
     use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
@@ -230,6 +234,9 @@ pub(super) async fn exercise(
     assert_eq!(value(owner, a, TRACK).await?, 2);
     walk(owner, a, 33568, 31951).await?;
     assert_eq!(value(owner, a, TRACK).await?, 3);
+    if shared {
+        return exercise_shared(owner, a, &callbacks).await;
+    }
     owner.refresh_quest_session(a.game_session_id, false).await;
     assert_eq!(
         guardian(owner, 33570, 31951).await?,
@@ -315,7 +322,11 @@ pub(super) async fn exercise(
     let [blueprints, bags, coins, ingots, walnuts] = before_reward;
     let after_reward = [blueprints + 1, bags + 5, coins + 4, ingots + 1, walnuts + 1];
     assert_eq!(reward_quantities(h).await?, after_reward);
-    assert_eq!(professor_grants(h).await?, 1, "Maxxen's chest grants the achievement");
+    assert_eq!(
+        professor_grants(h).await?,
+        1,
+        "Maxxen's chest grants the achievement"
+    );
     let completed:bool=sqlx::query_scalar("SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key='oteryn:quest.hero_of_rathleton_quest'").bind(super::fixture::id(41).as_slice()).fetch_one(&h.pool).await?;
     assert!(completed);
     assert_eq!(
@@ -328,6 +339,178 @@ pub(super) async fn exercise(
         "repeat cannot duplicate rewards"
     );
     assert_eq!(reward_sources(h).await?, 1);
-    assert_eq!(professor_grants(h).await?, 1, "repeat keeps exactly one grant");
+    assert_eq!(
+        professor_grants(h).await?,
+        1,
+        "repeat keeps exactly one grant"
+    );
+    Ok(())
+}
+
+use oteryn_gameplay_quests::quest::world_callbacks::{Callback, SharedTrial};
+
+pub(super) fn shared_world(
+    callback: &Callback,
+    start: Position,
+) -> TestResult<crate::map::boot::BundleWorld> {
+    let callbacks = oteryn_gameplay_quests::quest::world_callbacks::load().map_err(debug)?;
+    let mut objects = Vec::new();
+    let mut extra = Vec::new();
+    for row in callbacks.iter().filter(|row| row.quest == callback.quest) {
+        if let Some(at) = row.selector.position {
+            if row.key != callback.key
+                && let Some(item) = row.selector.appearance
+            {
+                objects.push((at, item));
+            }
+            extra.extend([at, Position { x: at.x - 1, ..at }]);
+        }
+        if let Some(SharedTrial::Entry { trial, .. }) = &row.effects.shared_trial {
+            extra.extend([trial.arrival, trial.failure]);
+            extra.extend(trial.waves.iter().flat_map(|wave| {
+                wave.arrival
+                    .into_iter()
+                    .chain(wave.monsters.iter().map(|m| m.position))
+            }));
+        }
+    }
+    super::quest_world_callbacks_fixtures::world_cells(
+        callback,
+        start,
+        callback.selector.appearance.ok_or("legacy entry")?,
+        1,
+        &objects,
+        &[],
+        None,
+        &extra,
+    )
+}
+
+async fn place(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &AdmittedSession,
+    at: Position,
+) -> TestResult<crate::foundation::MovementPositionSnapshot> {
+    let map = owner.bundle_map().ok_or("shared trial map")?;
+    let mut runtime = owner.runtime.lock().await;
+    let actor = a.runtime_actor.ok_or("actor")?;
+    let expected = runtime.read_actor_position(actor).map_err(debug)?;
+    let closed = crate::map::floor::BundleDoors(&map.facts);
+    let proof = crate::map::floor::prepare_quest_encounter_ejection(
+        &runtime,
+        &owner.movement_cells,
+        actor,
+        a.game_session_id,
+        expected,
+        crate::foundation::MovementLocalPosition {
+            x: i32::from(at.x),
+            y: i32::from(at.y),
+            floor: -i16::from(at.floor),
+        },
+        &closed,
+    )
+    .map_err(debug)?;
+    runtime.commit_source_step(proof).map_err(debug)
+}
+
+async fn enter_shared(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &AdmittedSession,
+    at: Position,
+) -> TestResult<crate::foundation::MovementPositionSnapshot> {
+    let origin = place(owner, a, Position { x: at.x - 1, ..at }).await?;
+    let entered = place(owner, a, at).await?;
+    let permit = owner
+        .spell_lane_permit()
+        .await
+        .map_err(|error| format!("movement lane: {error:?}"))?;
+    Ok(owner
+        .step_quest_callback(
+            &permit,
+            a.runtime_actor.ok_or("actor")?,
+            a.game_session_id,
+            origin,
+            entered,
+        )
+        .await)
+}
+
+/// Waits out the 200 ms world-action clock, so a later USE is not answered Exhausted.
+async fn wait_world_action(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &AdmittedSession,
+) -> TestResult {
+    let actor = a.runtime_actor.ok_or("actor")?;
+    loop {
+        let delay = owner
+            .states
+            .world_gate
+            .lock()
+            .map_err(|_| "world gate")?
+            .equip_delay(actor, 0, owner.clock_origin.elapsed());
+        let Some(delay) = delay else {
+            return Ok(());
+        };
+        tokio::time::sleep(delay).await;
+    }
+}
+
+async fn exercise_shared(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    callbacks: &[Callback],
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_object::{UseDisposition, decode_use_result};
+    let entry = callbacks
+        .iter()
+        .find(|row| row.key == "oteryn:quest-callback/hero-shared-deep-entry")
+        .ok_or("Deep Terror entry")?;
+    let Some(SharedTrial::Entry { group, trial }) = &entry.effects.shared_trial else {
+        return Err("Deep Terror trial".into());
+    };
+    let at = entry.selector.position.ok_or("entry position")?;
+    let denied = enter_shared(owner, a, at).await?.position();
+    assert_ne!(
+        (denied.x, denied.y),
+        (i32::from(trial.arrival.x), i32::from(trial.arrival.y))
+    );
+    let machines: Vec<_> = callbacks.iter().filter(|row| matches!(
+        &row.effects.shared_trial, Some(SharedTrial::Machine { group: source, .. }) if source == group
+    )).collect();
+    assert_eq!(machines.len(), usize::from(trial.quorum));
+    for (index, machine) in machines.iter().enumerate() {
+        let at = machine.selector.position.ok_or("machine position")?;
+        place(owner, a, Position { x: at.x - 1, ..at }).await?;
+        let appearance = machine.selector.appearance.ok_or("machine appearance")?;
+        let target = super::questpc7_hoist_story_fixtures::target(owner, at, appearance)?;
+        wait_world_action(owner, a).await?;
+        let command = a.continuity.next_command_id;
+        let reply =
+            super::quest_world_callbacks_fixtures::wire(owner, a, command, 2, target.clone())
+                .await?;
+        assert_eq!(
+            decode_use_result(&reply).map_err(debug)?,
+            UseDisposition::Committed
+        );
+        if index == 0 {
+            wait_world_action(owner, a).await?;
+            let command = a.continuity.next_command_id;
+            let reply =
+                super::quest_world_callbacks_fixtures::wire(owner, a, command, 2, target).await?;
+            assert_eq!(
+                decode_use_result(&reply).map_err(debug)?,
+                UseDisposition::Occupied
+            );
+        }
+    }
+    let arrived = enter_shared(owner, a, at).await?.position();
+    assert_eq!(
+        (arrived.x, arrived.y, arrived.floor),
+        (
+            i32::from(trial.arrival.x),
+            i32::from(trial.arrival.y),
+            -i16::from(trial.arrival.floor)
+        )
+    );
     Ok(())
 }

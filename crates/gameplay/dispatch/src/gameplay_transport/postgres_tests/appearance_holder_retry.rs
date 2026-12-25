@@ -163,7 +163,9 @@ fn scenario(scenario: Scenario) -> TestResult {
                 let result = owner.appearance_observation_projected_result(
                     actor, session, false, vec![entity], true,
                 ).await;
-                assert_eq!(result.err(), Some(ObservationError::Unavailable));
+                // A periodic refresh defers on a storage deadline; `Unavailable` would
+                // disconnect the established observer.
+                assert_eq!(result.err(), Some(ObservationError::HolderBusy));
                 blocker.rollback().await?;
                 drop(owner);
                 drop(authority);

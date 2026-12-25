@@ -30,6 +30,7 @@ impl SessionAppearance {
                 attach_spatial_handles(staged_items.as_mut(), entities)
             })
             .map_err(|_| Unavailable)?;
+        let moved = moved || view.has_actor_movement(&update);
         let generation = admitted.continuity.connection_generation;
         let selected = admitted.continuity.selected_capabilities;
         if !self.selected {
@@ -37,7 +38,7 @@ impl SessionAppearance {
                 generation,
                 sequence,
                 revision,
-                selected.as_slice(),
+                &selected.to_vec(),
                 staged_view.lights(),
                 &update,
             )
@@ -57,11 +58,26 @@ impl SessionAppearance {
         candidate.select_hirelings(channel);
         let visible = staged_view.appearance_actors(self.forge);
         let mut player_refs = candidate.players(&visible);
+        // A pending death is a retained wire entity. Its live slot may already
+        // be gone, so keep the previously published Forge appearance with it.
+        let pending: std::collections::BTreeSet<_> = channel
+            .entities
+            .iter()
+            .filter(|entry| entry.kind == VisibleKind::PendingDeath)
+            .map(|entry| WireEntityRef {
+                identity: entry.identity,
+                generation: entry.generation,
+            })
+            .collect();
+        let (retained, read_refs): (Vec<_>, Vec<_>) = player_refs
+            .iter()
+            .copied()
+            .partition(|entity| pending.contains(entity) && self.bindings.contains_key(entity));
         let observation = authority.appearance_observation_projected_result(
             actor,
             admitted.game_session_id,
             candidate.empty_outfit,
-            player_refs.clone(),
+            read_refs.clone(),
             periodic,
         );
         let observation = if moved {
@@ -79,12 +95,21 @@ impl SessionAppearance {
             observation.await
         };
         let observation = match observation {
+            Err(ObservationError::SlowReads) => Err(self.defer_slow_refresh()),
+            Ok(observation) => {
+                self.slow_refreshes = 0;
+                candidate.slow_refreshes = 0;
+                Ok(observation)
+            }
+            other => other,
+        };
+        let mut observation = match observation {
             Err(HolderBusy | ObservationError::Changed { .. }) if moved => {
                 // The movement already committed. Publish the new position using the
                 // exact incarnations the client knows. A later refresh will bind entrants.
                 let mut bindings = Vec::new();
                 let mut skipped = Vec::new();
-                for entity in &player_refs {
+                for entity in &read_refs {
                     if let Some(binding) = self.bindings.get(entity) {
                         bindings.push(binding.clone());
                     } else {
@@ -99,6 +124,11 @@ impl SessionAppearance {
             }
             other => other?,
         };
+        observation.bindings.extend(
+            retained
+                .iter()
+                .filter_map(|entity| self.bindings.get(entity).cloned()),
+        );
         player_refs.retain(|entity| !observation.skipped.contains(entity));
         if !observation.skipped.is_empty() {
             let mut channel = channel.clone();
@@ -214,7 +244,7 @@ impl SessionAppearance {
             generation,
             to_sequence,
             revision,
-            selected.as_slice(),
+            &selected.to_vec(),
             staged_view.lights(),
             &update,
         )

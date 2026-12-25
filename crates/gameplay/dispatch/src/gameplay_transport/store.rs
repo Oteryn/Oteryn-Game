@@ -39,20 +39,35 @@ use std::sync::{Arc, LazyLock};
 
 #[path = "store/browse.rs"]
 mod browse;
+#[path = "store/prey_outbox.rs"]
+mod prey_outbox;
 #[path = "store/catalogue.rs"]
 mod catalogue;
 #[path = "store/prey_retry.rs"]
 mod prey_retry;
+#[path = "store/prey_v2.rs"]
+mod prey_v2;
+pub use prey_v2::price_list_pair as prey_store_price_list_pair;
 #[path = "store/purchase_recovery.rs"]
 pub(super) mod purchase_recovery;
 #[path = "store/receipt_outbox.rs"]
 pub(super) mod receipt_outbox;
-pub use receipt_outbox::{run_retained_store_reconciliation, run_store_receipt_outbox};
+#[path = "store/service_session.rs"]
+mod service_session;
+#[path = "store/service_worker.rs"]
+pub(super) mod service_worker;
+pub use service_worker::{
+    ReopenedStoreServices, StoreServiceRestoreError, reopened_store_services,
+    restore_store_services,
+};
+#[path="store/services.rs"] mod services;
+pub use receipt_outbox::{drain_prey_store_recovery, run_prey_store_recovery, run_retained_store_reconciliation, run_store_receipt_outbox};
 #[path = "store/hireling.rs"]
 mod hireling;
 #[path = "store/inbox.rs"]
 mod inbox;
-use catalogue::{RuntimeCatalogue, currency_text};
+pub(super) use catalogue::RuntimeCatalogue;
+use catalogue::currency_text;
 
 /// The node's Platform Store client; `None` refuses every purchase as disabled.
 pub type StorePlatform = Arc<tokio::sync::Mutex<StoreClient>>;
@@ -113,6 +128,7 @@ pub fn with_store_offer(
         wire::browse::CAPABILITY_HOME_V1,
         wire::CAPABILITY_NAME_INPUT_V1,
         wire::CAPABILITY_STORE_PAID_AWAITING_DELIVERY_V1,
+        wire::CAPABILITY_STORE_REFUSAL_REASON_V1,
     ] {
         if !set.iter().any(|row| row.id == id) {
             set.push(super::capabilities::OfferedCapability {
@@ -177,28 +193,48 @@ static PLATFORM_OFFERS: LazyLock<Option<serde_json::Value>> =
     LazyLock::new(|| serde_json::from_slice(PLATFORM_CATALOGUE_JSON).ok());
 
 pub(super) fn platform_unit_kind(revision: &str, offer_key: &str) -> Option<&'static str> {
-    let document = if revision == PLATFORM_REVISION.as_str() {
-        PLATFORM_OFFERS.as_ref()?
-    } else if let Some((_, document)) = PLATFORM_PREDECESSORS
-        .iter()
-        .find(|(old, _)| old == revision)
-    {
-        document
-    } else {
+    if platform_document(revision).is_none() {
         // Pre-Platform runtime catalogue revisions used ITEM for all grants,
         // including native outfit and mount unlocks.
         return Some("ITEM");
-    };
-    let offers = document.get("offers")?.as_array()?;
-    let offer = offers
+    }
+    platform_unit(revision, offer_key)?["unit_kind"]
+        .as_str()
+        .filter(|kind| matches!(*kind, "ITEM" | "COSMETIC" | "SERVICE"))
+}
+
+/// Every Platform catalogue this build knows, the active one first.
+fn platform_documents() -> impl Iterator<Item = (&'static str, &'static serde_json::Value)> {
+    PLATFORM_OFFERS
         .iter()
-        .find(|offer| offer["offer_key"] == offer_key)?;
-    let [unit] = offer["units"].as_array()?.as_slice() else {
+        .map(|document| (PLATFORM_REVISION.as_str(), document))
+        .chain(
+            PLATFORM_PREDECESSORS
+                .iter()
+                .map(|(revision, document)| (revision.as_str(), document)),
+        )
+}
+
+pub(super) fn platform_document(revision: &str) -> Option<&'static serde_json::Value> {
+    platform_documents().find_map(|(known, document)| (known == revision).then_some(document))
+}
+
+fn platform_offer(revision: &str, offer_key: &str) -> Option<&'static serde_json::Value> {
+    platform_document(revision)?["offers"]
+        .as_array()?
+        .iter()
+        .find(|offer| offer["offer_key"] == offer_key)
+}
+
+/// The one unit the Platform catalogue of `revision` lists for `offer_key`.
+pub(super) fn platform_unit(revision: &str, offer_key: &str) -> Option<&'static serde_json::Value> {
+    let [unit] = platform_offer(revision, offer_key)?["units"]
+        .as_array()?
+        .as_slice()
+    else {
         return None;
     };
-    unit["unit_kind"]
-        .as_str()
-        .filter(|kind| matches!(*kind, "ITEM" | "COSMETIC"))
+    Some(unit)
 }
 
 fn load_active_catalogue(bytes: &[u8]) -> Option<RuntimeCatalogue> {
@@ -361,7 +397,7 @@ pub(super) const REJECTED: (CommandStatus, Vec<u8>) = (CommandStatus::Rejected, 
 pub(super) fn refused(admitted: AdmittedSession, reason: RefusalDetail) -> (CommandStatus, Vec<u8>) {
     let selected = admitted.continuity.selected_capabilities;
     let mut payload = Vec::new();
-    append_command_refusal_detail(&mut payload, selected.as_slice(), reason);
+    append_command_refusal_detail(&mut payload, &selected.to_vec(), reason);
     (CommandStatus::Rejected, payload)
 }
 
@@ -372,7 +408,7 @@ pub(super) async fn execute(
     command_type: u32,
     payload: &[u8],
 ) -> (CommandStatus, Vec<u8>) {
-    let selected = admitted.continuity.selected_capabilities.as_slice();
+    let selected = &admitted.continuity.selected_capabilities.to_vec();
     let reject = |reason| refused(admitted, reason);
     let encoded = match command_type {
         wire::cosmetic_tokens::BALANCE => {
@@ -437,7 +473,10 @@ pub(super) async fn execute(
             let Ok(name) = wire::decode_name_input(payload) else {
                 return reject(RefusalDetail::InvalidRequest);
             };
-            let valid = crate::domain::character_name::CharacterName::parse(name).is_ok();
+            let valid =
+                crate::domain::character_name::CharacterName::parse(name).is_ok_and(|name| {
+                    crate::domain::character_name_policy::check_new_name(&name).is_ok()
+                });
             Ok(vec![u8::from(valid)])
         }
         wire::COMMAND_TYPE_STORE_INBOX_CLAIM => {
@@ -475,6 +514,11 @@ pub(super) async fn execute(
             let Ok(request) = wire::decode_catalogue_request(payload) else {
                 return reject(RefusalDetail::InvalidRequest);
             };
+            if request.category == prey_v2::CATEGORY
+                && let Some(page) = prey_v2::catalogue(owner, admitted, &request).await
+            {
+                return wire::encode_catalogue_page(&page).map_or(REJECTED, |bytes| (CommandStatus::Accepted, bytes));
+            }
             let catalogue=if matches!(request.category.as_str(),"houses.hirelings"|"houses.hireling-dresses") {
                 if !admitted.continuity.selected_capabilities.contains(oteryn_protocol_oteryn::hireling::management::CAPABILITY_HIRELING_MANAGEMENT_V1,
                 ) {return REJECTED;
@@ -519,19 +563,7 @@ pub(super) async fn execute(
             }
             Ok(encoded)
         }
-        wire::COMMAND_TYPE_STORE_PURCHASE => {
-            let Ok((request,customization)) = wire::decode_purchase_request_with_hireling(payload) else {
-                return REJECTED;
-            };
-            let Some(catalogue)=catalogue_for_key(&request.offer_key) else {return REJECTED;
-            };
-            let Some(result) = purchase(owner, admitted, catalogue, command_id, request, customization,
-            ).await
-            else {
-                return REJECTED;
-            };
-            wire::encode_purchase_result(&result)
-        }
+        wire::COMMAND_TYPE_STORE_PURCHASE => return execute_with_catalogue(owner,admitted,command_id,payload,catalogue_for_key).await,
         wire::COMMAND_TYPE_STORE_HISTORY_PAGE => {
             let Ok(request) = wire::decode_coin_history_request(payload) else {
                 return reject(RefusalDetail::InvalidRequest);
@@ -647,11 +679,15 @@ async fn catalogue_page(
     } else {
         String::new()
     };
-    rows.retain(|row| character_services::visible(&row.key, admitted));
+let tier=services::visible_xp_tier(owner,admitted,catalogue).await;
+    rows.retain(|row| character_services::visible(&row.key, admitted)&&catalogue.visible(&row.key,tier));
     if rows.iter().any(|row| row.key == TWIST_OF_FATE_OFFER)
         && !twist_of_fate_available(owner, admitted).await?
     {
         rows.retain(|row| row.key != TWIST_OF_FATE_OFFER);
+    }
+    if prey_v2::sells(owner, admitted).await {
+        rows.retain(|row| !service_worker::prey_service(catalogue.rules.revision(), &row.key));
     }
     if request.category == "extras.extra-services" {
         rows.sort_by_key(|row| catalogue.offer_order(&row.key));
@@ -761,7 +797,7 @@ fn purchase_answer(answer: Result<PurchaseResult, ProtocolError>) -> Option<Purc
 async fn purchase(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
-    catalogue: &'static RuntimeCatalogue,
+    catalogue: &RuntimeCatalogue,
     command_id: u64,
     request: wire::StorePurchaseRequest,
     customization: Option<wire::StoreHirelingCustomization>,
@@ -836,11 +872,11 @@ async fn resume_removed_item(
 
 /// A new confirmation can resume an unfinished purchase for its buyer. Verify the
 /// exact original quote and price before repeating a potentially unanswered debit.
-fn retained_binding(
-    active: &'static RuntimeCatalogue,
+fn retained_binding<'a>(
+    active: &'a RuntimeCatalogue,
     confirmed: &rules::PurchaseStoreOffer,
     pending: &crate::durability::store::PendingStorePurchase,
-) -> Option<(&'static RuntimeCatalogue, rules::PurchaseStoreOffer)> {
+) -> Option<(&'a RuntimeCatalogue, rules::PurchaseStoreOffer)> {
     let purchase_request_id = rules::PurchaseRequestId::from_bytes(pending.purchase_id).ok()?;
     let character_id = crate::domain::CharacterId::from_bytes(pending.character_id).ok()?;
     std::iter::once(active).chain(PREDECESSOR_CATALOGUES.iter().flatten()).find_map(|catalogue| {
@@ -876,7 +912,7 @@ fn matching_quote_binding(
 /// retained quote against the original buyer before deciding who can deliver it.
 async fn pending_paid_item(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
-    catalogue: &'static RuntimeCatalogue,
+    catalogue: &RuntimeCatalogue,
     confirmed: &rules::PurchaseStoreOffer,
     world: [u8; 16],
 ) -> Result<Option<crate::durability::store::PendingStorePurchase>, crate::durability::store::StoreDurabilityError,
@@ -901,7 +937,7 @@ async fn pending_paid_item(
 async fn purchase_retained_or_new(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
-    catalogue: &'static RuntimeCatalogue,
+    catalogue: &RuntimeCatalogue,
     command_id: u64,
     request: &wire::StorePurchaseRequest,
     customization: Option<wire::StoreHirelingCustomization>,
@@ -911,6 +947,12 @@ async fn purchase_retained_or_new(
     let Some(platform) = owner.store.clone() else {
         return Some(refusal(wire::StorePurchaseCode::PurchaseDisabled));
     };
+    if let Some(result) =
+        service_session::repeated(owner, admitted, catalogue, request, customization.as_ref()).await?
+    {
+        service_session::first_prey_list(owner, admitted, &request.offer_key, &result).await;
+        return Some(result);
+    }
     // A retained Prey purchase may already have debited Platform under an older quote.
     // Resolve its reserved binding before applying today's catalogue to fresh requests.
     let prey_product = prey_retry::product(&request.offer_key);
@@ -931,6 +973,16 @@ async fn purchase_retained_or_new(
             return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
         }
     }
+    // The same goods are on sale through Prey v2 in this World. A purchase that was
+    // already sent still finishes.
+    if service_worker::prey_service(&request.catalog_revision, &request.offer_key)
+        && prey_v2::sells(owner, admitted).await
+        && !owner.root.has_store_purchase_request(
+            request.purchase_request_id, account, *fence.character_id.as_bytes(),
+        ).await.inspect_err(purchase_recovery::flag).ok()?
+    {
+        return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
+    }
     let stale_quote = catalogue.rules.revision() != request.catalog_revision;
     let removed_offer = stale_quote && catalogue.rules.offer(&request.offer_key).is_none();
     let retained = if stale_quote {
@@ -941,7 +993,29 @@ async fn purchase_retained_or_new(
         Some(catalogue)
     };
     let Some(catalogue) = retained else {
-        return Some(refusal(wire::StorePurchaseCode::StaleQuote));
+        // A request that the journal holds may be paid. It is no stale quote.
+        let held = owner.root.has_store_purchase_request(
+            request.purchase_request_id, account, *fence.character_id.as_bytes(),
+        ).await.inspect_err(purchase_recovery::flag).ok()?;
+        if !held {
+            return Some(refusal(wire::StorePurchaseCode::StaleQuote));
+        }
+        // Only a refusal of Platform is final here: nothing was debited.
+        let confirmed = rules::PurchaseStoreOffer {
+            purchase_request_id: rules::PurchaseRequestId::from_bytes(request.purchase_request_id).ok()?,
+            account_id: crate::domain::AccountId::from_bytes(account).ok()?,
+            character_id: fence.character_id,
+            offer_key: request.offer_key.clone(),
+            catalog_revision: request.catalog_revision.clone(),
+            price: request.price,
+            currency: rules::CurrencyKind::TibiaCoin,
+        };
+        let saved = owner.root.read_store_purchase_answer(PurchaseRequest {
+            purchase_request_id: request.purchase_request_id, account_id: account,
+            character_id: *fence.character_id.as_bytes(), binding: confirmed.binding_digest().into(),
+        }).await.inspect_err(purchase_recovery::flag).ok()??;
+        let code = serde_json::from_slice::<RetainedAnswer>(&saved).ok()?.code()?;
+        return (code != wire::StorePurchaseCode::Accepted).then(|| refusal(code));
     };
     let cosmetic = crate::content::store_cosmetics::offer(&request.offer_key);
     if let Some(offer) = cosmetic {
@@ -1064,7 +1138,11 @@ async fn purchase_retained_or_new(
     }
     let purchase_world = pending.as_ref().map_or(*admitted.world_id.as_bytes(), |pending| pending.world_id);
     let character_id = *binding.character_id.as_bytes();
-    let unit_kind = platform_unit_kind(catalogue.rules.revision(), &binding.offer_key)?;
+    let service=catalogue.service(&binding.offer_key);
+    let unit_kind = match service {
+        Some(service) => services::platform_unit(service, &binding)?.0,
+        None => platform_unit_kind(catalogue.rules.revision(), &binding.offer_key)?,
+    };
     let mut journal = PurchaseRequest {
         purchase_request_id: *binding.purchase_request_id.as_bytes(),
         account_id: account,
@@ -1095,7 +1173,7 @@ async fn purchase_retained_or_new(
         });
     // Capture the controller before calling Platform. Its session fence is
     // checked again by the transaction that keeps the answer or releases a hold.
-    let service_fence = if character_service.is_some() || prey_product.is_some() || charm_expansion
+    let service_fence = if service.is_some() || character_service.is_some() || prey_product.is_some() || charm_expansion
         || twist_of_fate
     {
         Some(gameplay_fence(owner, admitted).await?)
@@ -1105,7 +1183,10 @@ async fn purchase_retained_or_new(
     // Platform binds the original World in its idempotent request. Delivery
     // still uses the current admitted World for the Character entitlement.
     let mut checkout_world = purchase_world;
-    let request_state=if twist_of_fate {
+    let request_state=if let Some(effect)=service {
+let Some(state)=services::reserve(owner,service_fence?,journal.clone(),effect).await.inspect_err(purchase_recovery::flag).ok()? else {return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));};
+state
+}else if twist_of_fate {
         use crate::durability::store::TwistOfFateCheckout;
         match owner.root.prepare_store_twist_of_fate_checkout(
             owner.character, owner.holder, service_fence?, journal.clone(),
@@ -1167,7 +1248,7 @@ async fn purchase_retained_or_new(
             };
             state
         }
-    } else {owner.root.record_purchase_request(journal.clone()).await.inspect_err(purchase_recovery::flag).ok()?};
+    } else {owner.root.record_purchase_checkout(journal.clone(), Some(checkout_world)).await.inspect_err(purchase_recovery::flag).ok()?};
     let saved = match request_state {
         PurchaseRequestState::Answered(saved) => saved,
         PurchaseRequestState::Sent => {
@@ -1191,7 +1272,7 @@ async fn purchase_retained_or_new(
             } else { true };
             let answer = if reserved {
                 request_platform_purchase(
-                    &platform, &binding, &journal, checkout_world, platform_currency, unit_kind,
+                    owner, &platform, &binding, &journal, checkout_world, platform_currency, unit_kind,
                 ).await?
             } else {
                 PurchaseResult::OfferUnavailable
@@ -1202,7 +1283,7 @@ async fn purchase_retained_or_new(
     let answer: RetainedAnswer = serde_json::from_slice(&saved).ok()?;
     let code = answer.code()?;
     if code != wire::StorePurchaseCode::Accepted {
-        if cosmetic.is_some() {
+        if service.is_some(){services::release(owner,journal).await.ok()?;}else if cosmetic.is_some() {
             owner.root.release_store_cosmetic(journal).await.inspect_err(purchase_recovery::flag).ok()?;
         } else if let Some(product) = prey_product {
             owner.root.release_refused_prey_store_purchase(owner.character, owner.holder, service_fence?, journal, product,
@@ -1218,12 +1299,19 @@ async fn purchase_retained_or_new(
     purchase_recovery::platform(&binding, &journal, checkout_world, platform_currency, unit_kind,
     );
     purchase_recovery::platform_sent();
+    if unit_kind == service_session::UNIT_KIND {
+        return service_session::settle(
+            owner, admitted, &platform, &binding, service_session::ids(&answer)?,
+        ).await;
+    }
     if prey_product.is_some() || charm_expansion || binding.offer_key.starts_with(catalogue::BLESSING_OFFER_PREFIX) {
         // Each of these offers has exactly one effect, so validate the retained order
         // before committing its entitlement.
         prey_retry::delivery_ids(&answer)?;
     }
-    if let Some(action) = character_service.as_ref() {
+if let Some(effect)=service {
+services::deliver(owner,&platform,admitted,&binding,journal,effect,(prey_retry::delivery_ids(&answer)?,command_id)).await?;
+}else if let Some(action) = character_service.as_ref() {
         if let Err(code) = character_services::fulfil(
             owner, admitted, &binding, journal, purchase_world, &answer, action,
         ).await? {
@@ -1234,12 +1322,13 @@ async fn purchase_retained_or_new(
         if hireling_purchase.is_some() && answer.operation_ids.len()!=1 {return None;
         }
         for operation in &answer.operation_ids {
-            if let Some(product) = prey_product {
-                prey_retry::deliver(owner, &platform, admitted, &binding, operation, product).await?;
+            let delivered = if let Some(product) = prey_product {
+                prey_retry::deliver(owner, &platform, admitted, &binding, operation, product).await
             } else {
                 deliver(owner, &platform, admitted, catalogue, &binding, command, operation, hireling_purchase.as_ref(), purchase_world,
-                ).await?;
-            }
+                ).await
+            };
+            delivered?;
         }
     }
     Some(wire::StorePurchaseResult {
@@ -1277,7 +1366,10 @@ async fn hireling_purchase_scope_refused(
     )
 }
 
+/// A repeat names the World of the first request to Platform again. `world` is used
+/// only when the retained request has none.
 async fn request_platform_purchase(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
     platform: &StorePlatform,
     binding: &rules::PurchaseStoreOffer,
     journal: &PurchaseRequest,
@@ -1286,9 +1378,16 @@ async fn request_platform_purchase(
     unit_kind: &str,
 ) -> Option<PurchaseResult> {
     purchase_recovery::platform(binding, journal, world, currency, unit_kind);
-    let mut client = platform.lock().await;
-    purchase_recovery::platform_sent();
-    purchase_answer(client.purchase(
+    if service_session::in_conflict(unit_kind, &journal.purchase_request_id) {
+        return None;
+    }
+    let world = owner.root.store_checkout_world(journal.purchase_request_id)
+        .await.inspect_err(purchase_recovery::flag).ok()?.unwrap_or(world);
+    // Platform calls need no holder, so a waiting purchase keeps no place reserved meanwhile.
+    let answer = owner.root.without_holder_reservation(async {
+        let mut client = platform.lock().await;
+        purchase_recovery::platform_sent();
+        client.purchase(
         &PurchaseStoreOffer {
             purchase_request_id: uuid_text(&journal.purchase_request_id),
             account_id: uuid_text(&journal.account_id),
@@ -1300,8 +1399,12 @@ async fn request_platform_purchase(
             quantity: 1,
             currency: currency.into(),
         }, unit_kind,
-    ).await,
-    )
+        ).await
+    }).await;
+    if unit_kind == service_session::UNIT_KIND && answer == Err(ProtocolError::Conflict) {
+        return service_session::conflict(journal.purchase_request_id);
+    }
+    purchase_answer(answer)
 }
 
 // Test barriers expose scheduling only; holder and PostgreSQL reads still fail naturally.
@@ -1570,9 +1673,11 @@ async fn delivery_intent(
         purchase_recovery::restore_conflict();
         return None;
     }
-    let intent = platform.lock().await.read_intent(
-        crate::native_admission_source::store::OperationKind::Deliver, operation,
-    ).await.ok()?;
+    let intent = owner.root.without_holder_reservation(async {
+        platform.lock().await.read_intent(
+            crate::native_admission_source::store::OperationKind::Deliver, operation,
+        ).await
+    }).await.ok()?;
     (intent.quantity == Some(1)
         && intent.account_id == uuid_text(binding.account_id.as_bytes())
         && intent.offer_key.as_deref() == Some(binding.offer_key.as_str())
@@ -1583,14 +1688,14 @@ async fn delivery_intent(
 async fn publish(owner:&ComposedFreshAdmission<'_, '_, '_>,platform:&StorePlatform,operation_id:[u8;16],intent:&crate::native_admission_source::store::DeliveryIntent,receipt:&crate::durability::store::DeliveryReceipt,
 )->Option<()> {
     // Publication is best effort here: the outbox keeps the receipt until Platform accepts it.
-    let acknowledged = {
+    let acknowledged = owner.root.without_holder_reservation(async {
         let mut client = platform.lock().await;
         if let Ok(bytes) = client.delivery_receipt(intent, &receipt.recovery_generation, &receipt.decided_at) {
             client.publish_receipt(&bytes).await.is_ok()
         } else {
             false
         }
-    };
+    }).await;
     if acknowledged {
         let _ = owner.root.mark_store_receipt_acknowledged(operation_id).await;
     }
@@ -1761,4 +1866,63 @@ async fn probe_store_lookup() {
         probe.at_lookup.notify_one();
         probe.continue_lookup.notified().await;
     }
+}
+
+pub(super) async fn execute_with_catalogue<'a>(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    command_id: u64,
+    payload: &[u8],
+    find: impl FnOnce(&str) -> Option<&'a RuntimeCatalogue>,
+) -> (CommandStatus, Vec<u8>) {
+    let Ok((request, customization)) = wire::decode_purchase_request_with_hireling(payload) else {
+        return REJECTED;
+    };
+            if let Some(offer) = rules::prey_offer(&request.offer_key)
+                && !service_session::sold(&request.catalog_revision, &request.offer_key)
+                // A v1 quote stays on the v1 path while this World has no Prey v2 sales.
+                && (platform_unit(&request.catalog_revision, &request.offer_key).is_none()
+                    || prey_v2::sells(owner, admitted).await)
+            {
+                if customization.is_some() { return REJECTED; }
+                let Some(result) = prey_v2::purchase(owner, admitted, &request, offer).await else { return REJECTED; };
+                return wire::encode_purchase_result(&result).map_or(REJECTED, |bytes| (CommandStatus::Accepted, bytes));
+            }
+    let catalogue = find(&request.offer_key);
+    if customization.is_none()
+        && catalogue.is_none_or(|catalogue| {
+            catalogue.rules.revision() != request.catalog_revision
+                || catalogue.rules.offer(&request.offer_key).is_none()
+        })
+    {
+        match services::resume_old_quote(owner, admitted, &request, command_id).await {
+            Some(Some(result)) => return purchase_reply(admitted, &result),
+            Some(None) => {}
+            None => return REJECTED,
+        }
+    }
+    let Some(catalogue) = catalogue else {
+        return REJECTED;
+    };
+    let Some(result) = purchase(owner, admitted, catalogue, command_id, request, customization).await
+    else {
+        return REJECTED;
+    };
+    purchase_reply(admitted, &result)
+}
+
+fn purchase_reply(
+    admitted: AdmittedSession,
+    result: &wire::StorePurchaseResult,
+) -> (CommandStatus, Vec<u8>) {
+    let selected = |id| admitted.continuity.selected_capabilities.contains(id);
+    if result.code == wire::StorePurchaseCode::OfferUnavailable
+        && selected(wire::CAPABILITY_STORE_REFUSAL_REASON_V1)
+        && let Some(reason) = purchase_recovery::refusal_reason()
+    {
+        return (CommandStatus::Accepted, wire::encode_refused_purchase(reason));
+    }
+    wire::encode_purchase_result_selected(
+        selected(wire::CAPABILITY_STORE_PAID_AWAITING_DELIVERY_V1), result,
+    ).map_or(REJECTED, |bytes| (CommandStatus::Accepted, bytes))
 }

@@ -104,6 +104,10 @@ pub mod inspection;
 pub mod purchase_history;
 #[path = "features/0098-quick-loot/mod.rs"]
 pub mod quick_loot;
+#[path = "features/0799-quick-loot-target-handles/protocol.rs"]
+mod quick_loot_target_handles;
+#[path = "features/0800-quick-loot/protocol.rs"]
+mod quick_loot_v2;
 #[path = "features/0232-team-finder-members/mod.rs"]
 pub mod team_finder;
 #[path = "features/0200-team-finder-leader/mod.rs"]
@@ -240,6 +244,8 @@ pub mod logout {
 }
 #[path = "features/0010-analyser/mod.rs"]
 pub mod analyser;
+#[path = "features/0755-analyser-charm-source/protocol.rs"]
+pub mod analyser_charm_source;
 /// Capability 486: the attacker of a received hit and the own-character hit flash (N006).
 #[path = "features/0486-analyser-hit-attribution/protocol.rs"]
 pub mod analyser_hit_attribution;
@@ -269,6 +275,8 @@ pub mod boss_encounter;
 /// Personal boss reward browsing and custody collection.
 #[path = "features/0224-boss-rewards/mod.rs"]
 pub mod boss_rewards;
+#[path = "features/0656-chat-guild-guest/mod.rs"]
+pub mod chat_guild_guest;
 /// Daily reward wall and one-click claim controls.
 #[path = "features/0182-daily-reward/mod.rs"]
 pub mod daily_reward;
@@ -278,6 +286,8 @@ pub mod gem_atelier;
 /// Guild state and actions.
 #[path = "features/0040-guild/mod.rs"]
 pub mod guild;
+#[path = "features/0657-guild-activity/mod.rs"]
+pub mod guild_activity;
 /// Server-confirmed party membership controls.
 #[path = "features/0042-party/mod.rs"]
 pub mod party;

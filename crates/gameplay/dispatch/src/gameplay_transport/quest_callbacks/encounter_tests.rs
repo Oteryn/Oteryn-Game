@@ -103,8 +103,13 @@ impl RoomFixture {
             },
             spectator_bounds: None,
             return_after_ms: None,
+            group_lease: None,
+            return_position: None,
+            visit_timeout: None,
             timing: None,
             phase: None,
+            skirmish: None,
+            sequence: None,
         };
         Ok(Self {
             runtime,
@@ -149,6 +154,7 @@ impl RoomFixture {
             timer: RoomReturn {
                 exit: local(self.room.players[0].from),
                 entrant: (self.actor, self.session),
+                party: Vec::new(),
                 lease_generation: 1,
                 scope: self.runtime.encounter_owner_scope(),
             },
@@ -158,6 +164,15 @@ impl RoomFixture {
                 participants: vec![(self.actor, self.session)],
                 creatures,
                 native_claim: None,
+                lease: None,
+                recovery: None,
+                follow_up: None,
+                defeated: Vec::new(),
+                moonsnow: None,
+                mimar: None,
+                timira_wave: None,
+                access: None,
+                phosphorus: false,
             },
         }
     }
@@ -382,8 +397,9 @@ fn engenc_personal_encounter_pending_requires_original_command_and_physical_fenc
         flame: None,
         flame_effect_sent: false,
         projection_target: None,
-        tomb: None,
+        ground_actors: None,
         selected_tool: None,
+        fenced_scene: None,
     };
     let allowed = |pending: &Pending| {
         pending_encounter_matches(
@@ -428,4 +444,68 @@ fn engenc_personal_encounter_pending_requires_original_command_and_physical_fenc
     changed.callback.push_str("-foreign");
     assert!(!allowed(&changed));
     Ok(())
+}
+
+#[test]
+fn blocked_follow_up_wave_stays_pending_and_starts_once_its_tile_frees() -> TestResult<()> {
+    run_room_test(|| {
+        let mut f = RoomFixture::new()?;
+        let creatures = f.enter(|| true)?;
+        let [boss] = creatures.as_slice() else {
+            return Err("fixture boss".into());
+        };
+        let boss = *boss;
+        let occupied = f.runtime.read_actor_position(f.actor)?.position();
+        let mut visit = f.visit(creatures.clone()).visit;
+        visit.defeated = creatures;
+        visit.follow_up = Some(world_callbacks::ClearedEncounterWave {
+            destination: f.room.players[0].from,
+            monsters: vec![world_callbacks::EncounterMonster {
+                alternatives: vec![],
+                position: native_position(occupied).ok_or("occupied tile")?,
+                creature: "oteryn:creature.rat".into(),
+            }],
+        });
+        let doors = BTreeSet::new();
+        // The follow-up spawn tile is occupied (here by the player, as by a
+        // previous wave's creature): the wave waits instead of failing the death.
+        let start = start_follow_up_wave(
+            &mut f.runtime,
+            &f.cells,
+            &doors,
+            |_| false,
+            |_, _| Some(false),
+            &mut visit,
+        );
+        assert!(matches!(start, FollowUpStart::Waiting), "{start:?}");
+        assert!(visit.follow_up_due());
+        assert_eq!(visit.creatures, vec![boss]);
+
+        // Once the tile is free the pending wave starts on a later attempt.
+        f.runtime.remove_encounter_actor(boss)?;
+        if let Some(wave) = visit.follow_up.as_mut() {
+            wave.monsters[0].position = f.room.monsters[0].position;
+        }
+        let start = start_follow_up_wave(
+            &mut f.runtime,
+            &f.cells,
+            &doors,
+            |_| false,
+            |_, _| Some(false),
+            &mut visit,
+        );
+        let FollowUpStart::Started(players, _) = start else {
+            return Err(format!("wave did not start: {start:?}").into());
+        };
+        assert_eq!(players.len(), 1);
+        assert!(visit.follow_up.is_none() && visit.defeated.is_empty());
+        assert!(
+            matches!(visit.creatures.as_slice(), [wave] if f.runtime.contains_live_creature(*wave))
+        );
+        assert_eq!(
+            f.runtime.read_actor_position(f.actor)?.position(),
+            local(f.room.players[0].from)
+        );
+        Ok(())
+    })
 }

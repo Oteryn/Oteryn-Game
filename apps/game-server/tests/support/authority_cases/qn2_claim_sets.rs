@@ -167,6 +167,7 @@ async fn mint_claim(
         return Err("claim command".into());
     };
     let request = RewardClaimMintRequest {
+        cooldown_hours: None,
         backpack_outputs: false,
         root_charges_remaining: None,
         root_fluid_subtype: None,
@@ -225,6 +226,30 @@ async fn mint_claim(
     let RewardClaimMintOutcome::Committed(receipt) = outcome else {
         return Err(format!("native claim MINT: {outcome:?}").into());
     };
+    {
+        use crate::durability::{CheckoutOutcome, DurabilityRoot};
+        let held = match h.root.checkout_semantic_pass().checkout_outcome() {
+            CheckoutOutcome::Acquired(pass) => pass,
+            _ => return Err("expected an available holder before the claim recovery".into()),
+        };
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        let mut recover = std::pin::pin!(DurabilityRoot::with_holder_owner(
+            h.root.reconcile_reward_claim_mint_waiting(authority, &mut candidate, deadline)
+        ));
+        let first_poll = std::future::poll_fn(|cx| {
+            std::task::Poll::Ready(std::future::Future::poll(recover.as_mut(), cx))
+        })
+        .await;
+        assert!(first_poll.is_pending(), "recovery must wait for the held pass");
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        let later = DurabilityRoot::with_holder_owner(async {
+            h.root.checkout_semantic_pass().checkout_outcome()
+        })
+        .await;
+        assert!(matches!(later, CheckoutOutcome::Busy(_)), "the later owner overtook claim recovery");
+        let recovered = recover.await.map_err(debug)?.ok_or("committed claim receipt")?;
+        assert_eq!(recovered, receipt);
+    }
     let (replay, _) = h
         .root
         .commit_reward_claim_mint_weighted_noticed(

@@ -41,7 +41,7 @@ pub(super) fn wrap(commands: &mut Commands, skins: &Skins, field: Row, editor: E
                 ..default()
             },
         ))
-        .insert(TextLayout::default())
+        .try_insert(TextLayout::default())
         .id();
     let button = button(
         commands,
@@ -53,7 +53,7 @@ pub(super) fn wrap(commands: &mut Commands, skins: &Skins, field: Row, editor: E
     );
     commands
         .entity(button)
-        .insert(Help(detail))
+        .try_insert(Help(detail))
         .observe(activate);
     commands.entity(line).add_children(&[editor, button]);
     commands.entity(container).add_children(&[line, detail]);
@@ -86,5 +86,5 @@ fn activate(
     } else {
         Display::None
     };
-    commands.entity(target.0).insert(node);
+    commands.entity(target.0).try_insert(node);
 }

@@ -6,6 +6,9 @@
 use super::{ChannelSpellStates, SpellCastDisposition};
 use crate::foundation::StagedSpellBatch;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use crate::gameplay_transport::spell_cooldowns::CooldownCommit;
+use crate::gameplay_transport::{analyser, monster_reflection};
+use crate::player_lethal::PlayerHitKind;
 use crate::spell::cast::PlayerSpellState;
 use crate::spell::combat_batch::{CombatBatchReceipt, Error, OwnerCombatBatch, OwnerCombatChange};
 use oteryn_protocol_oteryn::damage_element::DamageElement;
@@ -22,6 +25,12 @@ struct Replacement {
     next: PlayerSpellState,
 }
 
+#[derive(Debug)]
+struct ReflectionInput {
+    source: analyser::HitSource,
+    parts: [(u32, PlayerHitKind); 2],
+}
+
 /// Construction is private. Its retained values describe a prepared transaction; each
 /// installation must independently compare the actual current actors and player state.
 #[derive(Debug)]
@@ -31,6 +40,7 @@ pub struct PlayerBatchPreflight {
     analyser_leech: u32,
     analyser_parts: Vec<DamageSplit>,
     dodged: Vec<u16>,
+    analyser_reflections: Vec<ReflectionInput>,
     replacements: Vec<Replacement>,
     wheel_shielding: Vec<(ExactActorRef, u32)>,
     preprocessed_caster: Option<(usize, ExactActorRef, GameSessionId, PlayerSpellState)>,
@@ -221,14 +231,15 @@ impl PlayerBatchPreflight {
 
     /// The borrowing check that completes an already allocated caster successor with the
     /// genuine training receipt-qualified payment, without rerunning or reallocating combat
-    /// effects (ARCH-SPELL-LOCK-2 §1.6).
+    /// effects (ARCH-SPELL-LOCK-2 §1.6). It runs only after a proven COMMIT, so it asks only for
+    /// what the batch's reservation keeps.
     pub fn check_rebind_training(
         &self,
         runtime: &ChannelRuntimeV1,
         states: &ChannelSpellStates,
         qualified_paid: &PlayerSpellState,
     ) -> Result<(), SpellCastDisposition> {
-        self.validate_current(runtime, states)?;
+        self.validate_reserved(runtime, states)?;
         let anchor = self
             .batch
             .anchor
@@ -276,6 +287,40 @@ impl PlayerBatchPreflight {
         inputs: &[crate::gameplay_transport::item_spell_augments::leech_projection::Target],
         bounty: &[crate::gameplay_transport::task_board::bounty_talisman::SpellLeech],
     ) -> Result<(), Error> {
+        self.stage_leech(
+            runtime,
+            physical,
+            inputs,
+            bounty,
+            crate::foundation::runtime_actor_spell_types::MAX_EFFECTS,
+        )
+    }
+
+    pub(in crate::gameplay_transport) fn stage_pvp_swing_leech(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        physical: &StagedSpellBatch,
+        input: &crate::gameplay_transport::item_spell_augments::leech_projection::Target,
+    ) -> Result<(), Error> {
+        // A swing stages one player hit at a time, but its blast can include
+        // more targets than a spell batch can hold.
+        self.stage_leech(
+            runtime,
+            physical,
+            std::slice::from_ref(input),
+            &[],
+            runtime.actor_slot_capacity(),
+        )
+    }
+
+    fn stage_leech(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        physical: &StagedSpellBatch,
+        inputs: &[crate::gameplay_transport::item_spell_augments::leech_projection::Target],
+        bounty: &[crate::gameplay_transport::task_board::bounty_talisman::SpellLeech],
+        max_affected: usize,
+    ) -> Result<(), Error> {
         use oteryn_gameplay_combat_rules::resolution::equipped_offence::leech_amount_for_targets;
         if !physical.will_apply() || inputs.is_empty() {
             return Ok(());
@@ -293,10 +338,10 @@ impl PlayerBatchPreflight {
         if damage.len() != inputs.len() {
             return Err(Error::InvalidBatch);
         }
-        if inputs.iter().any(|input| {
-            input.affected == 0
-                || input.affected > crate::foundation::runtime_actor_spell_types::MAX_EFFECTS
-        }) {
+        if inputs
+            .iter()
+            .any(|input| input.affected == 0 || input.affected > max_affected)
+        {
             return Err(Error::InvalidBatch);
         }
         let mut gains = (0u32, 0u32);
@@ -394,18 +439,7 @@ impl PlayerBatchPreflight {
         runtime: &ChannelRuntimeV1,
         states: &ChannelSpellStates,
     ) -> Result<(), SpellCastDisposition> {
-        let caster = runtime
-            .player_control_facts(self.batch.caster, self.batch.command.game_session_id())
-            .map_err(|_| SpellCastDisposition::Rejected)?;
-        if caster.control_loss.is_some() && !runtime.qualified_deferred_batch(&self.batch) {
-            return Err(SpellCastDisposition::Rejected);
-        }
-        if let Some((index, actor, session, before)) = &self.preprocessed_caster
-            && (states.index(*actor, *session) != Some(*index)
-                || states.get(runtime, *actor, *session) != Some(before))
-        {
-            return Err(SpellCastDisposition::Rejected);
-        }
+        self.validate_reserved(runtime, states)?;
         for (actor, shielding) in &self.wheel_shielding {
             let replacement = self
                 .replacements
@@ -427,14 +461,32 @@ impl PlayerBatchPreflight {
                 return Err(SpellCastDisposition::Rejected);
             }
         }
+        Ok(())
+    }
+
+    /// The part of [`Self::validate_current`] that the batch's reservation keeps true while its
+    /// transaction runs without the Channel guards. Monsters around a defender may move in that
+    /// time, and another player's login or logout may shift this player's index: neither may
+    /// refuse a hit that is already committed.
+    fn validate_reserved(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+    ) -> Result<(), SpellCastDisposition> {
+        let caster = runtime
+            .player_control_facts(self.batch.caster, self.batch.command.game_session_id())
+            .map_err(|_| SpellCastDisposition::Rejected)?;
+        if caster.control_loss.is_some() && !runtime.qualified_deferred_batch(&self.batch) {
+            return Err(SpellCastDisposition::Rejected);
+        }
+        if let Some((_, actor, session, before)) = &self.preprocessed_caster
+            && states.get(runtime, *actor, *session) != Some(before)
+        {
+            return Err(SpellCastDisposition::Rejected);
+        }
         for replacement in &self.replacements {
-            let Some((actor, session, actual)) = states.actors.get(replacement.index) else {
-                return Err(SpellCastDisposition::Rejected);
-            };
-            if *actor != replacement.actor
-                || *session != replacement.session
-                || actual != &replacement.before
-                || states.get(runtime, *actor, *session) != Some(actual)
+            if states.get(runtime, replacement.actor, replacement.session)
+                != Some(&replacement.before)
             {
                 return Err(SpellCastDisposition::Rejected);
             }
@@ -443,7 +495,12 @@ impl PlayerBatchPreflight {
     }
 
     // Only the compositor below calls this, after the unchanged exclusive owner borrow
-    // has validated every index. Publish the advisory receipts after all successors are installed.
+    // has validated every player. Publish the advisory receipts after all successors are
+    // installed; lock updates then use those same owned books.
+    #[allow(
+        clippy::expect_used,
+        reason = "post-validation commit invariant; phase 1 found every replaced player"
+    )]
     fn install(
         mut self,
         runtime: &ChannelRuntimeV1,
@@ -456,30 +513,40 @@ impl PlayerBatchPreflight {
                 .iter()
                 .any(|(a, s, _)| a == actor && s == session)
         });
-        if let Some(now) = self.batch.now_us {
-            for (actor, session, aggression) in self.pvp_locks {
-                let lock = super::super::pvp_live::lock_mut(states, actor, session);
-                lock.on_pvp_hit(now);
-                if aggression {
-                    lock.on_aggression(now);
-                }
-                super::super::pvp_live::publish_imbuement_fight(states, actor, session, now);
-            }
-        }
         for replacement in &mut self.replacements {
+            replacement.index = states
+                .index(replacement.actor, replacement.session)
+                .expect("checked current player state");
             std::mem::swap(
                 &mut states.actors[replacement.index].2,
                 &mut replacement.next,
             );
         }
         for replacement in self.replacements {
+            let commit = (self.batch.anchor.is_some()
+                && replacement.actor == self.batch.caster
+                && replacement.session == self.batch.command.game_session_id())
+            .then(|| CooldownCommit {
+                command_id: self.batch.command.command_id().get(),
+                clock_us: self
+                    .batch
+                    .now_us
+                    .map_or_else(|| self.batch.now_ms.saturating_mul(1000), |now| now.get()),
+            });
             states.committed_cooldowns(
                 runtime,
                 replacement.actor,
                 replacement.session,
                 &replacement.before,
                 &states.actors[replacement.index].2,
+                commit,
             );
+        }
+        if let Some(now) = self.batch.now_us {
+            for (actor, session, aggression) in self.pvp_locks {
+                super::super::pvp_live::record_hit(states, actor, session, now, aggression);
+                super::super::pvp_live::publish_imbuement_fight(states, actor, session, now);
+            }
         }
         self.batch
     }
@@ -542,7 +609,7 @@ pub fn stage_player_batch_with_magnitude(
         None,
         &splits,
     )?;
-    prepared.stage_soul_war_reflection(runtime, states, &splits)?;
+    prepared.stage_receive_reflection(runtime, states, &splits, magnitude.is_some())?;
     Ok(prepared)
 }
 
@@ -567,7 +634,7 @@ pub fn stage_player_batch_with_attack(
         Some(attack),
         &[],
     )?;
-    prepared.stage_soul_war_reflection(runtime, states, &[])?;
+    prepared.stage_receive_reflection(runtime, states, &[], false)?;
     Ok(prepared)
 }
 
@@ -575,13 +642,23 @@ impl PlayerBatchPreflight {
     /// Reflection joins the same paid cast/attack successor. Only the sealed
     /// magnitude or attack owners call this after proving final source elements;
     /// a plain batch cannot infer a physical element from presentation metadata.
-    fn stage_soul_war_reflection(
+    fn stage_receive_reflection(
         &mut self,
         runtime: &ChannelRuntimeV1,
         states: &ChannelSpellStates,
         splits: &[(u16, crate::spell::magnitude_owner::DamageComponents)],
+        sealed_magnitude: bool,
     ) -> Result<(), SpellCastDisposition> {
         use oteryn_protocol_oteryn::damage_element::DamageElement as Element;
+        enum ReturnHit {
+            Native {
+                parts: [(u32, PlayerHitKind); 2],
+                prey: u8,
+                reflector: ExactActorRef,
+            },
+            Phase(u32, PlayerHitKind, ExactActorRef),
+            Lua(u32),
+        }
         let element_key = |element| match element {
             Element::Physical => Some("physical"),
             Element::Fire => Some("fire"),
@@ -590,11 +667,19 @@ impl PlayerBatchPreflight {
             Element::Ice => Some("ice"),
             Element::Holy => Some("holy"),
             Element::Death => Some("death"),
+            Element::LifeDrain => Some("life_drain"),
+            Element::ManaDrain => Some("mana_drain"),
+            Element::Drowning => Some("drowning"),
             _ => None,
         };
-        let player_caster = runtime
-            .player_control_facts(self.batch.caster, self.batch.command.game_session_id())
-            .is_ok();
+        let actor = self.batch.caster;
+        let session = self.batch.command.game_session_id();
+        let now = self
+            .batch
+            .now_us
+            .map(|now| now.get())
+            .unwrap_or_else(|| self.batch.now_ms.saturating_mul(1_000));
+        let player_caster = runtime.player_control_facts(actor, session).is_ok();
         let mut reflected = Vec::new();
         for effect in &self.batch.effects {
             let (magnitude, healing) = match &effect.change {
@@ -604,12 +689,28 @@ impl PlayerBatchPreflight {
                 _ => continue,
             };
             let observed = splits.iter().find(|split| split.0 == effect.sub_ordinal);
-            if (magnitude <= 0 && observed.is_none())
-                || !runtime.contains_live_creature(effect.target)
-            {
+            if magnitude <= 0 && observed.is_none() {
                 continue;
             }
+            let Ok(definition) = runtime.current_live_creature_identity(effect.target) else {
+                continue;
+            };
             let mut lua_reflected = Vec::new();
+            if sealed_magnitude
+                && player_caster
+                && runtime.companion_snapshot(effect.target).is_ok()
+                && let Some(event) = runtime
+                    .native_health_event(effect.target)
+                    .map_err(|_| SpellCastDisposition::Rejected)?
+            {
+                let incoming = observed.map_or([magnitude, 0], |(_, split)| split.post_block());
+                for amount in event.reflected_components(incoming, healing) {
+                    if amount > 0 {
+                        lua_reflected.push(ReturnHit::Lua(amount));
+                    }
+                }
+            }
+            let mut native_parts = [(0, PlayerHitKind::Mitigated); 2];
             let parts = if let Some((_, split)) = observed {
                 [
                     (split.post_block()[0], self.analyser_element),
@@ -624,7 +725,7 @@ impl PlayerBatchPreflight {
                     (0, self.analyser_element),
                 ]
             };
-            for (amount, element) in parts {
+            for (index, (amount, element)) in parts.into_iter().enumerate() {
                 let key = element_key(element);
                 let amount = u64::try_from(amount).map_err(|_| SpellCastDisposition::Rejected)?;
                 // CreatureEvent forwards signed health components to Lua:
@@ -643,26 +744,45 @@ impl PlayerBatchPreflight {
                         .checked_mul(u64::from(lua_percent))
                         .ok_or(SpellCastDisposition::Rejected)?
                         / 100;
-                    lua_reflected.push((
+                    lua_reflected.push(ReturnHit::Lua(
                         u32::try_from(direct).map_err(|_| SpellCastDisposition::Rejected)?,
-                        crate::player_lethal::PlayerHitKind::from_element(key),
-                        true,
-                        // Lua attacker:addHealth invokes the nil-caster HP path.
-                        None,
                     ));
+                }
+                // Crystal's Condensed Sins give a player's death damage back in full.
+                let phase_percent =
+                    if key == Some("death") && definition == b"oteryn:creature.condensed_sins" {
+                        100
+                    } else {
+                        runtime.encounter_reflection(effect.target)
+                    };
+                if !healing && amount > 0 && phase_percent != 0 {
+                    let reflected_amount = amount
+                        .checked_mul(u64::from(phase_percent))
+                        .ok_or(SpellCastDisposition::Rejected)?
+                        / 100;
+                    if reflected_amount > 0 {
+                        reflected.push(ReturnHit::Phase(
+                            u32::try_from(reflected_amount)
+                                .map_err(|_| SpellCastDisposition::Rejected)?,
+                            crate::player_lethal::PlayerHitKind::from_element(key),
+                            effect.target,
+                        ));
+                    }
                 }
                 let Some(element) = key.filter(|_| !healing) else {
                     continue;
                 };
-                let percent = runtime
-                    .soul_war_reflection(effect.target, element)
-                    .map_err(|_| SpellCastDisposition::Rejected)?;
+                let percent = monster_reflection::percent(
+                    runtime,
+                    effect.target,
+                    definition,
+                    element,
+                    player_caster && observed.is_some(),
+                )
+                .map_err(|_| SpellCastDisposition::Rejected)?;
                 if percent == 0 || amount == 0 {
                     continue;
                 }
-                // Crystal game.cpp:7296-7318,7351-7373: post-block damage,
-                // before HP clamping, capped independently per component at 1%
-                // of the attacker's maximum HP. Negative ceil is positive floor.
                 let caster = states
                     .get(
                         runtime,
@@ -670,24 +790,23 @@ impl PlayerBatchPreflight {
                         self.batch.command.game_session_id(),
                     )
                     .ok_or(SpellCastDisposition::Rejected)?;
-                let cap = u64::from(caster.vitals().max_health).div_ceil(100);
-                let amount = amount
-                    .checked_mul(u64::from(percent))
-                    .ok_or(SpellCastDisposition::Rejected)?
-                    / 100;
                 let amount =
-                    u32::try_from(amount.min(cap)).map_err(|_| SpellCastDisposition::Rejected)?;
+                    monster_reflection::damage(amount, percent, caster.vitals().max_health)
+                        .ok_or(SpellCastDisposition::Rejected)?;
                 if amount == 0 {
                     continue;
                 }
-                reflected.push((
-                    amount,
-                    crate::player_lethal::PlayerHitKind::from_element(Some(element)),
-                    false,
-                    // Crystal game.cpp7398 reverses target/attacker for native
-                    // reflection. Freeze the actual reflector, not the original caster.
-                    super::native_public_death_cause(runtime, effect.target),
-                ));
+                native_parts[index] = (amount, PlayerHitKind::from_element(Some(element)));
+            }
+            if native_parts.iter().any(|(amount, _)| *amount > 0) {
+                let prey = std::str::from_utf8(definition).ok().map_or(0, |race| {
+                    monster_reflection::defense_prey(runtime, states, (actor, session), race, now)
+                });
+                reflected.push(ReturnHit::Native {
+                    parts: native_parts,
+                    prey,
+                    reflector: effect.target,
+                });
             }
             // combatBlockHit's native reflection precedes onHealthChange's
             // primary/secondary Lua calls for this exact target.
@@ -696,8 +815,6 @@ impl PlayerBatchPreflight {
         if reflected.is_empty() {
             return Ok(());
         }
-        let actor = self.batch.caster;
-        let session = self.batch.command.game_session_id();
         let index = states
             .index(actor, session)
             .ok_or(SpellCastDisposition::Rejected)?;
@@ -722,37 +839,63 @@ impl PlayerBatchPreflight {
             .iter_mut()
             .find(|replacement| replacement.index == index)
             .ok_or(SpellCastDisposition::Rejected)?;
-        let now = self
-            .batch
-            .now_us
-            .map(|now| now.get())
-            .unwrap_or_else(|| self.batch.now_ms.saturating_mul(1_000));
-        for (amount, kind, direct_lua, public_cause) in reflected {
+        for hit in reflected {
             if replacement.next.vitals().health == 0 {
                 break;
             }
-            let (next, damage) = if direct_lua {
-                crate::spell::actor_conditions::stage_soul_war_lua_health_loss(
-                    &replacement.next,
-                    amount,
-                    now,
-                )?
-            } else {
-                crate::spell::actor_conditions::stage_typed_hit_in_world(
-                    runtime,
-                    actor,
-                    &replacement.next,
-                    amount,
-                    kind,
-                    now,
-                )?
+            let ((next, damage), reflector) = match hit {
+                ReturnHit::Native {
+                    parts,
+                    prey,
+                    reflector,
+                } => {
+                    let (next, damage, primary) = monster_reflection::stage_hit(
+                        runtime,
+                        actor,
+                        &replacement.next,
+                        parts,
+                        now,
+                        prey,
+                    )?;
+                    if damage.applied > 0 {
+                        self.analyser_reflections.push(ReflectionInput {
+                            source: analyser::source(runtime, reflector),
+                            parts: [
+                                (primary, parts[0].1),
+                                (damage.applied - primary, parts[1].1),
+                            ],
+                        });
+                    }
+                    ((next, damage), Some(reflector))
+                }
+                // Lua attacker:addHealth invokes the nil-caster HP path.
+                ReturnHit::Phase(amount, kind, target) => (
+                    crate::spell::actor_conditions::stage_typed_hit_in_world(
+                        runtime,
+                        actor,
+                        &replacement.next,
+                        amount,
+                        kind,
+                        now,
+                    )?,
+                    Some(target),
+                ),
+                ReturnHit::Lua(amount) => (
+                    crate::spell::actor_conditions::stage_soul_war_lua_health_loss(
+                        &replacement.next,
+                        amount,
+                        now,
+                    )?,
+                    None,
+                ),
             };
             if damage.health_after == 0 && !self.deaths.iter().any(|(held, _, _)| *held == actor) {
                 self.deaths.push((
                     actor,
                     session,
                     super::PlayerDeath {
-                        public_cause,
+                        public_cause: reflector
+                            .and_then(|actor| super::native_public_death_cause(runtime, actor)),
                         occurrence: (states.mint_death)().ok_or(SpellCastDisposition::Rejected)?,
                         cell: runtime
                             .read_actor_position(actor)
@@ -1114,6 +1257,7 @@ fn stage_player_batch_inner(
     let preflight = PlayerBatchPreflight {
         analyser_element,
         analyser_parts,
+        analyser_reflections: Vec::new(),
         analyser_leech: 0,
         dodged,
         batch: batch.clone(),
@@ -1128,8 +1272,9 @@ fn stage_player_batch_inner(
     Ok(preflight)
 }
 
-/// Proof that [`check_owner_batch`] passed for one staged batch and preflight under the held
-/// guards. Only that check builds it, and only [`install_owner_batch`] consumes it.
+/// Proof that [`check_owner_batch`] or [`check_committed_owner_batch`] passed for one staged
+/// batch and preflight under the held guards. Only those checks build it, and only
+/// [`install_owner_batch`] consumes it.
 #[derive(Debug)]
 pub struct CheckedOwnerBatch {
     _sealed: (),
@@ -1142,7 +1287,14 @@ pub fn commit_owner_batch(
     preflight: Option<PlayerBatchPreflight>,
 ) -> Result<CombatBatchReceipt, Error> {
     let checked = if staged.needs_source_reservation() {
-        check_owner_batch_inner(runtime, states, &staged, preflight.as_ref(), false)?;
+        check_owner_batch_inner(
+            runtime,
+            states,
+            &staged,
+            preflight.as_ref(),
+            PlayerBatchPreflight::validate_current,
+            false,
+        )?;
         runtime.reserve_spell_batch(&mut staged)?;
         check_owner_batch(runtime, states, &staged, preflight.as_ref())?
     } else {
@@ -1161,13 +1313,44 @@ pub fn check_owner_batch(
     staged: &StagedSpellBatch,
     preflight: Option<&PlayerBatchPreflight>,
 ) -> Result<CheckedOwnerBatch, Error> {
-    check_owner_batch_inner(runtime, states, staged, preflight, true)
+    check_owner_batch_inner(
+        runtime,
+        states,
+        staged,
+        preflight,
+        PlayerBatchPreflight::validate_current,
+        true,
+    )
 }
+
+/// [`check_owner_batch`] after a proven COMMIT that ran without the Channel guards. The batch
+/// has happened, so only what its reservation keeps may still refuse the install.
+pub fn check_committed_owner_batch(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    staged: &StagedSpellBatch,
+    preflight: Option<&PlayerBatchPreflight>,
+) -> Result<CheckedOwnerBatch, Error> {
+    check_owner_batch_inner(
+        runtime,
+        states,
+        staged,
+        preflight,
+        PlayerBatchPreflight::validate_reserved,
+        true,
+    )
+}
+
 fn check_owner_batch_inner(
     runtime: &ChannelRuntimeV1,
     states: &ChannelSpellStates,
     staged: &StagedSpellBatch,
     preflight: Option<&PlayerBatchPreflight>,
+    validate: fn(
+        &PlayerBatchPreflight,
+        &ChannelRuntimeV1,
+        &ChannelSpellStates,
+    ) -> Result<(), SpellCastDisposition>,
     source_reservations_required: bool,
 ) -> Result<CheckedOwnerBatch, Error> {
     if !staged.will_apply() {
@@ -1175,9 +1358,7 @@ fn check_owner_batch_inner(
         return Ok(CheckedOwnerBatch { _sealed: () });
     }
     let preflight = preflight.ok_or(Error::PlayerVitalsOwnerRequired)?;
-    preflight
-        .validate_current(runtime, states)
-        .map_err(|_| Error::SnapshotChanged)?;
+    validate(preflight, runtime, states).map_err(|_| Error::SnapshotChanged)?;
     if staged.batch().effects.iter().any(|effect| {
         !runtime.contains_live_creature(effect.target)
             && matches!(effect.change, OwnerCombatChange::Damage { .. })
@@ -1201,7 +1382,8 @@ fn check_owner_batch_inner(
     Ok(CheckedOwnerBatch { _sealed: () })
 }
 
-/// The infallible install, only after [`check_owner_batch`] passed under the same held guards.
+/// The infallible install, only after [`check_owner_batch`] or [`check_committed_owner_batch`]
+/// passed under the same held guards.
 #[allow(
     clippy::expect_used,
     reason = "post-validation commit invariant; phase 1 proved the preflight and its binding"
@@ -1225,10 +1407,18 @@ pub fn install_owner_batch(
         let element = preflight.analyser_element;
         let leech = preflight.analyser_leech;
         let split = std::mem::take(&mut preflight.analyser_parts);
+        let reflections = std::mem::take(&mut preflight.analyser_reflections);
         let batch = preflight.install(runtime, states);
         states.owner_wake.notify_one();
         // Advisory allocation follows both owner installations.
         states.analyser_batch(runtime, &batch, &receipt, element, &split);
+        for input in reflections {
+            states.analyser.damage_input(
+                (batch.caster, batch.command.game_session_id()),
+                input.source,
+                input.parts,
+            );
+        }
         states
             .analyser
             .impact(batch.caster, batch.command.game_session_id(), leech, None);
@@ -1243,6 +1433,7 @@ mod tests;
 /// Current source/catalogue borrows belong to this owner turn, never to a saved timer.
 pub(in crate::gameplay_transport) struct DueCharmCommit<'a> {
     pub states: &'a mut ChannelSpellStates,
+    pub attack: &'a mut crate::gameplay_transport::attack::ChannelAttackStates,
     pub content: &'a crate::content::native_gameplay::NativeGameplayState,
     pub catalogue: &'a crate::content::charm_source::CanonicalCharmCatalogue,
 }
@@ -1255,20 +1446,14 @@ impl crate::spell::delayed_execution::DueCombatCommit for DueCharmCommit<'_> {
         batch: &OwnerCombatBatch,
     ) -> Result<CombatBatchReceipt, crate::spell::delayed_execution::Error> {
         use crate::spell::delayed_execution::{Error, TimerPayload};
-        let inputs = match payload {
+        let (inputs, magnitude) = match payload {
             TimerPayload::Strike(saved) => {
-                &saved
-                    .resolved
-                    .as_ref()
-                    .ok_or(Error::InvalidPayload)?
-                    .augments
+                let resolved = saved.resolved.as_ref().ok_or(Error::InvalidPayload)?;
+                (&resolved.augments, &resolved.magnitude)
             }
             TimerPayload::OrdinaryCombat(saved) => {
-                &saved
-                    .resolved
-                    .as_ref()
-                    .ok_or(Error::InvalidPayload)?
-                    .augments
+                let resolved = saved.resolved.as_ref().ok_or(Error::InvalidPayload)?;
+                (&resolved.augments, &resolved.magnitude)
             }
             _ => return commit_due_batch(runtime, self.states, payload, batch, None),
         };
@@ -1295,7 +1480,15 @@ impl crate::spell::delayed_execution::DueCombatCommit for DueCharmCommit<'_> {
                 .set(prepared)
                 .map_err(|_| Error::InvalidPayload)?;
         }
-        commit_due_batch(runtime, self.states, payload, batch, inputs.children.get())
+        let receipt =
+            commit_due_batch(runtime, self.states, payload, batch, inputs.children.get())?;
+        self.attack.record_committed_pve_spell_hit(
+            runtime,
+            batch,
+            &receipt,
+            magnitude.has_resisted_pve_hit(),
+        );
+        Ok(receipt)
     }
 }
 
@@ -1358,6 +1551,7 @@ pub(in crate::gameplay_transport) fn commit_due_batch(
     if receipt.applied
         && let Some(children) = children
     {
+        states.analyser_spell_charms(runtime, batch, &receipt, &children.damage);
         for (actor, until) in &children.fatal_holds {
             states
                 .monster_melee

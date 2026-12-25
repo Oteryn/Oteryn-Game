@@ -24,10 +24,66 @@ use std::sync::Arc;
 
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
+/// Pythius must be defeated before his chest opens; the full journey earns the track.
+/// The quest is Premium (the-hidden-city-of-beregar.json, `admission`).
+pub(super) const FIREWALKER_CLAIM: &str =
+    "oteryn:reward-claim.quest.u8_4.the_hidden_city_of_beregar.firewalker_boots";
+/// The authored World callback owns that chest, so its mint is claimed under this key.
+const FIREWALKER_CALLBACK: &str = "oteryn:quest-callback/beregar/firewalker-boots";
+const PYTHIUS_DEFEATED: &str =
+    "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/pythius_defeated";
+
 #[path = "quest_container_chests/forgemaster.rs"]
 pub(super) mod forgemaster;
 
 pub(super) use forgemaster::AccessPolicy as ForgemasterAccessPolicy;
+
+/// The Channel keeps a session's command stream across transports. A fresh test owner has
+/// none, so a session that already ran commands gets its stream back, with each earlier
+/// command terminal. The next command has no record here: only durable truth can replay it.
+fn continue_command_stream(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &super::AdmittedSession,
+) -> TestResult {
+    use crate::gameplay_transport::session_ingress::{CommandAction, SessionCommandStream};
+
+    let next = admitted.continuity.next_command_id;
+    if next == 1 {
+        return Ok(());
+    }
+    let generation = admitted.continuity.connection_generation;
+    let mut opened = *admitted;
+    opened.continuity.next_command_id = 1;
+    let mut stream = SessionCommandStream::open(Some(&owner.states.command_ingress), &opened)
+        .ok_or("continued command stream")?;
+    for command in 1..next {
+        // The last earlier result carries the session's current server sequence.
+        let sequence = admitted
+            .continuity
+            .server_sequence
+            .checked_sub(next - 1 - command)
+            .filter(|sequence| *sequence > 0)
+            .ok_or("earlier result sequence")?;
+        assert!(matches!(
+            stream.begin(command, generation, sequence - 1, false),
+            Ok(CommandAction::Execute)
+        ));
+        let result = oteryn_protocol_oteryn::encode_command_result(
+            generation,
+            sequence,
+            command,
+            CommandStatus::Accepted,
+            &[],
+        )
+        .map_err(debug)?;
+        stream
+            .terminalize(command, &result)
+            .ok_or("earlier terminal result")?;
+    }
+    drop(stream);
+    assert!(owner.states.command_ingress.resumable(admitted));
+    Ok(())
+}
 
 async fn assert_qa_lantern_uses(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
@@ -455,6 +511,7 @@ fn scenario_case(
             .and(catalogue)
             .and_then(|case| restored_classic_region(case.unique));
         let grease_shelf = unique == 6290;
+        let strong_potions = claim == super::strong_potions_quest_journey_fixtures::CLAIM;
         let start = if let Some(world) = retained {
             (world.start().x, world.start().y)
         } else if grease_shelf {
@@ -471,6 +528,7 @@ fn scenario_case(
             match unique {
                 6038 | 6113 | 6155 | 6196 => (chest.0, chest.1 + 1),
                 5008 | 6171 | 6176 | 6178 => (chest.0 + 1, chest.1),
+                6299 | 6300 | 6308 => (chest.0, chest.1 + 1),
                 _ => (chest.0 - 1, chest.1),
             }
         } else {
@@ -479,14 +537,19 @@ fn scenario_case(
                 chest.1,
             )
         };
-        let use_source_start =
-            committed || classic_region.is_some() || grease_shelf || retained.is_some();
+        let use_source_start = committed
+            || classic_region.is_some()
+            || grease_shelf
+            || retained.is_some()
+            || strong_potions;
         let pinned_source = pinned_completion_chest || use_source_start;
         let corrected_reward = committed && matches!(unique, 6196 | 6202 | 6310);
         // The Ornamented Shield chest needs an enterable neighbor selected after boot.
         let choose_approach_after_boot = corrected_reward || committed && unique == 6062;
         let world = if let Some(world) = retained {
             world.fresh_channel_for_test()?
+        } else if strong_potions {
+            super::strong_potions_quest_journey_fixtures::source_world(native)?
         } else if grease_shelf {
             let source = crate::map::overlay::TilePos {
                 x: chest.0,
@@ -572,7 +635,14 @@ fn scenario_case(
             };
             source_world(chest, unique, appearance, 0)?
         };
-        let start = if corrected_reward && unique == 6196 {
+        let start_floor = if strong_potions {
+            world.start().floor
+        } else {
+            chest.2
+        };
+        let start = if strong_potions {
+            (world.start().x, world.start().y)
+        } else if corrected_reward && unique == 6196 {
             // The loose book blocks boot on this approach, but its ground is walkable.
             assert!(
                 world
@@ -705,8 +775,9 @@ fn scenario_case(
             })
             .then(|| Arc::clone(&embedded_catalogue));
         phase("quest_catalogue");
+        let hunter = retained.is_some() && unique == 6191;
         let cells = world
-            .movement_cells(if matches!(case, Case::ChoiceDoor) {
+            .movement_cells(if hunter || strong_potions || matches!(case, Case::ChoiceDoor) {
                 activated_pin.qualified_room().movement_cells()
             } else {
                 deps.room.movement_cells()
@@ -731,7 +802,7 @@ fn scenario_case(
                     chest.0 - 1
                 }),
                 i32::from(start.1),
-                -i16::from(chest.2),
+                -i16::from(start_floor),
             ),
         );
         let mut runtime = ChannelRuntimeV1::from_committed_assignment(
@@ -756,7 +827,7 @@ fn scenario_case(
                 MovementLocalPosition {
                     x: i32::from(start.0),
                     y: i32::from(start.1),
-                    floor: -i16::from(chest.2),
+                    floor: -i16::from(start_floor),
                 },
             )
             .map_err(debug)?;
@@ -816,7 +887,7 @@ fn scenario_case(
                     .base()
                     .tile(x, chest.1, chest.2)
                     .ok_or("live chest tile")?;
-                if committed && unique == 6310 {
+                if (committed && unique == 6310) || (retained.is_some() && unique == 6191) {
                     // This source UID binds through the shipped alias on a wholly untagged tile.
                     let ordinal = super::qc_pinned_world::ordinal(tile, source.appearance, None)?;
                     assert!(tile.unique(ordinal).is_none());
@@ -829,7 +900,7 @@ fn scenario_case(
                                 .iter()
                                 .find(|p| (p.cell.x, p.cell.y, p.cell.floor) == chest)
                         })
-                        .ok_or("Ghostsilver source alias")?;
+                        .ok_or("untagged source alias")?;
                     assert_eq!(
                         oteryn_world_bundle::bundle::placement_key(chest.2, x, chest.1, ordinal),
                         Some(bound.bundle_placement_key),
@@ -1053,14 +1124,56 @@ fn scenario_case(
             return cleaned;
         }
         let paradox_reward = super::source_quest_rewards_fixtures::paradox_reward(claim);
-        let paradox_premium = if paradox_reward {
+        let premium_chest = super::source_quest_rewards_fixtures::premium_chest(claim);
+        let firewalker = claim == FIREWALKER_CLAIM;
+        let claim_key = if firewalker {
+            FIREWALKER_CALLBACK
+        } else {
+            claim
+        };
+        let needs_early_premium = paradox_reward || premium_chest || strong_potions || firewalker;
+        let early_premium = if needs_early_premium {
             super::source_quest_rewards_fixtures::reward_premium(&harness, claim).await?
         } else {
             None
         };
-        {
+        if premium_chest {
+            let free = super::source_quest_rewards_fixtures::free_account(&harness);
             let mut owner = deps.owner(&harness, &authority);
-            owner.premium_coordinator = paradox_premium.as_ref();
+            owner.premium_coordinator = Some(&free);
+            owner.active_generation = Some(generation);
+            owner.movement_cells = (&cells).into();
+            owner.quest_catalogue = Some(std::sync::Arc::clone(&embedded_catalogue));
+            owner.admit_progression_session(&mut admitted).await;
+            owner.admit_quest_session(&admitted).await;
+            deps.initialize(&owner).await;
+            owner.admit_premium(id(40), admitted.game_session_id);
+            assert!(
+                !owner
+                    .session_premium_gate(admitted.game_session_id)
+                    .await
+                    .premium_current()
+            );
+            let before =
+                super::source_quest_rewards_fixtures::premium_claim_snapshot(&harness).await?;
+            assert_eq!(
+                wire_use_targets(&owner, admitted, &[(1, &target)]).await?,
+                [(CommandStatus::Rejected, UseDisposition::Rejected)]
+            );
+            assert_eq!(
+                super::source_quest_rewards_fixtures::premium_claim_snapshot(&harness).await?,
+                before,
+                "{claim}"
+            );
+        }
+        // `discover` walks on a clock moved ahead; later owners share the same runtime and
+        // must not take its clock back.
+        let clock_origin = {
+            let mut owner = deps.owner(&harness, &authority);
+            owner.premium_coordinator = early_premium.as_ref();
+            if premium_chest || strong_potions || firewalker {
+                owner.admit_premium(id(40), admitted.game_session_id);
+            }
             if let Some(shard) = &authored_shard {
                 assert!(
                     owner
@@ -1108,12 +1221,37 @@ fn scenario_case(
                 )
                 .await?;
             }
+            if firewalker {
+                super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+                    &harness,
+                    &owner,
+                    &admitted,
+                    &[(PYTHIUS_DEFEATED.to_owned(), 1)],
+                    1,
+                )
+                .await?;
+            }
+            // `discover` selects the item capabilities. A join with them refuses the stale
+            // fence before the USE is read, so the stale probe keeps the earlier selection.
+            let probe_capabilities = admitted.continuity.selected_capabilities;
+            if strong_potions {
+                use crate::gameplay_transport::capabilities::SelectedCapabilities;
+                admitted.continuity.selected_capabilities =
+                    SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 13, 15, 16])
+                        .ok_or("Strong Potions journey capabilities")?;
+                super::strong_potions_quest_journey_fixtures::discover(
+                    &mut owner, &mut admitted, &harness,
+                )
+                .await?;
+            }
             let mut stale = admitted;
+            stale.continuity.selected_capabilities = probe_capabilities;
             let mut stale_fence = fence;
             stale_fence.character_lease_generation += 1;
             stale.item_fence = Some(stale_fence);
             assert_eq!(
-                wire_uses(&owner, stale, &[1], &target).await?,
+                wire_uses(&owner, stale, &[stale.continuity.next_command_id], &target)
+                    .await?,
                 [UseDisposition::Rejected]
             );
             let count: i64 =
@@ -1124,7 +1262,8 @@ fn scenario_case(
                 count, 0,
                 "stale authority cannot reserve any part of the reward"
             );
-        }
+            owner.clock_origin
+        };
         let full = matches!(case, Case::Full | Case::FullNoCollectRetry);
         if full || matches!(case, Case::Weight) {
             // Establish real durable before-state through the existing leaf
@@ -1154,19 +1293,35 @@ fn scenario_case(
                     child_weight += u64::from(child.weight.ok_or("native child weight")?)
                         * u64::try_from(*count)?;
                 }
-                // This admitted chain helmet is already in the native chest
-                // closure; the giant sword has no native profile in this pin.
-                let helmet = generation_item_facts(native, &definition("oteryn:item.tibia.i3352"))
-                    .map_err(debug)?;
-                let helmet_weight = u64::from(helmet.weight.ok_or("native burden weight")?);
+                // The carrier has room for more chain helmets than backpack slots, so
+                // plate armors (a native quest reward) take the bulk.
+                let burden = |key: &str| -> TestResult<_> {
+                    let item = generation_item_facts(native, &definition(key)).map_err(debug)?;
+                    let weight = u64::from(item.weight.ok_or("native burden weight")?);
+                    Ok((item, weight))
+                };
+                let (plate, plate_weight) = burden("oteryn:item.tibia.i3357")?;
+                let (helmet, helmet_weight) = burden("oteryn:item.tibia.i3352")?;
+                let (platinum, platinum_weight) = burden("oteryn:item.tibia.i3035")?;
                 let coin_weight = u64::from(coin.weight.ok_or("native coin weight")?);
-                assert!(helmet_weight > 0 && coin_weight > 0 && child_weight > 0);
+                assert!(plate_weight > 0 && helmet_weight > 0 && platinum_weight > 0);
+                assert!(coin_weight > 0 && child_weight > 0);
                 let budget = capacity
                     .checked_sub(backpack_weight + root_weight)
                     .ok_or("capacity for root")?;
+                let plates = budget / plate_weight;
+                let budget = budget % plate_weight;
                 let helmets = budget / helmet_weight;
-                let mut coins = (budget % helmet_weight) / coin_weight;
-                let carried = backpack_weight + helmets * helmet_weight + coins * coin_weight;
+                let budget = budget % helmet_weight;
+                // Platinum weighs ten gold coins, so gold only tops up what remains.
+                let mut platinums = budget / platinum_weight;
+                let budget = budget - platinums * platinum_weight;
+                let mut coins = budget / coin_weight;
+                let carried = backpack_weight
+                    + plates * plate_weight
+                    + helmets * helmet_weight
+                    + platinums * platinum_weight
+                    + coins * coin_weight;
                 assert!(carried <= capacity, "the before-state itself must fit");
                 assert!(carried + root_weight <= capacity, "the empty root must fit");
                 assert!(
@@ -1179,7 +1334,13 @@ fn scenario_case(
                     } if (1..=100).contains(&maximum) => u64::from(maximum),
                     _ => return Err("native coin stack maximum".into()),
                 };
-                let mut burdens = vec![(helmet, 1); usize::try_from(helmets)?];
+                let mut burdens = vec![(plate, 1); usize::try_from(plates)?];
+                burdens.extend(vec![(helmet, 1); usize::try_from(helmets)?]);
+                while platinums > 0 {
+                    let count = platinums.min(100);
+                    burdens.push((platinum.clone(), u32::try_from(count)?));
+                    platinums -= count;
+                }
                 while coins > 0 {
                     let count = coins.min(maximum);
                     burdens.push((coin.clone(), u32::try_from(count)?));
@@ -1198,6 +1359,7 @@ fn scenario_case(
             };
             for (index, (item, quantity)) in burdens.into_iter().enumerate() {
                 let request = RewardClaimMintRequest {
+                    cooldown_hours: None,
                     backpack_outputs: false,
                     additional_items: Vec::new(),
                     command: CommandRef::new(
@@ -1334,18 +1496,17 @@ fn scenario_case(
                 } else {
                     target.clone()
                 };
-            let premium = if paradox_reward {
-                paradox_premium
+            let premium = if needs_early_premium {
+                early_premium
             } else {
                 super::source_quest_rewards_fixtures::reward_premium(&harness, claim).await?
             };
             let mut first_root = None;
-            // One live stream starts at 1. Replay its retained result before
-            // command 2 replaces the single terminal-record slot. A new owner
-            // then starts at 1 again, proving replay from the durable receipt
-            // without an in-memory command-result cache.
+            // Replay the first USE before the next USE replaces the terminal record.
+            // A new owner then starts at the same command to prove durable replay.
             for cold_replay in [false, true] {
                 let mut owner = deps.owner(&harness, &authority);
+                owner.clock_origin = clock_origin;
                 owner.premium_coordinator = premium.as_ref();
                 if let Some(shard) = &authored_shard {
                     assert!(
@@ -1367,6 +1528,7 @@ fn scenario_case(
                     &owner, &admitted, claim,
                 )
                 .await?;
+                continue_command_stream(&owner, &admitted)?;
                 phase("owner_admission");
                 if matches!(case, Case::TreasureOccurrence) {
                     use super::cyclopedia_fixtures::support::exchange;
@@ -1428,6 +1590,9 @@ fn scenario_case(
                     continue;
                 }
                 let outfox = claim == super::source_quest_rewards_fixtures::OUTFOX_CLAIM;
+                if hunter && !cold_replay {
+                    enter_crossbow_room(&mut owner, &mut admitted).await?;
+                }
                 if !cold_replay && outfox {
                     super::source_quest_rewards_fixtures::accept_outfox_mission(
                         &mut owner,
@@ -1439,12 +1604,13 @@ fn scenario_case(
                     && cold_replay
                     && claim == "oteryn:reward-claim.kv.ghostsilver_lantern_quest";
                 let mut connection = admitted;
+                let command = admitted.continuity.next_command_id;
                 if cold_replay {
                     assert_eq!(
                         super::quest_callbacks_fixtures::wire_use_targets_retained(
                             &owner,
                             &mut connection,
-                            &[(1, &target)],
+                            &[(command, &target)],
                         )
                         .await?,
                         [(CommandStatus::Accepted, UseDisposition::Committed),]
@@ -1454,17 +1620,20 @@ fn scenario_case(
                         wire_use_targets(
                             &owner,
                             admitted,
-                            &[(1, &target), (1, &target), (2, &alternate)]
+                            &[(command, &target), (command, &target), (command + 1, &alternate)]
                         )
                         .await?,
                         [
                             (CommandStatus::Accepted, UseDisposition::Committed),
                             (CommandStatus::DuplicateReplay, UseDisposition::Committed),
-                            // A World-owned legacy chest refuses a repeated use
-                            // with its "it is empty" answer; a RewardClaim chest
+                            // A World-owned chest refuses a repeated use with
+                            // its "it is empty" answer; a RewardClaim chest
                             // reports NothingToUse.
-                            if !outfox
-                                && super::source_quest_rewards_fixtures::legacy_world_owned(claim)?
+                            if firewalker
+                                || !outfox
+                                    && super::source_quest_rewards_fixtures::legacy_world_owned(
+                                        claim,
+                                    )?
                             {
                                 (CommandStatus::Rejected, UseDisposition::Rejected)
                             } else {
@@ -1510,7 +1679,12 @@ fn scenario_case(
                     (SELECT count(*) FROM game_reward_claim_mint_receipts), \
                     (SELECT count(*) FROM game_item_audit_outbox WHERE item_instance_id=encode($2,'hex')::uuid OR item_instance_id IN (SELECT item_instance_id FROM game_item_nested_entries WHERE parent_item_instance_id=encode($2,'hex')::uuid)), \
                     (SELECT count(DISTINCT created_xact_id::text) FROM game_item_audit_outbox WHERE item_instance_id=encode($2,'hex')::uuid OR item_instance_id IN (SELECT item_instance_id FROM game_item_nested_entries WHERE parent_item_instance_id=encode($2,'hex')::uuid))")
-                    .bind(claim).bind(root.item_instance_id.as_slice()).fetch_one(&harness.pool).await?;
+                    .bind(claim_key).bind(root.item_instance_id.as_slice()).fetch_one(&harness.pool).await?;
+                if hunter {
+                    let track: i64 = sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key='oteryn:quest-progress/quest/u7_8/hunter_outfits/elane_crossbow'")
+                        .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&harness.pool).await?;
+                    assert_eq!(track, 1);
+                }
                 assert_eq!(counts, (1, 1, 1 + expected.len() as i64, 1));
                 if paradox_reward {
                     let completed: bool = sqlx::query_scalar("SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key='oteryn:quest.the_paradox_tower_quest'")
@@ -1720,7 +1894,7 @@ fn scenario_case(
                 "UPDATE game_reward_claim_mint_reservations SET contents_plan=contents_plan-0 WHERE claim_production_key=$1"
             };
             let changed = sqlx::query(mutation)
-                .bind(claim)
+                .bind(claim_key)
                 .execute(&harness.pool)
                 .await;
             assert!(
@@ -1734,4 +1908,40 @@ fn scenario_case(
         phase("cleanup");
         cleaned
     })
+}
+
+// Crystal 201189f8 storages.lua:722 maps door action 40793 to HunterHatAddon.
+async fn enter_crossbow_room(
+    owner: &mut super::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut super::AdmittedSession,
+) -> TestResult {
+    use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
+    let [elane] = super::classic_quests_fixtures::install_with_offsets(
+        owner, admitted, ["oteryn:npc.elane"], Some([(1, 0)]),
+    ).await?;
+    for (id, word) in [(9000, "hi"), (9001, "addon"), (9002, "task"), (9003, "yes"), (9004, "yes")] {
+        assert_eq!(
+            super::qengine_rewards_fixtures::talk(owner, admitted, elane, id, word).await?,
+            NpcIntentDisposition::Ok,
+            "{word}"
+        );
+    }
+    let map = owner.bundle_map().ok_or("crossbow map")?;
+    let mut placement = map.overlay.base().digest().to_vec();
+    let key = oteryn_world_bundle::bundle::placement_key(-10, 32369, 32796, 2)
+        .ok_or("crossbow door")?;
+    placement.extend_from_slice(&key.to_be_bytes());
+    let fence = owner.current_quest_fence(admitted.game_session_id).await
+        .map_err(|_| "quest fence")?.ok_or("quest fence")?;
+    let result = owner.use_object(
+        admitted.runtime_actor.ok_or("actor")?,
+        UseCommand {
+            game_session_id: admitted.game_session_id,
+            command_id: 9005,
+            item_fence: Some(fence.item_fence()),
+        },
+        WorldObjectTarget { placement, expected_revision: 0 },
+    ).await;
+    assert_eq!(result.disposition, UseDisposition::Committed, "crossbow door");
+    Ok(())
 }

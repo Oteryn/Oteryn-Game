@@ -34,6 +34,7 @@ fn client_bow() -> TestResult {
             None,
             (3447, false, None),
             true,
+            false,
         )
     })
 }
@@ -113,6 +114,23 @@ fn quick_loot_quiver_empty_postgres_refuses_without_cost() -> TestResult {
     })
 }
 #[test]
+fn ranged_attack_postgres_perfect_shot_marks_the_committed_bow_hit() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("ranged-perfect-shot", || {
+        ranged_scenario(
+            3350,
+            4,
+            true,
+            100,
+            false,
+            false,
+            None,
+            (3447, false, None),
+            false,
+            true,
+        )
+    })
+}
+#[test]
 fn quick_loot_quiver_postgres_uses_first_arrow_allowed_at_character_level() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("quick-quiver-level", || {
         for at_required_level in [false, true] {
@@ -125,6 +143,7 @@ fn quick_loot_quiver_postgres_uses_first_arrow_allowed_at_character_level() -> T
                 false,
                 Some(10),
                 (15793, false, Some(at_required_level)),
+                false,
                 false,
             )?;
         }
@@ -168,6 +187,7 @@ fn scenario_with_quiver(
         quiver_slot,
         (3447, false, None),
         false,
+        false,
     )
 }
 
@@ -203,6 +223,7 @@ fn scripted_arrow(projectile: u32, black: bool) -> TestResult {
             None,
             (projectile, black, None),
             false,
+            false,
         )
     })
 }
@@ -218,6 +239,160 @@ fn ranged_scenario(
     quiver_slot: Option<i16>,
     (projectile, black, at_required_level): (u32, bool, Option<bool>),
     client_bow: bool,
+    perfect_shot: bool,
+) -> TestResult {
+    ranged_scenario_with_due_shot(
+        weapon,
+        distance,
+        ammo,
+        mana,
+        blocked,
+        reconcile,
+        quiver_slot,
+        (projectile, black, at_required_level),
+        client_bow,
+        perfect_shot,
+        None,
+    )
+}
+
+#[test]
+fn due_ranged_shot_leaves_positions_available_during_session_read() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("ranged-shot-contention", || {
+        ranged_scenario_with_due_shot(
+            3350,
+            1,
+            true,
+            100,
+            false,
+            false,
+            None,
+            (3447, false, None),
+            false,
+            false,
+            Some(DueShot::WaitForShotRead),
+        )
+    })
+}
+
+#[derive(Clone, Copy)]
+enum DueShot {
+    ClearTarget,
+    SoulWindow,
+    WaitForOwner,
+    WaitForShotRead,
+    WaitForPayment,
+    DieDuringPayment,
+    CancelPayment,
+}
+
+/// One paid bow shot at the adjacent rat.
+fn paid_shot(name: &'static str, shot: DueShot) -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run(name, move || {
+        ranged_scenario_with_due_shot(
+            3350,
+            1,
+            true,
+            100,
+            false,
+            false,
+            None,
+            (3447, false, None),
+            false,
+            false,
+            Some(shot),
+        )
+    })
+}
+
+#[test]
+fn due_ranged_shot_holds_no_owner_while_its_ammunition_is_paid() -> TestResult {
+    paid_shot("ranged-payment-guards", DueShot::WaitForPayment)
+}
+
+#[test]
+fn due_ranged_shot_spends_its_arrow_when_the_target_dies_during_the_payment() -> TestResult {
+    paid_shot("ranged-payment-death", DueShot::DieDuringPayment)
+}
+
+#[test]
+fn due_ranged_shot_cancelled_in_its_payment_settles_once_and_frees_the_shooter() -> TestResult {
+    paid_shot("ranged-payment-cancel", DueShot::CancelPayment)
+}
+
+#[test]
+fn due_ranged_shot_lands_after_target_clear_and_stance_change() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("ranged-paid-shot", || {
+        ranged_scenario_with_due_shot(
+            3350,
+            1,
+            true,
+            100,
+            false,
+            false,
+            None,
+            (3447, false, None),
+            false,
+            false,
+            Some(DueShot::ClearTarget),
+        )
+    })
+}
+
+#[test]
+fn due_ranged_shot_preserves_live_soul_window_for_bow_and_wand() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("ranged-soul-window", || {
+        for (weapon, ammo) in [(3350, true), (25760, false)] {
+            ranged_scenario_with_due_shot(
+                weapon,
+                3,
+                ammo,
+                100,
+                false,
+                false,
+                None,
+                (3447, false, None),
+                false,
+                false,
+                Some(DueShot::SoulWindow),
+            )?;
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn due_ranged_shot_leaves_positions_available_while_waiting_for_spell_state() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("ranged-owner-wait", || {
+        ranged_scenario_with_due_shot(
+            3350,
+            1,
+            true,
+            100,
+            false,
+            false,
+            None,
+            (3447, false, None),
+            false,
+            false,
+            Some(DueShot::WaitForOwner),
+        )
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ranged_scenario_with_due_shot(
+    weapon: u32,
+    distance: i32,
+    ammo: bool,
+    mana: u32,
+    blocked: bool,
+    reconcile: bool,
+    quiver_slot: Option<i16>,
+    (projectile, black, at_required_level): (u32, bool, Option<bool>),
+    client_bow: bool,
+    perfect_shot: bool,
+    shot: Option<DueShot>,
 ) -> TestResult {
     let scripted = matches!(projectile, 3448 | 3449 | 35901);
     let area = matches!(projectile, 3449 | 35901) && !black;
@@ -821,6 +996,222 @@ fn ranged_scenario(
                 "direct quiver entries"
             );
         }
+        if let Some(shot) = shot {
+            use crate::gameplay_transport::attack::CLEAR_RANGED_TARGET_AFTER_PAYMENT;
+            use crate::spell::soul_window::SoulWindowChange;
+            let (target, initial_health) = {
+                let runtime = runtime.lock().await;
+                let target = runtime
+                    .visible_entities()
+                    .creatures
+                    .first()
+                    .ok_or("target creature")?
+                    .actor;
+                let health = runtime.companion_snapshot(target).map_err(debug)?.health;
+                (target, health)
+            };
+            let now = owner.owner_now();
+            owner.refresh_attack_weapon_at(actor, session, now).await;
+            match shot {
+                DueShot::ClearTarget => {
+                    CLEAR_RANGED_TARGET_AFTER_PAYMENT
+                        .scope(session, owner.drain_auto_attacks_at(now))
+                        .await;
+                    let state = owner
+                        .observe_actor_combat_state(actor, session)
+                        .await
+                        .ok_or("attacker")?;
+                    assert_eq!(state.target, None);
+                    assert_eq!(
+                        state.modes.fight_mode,
+                        oteryn_protocol_oteryn::attack::FightMode::Defensive
+                    );
+                    let health = runtime
+                        .lock()
+                        .await
+                        .companion_snapshot_including_dead(target)
+                        .map_err(debug)?
+                        .health;
+                    assert!(health < initial_health, "the paid shot must still land");
+                }
+                DueShot::WaitForOwner => {
+                    let held = owner.states.spell_states.lock().await;
+                    let mut owners = std::pin::pin!(owner.lock_attack_owners());
+                    tokio::select! {
+                        biased;
+                        _ = &mut owners => return Err("spell-state lock must block the swing".into()),
+                        _ = tokio::task::yield_now() => {}
+                    }
+                    assert!(
+                        runtime.try_lock().is_ok(),
+                        "the position owner remains available"
+                    );
+                    drop(held);
+                    drop(owners.await);
+                    owner.drain_auto_attacks_at(now).await;
+                    let health = runtime
+                        .lock()
+                        .await
+                        .companion_snapshot_including_dead(target)
+                        .map_err(debug)?
+                        .health;
+                    assert!(health < initial_health);
+                }
+                DueShot::WaitForShotRead => {
+                    let (entered, reading) = tokio::sync::oneshot::channel();
+                    let (resume, paused) = tokio::sync::oneshot::channel();
+                    crate::gameplay_transport::attack::ranged::pause_shot_read_for(
+                        session, entered, paused,
+                    );
+                    let shot = owner.drain_auto_attacks_at(now);
+                    let observe = async {
+                        reading.await?;
+                        assert!(
+                            runtime.try_lock().is_ok(),
+                            "the projectile read holds the Channel"
+                        );
+                        resume.send(()).map_err(|()| "shot read cancelled")?;
+                        Ok::<(), Box<dyn std::error::Error>>(())
+                    };
+                    let (_, observed) = tokio::time::timeout(Duration::from_secs(5), async {
+                        tokio::join!(shot, observe)
+                    })
+                    .await?;
+                    observed?;
+                }
+                DueShot::WaitForPayment | DueShot::DieDuringPayment => {
+                    let dies = matches!(shot, DueShot::DieDuringPayment);
+                    let (entered, paying) = tokio::sync::oneshot::channel();
+                    let (resume, paused) = tokio::sync::oneshot::channel();
+                    crate::gameplay_transport::attack::ranged::pause_shot_payment_for(
+                        session, entered, paused,
+                    );
+                    let shot = owner.drain_auto_attacks_at(now);
+                    let observe = async {
+                        paying.await?;
+                        {
+                            let mut runtime = runtime
+                                .try_lock()
+                                .map_err(|_| "the payment holds the Channel")?;
+                            assert!(
+                                owner.states.spell_states.try_lock().is_ok(),
+                                "the payment holds the spell states"
+                            );
+                            assert!(door.try_lock().is_ok(), "the payment holds the objects");
+                            let attack = owner
+                                .states
+                                .attack
+                                .try_lock()
+                                .map_err(|_| "the payment holds the attack states")?;
+                            assert!(attack.shot_in_flight(actor));
+                            if dies {
+                                runtime.set_test_creature_health(target, 0).map_err(debug)?;
+                            }
+                        }
+                        resume.send(()).map_err(|()| "shot payment cancelled")?;
+                        Ok::<(), Box<dyn std::error::Error>>(())
+                    };
+                    let (_, observed) = tokio::time::timeout(Duration::from_secs(5), async {
+                        tokio::join!(shot, observe)
+                    })
+                    .await?;
+                    observed?;
+                    let health = runtime
+                        .lock()
+                        .await
+                        .companion_snapshot_including_dead(target)
+                        .map_err(debug)?
+                        .health;
+                    let attack = owner.states.attack.lock().await;
+                    assert!(!attack.shot_in_flight(actor), "the shot is over");
+                    if dies {
+                        assert_eq!(health, 0);
+                        assert!(
+                            !attack.kills().has_session(session),
+                            "the late shot hit a dead target"
+                        );
+                    } else {
+                        assert!(health < initial_health, "the paid shot must still land");
+                    }
+                }
+                DueShot::CancelPayment => {
+                    let (entered, paying) = tokio::sync::oneshot::channel();
+                    let (_resume, paused) = tokio::sync::oneshot::channel();
+                    crate::gameplay_transport::attack::ranged::pause_shot_payment_for(
+                        session, entered, paused,
+                    );
+                    tokio::time::timeout(Duration::from_secs(5), async {
+                        tokio::select! {
+                            biased;
+                            _ = owner.drain_auto_attacks_at(now) => Err("the payment did not wait"),
+                            entered = paying => entered.map_err(|_| "the shot was never paid"),
+                        }
+                    })
+                    .await??;
+                    // The dropped turn left the shot to the lane, still claimed. The shooter's
+                    // state moves before the lane settles it.
+                    assert!(owner.states.attack.lock().await.shot_in_flight(actor));
+                    {
+                        let runtime = runtime.lock().await;
+                        let mut states = owner.states.spell_states.lock().await;
+                        states
+                            .get_mut(&runtime, actor, session)
+                            .ok_or("shooter")?
+                            .restore_saved_vitals(1, mana);
+                    }
+                    for _ in 0..2 {
+                        owner.drain_auto_attacks_at(now).await;
+                    }
+                    let runtime = runtime.lock().await;
+                    let health = runtime.companion_snapshot(target).map_err(debug)?.health;
+                    assert_eq!(health, initial_health, "a cancelled shot never lands late");
+                    let states = owner.states.spell_states.lock().await;
+                    let shooter = states.get(&runtime, actor, session).ok_or("shooter")?;
+                    assert_eq!(shooter.vitals().health, 1);
+                    assert!(!owner.states.attack.lock().await.shot_in_flight(actor));
+                }
+                DueShot::SoulWindow => {
+                    let window = {
+                        let runtime = runtime.lock().await;
+                        let mut states = owner.states.spell_states.lock().await;
+                        let caster = states.get_mut(&runtime, actor, session).ok_or("caster")?;
+                        // A window opens only below the maximum soul.
+                        let mut rest = caster.bed_rest_snapshot(now.get());
+                        rest[0] = rest[0].checked_sub(10).ok_or("caster soul")?;
+                        rest[1] = 0;
+                        caster
+                            .restore_bed_rest(rest, now.get())
+                            .ok_or("caster rest")?;
+                        caster.change_soul_window(
+                            SoulWindowChange::Open {
+                                seconds: 240,
+                                promoted: false,
+                            },
+                            now.get(),
+                        );
+                        caster.soul_window().ok_or("Soul War window")?
+                    };
+                    owner.drain_auto_attacks_at(now).await;
+                    let runtime = runtime.lock().await;
+                    let states = owner.states.spell_states.lock().await;
+                    let caster = states.get(&runtime, actor, session).ok_or("caster")?;
+                    assert_eq!(caster.soul_window(), Some(window));
+                    if !ammo {
+                        assert!(caster.vitals().mana < mana, "the wand still pays mana");
+                    }
+                }
+            }
+            if ammo {
+                let quantity: i64 = sqlx::query_scalar(
+                    "SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
+                ).bind(id(71).as_slice()).fetch_one(&harness.pool).await?;
+                assert_eq!(quantity, i64::from(initial_ammo - 1));
+            }
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         if let Some(at_required_level) = at_required_level {
             owner.refresh_attack_weapon(actor, session).await;
             owner.drain_auto_attacks().await;
@@ -906,7 +1297,7 @@ fn ranged_scenario(
                             &snapshot.state.policy, 3, "earth", 0,
                         ).ok_or("rat poison damage response")?;
                     assert!(expected_damage > 0);
-                    let states = owner.states.spell_states.lock().await;
+                    let mut states = owner.states.spell_states.lock().await;
                     for (time, expected, pulse) in [
                         (applied + 3_999_999, 0, None),
                         (
@@ -996,6 +1387,21 @@ fn ranged_scenario(
             drop(seal);
             return harness.cleanup().await;
         }
+        if perfect_shot {
+            let runtime = owner.runtime.lock().await;
+            let mut states = owner.states.spell_states.lock().await;
+            let state = states
+                .get_mut(&runtime, actor, session)
+                .ok_or("bow caster")?;
+            let mut offence = state.equipped_offence();
+            // Crystal items.xml:67795-67796, eldritch quiver.
+            offence.perfect_shot.insert(4, 20);
+            state.install_equipped_offence(offence);
+            owner
+                .states
+                .chat
+                .admit(session, "Archer", owner.owner_now());
+        }
         let mut shots = 0;
         let mut killed = false;
         for _ in 0..if weapon == 3287 { 100 } else { 30 } {
@@ -1023,6 +1429,23 @@ fn ranged_scenario(
                 break;
             }
             owner.clock_origin = owner.clock_origin.checked_sub(PASS).ok_or("clock")?;
+        }
+        if perfect_shot {
+            // Creature visuals live in the bundle map facts, and this fixture World has no map
+            // view. The same committed hit also tells its attacker about the perfect shot.
+            assert!(owner.bundle_map().is_none());
+            let mark = oteryn_protocol_oteryn::chat::ChatLine::System {
+                text: "perfect shot".into(),
+            };
+            // A client with system messages selected reads the line as one; `drain` reads it as
+            // the private "Game" line of a client without them.
+            let lines: Vec<_> =
+                std::iter::from_fn(|| owner.states.chat.next_line(session, true, None)).collect();
+            assert!(
+                lines.contains(&mark),
+                "the attack owner must mark its committed perfect shot"
+            );
+            eprintln!("RANGED_PERFECT_SHOT_ASSERTED range=4 bonus=20");
         }
         if weapon == 3350 && distance <= 6 && ammo && !blocked {
             assert!(killed, "bow kills from range {distance}");

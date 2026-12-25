@@ -30,4 +30,10 @@ impl PlayerTypingPanel {
         self.last_start = None;
         self.composer_feedback = None;
     }
+
+    /// The announced change was dropped: go back to what the server last confirmed.
+    pub fn request_dropped(&mut self) {
+        self.pending = false;
+        self.composer_typing = self.own_typing;
+    }
 }

@@ -105,9 +105,14 @@ pub(super) async fn observe(
     } else {
         MAX_CONTAINER_VIEW_ENTRIES
     };
-    let capacity = generation_item_facts(native, &read.container.definition)
-        .ok()
-        .and_then(|facts| facts.container_capacity)
+    let capacity = read
+        .capacity_override
+        .map(u32::from)
+        .or_else(|| {
+            generation_item_facts(native, &read.container.definition)
+                .ok()
+                .and_then(|facts| facts.container_capacity)
+        })
         .and_then(|capacity| u8::try_from(capacity).ok())
         .filter(|capacity| (1..=limit).contains(&usize::from(*capacity)));
     let Some(capacity) = capacity else {
@@ -135,6 +140,7 @@ pub(super) async fn observe(
         })
         .collect::<Option<Vec<_>>>()?;
     Some(ContainerObservation::Container {
+        carried: !is_house,
         parent: read.parent.map(ItemKey::Instance),
         capacity,
         entries,
@@ -154,6 +160,10 @@ tokio::task_local! {
     pub(in crate::gameplay_transport) static HOUSE_MOVE_COMMIT_FAULT: HouseMoveCommitFault;
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "binds the named-House destination and source observation"
+)]
 pub(super) async fn move_item(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -162,6 +172,7 @@ pub(super) async fn move_item(
     permit: &crate::durability::spell_owner_commit::SpellLanePermit,
     house_capacity_v2: bool,
     binding: Option<crate::durability::item_loop_move::HouseMoveBinding<'_>>,
+    equipped_slot: Option<u8>,
 ) -> super::super::item_move::LoopMoveResult {
     use super::super::item_move::{LoopMoveRefusal, LoopMoveResult, LoopTarget};
     use crate::durability::item_loop_move::{LoopDestination, LoopMoveRequest};
@@ -211,7 +222,7 @@ pub(super) async fn move_item(
     );
     let weights = super::super::item_ref_admission::NativeItemWeights(native)
         .for_pickup(admission, fence.game_session_id);
-    let write = admission.root.commit_house_item_loop_move_at(
+    let write = admission.root.commit_house_item_loop_drag_at(
         permit,
         admission.character,
         admission.holder,
@@ -228,6 +239,7 @@ pub(super) async fn move_item(
         // Capability 510: the placed entry takes the requested slot in the same transaction.
         request.slot,
         binding,
+        equipped_slot,
     );
     #[cfg(test)]
     let write = async {

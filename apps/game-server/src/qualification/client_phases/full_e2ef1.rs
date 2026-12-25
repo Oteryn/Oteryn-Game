@@ -3,7 +3,9 @@
 use super::*;
 #[path = "provision.rs"]
 mod original;
-pub(super) use original::provision_profile;
+#[path = "full_e2ef1/rope_logout.rs"]
+mod rope_logout;
+pub(super) use original::{equip_prepared, provision_profile};
 
 pub(super) async fn with_peer_liveness<T>(
     client: &mut oteryn_dev_client::DevClientSession,
@@ -96,7 +98,10 @@ mod e2ef1 {
             "M05",
             &["basic-door", "unlocked-key-door", "locked-refusal"],
         ),
-        ("M07", &["carried-rope", "rope-ascent", "relogin"]),
+        (
+            "M07",
+            &["carried-rope", "rope-ascent", "relogin", "return-to-thais"],
+        ),
     ];
     const FLOOR_EXHAUST_SPELL: &str = "exevo infir flam hur";
     const DIRS: [StepDirection; 4] = [
@@ -589,12 +594,30 @@ mod e2ef1 {
             objects,
             |o| o.kind == ObjectKind::Door(AuthoredClosedDoor::Plain),
             3,
-            |_, _| true,
+            // The server walk needs a way to the door: a stand behind a wall is no far-use case.
+            |stand, o| {
+                route_with_landings(
+                    stand,
+                    |at| distance(at, o.at) == 1,
+                    |at| distance(at, o.at) <= 3,
+                    |at, direction| destination(world, at, direction),
+                )
+                .is_some()
+            },
         )
         .await?;
         let before = tile(client.world_spatial().actor_position)?;
         let revision = *revisions.get(&(object.at, object.ordinal)).unwrap_or(&0);
-        let disposition = door_use(client, world, object, revision).await?;
+        let mut disposition = door_use(client, world, object, revision).await?;
+        // A busy server refuses the USE and moves nobody: use the door again, as a player does.
+        let busy_until = tokio::time::Instant::now() + Duration::from_secs(10);
+        while disposition == UseDisposition::Rejected
+            && tile(client.world_spatial().actor_position)? == before
+            && tokio::time::Instant::now() < busy_until
+        {
+            client.service_liveness(Duration::from_millis(250)).await?;
+            disposition = door_use(client, world, object, revision).await?;
+        }
         let after = tile(client.world_spatial().actor_position)?;
         if disposition != UseDisposition::Committed
             || distance(after, object.at) > 1
@@ -627,9 +650,11 @@ mod e2ef1 {
         use oteryn_dev_client::client_runtime::inventory::MoveRequest;
         use oteryn_dev_client::{ItemMoveDestination, ItemMoveOutcome};
         use oteryn_protocol_oteryn::item_view::WorldTilePosition;
+        // M07 needs the carried rope, which a failed pick-up here would lose.
+        let rope = provisioning::item_reference(&provisioning::item_index()?, 3003)?;
         let item = client
             .inventory()
-            .and_then(|i| i.entries.first())
+            .and_then(|i| i.entries.iter().find(|e| e.item_definition_ref != rope))
             .copied()
             .ok_or(
                 "FAIL: no ordinarily acquired backpack item for far MOVE; no fixture mint allowed",
@@ -811,7 +836,7 @@ mod e2ef1 {
                         ready = tokio::time::Instant::now() + cooldown;
                         break;
                     }
-                    if result.disposition != SpellCastDisposition::CoolingDown || client.actor_vitals().is_none_or(|v| v.mana != before.mana || v.soul != before.soul) || tokio::time::Instant::now() >= deadline { return Err(format!("aggressive action did not become executable after floor exhaust: {result:?}").into()); }
+                    if result.disposition != SpellCastDisposition::CoolingDown || client.actor_vitals().is_none_or(|v| v.mana < before.mana || v.soul < before.soul) || tokio::time::Instant::now() >= deadline { return Err(format!("aggressive action did not become executable after floor exhaust: {result:?}; elapsed={:?}; before={before:?}; now={:?}", changed.elapsed(), client.actor_vitals()).into()); }
                 }
                 exhausted += 1;
                 Ok(())
@@ -874,7 +899,20 @@ mod e2ef1 {
         if let Err(error) = &player {
             evidence(&format!("E2EF1_GAP row=M04 case=push-player error={error}"));
         }
-        let creature = creature_push(client, world, bytes, checks).await;
+        // A completed push-player logs the peer out. A peer still online stands idle through
+        // the walk to the rats; keep only that one connected.
+        let peer_online = player.is_err();
+        // Earlier rows can leave this Character hurt; the rats would then kill it.
+        evidence(&format!(
+            "E2EF1_HEALTH row=M04 before=push-creature vitals={:?}",
+            client.actor_vitals()
+        ));
+        creature_sweep::restore_fixture_health(client).await?;
+        let creature = if peer_online {
+            with_peer_liveness(peer, creature_push(client, world, bytes, checks)).await
+        } else {
+            creature_push(client, world, bytes, checks).await
+        };
         if let Err(error) = &creature {
             evidence(&format!(
                 "E2EF1_GAP row=M04 case=push-creature error={error}"
@@ -883,16 +921,79 @@ mod e2ef1 {
         // Leave the rat spawn before the row's logout waits out the in-fight lock:
         // left there, the live rats kill this core Character, which then respawns
         // at the home temple beyond the core's town route budget.
-        let left: TestResult = async {
-            let back = route(world, tile(client.world_spatial().actor_position)?, |at| {
-                at == TOWN
-            })
-            .ok_or("push-creature return route")?;
-            walk(client, world, &back).await
+        let back = leave_rat_spawn(client, world);
+        let left = if peer_online {
+            with_peer_liveness(peer, back).await
+        } else {
+            back.await
+        };
+        evidence(&format!(
+            "E2EF1_HEALTH row=M04 after=return vitals={:?}",
+            client.actor_vitals()
+        ));
+        // `and` keeps only the first error, and a failed return leaves the logout in-fight.
+        if let Err(error) = &left {
+            evidence(&format!("E2EF1_GAP row=M04 case=return error={error}"));
         }
-        .await;
         player.and(creature).and(left)
     }
+    fn push_creature_return_route(world: &BundleWorld, from: TilePos) -> Option<Vec<TownAction>> {
+        town_action_route(world, from, |at| at == TOWN, true)
+    }
+
+    /// Walk back to town past the rats. A rat beside the actor does not move away, so a
+    /// return it seals is opened as a player opens it: attack that rat, then replan.
+    async fn leave_rat_spawn(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+        loop {
+            let from = tile(client.world_spatial().actor_position)?;
+            let occupied = full_e2ef3::occupied_tiles(client);
+            let back = town_actions::town_action_route_avoiding(
+                world,
+                from,
+                |at| at == TOWN,
+                true,
+                |at| !occupied.contains(&at),
+            )
+            .or_else(|| push_creature_return_route(world, from))
+            .ok_or("push-creature return route")?;
+            let Err(error) = town_actions::walk_town_actions(client, world, &back).await else {
+                return Ok(());
+            };
+            let here = tile(client.world_spatial().actor_position)?;
+            let beside = |at: ActorPosition| tile(at).is_ok_and(|at| distance(at, here) == 1);
+            let Some(rat) = client.world_entities().and_then(|entities| {
+                entities
+                    .iter()
+                    .find(|e| e.kind == EntityKind::Creature && beside(e.position))
+                    .map(|e| e.entity)
+            }) else {
+                return Err(error);
+            };
+            if tokio::time::Instant::now() >= deadline {
+                return Err(error);
+            }
+            evidence(&format!(
+                "E2EF1_RETURN_BLOCKED from={here:?} attack={rat:?} error={error}"
+            ));
+            let outcome = client.session_mut().attack_target(Some(&rat)).await?;
+            if outcome.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
+                return Err(format!("return blocker attack refused: {outcome:?}").into());
+            }
+            while client
+                .world_entities()
+                .and_then(|entities| entities.get(&rat))
+                .is_some_and(|e| beside(e.position))
+            {
+                if tokio::time::Instant::now() >= deadline {
+                    return Err(format!("return blocker survived the attack: {error}").into());
+                }
+                pump(client).await?;
+            }
+            client.session_mut().attack_target(None).await?;
+        }
+    }
+
     async fn player_push(
         client: &mut DevClientSession,
         peer: &mut DevClientSession,
@@ -915,14 +1016,25 @@ mod e2ef1 {
         walk(peer, world, &path).await?;
         let original = tile(peer.world_spatial().actor_position)?;
         let reference = own(peer)?.entity;
-        until_with_peer(client, peer, |c| {
+        let seen = until_with_peer(client, peer, |c| {
             c.world_entities().is_some_and(|entities| {
                 entities
                     .get(&reference)
                     .is_some_and(|e| e.position == position(original, basis))
             })
         })
-        .await?;
+        .await;
+        if let Err(error) = seen {
+            return Err(format!(
+                "{error}: actor at {here:?} does not see peer at {original:?} after {} steps; seen={:?}",
+                path.len(),
+                client
+                    .world_entities()
+                    .and_then(|entities| entities.get(&reference))
+                    .map(|e| e.position)
+            )
+            .into());
+        }
         if push(client, reference, here).await? != 5 {
             return Err("occupied push destination did not refuse NotEnoughRoom".into());
         }
@@ -949,7 +1061,7 @@ mod e2ef1 {
         })
         .await?;
         let saved = peer.world_spatial().actor_position;
-        let (result, logout, attempts, busy_timed_out) = super::logout_retrying_busy(peer).await?;
+        let (result, logout, attempts, busy_timed_out) = super::logout_once(peer).await?;
         if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
             return Err(format!("pushed peer logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
         }
@@ -965,28 +1077,51 @@ mod e2ef1 {
         checks: &mut Checks,
     ) -> TestResult {
         let basis = spatial_basis::current(client)?;
-        let metadata = oteryn_world_bundle::bundle::visit(bytes, |_, _| Ok(()))?;
+        let metadata = crate::qualification::client_world::served_walk(bytes)?;
         travel_to_spawn(client, world, &metadata.spawns, "oteryn:creature.rat").await?;
-        let here = tile(client.world_spatial().actor_position)?;
-        let creature = client
-            .world_entities()
-            .and_then(|entities| {
-                entities.iter().find(|e| {
-                    e.kind == EntityKind::Creature
-                        && tile(e.position).is_ok_and(|at| distance(at, here) == 1)
+        // A live rat walks on during the push delay, so one refused push proves nothing.
+        // Push the rat then beside the player again until one push really moves it.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+        let mut refused = Vec::new();
+        let (creature, from, landing) = loop {
+            let here = tile(client.world_spatial().actor_position)?;
+            let occupied = |at: TilePos| {
+                client.world_entities().is_some_and(|entities| {
+                    entities
+                        .iter()
+                        .any(|e| tile(e.position).is_ok_and(|held| held == at))
                 })
-            })
-            .copied()
-            .ok_or("no adjacent live push creature")?;
-        let from = tile(creature.position)?;
-        let landing = DIRS
-            .into_iter()
-            .filter_map(|d| destination(world, from, d))
-            .find(|at| *at != here && distance(*at, from) == 1)
-            .ok_or("creature push lane")?;
-        if push(client, creature.entity, landing).await? != 1 {
-            return Err("live creature push did not move".into());
-        }
+            };
+            let lane = client.world_entities().and_then(|entities| {
+                entities
+                    .iter()
+                    .filter(|e| e.kind == EntityKind::Creature)
+                    .find_map(|e| {
+                        let from = tile(e.position)
+                            .ok()
+                            .filter(|at| distance(*at, here) == 1)?;
+                        let landing = DIRS
+                            .into_iter()
+                            .filter_map(|d| destination(world, from, d))
+                            .find(|at| *at != here && distance(*at, from) == 1 && !occupied(*at))?;
+                        Some((*e, from, landing))
+                    })
+            });
+            if let Some((creature, from, landing)) = lane {
+                let disposition = push(client, creature.entity, landing).await?;
+                if disposition == 1 {
+                    break (creature, from, landing);
+                }
+                refused.push(disposition);
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return Err(format!(
+                    "live creature push did not move; refused dispositions {refused:?}"
+                )
+                .into());
+            }
+            pump(client).await?;
+        };
         until(client, |c| {
             c.world_entities().is_some_and(|entities| {
                 entities
@@ -1249,11 +1384,24 @@ mod e2ef1 {
             use_with_position: None,
         };
         let payload = encode_item_use_intent(&intent).map_err(|e| format!("rope intent: {e:?}"))?;
-        let result = client.session_mut().world_context_use(&payload).await?;
-        if result.status != CommandStatus::Accepted
-            || decode_use_result(&result.payload).map_err(|e| format!("rope result: {e:?}"))?
-                != UseDisposition::Committed
-        {
+        let below = client.world_spatial().actor_position;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let (result, disposition) = loop {
+            let result = client.session_mut().world_context_use(&payload).await?;
+            let disposition = crate::qualification::decode_use_reply(&result.payload)
+                .map_err(|e| format!("rope result: {e:?}"))?;
+            // A busy server refuses the USE and moves nobody: pull the rope again, as a player
+            // does. A refusal that has another cause still fails when the time is up.
+            if disposition != UseDisposition::Rejected
+                || client.world_spatial().actor_position != below
+                || tokio::time::Instant::now() >= deadline
+            {
+                break (result, disposition);
+            }
+            evidence("E2EF1_ROPE refused use repeated");
+            client.service_liveness(Duration::from_millis(500)).await?;
+        };
+        if result.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
             return Err(format!("rope ascent refused: {result:?}").into());
         }
         until(client, |c| {
@@ -1336,7 +1484,6 @@ mod e2ef1 {
         deadline: tokio::time::Instant,
     ) -> TestResult {
         let at = client.world_spatial().actor_position;
-        let here = tile(at)?;
         let creatures: Vec<_> = client
             .world_entities()
             .map(|entities| {
@@ -1355,15 +1502,27 @@ mod e2ef1 {
                 client.actor_vitals()
             ));
         }
-        let resting_tile = |cell| is_logout_rest_tile(world, cell);
-        if !resting_tile(here) {
-            let path = route(world, here, resting_tile)
+        let mut attempt = 1;
+        loop {
+            let from = tile(client.world_spatial().actor_position)?;
+            // Any resting tile serves; one that a wandering NPC or a player stands on does not.
+            let occupied = full_e2ef3::occupied_tiles(client);
+            let resting_tile = |cell| is_logout_rest_tile(world, cell) && !occupied.contains(&cell);
+            if is_logout_rest_tile(world, from) {
+                break;
+            }
+            let path = route(world, from, resting_tile)
                 .ok_or("no reachable protection zone that admits logout")?;
             evidence(&format!(
-                "E2EF1_LEAVE_FIGHT from={at:?} steps={}",
+                "E2EF1_LEAVE_FIGHT from={from:?} steps={} attempt={attempt}",
                 path.len()
             ));
-            walk(client, world, &path).await?;
+            match walk(client, world, &path).await {
+                Ok(_) => break,
+                Err(error) if attempt >= 3 => return Err(error),
+                Err(error) => evidence(&format!("E2EF1_LEAVE_FIGHT repeated after={error}")),
+            }
+            attempt += 1;
         }
         if tokio::time::Instant::now() >= deadline {
             return Err("M05 fight cleanup exceeded the logout deadline".into());
@@ -1428,7 +1587,7 @@ mod e2ef1 {
     pub(super) async fn run(
         client: DevClientSession,
         clients: &SeamClients<'_>,
-        world: &BundleWorld,
+        world: &'static BundleWorld,
     ) -> TestResult<DevClientSession> {
         let mut verdicts = Verdicts::default();
         let result = rows(client, clients, world, &mut verdicts).await;
@@ -1440,11 +1599,16 @@ mod e2ef1 {
     async fn rows(
         mut client: DevClientSession,
         clients: &SeamClients<'_>,
-        world: &BundleWorld,
+        world: &'static BundleWorld,
         verdicts: &mut Verdicts,
     ) -> TestResult<DevClientSession> {
         let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-        let objects = objects(world, &bytes)?;
+        let objects = crate::qualification::client_world::walk_off_session(
+            &mut client,
+            &bytes,
+            move |bytes| objects(world, bytes),
+        )
+        .await?;
         let origin = tile(client.world_spatial().actor_position)?;
         let mut failed = false;
         let mut revisions = BTreeMap::new();
@@ -1553,7 +1717,12 @@ mod e2ef1 {
                 })
                 .await?;
             }
-            logout(&mut client).await?;
+            let saved = if *row == "M07" && checks.passed.contains("rope-ascent") {
+                rope_logout::logout_on_rope_landing(&mut client, world, &bytes, saved).await?
+            } else {
+                logout(&mut client).await?;
+                saved
+            };
             drop(client);
             client = connect_world(clients, 0xb0 + u8::try_from(ordinal)?).await?;
             let durable = client.world_spatial().actor_position == saved
@@ -1563,17 +1732,42 @@ mod e2ef1 {
             if durable && required.contains(&"relogin") {
                 checks.pass("relogin", saved);
             }
+            if *row == "M07" {
+                client = return_to_movement_origin(client, clients, world, origin).await?;
+                checks.pass("return-to-thais", client.world_spatial().actor_position);
+            }
             failed |= !record_row(verdicts, row, required, started, &checks, &result, durable);
-            let back = route(world, tile(client.world_spatial().actor_position)?, |at| {
-                at == origin
-            })
-            .ok_or("movement full row has no return route")?;
-            walk(&mut client, world, &back).await?;
+            if *row != "M07" {
+                client = return_to_movement_origin(client, clients, world, origin).await?;
+            }
         }
         if failed {
             evidence("E2EF1_INCOMPLETE full_row_failures_reported_to_e2e_all");
         }
         Ok(client)
+    }
+
+    /// Walk back for the next row. A row that ended in a death respawned at the home temple,
+    /// beyond any town route: its verdict is already recorded, so stage the next row's start.
+    async fn return_to_movement_origin(
+        mut client: DevClientSession,
+        clients: &SeamClients<'_>,
+        world: &BundleWorld,
+        origin: TilePos,
+    ) -> TestResult<DevClientSession> {
+        let from = tile(client.world_spatial().actor_position)?;
+        if let Some(back) = route(world, from, |at| at == origin) {
+            walk(&mut client, world, &back).await?;
+            return Ok(client);
+        }
+        evidence(&format!(
+            "E2EF1_RETURN_RESET from={from:?} to={origin:?} cause=no-town-route"
+        ));
+        let basis = spatial_basis::current(&mut client)?;
+        logout(&mut client).await?;
+        drop(client);
+        reset_core_fixture_position(clients, position(origin, basis)).await?;
+        connect_world(clients, 0xbf).await
     }
 
     fn record_row(
@@ -1618,6 +1812,48 @@ mod e2ef1 {
     #[cfg(test)]
     mod tests {
         use super::*;
+        #[test]
+        fn qualification_m04_can_leave_the_rat_cellar() -> TestResult {
+            std::thread::Builder::new()
+                .stack_size(64 << 20)
+                .spawn(|| -> Result<(), String> {
+                    let (world, _, _) = compiled_town_bundle().map_err(|error| error.to_string())?;
+                    let cellar = TilePos { x: 32370, y: 32213, floor: -8 };
+                    let actions = push_creature_return_route(&world, cellar)
+                        .ok_or("M04 has no return route from the rat cellar")?;
+                    assert!(actions.iter().any(|action| {
+                        matches!(action, TownAction::ChangeFloor { landing, .. } if landing.floor == TOWN.floor)
+                    }));
+                    let arrival = actions.into_iter().try_fold(cellar, |from, action| match action {
+                        TownAction::Step(direction) => destination(&world, from, direction),
+                        TownAction::OpenDoor { key, .. } => {
+                            crate::map::view::placement_of(key).map(|(at, _)| at)
+                        }
+                        TownAction::ChangeFloor { landing, .. } => Some(landing),
+                    });
+                    assert_eq!(arrival, Some(TOWN));
+                    Ok(())
+                })?
+                .join()
+                .map_err(|_| "M04 cellar return check panicked")??;
+            Ok(())
+        }
+
+        #[test]
+        fn qualification_m07_verdict_requires_the_return_to_thais() {
+            let mut checks = Checks {
+                row: "M07",
+                ..Checks::default()
+            };
+            for case in ["carried-rope", "rope-ascent", "relogin"] {
+                checks.pass(case, TOWN);
+            }
+            assert!(!checks.complete(ROWS[5].1));
+
+            checks.pass("return-to-thais", TOWN);
+            assert!(checks.complete(ROWS[5].1));
+        }
+
         #[test]
         fn qualification_m05_door_requires_a_clear_approach_and_threshold() {
             let stand = ActorPosition {

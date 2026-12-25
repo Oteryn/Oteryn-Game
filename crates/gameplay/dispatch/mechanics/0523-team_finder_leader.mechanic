@@ -5,6 +5,13 @@ composed=team_finder_leader
 authority=team_finder_leader
 [route]
 match routing::team_finder_leader::route(authority, &session.admitted, command).await {
-    Some(dispatch) => dispatch,
+    Some(dispatch) => {
+        if command.command_type == oteryn_protocol_oteryn::team_finder::COMMAND_TYPE_TEAM_FINDER_LEADER_UPSERT
+            && matches!(&dispatch, Dispatch::Reply(oteryn_protocol_oteryn::CommandStatus::Accepted, _))
+        {
+            session.team_finder_lapse_retired = false;
+        }
+        dispatch
+    },
     None => return Err(ServeEnd::Disconnected),
 }

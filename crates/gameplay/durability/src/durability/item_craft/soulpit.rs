@@ -107,7 +107,8 @@ impl DurabilityRoot {
             Option<String>,
             Option<String>,
         ) = self
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::super::db::begin_observation_transaction(holder, deadline).await?;
@@ -133,7 +134,7 @@ impl DurabilityRoot {
                     .bind(world.as_bytes().as_slice())
                     .fetch_one(&mut *tx)
                     .await?;
-                    super::super::db::commit_semantic_transaction(tx, deadline).await?;
+                    super::super::db::commit_semantic_read(tx, deadline).await?;
                     Ok(candidate)
                 })
             })
@@ -184,7 +185,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut context = (native, content, permit);
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             crate::durability::character_authority::assert_recovery_fence(&mut tx, &recovery).await?;
             // Same lock and receipt as cooking/reward bags: no competing replay authority.
@@ -196,10 +197,10 @@ impl DurabilityRoot {
                 .fetch_optional(&mut **tx).await?;
             if let Some((intent, character)) = previous {
                 let result = if intent == request.intent && character == fence.character_id.as_bytes() { UseDisposition::Committed } else { UseDisposition::Rejected };
-                tx.commit(deadline).await?;
+                tx.commit_read(deadline).await?;
                 return Ok(Some(result));
             }
-            if probe { tx.commit(deadline).await?; return Ok(None); }
+            if probe { tx.commit_read(deadline).await?; return Ok(None); }
             if request.ground.is_none() { return Ok(Some(UseDisposition::Rejected)); }
             match assert_current_equipment_in_transaction(&mut tx, &recovery, &node, &fence, Some(request.command), context.1.loop_content_digest()).await {
                 Ok(_) => {}

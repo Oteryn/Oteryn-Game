@@ -124,7 +124,7 @@ fn pick_exchange_fixed_recipe_and_audit_refuse_other_sources() {
         runtime_scope: crate::foundation::RuntimeScopeRefV1::channel(world, channel),
         scope_ownership_generation: crate::foundation::ScopeOwnershipGeneration::new(1).unwrap(),
     };
-    let message = trade_message(&fence, world, channel, &id(4), &value, (1, 0, false), (&plan, None, &Default::default()));
+    let message = trade_message(&fence, world, channel, &id(4), &value, (1, 0, false), (&plan, None, &Default::default(), None));
     assert_eq!(super::super::npc_trade_audit::check_npc_trade(&message), Ok(()));
     let mut wrong_source = message.clone();
     wrong_source.lines[0].before.as_mut().unwrap().definition.as_mut().unwrap().production_key = "oteryn:item.tibia.i3264".into();
@@ -171,7 +171,7 @@ fn present_exchange_exact_recipe_empty_container_and_closed_audit() {
         runtime_scope: crate::foundation::RuntimeScopeRefV1::channel(world, channel),
         scope_ownership_generation: crate::foundation::ScopeOwnershipGeneration::new(1).unwrap(),
     };
-    let message = trade_message(&fence, world, channel, &id(4), &value, (1, 0, false), (&plan, None, &Default::default()));
+    let message = trade_message(&fence, world, channel, &id(4), &value, (1, 0, false), (&plan, None, &Default::default(), None));
     assert_eq!(
         super::super::npc_trade_audit::check_npc_trade(&message),
         Ok(())
@@ -238,7 +238,7 @@ fn obsidian_knife_two_inputs_partial_steel_and_closed_audit() {
         runtime_scope: crate::foundation::RuntimeScopeRefV1::channel(world, channel),
         scope_ownership_generation: crate::foundation::ScopeOwnershipGeneration::new(1).unwrap(),
     };
-    let message = trade_message(&fence, world, channel, &id(4), &value, (1, 0, false), (&plan, None, &Default::default()));
+    let message = trade_message(&fence, world, channel, &id(4), &value, (1, 0, false), (&plan, None, &Default::default(), None));
     assert_eq!(super::super::npc_trade_audit::check_npc_trade(&message), Ok(()));
     let mut wrong_lance = message;
     wrong_lance.lines[1].before.as_mut().unwrap().definition.as_mut().unwrap().production_key = "oteryn:item.tibia.i5889".into();
@@ -300,7 +300,7 @@ fn a_sell_all_audits_every_burned_stack_and_its_units() {
         entry(12, 3, sword(), 100),
         entry(13, 1, sword(), 100),
     ];
-    let (plan, total, units) = plan_sell_all(&value, 20, &entries).unwrap();
+    let (plan, total, units) = plan_sell_all(&value, 20, &entries, &entries).unwrap();
     assert_eq!((total, units), (20_493, 207));
     let message = trade_message(
         &fence,
@@ -309,7 +309,7 @@ fn a_sell_all_audits_every_burned_stack_and_its_units() {
         &id(4),
         &value,
         (units, total, true),
-        (&plan, None, &Default::default()),
+        (&plan, None, &Default::default(), None),
     );
     assert!(message.sell_all);
     assert_eq!(message.quantity, 207);
@@ -434,14 +434,10 @@ fn bundled_buy_and_sell_plans_encode_purchase_quantity_and_actual_item_units() {
                     Type2EventTuple::V1,
                     false,
                 )
-                .unwrap() } else { plan_sell(
-                    &value,
-                    total,
-                    units,
-                    20,
-                    &[entry(10, 1, sword(), expected_units)],
-                )
                 .unwrap()
+            } else {
+                let entries = [entry(10, 1, sword(), expected_units)];
+                plan_sell(&value, total, units, 20, (&entries, &entries)).unwrap()
             };
             let message = trade_message(
                 &fence,
@@ -450,7 +446,7 @@ fn bundled_buy_and_sell_plans_encode_purchase_quantity_and_actual_item_units() {
                 &id(4),
                 &value,
                 (quantity, total, false),
-                (&plan, None, &Default::default()),
+                (&plan, None, &Default::default(), None),
             );
             assert_eq!(
                 (
@@ -747,4 +743,68 @@ fn sinatuki_fixed_exchange_accepts_99_from_three_largest_stacks() {
     }
     assert_eq!(result.lines[3].kind, NpcTradeLineKind::ItemMint);
     assert_eq!(result.lines[3].quantity_after, 5);
+}
+
+#[test]
+fn item_currency_trade_prices_both_legs_in_the_authored_definition() {
+    let currency = facts(
+        definition("Item", "oteryn:item.tibia.i8775"),
+        ItemStackClass::Stackable { proven_maximum: None },
+    );
+    let buy = request(NpcTradeSide::Buy, 2, 3);
+    let carried = [
+        entry(10, 3, coin(Coin::Gold), 100),
+        entry(11, 2, currency.definition.clone(), 10),
+    ];
+    let (plan, gold, units) = item_currency::plan(
+        &buy,
+        &currency,
+        Some(priced(&buy).unwrap()),
+        20,
+        (&carried, &[]),
+    )
+    .unwrap();
+    assert_eq!((gold, units), (0, 2));
+    assert_eq!(plan.lines.len(), 2);
+    assert_eq!(plan.lines[0].item_instance_id, id(11));
+    assert_eq!(plan.lines[0].quantity_after, 4);
+    assert_eq!(trade_line_definition(&buy, &plan.lines[0], Some(&currency.definition)), &currency.definition);
+    assert_eq!(trade_line_definition(&buy, &plan.lines[1], Some(&currency.definition)), &buy.item.definition);
+
+    let sell = request(NpcTradeSide::Sell, 2, 3);
+    let carried = [entry(12, 1, sell.item.definition.clone(), 2)];
+    let (plan, gold, units) = item_currency::plan(
+        &sell,
+        &currency,
+        Some(priced(&sell).unwrap()),
+        20,
+        (&carried, &carried),
+    )
+    .unwrap();
+    assert_eq!((gold, units), (0, 2));
+    assert_eq!(plan.lines[1].quantity_after, 6);
+    assert_eq!(trade_line_definition(&sell, &plan.lines[1], Some(&currency.definition)), &currency.definition);
+}
+
+#[test]
+fn item_currency_trade_refuses_missing_or_wrong_revision_without_a_debit_plan() {
+    let currency = facts(
+        definition("Item", "oteryn:item.tibia.i8775"),
+        ItemStackClass::Stackable { proven_maximum: None },
+    );
+    let mut wrong = currency.definition.clone();
+    wrong.revision_ref = "oteryn:rev.2".into();
+    let buy = request(NpcTradeSide::Buy, 1, 6);
+    for inventory in [vec![], vec![entry(10, 1, wrong, 100)], vec![entry(11, 1, coin(Coin::Gold), 100)]] {
+        assert!(matches!(
+            item_currency::plan(
+                &buy,
+                &currency,
+                Some(priced(&buy).unwrap()),
+                20,
+                (&inventory, &[])
+            ),
+            Err(NpcTradeError::InsufficientFunds)
+        ));
+    }
 }

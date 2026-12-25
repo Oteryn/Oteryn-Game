@@ -298,7 +298,18 @@ fn scenario(
                 stake_gold: u32::try_from(stake)?,
             }
         };
-        let declared = command(&owner, &mut leader, declaration).await?;
+        let command_id = leader.continuity.next_command_id;
+        let (status, payload) = guild_wire_fixtures::exchange_with_holder_pressure(
+            &owner,
+            &mut leader,
+            command_id,
+            COMMAND_TYPE_GUILD_WAR_INTENT,
+            &encode_guild_war_intent(&declaration).map_err(debug)?,
+        )
+        .await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        let declared = decode_guild_war_result(&payload).map_err(debug)?;
+        assert_eq!(declared.code, 1);
         assert_eq!(score(&h, declared.war).await?, (1, 0, 0, None));
         assert_eq!(
             balances(&h, *declaring.as_bytes(), *opposing.as_bytes()).await?,
@@ -314,6 +325,17 @@ fn scenario(
         let accept = GuildWarIntent::Accept { war: declared.war };
         let accepted_id = opponent.continuity.next_command_id;
         assert_eq!(command(&owner, &mut opponent, accept).await?, declared);
+        {
+            let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+            let payload = encode_guild_war_intent(&accept).map_err(debug)?;
+            let replay = owner.guild_war_wire(opponent, accepted_id, &payload).await;
+            // A dropped pass returns its holder later; the next step makes a single checkout.
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            assert!(
+                matches!(replay, crate::gameplay_transport::guild_intent::GuildReply::Unavailable),
+                "holder refusal must leave the committed war command available for replay"
+            );
+        }
         assert_eq!(score(&h, declared.war).await?, (1, 0, 0, None));
         assert_eq!(
             balances(&h, *declaring.as_bytes(), *opposing.as_bytes()).await?,
@@ -485,7 +507,7 @@ fn scenario(
 async fn save(h: &Harness, world: WorldId, epoch: i32) -> TestResult {
     let mut tx = h.pool.begin().await?;
     sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month)
-        VALUES(encode($1,'hex')::uuid,$2,$3,'guild-war-fixture',$3,$3,$3,'TIBIA_SERVER_SAVE_BERLIN_06',1,clock_timestamp(),to_char((clock_timestamp() AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM'))
+        VALUES(encode($1,'hex')::uuid,$2,$3,'guild-war-fixture',$3,$3,$3,'TIBIA_SERVER_SAVE_BERLIN_06',1,clock_timestamp(),to_char(game_server_save_day(clock_timestamp()),'YYYY-MM'))
         ON CONFLICT(world_id,reset_epoch) DO NOTHING")
         .bind(world.as_bytes().as_slice()).bind(epoch).bind([7_u8;32].as_slice()).execute(&mut *tx).await?;
     sqlx::query(

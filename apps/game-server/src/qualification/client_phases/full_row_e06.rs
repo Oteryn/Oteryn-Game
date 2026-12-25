@@ -13,14 +13,31 @@
 //!    this is the player-observable buy-escrow refund path owned by market settlement.
 //! 6. Log out, obtain a fresh admission, walk back to the locker, and re-check My Offers and
 //!    History so the ended offer and refund outcome are shown to be durable.
-//! 7. Having driven the real settlement path, require independent scheduled expiry. The current
-//!    node runs a scheduler, but real offer expiry exceeds the qualification budget.
+//! 7. Leave a second offer uncancelled, let the scheduler expire it while offline, and
+//!    verify the refund through fresh-admission history and the bank resource reply.
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::market::{self as wire, MarketReply, MarketRequest};
 use std::collections::BTreeSet;
 
-const GAP: &str = "step=scheduled-expiry need=uncancelled-offer-reaching-natural-expiry-and-observed-refund source:crates/gameplay/durability/src/durability/market/settlement.rs:236";
+#[path = "market_scheduled_expiry.rs"]
+mod scheduled_expiry;
+
+/// A Market read, repeated while the server answers with its retryable code 15.
+async fn read_query(
+    client: &mut DevClientSession,
+    request: MarketRequest,
+) -> TestResult<MarketReply> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let reply = command(client, request).await?;
+        if reply.code != 15 || tokio::time::Instant::now() >= deadline {
+            return Ok(reply);
+        }
+        client.service_liveness(Duration::from_millis(100)).await?;
+        client.take_events();
+    }
+}
 
 pub(super) async fn command(
     client: &mut DevClientSession,
@@ -63,6 +80,21 @@ async fn at_market(client: &mut DevClientSession, world: &BundleWorld) -> TestRe
     walk(client, world, &path).await
 }
 
+/// Seed the disposable opening bank gold for a row that runs without E06 (idempotent).
+pub(super) async fn seed_opening_gold(clients: &SeamClients<'_>) -> TestResult {
+    scheduled_expiry::seed_gold(clients).await
+}
+
+/// Add declared bank gold to character `index` for a row that spends it.
+pub(super) async fn deposit_bank_gold(
+    clients: &SeamClients<'_>,
+    index: usize,
+    row: &str,
+    amount: i64,
+) -> TestResult {
+    scheduled_expiry::deposit_gold(clients, index, row, amount).await
+}
+
 pub(super) async fn bank_balance(clients: &SeamClients<'_>, index: usize) -> TestResult<u64> {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let amount: i64 = sqlx::query_scalar(
@@ -76,7 +108,7 @@ pub(super) async fn bank_balance(clients: &SeamClients<'_>, index: usize) -> Tes
     Ok(u64::try_from(amount)?)
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult<&'static str> {
+async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
@@ -85,13 +117,25 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<&'static str> {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    // The shared core character stands wherever an earlier row left it.
+    reset_core_fixture_position(
+        clients,
+        ActorPosition {
+            x: i32::from(TOWN.x),
+            y: i32::from(TOWN.y),
+            floor: -i16::from(TOWN.floor),
+        },
+    )
+    .await?;
     let mut client = connect_character(clients, 0xe6, 1).await?;
+    character_prep::grant_premium(&client).await?;
+    scheduled_expiry::seed_gold(clients).await?;
     at_market(&mut client, world).await?;
 
     let mut definitions = Vec::new();
     let mut seen = BTreeSet::new();
     for page in 0..=100_000 {
-        let reply = command(&mut client, request(1, 0, [0; 16], page)).await?;
+        let reply = read_query(&mut client, request(1, 0, [0; 16], page)).await?;
         if reply.code != 1 || reply.action != 1 || reply.rows.len() > 32 {
             return Err(format!("E06 step 1: wares page={page} observed={reply:?}").into());
         }
@@ -102,6 +146,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<&'static str> {
             }
             definitions.push(row.definition);
         }
+        verdict::Harness::global().progress("market-wares-page");
         if count < 32 {
             break;
         }
@@ -115,13 +160,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<&'static str> {
     ));
 
     for &definition in &definitions {
-        let reply = command(&mut client, request(2, definition, [0; 16], 0)).await?;
+        let reply = read_query(&mut client, request(2, definition, [0; 16], 0)).await?;
         if reply.code != 1
             || reply.action != 2
             || reply.rows.iter().any(|r| r.definition != definition)
         {
             return Err(format!("E06 step 2: definition={definition} observed={reply:?}").into());
         }
+        verdict::Harness::global().progress("market-book");
     }
     evidence("E06_CHECK step=2 status=PASS all-advertised-books-accepted");
 
@@ -129,7 +175,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<&'static str> {
         .rev()
         .find(|definition| !seen.contains(definition))
         .ok_or("E06 step 3: no unadvertised definition reference")?;
-    let refusal = command(&mut client, request(2, invalid, [0; 16], 0)).await?;
+    let refusal = read_query(&mut client, request(2, invalid, [0; 16], 0)).await?;
     if refusal.code != 14 {
         return Err(format!("E06 step 3: expected code=14 observed={refusal:?}").into());
     }
@@ -147,7 +193,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<&'static str> {
         return Err(format!("E06 step 4: bank balance {initial_balance}->{reserved_balance}, expected fee={fee} and escrow=1").into());
     }
     let offer = created.offer;
-    let own = command(&mut client, request(3, 0, [0; 16], 0)).await?;
+    let own = read_query(&mut client, request(3, 0, [0; 16], 0)).await?;
     if own.code != 1
         || !own
             .rows
@@ -162,8 +208,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<&'static str> {
     if cancelled.code != 1 {
         return Err(format!("E06 step 5: cancel observed={cancelled:?}").into());
     }
-    let own = command(&mut client, request(3, 0, [0; 16], 0)).await?;
-    let history = command(&mut client, request(4, 0, [0; 16], 0)).await?;
+    let own = read_query(&mut client, request(3, 0, [0; 16], 0)).await?;
+    let history = read_query(&mut client, request(4, 0, [0; 16], 0)).await?;
     if own.code != 1
         || history.code != 1
         || own.rows.iter().any(|row| row.offer == offer)
@@ -190,8 +236,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<&'static str> {
     }
     let mut client = connect_character(clients, 0xe7, 1).await?;
     at_market(&mut client, world).await?;
-    let own = command(&mut client, request(3, 0, [0; 16], 0)).await?;
-    let history = command(&mut client, request(4, 0, [0; 16], 0)).await?;
+    let own = read_query(&mut client, request(3, 0, [0; 16], 0)).await?;
+    let history = read_query(&mut client, request(4, 0, [0; 16], 0)).await?;
     if own.code != 1
         || history.code != 1
         || own.rows.iter().any(|row| row.offer == offer)
@@ -214,7 +260,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<&'static str> {
         return Err("E06 step 6: refunded balance changed after fresh admission".into());
     }
     evidence("E06_CHECK step=6 status=PASS durable-ended-offer-and-refunded-balance");
-    Ok(GAP)
+    Box::pin(scheduled_expiry::journey(clients, world, definitions[0])).await
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -223,10 +269,9 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients)))
             .await;
     match result {
-        Ok(Ok(gap)) => {
-            evidence(&format!("E06_GAP {gap}"));
+        Ok(Ok(())) => {
             evidence(&format!(
-                "e2e_all scenario=E06.full status=FAIL seconds={:.3} evidence=scheduled-expiry-unproven",
+                "e2e_all scenario=E06.full status=PASS seconds={:.3} evidence=scheduled-expiry-and-refund-after-relog",
                 started.elapsed().as_secs_f64()
             ));
         }

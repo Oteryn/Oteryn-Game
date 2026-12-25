@@ -7,15 +7,18 @@
 //! Channel that hears it; each connection drains its own queue into domain 12 deltas. Private and
 //! room lines pass the same limiter before any lock, then go out over the World relay
 //! (`super::chat_relay`), which hands every line it receives to [`ChatRuntime::deliver`]. Without
-//! a configured, listening relay they answer `CHAT_UNAVAILABLE`. Nothing here is durable.
+//! a configured, listening relay they answer `CHAT_UNAVAILABLE`. Spam offences and the mute
+//! deadline are written per Character. Chat lines are transient.
 
 mod cake_speech;
 mod item_actions;
+mod monster_speech;
 mod private_echo;
 mod source_speech;
 
 use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroU64;
+use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -30,7 +33,7 @@ use oteryn_simulation_determinism::SemanticTimeMicros;
 use super::ComposedFreshAdmission;
 use super::actor_spell::ChannelSpellStates;
 use super::chat_relay::ChatRelay;
-use super::npc_talk::{NpcTalkBook, TalkNpc, talk};
+use super::npc_talk::{NpcTalkBook, TalkNpc, render_dialogue, talk};
 use crate::chat::relay::{RelayDestination, RelayLine};
 use crate::chat::{
     ChatEgress, ChatLimiter, ChatPosition, ChatRefusal, ChatText, SpeechMode, YellGate, local_line,
@@ -38,10 +41,11 @@ use crate::chat::{
 };
 use crate::domain::character_name::CharacterName;
 use crate::domain::premium::PremiumGate;
+use crate::durability::character_authority::CharacterAuthorityError;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use oteryn_protocol_oteryn::chat::ChatRoomSet;
 
-/// How often a connection drains the lines queued for its session.
+/// Chat state refresh and retry cadence. Relay delivery can wake a connection earlier.
 pub const CHAT_REFRESH: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// The result of an intent that changes nothing.
@@ -55,6 +59,41 @@ const fn result(disposition: ChatDisposition) -> ChatIntentResult {
 #[path = "mount_voices.rs"]
 mod mount_voices;
 
+/// The single fresh-login notice survives snapshot resets of ordinary chat lines.
+#[derive(Default)]
+struct ChatSessionEgress {
+    queue: ChatEgress,
+    relocation_notice: Option<ChatLine>,
+}
+
+impl ChatSessionEgress {
+    fn peek(&self) -> Option<&ChatLine> {
+        self.relocation_notice
+            .as_ref()
+            .or_else(|| self.queue.peek())
+    }
+
+    fn next_for_write(&mut self) -> Option<ChatLine> {
+        self.relocation_notice
+            .take()
+            .or_else(|| self.queue.next_for_write())
+    }
+}
+
+impl Deref for ChatSessionEgress {
+    type Target = ChatEgress;
+
+    fn deref(&self) -> &Self::Target {
+        &self.queue
+    }
+}
+
+impl DerefMut for ChatSessionEgress {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.queue
+    }
+}
+
 struct ChatSession {
     pending_greeting: Option<PendingLocalGreeting>,
     last_mount_voice: Option<u64>,
@@ -63,12 +102,14 @@ struct ChatSession {
     /// The session's CharacterId, the key of the private lines it receives; `None` receives none.
     character: Option<[u8; 16]>,
     limiter: ChatLimiter,
+    saved_mute_deadline: Option<u64>,
     /// The Character's level, read at admission, for a speaker without cast facts.
     level: u32,
     /// The rooms the session has open, and the set its client was last told.
     rooms: ChatRoomSet,
     rooms_shown: ChatRoomSet,
-    egress: ChatEgress,
+    egress: ChatSessionEgress,
+    relay_wake: Arc<tokio::sync::Notify>,
     /// The NPC this session is in conversation with (NPC-TALK-1).
     engaged: Option<ExactActorRef>,
     /// When the session joined its NPC's customer queue: the newest customer has the highest
@@ -92,7 +133,8 @@ struct ChatSession {
 /// await and is always taken after the runtime and spell-state locks.
 #[derive(Default)]
 pub struct ChatRuntime {
-    sessions: Mutex<HashMap<GameSessionId, ChatSession>>,
+    sessions: Arc<Mutex<HashMap<GameSessionId, ChatSession>>>,
+    pending_relocation_notices: Mutex<HashMap<GameSessionId, &'static str>>,
     pub(super) guild: super::guild_chat::GuildChatRuntime,
     pub(super) party: super::guild_chat::GuildChatRuntime,
     pub(super) typing: super::player_typing::TypingRuntime,
@@ -104,6 +146,30 @@ pub struct ChatRuntime {
     relay: OnceLock<Arc<ChatRelay>>,
     /// The last customer queue position handed out.
     joins: AtomicU64,
+}
+
+/// A leaf publisher for committed feedback to sessions owned by this chat runtime.
+#[derive(Debug)]
+pub(super) struct ChatFeedback(std::sync::Weak<Mutex<HashMap<GameSessionId, ChatSession>>>);
+
+impl ChatFeedback {
+    pub(super) fn push(&self, session: GameSessionId, text: &str) {
+        if let Some(sessions) = self.0.upgrade() {
+            push_system_feedback(&sessions, session, text);
+        }
+    }
+}
+
+fn push_system_feedback(
+    sessions: &Mutex<HashMap<GameSessionId, ChatSession>>,
+    session: GameSessionId,
+    text: &str,
+) {
+    if let Ok(mut sessions) = sessions.lock()
+        && let Some(entry) = sessions.get_mut(&session)
+    {
+        entry.egress.push(ChatLine::System { text: text.into() });
+    }
 }
 
 impl ChatRuntime {
@@ -158,7 +224,7 @@ impl ChatRuntime {
             return false;
         }
         if let Some(mut held) = sessions.remove(&source) {
-            held.egress.clear();
+            held.egress = ChatSessionEgress::default();
             held.echoes.clear();
             held.engaged = None;
             held.joined = 0;
@@ -184,12 +250,23 @@ impl ChatRuntime {
     /// Admission, reconnect or transfer of `session` playing `character`: keeps its limiter (a
     /// mute survives a reconnect) and its open rooms, drops undelivered lines (a replacement
     /// snapshot drops lines, never replays).
+    #[cfg(test)]
     pub fn admit_as(
         &self,
         session: GameSessionId,
         name: &str,
         character: Option<[u8; 16]>,
         now: SemanticTimeMicros,
+    ) {
+        self.admit_limiter(session, name, character, ChatLimiter::new(now));
+    }
+
+    pub(in crate::gameplay_transport) fn admit_limiter(
+        &self,
+        session: GameSessionId,
+        name: &str,
+        character: Option<[u8; 16]>,
+        limiter: ChatLimiter,
     ) {
         self.guild.forget(session);
         self.party.forget(session);
@@ -203,11 +280,13 @@ impl ChatRuntime {
                 mount_sounds: false,
                 name: name.to_owned(),
                 character,
-                limiter: ChatLimiter::new(now),
+                saved_mute_deadline: limiter.mute_deadline(),
+                limiter,
                 level: 1,
                 rooms: ChatRoomSet::default(),
                 rooms_shown: ChatRoomSet::default(),
-                egress: ChatEgress::new(),
+                egress: ChatSessionEgress::default(),
+                relay_wake: Arc::new(tokio::sync::Notify::new()),
                 engaged: None,
                 joined: 0,
                 walked_away: Vec::new(),
@@ -227,16 +306,38 @@ impl ChatRuntime {
             entry.engaged = None;
             entry.walked_away.clear();
             entry.npc_service = false;
+            self.admit_relocation_notice(session, entry);
         }
     }
 
-    /// A local Game feedback line, subject to the ordinary CHAT egress bound.
-    pub(super) fn push_party_spell_feedback(&self, session: GameSessionId, text: &str) {
-        if let Ok(mut sessions) = self.sessions.lock()
-            && let Some(entry) = sessions.get_mut(&session)
-        {
-            entry.egress.push(ChatLine::System { text: text.into() });
+    pub(super) fn stage_relocation_notice(&self, session: GameSessionId, text: &'static str) {
+        if let Ok(mut pending) = self.pending_relocation_notices.lock() {
+            pending.insert(session, text);
         }
+    }
+
+    fn admit_relocation_notice(&self, session: GameSessionId, entry: &mut ChatSession) {
+        if let Ok(mut pending) = self.pending_relocation_notices.lock()
+            && let Some(text) = pending.remove(&session)
+        {
+            entry.egress.relocation_notice = Some(ChatLine::Private {
+                speaker_name: "Game".into(),
+                text: text.into(),
+            });
+        }
+    }
+
+    pub(super) fn push_party_spell_feedback(&self, session: GameSessionId, text: &str) {
+        push_system_feedback(&self.sessions, session, text);
+    }
+
+    pub(super) fn feedback(&self) -> ChatFeedback {
+        ChatFeedback(Arc::downgrade(&self.sessions))
+    }
+
+    /// A local Game feedback line, subject to the ordinary CHAT egress bound.
+    pub(super) fn push_system_feedback(&self, session: GameSessionId, text: &str) {
+        push_system_feedback(&self.sessions, session, text);
     }
 
     pub(super) fn push_quest_feedback(&self, session: GameSessionId, text: &str) {
@@ -308,6 +409,11 @@ impl ChatRuntime {
     /// has the room open. Nothing is written or logged.
     pub fn deliver(&self, line: &RelayLine) {
         self.deliver_relay(line);
+    }
+
+    pub(super) fn relay_wake(&self, session: GameSessionId) -> Option<Arc<tokio::sync::Notify>> {
+        let sessions = self.sessions.lock().ok()?;
+        Some(Arc::clone(&sessions.get(&session)?.relay_wake))
     }
 
     /// Installs the NPC talk of the Channel once; a second install is ignored.
@@ -387,6 +493,7 @@ impl ChatRuntime {
             entry.engaged = None;
             entry.walked_away.clear();
             entry.npc_service = false;
+            self.admit_relocation_notice(session, entry);
             if let Some(pending) = entry.pending_greeting.take() {
                 deliver_npc_lines(
                     &mut sessions,
@@ -557,7 +664,7 @@ impl ChatRuntime {
                         floor: state.position.floor,
                     })
             });
-        let visible = runtime.visible_entities();
+        let visible = runtime.visible_players_and_npcs();
         let placed = if let Some((observer, _)) = &house {
             runtime
                 .house_hireling_entities(*observer, session)
@@ -605,7 +712,7 @@ impl ChatRuntime {
         match sessions.get_mut(&session) {
             Some(entry) if entry.engaged == Some(npc) => {
                 entry.engaged = None;
-                if let Some(line) = line {
+                if let Some(line) = line.filter(|line| !line.is_empty()) {
                     let rendered = oteryn_gameplay_npc::quest_greetings::render_player_name(
                         &line,
                         &entry.name,
@@ -651,6 +758,9 @@ impl ChatRuntime {
         self.forget_private_channels(session);
         if let Ok(mut sessions) = self.sessions.lock() {
             sessions.remove(&session);
+        }
+        if let Ok(mut pending) = self.pending_relocation_notices.lock() {
+            pending.remove(&session);
         }
     }
 
@@ -788,15 +898,12 @@ impl ChatRuntime {
         session: GameSessionId,
         now: SemanticTimeMicros,
     ) -> Option<u32> {
-        let mut sessions = self.sessions.lock().ok()?;
-        let limiter = &mut sessions.get_mut(&session)?.limiter;
-        if !limiter.is_muted(now) {
-            return None;
-        }
-        match limiter.pre_gate(SpeechMode::Say, now) {
-            Err(ChatRefusal::Muted { seconds }) => Some(seconds),
-            _ => None,
-        }
+        self.sessions
+            .lock()
+            .ok()?
+            .get(&session)?
+            .limiter
+            .mute_wait_seconds(now)
     }
 
     /// Whether `session` is muted at `now`.
@@ -908,7 +1015,7 @@ fn chat_with_quest_greetings<R: std::ops::Deref<Target = ChannelRuntimeV1>>(
     let Some(mode) = speech_mode(*mode) else {
         return result(ChatDisposition::Rejected);
     };
-    let visible = runtime.visible_entities();
+    let visible = runtime.visible_players_and_npcs();
     let Some(speaker) = visible.players.iter().find(|entry| entry.actor == actor) else {
         return result(ChatDisposition::Rejected);
     };
@@ -1035,7 +1142,7 @@ fn npc_answer<R: std::ops::Deref<Target = ChannelRuntimeV1>>(
     iriana: Option<&mut Option<IrianaGreeting>>,
     jimmy_greeting: impl FnOnce(&mut R) -> Option<Result<&'static str, NpcIntentDisposition>>,
 ) {
-    let visible = runtime.visible_entities();
+    let visible = runtime.visible_players_and_npcs();
     let mut spots = Vec::new();
     for npc in &visible.npcs {
         let (Some(entry), Ok(floor), Some(generation)) = (
@@ -1159,14 +1266,12 @@ fn npc_answer<R: std::ops::Deref<Target = ChannelRuntimeV1>>(
             position: *position,
             ordinary: reply
                 .into_lines()
-                .map(|line| oteryn_gameplay_npc::quest_greetings::render_player_name(&line, &name))
+                .map(|line| render_dialogue(&line, &name))
                 .collect(),
         });
         return;
     }
-    let lines = reply
-        .into_lines()
-        .map(|raw| oteryn_gameplay_npc::quest_greetings::render_player_name(&raw, &name));
+    let lines = reply.into_lines().map(|raw| render_dialogue(&raw, &name));
     deliver_npc_lines(
         sessions,
         npc_speaker,
@@ -1247,6 +1352,55 @@ fn deliver_npc_lines(
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    /// Settles any new offence while the Character's lease is still held.
+    pub(super) async fn persist_chat_mute(&self, session: GameSessionId) -> bool {
+        let pending = self.states.chat.sessions.lock().ok().and_then(|sessions| {
+            let chat = sessions.get(&session)?;
+            let until = chat.limiter.mute_deadline()?;
+            (chat.saved_mute_deadline != Some(until))
+                .then(|| (until, chat.limiter.offence_times().collect::<Vec<_>>()))
+        });
+        let Some((until, offences)) = pending else {
+            return true;
+        };
+        let retry = super::AdmissionRetryBudget::for_command(self.root);
+        let saved = retry
+            .retry_command_guard(async || {
+                let store = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+                    self.root.clone(),
+                );
+                let (current, _) = store.current_session_at(session).await?;
+                let Some(fence) = super::item_fence_of(current) else {
+                    return Ok(false);
+                };
+                self.root
+                    .chat_spam_mute(
+                        self.character,
+                        self.holder,
+                        fence,
+                        Some((until, offences.clone())),
+                    )
+                    .await
+                    .map(|state| state.is_some())
+            })
+            .await;
+        // A House session is outside the Channel/Instance session fence: its mute stays
+        // in memory and release must not retry it forever (as `save_wheel_gift`).
+        let Ok(saved) = saved else {
+            return false;
+        };
+        if !saved {
+            return true;
+        }
+        if let Ok(mut sessions) = self.states.chat.sessions.lock()
+            && let Some(chat) = sessions.get_mut(&session)
+            && chat.limiter.mute_deadline() == Some(until)
+        {
+            chat.saved_mute_deadline = Some(until);
+        }
+        true
+    }
+
     /// The speaker name, CharacterId and level of `session`'s Character from the durable root,
     /// read once per session. A Character without a progression row is level 1; a failed read
     /// leaves the session unadmitted, so its next open reads again.
@@ -1267,63 +1421,45 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         retry: &super::AdmissionRetryBudget<'_>,
     ) -> Result<(String, [u8; 16], u32), super::connection::AdmissionRefusal> {
-        use super::connection::AdmissionRefusal;
-        use crate::durability::character_authority::CharacterAuthorityError;
-        use crate::durability::character_progression::CharacterProgressionError;
+        let facts = self.chat_speaker_facts_with_budget(session, retry).await?;
+        Ok((
+            facts.name.as_str().to_owned(),
+            *facts.character.as_bytes(),
+            facts.level,
+        ))
+    }
 
-        // Entity visibility also uses this name. Resolve its session from an
-        // observation snapshot so a reconnect writer cannot stall that tick.
-        let fence = retry
+    async fn chat_speaker_facts_with_budget(
+        &self,
+        session: GameSessionId,
+        retry: &super::AdmissionRetryBudget<'_>,
+    ) -> Result<
+        crate::durability::character_chat_name::SessionChatSpeaker,
+        super::connection::AdmissionRefusal,
+    > {
+        use super::connection::AdmissionRefusal;
+
+        retry
             .retry_unavailable(async || {
                 self.root
-                    .observe_current_gameplay_fence(self.character, session, true)
+                    .observe_session_chat_speaker(self.character, session)
                     .await
                     .map_err(|error| match error {
-                        CharacterAuthorityError::Unavailable(error)
-                            if error.is_holder_unavailable() =>
-                        {
-                            AdmissionRefusal::Unavailable
+                        CharacterAuthorityError::Unavailable(error) => {
+                            if super::transient_preparation(&super::periodic_read_contention(
+                                "chat_speaker_fence",
+                                error,
+                            )) {
+                                AdmissionRefusal::Unavailable
+                            } else {
+                                AdmissionRefusal::Rejected
+                            }
                         }
                         _ => AdmissionRefusal::Rejected,
                     })
             })
             .await?
-            .ok_or(AdmissionRefusal::Rejected)?;
-        let character_id = fence.character_id;
-        let character = *character_id.as_bytes();
-        let name = retry
-            .retry_unavailable(async || {
-                self.root
-                    .read_character_chat_name(self.character, character_id)
-                    .await
-                    .map_err(|error| match error {
-                        CharacterAuthorityError::Unavailable(error)
-                            if error.is_holder_unavailable() =>
-                        {
-                            AdmissionRefusal::Unavailable
-                        }
-                        _ => AdmissionRefusal::Rejected,
-                    })
-            })
-            .await?
-            .ok_or(AdmissionRefusal::Rejected)?;
-        let level = retry
-            .retry_unavailable(async || {
-                self.root
-                    .read_character_progression(self.character, character_id)
-                    .await
-                    .map_err(|error| match error {
-                        CharacterProgressionError::Unavailable(error)
-                            if error.is_holder_unavailable() =>
-                        {
-                            AdmissionRefusal::Unavailable
-                        }
-                        _ => AdmissionRefusal::Rejected,
-                    })
-            })
-            .await?
-            .map_or(1, |progression| progression.level);
-        Ok((name.as_str().to_owned(), character, level))
+            .ok_or(AdmissionRefusal::Rejected)
     }
 
     /// Opens (or keeps) the chat state of `session` and answers its open rooms (the snapshot).
@@ -1343,15 +1479,47 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !self.states.chat.knows(session) {
             let retry = super::AdmissionRetryBudget::for_foreground_command(self.root)
                 .map_err(|_| super::connection::AdmissionRefusal::Unavailable)?;
-            let (name, character, level) =
-                self.chat_speaker_name_with_budget(session, &retry).await?;
-            self.states
-                .chat
-                .admit_as(session, &name, Some(character), self.owner_now());
-            self.states.chat.admit_level(session, level);
+            let (facts, limiter) = self.chat_admission_details(session, &retry).await?;
+            self.states.chat.admit_limiter(
+                session,
+                facts.name.as_str(),
+                Some(*facts.character.as_bytes()),
+                limiter,
+            );
+            self.states.chat.admit_level(session, facts.level);
+        }
+        if self.states.chat.knows(session) {
+            self.states.analyser.bind_chat(
+                &self.states.chat,
+                self.active_generation
+                    .and_then(|active| active.native_gameplay()),
+            );
+            self.states.spell_states.lock().await.analyser = Arc::clone(&self.states.analyser);
         }
         Ok(())
     }
+
+    /// The speaker details plus a spam limiter restored from the Character's durable
+    /// offence history and mute deadline (CHAT-0 §6: a mute survives a fresh relog).
+    pub(super) async fn chat_admission_details(
+        &self,
+        session: GameSessionId,
+        retry: &super::AdmissionRetryBudget<'_>,
+    ) -> Result<
+        (
+            crate::durability::character_chat_name::SessionChatSpeaker,
+            ChatLimiter,
+        ),
+        super::connection::AdmissionRefusal,
+    > {
+        let facts = self.chat_speaker_facts_with_budget(session, retry).await?;
+        let (db_now, offences, until) = facts.spam_mute.clone();
+        let now = self.owner_now();
+        let mut limiter = ChatLimiter::new(now);
+        limiter.restore_mute(now, db_now, offences, until);
+        Ok((facts, limiter))
+    }
+
     pub(super) async fn chat_speak(
         &self,
         actor: ExactActorRef,
@@ -1432,6 +1600,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
             },
         );
+        if outcome.disposition == ChatDisposition::Ok
+            && let ChatIntent::Say {
+                mode: ChatSpeechMode::Say,
+                text,
+            } = intent
+            && !states.is_dead(actor)
+        {
+            states
+                .encounter_phases
+                .answer_oberon(&mut runtime, actor, session, text);
+        }
+        if outcome.disposition == ChatDisposition::Ok
+            && let ChatIntent::Say {
+                mode: ChatSpeechMode::Say,
+                text,
+            } = intent
+        {
+            let _ = runtime.open_protected_boss(actor, session, text, now.get());
+        }
         let Some(greeting) = iriana else {
             return outcome;
         };
@@ -1552,19 +1739,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let Ok(name) = CharacterName::parse(name) else {
                     return result(ChatDisposition::NotOnline);
                 };
-                match self
-                    .root
-                    .read_chat_recipient_with_visibility(
-                        self.character,
-                        *self.world_id.as_bytes(),
-                        &name,
-                        Some(session),
-                    )
-                    .await
-                {
-                    Ok(Some(recipient)) => (Some(recipient.character), recipient.visible_to_sender),
-                    Ok(None) => return result(ChatDisposition::NotOnline),
-                    Err(_) => return result(ChatDisposition::ChatUnavailable),
+                // A chat command is never parked, so a busy holder is waited for here.
+                let found = super::AdmissionRetryBudget::for_command(self.root)
+                    .retry_durability("chat_recipient", || async {
+                        match self
+                            .root
+                            .read_chat_recipient_with_visibility(
+                                self.character,
+                                *self.world_id.as_bytes(),
+                                &name,
+                                Some(session),
+                            )
+                            .await
+                        {
+                            Ok(found) => Ok(Ok(found)),
+                            Err(CharacterAuthorityError::Unavailable(error)) => Err(error),
+                            Err(_) => Ok(Err(())),
+                        }
+                    })
+                    .await;
+                match found {
+                    Ok(Ok(Some(recipient))) => {
+                        (Some(recipient.character), recipient.visible_to_sender)
+                    }
+                    Ok(Ok(None)) => return result(ChatDisposition::NotOnline),
+                    Ok(Err(())) | Err(_) => return result(ChatDisposition::ChatUnavailable),
                 }
             }
             (None, None) => return result(ChatDisposition::ChatUnavailable),
@@ -1650,6 +1849,75 @@ mod tests {
             (first, first_session),
             (second, second_session),
         )
+    }
+
+    #[test]
+    fn monster_speech_outbox_preserves_text_exact_actor_and_yell_reach() -> Result<(), String> {
+        use crate::content::creature_policy::CompiledCreaturePolicies;
+        use crate::content::{ProjectV2SpeechMode, ProjectV2Voice};
+
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| -> Result<(), String> {
+                let (mut runtime, chat, (near_actor, near), (_, far)) = two_players(10);
+                let pin = runtime.content_pin();
+                let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../../content/spells.manifest.json");
+                let native = crate::content::native_gameplay::retained_callback_native_fixture_at(
+                    pin.world_id(),
+                    &manifest,
+                );
+                let key = "oteryn:creature.rat";
+                let policy = native
+                    .policies()
+                    .policies()
+                    .iter()
+                    .find(|policy| policy.definition_key == key)
+                    .ok_or("Rat policy is missing")?;
+                let policies = CompiledCreaturePolicies::from_active_artifact(
+                    pin.server_artifact_digest(),
+                    vec![policy.as_ref().clone()],
+                )
+                .map_err(|error| format!("{error:?}"))?;
+                runtime
+                    .install_companion_policies(policies)
+                    .map_err(|error| format!("{error:?}"))?;
+                let mut source = runtime
+                    .read_actor_position(near_actor)
+                    .map_err(|error| format!("{error:?}"))?
+                    .position();
+                source.x += 1;
+                let rat = runtime
+                    .spawn_arena_opponent(key, source, |_, _| Some(true))
+                    .map_err(|error| format!("{error:?}"))?;
+                let mut voice = ProjectV2Voice {
+                    text: "Meep!".to_owned(),
+                    mode: ProjectV2SpeechMode::Say,
+                };
+                chat.publish_monster_speech(&runtime, rat, &voice);
+                let lines = chat.drain(near);
+                assert!(matches!(lines.as_slice(), [ChatLine::Local {
+                    speaker, speaker_name, mode: ChatSpeechMode::MonsterSay, text, ..
+                }] if speaker.identity == rat.placement_identity()
+                    && speaker.generation.get() == rat.actor_local_generation()
+                    && speaker_name == &policy.display_name && text == &voice.text));
+                assert!(chat.drain(far).is_empty());
+
+                voice.mode = ProjectV2SpeechMode::Yell;
+                chat.publish_monster_speech(&runtime, rat, &voice);
+                assert_eq!(chat.drain(near), lines);
+                assert_eq!(chat.drain(far), lines);
+
+                runtime
+                    .remove_arena_opponent(rat)
+                    .map_err(|error| format!("{error:?}"))?;
+                chat.publish_monster_speech(&runtime, rat, &voice);
+                assert!(chat.drain(near).is_empty() && chat.drain(far).is_empty());
+                Ok(())
+            })
+            .map_err(|error| error.to_string())?
+            .join()
+            .map_err(|_| "speech fixture thread panicked".to_owned())?
     }
 
     fn say(text: &str) -> ChatIntent {

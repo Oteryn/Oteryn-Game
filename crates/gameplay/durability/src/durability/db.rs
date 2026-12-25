@@ -1,12 +1,12 @@
+use crate::durability::DurabilityError;
 use crate::durability::item_mint_audit::Type2Transaction;
-use crate::durability::{DurabilityError, SchemaCompatibility, schema};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use sqlx::pool::{PoolConnection, PoolConnectionReturnDisposition};
 use sqlx::postgres::{
     BudgetError, PgAuthenticationPolicy, PgConnectOptions, PgPoolOptions, PgSslMode, Postgres,
     ResourceBudget,
 };
-use sqlx::{Acquire, PgPool, Transaction};
+use sqlx::{Connection, PgPool, Transaction};
 use std::fmt::{self, Write as _};
 use std::future::Future;
 use std::net::IpAddr;
@@ -15,20 +15,43 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::{Duration, Instant};
-use tokio::sync::{Mutex, Notify};
+use tokio::sync::Notify;
 use tokio::time::Instant as TokioInstant;
 
+mod channel_save;
 mod foreground;
+pub(super) mod holder_metrics;
+use holder_metrics::{Hold, Refusal, Tag};
+pub fn report_holder_tag_summary() {
+    holder_metrics::summarize();
+}
 mod holder_queue;
+mod holder_recovery;
 mod metrics;
+mod owner_places;
+pub(super) mod pass_locks;
+pub(super) mod publisher_pass;
 #[cfg(any(test, feature = "test-support"))]
 mod quest_clock;
+mod read_pool;
 mod ready_admission;
+mod slot_fence;
+mod write_lanes;
 
+pub use channel_save::{ChannelSaveFuture, ChannelSaveKeys, ChannelSaveOutcome};
 use foreground::HolderPriority;
-pub use holder_queue::HolderWaiter;
+pub use holder_queue::{HolderPlace, HolderWaiter};
 use holder_queue::{HolderQueue, Turn};
+use holder_recovery::{HolderRecovery, RecoveryWorker};
 pub use metrics::HolderPoolMetrics;
+pub use owner_places::OwnerPlace;
+use owner_places::OwnerPlaces;
+pub use read_pool::MAX_READ_CONNECTIONS;
+use slot_fence::SlotFence;
+pub use slot_fence::SlotMember;
+pub(super) use write_lanes::LaneUse;
+pub use write_lanes::MAX_WRITE_CONNECTIONS;
+use write_lanes::{LanePass, WriteLanes};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const DB_TRANSACTION_FAILED: oteryn_error_codes::ErrorCode = oteryn_error_codes::ErrorCode::new(
@@ -37,12 +60,22 @@ const DB_TRANSACTION_FAILED: oteryn_error_codes::ErrorCode = oteryn_error_codes:
     oteryn_error_codes::Category::InternalUnavailable,
     oteryn_error_codes::Progression::Retryable,
 );
+/// A pass runs short, bounded statements. PostgreSQL may compile the first execution of
+/// one for longer than the whole pass deadline.
+const JIT_OFF: (&str, &str) = ("jit", "off");
 const DB_PASS_DEADLINE_MILLIS: u64 = 2_000;
 pub const DB_PASS_DEADLINE: Duration = Duration::from_millis(DB_PASS_DEADLINE_MILLIS);
+// The client stops waiting for a COMMIT this long before the pass deadline, where
+// the transaction bound armed at BEGIN ends a blocked COMMIT on the server.
+const COMMIT_SERVER_GRACE: Duration = Duration::from_millis(250);
+// A pass at its deadline still gets this long to prove its holder idle on return; with no
+// budget, a healthy holder is retired and the root must win its fence again before it is ready.
+const HOLDER_RELEASE_FLOOR: Duration = Duration::from_millis(250);
 pub const ROOT_RECOVERY_WINDOW: Duration = Duration::from_secs(5);
 const HOLDER_IDLE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const HOLDER_MAX_LIFETIME: Duration = Duration::from_secs(30 * 60);
-// Two durability connections per node: one shared holder and one retained-receipt publisher.
+// Two durability connections per node: one shared holder and one retained-receipt publisher,
+// beside the configured read connections (`read_pool`).
 // The separately configured CHAT-2B relay can open up to four chat connections.
 const ROOT_HOLDER_CONNECTIONS: u32 = 1;
 const RETAINED_RECEIPT_PUBLISHER_CONNECTIONS: u32 = 1;
@@ -55,6 +88,7 @@ const SLOW_PASS_REPORT: Duration = Duration::from_millis(1_000);
 /// Diagnostic identity of one checkout, including maintenance and pool cleanup.
 #[derive(Clone, Copy)]
 struct HolderOwner {
+    generations: (Option<u64>, Option<u64>),
     id: u64,
     key: holder_queue::OwnerKey,
     site: Site,
@@ -66,9 +100,10 @@ struct HolderCheckout {
     owner: HolderOwner,
     slot: Arc<StdMutex<Option<HolderOwner>>>,
     queue: Arc<StdMutex<HolderQueue>>,
-    returned: Arc<Notify>,
-    maintenance: bool,
-    recover: Option<DurabilityRoot>,
+    recovery: Arc<HolderRecovery>,
+    generation: u64,
+    disposition: PoolConnectionReturnDisposition,
+    pool: PgPool,
 }
 
 impl Drop for HolderCheckout {
@@ -78,22 +113,16 @@ impl Drop for HolderCheckout {
         {
             *current = None;
         }
-        if let Ok(queue) = self.queue.lock() {
-            queue.wake_oldest(TokioInstant::now());
+        if let Ok(mut queue) = self.queue.lock() {
+            queue.returned(TokioInstant::now());
         }
-        // SQLx drops this attachment after the connection is idle or has
-        // been retracted, including its asynchronous cancellation/close path.
-        if let Some(root) = &self.recover
-            && root.pool.size() == 0
-            && !root.pool.is_closed()
-        {
-            root.recover_retired_holder();
+        if self.disposition == PoolConnectionReturnDisposition::ReturnedToIdle {
+            self.recovery.settle_writes(self.owner.id);
         }
-        self.returned.notify_waiters();
-        record_holder_usage(
-            (!self.maintenance).then_some(self.owner.site),
-            Some(self.owner.since.elapsed()),
-        );
+        // SQLx drops the attachment after return to idle or local retirement.
+        self.recovery
+            .returned(self.generation, self.disposition, &self.pool);
+        record_holder_usage(Some(self.owner.site), Some(self.owner.since.elapsed()));
     }
 }
 
@@ -103,7 +132,11 @@ type Site = &'static std::panic::Location<'static>;
 tokio::task_local! {
     /// The connection trace of the task issuing semantic passes, when a connection set one
     /// (LOGDBG-C). Diagnostics only: nothing decides on it.
-    static HOLDER_TRACE: [u8; 16];
+    static HOLDER_TRACE: [u8;16];
+    static HOLDER_GENERATIONS: std::cell::Cell<(Option<u64>,Option<u64>)>;
+    static CHECKOUT_REFUSAL: std::cell::Cell<Option<HolderCheckoutRefusal>>;
+    // The outer option records a refusal even if no owner was available.
+    static REFUSED_CHECKOUT_OWNER: std::cell::Cell<Option<Option<Site>>>;
 }
 
 tokio::task_local! {
@@ -111,6 +144,33 @@ tokio::task_local! {
     static PASS_ISSUANCE_DEADLINE: Option<TokioInstant>;
     static HOLDER_CONTENTION: Option<Arc<AtomicBool>>;
     static CHECKOUT_REFUSED: Option<Arc<AtomicBool>>;
+    static HOLDER_USE: std::cell::Cell<HolderUse>;
+}
+
+/// What one command attempt did with the holder: how often it had it, how many commits it sent
+/// and how many of those ended a read, and whether its latest request for it was refused.
+#[derive(Clone, Copy, Default)]
+struct HolderUse {
+    acquired: u32,
+    commits: u32,
+    read_commits: u32,
+    refused_last: bool,
+    /// The owner of the latest pass, and of the first one not followed by a read commit.
+    latest: Option<Site>,
+    unproven: Option<Site>,
+}
+
+impl HolderUse {
+    /// Every pass of the attempt ended as a completed read, so it changed nothing durable.
+    /// A pass with any other end (an error, a rollback, a plain commit) is not proof.
+    fn only_read(self) -> bool {
+        self.acquired == self.read_commits && self.commits == self.read_commits
+    }
+
+    fn unproven(self) -> Option<Site> {
+        self.unproven
+            .or_else(|| self.latest.filter(|_| self.acquired > self.read_commits))
+    }
 }
 
 pub(super) use holder_queue::NoHolderWait;
@@ -134,7 +194,107 @@ pub async fn observe_checkout_refusal<F: Future>(
     )
 }
 
+/// Follow the holder requests of one command attempt, so its caller can ask
+/// [`checkout_refusal_ended_attempt`] why the attempt has no result.
+pub fn track_holder_use<F: Future>(future: F) -> impl Future<Output = F::Output> {
+    HOLDER_USE.scope(std::cell::Cell::default(), Box::pin(future))
+}
+
+/// The refusal that ended a tracked attempt: its latest holder request was refused. An attempt
+/// that had the holder before may have issued a write, so it counts only when `read_only` or
+/// when every earlier pass is proven to have ended as a read.
+pub fn checkout_refusal_ended_attempt(read_only: bool) -> Option<super::HolderBusy> {
+    HOLDER_USE
+        .try_with(std::cell::Cell::get)
+        .is_ok_and(|used| used.refused_last && (read_only || used.only_read()))
+        .then_some(super::HolderBusy(()))
+}
+
+/// Whether a tracked attempt had the holder and every pass is proven to have ended as a read, so
+/// an owner that failed without naming its error has issued nothing. An attempt without any pass
+/// proves nothing: its owner may have failed somewhere this record does not see.
+pub fn attempt_only_read() -> bool {
+    HOLDER_USE
+        .try_with(std::cell::Cell::get)
+        .is_ok_and(|used| used.acquired > 0 && used.only_read())
+}
+
+/// The holder passes of a tracked attempt as log fields, to explain an attempt without a result.
+pub fn holder_use_fields() -> Option<String> {
+    let site = |site: Option<Site>| {
+        site.map_or_else(
+            || "none".to_owned(),
+            |at| format!("{}:{}", at.file(), at.line()),
+        )
+    };
+    let used = HOLDER_USE.try_with(std::cell::Cell::get).ok()?;
+    Some(format!(
+        "passes={} commits={} read_commits={} refused_last={} latest={} unproven={}",
+        used.acquired,
+        used.commits,
+        used.read_commits,
+        used.refused_last,
+        site(used.latest),
+        site(used.unproven()),
+    ))
+}
+
+/// Record a wait for work in front of the holder (the Channel's spell lane) that ended busy,
+/// so [`checkout_refusal_ended_attempt`] reads it like a refused holder request.
+pub fn note_refused_lane_wait() {
+    note_holder_use(None);
+}
+
+/// A pass taken by the owner at the given place, or a refused request.
+fn note_holder_use(acquired: Option<Site>) {
+    update_holder_use(|used| {
+        used.refused_last = acquired.is_none();
+        if acquired.is_some() {
+            used.unproven = used.unproven();
+            used.acquired = used.acquired.saturating_add(1);
+            used.latest = acquired;
+        }
+    });
+}
+
+/// The last pass of the attempt was rolled back as a whole, so it is no longer a possible write.
+fn note_undone_pass() {
+    update_holder_use(|used| used.acquired = used.acquired.saturating_sub(1));
+}
+
+fn update_holder_use(update: impl FnOnce(&mut HolderUse)) {
+    let _ = HOLDER_USE.try_with(|used| {
+        let mut next = used.get();
+        update(&mut next);
+        used.set(next);
+    });
+}
+
+/// Record a refused holder request without a root, for owners replaced by a test double.
+#[cfg(any(test, feature = "test-support"))]
+pub fn note_refused_checkout_for_test() {
+    note_holder_use(None);
+}
+
+/// Record a pass that ended as a read without a root, for owners replaced by a test double.
+#[cfg(any(test, feature = "test-support"))]
+#[track_caller]
+pub fn note_read_pass_for_test() {
+    note_holder_use(Some(std::panic::Location::caller()));
+    update_holder_use(|used| {
+        used.commits = used.commits.saturating_add(1);
+        used.read_commits = used.read_commits.saturating_add(1);
+    });
+}
+
+/// Counts a pass that got its connection, for tests only.
+fn note_issued_pass() {
+    #[cfg(any(test, feature = "test-support"))]
+    let _ = PASSES.try_with(|passes| passes.fetch_add(1, Ordering::Relaxed));
+}
+
 fn note_checkout_refusal() {
+    note_holder_use(None);
     let _ = CHECKOUT_REFUSED.try_with(|refused| {
         if let Some(refused) = refused {
             refused.store(true, Ordering::Relaxed);
@@ -146,7 +306,9 @@ fn note_checkout_refusal() {
 /// Callers still distinguish permanent operation errors.
 pub async fn with_holder_contention<F: Future>(future: F) -> (F::Output, bool) {
     let busy = Arc::new(AtomicBool::new(false));
-    let result = HOLDER_CONTENTION.scope(Some(Arc::clone(&busy)), future).await;
+    let result = HOLDER_CONTENTION
+        .scope(Some(Arc::clone(&busy)), future)
+        .await;
     (result, busy.load(Ordering::Relaxed))
 }
 
@@ -159,26 +321,48 @@ fn note_holder_contention(contended: bool) {
 }
 
 /// Limit holder waits of this owner to its remaining budget.
-pub async fn with_holder_deadline<F: Future>(deadline: TokioInstant, future: F) -> F::Output {
-    HOLDER_DEADLINE
-        .scope(Some(holder_deadline().map_or(deadline, |outer| outer.min(deadline))), future)
-        .await
+///
+/// Each wrapper here moves its operation to the heap first. An `async fn` that takes the
+/// operation by value stores it again in every wrapper it passes through, so nested deadlines
+/// multiplied a 0.5 MiB operation into poll frames that overflowed the 64 MiB node stack.
+pub fn with_holder_deadline<F: Future>(
+    deadline: TokioInstant,
+    future: F,
+) -> impl Future<Output = F::Output> {
+    let future = Box::pin(future);
+    async move {
+        HOLDER_DEADLINE
+            .scope(
+                Some(holder_deadline().map_or(deadline, |outer| outer.min(deadline))),
+                future,
+            )
+            .await
+    }
 }
 
 /// Lifecycle compensation has its own budget after the original holder deadline.
-pub async fn outside_holder_deadline<F: Future>(future: F) -> F::Output {
-    HOLDER_DEADLINE.scope(None, future).await
+pub fn outside_holder_deadline<F: Future>(future: F) -> impl Future<Output = F::Output> {
+    HOLDER_DEADLINE.scope(None, Box::pin(future))
 }
 
 /// A fresh command window replaces an expired outer pass-issuance cutoff.
-pub async fn fresh_pass_issuance_deadline<F: Future>(deadline: TokioInstant, future: F) -> F::Output {
-    PASS_ISSUANCE_DEADLINE.scope(Some(deadline), future).await
+pub fn fresh_pass_issuance_deadline<F: Future>(
+    deadline: TokioInstant,
+    future: F,
+) -> impl Future<Output = F::Output> {
+    PASS_ISSUANCE_DEADLINE.scope(Some(deadline), Box::pin(future))
 }
 
 /// Bound new holder checkouts without cancelling a pass after issuance.
-pub async fn with_pass_issuance_deadline<F: Future>(deadline: TokioInstant, future: F) -> F::Output {
-    let deadline = pass_issuance_deadline().map_or(deadline, |outer| deadline.min(outer));
-    PASS_ISSUANCE_DEADLINE.scope(Some(deadline), future).await
+pub fn with_pass_issuance_deadline<F: Future>(
+    deadline: TokioInstant,
+    future: F,
+) -> impl Future<Output = F::Output> {
+    let future = Box::pin(future);
+    async move {
+        let deadline = pass_issuance_deadline().map_or(deadline, |outer| deadline.min(outer));
+        PASS_ISSUANCE_DEADLINE.scope(Some(deadline), future).await
+    }
 }
 
 /// Receipt-only work reconciles a write already issued under the live cutoff.
@@ -187,16 +371,25 @@ pub(super) async fn with_issued_receipt_deadline<F: Future>(
     read: F,
 ) -> F::Output {
     HOLDER_DEADLINE
-        .scope(Some(deadline), PASS_ISSUANCE_DEADLINE.scope(Some(deadline), read))
+        .scope(
+            Some(deadline),
+            PASS_ISSUANCE_DEADLINE.scope(Some(deadline), read),
+        )
         .await
 }
 
 fn pass_issuance_deadline() -> Option<TokioInstant> {
-    PASS_ISSUANCE_DEADLINE.try_with(|deadline| *deadline).ok().flatten()
+    PASS_ISSUANCE_DEADLINE
+        .try_with(|deadline| *deadline)
+        .ok()
+        .flatten()
 }
 
 pub fn holder_deadline() -> Option<TokioInstant> {
-    HOLDER_DEADLINE.try_with(|deadline| *deadline).ok().flatten()
+    HOLDER_DEADLINE
+        .try_with(|deadline| *deadline)
+        .ok()
+        .flatten()
 }
 
 /// Selects the SQL leaf deadline without allowing an expired join to shorten
@@ -216,11 +409,64 @@ pub async fn with_holder_trace<F: Future>(trace: [u8; 16], future: F) -> F::Outp
     HOLDER_TRACE.scope(trace, future).await
 }
 
+/// Capture the owner observed at a refused checkout in this attempt, for diagnostics.
+pub fn observe_refused_checkout<F: Future>(
+    future: F,
+) -> impl Future<Output = (F::Output, Option<Option<Site>>)> {
+    let future = Box::pin(future);
+    REFUSED_CHECKOUT_OWNER.scope(std::cell::Cell::new(None), async move {
+        let result = future.await;
+        (result, REFUSED_CHECKOUT_OWNER.with(std::cell::Cell::get))
+    })
+}
+
+/// The most recent refused semantic checkout observed in one operation.
+#[derive(Clone, Copy)]
+pub struct HolderCheckoutRefusal {
+    pub waiter: Site,
+    pub owner: Option<HolderCheckoutOwner>,
+}
+
+/// Evidence sampled at refusal, before later reconciliation can return the holder.
+#[derive(Clone, Copy)]
+pub struct HolderCheckoutOwner {
+    pub caller: Site,
+    pub held: Duration,
+    pub trace: Option<[u8; 16]>,
+    pub connection_generation: Option<u64>,
+    pub lease_generation: Option<u64>,
+}
+
+
+pub async fn with_holder_session<F: Future>(future: F) -> F::Output {
+    HOLDER_GENERATIONS
+        .scope(std::cell::Cell::new((None, None)), future)
+        .await
+}
+pub fn set_holder_session_generations(connection: u64, lease: Option<u64>) {
+    let _ = HOLDER_GENERATIONS.try_with(|g| g.set((Some(connection), lease)));
+}
+fn holder_generations() -> (Option<u64>, Option<u64>) {
+    HOLDER_GENERATIONS
+        .try_with(std::cell::Cell::get)
+        .unwrap_or_default()
+}
+pub async fn observe_holder_checkout_refusal<F: Future>(
+    future: F,
+) -> (F::Output, Option<HolderCheckoutRefusal>) {
+    CHECKOUT_REFUSAL
+        .scope(std::cell::Cell::new(None), async {
+            let result = future.await;
+            (result, CHECKOUT_REFUSAL.with(std::cell::Cell::get))
+        })
+        .await
+}
 fn holder_trace() -> Option<[u8; 16]> {
     HOLDER_TRACE.try_with(|trace| *trace).ok()
 }
 
-/// The same text as the transport's connection trace, so holder and transport lines join.
+/// The canonical UUID text: also the transport's connection trace, so holder and transport lines
+/// join.
 fn format_trace(trace: [u8; 16]) -> String {
     let mut text = String::with_capacity(36);
     for (index, byte) in trace.iter().enumerate() {
@@ -236,25 +482,36 @@ fn site_text(site: Option<Site>) -> String {
     site.map_or_else(|| "none".to_owned(), ToString::to_string)
 }
 
-/// Adds one to `owner`'s count.
-fn tally(counts: &mut Vec<(Option<Site>, u64)>, owner: Option<Site>) {
-    let same = |known: &Option<Site>| match (known, owner) {
-        (Some(known), Some(owner)) => std::ptr::eq(*known, owner),
-        (None, None) => true,
-        _ => false,
-    };
-    match counts.iter_mut().find(|(known, _)| same(known)) {
-        Some((_, count)) => *count += 1,
-        None => counts.push((owner, 1)),
+/// What a refused checkout met: the pass that had the holder, or why nobody could take it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Blocker {
+    Pass(Site),
+    State(&'static str),
+}
+
+impl std::fmt::Display for Blocker {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Pass(site) => site.fmt(formatter),
+            Self::State(state) => formatter.write_str(state),
+        }
     }
 }
 
-/// The owner counted most often; `None` when nothing was counted.
-fn dominant(counts: &[(Option<Site>, u64)]) -> Option<Option<Site>> {
+/// Adds one to `blocker`'s count.
+fn tally(counts: &mut Vec<(Blocker, u64)>, blocker: Blocker) {
+    match counts.iter_mut().find(|(known, _)| *known == blocker) {
+        Some((_, count)) => *count += 1,
+        None => counts.push((blocker, 1)),
+    }
+}
+
+/// The blocker counted most often; `none` when nothing was counted.
+fn dominant(counts: &[(Blocker, u64)]) -> Blocker {
     counts
         .iter()
         .max_by_key(|(_, count)| *count)
-        .map(|(owner, _)| *owner)
+        .map_or(Blocker::State("none"), |(blocker, _)| *blocker)
 }
 
 /// A waiter that waited at least this long for the holder is reported when it gets it.
@@ -268,18 +525,13 @@ struct PendingWait {
     first: Instant,
     last: Instant,
     attempts: u64,
-    owners: Vec<(Option<Site>, u64)>,
+    owners: Vec<(Blocker, u64)>,
 }
 
 static HOLDER_WAITS: StdMutex<Vec<PendingWait>> = StdMutex::new(Vec::new());
 
-/// Counts a refused checkout of `waiter` while `owner` held the holder.
-fn note_wait_refused(
-    waits: &mut Vec<PendingWait>,
-    waiter: Site,
-    owner: Option<Site>,
-    now: Instant,
-) {
+/// Counts a refused checkout of `waiter` that met `owner`.
+fn note_wait_refused(waits: &mut Vec<PendingWait>, waiter: Site, owner: Blocker, now: Instant) {
     let index = waits
         .iter()
         .position(|wait| std::ptr::eq(wait.waiter, waiter))
@@ -329,7 +581,7 @@ fn holder_wait_line(wait: &PendingWait, waited: Duration) -> oteryn_error_codes:
         )
         .field(
             "dominant_owner",
-            oteryn_error_codes::FieldValue::Owned(site_text(dominant(&wait.owners).flatten())),
+            oteryn_error_codes::FieldValue::Owned(dominant(&wait.owners).to_string()),
         )
 }
 
@@ -367,15 +619,32 @@ fn holder_stuck_line(owner: Option<(Site, Duration)>) -> oteryn_error_codes::Lin
     }
 }
 
-/// Records a refused checkout of `waiter` against the pass that holds the holder (LOGDBG-C).
-fn record_refused_checkout(slot: &StdMutex<Option<HolderOwner>>, waiter: Site) {
-    let owner = slot
-        .lock()
-        .ok()
-        .and_then(|owner| owner.map(|owner| owner.site));
-    record_holder_use(Some(waiter), None, Some(owner));
+/// Records a refused checkout of `waiter` against the pass that holds the holder (LOGDBG-C),
+/// or against `unowned`, the state of a holder that no pass had.
+fn record_refused_checkout(
+    slot: &StdMutex<Option<HolderOwner>>,
+    waiter: Site,
+    unowned: &'static str,
+) {
+    let snapshot = slot.lock().ok().and_then(|slot| *slot);
+    let _ = CHECKOUT_REFUSAL.try_with(|observed| {
+        observed.set(Some(HolderCheckoutRefusal {
+            waiter,
+            owner: snapshot.map(|o| HolderCheckoutOwner {
+                caller: o.site,
+                held: o.since.elapsed(),
+                trace: o.trace,
+                connection_generation: o.generations.0,
+                lease_generation: o.generations.1,
+            }),
+        }))
+    });
+    let owner = snapshot.map(|o| o.site);
+    let _ = REFUSED_CHECKOUT_OWNER.try_with(|observed| observed.set(Some(owner)));
+    let blocker = owner.map_or(Blocker::State(unowned), Blocker::Pass);
+    record_holder_use(Some(waiter), None, Some(blocker));
     if let Ok(mut waits) = HOLDER_WAITS.lock() {
-        note_wait_refused(&mut waits, waiter, owner, Instant::now());
+        note_wait_refused(&mut waits, waiter, blocker, Instant::now());
     }
 }
 
@@ -444,8 +713,8 @@ struct CallerUsage {
     passes: u64,
     held: Duration,
     refused: u64,
-    /// The pass that held the holder at each refused checkout (LOGDBG-C).
-    refused_by: Vec<(Option<Site>, u64)>,
+    /// What each refused checkout met (LOGDBG-C).
+    refused_by: Vec<(Blocker, u64)>,
 }
 
 struct HolderUsage {
@@ -464,13 +733,9 @@ fn record_holder_usage(
     record_holder_use(caller, held, None);
 }
 
-/// [`record_holder_usage`]; a refused checkout also counts `refused_by`, the pass that held the
-/// holder, when it was observed.
-fn record_holder_use(
-    caller: Option<Site>,
-    held: Option<Duration>,
-    refused_by: Option<Option<Site>>,
-) {
+/// [`record_holder_usage`]; a refused checkout also counts `refused_by`, what it met, when
+/// it was observed.
+fn record_holder_use(caller: Option<Site>, held: Option<Duration>, refused_by: Option<Blocker>) {
     let Ok(mut usage) = HOLDER_USAGE.lock() else {
         return;
     };
@@ -539,10 +804,10 @@ fn record_holder_use(
             "refused",
             oteryn_error_codes::FieldValue::U64(entry.refused),
         );
-        if let Some(owner) = dominant(&entry.refused_by) {
+        if !entry.refused_by.is_empty() {
             line = line.field(
                 "refused_by",
-                oteryn_error_codes::FieldValue::Owned(site_text(owner)),
+                oteryn_error_codes::FieldValue::Owned(dominant(&entry.refused_by).to_string()),
             );
         }
         oteryn_error_codes::emit(DIAGNOSTIC_PROCESS, &line);
@@ -581,13 +846,14 @@ fn holder_report_names_the_most_refused_callers() {
     callers.push((None, usage(0, 0)));
     let reported = reported_callers(&mut callers);
     assert_eq!(reported, 10);
+    assert!(callers[..reported].iter().any(|(caller, entry)| {
+        caller.is_some_and(|caller| std::ptr::eq(caller, spinner)) && entry.refused == 1_064_178
+    }));
     assert!(
-        callers[..reported]
+        callers[..8]
             .iter()
-            .any(|(caller, entry)| caller.is_some_and(|caller| std::ptr::eq(caller, spinner))
-                && entry.refused == 1_064_178)
+            .all(|(_, entry)| entry.held >= Duration::from_millis(2))
     );
-    assert!(callers[..8].iter().all(|(_, entry)| entry.held >= Duration::from_millis(2)));
 }
 
 /// Process name on the durability diagnostic lines (NBDIAG-4).
@@ -604,6 +870,7 @@ fn millis(duration: Duration) -> oteryn_error_codes::FieldValue<'static> {
 struct PassOwner {
     caller: &'static std::panic::Location<'static>,
     issued: Instant,
+    measurement: Option<Hold>,
     finished: bool,
     /// The connection trace of the issuing task, when it has one (LOGDBG-C).
     trace: Option<[u8; 16]>,
@@ -614,6 +881,7 @@ impl PassOwner {
         Self {
             caller,
             issued,
+            measurement: None,
             finished: false,
             trace: holder_trace(),
         }
@@ -632,6 +900,9 @@ impl PassOwner {
 
 impl Drop for PassOwner {
     fn drop(&mut self) {
+        if let Some(hold) = &self.measurement {
+            holder_metrics::released(hold, self.issued.elapsed());
+        }
         if !self.finished {
             self.emit(
                 oteryn_error_codes::Line::new(
@@ -646,7 +917,6 @@ impl Drop for PassOwner {
                 .field("held_ms", millis(self.issued.elapsed())),
             );
         }
-
     }
 }
 const WP3_RUNTIME_WORKER_THREADS: usize = 1;
@@ -832,15 +1102,9 @@ fn conservative_heap_resident_charge(requested: usize) -> Result<usize, Durabili
         return Ok(0);
     }
     let word = std::mem::size_of::<usize>();
-    let alignment = word
-        .checked_mul(2)
-        .ok_or(DurabilityError::RootNotReady)?;
-    let metadata = word
-        .checked_mul(2)
-        .ok_or(DurabilityError::RootNotReady)?;
-    let minimum = word
-        .checked_mul(4)
-        .ok_or(DurabilityError::RootNotReady)?;
+    let alignment = word.checked_mul(2).ok_or(DurabilityError::RootNotReady)?;
+    let metadata = word.checked_mul(2).ok_or(DurabilityError::RootNotReady)?;
+    let minimum = word.checked_mul(4).ok_or(DurabilityError::RootNotReady)?;
     let with_metadata = requested
         .checked_add(metadata)
         .ok_or(DurabilityError::RootNotReady)?;
@@ -874,15 +1138,23 @@ fn root_i_reservation_bytes(lengths: [usize; 5]) -> Result<usize, DurabilityErro
     }
 
     let maintenance = sqlx::pool::oteryn_wp3_root_maintenance_task_allocation_profile::<Postgres>();
-    for connections in [ROOT_HOLDER_CONNECTIONS, RETAINED_RECEIPT_PUBLISHER_CONNECTIONS] {
-        let pool_allocations = sqlx::pool::retained_pool_core_allocation_sizes::<Postgres>(
-            connections,
-        )
-        .ok_or(DurabilityError::RootNotReady)?;
+    for connections in [
+        ROOT_HOLDER_CONNECTIONS,
+        RETAINED_RECEIPT_PUBLISHER_CONNECTIONS,
+    ] {
+        let pool_allocations =
+            sqlx::pool::retained_pool_core_allocation_sizes::<Postgres>(connections)
+                .ok_or(DurabilityError::RootNotReady)?;
         for requested in pool_allocations.into_iter().chain([
             maintenance.future_box_request,
             maintenance.task_cell_request,
         ]) {
+            total = checked_charge_add(total, conservative_heap_resident_charge(requested)?)?;
+        }
+    }
+    let recovery = HolderRecovery::allocation_profile();
+    for requested in [recovery.future_box_request, recovery.task_cell_request] {
+        if requested != 0 {
             total = checked_charge_add(total, conservative_heap_resident_charge(requested)?)?;
         }
     }
@@ -927,8 +1199,10 @@ fn root_i_reservation_bytes(lengths: [usize; 5]) -> Result<usize, DurabilityErro
     total = checked_charge_add(total, runtime_stack_reservation)?;
 
     for requested in [
-        arc_allocation_request::<AtomicBool>()?,
-        arc_allocation_request::<Mutex<()>>()?,
+        arc_allocation_request::<HolderRecovery>()?,
+        arc_allocation_request::<Notify>()?,
+        arc_allocation_request::<Notify>()?,
+        arc_allocation_request::<StdMutex<Option<HolderOwner>>>()?,
         arc_allocation_request::<HolderPriority>()?,
         arc_allocation_request::<StdMutex<HolderQueue>>()?,
         arc_allocation_request::<RootICharge>()?,
@@ -1188,9 +1462,71 @@ pub struct DurabilityRootConfig {
     root_ca_pem: Vec<u8>,
     root_i_reservation: RootIReservation,
     production_admission: Option<ProductionRootAdmission>,
+    holder_slot: i32,
+    read_connections: u32,
+    writes: WriteSettings,
+}
+
+/// How the root writes. The defaults are one write connection, no member lock and a durable
+/// COMMIT for every pass.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WriteSettings {
+    /// Connections that write at the same time. With more than one, the holder stays beside them
+    /// for the passes that have to run alone. At most the cores of the database server.
+    pub connections: u32,
+    /// Whether every connection holds the member lock of the slot (see `db/slot_fence.rs`).
+    pub member_lock: bool,
+    /// Whether a background save waits for its COMMIT to reach the disk. Without it a crash of
+    /// the database server can lose the saves of the last moments, never part of one and never
+    /// one before another that stayed. Actions that a player waits for always wait.
+    pub background_synchronous_commit: bool,
+}
+
+impl Default for WriteSettings {
+    fn default() -> Self {
+        Self {
+            connections: 1,
+            member_lock: false,
+            background_synchronous_commit: true,
+        }
+    }
+}
+
+impl WriteSettings {
+    /// Several connections need the member lock: without it a new owner of the slot could start
+    /// while a connection of the old one still writes.
+    fn check(self) -> Result<(), DurabilityError> {
+        if !(1..=MAX_WRITE_CONNECTIONS).contains(&self.connections)
+            || (self.connections > 1 && !self.member_lock)
+        {
+            return Err(DurabilityError::InvalidConfiguration);
+        }
+        Ok(())
+    }
 }
 
 impl DurabilityRootConfig {
+    /// How the root writes; [`WriteSettings::default`] unless set.
+    #[must_use]
+    pub fn with_writes(mut self, writes: WriteSettings) -> Self {
+        self.writes = writes;
+        self
+    }
+
+    /// Read connections beside the write holder. Zero, the default, keeps every read on it.
+    #[must_use]
+    pub fn with_read_connections(mut self, connections: u32) -> Self {
+        self.read_connections = connections;
+        self
+    }
+
+    /// Set the stable slot within this PostgreSQL database.
+    #[must_use]
+    pub fn with_holder_slot(mut self, slot: i32) -> Self {
+        self.holder_slot = slot;
+        self
+    }
+
     pub fn new(
         transport_ip: IpAddr,
         port: u16,
@@ -1303,6 +1639,9 @@ impl DurabilityRootConfig {
             root_ca_pem,
             root_i_reservation,
             production_admission,
+            holder_slot: 0,
+            read_connections: 0,
+            writes: WriteSettings::default(),
         })
     }
 
@@ -1324,6 +1663,9 @@ impl DurabilityRootConfig {
             root_ca_pem,
             root_i_reservation,
             production_admission,
+            holder_slot: _,
+            read_connections: _,
+            writes: _,
         } = self;
         let resource_budget = root_i_reservation.resource_budget();
         let options = PgConnectOptions::new_without_environment_owned(
@@ -1341,7 +1683,8 @@ impl DurabilityRootConfig {
         .ssl_tls13_only(true)
         .ssl_session_resumption(false)
         .authentication_policy(PgAuthenticationPolicy::ScramSha256)
-        .statement_cache_capacity(STATEMENT_CACHE_CAPACITY);
+        .statement_cache_capacity(STATEMENT_CACHE_CAPACITY)
+        .options([JIT_OFF]);
         // The chat relay pool (CHAT-2B) takes the same verified endpoint and credentials but
         // stays outside the WP3 root budget: it is a separate pool on the node runtime and
         // never carries durability work. The retained-receipt publisher takes the budgeted
@@ -1429,6 +1772,7 @@ fn build_production_root_pool(
         .acquire_timeout(ROOT_RECOVERY_WINDOW)
         .idle_timeout(HOLDER_IDLE_TIMEOUT)
         .max_lifetime(HOLDER_MAX_LIFETIME)
+        .after_release(holder_recovery::idle_on_return)
         .connect_lazy_with_oteryn_wp3_runtime(options, handle);
     (
         pool,
@@ -1441,10 +1785,8 @@ fn build_production_root_pool(
 
 /// Process-scoped owner of the accepted max-one durability holder.
 ///
-/// Active work may only take an already-idle holder through
-/// [`DurabilityRoot::try_acquire_ready`]. Connection establishment is confined
-/// to [`DurabilityRoot::maintain_ready_once`], which consumes one coalesced
-/// demand and never loops or self-retries.
+/// Active work only takes an idle, validated holder. The root recovery task
+/// owns connection establishment.
 #[derive(Clone)]
 enum RootRuntime {
     Dedicated(tokio::runtime::Handle),
@@ -1460,6 +1802,17 @@ enum RootRuntime {
 }
 
 impl RootRuntime {
+    fn spawn<F>(&self, future: F) -> tokio::task::JoinHandle<F::Output>
+    where
+        F: Future + Send + 'static,
+        F::Output: Send + 'static,
+    {
+        match self.handle() {
+            Some(handle) => handle.spawn(future),
+            None => tokio::spawn(future),
+        }
+    }
+
     fn handle(&self) -> Option<&tokio::runtime::Handle> {
         match self {
             Self::Dedicated(handle) => Some(handle),
@@ -1475,11 +1828,13 @@ impl RootRuntime {
 pub struct DurabilityRoot {
     pool: PgPool,
     runtime: RootRuntime,
-    ready_demand: Arc<AtomicBool>,
-    retired_demand: Arc<AtomicU64>,
-    /// Signalled each time the holder is observed back in the idle pool (NODEBOOT-1).
-    holder_returned: Arc<Notify>,
-    maintenance: Arc<Mutex<()>>,
+    #[cfg(any(test, feature = "test-support"))]
+    premium_checkout_probe: Arc<StdMutex<Option<Arc<Notify>>>>,
+    recovery: Arc<HolderRecovery>,
+    /// The connections of the passes that can run beside others; empty with one write connection.
+    write_lanes: Arc<WriteLanes>,
+    owner_places: Arc<OwnerPlaces>,
+    background_synchronous_commit: bool,
     holder_priority: Arc<HolderPriority>,
     /// Refused owners in arrival order; an idle holder is kept for the oldest waiting one.
     holder_queue: Arc<StdMutex<HolderQueue>>,
@@ -1493,6 +1848,10 @@ pub struct DurabilityRoot {
     relay_options: Option<Arc<PgConnectOptions>>,
     /// A separate bounded holder used by retained receipt publication and detached map reads.
     retained_receipt_publisher_pool: Arc<OnceLock<Option<PgPool>>>,
+    read_pool: Arc<read_pool::ReadPool>,
+    /// Recent acknowledged equipment placements, for databases without commit timestamps.
+    pub(super) equipment_placements:
+        Arc<StdMutex<super::character_equipment::EquipmentPlacementTimes>>,
     _root_i_charge: Option<Arc<RootICharge>>,
     pub(super) staff_trust: Arc<
         std::sync::OnceLock<Option<Arc<oteryn_gameplay_durability::durability::staff::StaffTrust>>>,
@@ -1527,7 +1886,10 @@ tokio::task_local! {
 
 impl DurabilityRoot {
     /// Cap each PostgreSQL lock wait while periodic equipment maintenance owns the spell lane.
-    pub fn with_periodic_lock_budget<F: Future>(&self, future: F) -> impl Future<Output = F::Output> {
+    pub fn with_periodic_lock_budget<F: Future>(
+        &self,
+        future: F,
+    ) -> impl Future<Output = F::Output> {
         PERIODIC_LOCK_BUDGET.scope((), Box::pin(future))
     }
 
@@ -1560,6 +1922,24 @@ impl DurabilityRoot {
         async move {
             if holder_queue::is_background() {
                 foreground::operation(&self.holder_priority, future).await
+            } else {
+                future.await
+            }
+        }
+    }
+
+    /// Runs one step of a longer background operation in its own fairness grant. The grant of
+    /// one operation ends a fixed time after its first pass, so on a slow store the late steps
+    /// of a long operation are refused on every repetition. For a step whose completion is
+    /// recorded, so that the next repetition goes on after it. A foreground caller is unchanged.
+    pub fn with_own_background_operation<F: Future>(
+        &self,
+        future: F,
+    ) -> impl Future<Output = F::Output> {
+        let future = Box::pin(future);
+        async move {
+            if holder_queue::is_background() {
+                foreground::own_operation(&self.holder_priority, future).await
             } else {
                 future.await
             }
@@ -1600,8 +1980,12 @@ impl DurabilityRoot {
     }
 
     pub(crate) fn next_house_disposition(&self, count: usize) -> Option<usize> {
-        holder_queue::is_background().then(||
-            self.holder_priority.house_cursor.fetch_add(1, Ordering::Relaxed) % count.max(1))
+        holder_queue::is_background().then(|| {
+            self.holder_priority
+                .house_cursor
+                .fetch_add(1, Ordering::Relaxed)
+                % count.max(1)
+        })
     }
 
     /// Longest semantic-pass deadline a boot step may take (NODE-BOOT-DEADLINE-1).
@@ -1609,6 +1993,10 @@ impl DurabilityRoot {
 
     pub fn new(config: DurabilityRootConfig) -> Result<Self, DurabilityError> {
         let production = config.production_admission.is_some();
+        let holder_slot = config.holder_slot;
+        let writes = config.writes;
+        writes.check()?;
+        let read_pool = Arc::new(read_pool::ReadPool::new(config.read_connections));
         let expected_maintenance =
             sqlx::pool::oteryn_wp3_root_maintenance_task_allocation_profile::<Postgres>();
 
@@ -1650,16 +2038,23 @@ impl DurabilityRoot {
         Ok(Self {
             pool,
             runtime,
-            ready_demand: Arc::new(AtomicBool::new(true)),
-            retired_demand: Arc::default(),
-            holder_owner: Arc::new(StdMutex::new(None)),
-            holder_returned: Arc::new(Notify::new()),
-            maintenance: Arc::new(Mutex::new(())),
+            #[cfg(any(test, feature = "test-support"))]
+            premium_checkout_probe: Arc::new(StdMutex::new(None)),
+            recovery: Arc::new(HolderRecovery::new(SlotFence::new(
+                holder_slot,
+                writes.member_lock,
+            ))),
+            write_lanes: Arc::new(WriteLanes::new(writes.connections)),
+            owner_places: Arc::default(),
+            background_synchronous_commit: writes.background_synchronous_commit,
+            holder_owner: Arc::default(),
             holder_priority: Arc::default(),
             holder_queue: Arc::default(),
             pass_deadline_millis: Arc::new(AtomicU64::new(DB_PASS_DEADLINE_MILLIS)),
             relay_options: Some(Arc::new(relay_options)),
             retained_receipt_publisher_pool: Arc::default(),
+            read_pool,
+            equipment_placements: Arc::default(),
             _root_i_charge: root_i_charge,
             staff_trust: Arc::default(),
         })
@@ -1672,6 +2067,12 @@ impl DurabilityRoot {
         self.relay_options.as_deref().cloned()
     }
 
+    /// What a connection opened with [`Self::chat_relay_connect_options`] has to join before it
+    /// writes. It does nothing while the root has no member lock.
+    pub fn slot_member(&self) -> SlotMember {
+        SlotMember::of(&self.recovery.fence)
+    }
+
     /// The same verified endpoint and WP3 resource budget as the ordinary holder.
     fn retained_receipt_publisher_connect_options(&self) -> PgConnectOptions {
         self.pool.connect_options().as_ref().clone()
@@ -1680,8 +2081,9 @@ impl DurabilityRoot {
     pub(super) fn retained_receipt_publisher_pool(&self) -> Result<&PgPool, DurabilityError> {
         let runtime = match self.runtime.handle() {
             Some(handle) => handle.clone(),
-            None => tokio::runtime::Handle::try_current()
-                .map_err(|_| DurabilityError::RootNotReady)?,
+            None => {
+                tokio::runtime::Handle::try_current().map_err(|_| DurabilityError::RootNotReady)?
+            }
         };
         self.retained_receipt_publisher_pool
             .get_or_init(|| {
@@ -1691,24 +2093,93 @@ impl DurabilityRoot {
                     .acquire_timeout(DB_PASS_DEADLINE)
                     .idle_timeout(HOLDER_IDLE_TIMEOUT)
                     .max_lifetime(HOLDER_MAX_LIFETIME)
+                    .after_connect(slot_fence::member(&self.recovery.fence))
                     .connect_lazy_with_oteryn_wp3_runtime(
                         self.retained_receipt_publisher_connect_options(),
                         &runtime,
                     );
                 (maintenance
-                    == sqlx::pool::oteryn_wp3_root_maintenance_task_allocation_profile::<Postgres>())
-                .then_some(pool)
+                    == sqlx::pool::oteryn_wp3_root_maintenance_task_allocation_profile::<Postgres>(
+                    ))
+                .then(|| {
+                    self.recovery.fence.register(&pool);
+                    pool
+                })
             })
             .as_ref()
             .ok_or(DurabilityError::RootNotReady)
     }
 
+    /// An immutable receipt existence check is routing advice. Its positive
+    /// result must be re-proved by the fenced owner before publishing a reply.
+    pub(super) async fn retained_receipt_exists(
+        &self,
+        query: &'static str,
+        command: crate::foundation::CommandRef,
+        deadline: TokioInstant,
+    ) -> Result<bool, DurabilityError> {
+        let pool = self.retained_receipt_publisher_pool()?;
+        let read = |pass_deadline| async move {
+            let mut connection = tokio::time::timeout_at(pass_deadline, pool.acquire())
+                .await
+                .map_err(|_| DurabilityError::RootPassDeadlineExceeded)??;
+            let result = tokio::time::timeout_at(
+                pass_deadline,
+                sqlx::query_scalar::<_, bool>(query)
+                    .bind(command.game_session_id().as_bytes().as_slice())
+                    .bind(command.command_id().get().to_string())
+                    .fetch_one(&mut *connection),
+            )
+            .await;
+            match result {
+                Ok(result) => result.map_err(DurabilityError::from),
+                Err(_) => {
+                    connection.close_on_drop();
+                    Err(DurabilityError::RootPassDeadlineExceeded)
+                }
+            }
+        };
+        let now = TokioInstant::now();
+        if now >= deadline {
+            return Err(DurabilityError::RootPassDeadlineExceeded);
+        }
+        let first = now + (deadline - now) / 2;
+        match read(first).await {
+            Ok(exists) => Ok(exists),
+            Err(error) => {
+                let retry_at = TokioInstant::now() + Duration::from_millis(50);
+                if retry_at >= deadline {
+                    return Err(error);
+                }
+                tokio::time::sleep_until(retry_at).await;
+                read(deadline).await
+            }
+        }
+    }
+
     #[cfg(any(test, feature = "test-support"))]
     #[allow(dead_code)]
     pub fn connect_test_runtime(database_url: &str) -> Result<Self, DurabilityError> {
+        static NEXT_FIXTURE_ROOT: std::sync::atomic::AtomicU32 =
+            std::sync::atomic::AtomicU32::new(0);
+        // The holder fence is per database, and restart fixtures run a second
+        // test process on the same database while the parent's roots are live:
+        // key the slot by process id (below 2^22 on Linux) and root ordinal.
+        let ordinal = NEXT_FIXTURE_ROOT.fetch_add(1, Ordering::Relaxed) % 512;
+        let process = std::process::id() % (1 << 22);
+        let slot = -1 - i32::try_from(process * 512 + ordinal).unwrap_or(i32::MAX);
+        Self::connect_test_runtime_with_slot(database_url, slot)
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    fn connect_test_runtime_with_slot(
+        database_url: &str,
+        holder_slot: i32,
+    ) -> Result<Self, DurabilityError> {
         // Exercise the production SQL wire profile in every root-backed PG fixture.
         let options = database_url
             .parse::<PgConnectOptions>()?
+            .options([JIT_OFF])
             .oteryn_wp3_resource_budget(Arc::new(RootBudgetAdapter {
                 ledger: RootLedgerHandle::Test(Arc::new(RootResidentLedger::new(
                     ROOT_TOTAL_RESIDENT_BYTES,
@@ -1723,15 +2194,18 @@ impl DurabilityRoot {
                 .acquire_timeout(ROOT_RECOVERY_WINDOW)
                 .idle_timeout(HOLDER_IDLE_TIMEOUT)
                 .max_lifetime(HOLDER_MAX_LIFETIME)
+                .after_release(holder_recovery::idle_on_return)
                 .connect_lazy_with(options),
             runtime: RootRuntime::AmbientTestFixture {
                 quest_clock: quest_clock::new(),
             },
-            ready_demand: Arc::new(AtomicBool::new(true)),
-            retired_demand: Arc::default(),
-            holder_owner: Arc::new(StdMutex::new(None)),
-            holder_returned: Arc::new(Notify::new()),
-            maintenance: Arc::new(Mutex::new(())),
+            #[cfg(any(test, feature = "test-support"))]
+            premium_checkout_probe: Arc::new(StdMutex::new(None)),
+            recovery: Arc::new(HolderRecovery::new(SlotFence::new(holder_slot, false))),
+            write_lanes: Arc::new(WriteLanes::new(1)),
+            owner_places: Arc::default(),
+            background_synchronous_commit: true,
+            holder_owner: Arc::default(),
             holder_priority: Arc::default(),
             holder_queue: Arc::default(),
             pass_deadline_millis: Arc::new(AtomicU64::new(DB_PASS_DEADLINE_MILLIS)),
@@ -1739,9 +2213,33 @@ impl DurabilityRoot {
                 .ok()
                 .map(Arc::new),
             retained_receipt_publisher_pool: Arc::default(),
+            read_pool: Arc::new(read_pool::ReadPool::new(0)),
+            equipment_placements: Arc::default(),
             _root_i_charge: None,
             staff_trust: Arc::default(),
         })
+    }
+
+    /// The same fixture root with read connections of its own, before it is cloned.
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub fn with_test_read_connections(mut self, connections: u32) -> Self {
+        self.read_pool = Arc::new(read_pool::ReadPool::new(connections));
+        self
+    }
+
+    /// The same fixture root with these write settings, before it is cloned or used.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_test_writes(mut self, writes: WriteSettings) -> Result<Self, DurabilityError> {
+        writes.check()?;
+        let slot = self.recovery.fence.slot();
+        self.recovery = Arc::new(HolderRecovery::new(SlotFence::new(
+            slot,
+            writes.member_lock,
+        )));
+        self.write_lanes = Arc::new(WriteLanes::new(writes.connections));
+        self.background_synchronous_commit = writes.background_synchronous_commit;
+        Ok(self)
     }
 
     /// Close the pools of a PostgreSQL test fixture before dropping its database.
@@ -1753,6 +2251,8 @@ impl DurabilityRoot {
         if let Some(publisher) = self.retained_receipt_publisher_pool.get_or_init(|| None) {
             publisher.close().await;
         }
+        self.read_pool.close().await;
+        self.write_lanes.close().await;
         holder_closed.await;
     }
 
@@ -1780,7 +2280,10 @@ impl DurabilityRoot {
             refused,
             HOLDER_CONTENTION.scope(
                 contention,
-                HOLDER_DEADLINE.scope(holder_deadline(), PASS_ISSUANCE_DEADLINE.scope(pass_issuance_deadline(), operation)),
+                HOLDER_DEADLINE.scope(
+                    holder_deadline(),
+                    PASS_ISSUANCE_DEADLINE.scope(pass_issuance_deadline(), operation),
+                ),
             ),
         ))
     }
@@ -1791,6 +2294,7 @@ impl DurabilityRoot {
         F::Output: Send + 'static,
     {
         // A root task issues its passes for the task that spawned it (LOGDBG-C).
+        let future = HOLDER_GENERATIONS.scope(std::cell::Cell::new(holder_generations()), future);
         match holder_trace() {
             Some(trace) => self.spawn_untraced(HOLDER_TRACE.scope(trace, future)),
             None => self.spawn_untraced(future),
@@ -1802,60 +2306,85 @@ impl DurabilityRoot {
         F: Future + Send + 'static,
         F::Output: Send + 'static,
     {
-        match &self.runtime {
-            RootRuntime::Dedicated(handle) => handle.spawn(future),
-            #[cfg(any(test, feature = "test-support"))]
-            RootRuntime::OwnedTestFixture { runtime, .. } => runtime.handle().spawn(future),
-            #[cfg(any(test, feature = "test-support"))]
-            RootRuntime::AmbientTestFixture { .. } => tokio::spawn(future),
-        }
+        self.runtime.spawn(future)
     }
 
-    /// Record a genuine event that permits one later maintenance window.
+    /// Schedule the single root worker. It keeps empty-pool demand until
+    /// recovery succeeds, even if the caller stops waiting.
     pub fn request_ready(&self) {
-        self.ready_demand.store(true, Ordering::Release);
-    }
-
-    /// A completed retraction owns a maintenance request independent of the
-    /// foreground waiter that observed the empty pool.
-    fn recover_retired_holder(&self) {
-        self.retired_demand.fetch_add(1, Ordering::Release);
-        let root = self.clone();
-        drop(self.spawn_on_runtime(async move {
-            let _ = outside_holder_deadline(root.maintain_ready_once_inner()).await;
-        }));
-    }
-
-    /// Observe a real ready holder before continuing a multi-pass owner operation.
-    /// A completed pass can retire its holder while returning a valid result. Blind
-    /// backoff cannot replenish that connection in an owner without a node pump.
-    /// Reuse the root's coalesced, bounded maintenance window and observed pool
-    /// return; this neither authorizes a semantic pass nor reserves the holder.
-    pub async fn await_ready(&self) -> Result<(), DurabilityError> {
-        if self.is_ready() {
-            return Ok(());
+        if self.pool.is_closed() {
+            return;
         }
-        if holder_wait_forbidden() {
+        if !self.is_ready() {
+            self.recovery.requested.store(true, Ordering::Release);
+        }
+        if self.recovery.started.swap(true, Ordering::AcqRel) {
+            if self.pool.size() == 0 {
+                self.recovery.wake.notify_one();
+            }
+            return;
+        }
+        drop(
+            self.spawn_untraced(HolderRecovery::run(Some(RecoveryWorker {
+                recovery: Arc::downgrade(&self.recovery),
+                pool: self.pool.clone(),
+                queue: Arc::clone(&self.holder_queue),
+                owner: Arc::clone(&self.holder_owner),
+            }))),
+        );
+    }
+
+    pub async fn await_ready(&self) -> Result<(), DurabilityError> {
+        self.await_ready_by(TokioInstant::now() + ROOT_RECOVERY_WINDOW)
+            .await
+    }
+
+    pub async fn await_ready_by(&self, deadline: TokioInstant) -> Result<(), DurabilityError> {
+        self.await_ready_within(deadline, true).await
+    }
+
+    async fn await_ready_within(
+        &self,
+        deadline: TokioInstant,
+        refuse_without_wait: bool,
+    ) -> Result<(), DurabilityError> {
+        let deadline = (TokioInstant::now() + ROOT_RECOVERY_WINDOW)
+            .min(deadline)
+            .min(holder_deadline().unwrap_or(deadline));
+        if refuse_without_wait && holder_wait_forbidden() && !self.is_ready() {
             note_checkout_refusal();
             return Err(DurabilityError::HolderBusy(super::HolderBusy(())));
         }
+        // An expired deadline refuses only a wait, so a holder that is idle now still serves.
+        if TokioInstant::now() >= deadline && !self.is_ready() {
+            return Err(DurabilityError::RootNotReady);
+        }
         self.request_ready();
-        let maintenance = self.maintain_ready_once();
-        let ready = if let Some(deadline) = holder_deadline() {
-            match tokio::time::timeout_at(deadline, maintenance).await {
-                Ok(result) => result?,
-                Err(_) => {
-                    self.request_ready();
-                    return Err(DurabilityError::RootNotReady);
+        loop {
+            let returned = self.holder_return_notification();
+            if self.pool.is_closed() {
+                return Err(DurabilityError::RootNotReady);
+            }
+            if self.is_ready() {
+                return Ok(());
+            }
+            if TokioInstant::now() >= deadline {
+                return Err(DurabilityError::RootNotReady);
+            }
+            if let Ok(schema) = self.recovery.incompatible.lock()
+                && let Some(schema) = *schema
+            {
+                return Err(DurabilityError::SchemaIncompatible(schema));
+            }
+            tokio::select! {
+                () = self.pool.close_event() => return Err(DurabilityError::RootNotReady),
+                result = tokio::time::timeout_at(deadline, returned) => {
+                    if result.is_err() {
+                        self.report_stuck_holder();
+                        return Err(DurabilityError::RootNotReady);
+                    }
                 }
             }
-        } else {
-            maintenance.await?
-        };
-        if ready {
-            Ok(())
-        } else {
-            Err(DurabilityError::RootNotReady)
         }
     }
 
@@ -1865,10 +2394,11 @@ impl DurabilityRoot {
     /// A scheduled owner instead observes the bounded background preference policy.
     #[track_caller]
     pub fn checkout_ready(&self) -> super::CheckoutResult<PoolConnection<Postgres>> {
-        self.checkout_ready_at(std::panic::Location::caller(), false)
+        self.checkout_ready_at(std::panic::Location::caller())
     }
 
     #[track_caller]
+    #[cfg(test)]
     pub(crate) fn try_acquire_ready(&self) -> Result<PoolConnection<Postgres>, DurabilityError> {
         Self::legacy_checkout(self.checkout_ready())
     }
@@ -1882,18 +2412,24 @@ impl DurabilityRoot {
         }
     }
 
-    fn checkout_ready_at(
+    fn checkout_ready_at(&self, site: Site) -> super::CheckoutResult<PoolConnection<Postgres>> {
+        self.checkout_ready_measured(site, &mut Refusal::Deadline)
+    }
+
+    fn checkout_ready_measured(
         &self,
         site: Site,
-        semantic: bool,
+        refusal: &mut Refusal,
     ) -> super::CheckoutResult<PoolConnection<Postgres>> {
         use super::{CheckoutOutcome, CheckoutResult, HolderBusy};
         if pass_issuance_deadline().is_some_and(|deadline| TokioInstant::now() >= deadline) {
+            note_holder_use(None);
             return CheckoutResult::from_outcome(CheckoutOutcome::Busy(HolderBusy::deadline()));
         }
         if holder_queue::is_background() {
-            return self.checkout_background_ready(site, semantic);
+            return self.checkout_background_measured(site, refusal);
         }
+        *refusal = Refusal::QueueLock;
         let owner = holder_queue::current_owner();
         let now = Instant::now();
         let Ok(mut queue) = self.holder_queue.lock() else {
@@ -1903,18 +2439,30 @@ impl DurabilityRoot {
         };
         note_holder_contention(false);
         let reserved = queue.turn(owner, TokioInstant::now()) == Turn::Kept;
+        *refusal = if reserved {
+            Refusal::OlderTicket
+        } else {
+            Refusal::ForegroundPriority
+        };
         if !reserved
-            && let Some((holder, tracked)) = self
-                .holder_priority
-                .foreground_checkout(now, || self.checkout_idle_holder(site, semantic))
+            && let Some((holder, tracked)) = self.holder_priority.foreground_checkout(now, || {
+                let holder = self.checkout_idle_holder(site);
+                if holder.is_none() {
+                    *refusal = self.pool_refusal();
+                }
+                holder
+            })
         {
+            queue.taken();
             queue.served(owner);
             drop(queue);
             record_checkout(site, tracked.since, tracked.trace);
             return CheckoutResult::from_outcome(CheckoutOutcome::Acquired(holder));
         }
+        self.write_lanes.alone_refused();
         let kept = self.pool.num_idle() > 0;
-        if !self.pool.is_closed() && (reserved || !self.holder_priority.foreground_can_attempt(now)) {
+        if !self.pool.is_closed() && (reserved || !self.holder_priority.foreground_can_attempt(now))
+        {
             note_holder_contention(true);
         }
         queue.refused(owner, TokioInstant::now());
@@ -1923,7 +2471,14 @@ impl DurabilityRoot {
         if !kept {
             self.request_ready();
         }
-        record_refused_checkout(&self.holder_owner, site);
+        let unowned = if reserved {
+            "reserved_for_older_owner"
+        } else if !self.holder_priority.foreground_can_attempt(now) {
+            "reserved_for_background"
+        } else {
+            self.unowned_state()
+        };
+        record_refused_checkout(&self.holder_owner, site, unowned);
         CheckoutResult::from_outcome(if self.pool.is_closed() {
             CheckoutOutcome::Failed(DurabilityError::RootTaskFailed)
         } else {
@@ -1932,30 +2487,28 @@ impl DurabilityRoot {
         })
     }
 
-    fn checkout_idle_holder(
-        &self,
-        site: Site,
-        semantic: bool,
-    ) -> Option<(PoolConnection<Postgres>, HolderOwner)> {
-        let mut current = self.holder_owner.lock().ok()?;
-        let connection = self.pool.try_acquire();
-        note_holder_contention(connection.is_none() && current.is_some() && !self.pool.is_closed());
-        let mut connection = connection?;
-        let mut checkout = self.record_holder_checkout(&mut current, site, false);
-        checkout.recover = semantic.then(|| self.clone());
-        let owner = checkout.owner;
-        connection.oteryn_track_checkout(checkout);
-        Some((connection, owner))
+    /// Why a holder that no pass has can still not be taken.
+    fn unowned_state(&self) -> &'static str {
+        if self.write_lanes.has_holder() {
+            "shared_group"
+        } else if self.recovery.validated.load(Ordering::Acquire) == 0 || self.pool.size() == 0 {
+            self.recovery.step()
+        } else {
+            "returning"
+        }
     }
 
-    fn record_holder_checkout(
-        &self,
-        current: &mut Option<HolderOwner>,
-        site: Site,
-        maintenance: bool,
-    ) -> HolderCheckout {
+    fn checkout_idle_holder(&self, site: Site) -> Option<(PoolConnection<Postgres>, HolderOwner)> {
+        let mut current = self.holder_owner.lock().ok()?;
+        let generation = self.recovery.validated.load(Ordering::Acquire);
+        let connection = (generation != 0).then(|| self.pool.try_acquire()).flatten();
+        note_holder_contention(connection.is_none() && current.is_some() && !self.pool.is_closed());
+        let mut connection = connection?;
+        note_issued_pass();
+        note_holder_use(Some(site));
         static NEXT_CHECKOUT: AtomicU64 = AtomicU64::new(0);
         let owner = HolderOwner {
+            generations: holder_generations(),
             id: NEXT_CHECKOUT.fetch_add(1, Ordering::Relaxed),
             key: holder_queue::current_owner(),
             site,
@@ -1963,14 +2516,21 @@ impl DurabilityRoot {
             trace: holder_trace(),
         };
         *current = Some(owner);
-        HolderCheckout {
+        self.recovery.checked_out(owner.id);
+        let mut checkout = HolderCheckout {
             owner,
             slot: Arc::clone(&self.holder_owner),
             queue: Arc::clone(&self.holder_queue),
-            returned: Arc::clone(&self.holder_returned),
-            maintenance,
-            recover: None,
-        }
+            recovery: Arc::clone(&self.recovery),
+            generation,
+            disposition: PoolConnectionReturnDisposition::NoEvidence,
+            pool: self.pool.clone(),
+        };
+        connection.oteryn_track_checkout(move |disposition| {
+            checkout.disposition = disposition;
+            drop(checkout);
+        });
+        Some((connection, owner))
     }
 
     /// Current checkout or idle reservation proves contention at an unissued checkout.
@@ -2014,7 +2574,8 @@ impl DurabilityRoot {
                 queue_now.duration_since(since).as_millis()
             ));
         }
-        (!self.holder_priority.foreground_can_attempt(now)).then(|| "scheduled background turn".into())
+        (!self.holder_priority.foreground_can_attempt(now))
+            .then(|| "scheduled background turn".into())
     }
 
     /// Takes the current owner's place in the holder queue after a refused checkout that it
@@ -2024,13 +2585,42 @@ impl DurabilityRoot {
         self.holder_waiter_by(TokioInstant::now() + ROOT_RECOVERY_WINDOW)
     }
 
+    /// Observe the next refused Premium checkout from a test producer.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn probe_premium_checkout_for_test(&self) -> Arc<Notify> {
+        let probe = Arc::new(Notify::new());
+        if let Ok(mut slot) = self.premium_checkout_probe.lock() {
+            *slot = Some(Arc::clone(&probe));
+        }
+        probe
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub(super) fn notify_premium_checkout_wait(&self) {
+        if let Ok(mut slot) = self.premium_checkout_probe.lock()
+            && let Some(probe) = slot.take()
+        {
+            probe.notify_one();
+        }
+    }
+
+    pub(super) fn premium_checkout_attempt(&self, attempt: u32, waited: Duration, ready: bool) {
+        use oteryn_error_codes::{FieldValue, Level, Line};
+        let line = Line::new(Level::Debug, "durability", "premium_checkout_attempt")
+            .field("attempt", FieldValue::U64(u64::from(attempt)))
+            .field("checkout_owner", FieldValue::Owned(self.holder_owner_description().unwrap_or_else(|| "none".to_owned())))
+            .field("waited_ms", millis(waited))
+            .field("ready", FieldValue::Token(if ready { "true" } else { "false" }));
+        oteryn_error_codes::emit(DIAGNOSTIC_PROCESS, &line);
+    }
+
     /// Reserve the holder only through this operation's remaining budget.
     pub fn holder_waiter_by(&self, deadline: TokioInstant) -> Option<HolderWaiter> {
         if holder_wait_forbidden() || holder_queue::is_background() {
             return None;
         }
         let deadline = holder_deadline().map_or(deadline, |outer| outer.min(deadline));
-        HolderWaiter::enqueue(&self.holder_queue, &self.holder_returned, deadline)
+        HolderWaiter::enqueue(&self.holder_queue, &self.recovery.readiness, deadline)
     }
 
     /// A FIFO head must not reserve the holder against an owner it waits for.
@@ -2041,15 +2631,15 @@ impl DurabilityRoot {
     /// A nested retry can use its outer owner's ticket. At queue capacity a
     /// new foreground waiter refuses promptly instead of polling without one.
     pub fn has_holder_waiter(&self) -> bool {
-        self.holder_queue.lock().is_ok_and(|queue| {
-            queue.notification(holder_queue::current_owner()).is_some()
-        })
+        self.holder_queue
+            .lock()
+            .is_ok_and(|queue| queue.notification(holder_queue::current_owner()).is_some())
     }
 
     /// Waits for the retry of a step that found the holder busy, for an owner holding a
     /// [`HolderWaiter`]. When the holder is idle and this owner is the oldest refused owner
-    /// still waiting, the retry starts at once; later owners are refused meanwhile, so it takes
-    /// the holder ahead of them however slow its path back to the checkout is. A holder checked
+    /// still waiting, the retry starts at once; later owners are refused for a short while, so it
+    /// takes the holder ahead of them on its way back to the checkout. A holder checked
     /// out, or kept idle for an older owner, is waited for; once it is free without being this
     /// owner's turn, the retry starts no earlier than `earliest`. An idle holder
     /// that this owner does not wait for, before any wait, means the step failed for another
@@ -2092,7 +2682,7 @@ impl DurabilityRoot {
             .lock()
             .ok()
             .and_then(|queue| queue.notification(owner))
-            .unwrap_or_else(|| Arc::clone(&self.holder_returned));
+            .unwrap_or_else(|| Arc::clone(&self.recovery.readiness));
         let mut waited = false;
         loop {
             let mut returned = std::pin::pin!(ready.notified());
@@ -2131,125 +2721,14 @@ impl DurabilityRoot {
             .map_or(Turn::Kept, |queue| queue.turn(owner, TokioInstant::now()))
     }
 
-    /// Consume at most one coalesced demand and run one bounded maintenance window.
-    ///
-    /// Ordinary readiness demand authorizes one bounded window. A completed
-    /// retraction remains pending until a window observes its replacement.
+    /// Ask the worker to establish readiness within the caller's budget.
+    /// Establish this root's own holder within the recovery window. This is root
+    /// maintenance, not a wait for another owner's busy holder, so a caller under
+    /// a no-holder-wait permit can still bring up a fresh root (as on `main`).
     pub async fn maintain_ready_once(&self) -> Result<bool, DurabilityError> {
-        match &self.runtime {
-            RootRuntime::Dedicated(_) => {
-                let root = self.clone();
-                await_root_task(
-                    self.spawn_task(async move { root.maintain_ready_once_inner().await }),
-                )
-                .await
-            }
-            #[cfg(any(test, feature = "test-support"))]
-            RootRuntime::OwnedTestFixture { .. } => {
-                let root = self.clone();
-                await_root_task(
-                    self.spawn_task(async move { root.maintain_ready_once_inner().await }),
-                )
-                .await
-            }
-            #[cfg(any(test, feature = "test-support"))]
-            RootRuntime::AmbientTestFixture { .. } => self.maintain_ready_once_inner().await,
-        }
-    }
-
-    async fn maintain_ready_once_inner(&self) -> Result<bool, DurabilityError> {
-        let _maintenance = self.maintenance.lock().await;
-        let retired = self.retired_demand.load(Ordering::Acquire);
-        if !self.ready_demand.swap(false, Ordering::AcqRel) && retired == 0 {
-            return Ok(self.pool.num_idle() > 0);
-        }
-        let result = self.maintain_holder(retired != 0).await;
-        if matches!(result, Ok(true)) {
-            // A concurrent, later retraction must stay pending.
-            let _ = self.retired_demand.compare_exchange(
-                retired,
-                0,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            );
-        }
-        result
-    }
-
-    async fn maintain_holder(&self, retired: bool) -> Result<bool, DurabilityError> {
-        let ordinary = Instant::now() + ROOT_RECOVERY_WINDOW;
-        let deadline = if retired {
-            ordinary
-        } else {
-            holder_deadline().map_or(ordinary, |deadline| ordinary.min(deadline.into_std()))
-        };
-        // NBHOG-2: a live holder that a pass has checked out needs no re-establishment.
-        // Waiting for it in `acquire()` would queue on the pool's fair semaphore: every
-        // non-blocking `try_acquire_ready` then fails until this window has taken the returned
-        // holder for its schema check, so each refused checkout, which re-arms the demand,
-        // starves the next one. Wait for the return without queueing, then take it as before.
-        while self.pool.size() > 0 && self.pool.num_idle() == 0 {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                self.report_stuck_holder();
-                return Err(DurabilityError::RootNotReady);
-            }
-            let _ = tokio::time::timeout(
-                remaining.min(HOLDER_RETURN_POLL),
-                self.holder_returned.notified(),
-            )
-            .await;
-        }
-        // A live holder that is idle again needs no re-establishment, so it gets no schema
-        // check either: taking it here would only hand the returned holder to this window
-        // instead of the owner whose refused checkout raised the demand. Under steady use every
-        // refusal did so, and that owner then lost the holder on each return.
-        if self.pool.size() > 0 {
-            return Ok(true);
-        }
-        let fresh = self.pool.size() == 0;
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        let checkout = {
-            let mut current = self.holder_owner.lock().map_err(|_| DurabilityError::RootNotReady)?;
-            self.record_holder_checkout(&mut current, std::panic::Location::caller(), true)
-        };
-        let acquired = tokio::time::timeout(remaining, self.pool.acquire())
+        self.await_ready_within(TokioInstant::now() + ROOT_RECOVERY_WINDOW, false)
             .await
-            .map_err(|_| DurabilityError::RootNotReady)?;
-        let mut holder = match acquired {
-            Ok(holder) => holder,
-            Err(error) => return Err(DurabilityError::from(error)),
-        };
-        holder.oteryn_track_checkout(checkout);
-
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        let compatibility =
-            match tokio::time::timeout(remaining, schema::inspect_connection(&mut holder)).await {
-                Ok(Ok(compatibility)) => compatibility,
-                Ok(Err(error)) => {
-                    holder.close_on_drop();
-                    return Err(error);
-                }
-                Err(_) => {
-                    holder.close_on_drop();
-                    return Err(DurabilityError::RootNotReady);
-                }
-            };
-        if compatibility != SchemaCompatibility::Compatible {
-            holder.close_on_drop();
-            return Err(DurabilityError::SchemaIncompatible(compatibility));
-        }
-
-        match holder.return_to_pool_observed_until(deadline).await {
-            PoolConnectionReturnDisposition::ReturnedToIdle => {
-                if fresh {
-                    eprintln!("DURABILITY_ROOT_REESTABLISHED");
-                }
-                Ok(true)
-            }
-            PoolConnectionReturnDisposition::RetiredClosed
-            | PoolConnectionReturnDisposition::NoEvidence => Err(DurabilityError::RootNotReady),
-        }
+            .map(|()| true)
     }
 
     /// Names the pass that kept the holder through a whole recovery window (NBDIAG-4).
@@ -2274,7 +2753,10 @@ impl DurabilityRoot {
 
     #[must_use]
     pub fn is_ready(&self) -> bool {
-        self.pool.num_idle() > 0
+        let generation = self.recovery.validated.load(Ordering::Acquire);
+        generation != 0
+            && self.pool.num_idle() > 0
+            && self.recovery.validated.load(Ordering::Acquire) == generation
     }
 
     /// A readiness hint for a background retry outside its previous operation grant.
@@ -2303,14 +2785,16 @@ impl DurabilityRoot {
         if self.is_ready() {
             return true;
         }
-        tokio::time::timeout_at(TokioInstant::from_std(deadline), returned).await.is_ok()
+        tokio::time::timeout_at(TokioInstant::from_std(deadline), returned)
+            .await
+            .is_ok()
             && self.is_ready()
     }
 
     /// Subscribe before checking readiness. Returns published with `notify_waiters`
     /// are observable from creation of the future, before its first poll.
     pub fn holder_return_notification(&self) -> impl Future<Output = ()> + '_ {
-        self.holder_returned.notified()
+        self.recovery.readiness.notified()
     }
 
     /// Waits for the retry of a step that found the holder busy (NODEBOOT-1). The retry starts
@@ -2329,7 +2813,7 @@ impl DurabilityRoot {
             note_checkout_refusal();
             return;
         }
-        let mut returned = std::pin::pin!(self.holder_returned.notified());
+        let mut returned = std::pin::pin!(self.recovery.readiness.notified());
         returned.as_mut().enable();
         if self.is_ready() {
             tokio::time::sleep_until(latest).await;
@@ -2344,19 +2828,22 @@ impl DurabilityRoot {
 
     #[must_use]
     pub fn has_ready_demand(&self) -> bool {
-        self.ready_demand.load(Ordering::Acquire)
-            || self.retired_demand.load(Ordering::Acquire) != 0
+        !self.pool.is_closed()
+            && !self.is_ready()
+            && (self.recovery.validated.load(Ordering::Acquire) == 0
+                || self.pool.size() == 0
+                || self.recovery.requested.load(Ordering::Acquire))
     }
 
     /// Stable identity of this root shared by all of its clones.
     pub fn root_identity(&self) -> usize {
-        Arc::as_ptr(&self.maintenance) as usize
+        Arc::as_ptr(&self.recovery) as usize
     }
 
     /// Liveness of this root's identity; it expires only when every clone of
     /// the root is gone, so a reused identity is never mistaken for this root.
     pub fn root_liveness(&self) -> std::sync::Weak<dyn std::any::Any + Send + Sync> {
-        let liveness: Arc<dyn std::any::Any + Send + Sync> = self.maintenance.clone();
+        let liveness: Arc<dyn std::any::Any + Send + Sync> = self.recovery.clone();
         Arc::downgrade(&liveness)
     }
 
@@ -2373,7 +2860,7 @@ impl DurabilityRoot {
         }
     }
 
-    fn pass_deadline(&self) -> Duration {
+    pub(super) fn pass_deadline(&self) -> Duration {
         Duration::from_millis(self.pass_deadline_millis.load(Ordering::Acquire))
     }
 
@@ -2400,13 +2887,40 @@ impl DurabilityRoot {
 
     #[track_caller]
     pub fn checkout_background_semantic_pass(&self) -> super::CheckoutResult<IssuedSemanticPass> {
-        use super::{CheckoutOutcome, CheckoutResult};
         let caller = std::panic::Location::caller();
-        let deadline = match self.semantic_deadline() {
-            Ok(deadline) => deadline,
-            Err(error) => return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error)),
+        self.checkout_background_semantic_pass_at(caller, None)
+    }
+
+    /// Apply an earlier deadline while retaining background holder arbitration.
+    #[track_caller]
+    pub fn checkout_background_semantic_pass_by(
+        &self,
+        deadline: TokioInstant,
+    ) -> super::CheckoutResult<IssuedSemanticPass> {
+        let caller = std::panic::Location::caller();
+        self.checkout_background_semantic_pass_at(caller, Some(deadline))
+    }
+
+    fn checkout_background_semantic_pass_at(
+        &self,
+        caller: Site,
+        budget: Option<TokioInstant>,
+    ) -> super::CheckoutResult<IssuedSemanticPass> {
+        use super::{CheckoutOutcome, CheckoutResult};
+        let now = TokioInstant::now();
+        let deadline = match budget {
+            Some(budget) if budget <= now => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Failed(
+                    DurabilityError::RootPassDeadlineExceeded,
+                ));
+            }
+            Some(budget) => bounded_pass_deadline(now, self.pass_deadline(), budget),
+            None => match self.semantic_deadline() {
+                Ok(deadline) => deadline,
+                Err(error) => return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error)),
+            },
         };
-        let holder = match self.checkout_background_ready(caller, true).checkout_outcome() {
+        let holder = match self.checkout_background_ready(caller).checkout_outcome() {
             CheckoutOutcome::Acquired(holder) => holder,
             CheckoutOutcome::Busy(busy) => {
                 return CheckoutResult::from_outcome(CheckoutOutcome::Busy(busy));
@@ -2418,38 +2932,72 @@ impl DurabilityRoot {
         let issued = Instant::now();
         CheckoutResult::from_outcome(CheckoutOutcome::Acquired(IssuedSemanticPass {
             runtime: self.runtime.clone(),
+            recovery: Arc::clone(&self.recovery),
             holder,
             deadline,
+            budget: PassBudget {
+                pass: self.pass_deadline(),
+                end: None,
+            },
             owner: PassOwner::new(caller, issued),
+            lane: None,
         }))
     }
 
     fn checkout_background_ready(
         &self,
         caller: Site,
-        semantic: bool,
+    ) -> super::CheckoutResult<PoolConnection<Postgres>> {
+        self.checkout_background_measured(caller, &mut Refusal::Deadline)
+    }
+    fn pool_refusal(&self) -> Refusal {
+        if self.pool.size() == 0 || self.pool.is_closed() {
+            Refusal::NoLiveHolder
+        } else {
+            Refusal::HolderBusy
+        }
+    }
+    fn checkout_background_measured(
+        &self,
+        caller: Site,
+        refusal: &mut Refusal,
     ) -> super::CheckoutResult<PoolConnection<Postgres>> {
         use super::{CheckoutOutcome, CheckoutResult, HolderBusy};
+        *refusal = Refusal::ForegroundPriority;
         note_holder_contention(false);
-        let outcome = self.holder_priority
+        let outcome = self
+            .holder_priority
             .background(Instant::now(), ROOT_RECOVERY_WINDOW, || {
                 // Priority already granted this operation its fairness turn. The ticket
                 // queue must not reserve an idle holder against that grant.
-                let holder = self.checkout_idle_holder(caller, semantic);
+                let holder = self.checkout_idle_holder(caller);
                 if holder.is_none() {
+                    *refusal = self.pool_refusal();
                     self.request_ready();
                 }
                 holder
             })
             .map(|(holder, owner)| {
+                if let Ok(mut queue) = self.holder_queue.lock() {
+                    queue.taken();
+                }
                 record_checkout(caller, owner.since, owner.trace);
                 CheckoutOutcome::Acquired(holder)
             })
             .unwrap_or_else(|| {
-                if !self.pool.is_closed() && !self.holder_priority.background_can_attempt(Instant::now()) {
+                if !self.pool.is_closed()
+                    && !self.holder_priority.background_can_attempt(Instant::now())
+                {
                     note_holder_contention(true);
                 }
-                record_refused_checkout(&self.holder_owner, caller);
+                self.write_lanes.alone_refused();
+                let foreground = !self.holder_priority.background_can_attempt(Instant::now());
+                let unowned = if foreground {
+                    "reserved_for_foreground"
+                } else {
+                    self.unowned_state()
+                };
+                record_refused_checkout(&self.holder_owner, caller, unowned);
                 if self.pool.is_closed() {
                     CheckoutOutcome::Failed(DurabilityError::RootTaskFailed)
                 } else {
@@ -2465,7 +3013,10 @@ impl DurabilityRoot {
         self.try_issue_semantic_pass_at(std::panic::Location::caller())
     }
 
-    fn try_issue_semantic_pass_at(&self, caller: Site) -> Result<IssuedSemanticPass, DurabilityError> {
+    fn try_issue_semantic_pass_at(
+        &self,
+        caller: Site,
+    ) -> Result<IssuedSemanticPass, DurabilityError> {
         Self::legacy_checkout(self.checkout_semantic_pass_at(caller))
     }
 
@@ -2474,13 +3025,49 @@ impl DurabilityRoot {
         self.checkout_semantic_pass_at(std::panic::Location::caller())
     }
 
+    #[track_caller]
+    pub(super) fn try_issue_tagged_semantic_pass(
+        &self,
+        tag: Tag,
+    ) -> Result<IssuedSemanticPass, DurabilityError> {
+        self.issue_tagged_semantic_pass(tag, std::panic::Location::caller())
+    }
+    pub(super) fn issue_tagged_semantic_pass(
+        &self,
+        tag: Tag,
+        caller: Site,
+    ) -> Result<IssuedSemanticPass, DurabilityError> {
+        let start = Instant::now();
+        let mut reason = Refusal::Deadline;
+        match Self::legacy_checkout(self.checkout_semantic_measured(caller, &mut reason)) {
+            Ok(mut pass) => {
+                pass.owner.measurement =
+                    Some(Hold::new(tag, pass.owner.issued.duration_since(start)));
+                Ok(pass)
+            }
+            Err(error) => {
+                holder_metrics::refused(tag, start.elapsed(), reason);
+                Err(error)
+            }
+        }
+    }
     fn checkout_semantic_pass_at(&self, caller: Site) -> super::CheckoutResult<IssuedSemanticPass> {
+        self.checkout_semantic_measured(caller, &mut Refusal::Deadline)
+    }
+    fn checkout_semantic_measured(
+        &self,
+        caller: Site,
+        reason: &mut Refusal,
+    ) -> super::CheckoutResult<IssuedSemanticPass> {
         use super::{CheckoutOutcome, CheckoutResult};
         let deadline = match self.semantic_deadline() {
             Ok(deadline) => deadline,
             Err(error) => return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error)),
         };
-        let holder = match self.checkout_ready_at(caller, true).checkout_outcome() {
+        let holder = match self
+            .checkout_ready_measured(caller, reason)
+            .checkout_outcome()
+        {
             CheckoutOutcome::Acquired(holder) => holder,
             CheckoutOutcome::Busy(busy) => {
                 return CheckoutResult::from_outcome(CheckoutOutcome::Busy(busy));
@@ -2492,9 +3079,15 @@ impl DurabilityRoot {
         let issued = Instant::now();
         CheckoutResult::from_outcome(CheckoutOutcome::Acquired(IssuedSemanticPass {
             runtime: self.runtime.clone(),
+            recovery: Arc::clone(&self.recovery),
             holder,
             deadline,
+            budget: PassBudget {
+                pass: self.pass_deadline(),
+                end: None,
+            },
             owner: PassOwner::new(caller, issued),
+            lane: None,
         }))
     }
 
@@ -2521,18 +3114,23 @@ impl DurabilityRoot {
         if deadline <= now {
             return Err(DurabilityError::RootPassDeadlineExceeded);
         }
-        let holder = Self::legacy_checkout(self.checkout_ready_at(caller, true))?;
+        let holder = Self::legacy_checkout(self.checkout_ready_at(caller))?;
         Ok(IssuedSemanticPass {
             runtime: self.runtime.clone(),
+            recovery: Arc::clone(&self.recovery),
             holder,
             deadline: bounded_pass_deadline(now, self.pass_deadline(), deadline),
+            budget: PassBudget {
+                pass: self.pass_deadline(),
+                end: Some(deadline),
+            },
             owner: PassOwner::new(caller, issued),
+            lane: None,
         })
     }
     fn semantic_deadline(&self) -> Result<TokioInstant, DurabilityError> {
         Ok(TokioInstant::now() + self.pass_deadline())
     }
-
 }
 
 /// The earlier of the ordinary pass deadline from `now` and an explicit pass budget.
@@ -2555,10 +3153,76 @@ where
 
 pub struct IssuedSemanticPass {
     runtime: RootRuntime,
+    recovery: Arc<HolderRecovery>,
     holder: PoolConnection<Postgres>,
     deadline: TokioInstant,
+    /// What a pass on this holder may take, so a second pass gets its own deadline.
+    budget: PassBudget,
     /// When the holder was checked out, and by which call site (NBDIAG-3, NBDIAG-4).
     owner: PassOwner,
+    /// The owners of a pass on a write lane; `None` on the holder.
+    lane: Option<Arc<LanePass>>,
+}
+
+#[derive(Clone, Copy)]
+struct PassBudget {
+    pass: Duration,
+    /// The explicit operation budget of [`DurabilityRoot::try_issue_semantic_pass_by`].
+    end: Option<TokioInstant>,
+}
+
+impl PassBudget {
+    fn deadline(self) -> TokioInstant {
+        let now = TokioInstant::now();
+        self.end.map_or(now + self.pass, |end| {
+            bounded_pass_deadline(now, self.pass, end)
+        })
+    }
+}
+
+/// The second and last pass on a holder kept by [`IssuedSemanticPass::run_then_keep`].
+/// It runs one operation or releases the holder; it cannot keep the holder again.
+#[must_use = "run the second operation or release the holder"]
+pub(super) struct FinalSemanticPass(IssuedSemanticPass);
+
+impl FinalSemanticPass {
+    pub(super) async fn run<T, F>(self, operation: F) -> Result<T, DurabilityError>
+    where
+        T: Send,
+        F: for<'a> FnOnce(
+                &'a mut PoolConnection<Postgres>,
+                TokioInstant,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
+            + Send,
+    {
+        self.0.run(operation).await
+    }
+
+    pub(super) async fn run_with_context<T, C, F>(
+        self,
+        context: &mut C,
+        operation: F,
+    ) -> Result<T, DurabilityError>
+    where
+        T: Send,
+        C: Send,
+        F: for<'a> FnOnce(
+                &'a mut PoolConnection<Postgres>,
+                TokioInstant,
+                &'a mut C,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
+            + Send,
+    {
+        self.0.run_with_context(context, operation).await
+    }
+
+    /// Return the holder when the first operation already answered the command.
+    pub(super) async fn release(mut self) -> Result<(), DurabilityError> {
+        self.0.owner.finished = true;
+        self.0.return_result(Ok(())).await
+    }
 }
 
 /// A completed operation whose holder still needs an observed pool return.
@@ -2579,8 +3243,12 @@ impl<T> SemanticPassReturn<T> {
 
     pub(super) async fn finish_receipted_write(self) -> Result<T, DurabilityError> {
         let cleanup_result = match &self.result {
-            Err(DurabilityError::CommitOutcomeUnknown) => Err(DurabilityError::CommitOutcomeUnknown),
-            Err(DurabilityError::RootPassDeadlineExceeded) => Err(DurabilityError::RootPassDeadlineExceeded),
+            Err(DurabilityError::CommitOutcomeUnknown) => {
+                Err(DurabilityError::CommitOutcomeUnknown)
+            }
+            Err(DurabilityError::RootPassDeadlineExceeded) => {
+                Err(DurabilityError::RootPassDeadlineExceeded)
+            }
             _ => Ok(()),
         };
         let _ = self.pass.return_result(cleanup_result).await;
@@ -2623,6 +3291,54 @@ impl IssuedSemanticPass {
         .await
     }
 
+    /// Run a pass that only reads as its own task.
+    ///
+    /// A pass driven inside its caller's task sends each statement only when that task is polled
+    /// again. The Channel's task also computes creature turns, so the one holder stood idle
+    /// between two statements. As its own task the read keeps the holder for its statements only.
+    /// It goes on when the caller is cancelled and then keeps the holder until it ends, at most
+    /// until its pass deadline. A write, whose outcome the caller has to learn, must not use it.
+    pub(super) async fn run_read_as_task<T, F>(self, operation: F) -> Result<T, DurabilityError>
+    where
+        T: Send + 'static,
+        F: for<'a> FnOnce(
+                &'a mut PoolConnection<Postgres>,
+                TokioInstant,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
+            + Send
+            + 'static,
+    {
+        let runtime = self.runtime.clone();
+        let periodic = PERIODIC_LOCK_BUDGET.try_with(|()| ()).is_ok();
+        let read = HOLDER_USE.scope(std::cell::Cell::default(), async move {
+            let read = self.run(operation);
+            let result = if periodic {
+                PERIODIC_LOCK_BUDGET.scope((), read).await
+            } else {
+                read.await
+            };
+            Ok((result, HOLDER_USE.with(std::cell::Cell::get)))
+        });
+        #[cfg(any(test, feature = "test-support"))]
+        let (read, stall) = carry_commit_faults(read);
+        let read = match holder_trace() {
+            Some(trace) => runtime.spawn(HOLDER_TRACE.scope(trace, read)),
+            None => runtime.spawn(read),
+        };
+        let (result, used) = await_root_task(read).await?;
+        #[cfg(any(test, feature = "test-support"))]
+        if let Ok(Some(stall)) = stall.lock().map(|mut stall| stall.take()) {
+            let _ = STALL_COMMIT_RESPONSE.try_with(|caller| caller.set(stall));
+        }
+        // The caller counted the checkout; its attempt also needs how the pass ended.
+        update_holder_use(|attempt| {
+            attempt.commits = attempt.commits.saturating_add(used.commits);
+            attempt.read_commits = attempt.read_commits.saturating_add(used.read_commits);
+        });
+        result
+    }
+
     /// Keep borrowed real owner context scoped to this existing bounded pass.
     /// The context is an input borrow, not a captured 'static controller or a
     /// copied authority. Holder acquisition, deadline, unknown-COMMIT handling
@@ -2643,7 +3359,54 @@ impl IssuedSemanticPass {
                 -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
             + Send,
     {
-        self.run_before_pool_return(context, operation).await.finish().await
+        self.run_before_pool_return(context, operation)
+            .await
+            .finish()
+            .await
+    }
+
+    /// This pass as the last one on its holder, for an owner that takes either.
+    pub(super) fn last(self) -> FinalSemanticPass {
+        FinalSemanticPass(self)
+    }
+
+    /// Commit a first operation and keep the holder for exactly one more pass.
+    ///
+    /// For work that commits a retry charge before the write it pays for: without
+    /// this, a waiter takes the holder between the two passes, the write is refused
+    /// and the charge is spent on an attempt that never started. Each pass has its
+    /// own full deadline, so a holder waiter now waits at most for both passes.
+    /// A refusal or an error of the first operation returns the holder as `run` does.
+    /// When the connection dies between the passes, the second one fails as
+    /// unavailable and the committed charge stays spent.
+    pub(super) async fn run_then_keep<T, E, C, F>(
+        self,
+        context: &mut C,
+        operation: F,
+    ) -> Result<Result<(T, FinalSemanticPass), E>, DurabilityError>
+    where
+        T: Send,
+        E: Send,
+        C: Send,
+        F: for<'a> FnOnce(
+                &'a mut PoolConnection<Postgres>,
+                TokioInstant,
+                &'a mut C,
+            ) -> Pin<
+                Box<dyn Future<Output = Result<Result<T, E>, DurabilityError>> + Send + 'a>,
+            > + Send,
+    {
+        let SemanticPassReturn { mut pass, result } =
+            self.run_before_pool_return(context, operation).await;
+        match result {
+            Ok(Ok(value)) => {
+                pass.deadline = pass.budget.deadline();
+                pass.owner.finished = false;
+                Ok(Ok((value, FinalSemanticPass(pass))))
+            }
+            Ok(Err(refusal)) => pass.return_result(Ok(Err(refusal))).await,
+            Err(error) => pass.return_result(Err(error)).await,
+        }
     }
 
     /// Lets an owner release volatile guards before observing SQLx's return ping.
@@ -2663,20 +3426,40 @@ impl IssuedSemanticPass {
                 -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
             + Send,
     {
-        let result = match tokio::time::timeout_at(
+        // Dropped before the holder when this pass is cancelled inside its operation.
+        let unsettled = self.lane.as_ref().map_or_else(
+            || holder_recovery::UnsettledWrites::new(&self.recovery),
+            holder_recovery::UnsettledWrites::lane,
+        );
+        let keys = self.lane.as_ref().map(|lane| lane.keys());
+        let future = tokio::time::timeout_at(
             self.deadline,
-            operation(&mut self.holder, self.deadline, context),
-        )
-        .await
-        {
+            pass_locks::owned(keys, operation(&mut self.holder, self.deadline, context)),
+        );
+        let completed = if let Some(hold) = &mut self.owner.measurement {
+            hold.dispatch = self.owner.issued.elapsed();
+            hold.observe(future).await
+        } else {
+            future.await
+        };
+        let result = match completed {
             Ok(result) => result,
             Err(_) => Err(DurabilityError::RootPassDeadlineExceeded),
         };
+        if !matches!(
+            result,
+            Err(DurabilityError::CommitOutcomeUnknown | DurabilityError::RootPassDeadlineExceeded)
+        ) {
+            unsettled.settled();
+        }
         self.owner.finished = true;
         SemanticPassReturn { pass: self, result }
     }
 
-    async fn return_result<T>(mut self, result: Result<T, DurabilityError>) -> Result<T, DurabilityError> {
+    async fn return_result<T>(
+        mut self,
+        result: Result<T, DurabilityError>,
+    ) -> Result<T, DurabilityError> {
         let held = self.owner.issued.elapsed();
         let deadline_exceeded = matches!(&result, Err(DurabilityError::RootPassDeadlineExceeded));
         if deadline_exceeded || held >= SLOW_PASS_REPORT {
@@ -2695,14 +3478,38 @@ impl IssuedSemanticPass {
                 "DURABILITY_PASS_RETIRED caller={} reason=commit_outcome_unknown",
                 self.owner.caller
             );
-            self.holder.close_on_drop();
-            drop(self.holder);
+            // The holder stays checked out until the drain below closes it, so the
+            // root is neither ready nor empty meanwhile: record recovery demand now.
+            if self.lane.is_none() {
+                self.recovery.requested.store(true, Ordering::Release);
+            }
+            let mut holder = self.holder;
+            let _runtime_guard = self.runtime.handle().map(tokio::runtime::Handle::enter);
+            drop(oteryn_task_supervisor::spawn_lifecycle_supervised(
+                "durability-holder-ambiguous-return",
+                None,
+                async move {
+                    // Drain a surviving transport without exposing this holder again.
+                    // Dropping an unresponsive socket leaves PostgreSQL to finish COMMIT.
+                    holder.close_on_drop();
+                    let deadline = TokioInstant::now() + DB_PASS_DEADLINE;
+                    let _ = tokio::time::timeout_at(deadline, async {
+                        let _ = sqlx::Connection::ping(&mut *holder).await;
+                        let _ = holder.close().await;
+                    })
+                    .await;
+                },
+            ));
             return result;
         }
 
         // SQLx takes a system-clock deadline, so transfer only the remaining budget.
-        let release_deadline =
-            Instant::now() + self.deadline.saturating_duration_since(TokioInstant::now());
+        let release_deadline = Instant::now()
+            + self
+                .deadline
+                .saturating_duration_since(TokioInstant::now())
+                .max(HOLDER_RELEASE_FLOOR);
+        let started = Instant::now();
         let cleanup = self.holder.return_to_pool_observed_until(release_deadline);
         let returned = {
             let _runtime_guard = self.runtime.handle().map(tokio::runtime::Handle::enter);
@@ -2712,10 +3519,11 @@ impl IssuedSemanticPass {
                 cleanup,
             )
         };
-        match returned
-            .await
-            .map_err(|_| DurabilityError::RootTaskFailed)?
-        {
+        let disposition = returned.await;
+        if let Some(hold) = &mut self.owner.measurement {
+            hold.return_time = started.elapsed();
+        }
+        match disposition.map_err(|_| DurabilityError::RootTaskFailed)? {
             PoolConnectionReturnDisposition::ReturnedToIdle => result,
             PoolConnectionReturnDisposition::RetiredClosed => {
                 eprintln!(
@@ -2736,10 +3544,27 @@ impl IssuedSemanticPass {
 }
 
 pub async fn begin_semantic_transaction<'a>(
-    holder: &'a mut PoolConnection<Postgres>,
+    holder: &'a mut sqlx::PgConnection,
     deadline: TokioInstant,
 ) -> Result<Transaction<'a, Postgres>, DurabilityError> {
     begin_transaction(holder, deadline, None).await
+}
+
+/// Scheduled work yields on SQL locks while retaining its fences.
+pub(super) async fn begin_background_sensitive_transaction<'a>(
+    holder: &'a mut PoolConnection<Postgres>,
+    deadline: TokioInstant,
+) -> Result<Transaction<'a, Postgres>, DurabilityError> {
+    let transaction = begin_semantic_transaction(holder, deadline);
+    if is_background_holder() {
+        PERIODIC_LOCK_BUDGET.scope((), transaction).await
+    } else {
+        transaction.await
+    }
+}
+
+pub(super) fn is_background_holder() -> bool {
+    holder_queue::is_background()
 }
 
 /// Advisory observations use one consistent snapshot and cannot acquire mutation locks.
@@ -2796,8 +3621,8 @@ pub(super) async fn bound_periodic_lock_wait(
     Ok(())
 }
 
-pub(super) async fn begin_transaction<'a>(
-    holder: &'a mut PoolConnection<Postgres>,
+pub async fn begin_transaction<'a>(
+    holder: &'a mut sqlx::PgConnection,
     deadline: TokioInstant,
     begin_sql: Option<&'static str>,
 ) -> Result<Transaction<'a, Postgres>, DurabilityError> {
@@ -2819,13 +3644,14 @@ pub(super) async fn begin_transaction<'a>(
 
         let mut transaction = tokio::time::timeout_at(deadline, async {
             if let Some(sql) = begin_sql {
-                sqlx::Connection::begin_with(&mut **holder, sql).await
+                holder.begin_with(sql).await
             } else {
                 holder.begin().await
             }
         })
-            .await
-            .map_err(|_| DurabilityError::RootPassDeadlineExceeded)??;
+        .await
+        .map_err(|_| DurabilityError::RootPassDeadlineExceeded)??;
+        pass_locks::transaction_began();
 
         let remaining = deadline.saturating_duration_since(TokioInstant::now());
         if remaining.is_zero() {
@@ -2845,13 +3671,25 @@ pub(super) async fn begin_transaction<'a>(
         };
         tokio::time::timeout_at(
             deadline,
+            // Bound the whole transaction, COMMIT included, here and only here: a
+            // caller's transaction_timeout no longer than the pass deadline keeps its
+            // timer from BEGIN; otherwise the timer restarts (disable, then arm) at the
+            // pass deadline. The inner set_config runs first as the outer's argument.
             sqlx::query(
-                "SELECT set_config('transaction_timeout', $1, true), \
+                "SELECT set_config('transaction_timeout', CASE \
+                     WHEN set_config('transaction_timeout', CASE WHEN caller BETWEEN 1 AND $3 \
+                         THEN caller::text || 'ms' ELSE '0' END, true) IS NULL THEN NULL \
+                     WHEN caller BETWEEN 1 AND $3 THEN caller::text || 'ms' \
+                     ELSE $3::text || 'ms' END, true), \
                  set_config('statement_timeout', $1, true), \
-                 set_config('lock_timeout', $2, true)",
+                 set_config('idle_in_transaction_session_timeout', $1, true), \
+                 set_config('lock_timeout', $2, true) \
+                 FROM (SELECT setting::bigint AS caller FROM pg_catalog.pg_settings \
+                       WHERE name = 'transaction_timeout') AS current",
             )
             .bind(&timeout_value)
             .bind(lock_timeout)
+            .bind(i64::try_from(millis).map_err(|_| DurabilityError::RootPassDeadlineExceeded)?)
             .execute(&mut *transaction),
         )
         .await
@@ -2873,8 +3711,13 @@ fn postgres_lock_timeout_millis(
     pass_deadline: TokioInstant,
     now: TokioInstant,
 ) -> Result<u64, DurabilityError> {
-    u64::try_from(pass_deadline.saturating_duration_since(now).as_millis().max(1))
-        .map_err(|_| DurabilityError::RootPassDeadlineExceeded)
+    u64::try_from(
+        pass_deadline
+            .saturating_duration_since(now)
+            .as_millis()
+            .max(1),
+    )
+    .map_err(|_| DurabilityError::RootPassDeadlineExceeded)
 }
 
 /// Read a terminal command receipt with no row locks. A lookup projects
@@ -2923,23 +3766,28 @@ pub async fn commit_semantic_transaction(
     transaction: Transaction<'_, Postgres>,
     deadline: TokioInstant,
 ) -> Result<(), DurabilityError> {
-    commit_semantic_transaction_by(deadline, || async {
-        let _ = STORE_COMMAND_ISSUED.try_with(|(command, issued)| issued(*command));
-        #[cfg(any(test, feature = "test-support"))]
-        let store_command = STORE_COMMAND_ISSUED.try_with(|_| ()).is_ok();
-        #[cfg(any(test, feature = "test-support"))]
-        let transaction = if store_command {
-            wait_at_store_commit(transaction).await?
-        } else {
-            transaction
-        };
-        commit_transaction(transaction).await?;
-        #[cfg(any(test, feature = "test-support"))]
-        if store_command && LOSE_STORE_COMMIT_ACK.try_with(|armed| armed.replace(false)) == Ok(true) {
-            return Err(sqlx::Error::Io(std::io::ErrorKind::ConnectionReset.into()));
-        }
-        Ok(())
-    }).await
+    if TokioInstant::now() >= deadline {
+        return Err(DurabilityError::RootPassDeadlineExceeded);
+    }
+    // Store tracks an issued write attempt even if the server later rejects
+    // the transaction before COMMIT. The wire boundary has its own deadline.
+    let _ = STORE_COMMAND_ISSUED.try_with(|(command, issued)| issued(*command));
+    #[cfg(any(test, feature = "test-support"))]
+    let transaction = if STORE_COMMAND_ISSUED.try_with(|_| ()).is_ok() {
+        tokio::time::timeout_at(deadline, wait_at_store_commit(transaction))
+            .await
+            .map_err(|_| DurabilityError::RootPassDeadlineExceeded)??
+    } else {
+        transaction
+    };
+    commit_holder_transaction(transaction, deadline).await?;
+    #[cfg(any(test, feature = "test-support"))]
+    if STORE_COMMAND_ISSUED.try_with(|_| ()).is_ok()
+        && LOSE_STORE_COMMIT_ACK.try_with(|armed| armed.replace(false)) == Ok(true)
+    {
+        return Err(DurabilityError::CommitOutcomeUnknown);
+    }
+    Ok(())
 }
 
 /// Store retrieval observation shares the COMMIT deadline/issuance boundary.
@@ -2948,11 +3796,13 @@ pub(super) async fn commit_store_retrieval_transaction(
     deadline: TokioInstant,
     command: crate::foundation::CommandRef,
 ) -> Result<(), DurabilityError> {
-    commit_semantic_transaction_by(deadline, || async {
-        house_command_commit_issued(command);
-        let _ = STORE_COMMAND_ISSUED.try_with(|(command, issued)| issued(*command));
-        commit_transaction(transaction).await
-    }).await
+    if TokioInstant::now() >= deadline {
+        return Err(DurabilityError::RootPassDeadlineExceeded);
+    }
+    house_command_commit_issued(command);
+    let _ = STORE_COMMAND_ISSUED.try_with(|(command, issued)| issued(*command));
+    commit_holder_transaction(transaction, deadline).await?;
+    Ok(())
 }
 
 tokio::task_local! {
@@ -2966,7 +3816,9 @@ pub async fn observe_store_command_commit<F: Future>(
     issued: fn(crate::foundation::CommandRef),
     operation: F,
 ) -> F::Output {
-    STORE_COMMAND_ISSUED.scope((command, issued), operation).await
+    STORE_COMMAND_ISSUED
+        .scope((command, issued), operation)
+        .await
 }
 
 /// Observe the write boundary of the House command that owns this operation.
@@ -2981,7 +3833,10 @@ pub(super) fn house_command_commit_issued(command: crate::foundation::CommandRef
     let _ = HOUSE_COMMAND_ISSUED.try_with(|issued| issued(command));
 }
 
-pub(super) fn house_command_ordinal_issued(session: crate::foundation::GameSessionId, ordinal: u64) {
+pub(super) fn house_command_ordinal_issued(
+    session: crate::foundation::GameSessionId,
+    ordinal: u64,
+) {
     if let Ok(id) = crate::foundation::CommandId::new(ordinal) {
         house_command_commit_issued(crate::foundation::CommandRef::new(session, id));
     }
@@ -2993,15 +3848,31 @@ pub(super) async fn commit_semantic_read(
     transaction: Transaction<'_, Postgres>,
     deadline: TokioInstant,
 ) -> Result<(), DurabilityError> {
-    commit_semantic_transaction_by(deadline, || commit_transaction(transaction)).await
+    commit_holder_transaction(transaction, deadline).await?;
+    update_holder_use(|used| used.read_commits = used.read_commits.saturating_add(1));
+    Ok(())
 }
 
 #[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
-    static STALL_COMMIT_RESPONSE: std::cell::Cell<bool>;
+    static STALL_COMMIT_RESPONSE: std::cell::Cell<CommitStall>;
     static LOSE_COMMIT_TRANSPORT: Arc<AtomicBool>;
     static LOSE_STORE_COMMIT_ACK: std::cell::Cell<bool>;
     static STALL_FOOD_MINT_RESPONSE: std::cell::Cell<bool>;
+}
+
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    static PASSES: Arc<AtomicU64>;
+}
+
+/// Counts the root holder checkouts that `operation` makes on its own task. A pass that a
+/// spawned task takes is not counted, so a zero needs a cold control on the same path.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn observe_passes<F: Future>(operation: F) -> (F::Output, u64) {
+    let passes = Arc::new(AtomicU64::new(0));
+    let output = PASSES.scope(Arc::clone(&passes), operation).await;
+    (output, passes.load(Ordering::Relaxed))
 }
 
 /// Arm the Inbox delivery COMMIT only, excluding purchase receipt and mint preparation.
@@ -3026,14 +3897,42 @@ pub(super) async fn commit_food_mint_for_test<F: Future>(commit: F) -> F::Output
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Clone, Copy)]
+enum CommitStall {
+    EveryCommit { reached: bool },
+    After(usize),
+    Finished,
+}
+
 /// Withhold a successful COMMIT response until the pass deadline cancels it.
 /// The flag reports whether the operation reached the injected stall.
 #[cfg(any(test, feature = "test-support"))]
 pub async fn with_stalled_commit_response<F: Future>(operation: F) -> (F::Output, bool) {
+    with_commit_stall(CommitStall::EveryCommit { reached: false }, operation).await
+}
+
+/// Withhold one successful COMMIT response after `skip` ordinary commits.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_single_stalled_commit_response<F: Future>(
+    skip: usize,
+    operation: F,
+) -> (F::Output, bool) {
+    with_commit_stall(CommitStall::After(skip), operation).await
+}
+
+#[cfg(any(test, feature = "test-support"))]
+async fn with_commit_stall<F: Future>(stall: CommitStall, operation: F) -> (F::Output, bool) {
     STALL_COMMIT_RESPONSE
-        .scope(std::cell::Cell::new(false), async {
+        .scope(std::cell::Cell::new(stall), async {
             let result = operation.await;
-            (result, STALL_COMMIT_RESPONSE.with(std::cell::Cell::get))
+            let reached = STALL_COMMIT_RESPONSE.with(|stall| {
+                matches!(
+                    stall.get(),
+                    CommitStall::EveryCommit { reached: true } | CommitStall::Finished
+                )
+            });
+            (result, reached)
         })
         .await
 }
@@ -3082,8 +3981,47 @@ pub async fn with_store_commit_ack_loss<F: Future>(operation: F) -> (F::Output, 
 
 /// Inject a transport failure at the next armed COMMIT write boundary.
 #[cfg(any(test, feature = "test-support"))]
-pub async fn with_commit_transport_loss<F: Future>(armed: Arc<AtomicBool>, operation: F) -> F::Output {
+pub async fn with_commit_transport_loss<F: Future>(
+    armed: Arc<AtomicBool>,
+    operation: F,
+) -> F::Output {
     LOSE_COMMIT_TRANSPORT.scope(armed, operation).await
+}
+
+/// Takes the caller's armed COMMIT faults into a read that runs as its own task. The slot holds
+/// the state of the stall when the read ended, for the caller's own report.
+#[cfg(any(test, feature = "test-support"))]
+fn carry_commit_faults<F: Future>(
+    read: F,
+) -> (
+    impl Future<Output = F::Output>,
+    Arc<std::sync::Mutex<Option<CommitStall>>>,
+) {
+    let lose = LOSE_COMMIT_TRANSPORT.try_with(Arc::clone).ok();
+    let stall = STALL_COMMIT_RESPONSE.try_with(std::cell::Cell::get).ok();
+    let ended = Arc::new(std::sync::Mutex::new(None));
+    let slot = Arc::clone(&ended);
+    let carried = async move {
+        let read = async move {
+            let Some(stall) = stall else {
+                return read.await;
+            };
+            STALL_COMMIT_RESPONSE
+                .scope(std::cell::Cell::new(stall), async move {
+                    let output = read.await;
+                    if let Ok(mut ended) = slot.lock() {
+                        *ended = Some(STALL_COMMIT_RESPONSE.with(std::cell::Cell::get));
+                    }
+                    output
+                })
+                .await
+        };
+        match lose {
+            Some(armed) => LOSE_COMMIT_TRANSPORT.scope(armed, read).await,
+            None => read.await,
+        }
+    };
+    (carried, ended)
 }
 
 async fn commit_transaction(transaction: Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
@@ -3095,32 +4033,102 @@ async fn commit_transaction(transaction: Transaction<'_, Postgres>) -> Result<()
     }
     transaction.commit().await?;
     #[cfg(any(test, feature = "test-support"))]
-    if STALL_COMMIT_RESPONSE.try_with(|reached| reached.set(true)).is_ok() {
+    if STALL_COMMIT_RESPONSE
+        .try_with(|stall| match stall.get() {
+            CommitStall::EveryCommit { .. } => {
+                stall.set(CommitStall::EveryCommit { reached: true });
+                true
+            }
+            CommitStall::After(0) => {
+                stall.set(CommitStall::Finished);
+                true
+            }
+            CommitStall::After(skip) => {
+                stall.set(CommitStall::After(skip - 1));
+                false
+            }
+            CommitStall::Finished => false,
+        })
+        .unwrap_or(false)
+    {
         std::future::pending::<()>().await;
     }
     Ok(())
 }
 
-async fn commit_semantic_transaction_by<F, Fut>(
+/// Preserve the SQLSTATE for callers whose public reply distinguishes known
+/// rejections. A failure before issuance cannot be an ambiguous COMMIT.
+pub enum HolderCommitError {
+    BeforeCommit(DurabilityError),
+    Commit(sqlx::Error),
+    OutcomeUnknown,
+}
+
+impl From<HolderCommitError> for DurabilityError {
+    fn from(error: HolderCommitError) -> Self {
+        match error {
+            HolderCommitError::BeforeCommit(error) => error,
+            HolderCommitError::Commit(error) => Self::from_commit_error(error),
+            HolderCommitError::OutcomeUnknown => Self::CommitOutcomeUnknown,
+        }
+    }
+}
+
+pub async fn commit_holder_transaction(
+    transaction: Transaction<'_, Postgres>,
     deadline: TokioInstant,
-    commit: F,
-) -> Result<(), DurabilityError>
+) -> Result<(), HolderCommitError> {
+    commit_holder_transaction_with_peer(transaction, deadline, std::future::pending()).await
+}
+
+/// Observe peer closure while COMMIT is still unissued.
+pub async fn commit_holder_transaction_with_peer(
+    transaction: Transaction<'_, Postgres>,
+    deadline: TokioInstant,
+    peer_closed: impl Future<Output = ()>,
+) -> Result<(), HolderCommitError> {
+    let expired = || HolderCommitError::BeforeCommit(DurabilityError::RootPassDeadlineExceeded);
+    if pass_locks::writes_unlocked() {
+        return Err(HolderCommitError::BeforeCommit(
+            DurabilityError::InvalidConfiguration,
+        ));
+    }
+    if TokioInstant::now() >= deadline {
+        return Err(expired());
+    }
+    // The transaction bound armed at BEGIN ends a blocked COMMIT on the server by
+    // the pass deadline and is never re-armed here. The budget is sampled now, with
+    // no query in between, and this client stops waiting one grace earlier, so it
+    // reports the outcome before the server ends the COMMIT.
+    tokio::select! {
+        biased;
+        () = peer_closed => return Err(HolderCommitError::BeforeCommit(DurabilityError::Unavailable)),
+        () = std::future::ready(()) => {}
+    }
+    let Some(wait_until) = deadline.checked_sub(COMMIT_SERVER_GRACE) else {
+        return Err(expired());
+    };
+    issue_holder_commit(wait_until, || commit_transaction(transaction)).await
+}
+
+async fn issue_holder_commit<Fut>(
+    deadline: TokioInstant,
+    send: impl FnOnce() -> Fut,
+) -> Result<(), HolderCommitError>
 where
-    F: FnOnce() -> Fut,
     Fut: Future<Output = Result<(), sqlx::Error>>,
 {
-    let remaining = deadline.saturating_duration_since(TokioInstant::now());
-    if remaining.is_zero() {
-        return Err(DurabilityError::RootPassDeadlineExceeded);
+    if TokioInstant::now() >= deadline {
+        return Err(HolderCommitError::BeforeCommit(
+            DurabilityError::RootPassDeadlineExceeded,
+        ));
     }
-
-    // The outer pass polls its operation before its timer. Using the same
-    // absolute deadline lets the COMMIT classify its own timeout first.
-    match tokio::time::timeout_at(deadline, commit()).await {
-        Ok(Ok(())) => Ok(()),
-        Ok(Err(error)) => Err(DurabilityError::from_commit_error(error)),
-        Err(_) => Err(DurabilityError::CommitOutcomeUnknown),
-    }
+    update_holder_use(|used| used.commits = used.commits.saturating_add(1));
+    // Enter the potentially sent phase before polling the first COMMIT write.
+    tokio::time::timeout_at(deadline, send())
+        .await
+        .map_err(|_| HolderCommitError::OutcomeUnknown)?
+        .map_err(HolderCommitError::Commit)
 }
 
 pub async fn connect(database_url: &str, max_connections: u32) -> Result<PgPool, DurabilityError> {
@@ -3152,6 +4160,9 @@ pub async fn connect(database_url: &str, max_connections: u32) -> Result<PgPool,
 #[cfg(test)]
 #[path = "db_holder_wait_tests.rs"]
 mod holder_wait_tests;
+
+#[cfg(test)]
+mod serial_sites_tests;
 
 #[cfg(test)]
 #[test]
@@ -3205,6 +4216,23 @@ pub(super) async fn lock_admission_domain(
 ) -> Result<(), DurabilityError> {
     lock_admission_relations(transaction).await?;
     let identity = record.identity();
+    if let Some(keys) = pass_locks::shared_keys() {
+        // The locks below come after those of the pass, so an owner that it did not name would
+        // be taken out of order.
+        let owners = [
+            pass_locks::PassKey::account(identity.account_id()),
+            Some(pass_locks::PassKey::Character(
+                *identity.character_id().as_bytes(),
+            )),
+            Some(pass_locks::PassKey::scope(identity.runtime_scope())),
+        ];
+        if !owners
+            .iter()
+            .all(|owner| owner.is_some_and(|owner| keys.contains(&owner)))
+        {
+            return Err(DurabilityError::InvalidConfiguration);
+        }
+    }
     let mut keys = vec![
         (
             b"account".as_slice(),
@@ -3249,23 +4277,9 @@ pub(super) async fn lock_admission_domain(
     {
         keys.push((b"recovery-nonce".as_slice(), recovery_grant_nonce.to_vec()));
     }
-    // Stable FNV-1a only chooses serialization buckets. Hash collisions may
-    // over-serialize; complete typed identities remain mandatory SQL predicates.
     let mut physical: Vec<i64> = keys
         .into_iter()
-        .map(|(domain, key)| {
-            let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-            for byte in b"oteryn-admission-v1"
-                .iter()
-                .chain(domain)
-                .chain([0].iter())
-                .chain(&key)
-            {
-                hash ^= u64::from(*byte);
-                hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-            }
-            i64::from_be_bytes(hash.to_be_bytes())
-        })
+        .map(|(domain, key)| pass_locks::lock_bucket(domain, &key))
         .collect();
     physical.sort_unstable();
     physical.dedup();
@@ -3283,9 +4297,15 @@ pub(super) async fn lock_admission_domain(
 /// One statement: PostgreSQL takes the listed locks one by one in the listed (lexical)
 /// order, so the order and mode are those of one statement per relation, without one holder
 /// round trip per relation (RC5: these were 44% of all statements).
+///
+/// In a shared pass the lock leaves other shared passes alone and the locks of the owners of
+/// this pass follow it (see [`pass_locks`]).
 pub(super) async fn lock_admission_relations(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
 ) -> Result<(), DurabilityError> {
+    if let Some(keys) = pass_locks::shared_keys() {
+        return pass_locks::lock_shared(transaction, &keys, SHARED_ADMISSION_RELATIONS_LOCK).await;
+    }
     // Lexical order, complete current ledger. Immediate FK/unique/index work on
     // these relations cannot introduce a new competing writer/row lock after L.
     sqlx::query(ADMISSION_RELATIONS_LOCK)
@@ -3294,34 +4314,85 @@ pub(super) async fn lock_admission_relations(
     Ok(())
 }
 
+/// Waits until every session-fenced writer of `session` has committed or rolled back, so that a
+/// receipt missing afterwards proves the command did not commit.
+///
+/// The recovery fence alone proves nothing: its writers share it. A writer holds either the
+/// admission relations or its session row `FOR SHARE` until it ends; this row lock conflicts with
+/// both. Take it after `assert_recovery_fence` and before reading the receipt.
+pub async fn lock_session_writers(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    session: crate::foundation::GameSessionId,
+) -> Result<(), DurabilityError> {
+    sqlx::query(
+        "SELECT 1 FROM game_durability_reconnect_sessions \
+          WHERE game_session_id=encode($1,'hex')::uuid FOR NO KEY UPDATE",
+    )
+    .bind(session.as_bytes().as_slice())
+    .fetch_optional(&mut **transaction)
+    .await?;
+    Ok(())
+}
+
 /// The same fence for an advisory read which can be retried on the next tick.
 pub(super) async fn try_lock_admission_relations(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
 ) -> Result<(), DurabilityError> {
     // Both parts are fixed SQL; no caller input enters the lock statement.
-    sqlx::query(sqlx::AssertSqlSafe(format!("{ADMISSION_RELATIONS_LOCK} NOWAIT")))
-        .execute(&mut **transaction)
-        .await?;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "{ADMISSION_RELATIONS_LOCK} NOWAIT"
+    )))
+    .execute(&mut **transaction)
+    .await?;
     Ok(())
 }
 
-/// The admission relations in lexical order, locked by [`lock_admission_relations`].
-const ADMISSION_RELATIONS_LOCK: &str = "LOCK TABLE \
-     game_durability_admission_account_guards, \
-     game_durability_admission_character_guards, \
-     game_durability_admission_guard_history, \
-     game_durability_admission_lifecycle_receipts, \
-     game_durability_admission_runtime_guards, \
-     game_durability_admission_signing_trust_guards, \
-     game_durability_control_loss_continuity, \
-     game_durability_executor_custody, \
-     game_durability_fresh_admission_receipts, \
-     game_durability_reconnect_attempts, \
-     game_durability_reconnect_pending_commands, \
-     game_durability_reconnect_sessions, \
-     game_durability_recovery_grant_consumptions, \
-     game_durability_session_replacements, \
-     game_durability_session_use_ledgers, \
-     game_durability_session_use_memberships, \
-     game_durability_transport_ref_reservations \
-     IN EXCLUSIVE MODE";
+/// The admission relations in lexical order, locked in one mode.
+macro_rules! lock_admission_relations_in {
+    ($mode:literal) => {
+        concat!(
+            "LOCK TABLE \
+             game_durability_admission_account_guards, \
+             game_durability_admission_character_guards, \
+             game_durability_admission_guard_history, \
+             game_durability_admission_lifecycle_receipts, \
+             game_durability_admission_runtime_guards, \
+             game_durability_admission_signing_trust_guards, \
+             game_durability_control_loss_continuity, \
+             game_durability_executor_custody, \
+             game_durability_fresh_admission_receipts, \
+             game_durability_reconnect_attempts, \
+             game_durability_reconnect_pending_commands, \
+             game_durability_reconnect_sessions, \
+             game_durability_recovery_grant_consumptions, \
+             game_durability_session_replacements, \
+             game_durability_session_use_ledgers, \
+             game_durability_session_use_memberships, \
+             game_durability_transport_ref_reservations \
+             IN ",
+            $mode,
+            " MODE"
+        )
+    };
+}
+
+/// The lock of [`lock_admission_relations`].
+const ADMISSION_RELATIONS_LOCK: &str = lock_admission_relations_in!("EXCLUSIVE");
+/// The lock of a shared pass: it conflicts with the lock above and not with itself.
+const SHARED_ADMISSION_RELATIONS_LOCK: &str = lock_admission_relations_in!("ROW EXCLUSIVE");
+
+#[test]
+fn soulpit_retry_measurements_reset_after_acquisition() {
+    let mut retry = holder_metrics::SoulpitHolderRetry::new("test_owner");
+    retry.outcome(false);
+    retry.attempt();
+    retry.outcome(false);
+    retry.attempt();
+    retry.outcome(true);
+    retry.attempt();
+    retry.outcome(true);
+    assert_eq!(
+        holder_metrics::retry_totals_for_test(retry.tag()),
+        (1, 2, 2)
+    );
+}

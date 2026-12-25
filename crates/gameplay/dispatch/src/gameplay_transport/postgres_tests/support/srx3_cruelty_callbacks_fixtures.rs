@@ -198,7 +198,21 @@ pub(super) fn run_source_entry_case(
                         .apply_health_gain(&runtime, player, session, u64::from(maximum))
                         .ok_or("actual current fixture health credit")?;
                 }
-                view.drain_monster_melee().await;
+                // A turn that outlives its pass budget retires the holder, and the
+                // turns after it are refused until the root has recovered. Repeat
+                // such a turn, so that every advanced second had its think.
+                let deadline =
+                    tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+                loop {
+                    view.root.await_ready().await?;
+                    view.drain_monster_melee().await;
+                    if view.root.is_ready() {
+                        break;
+                    }
+                    if tokio::time::Instant::now() >= deadline {
+                        return Err("every repeated Cruelty turn lost its holder".into());
+                    }
+                }
                 drop(view);
                 owner.clock_origin = owner
                     .clock_origin

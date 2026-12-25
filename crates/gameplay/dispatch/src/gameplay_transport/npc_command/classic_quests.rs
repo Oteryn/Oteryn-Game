@@ -184,8 +184,10 @@ pub(super) async fn apply(
         .revision_sequencer
         .acquire(item_fence.character_id)
         .await;
-    let Ok(Some(fence)) = admission.current_quest_fence(command.game_session_id).await else {
-        return unknown();
+    let holder_budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let fence = match super::read_npc_quest_fence(admission, command, &holder_budget).await {
+        Ok(fence) => fence,
+        Err(error) => return error.reply(&intent, command, "classic_quests_fence"),
     };
     if fence.item_fence() != item_fence {
         return rejected();
@@ -262,6 +264,16 @@ pub(super) async fn apply(
                 .await;
             response(&intent, reply)
         }
+        Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
+            error,
+        )) if error.is_holder_unavailable() => super::busy(
+            admission,
+            command,
+            &intent,
+            error,
+            "classic_quests_commit",
+            |state| state.classic = previous.map(Pending::Topic),
+        ),
         Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
             _,
         )) => unknown(),

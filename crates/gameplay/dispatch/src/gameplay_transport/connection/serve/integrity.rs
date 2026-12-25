@@ -230,7 +230,7 @@ pub(in crate::gameplay_transport::connection) fn refusal(
                 .to_vec()
         }
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
-            encode_step_outcome(selected.as_slice(), StepDisposition::TooEarly, 0)
+            encode_step_outcome(&selected.to_vec(), StepDisposition::TooEarly, 0)
         }
         oteryn_protocol_oteryn::house_rotation::COMMAND => {
             return Dispatch::Reply(

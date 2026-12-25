@@ -400,6 +400,11 @@ def test_package_tree_contract():
             40598,
             40601,
             40603,
+            # q115 train 2: three 20 Years a Cook Items and the Magnolia torch.
+            44525,
+            44527,
+            44528,
+            54610,
             48227,
             49362,
             36547,
@@ -414,6 +419,9 @@ def test_package_tree_contract():
             48340,
             48401,
             48396,
+            # LF train: the initial Rootthing corpse stages.
+            48402,
+            48397,
         )
     ], "only the exact source-qualified reference extensions are admitted"
     # Replaying an extension with a changed semantic fact must refuse, not normalize it.
@@ -492,7 +500,7 @@ def test_package_tree_contract():
         family: sum(row["identity"]["family"] == family for row in reference["records"])
         for family in creature_families
     }
-    assert family_counts['Creature'] == 2_136
+    assert family_counts['Creature'] == 2_138
     # One Crystal 201189f8 star-herb handler extends the frozen129 conversion cohort.
     # The alternate tainted-antler key was a duplicate of the same whole-stack transform.
     conversion_keys = {
@@ -514,7 +522,7 @@ def test_package_tree_contract():
         )["record_count"],
         "NPC": 1296,
         "Dialogue": 859,
-        "Service.Trade": 326,
+        "Service.Trade": 342,  # 329 and the 13 gold shops only the client capture knows.
         "Service.Travel": 59,
         "Service.Bank": 2,
         "Service.Promotion": 7,
@@ -524,10 +532,10 @@ def test_package_tree_contract():
         "Proficiency": 443,
         "RewardClaim": source_claim_count,
         "StarterKit": 1,
-        "item_conversion": 131,
+        "item_conversion": 136,  # q115 adds the Thornfire prepared bucket and Roshamuul three; then the cookie tray fill.
         **{family: value["records"] for family, value in quest_families.items()},
     }
-    assert lock["source_binding_counts"] == {"Item": 476, "Mount": 252, "Creature": 2_153, "Encounter": 108, "NPC": 2747}
+    assert lock["source_binding_counts"] == {"Item": 476, "Mount": 252, "Creature": 2_155, "Encounter": 108, "NPC": 2747}
     assert lock["editor_entry_counts"] == {"Item": 165, "Mount": 252}
 
     paths = [row["path"] for row in manifest["managed_files"]]
@@ -572,7 +580,7 @@ def test_package_tree_contract():
         "index": "content/dialogues/definitions/index.json",
     }
     assert manifest["families"]["Service.Trade"] == {
-        "records": 326,
+        "records": 342,  # 329 and the 13 gold shops only the client capture knows.
         "index": "content/services/trade/index.json",
     }
     assert manifest["families"]["Service.Travel"] == {

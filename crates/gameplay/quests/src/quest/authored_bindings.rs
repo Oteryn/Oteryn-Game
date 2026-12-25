@@ -10,8 +10,13 @@ pub mod hits;
 mod imported_recipe;
 mod occurrence;
 pub use occurrence::{
-    Occurrence, PersonalEventProfile, counter_canonical_quest, counter_helper_quest,
-    personal_event_offered, personal_event_profile, wyda_blood_herb_opening,
+    HORSE_RENTAL_CALLBACKS, HORSE_RENTAL_MOUNTS, HORSE_RENTAL_TRACK, HORSE_STATION_QUEST,
+    Occurrence, bored_witch_exchange, personal_event_offered, wyda_blood_herb_opening,
+};
+pub(super) use occurrence::{blood_herb_opening, retain_horse_station_predecessor};
+pub(super) mod personal_events;
+pub use personal_events::{
+    PersonalEventProfile, counter_canonical_quest, counter_helper_quest, personal_event_profile,
 };
 mod npc_keys;
 pub use npc_keys::native_dialogue_npcs;
@@ -23,6 +28,7 @@ pub mod task_board_use;
 pub mod terrain_use;
 pub use kills::KillCounter;
 
+use super::definition_predecessors::BindingRoute;
 use super::reward_callbacks::RewardCallback;
 use super::world_callbacks::Callback;
 use super::{QuestStateCatalogue, QuestTrack, QuestTransition};
@@ -165,7 +171,11 @@ impl Bindings {
             if !super::valid_quest_key(&quest.quest)
                 || !quest.quest.starts_with("oteryn:quest.")
                 || !quests.insert(&quest.quest)
-                || quest.tracks.is_empty()
+                || (quest.tracks.is_empty()
+                    && !quest
+                        .stages
+                        .iter()
+                        .all(super::world_contributions::is_stateless_contribution))
                 || quest.tracks.len() > 128
                 || quest.stages.is_empty()
                 || quest.stages.len() > 128
@@ -187,6 +197,15 @@ impl Bindings {
             }
             if let Some(admission) = &quest.admission {
                 admission.validate(&quest.quest)?;
+                if let Some(key) = &admission.premium_at
+                    && !(admission.premium && quest.stages.iter().any(|stage| {
+                        matches!(&stage.trigger, Trigger::NpcDialogue { callback, alternatives }
+                            if alternatives.is_empty() && callback.key == *key
+                                && callback.requires_premium && callback.blessing_purchase.is_some())
+                    }))
+                {
+                    return Err("scoped Premium admission requires its exact NPC blessing purchase".into());
+                }
             }
             let mut tracks = BTreeSet::new();
             for track in &quest.tracks {
@@ -222,7 +241,16 @@ impl Bindings {
                                 .state_ops
                                 .iter()
                                 .any(|op| !state_operations::valid(quest, op))
-                            || callback.storage.is_empty()
+                            || callback.weighted_exchange.as_ref().is_some_and(|exchange| {
+                                exchange.world_change.is_some()
+                                    && (stage.completes
+                                        || quest.occurrence.as_ref().is_some_and(|occurrence| {
+                                            Some(occurrence.gate())
+                                                != exchange.world_change.as_deref()
+                                        }))
+                            })
+                            || (callback.storage.is_empty()
+                                && super::world_contributions::ship_coal(callback).is_none())
                             || callback.storage.iter().any(|s| {
                                 s.increment
                                     || s.at_least
@@ -334,6 +362,7 @@ impl Bindings {
                     || !transitions.insert(key)
                     || (storage.is_empty()
                         && !stage.is_native_encounter()
+                        && !super::world_contributions::is_stateless_contribution(stage)
                         && !matches!(&stage.trigger,
                             Trigger::MapUse { callback } | Trigger::StepIn { callback }
                             if callback.operation_count() > 0))
@@ -384,15 +413,7 @@ impl Bindings {
         }
         normalized.attach_normalized(base)
     }
-    fn attach_normalized(&self, base: &QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
-        self.validate()?;
-        if self.quests.is_empty() {
-            // An empty addition must retain the existing immutable binding witnesses.
-            return Ok(base.clone());
-        }
-        if let Some(evidence) = &base.native_recipe_evidence {
-            evidence.verify(self)?;
-        }
+    fn lower_state(&self, base: &QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
         let mut tracks: Vec<_> = base.tracks.values().cloned().collect();
         let mut transitions: Vec<_> = base.transitions.values().cloned().collect();
         for quest in &self.quests {
@@ -423,9 +444,35 @@ impl Bindings {
                 }
             }
         }
-        let mut catalogue =
-            QuestStateCatalogue::new(base.content_revision.clone(), tracks, transitions)
-                .map_err(|e| format!("{e:?}"))?;
+        QuestStateCatalogue::new(base.content_revision.clone(), tracks, transitions)
+            .map_err(|error| format!("{error:?}"))
+    }
+
+    // Historical callback geometry may differ from the current route. Use the
+    // retained document only to reconstruct its save hash and absent defaults.
+    fn predecessor_state(&self, base: &QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
+        let mut previous = self.lower_state(base)?;
+        for quest in &self.quests {
+            let before = previous
+                .hashes
+                .get_mut(&quest.quest)
+                .ok_or("authored predecessor hash")?;
+            *before = finish_authored_hash(authored_hasher(*before, base, quest), quest)?;
+        }
+        super::published_quest_pins::retain_authored_predecessors(&mut previous);
+        Ok(previous)
+    }
+
+    fn attach_normalized(&self, base: &QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
+        self.validate()?;
+        if self.quests.is_empty() {
+            // An empty addition must retain the existing immutable binding witnesses.
+            return Ok(base.clone());
+        }
+        if let Some(evidence) = &base.native_recipe_evidence {
+            evidence.verify(self)?;
+        }
+        let mut catalogue = self.lower_state(base)?;
         if base.authored_bindings.is_some() {
             return Err("compose all authored bindings in one immutable set".into());
         }
@@ -445,12 +492,7 @@ impl Bindings {
                 .hashes
                 .get_mut(&quest.quest)
                 .ok_or("authored quest hash")?;
-            let mut digest = Sha256::new()
-                .chain_update(*before)
-                .chain_update(b"authored-native-bindings-v1");
-            if let Some(previous) = base.hashes.get(&quest.quest) {
-                digest.update(previous);
-            }
+            let digest = authored_hasher(*before, base, quest);
             let stampede_predecessor = stampede_pre_refresh_binding(quest)
                 .map(|previous| serde_json::to_vec(&previous))
                 .transpose()
@@ -459,14 +501,9 @@ impl Bindings {
                     hash: digest.clone().chain_update(bytes).finalize().into(),
                     defaults: Default::default(),
                 });
-            digest.update(serde_json::to_vec(quest).map_err(|e| e.to_string())?);
-            *before = digest.finalize().into();
-            if matches!(
-                quest.quest.as_str(),
-                "oteryn:quest.the_new_frontier_quest"
-                    | "oteryn:quest.the_shattered_isles_quest"
-                    | "oteryn:quest.forgotten_knowledge_quest"
-            ) {
+            *before = finish_authored_hash(digest, quest)?;
+            let route = super::definition_predecessors::binding(&quest.quest)?;
+            if matches!(route, Some(BindingRoute::ExtendsNpcPrograms)) {
                 // Existing NPC programs already wrote tracks in the published
                 // catalogue. Preserve explicit progress and use the new route's
                 // zero when the old donor default was an absent -1.
@@ -498,24 +535,71 @@ impl Bindings {
                 catalogue.predecessors.insert(quest.quest.clone(), accepted);
                 continue;
             }
-            // Ape City and Paradox retain their source NPC programs and their
-            // exact absent-value adapters alongside the authored world routes.
-            if !matches!(
-                quest.quest.as_str(),
-                "oteryn:quest.the_ape_city_quest" | "oteryn:quest.the_paradox_tower_quest"
-            ) {
+            // A Quest that keeps its source NPC programs keeps their exact
+            // absent-value adapters alongside the authored world routes.
+            if !matches!(route, Some(BindingRoute::KeepsNpcDefaults)) {
                 catalogue.npc_legacy.remove(&quest.quest);
             }
             catalogue.predecessors.remove(&quest.quest);
+            if quest.quest == "oteryn:quest.pilgrimage_of_ashes" {
+                // The visit-only route used the same track and stage values.
+                // Preserve completed saves and let unfinished pilgrims retain their stops.
+                catalogue.predecessors.insert(
+                    quest.quest.clone(),
+                    vec![super::NpcDefinitionPredecessor {
+                        hash: super::published_quest_pins::hash(
+                            b"0ade3e6fa8048134c119ece949eb80c9807bc4a8b6131d131a48c59125ee1790",
+                        ),
+                        defaults: Default::default(),
+                    }],
+                );
+            }
             if let Some(previous) = stampede_predecessor {
                 catalogue
                     .predecessors
                     .insert(quest.quest.clone(), vec![previous]);
             }
-            // The first Threatened Dreams bindings extend the published NPC
-            // route. Shared-track and transition validation above preserves its
-            // original state and defaults, including in-progress characters.
-            if quest.quest == "oteryn:quest.threatened_dreams_quest"
+            if let Some(BindingRoute::ExtendsStage(published)) = route {
+                let starter = quest
+                    .stages
+                    .iter()
+                    .find(|stage| stage.key == *published)
+                    .ok_or_else(|| format!("published stage missing: {}", quest.quest))?;
+                let transition = starter.transition(&quest.quest)?;
+                let track_key = transition
+                    .effects
+                    .first()
+                    .ok_or("published stage track")?
+                    .track
+                    .clone();
+                let track = catalogue.track(&track_key).ok_or("published stage track")?;
+                let mut predecessor = quest.clone();
+                predecessor.stages.retain(|stage| stage.key == *published);
+                predecessor.tracks.retain(|track| track.key == track_key);
+                let definition = super::definition_hash(
+                    &quest.quest,
+                    &[(track_key.clone(), track.clone())].into(),
+                    &[(transition.key.clone(), transition)].into(),
+                );
+                let mut digest = Sha256::new()
+                    .chain_update(definition)
+                    .chain_update(b"authored-native-bindings-v1");
+                if let Some(previous) = base.definition_hash(&quest.quest) {
+                    digest.update(previous);
+                }
+                digest.update(serde_json::to_vec(&predecessor).map_err(|error| error.to_string())?);
+                catalogue.predecessors.insert(
+                    quest.quest.clone(),
+                    vec![super::NpcDefinitionPredecessor {
+                        hash: digest.finalize().into(),
+                        defaults: [(track_key.clone(), track.initial)].into(),
+                    }],
+                );
+            }
+            // The bindings extend the published NPC route. Shared-track and
+            // transition validation above preserves its original state and
+            // defaults, including in-progress characters.
+            if matches!(route, Some(BindingRoute::ExtendsDefinition))
                 && let Some(hash) = base.definition_hash(&quest.quest)
             {
                 catalogue.predecessors.insert(
@@ -531,8 +615,80 @@ impl Bindings {
                     }],
                 );
             }
+            let predecessor = match quest.quest.as_str() {
+                "oteryn:quest.authored.asura_palace_quest"
+                    if quest.stages.iter().any(|stage| stage.key == "orchid-kill") =>
+                {
+                    Some(
+                        serde_json::from_slice(include_bytes!(
+                            "../../../../../content/quests/authoring/asura-palace-predecessor.json"
+                        ))
+                        .map_err(|error| error.to_string())?,
+                    )
+                }
+                super::bewitched::QUEST
+                    if quest.stages.iter().any(super::bewitched::ingredient_stage) =>
+                {
+                    let mut previous = quest.clone();
+                    previous
+                        .stages
+                        .retain(|stage| !super::bewitched::ingredient_stage(stage));
+                    previous
+                        .tracks
+                        .retain(|track| !super::bewitched::ingredient_track(&track.key));
+                    Some(Self {
+                        schema: self.schema,
+                        quests: vec![previous],
+                    })
+                }
+                _ => None,
+            };
+            if let Some(predecessor) = predecessor {
+                let previous = predecessor.predecessor_state(base)?;
+                let hash = previous
+                    .definition_hash(&quest.quest)
+                    .ok_or("authored predecessor hash")?;
+                let accepted = catalogue
+                    .predecessors
+                    .entry(quest.quest.clone())
+                    .or_default();
+                for predecessor in base
+                    .predecessors
+                    .get(&quest.quest)
+                    .into_iter()
+                    .flatten()
+                    .chain(
+                        previous
+                            .predecessors
+                            .get(&quest.quest)
+                            .into_iter()
+                            .flatten(),
+                    )
+                {
+                    if !accepted.iter().any(|entry| entry.hash == predecessor.hash) {
+                        accepted.push(predecessor.clone());
+                    }
+                }
+                if !accepted.iter().any(|entry| entry.hash == hash) {
+                    accepted.push(super::NpcDefinitionPredecessor {
+                        hash,
+                        defaults: previous
+                            .tracks
+                            .values()
+                            .filter(|track| track.quest == quest.quest)
+                            .map(|track| (track.key.clone(), track.initial))
+                            .collect(),
+                    });
+                }
+            }
         }
         let mut world = super::world_callbacks::load()?;
+        if self.world_callbacks().any(|callback| {
+            callback.key == super::dreamer_death_ring::JOURNEY_RESET
+                && super::dreamer_death_ring::shared_reset(callback)
+        }) {
+            world.retain(|callback| callback.key != super::dreamer_death_ring::RESET);
+        }
         world.extend(self.world_callbacks().cloned());
         if world.len() > MAX_COMPOSED_WORLD_CALLBACKS
             || world.iter().map(|c| &c.key).collect::<BTreeSet<_>>().len() != world.len()
@@ -608,20 +764,27 @@ fn stampede_pre_refresh_binding(quest: &BoundQuest) -> Option<BoundQuest> {
 impl Stage {
     /// Match the source operation before lowering it into a hashed transition.
     pub(super) fn owns_transition(&self, key: &str) -> bool {
-        match &self.trigger {
+        self.transition_keys().any(|owned| owned == key)
+    }
+
+    fn transition_keys(&self) -> impl Iterator<Item = &str> {
+        let (first, others): (&str, &[RewardCallback]) = match &self.trigger {
             Trigger::NpcDialogue {
                 callback,
                 alternatives,
-            } => callback.key == key || alternatives.iter().any(|other| other.key == key),
-            Trigger::CarriedUse { callback } => callback.key == key,
-            Trigger::MapUse { callback } | Trigger::StepIn { callback } => callback.key == key,
-            Trigger::Kill { counter } => counter.key == key,
-            Trigger::Hit { objective } => objective.key == key,
-            Trigger::Collect { collection } => collection.key == key,
-            Trigger::TerrainUse { usage } => usage.key == key,
-            Trigger::TaskBoardUse { usage } => usage.key == key,
-            Trigger::DoorUse { usage } => usage.key == key,
-        }
+            } => (callback.key.as_str(), alternatives.as_slice()),
+            Trigger::CarriedUse { callback } => (callback.key.as_str(), &[]),
+            Trigger::MapUse { callback } | Trigger::StepIn { callback } => {
+                (callback.key.as_str(), &[])
+            }
+            Trigger::Kill { counter } => (counter.key.as_str(), &[]),
+            Trigger::Hit { objective } => (objective.key.as_str(), &[]),
+            Trigger::Collect { collection } => (collection.key.as_str(), &[]),
+            Trigger::TerrainUse { usage } => (usage.key.as_str(), &[]),
+            Trigger::TaskBoardUse { usage } => (usage.key.as_str(), &[]),
+            Trigger::DoorUse { usage } => (usage.key.as_str(), &[]),
+        };
+        std::iter::once(first).chain(others.iter().map(|other| other.key.as_str()))
     }
 
     /// Native entry mutates the physical owner atomically and grants no quest value.
@@ -673,6 +836,21 @@ impl Stage {
     }
 }
 
+fn authored_hasher(hash: [u8; 32], base: &QuestStateCatalogue, quest: &BoundQuest) -> Sha256 {
+    let mut digest = Sha256::new()
+        .chain_update(hash)
+        .chain_update(b"authored-native-bindings-v1");
+    if let Some(previous) = base.hashes.get(&quest.quest) {
+        digest.update(previous);
+    }
+    digest
+}
+
+fn finish_authored_hash(digest: Sha256, quest: &BoundQuest) -> Result<[u8; 32], String> {
+    let bytes = serde_json::to_vec(quest).map_err(|error| error.to_string())?;
+    Ok(digest.chain_update(bytes).finalize().into())
+}
+
 fn digest(value: &str) -> bool {
     value.len() == 64
         && value
@@ -695,6 +873,8 @@ mod composition_tests;
 
 #[cfg(test)]
 mod encounter_source_tests;
+#[cfg(test)]
+mod kissing_a_pig_tests;
 #[cfg(test)]
 mod occurrence_tests;
 
@@ -735,3 +915,9 @@ mod task_board_use_tests;
 
 #[cfg(test)]
 mod tests;
+
+/// The quest definition documents compiled alongside the native bindings.
+#[cfg(any(test, feature = "test-support"))]
+pub fn compiled_quest_documents() -> impl Iterator<Item = (&'static str, &'static str)> {
+    embedded::quest_documents()
+}

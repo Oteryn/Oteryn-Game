@@ -144,6 +144,8 @@ fn scenario() -> Result<(), String> {
             .first()
             .is_some_and(|e| e.count.get() == 13)
     })?;
+    // Since 0e5b912eb3 the loop publishes the inventory before it reduces the move reply.
+    wait_for(|| link.item_movement().feedback == Some("Item moved"))?;
     assert_eq!(link.item_movement().feedback, Some("Item moved"));
     assert!(link.item_drag_begin(DragItem {
         equipped: false,

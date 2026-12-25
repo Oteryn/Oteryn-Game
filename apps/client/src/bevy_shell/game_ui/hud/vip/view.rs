@@ -72,7 +72,7 @@ pub(super) fn setup(
                 ..default()
             },
         ))
-        .insert(TextLayout::default())
+        .try_insert(TextLayout::default())
         .id();
     commands
         .entity(regions.vip)
@@ -192,6 +192,7 @@ pub(super) fn project(
             } else {
                 format!("Could not copy {name} to the clipboard")
             },
+            panel.feedback.clone(),
         ));
         state.copy_pending = None;
     }
@@ -202,26 +203,21 @@ pub(super) fn project(
         .unwrap_or(&[]);
     let presence = play.link.vip_presence_panel();
     let (_, channel_names) = play.link.social_channels();
+    let copy_result = state
+        .clipboard_feedback
+        .as_ref()
+        .filter(|(revision, _, seen)| *revision == panel.revision && *seen == panel.feedback)
+        .map(|(_, message, _)| message.as_str());
     let message = if !panel.selected {
         "VIP unavailable in this session".to_owned()
+    } else if let Some(copy_result) = copy_result {
+        copy_result.to_owned()
     } else if let Some(feedback) = &panel.feedback {
         feedback.clone()
     } else if panel.pending {
         "Updating…".to_owned()
     } else {
-        snapshot
-            .as_ref()
-            .err()
-            .copied()
-            .or_else(|| {
-                state
-                    .clipboard_feedback
-                    .as_ref()
-                    .filter(|(revision, _)| *revision == panel.revision)
-                    .map(|(_, message)| message.as_str())
-            })
-            .unwrap_or("")
-            .to_owned()
+        snapshot.as_ref().err().copied().unwrap_or("").to_owned()
     };
     for mut text in &mut messages {
         if text.0 != message {
@@ -312,7 +308,8 @@ pub(super) fn project(
             vip_icon_text(entry.icon)
         };
         if text.0 != value {
-            commands.entity(entity).insert(Text::new(value));
+            // Regrouping can despawn the icon along with its previous row.
+            commands.entity(entity).try_insert(Text::new(value));
         }
         if role.description {
             let at = target
@@ -321,7 +318,7 @@ pub(super) fn project(
                     (transform.translation + node.size() * Vec2::new(-0.5, 0.5))
                         * node.inverse_scale_factor
                 });
-            commands.entity(entity).insert(Node {
+            commands.entity(entity).try_insert(Node {
                 display: if at.is_some() && !value.is_empty() {
                     Display::Flex
                 } else {
@@ -381,7 +378,6 @@ pub(super) fn project(
         };
     }
     for (entity, mut control) in &mut controls {
-        // Retiring rows are already queued for despawn; never queue more component writes.
         if matches!(control.command,Action::Edit(entry) | Action::Context(entry) if control.generation!=generation || !entries.iter().any(|row| row.entry==entry))
         {
             continue;
@@ -420,7 +416,7 @@ pub(super) fn project(
                     .and_then(|snapshot| snapshot.next_entry)
                     .filter(|cursor| *cursor != 0);
                 control.command = Action::Next(cursor.unwrap_or(0));
-                commands.entity(entity).insert(if cursor.is_some() {
+                commands.entity(entity).try_insert(if cursor.is_some() {
                     Visibility::Inherited
                 } else {
                     Visibility::Hidden
@@ -431,10 +427,11 @@ pub(super) fn project(
                     && (!panel.selected
                         || panel.pending
                         || (!matches!(control.command, Action::Refresh) && snapshot.is_err())));
+            // Regrouping can retire a row and its controls while the contact remains present.
             if blocked {
-                commands.entity(entity).insert(InteractionDisabled);
+                commands.entity(entity).try_insert(InteractionDisabled);
             } else {
-                commands.entity(entity).remove::<InteractionDisabled>();
+                commands.entity(entity).try_remove::<InteractionDisabled>();
             }
         }
     }
@@ -483,12 +480,13 @@ pub(super) fn dialog(
             .is_some_and(|groups| groups.contains(&group)),
         _ => false,
     };
+    // The toggles from a replaced dialog may still be in this query.
     for (entity, toggle, installed) in &toggles {
         let value = checked(toggle.0);
         if value && !installed {
-            commands.entity(entity).insert(bevy::ui::Checked);
+            commands.entity(entity).try_insert(bevy::ui::Checked);
         } else if !value && installed {
-            commands.entity(entity).remove::<bevy::ui::Checked>();
+            commands.entity(entity).try_remove::<bevy::ui::Checked>();
         }
     }
     for (indicator, mut image) in &mut indicators {

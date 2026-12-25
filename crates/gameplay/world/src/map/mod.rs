@@ -719,13 +719,28 @@ fn palette(manifest: &Manifest) -> Vec<PaletteGround> {
                     (terrain.kind == TerrainKind::Ground)
                         .then_some((terrain.walkable?, terrain.ground_speed?))
                 })
-                .or_else(|| {
-                    // The shovel owns this palette entry as an Item. Crystal's
-                    // closed grass hole has walkable ground at the same speed
-                    // as its open Terrain counterpart (594).
-                    (entry.family == oteryn_world_bundle::bundle::Family::Item
-                        && entry.key == "oteryn:item.tibia.i593")
-                        .then_some((true, 160))
+                .or(match (entry.family, entry.key.as_str()) {
+                    // The shovel keeps these covers as Items. Their official
+                    // appearances still carry walkable ground (Crystal
+                    // items.xml:1002–1006 and 1020–1026).
+                    (oteryn_world_bundle::bundle::Family::Item, "oteryn:item.tibia.i593") => {
+                        Some((true, 160))
+                    }
+                    (oteryn_world_bundle::bundle::Family::Item, "oteryn:item.tibia.i606") => {
+                        Some((true, 170))
+                    }
+                    // The map places these grounds under their Item ids; the
+                    // Terrain records of the same ids are walkable banks.
+                    (oteryn_world_bundle::bundle::Family::Item, "oteryn:item.tibia.i470") => {
+                        Some((true, 95))
+                    }
+                    (
+                        oteryn_world_bundle::bundle::Family::Item,
+                        "oteryn:item.tibia.i32688"
+                        | "oteryn:item.tibia.i32690"
+                        | "oteryn:item.tibia.i48227",
+                    ) => Some((true, 150)),
+                    _ => None,
                 }),
         })
         .collect()
@@ -863,6 +878,37 @@ impl crate::content::world_reward_claims::RewardClaimTile for TileView<'_> {
 #[cfg(test)]
 mod appearance_tests {
     use super::*;
+
+    #[test]
+    fn item_id_grounds_are_walkable() -> Result<(), Box<dyn std::error::Error>> {
+        for (id, speed) in [
+            (593_u16, 160),
+            (606, 170),
+            (470, 95),
+            (32688, 150),
+            (32690, 150),
+            (48227, 150),
+        ] {
+            let (bytes, _) = boot::tests::floor_bundle();
+            let mut bundle = bundle::read(&bytes)?;
+            let palette_index = u32::try_from(bundle.manifest.palette.len())?;
+            bundle.manifest.palette.push(bundle::PaletteEntry {
+                family: bundle::Family::Item,
+                key: format!("oteryn:item.tibia.i{id}"),
+                id: 3,
+                terrain: None,
+            });
+            let tile = &mut bundle.sectors[0].tiles[0];
+            tile.items[0].palette = palette_index;
+            let (x, y, floor) = (tile.x, tile.y, bundle.sectors[0].floor);
+            let map = WorldBase::composed(&bundle, &[], &[])?;
+            let cover = map.tile(x, y, floor).ok_or("item ground tile")?;
+            assert_eq!(cover.appearance(0), Some(id));
+            assert!(cover.walkable());
+            assert_eq!(cover.ground_speed(), speed);
+        }
+        Ok(())
+    }
 
     #[test]
     fn exact_ordinal_appearance_survives_family_aliases_and_activity_copy()

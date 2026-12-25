@@ -315,8 +315,37 @@ impl PlayerSpellState {
         shielding: u32,
         now_us: u64,
     ) -> Option<u32> {
-        let magnitude = self.after_player_baseline(magnitude, kind, shielding, now_us)?;
+        self.after_player_block_with_equipment(magnitude, kind, shielding, now_us, Some)
+    }
+
+    /// Inserts the equipment owner’s protection between baseline mitigation and Wheel defenses.
+    pub fn after_player_block_with_equipment(
+        &self,
+        magnitude: u32,
+        kind: crate::player_lethal::PlayerHitKind,
+        shielding: u32,
+        now_us: u64,
+        protect: impl FnOnce(u32) -> Option<u32>,
+    ) -> Option<u32> {
+        let magnitude = protect(self.after_player_baseline(magnitude, kind, shielding, now_us)?)?;
         self.after_wheel_block(magnitude, kind, now_us)
+    }
+
+    /// Native reflection calls Combat::doCombatHealth for every return element,
+    /// including mana drain. Its drain component skips baseline mitigation.
+    pub fn after_reflection_block(
+        &self,
+        magnitude: u32,
+        kind: crate::player_lethal::PlayerHitKind,
+        shielding: u32,
+        now_us: u64,
+        protect: impl FnOnce(u32) -> Option<u32>,
+    ) -> Option<u32> {
+        if kind == crate::player_lethal::PlayerHitKind::ManaDrain {
+            self.after_wheel_block(protect(magnitude)?, kind, now_us)
+        } else {
+            self.after_player_block_with_equipment(magnitude, kind, shielding, now_us, protect)
+        }
     }
 
     pub(crate) fn after_player_baseline(
@@ -497,6 +526,24 @@ impl PlayerSpellState {
             };
         }
         Some(())
+    }
+
+    pub fn install_wheel_effects_at(&mut self, effects: WheelRuntimeEffects, now: u64) {
+        if self
+            .wheel_effects
+            .revelation_stages
+            .get("gift_of_life")
+            .copied()
+            .unwrap_or(0)
+            != effects
+                .revelation_stages
+                .get("gift_of_life")
+                .copied()
+                .unwrap_or(0)
+        {
+            self.settle_wheel_gift(now);
+        }
+        self.install_wheel_effects(effects);
     }
 
     pub fn install_wheel_effects(&mut self, effects: WheelRuntimeEffects) {
@@ -954,7 +1001,8 @@ mod focus_tests {
         Ok(())
     }
     #[test]
-    fn eligibility_loss_clears_windows_before_a_new_grant() -> Result<(), String> {
+    fn eligibility_loss_clamps_vitals_and_clears_windows_before_a_new_grant() -> Result<(), String>
+    {
         let mut state = PlayerSpellState::new(
             CharacterCastFacts {
                 vocation: Vocation::MasterSorcerer,
@@ -971,7 +1019,15 @@ mod focus_tests {
         state
             .apply_owner_promotion_transition(true, true, Some(1_000))
             .map_err(|error| format!("{error:?}"))?;
-        let mut effects = WheelRuntimeEffects::default();
+        let mut effects = WheelRuntimeEffects {
+            max_health: 5,
+            max_mana: 5,
+            ..WheelRuntimeEffects::default()
+        };
+        state
+            .apply_wheel_maximum_bonus(effects.max_health, effects.max_mana)
+            .map_err(|error| format!("{error:?}"))?;
+        state.restore_saved_vitals(1_005, 5_005);
         effects
             .active_unique_perks
             .extend(["focus_mastery".into(), "sanctuary".into()]);
@@ -982,10 +1038,21 @@ mod focus_tests {
         state.wheel_sanctuary = Some((5_000_001, 5));
         assert_eq!(state.wheel_focus_damage_percent(999), 35);
         assert!(
+            !state
+                .expire_owner_premium(999)
+                .map_err(|e| format!("{e:?}"))?
+        );
+        assert_eq!((state.health, state.mana), (1_005, 5_005));
+        assert!(
             state
                 .expire_owner_premium(1_000)
                 .map_err(|error| format!("{error:?}"))?
         );
+        assert_eq!(
+            (state.facts.max_health, state.facts.max_mana),
+            (1_000, 5_000)
+        );
+        assert_eq!((state.health, state.mana), (1_000, 5_000));
         assert_eq!(
             (state.wheel_focus_until, state.wheel_sanctuary),
             (None, None)

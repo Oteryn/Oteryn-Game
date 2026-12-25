@@ -8,20 +8,37 @@ use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
 #[test]
 fn w05d_cake_bites_use_native_map_and_commit_exact_world_receipts() -> TestResult {
-    run_case(false)
+    run_case(Case::Bites)
 }
 
 #[test]
 fn cach1_stage_three_cake_isle_step_awards_i_did_my_part() -> TestResult {
-    run_case(true)
+    run_case(Case::IsleAchievement)
 }
 
-fn run_case(achievement: bool) -> TestResult {
+#[test]
+fn i09_stale_public_chair_use_survives_busy_cake_receipt_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    run_case(Case::StaleChair)
+}
+
+enum Case {
+    Bites,
+    IsleAchievement,
+    StaleChair,
+}
+
+fn run_case(case: Case) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
     std::thread::Builder::new().stack_size(256<<20).spawn(move ||{
         run(async move |admin|{
+            let achievement = matches!(case, Case::IsleAchievement);
+            let stale_chair = matches!(case, Case::StaleChair);
             let started=std::time::Instant::now();
             let h=Harness::create_with_admission_seed(admin,"cake_stage_two",true,false).await?;
             {
@@ -34,7 +51,11 @@ fn run_case(achievement: bool) -> TestResult {
                 let start=MovementLocalPosition{x:33302,y:32070,floor:7};
                 let first=MovementLocalPosition{x:33303,y:32070,floor:7};
                 let second=MovementLocalPosition{x:33303,y:32071,floor:7};
-                let source = if achievement { 12090 } else { 12085 };
+                let source = match case {
+                    Case::Bites => 12085,
+                    Case::IsleAchievement => 12090,
+                    Case::StaleChair => 2358,
+                };
                 let world=cake_bundle(native,deps.admitted.world_id,deps.admitted.channel_id,start,&[(first,source),(second,12086)])?;
                 let cells=world.movement_cells(pin.qualified_room().movement_cells()).map_err(debug)?;
                 let room=super::rust_lottery_fixtures::bundle_action_room(pin.qualified_room(),&world,deps.admitted.world_id,&cells)?;
@@ -50,13 +71,47 @@ fn run_case(achievement: bool) -> TestResult {
                 deps.initialize(&owner).await;
                 let current=crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone()).current_session_at(deps.admitted.game_session_id).await?.0;
                 let fence=crate::gameplay_transport::item_fence_of(current).ok_or("current item fence")?;
+                if stale_chair {
+                    let map = owner.bundle_map().ok_or("bundle map")?;
+                    let pos = crate::map::overlay::TilePos { x: 33303, y: 32070, floor: -7 };
+                    let key = crate::map::view::placement_key(pos, 1).ok_or("chair placement")?;
+                    let target = WorldObjectTarget {
+                        placement: world.base().digest().into_iter().chain(key.to_be_bytes()).collect(),
+                        expected_revision: 0,
+                    };
+                    let command = UseCommand {
+                        game_session_id: deps.admitted.game_session_id,
+                        command_id: 75,
+                        item_fence: Some(fence),
+                    };
+                    // The durable map rotation proves the active Content pin of its Channel.
+                    sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
+                    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(room.frame_binding().digest().as_slice()).execute(&h.pool).await?;
+                    let rotated = owner.use_object(deps.actor, command, target.clone()).await;
+                    assert_eq!(rotated.disposition, UseDisposition::Committed);
+                    assert_eq!(map.facts.object_revision(key), 1);
+
+                    let held = h.root.issue_ready_semantic_pass().await?;
+                    let refused = owner.use_object(
+                        deps.actor,
+                        UseCommand { command_id: 76, ..command },
+                        target,
+                    ).await;
+                    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                    assert_eq!(refused.disposition, UseDisposition::StaleState);
+                    assert_eq!(map.facts.object_revision(key), 1);
+                    drop(owner);
+                    drop(authority);
+                    drop(seal);
+                    return h.cleanup().await;
+                }
                 let equipment_before:i64=sqlx::query_scalar("SELECT count(*) FROM game_character_equipment_state WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
                 assert_eq!(equipment_before,0);
                 let ground_key=crate::map::view::placement_key(world.start(),0).ok_or("unrelated ground placement")?;
                 let unrelated=WorldObjectTarget{placement:world.base().digest().into_iter().chain(ground_key.to_be_bytes()).collect(),expected_revision:0};
                 let unrelated_command=UseCommand{game_session_id:deps.admitted.game_session_id,command_id:900,item_fence:Some(fence)};
                 assert!(owner.use_cake_world_object(deps.actor,unrelated_command,&unrelated).await.is_none(),"unrelated base source never enters Cake's equipment owner");
-                assert_eq!(owner.use_world_object(deps.actor,unrelated_command,unrelated).await.disposition,UseDisposition::NothingToUse);
+                assert_eq!(owner.use_world_object(deps.actor,unrelated_command,unrelated.clone()).await.disposition,UseDisposition::NothingToUse);
                 // Separate the ordinary200ms action clock from Cake's90s bite rule.
                 tokio::time::sleep(std::time::Duration::from_millis(210)).await;
 
@@ -69,7 +124,7 @@ fn run_case(achievement: bool) -> TestResult {
                 // the production fence, map owner, command receipt and DB clock.
                 let mut tx=h.pool.begin().await?;
                 sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
-                sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,$3,$4,$5,$6,'TIBIA_SERVER_SAVE_BERLIN_06',1,'2026-02-21 05:00:00+00','2026-02')")
+                sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,$3,$4,$5,$6,'TIBIA_SERVER_SAVE_BERLIN_06',1,'2026-02-21 09:00:00+00','2026-02')")
                     .bind(id(42).as_slice()).bind(bundle.as_slice()).bind(world.map_revision()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(room.frame_binding().digest().as_slice()).execute(&mut *tx).await?;
                 sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)").bind(id(42).as_slice()).execute(&mut *tx).await?;
                 sqlx::query("INSERT INTO game_cake_world_progress VALUES(encode($1,'hex')::uuid,2026,200,200)").bind(id(42).as_slice()).execute(&mut *tx).await?;
@@ -120,6 +175,15 @@ fn run_case(achievement: bool) -> TestResult {
         super::set_receipt_replay_generation(&h.pool, original, original.connection_generation.get()).await?;
                 assert_eq!(replay.ok_or("committed cake receipt")?.disposition,UseDisposition::Committed,"same command replays with the Character root locked");
                 assert_eq!(replayed_bite?.0, UseDisposition::Committed);
+                let changed_target = owner
+                    .use_cake_world_object(deps.actor, command, &unrelated)
+                    .await
+                    .ok_or("historical Cake command")?;
+                assert_eq!(
+                    changed_target.disposition,
+                    UseDisposition::StaleState,
+                    "the exact receipt still checks the original placement and revision"
+                );
                 assert_eq!(owner.use_world_object(deps.actor,command,one).await.disposition,UseDisposition::Committed,"same command replays before resolving the now-hidden source");
                 tokio::time::sleep(std::time::Duration::from_millis(210)).await;
                 assert_eq!(owner.use_world_object(deps.actor,UseCommand{command_id:2,..command},two).await.disposition,UseDisposition::NotPossible,"90-second cooldown is world-owner time");

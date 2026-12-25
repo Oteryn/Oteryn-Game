@@ -115,6 +115,7 @@ pub(super) enum Case {
     LegacyClient,
     LegacyClientWithExercise(LegacyHirelingClient),
     Trader,
+    BuyWeight,
     MaximumSellAll,
     ShopReceipt,
     Gourmet,
@@ -123,7 +124,7 @@ pub(super) enum Case {
     PurchaseAckLost { package: bool },
     Steward,
     StewardSuspendedCapacity,
-    StewardCommitLoss { read_fails: bool },
+    StewardCommitLoss { read_fails: bool, rollback: bool },
     Furniture,
     LampPending,
     LampCommitRollback,
@@ -135,6 +136,7 @@ pub(super) enum Case {
     PositionAcl,
     PositionOccupied,
     BedRest,
+    BedOwnerWake(super::bed_owner_wake_fixtures::Case),
     CakeHouseRegeneration,
 }
 
@@ -150,7 +152,7 @@ pub(super) fn bed_rest_case() -> TestResult {
 }
 
 pub(super) fn run_case(case: Case) -> TestResult {
-    let Some(admin) = crate::bestiary_postgres_harness::configured_admin() else {
+    let Some(admin) = super::fixture::configured_admin()? else {
         return Ok(());
     };
     run_case_with_admin(case, admin)
@@ -160,27 +162,42 @@ pub(super) fn run_case_with_admin(case: Case, admin: String) -> TestResult {
     run_with_client_exercise(case, admin, None)
 }
 
+pub(super) fn scenario_stack(case: Case) -> usize {
+    if matches!(
+        case,
+        Case::BedRest | Case::MaximumSellAll | Case::ShopReceipt
+    ) {
+        64 << 20
+    } else {
+        256 << 20
+    }
+}
+
 pub(super) fn run_with_client_exercise(
     case: Case,
     admin: String,
     client: Option<super::ClientExercise>,
 ) -> TestResult {
+    run_scenario(case, admin, client, None)
+}
+
+pub(super) fn guildhall_bed_case(admin: String, rank: i16) -> TestResult {
+    run_scenario(Case::BedRest, admin, None, Some(rank))
+}
+
+fn run_scenario(
+    case: Case,
+    admin: String,
+    client: Option<super::ClientExercise>,
+    guild_rank: Option<i16>,
+) -> TestResult {
     std::thread::Builder::new()
-        .stack_size(
-            if matches!(
-                case,
-                Case::BedRest | Case::MaximumSellAll | Case::ShopReceipt
-            ) {
-                64 << 20
-            } else {
-                256 << 20
-            },
-        )
+        .stack_size(scenario_stack(case))
         .spawn(move || {
             run(async move |_| {
                 // The fresh-relog composition case obtains its progression from the
                 // actual native admission owner, not the generic level-50 row seed.
-                let initialized = !matches!(case, Case::PositionRelog | Case::BedRest);
+                let initialized = !matches!(case, Case::PositionRelog | Case::BedRest | Case::BedOwnerWake(_));
                 let h = Harness::create_with_admission_seed(
                     admin,
                     "hireling_lifecycle",
@@ -188,7 +205,7 @@ pub(super) fn run_with_client_exercise(
                     false,
                 )
                 .await?;
-                let result = boxed_scenario(&h, case, client).await;
+                let result = boxed_scenario(&h, case, client, guild_rank).await;
                 h.cleanup().await?;
                 result?;
                 println!("HIRELING_LIFECYCLE POSTGRES_CASE_COMPLETED");
@@ -207,11 +224,17 @@ fn boxed_scenario(
     h: &Harness,
     case: Case,
     client: Option<super::ClientExercise>,
+    guild_rank: Option<i16>,
 ) -> std::pin::Pin<Box<impl std::future::Future<Output = TestResult>>> {
-    Box::pin(scenario(h, case, client))
+    Box::pin(scenario(h, case, client, guild_rank))
 }
 
-async fn scenario(h: &Harness, case: Case, client: Option<super::ClientExercise>) -> TestResult {
+async fn scenario(
+    h: &Harness,
+    case: Case,
+    client: Option<super::ClientExercise>,
+    guild_rank: Option<i16>,
+) -> TestResult {
     super::reset();
     if matches!(
         case,
@@ -259,7 +282,7 @@ async fn scenario(h: &Harness, case: Case, client: Option<super::ClientExercise>
         .map_err(debug)?;
     // This scenario boots its genuine bounded BundleWorld separately.
     input.source_world = None;
-    if matches!(case, Case::BedRest) {
+    if matches!(case, Case::BedRest | Case::BedOwnerWake(_)) {
         super::bed_sleep_fixture::bed_profiles(&input)?;
     }
     if matches!(
@@ -270,6 +293,7 @@ async fn scenario(h: &Harness, case: Case, client: Option<super::ClientExercise>
             | Case::PositionAcl
             | Case::PositionOccupied
             | Case::BedRest
+            | Case::BedOwnerWake(_)
     ) {
         // Use the same qualified training fixture as the existing native
         // death/relog tests: source formula bytes are unchanged, while its
@@ -305,7 +329,7 @@ async fn scenario(h: &Harness, case: Case, client: Option<super::ClientExercise>
         generation.identity().server_artifact_digest(),
         "fixture movement and Item facts must share one qualified native generation"
     );
-    let bed_index = if matches!(case, Case::BedRest) {
+    let bed_index = if matches!(case, Case::BedRest | Case::BedOwnerWake(_)) {
         generation.native_gameplay().and_then(|n| n.item_index())
     } else {
         None
@@ -314,6 +338,7 @@ async fn scenario(h: &Harness, case: Case, client: Option<super::ClientExercise>
         base.admitted.world_id,
         base.admitted.channel_id,
         bed_index.map(|i| i.as_ref()),
+        matches!(case, Case::BedOwnerWake(super::bed_owner_wake_fixtures::Case::ReservationMove)),
     )?;
     let cells = world.movement_cells(room.movement_cells()).map_err(debug)?;
     use sha2::Digest as _;
@@ -376,7 +401,7 @@ async fn scenario(h: &Harness, case: Case, client: Option<super::ClientExercise>
         (32309, 32805, 7),
     );
     let deps = Dependencies::with_content(pin, room, base.spells)?;
-    let bed_premium = if matches!(case, Case::BedRest) {
+    let bed_premium = if matches!(case, Case::BedRest | Case::BedOwnerWake(_)) {
         let (consumer, clock, activation, _) =
             crate::gameplay_transport::spell_premium_coordinator::purchase_fixture::current(id(40));
         h.root
@@ -510,7 +535,7 @@ async fn scenario(h: &Harness, case: Case, client: Option<super::ClientExercise>
                     .collect()
             })
             .as_slice()
-    } else if matches!(case, Case::BedRest) {
+    } else if matches!(case, Case::BedRest | Case::BedOwnerWake(_)) {
         BED_OFFERS
             .get_or_init(|| {
                 owner
@@ -551,7 +576,7 @@ async fn scenario(h: &Harness, case: Case, client: Option<super::ClientExercise>
     } else {
         OFFERS
     };
-    let declared: &[u32] = if matches!(case, Case::BedRest) {
+    let declared: &[u32] = if matches!(case, Case::BedRest | Case::BedOwnerWake(_)) {
         &[11, 18]
     } else {
         &[]
@@ -579,7 +604,7 @@ async fn scenario(h: &Harness, case: Case, client: Option<super::ClientExercise>
     ).map_err(debug)?;
 
     deps.initialize(&owner).await;
-    if matches!(case, Case::BedRest) {
+    if matches!(case, Case::BedRest | Case::BedOwnerWake(_)) {
         owner.admit_premium(id(40), deps.admitted.game_session_id);
     }
     {
@@ -603,14 +628,18 @@ async fn scenario(h: &Harness, case: Case, client: Option<super::ClientExercise>
             )
             .map_err(debug)?;
     }
-    sqlx::query(include_str!(
-        "../../../../../../../apps/game-server/tests/support/owned_house_fixture.sql"
-    ))
-    .bind(id(42).as_slice())
-    .bind(HOUSE)
-    .bind(id(41).as_slice())
-    .execute(&h.pool)
-    .await?;
+    if let Some(rank) = guild_rank {
+        super::bed_sleep_dispatch_fixtures::guildhall(h, HOUSE, rank).await?;
+    } else {
+        sqlx::query(include_str!(
+            "../../../../../../../apps/game-server/tests/support/owned_house_fixture.sql"
+        ))
+        .bind(id(42).as_slice())
+        .bind(HOUSE)
+        .bind(id(41).as_slice())
+        .execute(&h.pool)
+        .await?;
+    }
     // Genuine empty House cell for source-wrapped furniture. The fixture uses
     // the same spatial-position bytes as the native House wrap PostgreSQL test.
     let furniture_position: Vec<u8> = [32311_i32, 32804, 7]
@@ -687,11 +716,12 @@ async fn scenario(h: &Harness, case: Case, client: Option<super::ClientExercise>
             | Case::PositionAcl
             | Case::PositionOccupied
             | Case::BedRest
+            | Case::BedOwnerWake(_)
     ) {
         // This source is really positioned in its Channel. Use the ordinary
         // native login settlement and runtime install before the House handoff.
         // Other service fixtures deliberately retain their revision-one seed.
-        if matches!(case, Case::PositionRelog | Case::BedRest) {
+        if matches!(case, Case::PositionRelog | Case::BedRest | Case::BedOwnerWake(_)) {
             owner.admit_progression_session(&mut admitted).await;
             assert!(
                 owner
@@ -713,7 +743,7 @@ async fn scenario(h: &Harness, case: Case, client: Option<super::ClientExercise>
     let offers = if shop_receipts
         || matches!(
             case,
-            Case::Store | Case::StoreClaimAfterRecovery | Case::BedRest
+            Case::Store | Case::StoreClaimAfterRecovery | Case::BedRest | Case::BedOwnerWake(_)
         ) {
         boot_offers
     } else {
@@ -723,9 +753,12 @@ async fn scenario(h: &Harness, case: Case, client: Option<super::ClientExercise>
     if matches!(case, Case::LegacyClient | Case::LegacyClientWithExercise(_)) {
         // Hireling and its prerequisites, plus the House transfer and spatial snapshot.
         supported.retain(|id| [3, 6, 51, 86, 165].contains(id));
-    } else if matches!(case, Case::BedRest) {
+    } else if matches!(case, Case::BedRest | Case::BedOwnerWake(_)) {
         supported.retain(|id| ![165, 250].contains(id));
-        supported.extend([11, 18, 92, 450]);
+        supported.extend([11, 18, 92]);
+        if !matches!(case, Case::BedOwnerWake(super::bed_owner_wake_fixtures::Case::WorldOnly)) {
+            supported.push(450);
+        }
     } else if matches!(case, Case::Store) {
         supported.extend([92, 450, 490]);
     }
@@ -770,11 +803,15 @@ async fn scenario(h: &Harness, case: Case, client: Option<super::ClientExercise>
         source_selection,
         "the source selection must authenticate against its actual boot offer before House transfer"
     );
-    if matches!(case, Case::BedRest) {
+    if matches!(case, Case::BedRest | Case::BedOwnerWake(_)) {
         assert!(
-            [11, 18, 92, 450]
+            [11, 18, 92]
                 .iter()
                 .all(|id| source_selection.contains(*id))
+        );
+        assert_eq!(
+            source_selection.contains(450),
+            !matches!(case, Case::BedOwnerWake(super::bed_owner_wake_fixtures::Case::WorldOnly))
         );
         assert!(
             !source_selection.contains(165) && !source_selection.contains(250),
@@ -844,7 +881,13 @@ async fn scenario(h: &Harness, case: Case, client: Option<super::ClientExercise>
         );
         return Ok(());
     }
-    if !matches!(case, Case::Wire | Case::OutfitAckLost) {
+    // Only the reach refusal stays on the doorway, two tiles from the bed foot.
+    if !matches!(
+        case,
+        Case::Wire
+            | Case::OutfitAckLost
+            | Case::BedOwnerWake(super::bed_owner_wake_fixtures::Case::TooFar)
+    ) {
         wire::enter_interior(&owner, &mut admitted, deps.actor).await?;
     }
     if matches!(case, Case::Store | Case::StoreClaimAfterRecovery) {
@@ -863,9 +906,22 @@ async fn scenario(h: &Harness, case: Case, client: Option<super::ClientExercise>
         )
         .await;
     }
+    if let Case::BedOwnerWake(case) = case {
+        if matches!(case, super::bed_owner_wake_fixtures::Case::NonPremium) {
+            owner.premium_coordinator = None;
+        }
+        return super::bed_owner_wake_fixtures::scenario(h, &owner, admitted, case).await;
+    }
     if matches!(case, Case::BedRest) {
         if let Some(exercise) = client {
             return exercise(h, &owner, admitted).await;
+        }
+        super::bed_sleep_dispatch_fixtures::prepare_sleeper(h, &owner, admitted, deps.actor).await?;
+        if let Some(rank) = guild_rank {
+            return super::bed_sleep_dispatch_fixtures::guildhall_sleep(
+                h, &owner, admitted, HOUSE, rank,
+            )
+            .await;
         }
         return super::bed_sleep_dispatch_fixtures::production_rest(
             h, &owner, admitted, deps.actor,
@@ -1166,6 +1222,9 @@ async fn remaining_hireling_cases(
     let authority = owner.character;
     let origin = admitted.channel_id;
     let hireling = placement.hireling;
+    if matches!(case, Case::BuyWeight) {
+        return trader::buy_weight(h, &owner, admitted, actor, hireling).await;
+    }
     if matches!(case, Case::Trader) {
         return trader::scenario(h, &owner, admitted, actor, hireling).await;
     }
@@ -1213,8 +1272,8 @@ async fn remaining_hireling_cases(
     if matches!(case, Case::CookBank) {
         return cook::bank_only_scenario(h, &owner, admitted, actor, hireling).await;
     }
-    if let Case::StewardCommitLoss { read_fails } = case {
-        return steward::lost_ack(h, &owner, admitted, actor, hireling, read_fails).await;
+    if let Case::StewardCommitLoss { read_fails, rollback } = case {
+        return steward::lost_ack(h, &owner, admitted, actor, hireling, read_fails, rollback).await;
     }
     if let Case::PurchaseAckLost { package } = case {
         return cook::lost_purchase_ack(h, &owner, admitted, actor, hireling, package).await;
@@ -1726,7 +1785,7 @@ async fn seed_identity(h: &Harness, hireling: [u8; 16], lamp: [u8; 16]) -> TestR
     Ok(())
 }
 
-async fn insert_character_root_copy(
+pub(super) async fn insert_character_root_copy(
     connection: &mut sqlx::PgConnection,
     record: &str,
 ) -> TestResult {
@@ -1843,6 +1902,7 @@ fn hireling_bundle(
     world: crate::foundation::WorldId,
     channel: crate::foundation::ChannelId,
     bed_index: Option<&crate::content::item_ref::ItemDefinitionIndex>,
+    bed_reservation_walk: bool,
 ) -> TestResult<crate::map::boot::BundleWorld> {
     use crate::map::boot::{self, tests as fixture};
     use oteryn_world_bundle::bundle;
@@ -1873,6 +1933,14 @@ fn hireling_bundle(
     furniture_cell.y = 32804;
     furniture_cell.house = 3437;
     furniture_cell.items.truncate(1);
+    if bed_reservation_walk {
+        for y in [32802, 32803] {
+            let mut tile = furniture_cell.clone();
+            tile.x = 32310;
+            tile.y = y;
+            sector.tiles.push(tile);
+        }
+    }
     sector.tiles.push(furniture_cell);
     if let Some(index) = bed_index {
         for (key, x) in [
@@ -1904,6 +1972,7 @@ fn hireling_bundle(
     entrance.x = 32309;
     entrance.y = 32805;
     sector.tiles.push(entrance);
+    sector.tiles.sort_unstable_by_key(|tile| (tile.y, tile.x));
     sector.sx = 1009;
     sector.sy = 1025;
     data.manifest.world.min_x = 32288;
@@ -1949,4 +2018,11 @@ fn hireling_bundle(
         },
     )
     .map_err(debug)
+}
+
+pub(super) async fn bed_owner_resume(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    prior: crate::gameplay_transport::connection::AdmittedSession,
+) -> TestResult<crate::gameplay_transport::connection::AdmittedSession> {
+    position::resume(owner, prior, prior.game_session_id, 7, 10).await
 }

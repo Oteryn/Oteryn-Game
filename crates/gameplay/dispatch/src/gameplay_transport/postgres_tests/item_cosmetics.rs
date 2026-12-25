@@ -64,3 +64,9 @@ fn srx4_ot_cosmetic_items_refuse_with_complete_synthetic_catalogue_on_postgres()
     }
     Ok(())
 }
+
+
+#[test]
+fn doll_use_session_drop_is_atomic() -> TestResult {
+    super::item_cosmetics_fixtures::run_doll_drop()
+}

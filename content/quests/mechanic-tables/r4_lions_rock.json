@@ -1,0 +1,216 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "lion_object",
+      "group": "amphora",
+      "position": {
+        "x": 33118,
+        "y": 32246,
+        "floor": -9
+      },
+      "ordinal": 0,
+      "appearance": 520
+    },
+    {
+      "kind": "lion_object",
+      "group": "amphora",
+      "position": {
+        "x": 33119,
+        "y": 32246,
+        "floor": -9
+      },
+      "ordinal": 0,
+      "appearance": 521
+    },
+    {
+      "kind": "lion_object",
+      "group": "amphora",
+      "position": {
+        "x": 33120,
+        "y": 32246,
+        "floor": -9
+      },
+      "ordinal": 0,
+      "appearance": 522
+    },
+    {
+      "kind": "lion_object",
+      "group": "amphora",
+      "position": {
+        "x": 33118,
+        "y": 32247,
+        "floor": -9
+      },
+      "ordinal": 0,
+      "appearance": 523
+    },
+    {
+      "kind": "lion_object",
+      "group": "amphora",
+      "position": {
+        "x": 33120,
+        "y": 32247,
+        "floor": -9
+      },
+      "ordinal": 0,
+      "appearance": 525
+    },
+    {
+      "kind": "lion_object",
+      "group": "amphora",
+      "position": {
+        "x": 33118,
+        "y": 32248,
+        "floor": -9
+      },
+      "ordinal": 0,
+      "appearance": 526
+    },
+    {
+      "kind": "lion_object",
+      "group": "amphora",
+      "position": {
+        "x": 33119,
+        "y": 32248,
+        "floor": -9
+      },
+      "ordinal": 0,
+      "appearance": 527
+    },
+    {
+      "kind": "lion_object",
+      "group": "amphora",
+      "position": {
+        "x": 33120,
+        "y": 32248,
+        "floor": -9
+      },
+      "ordinal": 0,
+      "appearance": 528
+    },
+    {
+      "kind": "lion_object",
+      "group": "flower",
+      "position": {
+        "x": 33138,
+        "y": 32352,
+        "floor": -5
+      },
+      "ordinal": 1,
+      "appearance": 21388
+    },
+    {
+      "kind": "lion_object",
+      "group": "flower",
+      "position": {
+        "x": 33140,
+        "y": 32352,
+        "floor": -5
+      },
+      "ordinal": 1,
+      "appearance": 21388
+    },
+    {
+      "kind": "lion_object",
+      "group": "flower",
+      "position": {
+        "x": 33137,
+        "y": 32355,
+        "floor": -5
+      },
+      "ordinal": 1,
+      "appearance": 21388
+    },
+    {
+      "kind": "lion_object",
+      "group": "flower",
+      "position": {
+        "x": 33139,
+        "y": 32363,
+        "floor": -5
+      },
+      "ordinal": 2,
+      "appearance": 21388
+    },
+    {
+      "kind": "lion_object",
+      "group": "flower",
+      "position": {
+        "x": 33154,
+        "y": 32359,
+        "floor": -5
+      },
+      "ordinal": 1,
+      "appearance": 21388
+    },
+    {
+      "kind": "lion_object",
+      "group": "flower",
+      "position": {
+        "x": 33153,
+        "y": 32361,
+        "floor": -5
+      },
+      "ordinal": 3,
+      "appearance": 21388
+    },
+    {
+      "kind": "lion_trial",
+      "key": "oteryn:quest-callback/lions-rock-strength-first",
+      "flag": "oteryn:quest-progress/quest/u10_70/lions_rock/outer_sanctum/lions_strength",
+      "position": {
+        "x": 33137,
+        "y": 32291,
+        "floor": -8
+      },
+      "ordinal": 1,
+      "appearance": 21390,
+      "pagoda": {
+        "x": 33134,
+        "y": 32289,
+        "floor": -8
+      },
+      "item": "oteryn:item.tibia.i9634",
+      "message": "You have sacrificed a cobra tongue at an ancient statue. The light in the small pyramid nearby begins to shine."
+    },
+    {
+      "kind": "lion_trial",
+      "key": "oteryn:quest-callback/lions-rock-beauty",
+      "flag": "oteryn:quest-progress/quest/u10_70/lions_rock/outer_sanctum/lions_beauty",
+      "position": {
+        "x": 33138,
+        "y": 32369,
+        "floor": -8
+      },
+      "ordinal": 3,
+      "appearance": 2110,
+      "pagoda": {
+        "x": 33136,
+        "y": 32369,
+        "floor": -8
+      },
+      "item": "oteryn:item.tibia.i21389",
+      "message": "You burnt a lion's mane flower. The light in the small pyramid nearby begins to shine."
+    },
+    {
+      "kind": "lion_trial",
+      "key": "oteryn:quest-callback/lions-rock-tears",
+      "flag": "oteryn:quest-progress/quest/u10_70/lions_rock/outer_sanctum/lions_tears",
+      "position": {
+        "x": 33154,
+        "y": 32279,
+        "floor": -8
+      },
+      "ordinal": 2,
+      "appearance": 21391,
+      "pagoda": {
+        "x": 33156,
+        "y": 32279,
+        "floor": -8
+      },
+      "item": "oteryn:item.tibia.i21466",
+      "message": "You have purified a sacret pedestal with holy water. You have now passed the last testto enter thge inner sanctum."
+    }
+  ]
+}

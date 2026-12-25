@@ -15,7 +15,7 @@ pub(super) struct Step {
 #[derive(Clone)]
 pub(super) struct Pending {
     character: CharacterId,
-    request: QuestTransitionRequest,
+    pub(super) request: QuestTransitionRequest,
     intent: NpcTalkIntent,
     reply: String,
 }
@@ -117,8 +117,10 @@ pub(super) async fn apply(
         .revision_sequencer
         .acquire(item_fence.character_id)
         .await;
-    let Ok(Some(fence)) = admission.current_quest_fence(command.game_session_id).await else {
-        return unknown();
+    let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let fence = match super::read_npc_quest_fence(admission, command, &budget).await {
+        Ok(fence) => fence,
+        Err(error) => return error.reply(&intent, command, "monk_fence"),
     };
     if fence.item_fence() != item_fence {
         return rejected();
@@ -184,6 +186,13 @@ pub(super) async fn apply(
             NpcConversations::bank_reply(&intent, step.reply)
         }
         Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
+            error,
+        )) if error.is_holder_unavailable() => {
+            super::busy(admission, command, &intent, error, "monk_commit", |state| {
+                state.monk = None
+            })
+        }
+        Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
             _,
         )) => unknown(),
         _ => {
@@ -196,6 +205,7 @@ pub(super) async fn apply(
 pub(in crate::gameplay_transport) async fn resume(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     command: UseCommand,
+    complete_ingress: bool,
 ) -> Option<NpcTalkOutcome> {
     let pending = admission
         .states
@@ -209,7 +219,8 @@ pub(in crate::gameplay_transport) async fn resume(
     let Ok(id) = CommandId::new(command.command_id) else {
         return None;
     };
-    if pending.request.cause != QuestCause::Command(CommandRef::new(command.game_session_id, id)) {
+    let original = CommandRef::new(command.game_session_id, id);
+    if pending.request.cause != QuestCause::Command(original) {
         return None;
     }
     match admission
@@ -222,8 +233,19 @@ pub(in crate::gameplay_transport) async fn resume(
         .await
     {
         Ok(receipt) => {
+            if complete_ingress
+                && !super::complete_quest_npc_ingress(admission, original, receipt.is_some())
+            {
+                return Some(NpcTalkOutcome {
+                    unknown: true,
+                    ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
+                });
+            }
             clear(admission, command.game_session_id);
-            if receipt.is_some() {
+            if let Some(receipt) = receipt {
+                if complete_ingress {
+                    admission.recover_quest_progress_notice(command.game_session_id, &receipt);
+                }
                 admission
                     .refresh_quest_session(command.game_session_id, false)
                     .await;

@@ -43,7 +43,8 @@ class ZarifanContactTest(unittest.TestCase):
         }
         self.assertLessEqual({
             "oteryn:npc.bron", "oteryn:npc.gnommander", "oteryn:npc.imbul",
-            "oteryn:npc.iyad", "oteryn:npc.lorek", "oteryn:npc.old_adall",
+            "oteryn:npc.iyad", "oteryn:npc.lorek", "oteryn:npc.ocelus",
+            "oteryn:npc.old_adall", "oteryn:npc.raymond_striker",
             "oteryn:npc.zarifan", "oteryn:npc.ziyad",
         }, solid)
         self.assertEqual(solid, approved & published)

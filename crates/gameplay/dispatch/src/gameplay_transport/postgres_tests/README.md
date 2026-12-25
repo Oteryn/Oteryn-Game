@@ -13,7 +13,9 @@ PostgreSQL returns early when no admin URL is configured.
 Put new shared fixtures in test-free modules under `support/` so every shard can
 use them. Keep cross-entry dependencies in support or the parent fixtures.
 
-`OTERYN_DISPATCH_PG_SHARD=k/n` selects one group of entries by source size.
+`OTERYN_DISPATCH_PG_SHARD=k/n` selects one group of entries by source size: the
+entries themselves plus the support modules they reach. A shard mounts only those
+support modules, and entries which share a large support group stay together.
 The explicit PostgreSQL tests run in shard 1. Leaving the variable unset mounts
 the complete suite. Run `python3 tools/repository/check_dispatch_pg_shards.py 3`
 from the repository root to check coverage and measure the mounted sources.

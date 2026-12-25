@@ -1,11 +1,17 @@
 //! Private, bounded Guild reads under the native recovery/session/root/Guild lock order.
+use super::*;
 use crate::durability::db::commit_semantic_read;
 use crate::durability::house_hireling::fence::active_house_session_account;
-use super::*;
 use oteryn_protocol_oteryn::guild::{
     GuildInvitation, GuildMember, GuildQuery, GuildQueryResult, GuildRosterCursor, GuildSummary,
     MAX_GUILD_PAGE_ENTRIES,
 };
+
+use std::{future::Future, pin::Pin};
+
+mod activity;
+
+type GuildRead<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
 
 impl DurabilityRoot {
     /// The actor and World come exclusively from current admission. No Account, position or
@@ -17,6 +23,24 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         query: GuildQuery,
     ) -> Result<GuildQueryResult> {
+        self.with_guild_query(authority, node, fence, move |tx, member| {
+            Box::pin(answer(tx, fence, member, query))
+        })
+        .await
+    }
+
+    async fn with_guild_query<T: Send>(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        read: impl for<'a, 'tx> FnOnce(
+            &'a mut Transaction<'tx, Postgres>,
+            Option<GuildChatMembership>,
+        ) -> GuildRead<'a, T>
+        + Send
+        + 'static,
+    ) -> Result<T> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| GuildError::NotCurrent)?;
@@ -30,17 +54,18 @@ impl DurabilityRoot {
                         // read also holds its Guild lock before projecting any private fields.
                         assert_recovery_fence(&mut tx, &recovery).await?;
                         lock_admission_relations(&mut tx).await?;
-                        let account = match active_house_session_account(&mut tx, &node, &fence).await? {
-                            Some(account) => account,
-                            None => assert_session_fence(&mut tx, &fence, &node)
-                                .await?
-                                .map_err(|_| GuildError::NotCurrent)?,
-                        };
+                        let account =
+                            match active_house_session_account(&mut tx, &node, &fence).await? {
+                                Some(account) => account,
+                                None => assert_session_fence(&mut tx, &fence, &node)
+                                    .await?
+                                    .map_err(|_| GuildError::NotCurrent)?,
+                            };
                         let member = super::chat_membership::read_guild_membership(
                             &mut tx, &fence, None, &account,
                         )
                         .await?;
-                        answer(&mut tx, fence, member, query).await
+                        read(&mut tx, member).await
                     }
                     .await;
                     match result {

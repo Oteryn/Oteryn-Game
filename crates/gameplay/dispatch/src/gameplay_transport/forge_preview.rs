@@ -397,8 +397,8 @@ mod resource_tests {
         assert!(
             resource_quote(
                 wire::Resources {
-                    dust: 4600,
-                    dust_limit: 4600,
+                    dust: 325,
+                    dust_limit: 4_600,
                     ..before
                 },
                 Operation::DustLimit

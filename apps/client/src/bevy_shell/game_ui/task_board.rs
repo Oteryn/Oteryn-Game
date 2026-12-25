@@ -12,7 +12,9 @@ use super::{
     modal::ModalGuard,
 };
 use bevy::{prelude::*, ui_widgets::Activate};
-use oteryn_client_ui::task_board::{self as model, FullIntent, TaskBoardPanel};
+use oteryn_client_ui::task_board::{
+    self as model, FullIntent, TaskBoardPanel, WeeklyDeliveryConfirmation,
+};
 use oteryn_client_ui_bevy as source;
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Tab {
@@ -41,19 +43,15 @@ enum Kind {
     ConfirmReroll,
     Cancel,
     Deliver(u8),
+    ConfirmDeliver,
     Start(u8),
     Search,
     Store,
     Category,
     Buy(u16),
     ConfirmShop(u16),
-    BuyTalisman,
-    ConfirmTalisman,
     UpgradeTalisman(u8),
 }
-/// The server's accepted talisman price (`task_board_full::TALISMAN_PURCHASE_GOLD`); the
-/// request never carries it, so the player confirms this amount before the purchase is sent.
-const TALISMAN_PURCHASE_GOLD: u64 = 5_000;
 struct Entry {
     text: String,
     action: Option<Kind>,
@@ -113,16 +111,6 @@ fn intent(panel: &TaskBoardPanel, confirm: &mut bool, kind: &Kind) -> Option<Ful
             *confirm = false;
             None
         }
-        Kind::Deliver(slot)
-            if r.is_some_and(|r| {
-                r.weekly
-                    .deliveries
-                    .get(usize::from(*slot))
-                    .is_some_and(|t| !t.delivered && t.current >= t.required)
-            }) =>
-        {
-            Some(FullIntent::Deliver(*slot))
-        }
         Kind::Start(value) if r.is_some_and(|r| !r.weekly.started) => {
             Some(FullIntent::StartWeekly(*value))
         }
@@ -157,12 +145,12 @@ struct Action {
 struct State {
     tab: Tab,
     confirm: bool,
-    buy_talisman: bool,
     search: String,
     category: Option<u8>,
     fight_cursor: u16,
     restart_fights: bool,
     shop_selection: Option<u16>,
+    delivery: Option<WeeklyDeliveryConfirmation>,
     extra: Option<extras::Action>,
     seen: Option<TaskBoardPanel>,
     generation: u64,
@@ -207,14 +195,8 @@ fn project(
     }
     if state.seen != panel {
         state.shop_selection = None;
+        state.delivery = None;
         state.extra = None;
-    }
-    // A talisman confirmation survives a board update; it closes once no purchase is possible.
-    if !panel
-        .as_ref()
-        .is_some_and(|panel| panel.selected && panel.weekly.is_some())
-    {
-        state.buy_talisman = false;
     }
     if state.tab == Tab::Soulseals
         && let (Some(panel), Some(play)) = (&panel, &owner.play)
@@ -317,32 +299,8 @@ fn project(
         );
     }
     extras::shop_confirmation(&mut commands, &skins, frame, &state, panel);
-    if state.buy_talisman && state.tab == Tab::Talisman {
-        widget(
-            &mut commands,
-            &skins,
-            frame,
-            &state,
-            &format!("Buy a Bounty Talisman for {TALISMAN_PURCHASE_GOLD} gold?"),
-            None,
-        );
-        widget(
-            &mut commands,
-            &skins,
-            frame,
-            &state,
-            &format!("Confirm purchase ({TALISMAN_PURCHASE_GOLD} gold)"),
-            Some(Kind::ConfirmTalisman),
-        );
-        widget(
-            &mut commands,
-            &skins,
-            frame,
-            &state,
-            "Cancel",
-            Some(Kind::Cancel),
-        );
-    }
+    let link = owner.play.as_ref().map(|play| &play.link);
+    extras::delivery_confirmation(&mut commands, &skins, frame, &state, link);
     widget(
         &mut commands,
         &skins,
@@ -422,7 +380,7 @@ fn widget(
                     kind,
                 },
             ))
-            .insert(Node {
+            .try_insert(Node {
                 width: percent(100.),
                 min_height: px(24.),
                 height: Val::Auto,
@@ -473,7 +431,24 @@ fn activate(
     if !matches!(action.kind, Kind::ConfirmShop(_)) {
         state.shop_selection = None;
     }
+    if !matches!(action.kind, Kind::ConfirmDeliver) {
+        state.delivery = None;
+    }
     match action.kind {
+        Kind::Deliver(slot) if state.tab == Tab::Weekly => {
+            state.delivery = WeeklyDeliveryConfirmation::open(&panel, slot);
+            state.dirty = true;
+        }
+        Kind::ConfirmDeliver => {
+            if let Some(intent) = state
+                .delivery
+                .take()
+                .and_then(|chosen| chosen.confirm(&panel))
+            {
+                play.link.task_board_full_request(intent);
+            }
+            state.dirty = true;
+        }
         Kind::Store => {
             play.link.task_board_store(&panel);
         }
@@ -536,7 +511,9 @@ fn activate(
             state.dirty = true;
         }
         Kind::ConfirmExtra(ref extra) if state.extra.as_ref() == Some(extra) => {
-            if let extras::Action::Page(after) = extra {
+            if let extras::Action::Page(after) = extra
+                && panel.fights.pending.is_none()
+            {
                 state.fight_cursor = *after;
             }
             extras::send(&play.link, &panel, extra);
@@ -547,22 +524,8 @@ fn activate(
             state.fight_cursor = 0;
             play.link.soulseal_catalogue_request(0);
         }
-        Kind::BuyTalisman if panel.selected && !panel.pending && panel.weekly.is_some() => {
-            state.extra = None;
-            state.buy_talisman = true;
-            state.dirty = true;
-        }
-        Kind::ConfirmTalisman => {
-            // While the board waits for the server the confirmation stays open for a retry.
-            if state.buy_talisman && panel.selected && !panel.pending && panel.weekly.is_some() {
-                play.link.task_board_full_request(FullIntent::BuyTalisman);
-                state.buy_talisman = false;
-            }
-            state.dirty = true;
-        }
         _ => {
             state.extra = None;
-            state.buy_talisman = false;
             if let Some(intent) = intent(&panel, &mut state.confirm, &action.kind) {
                 play.link.task_board_full_request(intent);
             }

@@ -20,13 +20,12 @@
 //! commit and the placement never loses the recorded respawn (Reference first
 //! player death §4.5, DEATH-RESTART-SAFETY-1).
 
-use crate::durability::db::commit_semantic_read;
 use super::character_authority::{
     CharacterAuthorityError, ReconciledCharacterAuthority, assert_recovery_fence,
 };
 use super::character_build::{
     BuildCause, BuildChangeRequest, BuildCommitOutcome, BuildFormula, CommittedBuildChange,
-    DurableBuildState, SKILLS,
+    DurableBuildState,
 };
 use super::character_last_position::{FinalLastPosition, LastPositionKey, upsert_last_position};
 use super::character_progression::{
@@ -46,6 +45,7 @@ use crate::domain::progression::{
     ProgressionRevisionContext,
 };
 use crate::domain::{CharacterId, CharacterRevision};
+use crate::durability::db::commit_semantic_read;
 use crate::foundation::{ChannelId, RuntimeScopeRefV1, WorldId};
 use oteryn_simulation_determinism::ExactI64;
 use sha2::{Digest, Sha256};
@@ -55,6 +55,36 @@ mod public_cause;
 pub use public_cause::PublicDeathCause;
 
 type Result<T> = std::result::Result<T, CharacterProgressionError>;
+
+fn decode_respawn(
+    row: &sqlx::postgres::PgRow,
+) -> std::result::Result<ConsumedRespawn, DurabilityError> {
+    let id: String = row.try_get("death_occurrence_id")?;
+    Ok(ConsumedRespawn {
+        occurrence: PlayerDeathOccurrence::from_bytes(uuid_text(&id)?)
+            .map_err(|_| DurabilityError::InvalidStoredState)?,
+        respawn_position: row.try_get("respawn_position")?,
+    })
+}
+
+/// The pending respawn as of the caller's snapshot, without a lock.
+pub(super) async fn observe_pending_respawn(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: CharacterId,
+) -> std::result::Result<Option<ConsumedRespawn>, DurabilityError> {
+    sqlx::query(
+        "SELECT death_occurrence_id::text, respawn_position \
+           FROM game_character_pending_respawns \
+          WHERE character_id = encode($1,'hex')::uuid",
+    )
+    .bind(character.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?
+    .as_ref()
+    .map(decode_respawn)
+    .transpose()
+}
+
 const DEATH_BINDING_VERSION: u8 = 1;
 const DEATH_BUILD_BINDING_VERSION: u8 = 2;
 const DEATH_BINDING_DOMAIN: &[u8] = b"oteryn:character-death";
@@ -118,6 +148,8 @@ pub struct CommittedCharacterDeath {
     pub experience_before: ExactI64,
     pub experience_after: ExactI64,
     pub experience_lost: ExactI64,
+    /// The victim had an effective black skull when this death committed.
+    pub black_skull: bool,
     pub blessings_before: Vec<String>,
     pub blessings_after: Vec<String>,
     pub death_cell: DeathCell,
@@ -139,6 +171,25 @@ pub struct CommittedDeathBuildLoss {
 pub enum CharacterDeathOutcome {
     Committed(CommittedCharacterDeath),
     AlreadyCommitted(CommittedCharacterDeath),
+}
+
+/// A fresh runtime commit carries the account checked under the same fence.
+#[derive(Debug)]
+pub enum RuntimeDeathOutcome {
+    Committed {
+        receipt: CommittedCharacterDeath,
+        account_id: String,
+    },
+    AlreadyCommitted(CommittedCharacterDeath),
+}
+
+impl RuntimeDeathOutcome {
+    fn into_death_outcome(self) -> CharacterDeathOutcome {
+        match self {
+            Self::Committed { receipt, .. } => CharacterDeathOutcome::Committed(receipt),
+            Self::AlreadyCommitted(receipt) => CharacterDeathOutcome::AlreadyCommitted(receipt),
+        }
+    }
 }
 
 /// An owner-prepared checkpoint, not proof of current authority or that all live
@@ -207,6 +258,7 @@ impl DurabilityRoot {
     ) -> Result<CharacterDeathOutcome> {
         self.commit_character_death_inner(authority, node, fence, request, None, None, None)
             .await
+            .map(RuntimeDeathOutcome::into_death_outcome)
     }
 
     /// Build-aware death writer. The formula comes from the owning content loader;
@@ -230,6 +282,7 @@ impl DurabilityRoot {
             None,
         )
         .await
+        .map(RuntimeDeathOutcome::into_death_outcome)
     }
 
     /// Consume the Character's pending respawn (DEATH-0 §3.4) under the
@@ -351,7 +404,7 @@ impl DurabilityRoot {
         let node = node.clone();
         let mut context = (Some(place), std::marker::PhantomData::<F>);
 
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn().await?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -475,7 +528,8 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
 
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -503,14 +557,7 @@ impl DurabilityRoot {
                     .await?;
                     let consumed = match row {
                         None => None,
-                        Some(row) => {
-                            let id: String = row.try_get("death_occurrence_id")?;
-                            Some(ConsumedRespawn {
-                                occurrence: PlayerDeathOccurrence::from_bytes(uuid_text(&id)?)
-                                    .map_err(|_| DurabilityError::InvalidStoredState)?,
-                                respawn_position: row.try_get("respawn_position")?,
-                            })
-                        }
+                        Some(row) => Some(decode_respawn(&row)?),
                     };
                     if let (Some(placed), Some(_)) = (placed, &consumed) {
                         let key = LastPositionKey {
@@ -543,7 +590,10 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        // Every step of a settlement asks this first, so it waits its turn. Under the spell
+        // lane, which forbids the wait, it stays one attempt.
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -811,12 +861,15 @@ fn prepare_death_build_loss(
         build_families(&before),
         experience,
         lost,
-        |family, level| formula.required(before.vocation(), family, level),
+        |family, level| {
+            formula.stored_required(before.legacy_mana(), before.vocation(), family, level)
+        },
     )
     .map_err(|_| CharacterProgressionError::BuildStateMismatch)?;
     let mut skills = [(0, 0); 7];
     skills.copy_from_slice(&families[1..]);
-    let after = DurableBuildState::new(before.vocation(), families[0], skills)?;
+    let after = DurableBuildState::new(before.vocation(), families[0], skills)?
+        .with_legacy_mana(before.legacy_mana());
     Ok((before != after).then(|| CommittedDeathBuildLoss {
         before,
         after,
@@ -847,47 +900,6 @@ fn build_command_binding(legacy: &[u8], build: &CommittedDeathBuildLoss) -> Vec<
     binding.extend_from_slice(&build.formula_digest);
     binding.extend_from_slice(&Sha256::digest(semantic));
     binding
-}
-
-fn decode_build_state(
-    row: &sqlx::postgres::PgRow,
-    vocation: Option<&str>,
-    suffix: &str,
-) -> std::result::Result<Option<DurableBuildState>, DurabilityError> {
-    let mut families = [(0, 0); 8];
-    for (family, value) in families.iter_mut().enumerate() {
-        let (level, progress) = if family == 0 {
-            (
-                format!("magic_level{suffix}"),
-                format!("mana_spent{suffix}"),
-            )
-        } else {
-            (
-                format!("{}_level{suffix}", SKILLS[family - 1]),
-                format!("{}_tries{suffix}", SKILLS[family - 1]),
-            )
-        };
-        let level: Option<i32> = row.try_get(level.as_str())?;
-        let progress: Option<i64> = row.try_get(progress.as_str())?;
-        match (vocation, level, progress) {
-            (Some(_), Some(level), Some(progress)) => {
-                *value = (
-                    u16::try_from(level).map_err(|_| DurabilityError::InvalidStoredState)?,
-                    u64::try_from(progress).map_err(|_| DurabilityError::InvalidStoredState)?,
-                );
-            }
-            (None, None, None) => {}
-            _ => return Err(DurabilityError::InvalidStoredState),
-        }
-    }
-    let Some(vocation) = vocation else {
-        return Ok(None);
-    };
-    let mut skills = [(0, 0); 7];
-    skills.copy_from_slice(&families[1..]);
-    DurableBuildState::new(vocation, families[0], skills)
-        .map(Some)
-        .map_err(|_| DurabilityError::InvalidStoredState)
 }
 
 fn decode_death_build(
@@ -930,9 +942,11 @@ fn decode_death_build(
             }
             let mut formula_digest = [0; 32];
             formula_digest.copy_from_slice(&binding[1..33]);
+            // Only historical deaths wrote build fields. Respawn replay must
+            // install the same encoding that a reload of that build row uses.
             Ok(Some(CommittedDeathBuildLoss {
-                before,
-                after,
+                before: before.with_legacy_mana(true),
+                after: after.with_legacy_mana(true),
                 formula_digest,
             }))
         }
@@ -944,21 +958,7 @@ pub(super) async fn load_death_build(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     character: CharacterId,
 ) -> std::result::Result<DurableBuildState, DurabilityError> {
-    let row = sqlx::query(
-        "SELECT vocation, magic_level, mana_spent, fist_level, fist_tries, \
-         club_level, club_tries, sword_level, sword_tries, axe_level, axe_tries, \
-         distance_level, distance_tries, shielding_level, shielding_tries, \
-         fishing_level, fishing_tries FROM game_character_build_state \
-         WHERE character_id = encode($1,'hex')::uuid FOR UPDATE",
-    )
-    .bind(character.as_bytes().as_slice())
-    .fetch_optional(&mut **tx)
-    .await?;
-    let Some(row) = row else {
-        return Ok(DurableBuildState::default());
-    };
-    let vocation: String = row.try_get("vocation")?;
-    decode_build_state(&row, Some(&vocation), "")?.ok_or(DurabilityError::InvalidStoredState)
+    super::character_build::load_build_for_update(tx, character).await
 }
 
 fn bind_death_build<'q>(
@@ -1014,7 +1014,7 @@ async fn load_receipt(
         "SELECT death_occurrence_id::text, command_binding, character_id::text, \
                 original_character_revision::text, committed_character_revision::text, \
                 level_before, level_after, experience_before, experience_after, \
-                experience_lost, blessings_before, blessings_after, death_world_id::text, \
+                experience_lost, black_skull, blessings_before, blessings_after, death_world_id::text, \
                 death_channel_id::text, death_instance_id::text, death_scope_kind, death_spatial_position, death_map_revision, \
                 amulet_of_loss_item_id::text, ARRAY(SELECT v::text FROM unnest(lost_item_ids) AS v) AS lost_item_ids_text, item_selection_root, committed_at, content_revision, ruleset_revision, simulation_revision, respawn_position, vocation, ARRAY[magic_level_before, mana_spent_before, fist_level_before, fist_tries_before, club_level_before, club_tries_before, sword_level_before, sword_tries_before, axe_level_before, axe_tries_before, distance_level_before, distance_tries_before, shielding_level_before, shielding_tries_before, fishing_level_before, fishing_tries_before]::bigint[] AS families_before, ARRAY[magic_level_after, mana_spent_after, fist_level_after, fist_tries_after, club_level_after, club_tries_after, sword_level_after, sword_tries_after, axe_level_after, axe_tries_after, distance_level_after, distance_tries_after, shielding_level_after, shielding_tries_after, fishing_level_after, fishing_tries_after]::bigint[] AS families_after \
            FROM game_character_death_receipts \
@@ -1072,6 +1072,7 @@ fn decode_receipt(
         experience_before: ExactI64::new(row.try_get("experience_before")?),
         experience_after: ExactI64::new(row.try_get("experience_after")?),
         experience_lost: ExactI64::new(row.try_get("experience_lost")?),
+        black_skull: row.try_get("black_skull")?,
         blessings_before: row.try_get("blessings_before")?,
         blessings_after: row.try_get("blessings_after")?,
         death_cell: DeathCell {
@@ -1892,9 +1893,10 @@ mod death_build_postgres {
 
     #[test]
     fn historical_v2_training_then_death_replays_and_reconciles_after_restart() -> TestResult {
+        use super::super::character_build::SKILLS;
         run("death_build_restart", async |h| {
             let pending = prepared_training()?;
-            let before = pending.after.clone();
+            let before = pending.after.clone().with_legacy_mana(true);
             let seal = h.recovery.seal_current().map_err(debug)?;
             let authority = h
                 .root
@@ -2421,7 +2423,9 @@ mod death_build_postgres {
                     use oteryn_gameplay_foundation::foundation::condition::{
                         ApplicationFacts, ConditionDefinition, ConditionSourceKind, ConditionStore,
                     };
-                    use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
+                    use oteryn_simulation_determinism::{
+                        DecisionOccurrenceId, GameplayDecisionRoot,
+                    };
                     let seal = h.recovery.seal_current().map_err(debug)?;
                     let authority = h
                         .root
@@ -2463,6 +2467,8 @@ mod death_build_postgres {
                         lease_generation: current.character_lease_generation,
                         content_digest: [7; 32],
                         conditions: conditions.persistent_snapshot(0).map_err(debug)?,
+                        pve_logout_deadline: None,
+                        spell_cooldowns: Vec::new(),
                     };
                     h.root
                         .save_character_conditions(
@@ -2810,5 +2816,4 @@ mod death_build_postgres {
         })
     }
     include!("character_death/m51_pit_death_tests.rs");
-
 }

@@ -117,7 +117,7 @@ fn project(
         ))
         .id();
     if !offered.is_empty() {
-        commands.entity(root).insert(GameModal);
+        commands.entity(root).try_insert(GameModal);
     }
     let title = commands
         .spawn(source::text(

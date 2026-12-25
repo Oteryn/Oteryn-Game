@@ -68,6 +68,16 @@ pub(super) struct ConnectionInputs {
     pub(super) probe_platform: Option<String>,
 }
 
+/// A detail request to a peer that does not implement the read-only mission lookup.
+#[derive(Debug)]
+pub(super) struct LegacyQuestLookup {
+    pub(super) index: u32,
+    pub(super) restore: Option<oteryn_client_ui::quest_log::QuestLogQuery>,
+    pub(super) restore_refusals: u8,
+    pub(super) reply_after: Option<u64>,
+    pub(super) detail_complete: bool,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Mailbox {
     pub(super) capture_player_hits: crate::screenshots::PlayerHits,
@@ -163,7 +173,7 @@ pub(super) struct Mailbox {
     pub(super) depot: oteryn_client_ui::depot::DepotPanel,
     pub(super) depot_shutdown: bool,
     pub(super) target_walk: oteryn_client_ui::target_move::WalkState,
-    #[cfg(bevy_shell)]
+    #[cfg(any(bevy_shell, test))]
     pub(super) achievement_banners: std::collections::VecDeque<String>,
     pub(super) achievement_notices: oteryn_client_ui::achievement_notices::AchievementNoticesPanel,
     pub(super) vitals: Option<oteryn_session::ActorVitals>,
@@ -245,6 +255,7 @@ pub(super) struct Mailbox {
     pub(super) quest_last_automatic_reply: Option<std::time::Instant>,
     pub(super) quest_pending: bool,
     pub(super) quest_automatic_pending: bool,
+    pub(super) quest_legacy_lookup: Option<LegacyQuestLookup>,
     pub(super) quest_shutdown: bool,
     pub(super) stash: oteryn_client_ui::stash::StashPanel,
     pub(super) stash_previous_order: Option<(bool, Option<u32>)>,
@@ -376,6 +387,7 @@ impl Mailbox {
             self.properties.raid_schedule.announcements;
         destination.discovery.inspection.catalogue_open = self.discovery.inspection.catalogue_open;
         destination.market.open = self.market.open;
+        destination.chat.follow_handoff(&self.chat);
         self.carry_exchanges_to(&mut destination);
         *self = destination;
         #[cfg(bevy_shell)]

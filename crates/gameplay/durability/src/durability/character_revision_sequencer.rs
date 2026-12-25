@@ -181,6 +181,22 @@ impl RevisionSlot {
         *self.cursor = None;
     }
 
+    /// A Ground AddItem transaction may have advanced this recipient's journal.
+    pub fn observe_ground_add(&mut self) {
+        *self.cursor = None;
+    }
+
+    /// A capture pickup or its NPC dialogue can advance the root in the item lane.
+    pub fn observe_capture_progress(&mut self) {
+        *self.cursor = None;
+    }
+
+    /// A durable action that runs `committed_actions::advance` may persist quest
+    /// transitions and advance the root. Reload after any outcome.
+    pub fn observe_committed_action(&mut self) {
+        *self.cursor = None;
+    }
+
     /// A citizenship choice may advance the root. Reload after success or an unknown outcome.
     pub fn observe_home_town(&mut self) {
         *self.cursor = None;
@@ -492,7 +508,7 @@ impl RevisionSlot {
         {
             return Err(CharacterProgressionError::AuthorityRejected);
         }
-        let pass = root.try_issue_semantic_pass()?;
+        let pass = root.issue_semantic_pass_in_turn().await?;
         *self.cursor = None;
         drop(self);
         root.commit_character_build_on_pass(authority, node, fence, request, formula, None, Some(pass))
@@ -536,10 +552,30 @@ include!("character_revision_sequencer/world_writers.rs");
 impl RevisionSlot {
     async fn sequenced<T, E, L, LFut, W, Fut>(
         &mut self,
+        load: L,
+        fence: CurrentCharacterGameplayFence,
+        expect: Expect,
+        write: W,
+    ) -> Result<T, E>
+    where
+        T: SequencedOutcome,
+        E: SequencedError,
+        L: FnMut(CharacterId) -> LFut,
+        LFut: Future<Output = Result<CharacterRevision, CharacterAuthorityError>>,
+        W: FnMut(CurrentCharacterGameplayFence) -> Fut,
+        Fut: Future<Output = Result<T, E>>,
+    {
+        self.sequenced_with_cursor_error(load, fence, expect, write, E::from_authority)
+            .await
+    }
+
+    async fn sequenced_with_cursor_error<T, E, L, LFut, W, Fut>(
+        &mut self,
         mut load: L,
         fence: CurrentCharacterGameplayFence,
         expect: Expect,
         mut write: W,
+        cursor_error: impl Fn(CharacterAuthorityError) -> E,
     ) -> Result<T, E>
     where
         T: SequencedOutcome,
@@ -558,7 +594,7 @@ impl RevisionSlot {
                 Expect::Cursor(_) => self
                     .load_cursor(&mut load)
                     .await
-                    .map_err(E::from_authority)?,
+                    .map_err(&cursor_error)?,
                 Expect::Replay(original) => original,
             };
             // A write dropped while it is awaited may already have committed: the cursor

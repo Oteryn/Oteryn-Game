@@ -479,15 +479,6 @@ fn guild_rows_map_to_members_and_invitations() -> TestResult {
             },
         ),
         (
-            7,
-            "2",
-            "",
-            GuildIntent::RevokeInvite {
-                guild: own,
-                character: [3; 16],
-            },
-        ),
-        (
             10,
             "2",
             "1",
@@ -513,7 +504,6 @@ fn guild_rows_map_to_members_and_invitations() -> TestResult {
         (4, "1", "", "Enter a row number from the list"),
         (4, "9", "", "Enter a row number from the list"),
         (6, "3", "", "Enter a row number from the list"),
-        (7, "", "", "Enter a row number from the list"),
         (10, "1", "", "Enter a member row and a rank level"),
         (10, "9", "1", "Enter a member row and a rank level"),
     ] {
@@ -523,12 +513,42 @@ fn guild_rows_map_to_members_and_invitations() -> TestResult {
         assert!(commands.try_recv().is_err(), "button {action} row {row:?}");
         assert!(summary(&mut app).contains(message), "button {action}");
     }
+    // An invitation and a chat guest are named; an empty name says so and sends nothing.
+    let guest = |invite| GuildCommand::GuestEdit {
+        name: "Bryn".into(),
+        invite,
+    };
+    for (action, wanted) in [
+        (
+            7,
+            GuildCommand::Intent(GuildIntent::RevokeInviteByName {
+                guild: own,
+                name: "Bryn".into(),
+            }),
+        ),
+        (14, guest(true)),
+        (15, guest(false)),
+    ] {
+        set(&mut app, 0, "");
+        click(&mut app, Some(action))?;
+        assert!(
+            commands.try_recv().is_err(),
+            "button {action} without a name"
+        );
+        assert!(summary(&mut app).contains("Enter a valid character name"));
+        set(&mut app, 0, " Bryn ");
+        click(&mut app, Some(action))?;
+        assert_eq!(commands.try_recv()?, PlayCommand::Guild(wanted));
+        outbox.bevy_guild_answered();
+        app.update();
+    }
     Ok(())
 }
 
 /// The Tibia Global guild window's Guild chat button opens the guild room in the chat window.
 #[test]
 fn guild_chat_button_opens_the_guild_room() -> TestResult {
+    use oteryn_client_runtime::guild::GuildCommand;
     let (mut app, mut commands, outbox) = capable()?;
     press(&mut app, 10, ctrl())?;
     drain(&mut commands);
@@ -542,6 +562,11 @@ fn guild_chat_button_opens_the_guild_room() -> TestResult {
     click(&mut app, Some(11))?;
     let chat = with_link(&app, |link| link.chat_panel())?;
     assert!(chat.guild_open && chat.open);
+    // Opening the room from the selected guild window asks for the current Message of the Day.
+    assert_eq!(
+        commands.try_recv()?,
+        PlayCommand::Guild(GuildCommand::ChatOwn)
+    );
     assert!(commands.try_recv().is_err());
     Ok(())
 }

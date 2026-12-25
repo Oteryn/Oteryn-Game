@@ -28,6 +28,19 @@ class ConvertPlacementsTest(unittest.TestCase):
             self.assertEqual((cp.OUT / name).read_text(), text, name)
         self.assertEqual({p.name for p in cp.OUT.glob("*.json")}, set(self.files))
 
+    def test_unnatural_selection_contacts_and_suppliers_use_source_cells(self):
+        expected = {
+            "oteryn:npc.boozer": {"x": 32921, "y": 32068, "floor": 5},
+            "oteryn:npc.chephan": {"x": 32890, "y": 32078, "floor": 6},
+            "oteryn:npc.lazaran": {"x": 32992, "y": 31471, "floor": 3},
+            "oteryn:npc.ulala": {"x": 32995, "y": 31469, "floor": 1},
+        }
+        actual = [row["declaration"] for row in self.records
+                  if row["declaration"]["npc"] in expected]
+        self.assertEqual(len(actual), len(expected))
+        self.assertEqual({row["npc"]: row["cell"] for row in actual}, expected)
+        self.assertTrue(all(row["provenance"] for row in actual))
+
     def test_cassino_uses_the_pinned_donor_cell_on_clear_ground(self):
         key = "oteryn:npc.cassino"
         candidate = next(
@@ -107,6 +120,59 @@ class ConvertPlacementsTest(unittest.TestCase):
         self.assertEqual(len(actual),4)
         self.assertEqual({r['npc']:r['cell'] for r in actual},expected)
         self.assertTrue(all(r['provenance'] for r in actual))
+
+    def test_s2_npc_sweep_contacts_use_the_pinned_crystal_global_cells(self):
+        expected = {
+            "oteryn:npc.brom": {"x": 32703, "y": 31832, "floor": 12},
+            "oteryn:npc.brutus": {"x": 33153, "y": 32984, "floor": 8},
+            "oteryn:npc.elgar": {"x": 32070, "y": 32335, "floor": 7},
+            "oteryn:npc.fitzmaurice": {"x": 32411, "y": 32486, "floor": 7},
+            "oteryn:npc.innkeeper_alphonse": {"x": 32417, "y": 32501, "floor": 7},
+            "oteryn:npc.jehan_the_baker": {"x": 32390, "y": 32459, "floor": 6},
+            "oteryn:npc.plunderpurse": {"x": 32071, "y": 31882, "floor": 5},
+            "oteryn:npc.roughington": {"x": 33535, "y": 31832, "floor": 9},
+            "oteryn:npc.shadowpunch": {"x": 33377, "y": 31832, "floor": 9},
+            "oteryn:npc.victor": {"x": 32255, "y": 32216, "floor": 8},
+        }
+        actual = [r["declaration"] for r in self.records if r["declaration"]["npc"] in expected]
+        self.assertEqual({r["npc"]: r["cell"] for r in actual}, expected)
+        for row in actual:
+            self.assertEqual(row["direction"], "north")
+            source, = row["provenance"]
+            self.assertEqual(source["revision"], "201189f871d23597b82caf88fd611454a2ddefb8")
+            self.assertEqual(source["source_row"], "data-global/world/world-npc.xml")
+
+    def test_thais_sample_keeps_the_exact_global_source_anchors(self):
+        expected = {
+            "baxter": (32322, 32189),
+            "benjamin": (32349, 32219),
+            "bozo": (32313, 32183),
+            "donald_mcronald": (32389, 32229),
+            "gorn": (32377, 32200),
+            "naji": (32342, 32229),
+            "oswald": (32381, 32220),
+            "quero": (32390, 32219),
+            "towncryer": (32329, 32216),
+            "walter_jaeger": (32379, 32207),
+        }
+        actual = {}
+        for r in self.records:
+            row = r["declaration"]
+            actual.setdefault(row["npc"], []).append(row)
+        for name, (x, y) in expected.items():
+            rows = actual.get(f"oteryn:npc.{name}", [])
+            self.assertEqual([row["cell"] for row in rows], [{"x": x, "y": y, "floor": 7}], name)
+            provenance = [
+                source for source in rows[0]["provenance"]
+                if source["source_row"].startswith("data-global/world/world-npc.xml:")
+            ]
+            self.assertEqual(len(provenance), 1, name)
+            self.assertEqual(provenance[0]["revision"], "201189f871d23597b82caf88fd611454a2ddefb8", name)
+            self.assertEqual(
+                provenance[0]["source_sha256"],
+                "db07b021856008bce61efe816e8a8eea00a01cb9750f1be5e750093758d1c029",
+                name,
+            )
 
     def test_marid_journey_npcs_use_crystal_global_anchors(self):
         expected = {
@@ -204,6 +270,24 @@ class ConvertPlacementsTest(unittest.TestCase):
         route, = [row for row in json.loads(routes.read_text())
                   if row["key"] == "oteryn:service.travel.captain_max_calassa/liberty_bay"]
         self.assertEqual((route["x"], route["y"], route["floor"]), (32298, 32896, 6))
+
+    def test_ellipses_uses_the_pinned_crystal_spawn_center(self):
+        key = "oteryn:npc.ellipses"
+        row, = (
+            record["declaration"]
+            for record in self.records
+            if record["declaration"]["npc"] == key
+        )
+        self.assertEqual(row["cell"], {"x": 33449, "y": 32805, "floor": 11})
+        self.assertEqual(row["direction"], "north")
+        self.assertTrue(row["block_solid_contact"])
+        self.assertTrue(any(
+            source["revision"] == "201189f871d23597b82caf88fd611454a2ddefb8"
+            and source["source_row"] == "data-global/world/world-npc.xml"
+            and source["source_sha256"] == "db07b021856008bce61efe816e8a8eea00a01cb9750f1be5e750093758d1c029"
+            for source in row["provenance"]
+        ))
+
     def test_gnome_daily_contacts_use_the_pinned_crystal_cells(self):
         expected = {
             'a_dragon_lord': ((32273, 32629, 14), 3237),
@@ -237,6 +321,17 @@ class ConvertPlacementsTest(unittest.TestCase):
             for source in row['provenance']:
                 self.assertEqual(source['origin'], 'crystal')
                 self.assertEqual(source['revision'], '201189f871d23597b82caf88fd611454a2ddefb8')
+
+    def test_noble_armor_places_skjaar_at_the_agreeing_donor_cell(self):
+        rows = [
+            record["declaration"] for record in self.records
+            if record["declaration"]["npc"] == "oteryn:npc.skjaar"
+        ]
+        self.assertEqual([row["cell"] for row in rows], [{"x": 32450, "y": 32039, "floor": 8}])
+        self.assertEqual(
+            {source["origin"] for source in rows[0]["provenance"]},
+            {"canary", "crystal"},
+        )
 
     def test_m38_swan_keeps_the_exact_stationary_source_anchor(self):
         actual = [r['declaration'] for r in self.records

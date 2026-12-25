@@ -522,6 +522,7 @@ fn fresh_all_known_noncommit_outcomes_remain_authority_free() -> TestResult {
         FreshAdmissionDurableOutcomeV1::RejectedReplayConflict,
         FreshAdmissionDurableOutcomeV1::RejectedIncumbent,
         FreshAdmissionDurableOutcomeV1::RejectedStaleAuthority,
+        FreshAdmissionDurableOutcomeV1::RejectedNamelock,
         FreshAdmissionDurableOutcomeV1::RejectedPremiumRequired(
             oteryn_protocol_oteryn::premium_refusal::PremiumTriggerKind::PremiumOnlyChannel,
         ),
@@ -986,6 +987,156 @@ fn fresh_queue_retains_owned_authorization_for_later_guarded_decision() -> TestR
         Err(FreshAdmissionDurabilityErrorV1::StaleAuthority)
     );
     assert!(flow.controller().is_none());
+    Ok(())
+}
+
+/// The next observation of the same signing key, as its own guard publication carries it.
+fn renew_trust(row: &mut Option<AdmissionAuthorityPublicationChangeV1>) -> TestResult {
+    let row = row.as_mut().ok_or("signing guard missing")?;
+    row.precondition = AdmissionPublicationPreconditionV1::CompareAndSet {
+        expected_publication_revision: row.publication_revision,
+    };
+    row.publication_revision += 1;
+    row.source.source_revision += 1;
+    row.source.decision_identity = "source-decision-eight".into();
+    row.source.source_observed_at += 1;
+    Ok(())
+}
+
+fn owned_request(
+    source: &Independent,
+) -> Result<FreshAdmissionCommitRequestV1, Box<dyn std::error::Error>> {
+    struct Capture(Option<FreshAdmissionCommitRequestV1>);
+    impl FreshAdmissionDurabilityPortV1 for Capture {
+        fn submit(
+            &mut self,
+            request: &FreshAdmissionCommitRequestV1,
+        ) -> FreshAdmissionSubmissionV1 {
+            self.0 = Some(request.clone());
+            FreshAdmissionSubmissionV1::Accepted
+        }
+        fn reconcile(&mut self, _: &FreshAdmissionOperationV1) -> FreshAdmissionSubmissionV1 {
+            FreshAdmissionSubmissionV1::Unavailable
+        }
+    }
+    let mut capture = Capture(None);
+    source
+        .begin()?
+        .submit(&mut capture)
+        .map_err(|e| format!("{e:?}"))?;
+    Ok(capture.0.ok_or("request was not submitted")?)
+}
+
+#[test]
+fn fresh_commit_accepts_newer_trust_that_says_the_same_until_the_original_deadline() -> TestResult {
+    let source = Independent::new()?;
+    let request = owned_request(&source)?;
+    let operation = request.operation().clone();
+    let mut rows = source.rows.clone();
+    renew_trust(&mut rows[3])?;
+    for now in [100, 103] {
+        assert_eq!(
+            request
+                .validate_at_decision(&rows, Some(now))
+                .map(<[_]>::len),
+            Ok(2),
+            "decision at {now}"
+        );
+    }
+    // The renewed row is a second younger; the login keeps its own deadline.
+    assert_eq!(
+        request.validate_at_decision(&rows, Some(104)),
+        Err(FreshAdmissionDurabilityErrorV1::StaleAuthority)
+    );
+    assert_eq!(request.operation(), &operation);
+    Ok(())
+}
+
+#[test]
+fn fresh_commit_refuses_newer_trust_that_says_something_else() -> TestResult {
+    type Change = fn(&mut AdmissionAuthorityPublicationChangeV1);
+    let refused: [(&str, Change); 10] = [
+        ("revoked", |row| {
+            if let AdmissionAuthorityGuardStateV1::SigningTrust { trusted, .. } = &mut row.state {
+                *trusted = false;
+            }
+        }),
+        ("public key replaced", |row| {
+            if let AdmissionAuthorityGuardStateV1::SigningTrust { public_key, .. } = &mut row.state
+            {
+                public_key[0] ^= 1;
+            }
+        }),
+        ("another key id", |row| {
+            row.key = AdmissionAuthorityGuardKeyV1::SigningTrust {
+                key_id: "fresh-2".into(),
+                profile: PRE_ADMISSION_PROFILE.into(),
+            };
+        }),
+        ("another authority", |row| {
+            row.source.authority = "another-source".into();
+        }),
+        ("larger clock uncertainty", |row| {
+            row.source.clock_uncertainty_seconds = 1;
+        }),
+        ("source revision rolled back", |row| {
+            row.source.source_revision = 6;
+        }),
+        ("source revision reused", |row| {
+            row.source.source_revision = 7;
+        }),
+        ("source time rolled back", |row| {
+            row.source.source_observed_at = 98;
+        }),
+        ("publication rolled back", |row| {
+            row.publication_revision = 10;
+            row.precondition = AdmissionPublicationPreconditionV1::CompareAndSet {
+                expected_publication_revision: 9,
+            };
+        }),
+        ("publication reused", |row| {
+            row.publication_revision = 11;
+            row.precondition = AdmissionPublicationPreconditionV1::CompareAndSet {
+                expected_publication_revision: 10,
+            };
+        }),
+    ];
+    let source = Independent::new()?;
+    let request = owned_request(&source)?;
+    for (name, change) in refused {
+        let mut rows = source.rows.clone();
+        renew_trust(&mut rows[3])?;
+        change(rows[3].as_mut().ok_or("signing guard missing")?);
+        assert_eq!(
+            request.validate_at_decision(&rows, Some(100)),
+            Err(FreshAdmissionDurabilityErrorV1::StaleAuthority),
+            "{name}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn fresh_commit_keeps_account_character_and_runtime_rows_exact() -> TestResult {
+    let source = Independent::new()?;
+    let request = owned_request(&source)?;
+    for index in 0..3 {
+        let mut rows = source.rows.clone();
+        renew_trust(&mut rows[index])?;
+        if let Some(AdmissionAuthorityPublicationChangeV1 {
+            publication_revision,
+            state: AdmissionAuthorityGuardStateV1::Account { security, .. },
+            ..
+        }) = &mut rows[index]
+        {
+            security.provenance.publication_revision = *publication_revision;
+        }
+        assert_eq!(
+            request.validate_at_decision(&rows, Some(100)),
+            Err(FreshAdmissionDurabilityErrorV1::StaleAuthority),
+            "row {index}"
+        );
+    }
     Ok(())
 }
 

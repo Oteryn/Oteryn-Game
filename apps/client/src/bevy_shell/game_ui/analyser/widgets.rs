@@ -80,7 +80,7 @@ pub(super) fn build(
             Report,
             source::text("", source::font(skins.font.clone(), false)),
         ))
-        .insert(TextLayout::default())
+        .try_insert(TextLayout::default())
         .id();
     commands.entity(scroll).add_child(report);
     commands.entity(panel).add_child(scroll);
@@ -101,7 +101,7 @@ pub(super) fn build(
     );
     let rates = Rate::CONTROLS.iter().filter(|(owner, _, _)| *owner == tool);
     let has_rate = rates.clone().next().is_some();
-    if goal || prices || has_rate || matches!(tool, Tool::Input | Tool::Bosses) {
+    if goal || prices || has_rate || matches!(tool, Tool::Input | Tool::Bosses | Tool::Kills) {
         let inputs = commands
             .spawn(Node {
                 flex_wrap: FlexWrap::Wrap,
@@ -119,6 +119,8 @@ pub(super) fn build(
             (6, "Rate target"),
             (7, "New report file path"),
             (8, "Boss name"),
+            (9, tr!("Creature race number")),
+            (10, tr!("Kill target")),
         ] {
             if (index == 0 && !goal)
                 || ((1..=2).contains(&index) && !prices)
@@ -126,6 +128,7 @@ pub(super) fn build(
                 || (index == 6 && !has_rate)
                 || (index == 7 && tool != Tool::Hunting)
                 || (index == 8 && tool != Tool::Bosses)
+                || (index >= 9 && tool != Tool::Kills)
             {
                 continue;
             }
@@ -225,6 +228,13 @@ pub(super) fn build(
                 (ConfigKind::BossSearch, "Search bosses"),
                 (ConfigKind::BossOrder(true), "Sort by name"),
                 (ConfigKind::BossOrder(false), "Sort by cooldown"),
+            ]);
+        }
+        if tool == Tool::Kills {
+            controls.extend([
+                (ConfigKind::KillGoal(true), tr!("Set kill goal")),
+                (ConfigKind::KillGoal(false), tr!("Remove kill goal")),
+                (ConfigKind::TaskRefresh, tr!("Refresh hunting tasks")),
             ]);
         }
         controls.extend(rates.map(|(_, rate, label)| (ConfigKind::Target(*rate), *label)));

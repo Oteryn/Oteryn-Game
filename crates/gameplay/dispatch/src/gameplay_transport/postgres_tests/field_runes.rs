@@ -32,6 +32,23 @@ use oteryn_protocol_oteryn::world_spatial::{
 use oteryn_protocol_oteryn::{CommandStatus, decode_command_result, decode_snapshot_chunk};
 use tokio::io::AsyncWriteExt;
 
+#[test]
+fn static_energy_field_step_postgres_publishes_damage_vitals() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else { return Ok(()) };
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(move || {
+            run(async |_| {
+                field_scenario(admin, 0, 0, 0, true, false, false, Scenario::StaticEnergyField).await
+            })
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "static Energy Field scenario panicked")??;
+    Ok(())
+}
+
+
 #[path = "client_e2e/c07.rs"]
 mod c07;
 
@@ -108,6 +125,118 @@ fn nbroute_field_step_busy_holder_postgres() -> TestResult {
     })
 }
 
+#[path = "field_runes/door.rs"]
+mod door;
+#[path = "field_runes/entry_recovery.rs"]
+mod entry_recovery;
+#[path = "field_runes/follow.rs"]
+mod follow;
+#[path = "field_runes/soul_reward.rs"]
+mod soul_reward;
+#[path = "field_runes/step_contention.rs"]
+mod step_contention;
+
+#[test]
+fn field_step_refuses_a_retired_follow_target_postgres() -> TestResult {
+    large_stack(|| {
+        run(async |admin| {
+            field_scenario(
+                admin,
+                3188,
+                1,
+                2118,
+                true,
+                false,
+                false,
+                Scenario::FollowTargetGone,
+            )
+            .await
+        })
+    })
+}
+
+#[test]
+fn field_step_soul_reward_waits_for_committed_damage_recovery() -> TestResult {
+    large_stack(|| {
+        run(async |admin| {
+            field_scenario(
+                admin,
+                3188,
+                1,
+                2118,
+                true,
+                false,
+                false,
+                Scenario::PendingSoulReward,
+            )
+            .await
+        })
+    })
+}
+
+#[test]
+fn field_step_commit_leaves_position_observable_postgres() -> TestResult {
+    large_stack(|| {
+        run(async |admin| {
+            field_scenario(
+                admin,
+                3188,
+                1,
+                2118,
+                true,
+                false,
+                false,
+                Scenario::StepCommit,
+            )
+            .await
+        })
+    })
+}
+
+#[test]
+fn field_step_recovery_serializes_level_refresh_postgres() -> TestResult {
+    large_stack(|| {
+        run(async |admin| {
+            for committed in [true, false] {
+                field_scenario(
+                    admin.clone(),
+                    3188,
+                    1,
+                    2118,
+                    true,
+                    false,
+                    false,
+                    Scenario::LevelDuringRecovery { committed },
+                )
+                .await?;
+            }
+            Ok(())
+        })
+    })
+}
+
+#[test]
+fn field_step_recollects_after_a_competing_lane_owner_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    large_stack(|| {
+        run(async |admin| {
+            field_scenario(
+                admin,
+                3188,
+                1,
+                2118,
+                true,
+                false,
+                false,
+                Scenario::RecollectStep,
+            )
+            .await
+        })
+    })
+}
+
 #[test]
 fn committed_field_step_retains_callbacks_after_lane_resume_failure_postgres() -> TestResult {
     retained_step_case::<false>()
@@ -154,6 +283,15 @@ fn field_runes_postgres_player_contact_ticks_and_incidental_skull() -> TestResul
                 "the real field writer reached the requested COMMIT interruption"
             );
             Ok(())
+        })
+    })
+}
+
+#[test]
+fn field_runes_postgres_idle_fire_expires_at_final_tick() -> TestResult {
+    large_stack(|| {
+        run(async |admin| {
+            field_scenario(admin, 3188, 1, 2118, true, false, false, Scenario::FireExpiry).await
         })
     })
 }
@@ -216,6 +354,9 @@ fn field_runes_postgres_safe_wall_rollback_keeps_step_and_barrier_atomic() -> Te
 
 #[test]
 fn field_runes_postgres_safe_wall_requires_live_lane() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     large_stack(|| {
         run(async |admin| {
             field_scenario(admin, 3180, 1, 10181, true, false, false, Scenario::SafeWallLane).await
@@ -233,8 +374,18 @@ fn field_runes_postgres_field_restage_requires_live_lane() -> TestResult {
 }
 
 #[test]
+fn c07_safe_fire_rune_publishes_regular_fire_and_idle_expiry_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else { return Ok(()) };
+    super::kill_reward_e2e_fixtures::scenario_thread::run("c07-safe-fire-expiry", move || {
+        run(async |_| {
+            field_scenario(admin, 3188, 1, 2118, true, false, false, Scenario::SafeFireExpiry).await
+        })
+    })
+}
+
+#[test]
 fn field_runes_postgres_safe_fire_stays_safe_after_creator_loss_through_decay() -> TestResult {
-    large_stack(|| run(async |admin| field_case(admin, 3188, 1, 21465, true, false, true).await))
+    large_stack(|| run(async |admin| field_case(admin, 3188, 1, 2118, true, false, true).await))
 }
 
 #[test]
@@ -242,17 +393,18 @@ fn field_runes_postgres_real_dispatch_casts_fields_walls_and_bombs() -> TestResu
     large_stack(|| {
         run(async |admin| {
             for (rune, count, item) in [
-                (3188, 1, 21465),
+                (3188, 1, 2118),
                 (3164, 1, 2135),
                 (3172, 1, 2134),
-                (3190, 5, 21465),
+                (3190, 5, 2118),
                 (3166, 7, 2135),
                 (3176, 5, 2134),
-                (3192, 9, 21465),
+                (3192, 9, 2118),
                 (3149, 9, 2135),
                 (3173, 9, 2134),
             ] {
-                field_case(admin.clone(), rune, count, item, true, false, false).await?;
+                let scenario = if item == 2118 { Scenario::SafeFire } else { Scenario::Ordinary };
+                field_scenario(admin.clone(), rune, count, item, true, false, false, scenario).await?;
             }
             Ok(())
         })
@@ -358,7 +510,7 @@ fn field_runes_postgres_destroy_field_visible_screen_and_los() -> TestResult {
             ] {
                 field_scenario(admin.clone(), 3164, 1, 2135, true, false, false, scenario).await?;
             }
-            for (rune, output) in [(3188, 21465), (3156, 2130)] {
+            for (rune, output) in [(3188, 2118), (3156, 2130)] {
                 field_scenario(
                     admin.clone(),
                     rune,
@@ -389,8 +541,18 @@ fn destroy_scenario(scenario: Scenario) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Scenario {
     ClientFire,
+    SafeFire,
+    SafeFireExpiry,
     Ordinary,
+    StaticEnergyField,
     HolderBusy,
+    RecollectStep,
+    FollowTargetGone,
+    PendingSoulReward,
+    EntryRecovery { change_victim: bool },
+    StepCommit,
+    StepContention(step_contention::Contention),
+    LevelDuringRecovery { committed: bool },
     RetainedStep(bool),
     DestroyField,
     DestroyFar,
@@ -413,10 +575,13 @@ enum Scenario {
     RevokedCaster,
     DepartedCaster,
     SafeWallLane,
+    PeriodicContended(&'static str),
     PeriodicRollback,
     PeriodicCommit,
     PeriodicPermissionChange,
+    FireExpiry,
     Creature,
+    ResistedCreature,
     ElementPlayer,
     ElementCreature,
     Equipped,
@@ -656,11 +821,7 @@ fn field_runes_postgres_player_legality_and_death() -> TestResult {
                     admin.clone(),
                     3188,
                     1,
-                    if scenario == Scenario::NoPvp {
-                        21465
-                    } else {
-                        2118
-                    },
+                    2118,
                     true,
                     false,
                     false,
@@ -724,6 +885,32 @@ fn field_runes_postgres_player_death_and_source_loss() -> TestResult {
 }
 
 #[test]
+fn field_runes_periodic_sql_wait_leaves_peer_position_available() -> TestResult {
+    large_stack(|| {
+        run(async |admin| {
+            for lock in [
+                "LOCK TABLE game_durability_admission_account_guards IN SHARE MODE",
+                "LOCK TABLE game_item_ground_locations IN ACCESS EXCLUSIVE MODE",
+                "LOCK TABLE game_player_field_cycles IN ACCESS EXCLUSIVE MODE",
+            ] {
+                field_scenario(
+                    admin.clone(),
+                    3188,
+                    1,
+                    2118,
+                    true,
+                    false,
+                    false,
+                    Scenario::PeriodicContended(lock),
+                )
+                .await?;
+            }
+            Ok(())
+        })
+    })
+}
+
+#[test]
 fn field_runes_postgres_periodic_unknown_commit() -> TestResult {
     large_stack(|| {
         run(async |admin| {
@@ -752,6 +939,25 @@ fn field_runes_postgres_caster_entry_respects_world_type() -> TestResult {
 }
 
 #[test]
+fn field_runes_postgres_resisted_creature_contact_starts_combat() -> TestResult {
+    large_stack(|| {
+        run(async |admin| {
+            field_scenario(
+                admin,
+                3188,
+                1,
+                2118,
+                true,
+                false,
+                false,
+                Scenario::ResistedCreature,
+            )
+            .await
+        })
+    })
+}
+
+#[test]
 fn field_runes_postgres_creature_entry_and_residual_tick() -> TestResult {
     large_stack(|| {
         run(async |admin| {
@@ -759,7 +965,7 @@ fn field_runes_postgres_creature_entry_and_residual_tick() -> TestResult {
                 admin,
                 3188,
                 1,
-                21465,
+                2118,
                 true,
                 false,
                 false,
@@ -800,8 +1006,6 @@ fn field_creature_hit(output: u32, ordinal: u32) -> i64 {
     // Cyclops: 0.97% mitigation, 25% energy resistance, -10% earth resistance.
     // Mitigation truncates before resistance; Global entry differs from residual.
     match (output, ordinal) {
-        // This case intentionally exercises excluded yellow flame, not Global rune fire.
-        (21465, _) => 9,
         (2122, 0) => 22,
         (2122, _) => 18,
         // Owner Global 2026-10-30 poison 4: trunc(4 * 0.9903) = 3, then trunc(3 * 1.1) = 3.
@@ -849,7 +1053,10 @@ async fn safe_wall_without_lane(
          CREATE TRIGGER count_wall_write BEFORE INSERT ON game_field_removals
          FOR EACH ROW EXECUTE FUNCTION count_wall_write();",
     ).execute(&harness.pool).await?;
-    let pass = owner.acquire_field_step_pass().await.map_err(debug)?;
+    let pass = owner
+        .acquire_field_step_pass()
+        .await
+        .map_err(|error| format!("detached safe-wall STEP checkout: {error:?}"))?;
     let mut turn = Some(FieldStepTurn {
         permit: owner.optional_spell_lane_permit().await.ok_or("STEP permit")?,
         runtime: owner.runtime.lock().await,
@@ -906,6 +1113,82 @@ const FIELD_SCENARIO_LIVENESS: LivenessPolicy = LivenessPolicy {
     interval: std::time::Duration::from_secs(600),
     missed_limit: 3,
 };
+
+const STATIC_ENERGY_START: MovementLocalPosition =
+    MovementLocalPosition { x: 32473, y: 32249, floor: 8 };
+
+async fn static_energy_field_step(
+    harness: &Harness,
+    deps: &Dependencies,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    pin: &ChannelContentPin,
+) -> TestResult {
+    use oteryn_protocol_oteryn::actor_spell::{STATE_DOMAIN_ACTOR_VITALS, decode_actor_vitals};
+
+    deps.initialize(owner).await;
+    let actor = deps.actor;
+    let session = deps.admitted.game_session_id;
+    let _simulation_clock = owner.freeze_owner_clock_for_test();
+    {
+        let runtime = deps.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        states.get_mut(&runtime, actor, session).ok_or("field victim")?
+            .install_equipped_mana_shield(true);
+    }
+    sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1) ON CONFLICT DO NOTHING")
+        .bind(id(41).as_slice()).execute(&harness.pool).await?;
+    sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
+        .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
+    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+        .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.server_artifact_digest().as_slice())
+        .bind(pin.client_artifact_digest().as_slice()).bind(pin.frame_binding_digest().as_slice()).execute(&harness.pool).await?;
+    let mut admitted = deps.admitted;
+    admitted.first_entry = FirstEntryOutcome::Positioned;
+    let (current, _) = FreshAdmissionStore::from_root(harness.root.clone()).current_session_at(session).await?;
+    admitted.item_fence = item_fence_of(current);
+    admitted.continuity.selected_capabilities = crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+        BUNDLE_WORLD_OFFERED_CAPABILITIES, &[4, 6, 12, 14],
+    ).ok_or("step capabilities")?;
+    let (before_revision, before) = owner.observe_vitals(actor, session).await.ok_or("before vitals")?;
+    assert!(super::proficiency_select_perk_fixtures::connection(owner, admitted, async |client| {
+        let payload = encode_step_intent(StepDirection::East);
+        let frame = test_command(1, COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, &payload);
+        client.write_u32(u32::try_from(frame.len())?).await?;
+        client.write_all(&frame).await?;
+        loop {
+            let frame = read_frame(client).await?;
+            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+            if envelope.message_type() == MessageType::CommandResult {
+                let result = decode_command_result(envelope.payload()).map_err(debug)?;
+                assert_eq!(
+                    decode_step_result(result.payload).map_err(debug)?,
+                    StepDisposition::Moved,
+                );
+                break;
+            }
+        }
+        let landed = deps.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position();
+        assert_eq!(landed, MovementLocalPosition { x: 32474, ..STATIC_ENERGY_START });
+        let (after_revision, after) = owner.observe_vitals(actor, session).await.ok_or("after vitals")?;
+        assert!(after.mana < before.mana, "entering the pinned static Energy Field consumes shield mana");
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let frame = read_frame(client).await?;
+                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                if envelope.message_type() == MessageType::StateDelta {
+                    let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload()).map_err(debug)?;
+                    if delta.domain_id == STATE_DOMAIN_ACTOR_VITALS {
+                        assert_eq!((delta.base_revision, delta.new_revision), (before_revision, after_revision));
+                        assert_eq!(decode_actor_vitals(delta.payload).map_err(debug)?, after);
+                        return TestResult::Ok(());
+                    }
+                }
+            }
+        }).await??;
+        Ok(())
+    }).await?);
+    Ok(())
+}
 
 async fn field_case(
     admin: String,
@@ -970,12 +1253,15 @@ async fn field_scenario_inner(
     eprintln!("FIELD-RUNES start rune={rune} scenario={scenario:?}");
     let committed = enabled && !protection;
     let pvp_barrier = matches!(output, 2128 | 2130);
-    let player_field = (matches!(output, 2118 | 2122 | 105)
-        && !matches!(
-            scenario,
-            Scenario::SelfHardcore | Scenario::SelfOpen | Scenario::ElementCreature
-        ))
-        || scenario == Scenario::NoPvp;
+    let safe_fire = output == 2118
+        && (owner_loss
+            || matches!(
+                scenario,
+                Scenario::SafeFire | Scenario::SafeFireExpiry | Scenario::Creature | Scenario::ResistedCreature | Scenario::DestroyField | Scenario::ClientFire
+            ));
+    let player_field = !safe_fire
+        && matches!(output, 2118 | 2122 | 105)
+        && !matches!(scenario, Scenario::SelfHardcore | Scenario::SelfOpen | Scenario::ElementCreature);
     let harmful = player_field
         && !matches!(
             scenario,
@@ -1005,8 +1291,18 @@ async fn field_scenario_inner(
     let active = controller.active().ok_or("active generation")?;
     let native = active.native_gameplay().ok_or("native gameplay")?;
     let entry_room = pin.qualified_room();
-    let map = if scenario == Scenario::DestroyBlocked {
-        field_world_inner(world, 0, true)?
+    let static_energy = if scenario == Scenario::StaticEnergyField {
+        let index = native.item_index().ok_or("item index")?;
+        let key = "oteryn:item.tibia.i2126";
+        let revision = index.revision(key).ok_or("energy field revision")?;
+        Some(index.definition_ref("Item", key, revision).ok_or("energy field reference")?)
+    } else {
+        None
+    };
+    let map = if static_energy.is_some() {
+        field_world_inner(world, 0, false, static_energy)?
+    } else if scenario == Scenario::DestroyBlocked {
+        field_world_inner(world, 0, true, None)?
     } else if matches!(scenario, Scenario::PzTick | Scenario::NoPvpTick) {
         field_world(world, if scenario == Scenario::PzTick { 1 } else { 4 })?
     } else if protection {
@@ -1018,10 +1314,14 @@ async fn field_scenario_inner(
         .movement_cells(entry_room.movement_cells())
         .map_err(debug)?;
     // Runtime floors are the negation of the bundle's native floors.
-    let start = MovementLocalPosition {
-        x: if protection { 1 } else { 100 },
-        y: if protection { 0 } else { 100 },
-        floor: 7,
+    let start = if static_energy.is_some() {
+        STATIC_ENERGY_START
+    } else {
+        MovementLocalPosition {
+            x: if protection { 1 } else { 100 },
+            y: if protection { 0 } else { 100 },
+            floor: 7,
+        }
     };
     let room = entry_room
         .bundle_view(
@@ -1045,7 +1345,7 @@ async fn field_scenario_inner(
         (start.x, start.y, start.floor),
     );
     let dependencies =
-        Dependencies::with_content(channel_pin, entry_room.clone(), native.spell_book().clone())?;
+        Dependencies::with_content(channel_pin.clone(), entry_room.clone(), native.spell_book().clone())?;
     let (actor, session) = (dependencies.actor, dependencies.admitted.game_session_id);
     let caster_lease =
         CharacterLease::new(crate::foundation::CharacterId::decode(&id(41)).map_err(debug)?, 2)
@@ -1075,6 +1375,9 @@ async fn field_scenario_inner(
     owner.active_generation = Some(active);
     owner.rooms = SeamRooms::new(None, Some(&room));
     owner.movement_cells = (&cells).into();
+    if static_energy.is_some() {
+        return static_energy_field_step(harness, &dependencies, &owner, &channel_pin).await;
+    }
     // Client intents use the same sealed wire frame as the published map;
     // runtime positions above remain physical +z, while Bundle wire uses -z.
     let wire_frame = {
@@ -1330,6 +1633,11 @@ async fn field_scenario_inner(
         drop(seal);
         return Ok(());
     }
+    let fire_clock = (scenario == Scenario::FireExpiry).then(|| {
+        let clock = super::srx3_native_source_cast_fixtures::NativeOwnerClock::new(&owner);
+        clock.set(owner.owner_now().get().div_ceil(1_000) * 1_000 + 1);
+        clock
+    });
     let (mut server, client) = tokio::io::duplex(1 << 20);
     let serving = async {
         let end = serve_admitted(&mut server, admitted, &owner, FIELD_SCENARIO_LIVENESS).await;
@@ -1354,10 +1662,10 @@ async fn field_scenario_inner(
     let crate::gameplay_transport::world_map::MapUpdate::Snapshot(baseline) = baseline else {
         return Err("map baseline snapshot".into());
     };
-    let map_header =
+    let baseline =
         oteryn_protocol_oteryn::world_map::decode_world_map_snapshot(&baseline.payload)
-            .map_err(debug)?
-            .header;
+            .map_err(debug)?;
+    let map_header = baseline.header;
     let inventory_definition = |id| -> TestResult<std::num::NonZeroU32> {
         let key = format!("oteryn:item.tibia.i{id}");
         let index = native.item_index().ok_or("inventory index")?;
@@ -1369,6 +1677,11 @@ async fn field_scenario_inner(
     let rune_definition = inventory_definition(rune)?;
     let machete_definition = inventory_definition(machete_id)?;
     let destroy_definition = inventory_definition(3148)?;
+    let cast_position = SpellTargetPosition {
+        x: start.x + 1,
+        y: start.y,
+        floor: wire_start.floor,
+    };
     let casting = async {
         // Drop the endpoint on every return, including an early client error.
         // Otherwise join_two can retain that error while the server waits for EOF.
@@ -1424,11 +1737,7 @@ async fn field_scenario_inner(
             target: UseTarget::Item(handle.ok_or("rune handle")?),
             use_with: None,
             use_with_map_item: None,
-            use_with_position: Some(SpellTargetPosition {
-                x: start.x + 1,
-                y: start.y,
-                floor: wire_start.floor,
-            }),
+            use_with_position: Some(cast_position),
         };
         let payload = encode_item_use_intent(&intent).map_err(debug)?;
         let bytes = test_command(
@@ -1504,13 +1813,51 @@ async fn field_scenario_inner(
                     && tile.items.len() > 1),
                 "appearance reaches the persistent real map consumer"
             );
-            if matches!(scenario, Scenario::Creature | Scenario::ElementCreature) {
-                creature = Some(qualify_creature_entry(&owner, start, output).await?);
+            if scenario == Scenario::SafeFireExpiry {
+                let reference = inventory_definition(output)?;
+                let medium = inventory_definition(2119)?;
+                let target = oteryn_protocol_oteryn::world_spatial::ActorPosition {
+                    x: wire_start.x + 1,
+                    ..wire_start
+                };
+                let placed = read_field_tile(&mut client, &map_header, target).await?;
+                assert!(placed.iter().any(|item| item.definition
+                    == oteryn_protocol_oteryn::world_map::MapDefinition::Item(reference)),
+                    "safe Fire Field places regular Fire (2118)");
+                {
+                    let mut tx = harness.pool.begin().await?;
+                    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+                    sqlx::query("UPDATE game_spell_field_temporal_schedules SET expires_at_unix_ms=1 WHERE source_stage=1")
+                        .execute(&mut *tx).await?;
+                    tx.commit().await?;
+                }
+                owner.states.spell_states.lock().await.next_item_deadline_pass_us = 0;
+                owner.drain_source_item_deadlines().await;
+                let decayed = read_field_tile(&mut client, &map_header, target).await?;
+                assert!(decayed.iter().any(|item| item.definition
+                    == oteryn_protocol_oteryn::world_map::MapDefinition::Item(medium)),
+                    "first-stage expiry publishes medium Fire while the connection is idle");
+            }
+            if matches!(
+                scenario,
+                Scenario::Creature | Scenario::ElementCreature | Scenario::ResistedCreature
+            ) {
+                creature = Some(
+                    qualify_creature_entry(
+                        &owner,
+                        (actor, session),
+                        start,
+                        output,
+                        scenario == Scenario::ResistedCreature,
+                    )
+                    .await?,
+                );
             }
             if matches!(output, 2128 | 2130 | 10181 | 10182) {
                 qualify_barrier_consumers(&owner, start, output).await?;
             }
-            let projected = projected_field_count(&owner, actor, output).await?;
+            let projected_id = if scenario == Scenario::SafeFireExpiry { 2119 } else { output };
+            let projected = projected_field_count(&owner, actor, projected_id).await?;
             assert_eq!(
                 projected, count,
                 "the existing map consumer shows every field on the converted bundle floor"
@@ -1562,7 +1909,7 @@ async fn field_scenario_inner(
         }
         if destroy_scenario(scenario) {
             wait_field_client(&mut client, std::time::Duration::from_secs(2)).await?;
-            let eligible = matches!(output, 2135 | 21465);
+            let eligible = matches!(output, 2135 | 2118);
             let mut first_command = admitted.continuity.next_command_id + 1;
             let probes = if scenario == Scenario::DestroyField {
                 vec![
@@ -1736,7 +2083,12 @@ async fn field_scenario_inner(
                 .read_actor_position(actor)
                 .map_err(debug)?;
             if scenario == Scenario::SafeWallLane {
-                safe_wall_without_lane(&owner, harness, actor, session).await?;
+                // The independent STEP probe and the wire server are polled in one task.
+                // A server spell-lane permit must not suppress the probe's holder retry.
+                crate::durability::DurabilityRoot::with_holder_owner(safe_wall_without_lane(
+                    &owner, harness, actor, session,
+                ))
+                .await?;
             }
             let mut self_interrupted = if scenario == Scenario::SelfHardcore {
                 Some(crate::gameplay_transport::field_removal::faults::arm(
@@ -1988,8 +2340,17 @@ async fn field_scenario_inner(
     .map_err(|error| {
         format!("FIELD-RUNES transport rune={rune} scenario={scenario:?}: {error}")
     })??;
+    drop(fire_clock);
     eprintln!("FIELD-RUNES transport complete rune={rune} scenario={scenario:?}");
-    if destroy_scenario(scenario) || matches!(scenario, Scenario::GiftOfLife(_)) {
+    if destroy_scenario(scenario)
+        || matches!(
+            scenario,
+            Scenario::GiftOfLife(_)
+                | Scenario::FollowTargetGone
+                | Scenario::PendingSoulReward
+                | Scenario::EntryRecovery { .. }
+        )
+    {
         return Ok(());
     }
     let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_spell_item_receipts WHERE game_session_id=encode($1,'hex')::uuid")
@@ -2040,13 +2401,14 @@ async fn field_scenario_inner(
     };
     assert_eq!(ground, remaining_count, "rune {rune}");
     if committed {
+        let expected_on_ground = if scenario == Scenario::SafeFireExpiry { 2119 } else { output };
         let outputs: Vec<String> = sqlx::query_scalar("SELECT i.definition_production_key FROM game_item_instances i JOIN game_item_ground_locations g USING(item_instance_id) ORDER BY g.stack_ordinal LIMIT 20")
             .fetch_all(&harness.pool).await?;
         assert_eq!(outputs.len(), usize::try_from(remaining_count)?);
         assert!(
             outputs
                 .iter()
-                .all(|key| key == &format!("oteryn:item.tibia.i{output}")),
+                .all(|key| key == &format!("oteryn:item.tibia.i{expected_on_ground}")),
             "rune {rune}: {outputs:?}"
         );
         let origins: i64 = sqlx::query_scalar("SELECT count(*) FROM game_spell_item_lines l JOIN game_spell_item_receipts r USING(transaction_id) WHERE r.character_id=encode($1,'hex')::uuid AND l.operation_kind=1 AND r.caster_lease_generation=2")
@@ -2120,7 +2482,7 @@ async fn field_scenario_inner(
             .fetch_one(&harness.pool).await?;
         assert_eq!(retired, count, "rune {rune} expires through the Item owner");
         assert_eq!(
-            projected_field_count(&owner, projection_actor, output).await?,
+            projected_field_count(&owner, projection_actor, expected_on_ground).await?,
             0,
             "the cached map drops expired or removed fields"
         );
@@ -2139,15 +2501,25 @@ async fn field_scenario_inner(
                 &delta.payload,
             )
             .map_err(debug)?;
+            let original_tile = baseline
+                .tiles
+                .iter()
+                .find(|tile| {
+                    tile.position.x == cast_position.x
+                        && tile.position.y == cast_position.y
+                        && tile.position.floor == start.floor
+                })
+                .ok_or("cast tile in baseline")?;
             assert!(
-                delta.tiles.iter().any(|tile| tile.position.x == start.x + 1
-                    && tile.position.y == start.y
-                    && tile.items.len() == 1),
+                delta.tiles.iter().any(|tile| tile.position == original_tile.position
+                    && tile.items.len() == original_tile.items.len()),
                 "expiry invalidates the cache and sends a leave on the converted floor"
             );
         }
-        if let Some(creature) = creature {
-            qualify_creature_residual(&owner, creature, output).await?;
+        if let Some(creature) = creature
+            && scenario != Scenario::ResistedCreature
+        {
+            qualify_creature_residual(&owner, (actor, session), creature, output).await?;
         }
         if player_field
             && scenario != Scenario::Death
@@ -2159,7 +2531,7 @@ async fn field_scenario_inner(
             // Eleven seconds from application, not eleven seconds plus all the
             // SQL/map work above. Poison's third pulse is due at twelve seconds;
             // CI load must not silently turn this two-pulse assertion into three.
-            let periodic_now = {
+            let started_at = {
                 let runtime = owner.runtime.lock().await;
                 let states = owner.states.spell_states.lock().await;
                 let state = states
@@ -2179,14 +2551,24 @@ async fn field_scenario_inner(
                 if scenario == Scenario::WorldProtectionTick {
                     assert!(field.is_some(), "the initial hit installs a delayed PvP condition");
                 }
-                let started_at = field.map_or(owner.owner_now().get(), |condition| condition.started_at());
-                // Periodic evaluation truncates to milliseconds; round the
-                // application instant up so energy's eleven-second tick is due.
-                let started_at = started_at.div_ceil(1_000) * 1_000;
-                oteryn_simulation_determinism::SemanticTimeMicros::from_micros(started_at)
-                    .checked_add(11_000_000)
-                    .map_err(debug)?
+                field.map_or(owner.owner_now().get(), |condition| condition.started_at())
             };
+            let periodic_now = oteryn_simulation_determinism::SemanticTimeMicros::from_micros(
+                started_at.div_ceil(1_000) * 1_000,
+            )
+            .checked_add(11_000_000)
+            .map_err(debug)?;
+            if let Scenario::PeriodicContended(lock) = scenario {
+                qualify_periodic_contention(
+                    &owner,
+                    &harness.pool,
+                    lock,
+                    actor,
+                    (target, target_session),
+                    periodic_now,
+                )
+                .await?;
+            }
             let mut interrupted = if matches!(
                 scenario,
                 Scenario::PeriodicRollback
@@ -2333,6 +2715,9 @@ async fn field_scenario_inner(
                 },
                 "only legal entry and residual ticks have distinct durable occurrences"
             );
+            if scenario == Scenario::FireExpiry {
+                assert_idle_fire_expiry(&owner, target, target_session, started_at).await?;
+            }
         }
     }
     if equipped(scenario) {
@@ -2448,6 +2833,29 @@ async fn field_scenario_inner(
     Ok(())
 }
 
+async fn read_field_tile(
+    client: &mut tokio::io::DuplexStream,
+    header: &oteryn_protocol_oteryn::world_map::MapViewHeader,
+    target: oteryn_protocol_oteryn::world_spatial::ActorPosition,
+) -> TestResult<Vec<oteryn_protocol_oteryn::world_map::MapItem>> {
+    use oteryn_protocol_oteryn::world_map::{STATE_DOMAIN_WORLD_MAP_VIEW, decode_world_map_delta};
+
+    loop {
+        let bytes = read_frame(client).await?;
+        let envelope = decode_wire_envelope(&bytes).map_err(debug)?;
+        if envelope.message_type() != MessageType::StateDelta {
+            continue;
+        }
+        let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload()).map_err(debug)?;
+        if delta.domain_id == STATE_DOMAIN_WORLD_MAP_VIEW {
+            let delta = decode_world_map_delta(header, delta.payload).map_err(debug)?;
+            if let Some(tile) = delta.tiles.into_iter().find(|tile| tile.position == target) {
+                return Ok(tile.items);
+            }
+        }
+    }
+}
+
 fn field_handle_from_wire(
     envelope: &oteryn_protocol_oteryn::WireEnvelopeView<'_>,
     header: &oteryn_protocol_oteryn::world_map::MapViewHeader,
@@ -2519,13 +2927,14 @@ fn field_world(
     world: crate::foundation::WorldId,
     zone: u32,
 ) -> TestResult<crate::map::boot::BundleWorld> {
-    field_world_inner(world, zone, false)
+    field_world_inner(world, zone, false, None)
 }
 
 fn field_world_inner(
     world: crate::foundation::WorldId,
     zone: u32,
     wall: bool,
+    static_energy: Option<std::num::NonZeroU32>,
 ) -> TestResult<crate::map::boot::BundleWorld> {
     use oteryn_world_bundle::{
         sector::{Attrs, Item, Tile},
@@ -2534,7 +2943,13 @@ fn field_world_inner(
             TerrainKind,
         },
     };
-    let manifest = Manifest {
+    let (sx, sy, floor, size) = if static_energy.is_some() {
+        (1014, 1007, -8, 32)
+    } else {
+        (3, 3, -7, 16)
+    };
+    let (min_x, min_y) = (sx * 32, sy * 32);
+    let mut manifest = Manifest {
         subareas: Default::default(),
         format: writer::FORMAT.into(),
         min_reader_version: writer::VERSION,
@@ -2548,11 +2963,11 @@ fn field_world_inner(
             ..Default::default()
         },
         world: Extent {
-            min_x: 96,
-            min_y: 96,
-            max_x: 112,
-            max_y: 112,
-            floors: vec![-7],
+            min_x,
+            min_y,
+            max_x: min_x + size,
+            max_y: min_y + size,
+            floors: vec![floor],
         },
         palette: vec![
             PaletteEntry {
@@ -2584,9 +2999,26 @@ fn field_world_inner(
         spawns: Default::default(),
         npcs: Default::default(),
     };
+    if let Some(reference) = static_energy {
+        manifest.palette[0].key = "oteryn:item.tibia.i410".into();
+        if let Some(terrain) = &mut manifest.palette[0].terrain {
+            terrain.ground_speed = Some(100);
+        }
+        manifest.palette.push(PaletteEntry {
+            family: Family::Item,
+            key: "oteryn:item.tibia.i2126".into(),
+            id: reference.get() - 1,
+            terrain: Some(Terrain {
+                kind: TerrainKind::Field,
+                walkable: Some(true),
+                ground_speed: None,
+                blocks_projectile: None,
+            }),
+        });
+    }
     let mut tiles = Vec::new();
-    for y in 96..112 {
-        for x in 96..112 {
+    for y in min_y..min_y + size {
+        for x in min_x..min_x + size {
             tiles.push(Tile {
                 x,
                 y,
@@ -2599,14 +3031,19 @@ fn field_world_inner(
                     attrs: Attrs::default(),
                 }],
             });
+            if static_energy.is_some() && (x, y) == (32474, 32249) {
+                tiles.last_mut().ok_or("destination tile")?.items.push(Item {
+                    palette: 2, depth: 0, attrs: Attrs::default(),
+                });
+            }
         }
     }
     let bytes = writer::write(
         &manifest,
         &[Sector {
-            floor: -7,
-            sx: 3,
-            sy: 3,
+            floor,
+            sx,
+            sy,
             tiles,
         }],
         &Default::default(),
@@ -2628,23 +3065,107 @@ fn field_world_inner(
             bundle: pins,
             map_revision: crate::map::overlay::map_revision(&base),
             start: crate::map::overlay::TilePos {
-                x: 100,
-                y: 100,
-                floor: -7,
+                x: if static_energy.is_some() { 32473 } else { 100 },
+                y: if static_energy.is_some() { 32249 } else { 100 },
+                floor,
             },
         },
         world,
         crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?,
-        |_| None,
+        |key| {
+            (key == "oteryn:item.tibia.i2126").then_some(crate::map::facts::ItemDefinition {
+                reference: static_energy?, solid: Some(false), blocks_projectile: false, pickupable: false, door: false,
+            })
+        },
     )
     .map_err(debug)
 }
 
+async fn qualify_periodic_contention(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    pool: &sqlx::PgPool,
+    lock: &'static str,
+    actor: crate::foundation::ExactActorRef,
+    (target, target_session): (
+        crate::foundation::ExactActorRef,
+        crate::foundation::GameSessionId,
+    ),
+    periodic_now: oteryn_simulation_determinism::SemanticTimeMicros,
+) -> TestResult {
+    let mut blocker = pool.begin().await?;
+    sqlx::query(sqlx::AssertSqlSafe(lock))
+        .execute(&mut *blocker)
+        .await?;
+    let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *blocker)
+        .await?;
+    let mut tick =
+        std::pin::pin!(owner.tick_spell_periodic_at(target, target_session, periodic_now));
+    let finished = tokio::select! {
+        result = &mut tick => {
+            assert!(result.is_none(), "a blocked cycle cannot publish");
+            true
+        }
+        result = async {
+            loop {
+                let waiting: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))",
+                ).bind(blocker_pid).fetch_one(pool).await?;
+                if waiting { break Ok::<_, sqlx::Error>(()); }
+                tokio::task::yield_now().await;
+            }
+        } => { result?; false }
+    };
+    let (position, finished) = if finished {
+        (owner.observe_actor_position(actor).await, true)
+    } else {
+        let observe = tokio::time::timeout(
+            std::time::Duration::from_millis(250),
+            owner.observe_actor_position(actor),
+        );
+        tokio::select! {
+            result = observe => (result.ok().flatten(), false),
+            result = &mut tick => {
+                assert!(result.is_none(), "a blocked cycle cannot publish");
+                (owner.observe_actor_position(actor).await, true)
+            }
+        }
+    };
+    assert!(
+        position.is_some(),
+        "peer position waits on periodic SQL: {lock}"
+    );
+    // Let the blocked pass return its holder before retrying the same due tick.
+    if !finished {
+        assert!(tick.await.is_none(), "a blocked cycle cannot publish");
+    }
+    blocker.rollback().await?;
+    // A pass abandoned at its deadline retires the holder; the next cadence needs it again.
+    owner.root.await_ready().await?;
+    Ok(())
+}
+
 async fn qualify_creature_entry(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    caster: (
+        crate::foundation::ExactActorRef,
+        crate::foundation::GameSessionId,
+    ),
     start: MovementLocalPosition,
     output: u32,
+    resisted: bool,
 ) -> TestResult<crate::foundation::ExactActorRef> {
+    let definition = if resisted {
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .next_monster_ai_pass_us = u64::MAX;
+        "oteryn:creature.fire_elemental"
+    } else {
+        "oteryn:creature.cyclops"
+    };
     let creature = {
         let mut runtime = owner.runtime.lock().await;
         let native = owner
@@ -2656,7 +3177,7 @@ async fn qualify_creature_entry(
             .policies()
             .policies()
             .iter()
-            .find(|policy| policy.definition_key == "oteryn:creature.cyclops")
+            .find(|policy| policy.definition_key == definition)
             .ok_or("target creature policy")?
             .as_ref()
             .clone();
@@ -2674,7 +3195,7 @@ async fn qualify_creature_entry(
         runtime
             .realize_native_qualification_spawn(
                 pin,
-                "oteryn:creature.cyclops",
+                definition,
                 MovementLocalPosition {
                     x: start.x + 1,
                     y: start.y + 1,
@@ -2684,14 +3205,22 @@ async fn qualify_creature_entry(
             .map_err(debug)?
             .actor
     };
-    step_creature_on_field(owner, creature, crate::movement::CardinalStep::North).await?;
-    owner
-        .states
-        .spell_states
-        .lock()
-        .await
-        .next_monster_ai_pass_us = 0;
-    owner.drain_monster_melee().await;
+    step_creature_on_field(
+        owner,
+        creature,
+        crate::movement::CardinalStep::North,
+        resisted.then_some(caster),
+    )
+    .await?;
+    if !resisted {
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .next_monster_ai_pass_us = 0;
+        owner.drain_monster_melee().await;
+    }
     let snapshot = owner
         .runtime
         .lock()
@@ -2700,14 +3229,26 @@ async fn qualify_creature_entry(
         .map_err(debug)?;
     assert_eq!(
         snapshot.health,
-        snapshot.maximum_health - field_creature_hit(output, 0),
+        snapshot.maximum_health
+            - if resisted {
+                0
+            } else {
+                field_creature_hit(output, 0)
+            },
         "the real creature entry owner applies its source mitigation and elemental resistance"
     );
     assert!(
         !snapshot.state.conditions.instances().is_empty(),
         "Global fire, energy and poison retain residual segments after entry"
     );
-    step_creature_on_field(owner, creature, crate::movement::CardinalStep::South).await?;
+    assert!(
+        owner
+            .combat_lock_fact(caster.0, caster.1)
+            .await
+            .pve_in_fight_until
+            .is_some()
+    );
+    step_creature_on_field(owner, creature, crate::movement::CardinalStep::South, None).await?;
     Ok(creature)
 }
 
@@ -2715,6 +3256,10 @@ async fn step_creature_on_field(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     creature: crate::foundation::ExactActorRef,
     direction: crate::movement::CardinalStep,
+    credit: Option<(
+        crate::foundation::ExactActorRef,
+        crate::foundation::GameSessionId,
+    )>,
 ) -> TestResult {
     use crate::durability::spell_item_transaction::{
         assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
@@ -2723,7 +3268,21 @@ async fn step_creature_on_field(
         .optional_spell_lane_permit()
         .await
         .ok_or("creature field lane")?;
+    let names = if credit.is_some() {
+        Some(
+            owner
+                .read_native_health_names(&permit)
+                .await
+                .map_err(debug)?,
+        )
+    } else {
+        None
+    };
     let mut runtime = owner.runtime.lock().await;
+    let names = names
+        .map(|names| owner.seal_native_health_names(&runtime, names))
+        .transpose()
+        .map_err(debug)?;
     let native = owner
         .active_generation
         .and_then(|active| active.native_gameplay())
@@ -2745,10 +3304,10 @@ async fn step_creature_on_field(
     })
     .await
     .map_err(debug)??;
-    let mut context = (owner, &mut *runtime, &permit);
+    let mut context = (owner, &mut *runtime, &permit, names.as_ref());
     pass.run_with_context(&mut context, |holder, deadline, context| {
         Box::pin(async move {
-            let (owner, runtime, permit) = context;
+            let (owner, runtime, permit, names) = context;
             let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
             let binding = runtime.binding();
             let authority = assert_spell_item_scope_in_transaction(
@@ -2794,6 +3353,26 @@ async fn step_creature_on_field(
             map.view()
                 .step(runtime, room.movement_cells(), creature, before, direction)
                 .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+            if let (Some((caster, session)), Some(names)) = (credit, names) {
+                let mut states = owner.states.spell_states.lock().await;
+                let mut attack = owner.states.attack.lock().await;
+                // Isolate combat credit from the preceding rune cast.
+                *attack = Default::default();
+                let now = owner.owner_now();
+                assert_eq!(attack.in_fight_until(caster, session, now), None);
+                owner
+                    .tick_creature_fields(
+                        &mut map,
+                        runtime,
+                        &mut states,
+                        &mut attack,
+                        native,
+                        now.get(),
+                        names,
+                    )
+                    .await?;
+                assert!(attack.in_fight_until(caster, session, now).is_some());
+            }
             drop(map);
             tx.rollback().await?;
             Ok(())
@@ -2805,6 +3384,10 @@ async fn step_creature_on_field(
 
 async fn qualify_creature_residual(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    (caster, session): (
+        crate::foundation::ExactActorRef,
+        crate::foundation::GameSessionId,
+    ),
     creature: crate::foundation::ExactActorRef,
     output: u32,
 ) -> TestResult {
@@ -2841,6 +3424,10 @@ async fn qualify_creature_residual(
         .lock()
         .await
         .next_monster_ai_pass_us = 0;
+    let before_fight = owner
+        .combat_lock_fact(caster, session)
+        .await
+        .pve_in_fight_until;
     owner.drain_monster_melee_at(periodic_now).await;
     let after = owner
         .runtime
@@ -2853,6 +3440,14 @@ async fn qualify_creature_residual(
         after,
         before - field_creature_hit(output, 1) * i64::from(field_residual_ticks(output)),
         "the real periodic creature owner consumes residual damage after the durable field decays"
+    );
+    assert!(
+        owner
+            .combat_lock_fact(caster, session)
+            .await
+            .pve_in_fight_until
+            > before_fight,
+        "residual damage extends the caster's combat deadline"
     );
     Ok(())
 }
@@ -2929,9 +3524,9 @@ async fn qualify_safe_field_after_owner_loss(
     let session = crate::foundation::GameSessionId::decode(&id(110)).map_err(debug)?;
     let health = player_health(owner, peer, session).await?;
     for (stage, definition, direction) in [
-        (None, 21465, StepDirection::West),
-        (Some(1), 2132, StepDirection::South),
-        (Some(2), 2133, StepDirection::South),
+        (None, 2118, StepDirection::West),
+        (Some(1), 2119, StepDirection::South),
+        (Some(2), 2120, StepDirection::South),
     ] {
         if let Some(stage) = stage {
             let mut tx = harness.pool.begin().await?;
@@ -2996,6 +3591,65 @@ async fn wait_field_client(
             client.write_all(&ack).await?;
         }
     }
+}
+
+async fn assert_idle_fire_expiry(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+    started_at: u64,
+) -> TestResult {
+    use crate::domain::condition::{ConflictKey, DotElement};
+    use oteryn_simulation_determinism::SemanticTimeMicros;
+
+    // Tibia Fandom, Fire Field Rune: 10 damage over 7 turns, every 9 seconds.
+    // The earlier eleven-second owner turn already dispatched the first pulse.
+    const FIRE_INTERVAL_US: u64 = 9_000_000;
+    const FIRE_PULSES: u64 = 7;
+    assert_eq!(
+        started_at % 1_000,
+        1,
+        "the field must start between milliseconds"
+    );
+    for ordinal in 2..FIRE_PULSES {
+        let at = started_at + ordinal * FIRE_INTERVAL_US + 1_000;
+        assert!(
+            owner
+                .tick_spell_periodic_at(actor, session, SemanticTimeMicros::from_micros(at))
+                .await
+                .is_some()
+        );
+    }
+
+    let deadline = started_at + FIRE_PULSES * FIRE_INTERVAL_US;
+    let fire = ConflictKey::Element(DotElement::Fire);
+    owner
+        .tick_spell_periodic_at(actor, session, SemanticTimeMicros::from_micros(deadline - 1))
+        .await;
+    let before = {
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        let state = states.get(&runtime, actor, session).ok_or("burning player")?;
+        assert!(
+            state.owned_conditions().get(fire).is_some(),
+            "Fire must last until its final pulse"
+        );
+        (state.revision(), state.vitals().health)
+    };
+    let (_, vitals) = owner
+        .tick_spell_periodic_at(actor, session, SemanticTimeMicros::from_micros(deadline))
+        .await
+        .filter(|(revision, _)| *revision > before.0)
+        .ok_or("the final Fire pulse must publish a new vitals revision at its exact deadline")?;
+    assert_eq!(vitals.health, before.1 - field_player_hit(2118, 7));
+    let runtime = owner.runtime.lock().await;
+    let states = owner.states.spell_states.lock().await;
+    let state = states.get(&runtime, actor, session).ok_or("player after expiry")?;
+    assert!(
+        state.owned_conditions().get(fire).is_none(),
+        "the final receipt removes Fire"
+    );
+    Ok(())
 }
 
 async fn player_health(
@@ -3191,6 +3845,31 @@ async fn drive_player_field(
     if let Scenario::GiftOfLife(rollback) = scenario {
         return drive_gift_field_entry(owner, harness, admitted, target, rollback).await;
     }
+    if scenario == Scenario::FollowTargetGone {
+        return follow::assert_retired_target_refused(owner, target, session, creator_session)
+            .await;
+    }
+    if let Scenario::EntryRecovery { change_victim } = scenario {
+        return entry_recovery::assert_replacement(
+            owner,
+            harness,
+            target,
+            session,
+            equipped_hit(scenario, output, 0),
+            change_victim,
+        )
+        .await;
+    }
+    if scenario == Scenario::PendingSoulReward {
+        return soul_reward::assert_waits_for_damage(
+            owner,
+            admitted,
+            target,
+            session,
+            equipped_hit(scenario, output, 0),
+        )
+        .await;
+    }
     if scenario == Scenario::Death {
         owner.admit_progression_session(&mut admitted).await;
         assert!(
@@ -3222,6 +3901,263 @@ async fn drive_player_field(
                 },
             )
             .map_err(debug)?;
+    }
+    if let Scenario::LevelDuringRecovery { committed } = scenario {
+        use crate::durability::character_progression::{
+            ExperienceAwardRequest, ExperienceRewardOccurrence,
+        };
+        use crate::gameplay_transport::{
+            actor_spell::player_field::FIELD_RESTAGE_BUSY_LANE, field_removal::faults,
+            level_up_live::leveled_character,
+        };
+
+        use oteryn_protocol_oteryn::creature_push::{CreaturePushDisposition, CreaturePushIntent};
+        use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
+
+        owner.admit_progression_session(&mut admitted).await;
+        let formula = owner
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+            .and_then(|native| native.training_formula())
+            .ok_or("training formula")?;
+        let before_build = DurableBuildState::default();
+        owner
+            .root
+            .commit_character_build(
+                owner.character,
+                &harness.node,
+                read_field_setup_fence(owner, session).await?,
+                BuildChangeRequest {
+                    occurrence: BuildOccurrence::from_bytes(id(93)).map_err(debug)?,
+                    cause: BuildCause::VocationChoice,
+                    after: convert_vocation(formula, &before_build, "monk").map_err(debug)?,
+                    before: before_build,
+                    pruned_stance: None,
+                },
+                formula,
+            )
+            .await
+            .map_err(debug)?;
+        let fence = owner
+            .current_quest_fence(session)
+            .await
+            .map_err(debug)?
+            .ok_or("level target fence")?;
+        let binding = owner
+            .progression_binding(session)
+            .ok_or("progression binding")?;
+        let progression = owner
+            .root
+            .read_character_progression(owner.character, fence.character_id)
+            .await?
+            .ok_or("current progression")?;
+        let before = {
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            states
+                .get(&runtime, target, session)
+                .ok_or("field target")?
+                .character_facts()
+                .level
+        };
+        let threshold = binding
+            .policy
+            .thresholds
+            .iter()
+            .find(|threshold| threshold.level > progression.level.max(before))
+            .ok_or("next level")?;
+        let amount = threshold
+            .minimum_experience
+            .checked_sub(progression.total_experience)
+            .map_err(debug)?;
+        let award = owner
+            .revision_sequencer
+            .acquire(fence.character_id)
+            .await
+            .commit_experience(
+                owner.root,
+                owner.character,
+                &harness.node,
+                fence,
+                ExperienceAwardRequest {
+                    occurrence: ExperienceRewardOccurrence::from_bytes(id(91)).map_err(debug)?,
+                    amount,
+                    context: binding.context.clone(),
+                    policy_revision: binding.policy_revision.clone(),
+                    reward_revision: binding.reward_revision.clone(),
+                    policy: binding.policy.clone(),
+                },
+                None,
+            )
+            .await?;
+        assert_eq!(leveled_character(&award), Some(fence.character_id));
+        owner.states.level_refresh.mark(leveled_character(&award));
+        assert!(
+            threshold.level > before,
+            "award must advance the live level"
+        );
+
+        let pusher = owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .actors
+            .iter()
+            .find(|(_, session, _)| *session == creator_session)
+            .map(|(actor, _, _)| *actor)
+            .ok_or("pusher")?;
+        let intent = {
+            let mut runtime = owner.runtime.lock().await;
+            for (x, y) in [(start.x, start.y + 1), (start.x + 1, start.y + 1)] {
+                let at = runtime.read_actor_position(pusher).map_err(debug)?;
+                runtime
+                    .borrow_movement_position()
+                    .commit_cardinal(at, MovementLocalPosition { x, y, ..start })
+                    .map_err(debug)?;
+            }
+            let target_entity = runtime
+                .visible_entities()
+                .players
+                .into_iter()
+                .find(|entity| entity.actor == target)
+                .ok_or("push target")?;
+            let destination = owner
+                .wire_position_frame(&runtime)
+                .and_then(|frame| {
+                    frame.project(MovementLocalPosition {
+                        x: start.x + 1,
+                        ..start
+                    })
+                })
+                .ok_or("field destination")?;
+            CreaturePushIntent {
+                target: EntityRef {
+                    identity: target.placement_identity(),
+                    generation: target_entity.generation,
+                },
+                destination,
+            }
+        };
+        let mut interrupted = faults::arm(faults::PLAYER, committed);
+        // The forced STEP drains its publication through the lane, which would resolve the
+        // field entry at once. The busy-lane seam keeps it parked for the refresh below.
+        assert_eq!(
+            FIELD_RESTAGE_BUSY_LANE
+                .scope(
+                    (),
+                    owner.push_creature_now(pusher, creator_session, intent),
+                )
+                .await,
+            CreaturePushDisposition::Moved
+        );
+        assert_eq!(
+            interrupted.try_recv(),
+            Ok(()),
+            "the pushed target's field attempt parked"
+        );
+        owner.refresh_level_up_vitals(target, session).await;
+        let deferred = owner.states.level_refresh.is_marked(fence.character_id);
+        drop(
+            owner
+                .optional_spell_lane_permit()
+                .await
+                .ok_or("field recovery left the lane parked")?,
+        );
+        assert!(
+            deferred,
+            "level refresh must preserve the retained field predecessor"
+        );
+        owner.refresh_level_up_vitals(target, session).await;
+        assert!(!owner.states.level_refresh.is_marked(fence.character_id));
+        {
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            assert_eq!(
+                states
+                    .get(&runtime, target, session)
+                    .ok_or("field target")?
+                    .character_facts()
+                    .level,
+                threshold.level
+            );
+        }
+
+        let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_player_field_cycles")
+            .fetch_one(&harness.pool)
+            .await?;
+        assert_eq!(receipts, 1, "recovery installed one occurrence");
+        return Ok(());
+    }
+    if let Scenario::StepContention(contention) = scenario {
+        return step_contention::assert_peer_position_available(
+            owner, harness, target, session, creator_session, equipped_hit(scenario, output, 0), contention,
+        ).await;
+    }
+    if scenario == Scenario::StepCommit {
+        // A deferred constraint trigger reaches PostgreSQL's real COMMIT and
+        // holds it until the unrelated player's position read has been polled.
+        sqlx::raw_sql(
+            "CREATE FUNCTION hold_field_cycle_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN PERFORM pg_advisory_xact_lock(48048); RETURN NEW; END $$;
+             CREATE CONSTRAINT TRIGGER hold_field_cycle_commit
+             AFTER INSERT ON game_player_field_cycles DEFERRABLE INITIALLY DEFERRED
+             FOR EACH ROW EXECUTE FUNCTION hold_field_cycle_commit();",
+        )
+        .execute(&harness.pool)
+        .await?;
+        let observer = owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .actors
+            .iter()
+            .find(|(_, session, _)| *session == creator_session)
+            .map(|(actor, _, _)| *actor)
+            .ok_or("position observer")?;
+        let mut hold = harness.pool.begin().await?;
+        let blocker: i32 =
+            sqlx::query_scalar("SELECT pg_backend_pid() FROM pg_advisory_xact_lock(48048)")
+                .fetch_one(&mut *hold)
+                .await?;
+        let step = owner.ordinary_paced_step(target, session, StepDirection::West, None, None);
+        let observe = async {
+            tokio::time::timeout(std::time::Duration::from_secs(2), async {
+                loop {
+                    let waiting: bool = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+                         AND $1=ANY(pg_blocking_pids(pid)) AND query = 'COMMIT')",
+                    )
+                    .bind(blocker)
+                    .fetch_one(&harness.pool)
+                    .await?;
+                    if waiting {
+                        return Ok::<_, sqlx::Error>(());
+                    }
+                    tokio::task::yield_now().await;
+                }
+            }).await??;
+            let observation = owner.observe_actor_position(observer);
+            tokio::pin!(observation);
+            let ready = std::future::poll_fn(|cx| {
+                std::task::Poll::Ready(std::future::Future::poll(observation.as_mut(), cx))
+            })
+            .await;
+            hold.rollback().await?;
+            assert!(
+                matches!(ready, std::task::Poll::Ready(Some(_))),
+                "field STEP COMMIT held the Channel runtime"
+            );
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let ((step, _), observed) = tokio::join!(step, observe);
+        observed?;
+        assert!(
+            step.moved_to.is_some(),
+            "released field commit must move: {step:?}"
+        );
+        return Ok(());
     }
     if scenario == Scenario::HolderBusy {
         use std::time::{Duration, Instant};
@@ -3348,6 +4284,37 @@ async fn drive_player_field(
         assert!(result.is_ok(), "released holder must move: {result:?}");
         assert_ne!(turn.as_ref().ok_or("resumed step turn")?.runtime.read_actor_position(target).map_err(debug)?, origin);
         eprintln!("NBROUTE-3 executed persistent rejection and released-holder field STEP");
+        return Ok(());
+    }
+    if scenario == Scenario::RecollectStep {
+        use crate::gameplay_transport::actor_spell::field_step_ingress::FIELD_STEP_READ;
+        use std::sync::Arc;
+        use tokio::sync::Notify;
+
+        let origin = owner.runtime.lock().await.read_actor_position(target).map_err(debug)?;
+        let read = Arc::new(Notify::new());
+        let resume = Arc::new(Notify::new());
+        let step = FIELD_STEP_READ.scope(
+            std::cell::Cell::new(Some((Arc::clone(&read), Arc::clone(&resume)))),
+            owner.ordinary_paced_step(target, session, StepDirection::West, Some(origin), None),
+        );
+        tokio::pin!(step);
+        tokio::select! {
+            () = read.notified() => {},
+            result = &mut step => return Err(format!("STEP finished before detached read: {result:?}").into()),
+        }
+        let predecessor = owner.spell_lane.try_observe_read_fence().ok_or("detached lane")?;
+        drop(owner.spell_lane.try_resume_read(&predecessor).ok_or("intervening lane owner")?);
+        assert_eq!(owner.runtime.lock().await.read_actor_position(target).map_err(debug)?, origin);
+        resume.notify_one();
+
+        let (outcome, _) = step.await;
+        assert_eq!(outcome.disposition, StepDisposition::Moved, "{outcome:?}");
+        let current = owner.runtime.lock().await.read_actor_position(target).map_err(debug)?;
+        assert_eq!(origin.revision().checked_add(1), Some(current.revision()));
+        assert_eq!(origin.position().x.checked_sub(1), Some(current.position().x));
+        assert_eq!(origin.position().y, current.position().y);
+        assert_eq!(origin.position().floor, current.position().floor);
         return Ok(());
     }
     if let Scenario::RetainedStep(spite_fault) = scenario {
@@ -3762,7 +4729,7 @@ async fn qualify_field_restart(
 ) -> TestResult<crate::foundation::ExactActorRef> {
     let peer = super::corpse_decay_fixtures::restart_channel_owner(owner, harness).await?;
     assert_eq!(
-        projected_field_count(owner, peer, 2133).await?,
+        projected_field_count(owner, peer, 2120).await?,
         0,
         "an old-generation field is never projected into the new channel incarnation"
     );

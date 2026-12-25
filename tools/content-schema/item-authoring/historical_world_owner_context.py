@@ -121,13 +121,33 @@ def without_traversal(root, family, raw):
     directory = Path(__file__).resolve().parents[1] / "world-object-authoring"
     sys.path.insert(0, str(directory))
     from activity_static import (
+        QUEST_GROUND_NOTE,
+        QUEST_GROUND_SHARD,
+        THALASSARA_GROUND_NOTE,
         TRAVERSAL_NOTES,
         TRAVERSAL_SHARDS,
+        outputs,
         traversal_records,
         traversal_shard,
     )
 
     marker = json.loads(raw)
+    if family == "Terrain":
+        # q115 train 2 composes the Marapur seal plate and Thalassara trial floor
+        # notes after the traversal note; strip them only with their exact shard.
+        quest_notes = QUEST_GROUND_NOTE + THALASSARA_GROUND_NOTE
+        quest_shard = root / QUEST_GROUND_SHARD
+        if marker["notes"].endswith(quest_notes) or quest_shard.exists():
+            if (
+                not marker["notes"].endswith(quest_notes)
+                or not quest_shard.is_file()
+                or quest_shard.read_bytes() != outputs(root)[QUEST_GROUND_SHARD]
+                or (json.dumps(marker, indent=2, ensure_ascii=False) + "\n").encode()
+                != raw
+            ):
+                raise ValueError("source digest drift: quest ground Terrain witness")
+            marker["notes"] = marker["notes"].removesuffix(quest_notes)
+            raw = (json.dumps(marker, indent=2, ensure_ascii=False) + "\n").encode()
     note = TRAVERSAL_NOTES[family]
     shard = root / TRAVERSAL_SHARDS[family]
     if not marker["notes"].endswith(note) and not shard.exists():
@@ -184,6 +204,19 @@ def original_marker(root):
         ):
             raise ValueError("source digest drift: Crystal spawn ground witness")
         marker["notes"] = marker["notes"].replace(MARKER_NOTE, "")
+    placed_ground = root / "content/world/terrain/terrain-09000-09471.json"
+    if placed_ground.exists():
+        sys.path.insert(
+            0, str(Path(__file__).resolve().parents[1] / "world-object-authoring")
+        )
+        import crystal_ground as placed
+
+        if (
+            marker["notes"].count(placed.MARKER_NOTE) != 1
+            or placed_ground.read_bytes() != placed.outputs(root)[placed.SHARD]
+        ):
+            raise ValueError("source digest drift: Crystal placed ground witness")
+        marker["notes"] = marker["notes"].replace(placed.MARKER_NOTE, "")
     import classic_quest_ground
 
     classic_ground = root / classic_quest_ground.SHARD

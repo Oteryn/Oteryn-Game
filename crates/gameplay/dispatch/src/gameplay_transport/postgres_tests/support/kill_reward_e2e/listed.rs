@@ -1,0 +1,222 @@
+//! What a settled kill leaves behind while the background save is on.
+use super::super::{
+    TestResult,
+    fixture::{Harness, debug, id},
+    full_world_support::relogin_as,
+    unsaved_play_fixtures::assert_custody,
+};
+use super::{corpse_receipts, xp_receipts};
+use crate::domain::CharacterId;
+use crate::durability::experience_gate::ExperienceGate;
+use crate::durability::fresh_admission::{ExpiredLossReleaseV1, FreshAdmissionStore};
+use crate::foundation::ExactActorRef;
+use crate::gameplay_transport::channel_journal::RunEnd;
+use crate::gameplay_transport::connection::AdmittedSession;
+use crate::gameplay_transport::world_spatial::{ChannelEntity, VisibleKind};
+use crate::gameplay_transport::{
+    CastFactsLoad, ComposedFreshAdmission, canonical_uuid, load_character_cast_facts,
+};
+use oteryn_foundation::CancellationToken;
+use std::time::Duration;
+
+/// How the play of the killer goes on after the kill.
+#[derive(Clone, Copy)]
+pub(super) enum End {
+    /// The saver has the time that it needs.
+    Saved,
+    /// The process ends before the save.
+    Crashed,
+    /// The player leaves with the kill unsaved.
+    Left,
+}
+
+/// The kills of this race that are paid, and the count that the player sees in the Bestiary.
+async fn stored_bestiary(harness: &Harness) -> TestResult<(i64, i64)> {
+    Ok(sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_character_bestiary_kill_receipts), \
+                (SELECT coalesce(sum(kill_count),0)::bigint FROM game_character_bestiary_progress)",
+    )
+    .fetch_one(&harness.pool)
+    .await?)
+}
+
+/// The player logs in again, and finds the kill once.
+async fn relogin_sees_it_once(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    admitted: AdmittedSession,
+    (killer, experience): (CharacterId, i64),
+) -> TestResult {
+    let store = FreshAdmissionStore::from_root(harness.root.clone());
+    let current = store.current_session(admitted.game_session_id).await?;
+    let released = store
+        .release_logout_session(
+            admitted.game_session_id,
+            &canonical_uuid(&id(40)),
+            current.current_transport().ok_or("the transport")?,
+        )
+        .await?;
+    assert!(matches!(released, ExpiredLossReleaseV1::Released { .. }));
+    let next = relogin_as(harness, id(41), id(40), id(111)).await?;
+    assert_ne!(next, admitted.game_session_id);
+    let (CastFactsLoad::Ready { facts, .. } | CastFactsLoad::NoVocation { facts, .. }) =
+        load_character_cast_facts(owner.root, owner.character, killer).await
+    else {
+        return Err("the facts of the login".into());
+    };
+    assert_eq!(facts.level, 1);
+    assert_eq!(stored_experience(harness).await?, experience);
+    assert_eq!(xp_receipts(harness).await?, 1);
+    assert_eq!(stored_bestiary(harness).await?, (1, 1));
+    Ok(())
+}
+
+/// The stored experience of the killer, who has a progression row since the login.
+async fn stored_experience(harness: &Harness) -> TestResult<i64> {
+    Ok(
+        sqlx::query_scalar("SELECT total_experience FROM game_character_progression_state")
+            .fetch_one(&harness.pool)
+            .await?,
+    )
+}
+
+fn hex(id: [u8; 16]) -> String {
+    id.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The bodies in the frame of `actor`.
+pub(super) async fn bodies(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+) -> TestResult<Vec<ChannelEntity>> {
+    let frame = owner
+        .observe_channel_entities(actor)
+        .await
+        .ok_or("the frame of the killer")?;
+    Ok(frame
+        .entities
+        .into_iter()
+        .filter(|entity| matches!(entity.kind, VisibleKind::Corpse { .. }))
+        .collect())
+}
+
+/// The kill is settled. Its `experience` counts in memory, and nothing of it is stored until the
+/// save, which stores exactly that. Without a save the whole kill is lost.
+pub(super) async fn qualify(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    body: (ExactActorRef, Vec<ChannelEntity>),
+    experience: i64,
+    admitted: AdmittedSession,
+    end: End,
+) -> TestResult {
+    let fence = admitted.item_fence.ok_or("the fence of the killer")?;
+    let killer = CharacterId::from_bytes(*fence.character_id.as_bytes()).map_err(debug)?;
+    let gate = ExperienceGate::of(owner.holder);
+    let point = gate.unsaved_point(killer).ok_or("experience in memory")?;
+    assert_eq!(point.total, experience);
+    assert_eq!(xp_receipts(harness).await?, 0);
+    assert_eq!(stored_experience(harness).await?, 0);
+    assert_eq!(stored_bestiary(harness).await?, (0, 0));
+    match end {
+        End::Saved => corpse_is_saved_as_shown(owner, harness, body).await?,
+        End::Crashed => {
+            assert_eq!(corpse_receipts(harness).await?, 0);
+            return assert_custody(&harness.pool).await;
+        }
+        End::Left => {
+            let stop = CancellationToken::new();
+            let (end, left) = tokio::join!(owner.run_list_saver(&stop), async {
+                let left = owner.leave_list([fence], Duration::from_secs(20)).await;
+                let at_the_end = stored_experience(harness).await;
+                stop.cancel();
+                left.is_some().then_some(at_the_end)
+            });
+            assert_eq!(
+                left.ok_or("saved before the end of the session")??,
+                experience
+            );
+            assert_eq!(end, RunEnd::Saved);
+        }
+    }
+    assert_eq!(xp_receipts(harness).await?, 1);
+    assert_eq!(stored_experience(harness).await?, experience);
+    assert_eq!(gate.unsaved_point(killer), None);
+    assert_eq!(gate.point(killer), Some(point));
+    assert_eq!(stored_bestiary(harness).await?, (1, 1));
+    if matches!(end, End::Left) {
+        relogin_sees_it_once(owner, harness, admitted, (killer, experience)).await?;
+    }
+    assert_custody(&harness.pool).await
+}
+
+/// `dead` is what `actor` saw between the death and its settle: the body, and after the settle
+/// the same one. The kill is settled and its corpse lies there, and nothing of it is stored. A
+/// decay pass, which finds no row for it, leaves it. Then the saver stores exactly the corpse that
+/// was shown.
+async fn corpse_is_saved_as_shown(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    (actor, dead): (ExactActorRef, Vec<ChannelEntity>),
+) -> TestResult {
+    assert_eq!(dead.len(), 1, "the body lies there at once");
+    assert_eq!(bodies(owner, actor).await?, dead, "it can be opened now");
+    let journal = owner.states.journal.get().ok_or("the list is on")?;
+    let made = journal.unsaved_corpses();
+    assert_eq!(made.len(), 1, "one kill, one corpse");
+    let made = made.first().ok_or("the corpse")?;
+    let corpse = made.copy.corpse;
+    assert!(!made.copy.entries.is_empty(), "the Rat has loot");
+    assert_eq!(corpse_receipts(harness).await?, 0);
+    let reserved: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_mint_reservations")
+        .fetch_one(&harness.pool)
+        .await?;
+    assert_eq!(reserved, 0);
+    let shown = async || {
+        let runtime = owner.runtime.lock().await;
+        runtime.has_corpse_item_binding(corpse) && runtime.visible_corpses().len() == 1
+    };
+    assert!(shown().await, "everybody sees it");
+    owner.drain_due_corpses().await;
+    assert!(shown().await, "it is only not saved yet");
+
+    let stop = CancellationToken::new();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    let (end, saved) = tokio::join!(owner.run_list_saver(&stop), async {
+        let saved = journal
+            .drops_saved(|cell| cell == made.cell, deadline)
+            .await;
+        stop.cancel();
+        saved
+    });
+    assert!(saved, "the corpse is saved");
+    assert_eq!(end, RunEnd::Saved);
+    assert!(journal.unsaved_corpses().is_empty());
+    assert_eq!(corpse_receipts(harness).await?, 1);
+    let stored: Vec<(String, String, String, i64)> = sqlx::query_as(
+        "SELECT replace(e.parent_item_instance_id::text,'-',''), \
+                replace(e.item_instance_id::text,'-',''), i.definition_production_key, i.quantity \
+           FROM game_item_corpse_container_entries e JOIN game_item_instances i \
+             USING (item_instance_id) ORDER BY e.placement_ordinal",
+    )
+    .fetch_all(&harness.pool)
+    .await?;
+    let copy: Vec<_> = made
+        .copy
+        .entries
+        .iter()
+        .map(|entry| {
+            let item = &entry.item;
+            (
+                hex(corpse),
+                hex(item.item_instance_id),
+                item.definition.production_key.clone(),
+                i64::from(item.quantity),
+            )
+        })
+        .collect();
+    assert_eq!(stored, copy);
+    owner.drain_due_corpses().await;
+    assert!(shown().await, "now by its row");
+    Ok(())
+}

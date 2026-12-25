@@ -1,0 +1,16 @@
+{
+  "economy": {
+    "crates/gameplay/economy/src/market.rs:200:44: replace < with <= in match_terms": "Two offers with equal ordering keys must have the same ID, which is rejected before maker selection.",
+    "crates/gameplay/economy/src/npc_trade.rs:194:56: replace > with >= in trade_total_for": "Neither price ceiling is divisible by an admitted bulk quantity (101 through 10000), so the equality case cannot occur.",
+    "crates/gameplay/economy/src/npc_trade.rs:231:28: replace | with ^ in purchase_item_id": "The masked digest and UUID version tag occupy disjoint bits, so OR and XOR produce the same byte.",
+    "crates/gameplay/economy/src/npc_trade.rs:232:28: replace | with ^ in purchase_item_id": "The masked digest and UUID variant tag occupy disjoint bits, so OR and XOR produce the same byte."
+  },
+  "housing": {
+    "crates/gameplay/housing/src/house_auction/value.rs:99:15: replace > with >= in plan_bid_value": "At equality both branches pass zero to movement, which leaves the ledger and balances untouched.",
+    "crates/gameplay/housing/src/house_scope_handoff.rs:68:32: replace | with ^ in HouseId::instance_id": "The masked digest and UUID tag occupy disjoint bits, so OR and XOR produce the same byte.",
+    "crates/gameplay/housing/src/house_scope_handoff.rs:69:32: replace | with ^ in HouseId::instance_id": "The masked digest and UUID tag occupy disjoint bits, so OR and XOR produce the same byte."
+  },
+  "progression": {
+    "crates/gameplay/progression/src/mana_training.rs:18:17: replace < with <= in advance": "At the level cap the compiled formula has no next-level requirement, so the extra loop iteration exits without changing the result."
+  }
+}

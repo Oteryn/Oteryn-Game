@@ -526,6 +526,32 @@ def validate_record(record):
             if record == expected
             else ["static activity geometry differs from its qualified source"]
         )
+    import cook_static
+
+    if record["provenance"]["source"].get("profile") == cook_static.SOURCE["profile"]:
+        return (
+            []
+            if any(
+                record == row["catalogue_record"]
+                for row in cook_static.records(*activity_static.official_appearances())
+            )
+            else ["Cook scenery differs from its qualified appearance"]
+        )
+
+    import shards_static
+
+    if record["provenance"]["source"].get("profile") == shards_static.SOURCE["profile"]:
+        return (
+            []
+            if any(
+                record == row["catalogue_record"]
+                for row in shards_static.records(
+                    *activity_static.official_appearances()
+                )
+            )
+            else ["Marapur research scenery differs from its qualified appearance"]
+        )
+
     import crystal_traversal_facts
 
     if (
@@ -609,6 +635,7 @@ def validate_record(record):
                 ]
             )
         import crystal_delta_ground
+        import crystal_ground
         import grizzly_ground
         import sugar_room
         import summer_ground
@@ -628,6 +655,18 @@ def validate_record(record):
                 []
                 if record in expected
                 else ["Crystal spawn ground differs from its exact official source"]
+            )
+        if (
+            str(record["provenance"]["source_item_id"])
+            in json.loads(crystal_ground.SAMPLE.read_bytes())["ground_speeds"]
+        ):
+            expected = json.loads(crystal_ground.outputs()[crystal_ground.SHARD])[
+                "records"
+            ]
+            return (
+                []
+                if record in expected
+                else ["Crystal ground differs from its exact official source"]
             )
         ground = (
             grizzly_ground

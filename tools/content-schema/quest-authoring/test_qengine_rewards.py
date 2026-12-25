@@ -269,7 +269,8 @@ class QuestRewards(unittest.TestCase):
                 "tools/content-schema/native-gameplay/item-cosmetic-actions-native.json"
             ]
         )
-        self.assertEqual(len(packet["grants"]), 212)
+        # q115 train 2 adds item mounts 238 (item 50062) and 251 (item 54651); 212 before.
+        self.assertEqual(len(packet["grants"]), 214)
         for grant in packet["grants"]:
             mapping = mappings[grant["key"]]
             self.assertEqual(mapping["compatible_provenance"], [packet["provenance"]])
@@ -308,7 +309,10 @@ class QuestRewards(unittest.TestCase):
         ).read_bytes()
         self.assertEqual(admission["source_packet_sha256"], q.sha(capture))
         original = json.loads(capture)
-        additions = [21897, 37397, 40578, 44753, 44754, 48424, 48514, 48515, 50063]
+        # q115 train 2 binds 50062 and 54651 (Crystal 201189f mounts.xml:267, 280).
+        additions = [
+            21897, 37397, 40578, 44753, 44754, 48424, 48514, 48515, 50062, 50063, 54651
+        ]
         self.assertEqual(
             [r["item_id"] for r in packet["rules"]],
             sorted([r["item_id"] for r in original["rules"]] + additions),
@@ -653,10 +657,24 @@ class QuestRewards(unittest.TestCase):
         conflicts = [
             row["key"]
             for row in self.callbacks["callbacks"]
-            if row["quest"] == "oteryn:quest.makeshift_warrior_outfits_quest"
-            or row.get("carried_item") in item_keys
+            if row.get("carried_item") in item_keys
+            or (
+                row["quest"] == "oteryn:quest.makeshift_warrior_outfits_quest"
+                and row["key"] != "oteryn:quest-reward/l11-makeshift-reconcile"
+            )
         ]
         self.assertEqual(conflicts, [])
+        reconcile = next(
+            row for row in self.callbacks["callbacks"]
+            if row["key"] == "oteryn:quest-reward/l11-makeshift-reconcile"
+        )
+        self.assertTrue(reconcile["completes"])
+        self.assertEqual(reconcile["take"], [])
+        self.assertIsNone(reconcile["outfit"])
+        self.assertIsNone(reconcile["achievement"])
+        self.assertEqual(reconcile["requires_addons"], [
+            {"outfit": "oteryn:outfit.makeshift_warrior", "addons": 3}
+        ])
         offers = json.loads(self.outputs["content/quests/shared-reward-offers.json"])[
             "offers"
         ]
@@ -677,6 +695,107 @@ class QuestRewards(unittest.TestCase):
         self.assertCountEqual(
             [row["item_id"] for row in item_rules if row["item_id"] in tokens], tokens
         )
+
+    def test_dreamer_prompt_can_reopen_and_legacy_orders_keep_their_route(self):
+        prefix = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/"
+        offers = json.loads(self.outputs["content/quests/shared-reward-offers.json"])["offers"]
+        (prompt,) = [
+            offer for offer in offers
+            if offer["npc"] == "oteryn:npc.the_dream_master"
+            and offer["keywords"] == ["advancement", "demonic essence"]
+        ]
+        self.assertEqual((prompt["topic"], prompt["next_topic"]), (0, 3))
+        self.assertEqual(prompt["storage"], [])
+        self.assertCountEqual(
+            prompt["requires"],
+            [
+                {"track": prefix + stage, "minimum": value, "maximum": value}
+                for stage, value in [("s1", 1), ("s6", 1), ("s7", 0)]
+            ] + [
+                {
+                    "track": f"oteryn:quest-progress/quest/u7_9/{order}_outfits/outfits",
+                    "minimum": 0,
+                    "maximum": 0,
+                }
+                for order in ("brotherhood", "nightmare")
+            ],
+        )
+        order_quests = {
+            "oteryn:quest.brotherhood_outfits_quest",
+            "oteryn:quest.nightmare_outfits_quest",
+        }
+        order_callbacks = [
+            row for row in self.callbacks["callbacks"] if row["quest"] in order_quests
+        ]
+        classic_callbacks = json.loads(
+            self.outputs["content/quests/npc-callbacks/classic-quest-rewards.json"]
+        )["callbacks"]
+        (legacy_pledge,) = [
+            row for row in order_callbacks if row["key"].endswith("/l10-nightmare-join")
+        ]
+        (reported_pledge,) = [
+            row for row in classic_callbacks
+            if row["key"].endswith("/l10-nightmare-join-after-report")
+        ]
+        legacy_route = [{"track": prefix + "s1", "minimum": 0, "maximum": 0}]
+        reported_route = [
+            {"track": prefix + stage, "minimum": 1, "maximum": 1}
+            for stage in ("s1", "s7")
+        ]
+
+        def route_requirements(row):
+            return [
+                rule for rule in row.get("requires", [])
+                if rule["track"] in {prefix + "s1", prefix + "s7"}
+            ]
+
+        self.assertCountEqual(route_requirements(legacy_pledge), legacy_route)
+        self.assertCountEqual(route_requirements(reported_pledge), reported_route)
+        self.assertEqual(legacy_pledge["give"]["item"], "oteryn:item.tibia.i768")
+        self.assertIsNone(reported_pledge["give"])
+        order_offers = [
+            row for row in offers if row["npc"] in
+            {"oteryn:npc.the_bone_master", "oteryn:npc.the_dream_master"} and row != prompt
+        ]
+        pledge_offers = [
+            row for row in order_offers if row["npc"] == "oteryn:npc.the_dream_master"
+            and (row["keywords"], row["topic"], row["next_topic"])
+            in [(["join"], 0, 1), (["yes"], 1, 2)]
+        ]
+        self.assertCountEqual(
+            [route_requirements(row) for row in pledge_offers],
+            [legacy_route, reported_route] * 2,
+        )
+        ranks = [row for row in order_callbacks if not row["key"].endswith("-join")]
+        rank_offers = [row for row in order_offers if row not in pledge_offers]
+        self.assertTrue(ranks)
+        self.assertTrue(rank_offers)
+        for row in ranks + rank_offers:
+            self.assertEqual(route_requirements(row), [])
+
+    def test_brotherhood_pledge_preserves_the_report_document(self):
+        track = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/"
+        classic = json.loads(
+            self.outputs["content/quests/npc-callbacks/classic-quest-rewards.json"]
+        )["callbacks"]
+        pledges = {
+            row["key"].rsplit("/", 1)[-1]: row
+            for row in self.callbacks["callbacks"] + classic
+            if "/l10-brotherhood-join" in row["key"]
+        }
+        legacy = pledges["l10-brotherhood-join"]
+        self.assertIn(
+            {"track": track + "s1", "minimum": 0, "maximum": 0}, legacy["requires"]
+        )
+        reported = pledges["l10-brotherhood-join-after-report"]
+        for stage in ("s1", "s7"):
+            self.assertIn(
+                {"track": track + stage, "minimum": 1, "maximum": 1},
+                reported["requires"],
+            )
+        self.assertIsNone(reported["give"])
+        for field in ("storage", "participants", "achievement", "requires_premium"):
+            self.assertEqual(reported[field], legacy[field])
 
     def test_l10_distinct_order_documents_and_exact_carried_binding(self):
         rows = {c["key"].rsplit("/", 1)[-1]: c for c in self.callbacks["callbacks"]}
@@ -1508,6 +1627,7 @@ class QuestRewards(unittest.TestCase):
                         "l13-",
                         "m36-",
                         "qb-",
+                        "dark-trails-",
                     )
                 )
             },
@@ -1524,6 +1644,8 @@ class QuestRewards(unittest.TestCase):
                 "sven-mead-report",
                 "sven-bear-report",
                 "sven-mammoth-report",
+                # q115 train 2: Ottokar's repeatable Swamp Fever medicine donation.
+                "swamp-fever-donation",
             },
         )
         completion_variants = {
@@ -1537,7 +1659,13 @@ class QuestRewards(unittest.TestCase):
         }
         self.assertLessEqual(completion_variants, outfit_keys)
         self.assertEqual(sum(c["outfit"] is not None for c in callbacks), 109)
-        self.assertEqual(sum(c["outfit"] is None for c in callbacks), 193)
+        # Gnomadness adds one reconciliation callback without an outfit grant.
+        # The Nightmare pledge after the authored report has no outfit grant.
+        self.assertEqual(sum(c["outfit"] is None for c in callbacks), 207)
+        self.assertIn(
+            "oteryn:quest-reward/l10-nightmare-join-after-report",
+            {callback["key"] for callback in self.classic["callbacks"]},
+        )
         self.assertTrue(
             any(
                 len(c["take"]) > 1 and any(i["count"] == 100 for i in c["take"])
@@ -1545,10 +1673,14 @@ class QuestRewards(unittest.TestCase):
             )
         )
         additional_sources = {
+            "oteryn:quest-reward/l11-makeshift-reconcile": "owner:preserve-previously-earned-makeshift-addons",
             "oteryn:quest-reward/between-the-lines-phillip-accept": "tibia_fandom:108521:1206800:Pen and Sword/Inkwing",
             "oteryn:quest-reward/l10-brotherhood-dread-lord": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:"
             "data-global/npc/the_bone_master.lua:78-80,123-128:sha256:"
             "65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1",
+            # q115 train 2: the Swamp Fever donation cites its WCONTRIB contract note.
+            "oteryn:quest-reward/swamp-fever-donation": "docs/reference/WPKG-CONTRACT-NOTES.md"
+            "#integrated-wcontrib-source-contract-notes",
         }
         spike_references = {
             **dict.fromkeys(
@@ -1602,7 +1734,7 @@ class QuestRewards(unittest.TestCase):
             )
             self.assertTrue(callback["sources"][0].startswith(f"crystal:{revision}:"), key)
 
-    def test_l1_handins_preserve_source_crest_identity_and_exclusive_sides(self):
+    def test_l1_handins_take_the_crest_and_keep_exclusive_sides(self):
         callbacks = {c["key"].split("/")[-1]: c for c in self.callbacks["callbacks"]}
         for name, side, bit in [("sage", 1, 1), ("villain", 2, 2)]:
             c = callbacks["l1-yalaharian-" + name]
@@ -1610,10 +1742,9 @@ class QuestRewards(unittest.TestCase):
             self.assertEqual(
                 c["achievement"], f"oteryn:achievement/yalahari_of_{achievement}"
             )
-            self.assertEqual(c["take"], [])
-            self.assertEqual(
-                c["present"], [{"item": "oteryn:item.tibia.i9041", "count": 1}]
-            )
+            # Palimuth takes the crest with the addon (Crystal 86818a4).
+            self.assertEqual(c["take"], [{"item": "oteryn:item.tibia.i9041", "count": 1}])
+            self.assertNotIn("present", c)
             self.assertEqual(c["outfit"]["addons"], bit)
             self.assertTrue(
                 any(

@@ -29,7 +29,7 @@ pub(super) fn install(app: &mut App) {
 pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
     let death = overlay(&mut commands, 175, DeathOverlay);
     let panel = notice_panel(&mut commands, &skins, death, "You are dead");
-    commands.entity(panel).insert(death_controls::Panel);
+    commands.entity(panel).try_insert(death_controls::Panel);
     let text = commands
         .spawn((
             source::text("", source::font(skins.font.clone(), false)),
@@ -39,7 +39,7 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
                 ..default()
             },
         ))
-        .insert(TextLayout::default())
+        .try_insert(TextLayout::default())
         .id();
     let scroll = commands
         .spawn((
@@ -69,7 +69,7 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
             },
             GlobalZIndex(30),
         ))
-        .insert(TextLayout::default());
+        .try_insert(TextLayout::default());
     let notices = overlay(&mut commands, 170, NoticeOverlay);
     let panel = notice_panel(&mut commands, &skins, notices, tr!("Compendium"));
     let scroll = commands
@@ -90,7 +90,7 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
             source::text("", source::font(skins.font.clone(), false)),
             NoticeText,
         ))
-        .insert(TextLayout::default())
+        .try_insert(TextLayout::default())
         .id();
     commands.entity(scroll).add_child(text);
     commands.entity(panel).add_child(scroll);
@@ -178,6 +178,21 @@ fn close(
         play.link.notices_set_open(false);
     }
 }
+/// Leaves the game. A stalled logout opens the dialog, which offers the local disconnect.
+fn leave_play(owner: &mut HostOwner) {
+    let Some(play) = &mut owner.play else {
+        return;
+    };
+    if play
+        .link
+        .stalled_logout(std::time::Instant::now())
+        .is_some()
+    {
+        owner.request_logout_confirmation();
+    } else {
+        play.view.logout(&play.link);
+    }
+}
 pub(super) fn keyboard(
     mut keys: MessageReader<bevy::input::keyboard::KeyboardInput>,
     mut owner: NonSendMut<HostOwner>,
@@ -195,6 +210,7 @@ pub(super) fn keyboard(
     }
     if let Some(play) = &mut owner.play {
         if play.view.death_modal_notice().is_some() {
+            let mut leave = false;
             if deaths.single().is_ok_and(|entity| guard.allows(entity)) {
                 for event in keys.read().filter(|event| {
                     event.state == bevy::input::ButtonState::Pressed && !event.repeat
@@ -205,7 +221,7 @@ pub(super) fn keyboard(
                             break;
                         }
                         KeyCode::Escape => {
-                            play.view.logout(&play.link);
+                            leave = true;
                             break;
                         }
                         _ => {}
@@ -213,6 +229,9 @@ pub(super) fn keyboard(
                 }
             }
             keys.clear();
+            if leave {
+                leave_play(&mut owner);
+            }
             return;
         }
         if !overlays.single().is_ok_and(|entity| guard.allows(entity)) {
@@ -273,7 +292,8 @@ pub(super) fn project(
         if new_death && !server_modal {
             focus.set(entity, FocusCause::Navigated);
         }
-        node.display = if dead.is_some() {
+        // The death notice lies above the logout dialog, so an open one takes its place.
+        node.display = if dead.is_some() && !owner.dialogs.logout_open() {
             Display::Flex
         } else {
             Display::None

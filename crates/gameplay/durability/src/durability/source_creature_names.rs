@@ -236,7 +236,8 @@ impl DurabilityRoot {
         let node = node.clone();
         let plan = plan.clone();
         let mut context = permit;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, permit| {
                 Box::pin(async move {
                     let permit: &super::spell_owner_commit::SpellLanePermit = permit;

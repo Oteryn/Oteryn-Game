@@ -351,6 +351,58 @@ fn an_unbound_corpse_refuses_the_take_before_any_durable_call() {
     )));
 }
 
+/// A player corpse has no runtime projection. The take reads its cell from the loop Ground
+/// overlay, so the check in front of the TRANSFER must not ask the runtime for it.
+#[test]
+fn a_player_corpse_is_taken_from_without_a_runtime_projection() {
+    let controller = activated_with_item_keys(Some(PRODUCTION_KEYS));
+    let generation = controller.active().unwrap();
+    let (mut runtime, creature) = runtime_with_corpse(generation, true);
+    let ids = (CORPSE_ITEM, [9; 16]);
+    let (corpse, entry) = (ItemKey::Instance(ids.0), ItemKey::Instance(ids.1));
+    let at = ActorPosition {
+        x: 5,
+        y: 6,
+        floor: 7,
+    };
+    let rejected = |outcome| {
+        matches!(
+            outcome,
+            Err(CorpsePickupError::Transfer(
+                ItemTransferError::AuthorityRejected
+            ))
+        )
+    };
+    assert_eq!(
+        take_position(&runtime, false, corpse, entry, ids, Some(at)).unwrap(),
+        at
+    );
+    assert!(rejected(take_position(
+        &runtime,
+        true,
+        corpse,
+        entry,
+        ids,
+        Some(at)
+    )));
+    // A creature corpse still needs the binding of the running Channel.
+    assert!(rejected(take_position(
+        &runtime, false, corpse, entry, ids, None
+    )));
+    runtime
+        .bind_corpse_item(creature, CORPSE_ITEM, "Item", CORPSE_KEY, "definition-r1")
+        .unwrap();
+    assert!(take_position(&runtime, false, corpse, entry, ids, None).is_ok());
+    assert!(rejected(take_position(
+        &runtime,
+        false,
+        corpse,
+        entry,
+        ([8; 16], ids.1),
+        None
+    )));
+}
+
 /// Codex 4202915395: a corpse entry's facts are the pinned generation's canonical Item profile,
 /// so real creature loot (the rat's cheese) and the real backpack resolve, while a definition
 /// the generation does not profile, or names only by its authoring key, fails closed.
@@ -435,18 +487,30 @@ fn corpse_take_facts_are_the_generation_item_profiles() {
         }),
         Err(ItemWeightRefused::DefinitionMismatch)
     );
+    for (key, weight) in [
+        ("oteryn:item.tibia.i283", 100),
+        ("oteryn:item.tibia.i284", 135),
+        ("oteryn:item.tibia.i285", 75),
+    ] {
+        assert_eq!(
+            NativeItemWeights(native).weight_of(&item(key)),
+            Ok(weight),
+            "{key}"
+        );
+    }
     let not_found = |definition: TypedDefinitionRef| {
         generation_item_facts(native, &definition) == Err(PickupContentError::DefinitionNotFound)
     };
     // Every coin of the closed D176 table resolves to its stack maximum and its Global client
-    // weight (gold, platinum and crystal 0.10 oz, in hundredths of an ounce).
+    // weight in hundredths of an ounce: gold 0.01 oz since Global 15.12 (#4084),
+    // platinum and crystal 0.10 oz.
     for coin in Coin::ALL {
         let definition = item(coin.production_key());
         assert_eq!(
             generation_item_facts(native, &definition).unwrap(),
             ItemDefinitionFacts {
                 definition: definition.clone(),
-                weight: Some(10),
+                weight: Some(if coin == Coin::Gold { 1 } else { 10 }),
                 stack: ItemStackClass::Stackable {
                     proven_maximum: Some(COIN_STACK_MAXIMUM)
                 },

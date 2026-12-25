@@ -411,7 +411,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         // (attack cadence), and lines 1 and 200-212 (ten-second Start exhaust).
         // Crystal data/items/items.xml:53481-53552 (500-charge exercise weapons).
         // TibiaWiki: https://tibia.fandom.com/wiki/Exercise_Weapons
-        let edge = 1_788_494_400;
+        let edge = 1_788_508_800;
         let schedule = oteryn_gameplay_foundation::scheduled_events::content_schedule();
         let clock = test_clock::set(schedule.clone(), edge - 3);
         let start = start(weapon.get());

@@ -31,6 +31,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         let old = source.game_session_id;
         let new = next.game_session_id;
         let actor = next.runtime_actor.ok_or(())?;
+        let source_actor = source.runtime_actor.ok_or(())?;
         let character = source.item_fence.ok_or(())?.character_id;
         if next.item_fence.ok_or(())?.character_id != character {
             return Err(());
@@ -67,10 +68,16 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             old,
             new,
         )?;
+        self.states.resting_areas.transfer_activity(
+            &destination.states.resting_areas,
+            old,
+            new,
+            source_actor,
+            actor,
+        )?;
         // The frozen equipment witness belongs to the same contributor owner as
         // later kills. Rebind only this authenticated physical successor; pending
         // old deaths retain their original contributor/session witnesses.
-        let source_actor = source.runtime_actor.ok_or(())?;
         let equipment = self
             .states
             .attack
@@ -87,17 +94,22 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 .kills()
                 .proficiency_equipment(actor, new, revision, weapon.as_deref());
         }
+        let equipment = self.states.attack.lock().await.kills().1.lock().ok()
+            .and_then(|cache| cache.equipment_for(source_actor, old));
+        if let Some(equipment) = equipment {
+            let runtime = destination.runtime.lock().await;
+            let attack = destination.states.attack.lock().await;
+            if let Ok(mut cache) = attack.kills().1.lock() {
+                cache.install_equipment(&runtime, actor, new, equipment);
+            }
+        }
         {
             let mut from = self.states.premium_sessions.lock().map_err(|_| ())?;
             let mut to = destination.states.premium_sessions.lock().map_err(|_| ())?;
             from.transfer_activity(&mut to, old, new);
         }
-        self.states.last_positions.transfer_activity(
-            &destination.states.last_positions,
-            old,
-            new,
-            actor,
-        )?;
+        self.transfer_activity_position(destination, old, new, actor, character)
+            .await?;
         if next.controller.is_none() {
             self.states
                 .transfer_lost_to(&destination.states, old, next)?;

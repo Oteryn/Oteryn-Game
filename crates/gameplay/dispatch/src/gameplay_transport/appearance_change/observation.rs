@@ -4,7 +4,9 @@ use crate::domain::carrier_values::CarrierError;
 use crate::gameplay_transport::paced_movement::special_movement::{
     SWIMMING_LOOK_TYPE, swimming_selection,
 };
-use oteryn_gameplay_foundation::foundation::condition::TemporaryDisplayedAppearance;
+use oteryn_gameplay_foundation::foundation::condition::{
+    ConditionStore, TemporaryDisplayedAppearance,
+};
 #[path = "observation/house.rs"]
 mod house;
 pub(super) use house::{current_runtime_for_read, read_state};
@@ -28,6 +30,9 @@ pub struct Observation {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ObservationError {
     HolderBusy,
+    /// A periodic pass whose storage read failed or did not end in its window. The last sent
+    /// state stays; the observer's session bounds how many of these in a row it defers.
+    SlowReads,
     /// A coherent projection requires another observation of the current inputs.
     Changed {
         current_revision: Option<u64>,
@@ -98,16 +103,34 @@ async fn observe_with_policy(
     periodic: bool,
 ) -> Result<Observation, ObservationError> {
     let unfinished = std::sync::Mutex::new(None);
-    let read = observe_until(admission, observer, session, empty_outfit, entities, periodic, &unfinished);
+    let read = observe_until(
+        admission,
+        observer,
+        session,
+        empty_outfit,
+        entities,
+        periodic,
+        &unfinished,
+    );
     // The initial snapshot already has a bounded appearance read. Its shared
     // holder deadline governs retries, so it must not cancel an issued read.
     if JOIN_APPEARANCE.try_with(|()| ()).is_ok() {
         return read.await;
     }
     let deadline = super::super::operation_deadline(super::super::COMMAND_HOLDER_WINDOW);
-    super::super::within_operation(deadline, read).await.unwrap_or_else(|_| {
-        Err(unfinished.lock().ok().and_then(|reason| *reason).unwrap_or(ObservationError::Unavailable))
-    })
+    super::super::within_operation(deadline, read)
+        .await
+        .unwrap_or_else(|_| {
+            Err(unfinished
+                .lock()
+                .ok()
+                .and_then(|reason| *reason)
+                .unwrap_or(if periodic {
+                    ObservationError::SlowReads
+                } else {
+                    ObservationError::Unavailable
+                }))
+        })
 }
 
 #[allow(
@@ -135,8 +158,10 @@ async fn observe_until(
         return Err(ObservationError::Unavailable);
     }
     let read = async || {
+        // A periodic read that its window ends inside the fence read observed nothing yet:
+        // the last sent state stays and the next refresh reads again.
         if let Ok(mut reason) = unfinished.lock() {
-            *reason = None;
+            *reason = periodic.then_some(ObservationError::HolderBusy);
         }
         let mut failure = None;
         let observation = observe_once(
@@ -146,6 +171,7 @@ async fn observe_until(
             empty_outfit,
             &entities,
             periodic,
+            unfinished,
             &mut failure,
         )
         .await;
@@ -203,7 +229,9 @@ async fn observe_until(
     };
     result.map_err(|error| match error {
         error if error.is_holder_unavailable() => ObservationError::HolderBusy,
-        _ => ObservationError::Unavailable,
+        crate::durability::DurabilityError::RootPassDeadlineExceeded if periodic => ObservationError::HolderBusy,
+        // One failed read says nothing about the observer: its session repeats it, up to a bound.
+        _ => ObservationError::SlowReads,
     })?
 }
 
@@ -263,6 +291,10 @@ fn note_none<T>(value: Option<T>, class: &'static str) -> Option<T> {
     value
 }
 
+/// Object looks without a pinned item that this process already logged.
+static UNPINNED_LOOKS: std::sync::Mutex<std::collections::BTreeSet<u32>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+
 fn skip_entity(skipped: &mut Vec<wire::EntityRef>, entity: wire::EntityRef, reason: &'static str) {
     let identity = entity
         .identity
@@ -291,11 +323,17 @@ async fn observation_fence(
         .await
     {
         Ok(fence) => Ok(fence),
-        Err(CharacterAuthorityError::Unavailable(error)) => Err(error),
+        Err(CharacterAuthorityError::Unavailable(error)) => Err(
+            crate::gameplay_transport::periodic_read_contention("appearance_fence", error),
+        ),
         Err(_) => Ok(None),
     }
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the last unresolved reason belongs to this observation"
+)]
 async fn observe_once(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     observer: ExactActorRef,
@@ -303,6 +341,7 @@ async fn observe_once(
     empty_outfit: bool,
     entities: &[wire::EntityRef],
     periodic: bool,
+    unfinished: &std::sync::Mutex<Option<ObservationError>>,
     failure: &mut Option<ReadFailure>,
 ) -> Option<Observation> {
     let (context, content) = note_none(admission.appearance_context(), "content")?;
@@ -311,6 +350,10 @@ async fn observe_once(
         failure,
         "fence",
     )?;
+    // From here a storage read that does not end in the window is a slow read.
+    if let Ok(mut reason) = unfinished.lock() {
+        *reason = None;
+    }
     let own = read_state_result(
         house::read_state(admission, own_fence, content.earned_grant_keys()).await,
         failure,
@@ -517,26 +560,22 @@ async fn observe_once(
                     note_none(admission.active_generation, "content")?.native_gameplay(),
                     "content",
                 )?;
-                let item = &note_none(
-                    native.item_policy_for_source_id(note_none(
-                        creature.state.object_look_type,
-                        "content",
-                    )?),
-                    "content",
-                )?
-                .record()
-                .production_definition;
-                wire::Look::Item {
-                    definition_ref: note_none(
-                        note_none(native.item_index(), "content")?.definition_ref(
-                            "Item",
-                            &item.production_key,
-                            &item.revision_ref,
-                        ),
-                        "content",
-                    )?
-                    .get(),
-                }
+                let source_id =
+                    note_none(creature.state.object_look_type, "content reason=object_look_missing")?;
+                let Some(definition_ref) = native.object_look_item_ref(source_id) else {
+                    // A content gap of this one creature: the rest of the view stays live.
+                    // Every observation meets the gap again, so each look is logged once.
+                    if UNPINNED_LOOKS
+                        .lock()
+                        .is_ok_and(|mut looks| looks.insert(source_id))
+                    {
+                        skip_entity(&mut skipped, entity, "object_look_unpinned");
+                    } else {
+                        skipped.push(entity);
+                    }
+                    continue;
+                };
+                wire::Look::Item { definition_ref: definition_ref.get() }
             };
             bindings.push(wire::Binding {
                 context,
@@ -644,23 +683,18 @@ async fn observe_once(
             });
             return None;
         }
-        let spell_value = spell.displayed_temporary_appearance_at(now);
         let owned_value = owned.displayed_temporary_appearance_at(now);
-        if (spell
+        if owned
             .active_at(crate::domain::condition::ConflictKey::Outfit, now)
             .is_some()
-            && spell_value.is_none())
-            || (owned
-                .active_at(crate::domain::condition::ConflictKey::Outfit, now)
-                .is_some()
-                && owned_value.is_none())
+            && owned_value.is_none()
         {
             return note_none(None, "conditions");
         }
         let spell_look = note_none(
-            temporary(
-                spell_value,
-                spell.outfit_at(now),
+            spell_temporary(
+                spell,
+                now,
                 &content,
                 note_none(admission.active_generation, "content")?,
             ),
@@ -686,11 +720,21 @@ async fn observe_once(
             && target_session != session
             && (admission.states.staff_world.invisible(*actor)
                 && admission.states.staff_world.group(observer) < 4
-                || player.equipped_invisible()
+                || player.equipped_invisible(now)
                 || spell.invisible_at(now)
                 || owned.invisible_at(now))
         {
             look = wire::Look::EmptyOutfit;
+        } else if let Some(look_type) = states
+            .encounter_phases
+            .nightmare_curse_look(&runtime, *actor, target_session, now / 1000)
+            .or_else(|| states.encounter_phases.grave_form_look(&runtime, *actor))
+        {
+            look = wire::Look::Outfit {
+                look_type,
+                colours: [0; 4],
+                addons: 0,
+            };
         } else if let Some(temporary) = spell_look.or(owned_look) {
             look = temporary;
         }
@@ -724,6 +768,38 @@ async fn observe_once(
         skipped,
     })
 }
+/// The temporary look of the cast conditions at `now`; `None` when it cannot be observed.
+/// An Avatar cast stores only its look type, so the pinned spell appearance registry
+/// supplies the selection that observers need.
+fn spell_temporary<S: Clone>(
+    spell: &ConditionStore<S>,
+    now: u64,
+    content: &NativeCosmeticsView,
+    generation: &crate::content::ActiveGeneration,
+) -> Option<Option<wire::Look>> {
+    let stored = spell.displayed_temporary_appearance_at(now);
+    let look_type = spell.outfit_at(now);
+    let registered = look_type
+        .filter(|_| stored.is_none())
+        .and_then(|look_type| {
+            let registry = generation.native_gameplay()?.spell_appearances()?;
+            Some(registry.for_look_type(look_type)?.selection())
+        });
+    let value = stored.or_else(|| {
+        registered
+            .as_ref()
+            .map(TemporaryDisplayedAppearance::Outfit)
+    });
+    if value.is_none()
+        && spell
+            .active_at(crate::domain::condition::ConflictKey::Outfit, now)
+            .is_some()
+    {
+        return None;
+    }
+    temporary(value, look_type, content, generation)
+}
+
 fn temporary(
     value: Option<TemporaryDisplayedAppearance<'_>>,
     look_type: Option<u32>,
@@ -744,9 +820,15 @@ fn temporary(
             // Committed movement owns this built-in outfit. Other temporary selections
             // still require membership in the pinned spell appearance registry.
             if look_type != SWIMMING_LOOK_TYPE || *selection != swimming_selection() {
-                let registry = generation.native_gameplay()?.spell_appearances()?;
-                let member = registry.for_selection(look_type, selection)?;
-                if member.source_digest() != content.source_digest() {
+                let native = generation.native_gameplay()?;
+                let registry = native.spell_appearances()?;
+                if !registry
+                    .for_selection(look_type, selection)
+                    .is_some_and(|member| member.source_digest() == content.source_digest())
+                    && !super::super::quest_disguise::qualified_carried_disguise(
+                        native, look_type, selection,
+                    )
+                {
                     return None;
                 }
             }
@@ -773,4 +855,82 @@ fn temporary(
             })
         }
     })
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod tests {
+    use super::*;
+    use crate::content::native_gameplay::test_support::cosmetics_fixture::{
+        activated_with_optional_cosmetics, cosmetics_test_packet,
+    };
+    use crate::spell::Vocation;
+    use crate::spell::cast::{CharacterCastFacts, PlayerSpellState};
+    use crate::spell::combat_batch::{AvatarState, OwnerCombatChange};
+
+    #[test]
+    fn a_cast_avatar_shows_its_pinned_outfit_to_observers() -> Result<(), String> {
+        let mut world = [0; 16];
+        world[6] = 0x70;
+        world[8] = 0x80;
+        world[15] = 42;
+        let world = crate::foundation::WorldId::decode(&world).map_err(|e| format!("{e:?}"))?;
+        let mut packet = cosmetics_test_packet();
+        packet["authoring"]["document"]["content_revision"] = "content-1".into();
+        let packet = serde_json::to_vec(&packet).map_err(|e| e.to_string())?;
+        let (controller, _) = activated_with_optional_cosmetics(world, None, Some(&packet));
+        let generation = controller.active().ok_or("active generation")?;
+        let native = generation.native_gameplay().ok_or("native gameplay")?;
+        let content = native.cosmetics().ok_or("cosmetics")?;
+        let pinned = native
+            .spell_appearances()
+            .and_then(|registry| registry.for_look_type(1593))
+            .ok_or("pinned Avatar appearance")?
+            .selection();
+
+        let mut state = PlayerSpellState::new(
+            CharacterCastFacts {
+                vocation: Vocation::Knight,
+                level: 300,
+                magic_level: 10,
+                max_health: 1000,
+                max_mana: 500,
+                max_soul: 100,
+            },
+            0,
+            0,
+        )
+        .ok_or("cast state")?;
+        crate::spell::actor_conditions::apply_combat_change(
+            &mut state,
+            &OwnerCombatChange::Avatar(AvatarState {
+                expires_ms: 15_000,
+                outfit_look_type: 1593,
+                incoming_reduction_percent: 5,
+                critical_chance_percent: 100,
+                critical_extra_percentage_points: 15,
+            }),
+            0,
+        )
+        .map_err(|e| format!("{e:?}"))?;
+        let conditions = state.owned_conditions();
+        assert!(
+            conditions
+                .displayed_temporary_appearance_at(1_000)
+                .is_none()
+        );
+
+        assert_eq!(
+            spell_temporary(conditions, 1_000, content, generation),
+            Some(Some(wire::Look::Outfit {
+                look_type: 1593,
+                colours: pinned.colours,
+                addons: pinned.addons,
+            }))
+        );
+        assert_eq!(
+            spell_temporary(conditions, 15_000_000, content, generation),
+            Some(None)
+        );
+        Ok(())
+    }
 }

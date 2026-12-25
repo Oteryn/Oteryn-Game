@@ -8,6 +8,7 @@
 
 mod offline;
 
+use oteryn_game_server::character_bootstrap_intent::CharacterInterpretationV1;
 use oteryn_game_server::character_recovery_fence::CharacterRecoveryStore;
 use oteryn_game_server::content::{
     qualify_native_entry_room, qualify_native_entry_room_from_gameplay_manifest,
@@ -42,7 +43,7 @@ use oteryn_game_server::node::descriptor_facts::{MAX_PEM_BYTES, certificates, de
 use oteryn_game_server::node::operator_files::{
     AssignmentRequestFile, CharacterRecoveryRequestFile, CharacterRestoreRequestFile,
     ContentActivationRequestFile, LaunchAuthorizationFile, MAX_OPERATOR_FILE_BYTES,
-    S2AuthorizationFile, hex, hex_bytes, random_bytes, uuid_v7,
+    S2AuthorizationFile, WorldCutoverRequestFile, hex, hex_bytes, random_bytes, uuid_v7,
 };
 use oteryn_game_server::node::secure_file::{self, FileClass};
 use oteryn_game_server::node::{StartupError, connect_root, read_file, uuid_bytes, uuid_text};
@@ -127,7 +128,9 @@ impl std::fmt::Display for Failure {
 impl From<StartupError> for Failure {
     fn from(error: StartupError) -> Self {
         match error {
-            StartupError::Database(_) => Self::Unavailable(error.to_string()),
+            StartupError::Database(_) | StartupError::Schema(_) => {
+                Self::Unavailable(error.to_string())
+            }
             _ => Self::Input(error.to_string()),
         }
     }
@@ -356,12 +359,7 @@ async fn registration(operator: &Operator, mut arguments: Arguments) -> Outcome 
     }
 }
 
-/// The descriptor facts derived from the node configuration's producer.
-fn node_descriptor(
-    operator: &Operator,
-    path: &str,
-) -> Result<(NodeConfig, DescriptorRegistration), Failure> {
-    let service = operator.config.operator.service_uid;
+fn node_config(service: u32, path: &str) -> Result<NodeConfig, Failure> {
     let document = read_file(
         "--node-config",
         &PathBuf::from(path),
@@ -369,7 +367,16 @@ fn node_descriptor(
         service,
         oteryn_game_server::node::config::MAX_CONFIG_BYTES,
     )?;
-    let node = NodeConfig::parse(&document).map_err(|error| Failure::Input(error.to_string()))?;
+    NodeConfig::parse(&document).map_err(|error| Failure::Input(error.to_string()))
+}
+
+/// The descriptor facts derived from the node configuration's producer.
+fn node_descriptor(
+    operator: &Operator,
+    path: &str,
+) -> Result<(NodeConfig, DescriptorRegistration), Failure> {
+    let service = operator.config.operator.service_uid;
+    let node = node_config(service, path)?;
     let platform = &node.platform;
     let roots = read_file(
         "platform.trust_roots_file",
@@ -648,10 +655,26 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
             let node_config = arguments.take_optional("node-config");
             arguments.finish()?;
             let (notice_config, descriptor) = restore_notice_descriptor(&notice_config)?;
-            let store_client = node_config
+            let mut store_client = node_config
                 .as_deref()
-                .map(|path| restore_store_client(operator, path, &notice_config))
+                .map(|path| {
+                    let service = operator.config.operator.service_uid;
+                    restore_store_client(service, path, &notice_config)
+                })
                 .transpose()?;
+            // Reopened services need the login of [store_services]. Refuse here,
+            // before the fence moves, rather than halfway through the restore.
+            if operator.config.store_services.is_none()
+                && operator
+                    .root
+                    .has_store_service_decision()
+                    .await
+                    .map_err(|error| Failure::Unavailable(format!("Store services: {error:?}")))?
+            {
+                return Err(Failure::Input(
+                    "this store holds Store service decisions; add [store_services.database] to the ops config".into(),
+                ));
+            }
             let fence = &operator.config.character;
             let store = CharacterRecoveryStore::open_owned_by(
                 &fence.fence_directory,
@@ -678,6 +701,16 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
                         let seal = store.seal_current().map_err(|error| {
                             Failure::Rejected(format!("restore fence: {error:?}"))
                         })?;
+                        // A new request must not advance an unfinished predecessor.
+                        operator
+                            .root
+                            .open_character_authority(&seal)
+                            .await
+                            .map_err(|error| {
+                                Failure::Rejected(format!(
+                                    "restore predecessor: {error:?}; finish the previous restore"
+                                ))
+                            })?;
                         seal.record().recovery_generation
                     };
                     let request = CharacterRestoreRequestFile {
@@ -700,18 +733,36 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
             };
             let event_id = hex_bytes::<16>(&request.recovery_event_id)
                 .map_err(|_| Failure::Input("restore request".into()))?;
+            let generation = request
+                .expected_predecessor
+                .checked_add(1)
+                .ok_or_else(|| Failure::Rejected("restore generation exhausted".into()))?;
+            let notice = RestoreNotice {
+                source_authority: notice_config.source_authority,
+                restore_event_id: event_id,
+                restored_generation: request.expected_predecessor,
+                new_recovery_generation: generation,
+                restore_point: request.restore_point,
+                backup_label: request.backup_label,
+            };
+            restore_notice::encode(&notice).map_err(|_| Failure::Input("restore notice".into()))?;
             let transition = store
                 .begin_recovery(request.expected_predecessor, event_id, request.issued_at)
                 .map_err(|error| Failure::Rejected(format!("restore fence: {error:?}")))?;
-            match operator
+            let policy = restore_notice::RetryPolicy::default();
+            let initial = match operator
                 .root
-                .reconcile_character_recovery(&transition)
+                .reconcile_character_restore(
+                    transition,
+                    &notice,
+                    restore_notice::publish_until_recorded(&descriptor, &notice, policy),
+                )
                 .await
             {
-                Ok(()) => {}
+                Ok(report) => report,
                 Err(CharacterAuthorityError::Conflict) => {
                     return Err(Failure::Rejected(
-                        "restored store generation is not the register's predecessor; a restore below the latest generation needs the chained procedure".into(),
+                        "restore conflicts with the retained generation or notice; resume the retained request or use the chained procedure".into(),
                     ));
                 }
                 Err(error) => {
@@ -719,32 +770,85 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
                         "restore admission: {error:?}; re-run with the same request"
                     )));
                 }
-            }
-            let record = transition.record();
-            let notice = RestoreNotice {
-                source_authority: String::new(),
-                restore_event_id: record.recovery_event_id,
-                restored_generation: record.predecessor_generation,
-                new_recovery_generation: record.recovery_generation,
-                restore_point: request.restore_point,
-                backup_label: request.backup_label,
             };
-            let generation = notice.new_recovery_generation;
-            drop(transition);
-            let mut notice = notice;
-            notice.source_authority = notice_config.source_authority;
-            let publish = restore_notice::publish_until_acknowledged(
-                &descriptor,
-                &notice,
-                restore_notice::RetryPolicy::default(),
-            );
-            let report = if let Some(client) = store_client {
-                tokio::select! {
+            let recorded = initial.result.is_ok();
+            if matches!(initial.result, Ok(RestoreAck::Reconciling { .. }))
+                && let Some(client) = store_client.as_mut()
+            {
+                let services =
+                    oteryn_gameplay_dispatch::gameplay_transport::reopened_store_services(client)
+                        .await
+                        .map_err(|error| {
+                            Failure::Unavailable(format!("{error}; re-run with the same request"))
+                        })?
+                        .open;
+                if !services.is_empty() {
+                    return Err(Failure::Unavailable(format!(
+                        "{} Store services are reopened; run `character restore-services`, then re-run with the same request",
+                        services.len()
+                    )));
+                }
+            }
+            let publish = async {
+                if matches!(initial.result, Ok(RestoreAck::Reconciling { .. })) {
+                    restore_notice::publish_until_acknowledged(&descriptor, &notice, policy).await
+                } else {
+                    initial
+                }
+            };
+            let report = if recorded && let Some(mut client) = store_client {
+                let mut prey = client.take_prey_v2();
+                let seal =
+                    if prey.is_some() {
+                        Some(store.seal_current().map_err(|error| {
+                            Failure::Rejected(format!("restore fence: {error:?}"))
+                        })?)
+                    } else {
+                        None
+                    };
+                let authority =
+                    if let Some(seal) = &seal {
+                        Some(operator.root.open_character_authority(seal).await.map_err(
+                            |error| Failure::Unavailable(format!("restore authority: {error:?}")),
+                        )?)
+                    } else {
+                        None
+                    };
+                let reconcile_prey = async {
+                    let (Some(peer), Some(authority)) = (prey.as_mut(), authority.as_ref()) else {
+                        return std::future::pending::<()>().await;
+                    };
+                    oteryn_gameplay_dispatch::gameplay_transport::run_prey_store_recovery(
+                        &operator.root,
+                        authority,
+                        peer,
+                    )
+                    .await;
+                };
+                let report = tokio::select! {
                     report = publish => report,
+                    () = reconcile_prey => return Err(Failure::Unavailable("Prey Store reconciliation ended".into())),
                     () = oteryn_gameplay_dispatch::gameplay_transport::run_retained_store_reconciliation(
                         &operator.root, client, generation,
                     ) => return Err(Failure::Unavailable("Store reconciliation ended".into())),
+                };
+                if matches!(&report.result, Ok(RestoreAck::Acknowledged { .. }))
+                    && let (Some(peer), Some(authority)) = (prey.as_mut(), authority.as_ref())
+                {
+                    oteryn_gameplay_dispatch::gameplay_transport::drain_prey_store_recovery(
+                        &operator.root,
+                        authority,
+                        peer,
+                    )
+                    .await
+                    .map_err(|_| {
+                        Failure::Unavailable(
+                            "Prey Store receipts remain unresolved; re-run with the same request"
+                                .into(),
+                        )
+                    })?;
                 }
+                report
             } else {
                 publish.await
             };
@@ -756,7 +860,7 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
                     Ok(())
                 }
                 Ok(RestoreAck::Reconciling { .. }) => Err(Failure::Unavailable(
-                    "restore notice remains reconciling; re-run with the same request".into(),
+                    "restore notice remains reconciling; Store services may be reopened: check `character restore-services`, then re-run with the same request".into(),
                 )),
                 Err(error) if error.definite() => Err(Failure::Rejected(format!(
                     "restore notice: {}",
@@ -790,6 +894,16 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
                 ))),
             }
         }
+        Some("active-interpretation") => {
+            arguments.finish()?;
+            let active = operator
+                .root
+                .active_character_interpretation()
+                .await
+                .map_err(|error| Failure::Unavailable(format!("interpretation: {error:?}")))?;
+            event(&active_interpretation_line(active.as_ref()));
+            Ok(())
+        }
         Some("bootstrap") => {
             // The operator supplies only the intent's operation id; the node
             // reads the intent and current account security itself (D2).
@@ -808,17 +922,90 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
             }
         }
         _ => Err(Failure::Usage(
-            "character fresh-store|restore|interpretation|bootstrap; keep every node stopped until restore reports acknowledged",
+            "character fresh-store|restore|restore-services|interpretation|active-interpretation|bootstrap; keep every node stopped until restore reports acknowledged",
         )),
     }
 }
 
+/// The one line `deploy-ops.sh interpretation_check` parses; its tokens hold no spaces.
+fn active_interpretation_line(active: Option<&(i64, CharacterInterpretationV1)>) -> String {
+    let Some((revision, interpretation)) = active else {
+        return "character_interpretation=none".into();
+    };
+    let [profile, ruleset, content, starter] = interpretation.revisions();
+    format!(
+        "character_interpretation=active revision={revision} profile={profile} \
+         ruleset={ruleset} content={content} starter={starter}"
+    )
+}
+
+const RESTORE_SERVICES_USAGE: &str = "character restore-services --notice-config <path> \
+--node-config <path>: give every Store service that Platform reopened its receipt. Run it when \
+`character restore` asks for it, with every node stopped (it refuses while one holds the \
+character fence), then re-run `character restore` with \
+the same request. It uses the node's runtime login in [store_services.database] of the ops \
+config. It decides nothing while a service names a catalogue revision that this build does not \
+know: install the build that sold it.";
+
+/// Decide the reopened Store services of a restored store. A process holds one
+/// production root and only the runtime login may write these decisions, so it
+/// runs before, and instead of, the operator root.
+async fn restore_services(
+    config: &OpsConfig,
+    mut arguments: Arguments,
+    connect: impl AsyncFn(&DatabaseConfig) -> Result<DurabilityRoot, Failure>,
+) -> Outcome {
+    let notice = arguments
+        .take("notice-config")
+        .map_err(|_| Failure::Usage(RESTORE_SERVICES_USAGE))?;
+    let node = arguments
+        .take("node-config")
+        .map_err(|_| Failure::Usage(RESTORE_SERVICES_USAGE))?;
+    arguments.finish()?;
+    let services = config.store_services.as_ref().ok_or(Failure::Usage(
+        "character restore-services requires the [store_services.database] section",
+    ))?;
+    let (notice, _) = restore_notice_descriptor(&notice)?;
+    let mut client = restore_store_client(config.operator.service_uid, &node, &notice)?;
+    let fence = &config.character;
+    let store = CharacterRecoveryStore::open_owned_by(
+        &fence.fence_directory,
+        fence.authority_scope_id.clone(),
+        fence.issuer_identity.clone(),
+        config.operator.service_uid,
+    )
+    .map_err(|error| Failure::Input(format!("character.fence_directory: {error:?}")))?;
+    // The proof of `character restore`: no node and no other command holds the fence.
+    // Sessions of the restored store prove nothing, because the backup can hold them.
+    let seal = store
+        .seal_exclusive()
+        .map_err(|error| Failure::Rejected(format!("restore fence: {error:?}")))?
+        .ok_or_else(|| {
+            Failure::Rejected(
+                "a node or another ops command holds the character fence; stop every node, then re-run the command".into(),
+            )
+        })?;
+    let root = connect(&services.database).await?;
+    let authority = root
+        .open_character_authority(&seal)
+        .await
+        .map_err(|error| Failure::Unavailable(format!("restore authority: {error:?}")))?;
+    let settled = oteryn_gameplay_dispatch::gameplay_transport::restore_store_services(
+        &root,
+        &authority,
+        &mut client,
+    )
+    .await
+    .map_err(|error| Failure::Unavailable(format!("{error}; re-run the command")))?;
+    event(&format!("store_services=settled reopened={settled}"));
+    Ok(())
+}
+
 fn restore_store_client(
-    operator: &Operator,
+    service: u32,
     path: &str,
     notice: &RestoreNoticeConfig,
 ) -> Result<StoreClient, Failure> {
-    let service = operator.config.operator.service_uid;
     let document = read_file(
         "--node-config",
         &PathBuf::from(path),
@@ -828,6 +1015,11 @@ fn restore_store_client(
     )?;
     let node = NodeConfig::parse(&document).map_err(|error| Failure::Input(error.to_string()))?;
     let platform = &node.platform;
+    if platform.store.is_none() {
+        return Err(Failure::Input(
+            "--node-config missing [platform.store]".into(),
+        ));
+    }
     if platform.endpoint != notice.endpoint || platform.peer_name != notice.peer_name {
         return Err(Failure::Input(
             "restore and Store must use the same Platform peer".into(),
@@ -846,25 +1038,71 @@ fn restore_store_client(
         &platform.client_certificate_file,
     )?)
     .map_err(|_| Failure::Input("platform.client_certificate_file".into()))?;
-    let key = PrivateKeyDer::from_pem_slice(&read(
-        "platform.client_key_file",
-        &platform.client_key_file,
+    let gameplay_chain = certificates(&read(
+        "listener.certificate_chain_file",
+        &node.listener.certificate_chain_file,
     )?)
-    .map_err(|_| Failure::Input("platform.client_key_file".into()))?;
-    let store = ProducerDescriptor::new(
-        platform.source_authority.clone(),
-        (platform.endpoint.ip().to_string(), platform.endpoint.port()),
-        platform.peer_name.clone(),
-        platform.peer_name.clone(),
-        roots,
-        client,
-        key,
+    .map_err(|_| Failure::Input("listener.certificate_chain_file".into()))?;
+    let (store, _) = oteryn_game_server::node::serve::store_descriptor(
+        &node,
+        &(platform.endpoint.ip().to_string(), platform.endpoint.port()),
+        &roots,
+        &gameplay_chain,
+        |label, path, max| read_file(label, path, FileClass::Secret, service, max),
     )
-    .map_err(|_| Failure::Input("--node-config platform Store identity".into()))?;
-    Ok(StoreClient::new(
-        Box::new(MtlsStoreTransport::new(store)),
-        platform.source_authority.clone(),
-    ))
+    .map_err(|error| Failure::Input(error.to_string()))?;
+    let store =
+        store.ok_or_else(|| Failure::Input("--node-config missing [platform.store]".into()))?;
+    let prey = if let Some(prey) = &platform.prey_store_v2 {
+        let invalid = || Failure::Input("platform.prey_store_v2 identity".into());
+        let chain = certificates(&read(
+            "platform.prey_store_v2.client_certificate_file",
+            &prey.client_certificate_file,
+        )?)
+        .map_err(|_| invalid())?;
+        let own = webpki::EndEntityCert::try_from(chain.first().ok_or_else(invalid)?)
+            .map_err(|_| invalid())?;
+        let restore_chain = certificates(&read(
+            "restore.client_certificate_file",
+            &notice.client_certificate_file,
+        )?)
+        .map_err(|_| invalid())?;
+        for other in [&client, &restore_chain] {
+            let other = webpki::EndEntityCert::try_from(other.first().ok_or_else(invalid)?)
+                .map_err(|_| invalid())?;
+            if own.subject() == other.subject()
+                || own.subject_public_key_info() == other.subject_public_key_info()
+            {
+                return Err(invalid());
+            }
+        }
+        let key = PrivateKeyDer::from_pem_slice(&read(
+            "platform.prey_store_v2.client_key_file",
+            &prey.client_key_file,
+        )?)
+        .map_err(|_| invalid())?;
+        let descriptor = ProducerDescriptor::new(
+            prey.source_authority.clone(),
+            (platform.endpoint.ip().to_string(), platform.endpoint.port()),
+            platform.peer_name.clone(),
+            platform.peer_name.clone(),
+            roots.clone(),
+            chain,
+            key,
+        )
+        .map_err(|_| invalid())?;
+        Some(
+            oteryn_game_server::native_admission_source::store::prey_v2::Client::new(
+                Box::new(MtlsStoreTransport::new(descriptor)),
+                prey.source_authority.clone(),
+                prey.world_id.clone(),
+                false,
+            ),
+        )
+    } else {
+        None
+    };
+    Ok(oteryn_game_server::node::serve::store_client(&store).with_prey_v2(prey))
 }
 
 fn restore_notice_descriptor(
@@ -947,6 +1185,11 @@ fn scope_of(world: &str, channel: &str) -> Result<RuntimeScopeRefV1, Failure> {
 }
 
 fn assignment_policy(file: &AssignmentRequestFile) -> Result<ChannelPolicy, Failure> {
+    if file.instance_id.is_some() && (file.pvp_type.is_some() || file.player_capacity.is_some()) {
+        return Err(Failure::Usage(
+            "Instance assignments have no Channel policy",
+        ));
+    }
     if file.command == "revoke" && file.player_capacity.is_some() {
         return Err(Failure::Usage("revoke has no player capacity"));
     }
@@ -967,7 +1210,11 @@ fn assignment_policy(file: &AssignmentRequestFile) -> Result<ChannelPolicy, Fail
 
 fn request_of(file: &AssignmentRequestFile) -> Result<AssignmentRequest, Failure> {
     let invalid = || Failure::Input("assignment request".into());
-    let scope = scope_of(&file.world_id, &file.channel_id)?;
+    let scope = assignment_scope(
+        &file.world_id,
+        file.channel_id.as_deref(),
+        file.instance_id.as_deref(),
+    )?;
     let predecessor = || -> Result<AssignmentPredecessor, Failure> {
         Ok(AssignmentPredecessor {
             ownership_generation: file.predecessor_generation.ok_or_else(invalid)?,
@@ -1008,6 +1255,25 @@ fn request_of(file: &AssignmentRequestFile) -> Result<AssignmentRequest, Failure
         actor: ControlActor::new(&file.actor).map_err(|_| invalid())?,
         command,
     })
+}
+
+fn assignment_scope(
+    world: &str,
+    channel: Option<&str>,
+    instance: Option<&str>,
+) -> Result<RuntimeScopeRefV1, Failure> {
+    match (channel, instance) {
+        (Some(channel), None) => scope_of(world, channel),
+        (None, Some(instance)) => RuntimeScopeRefV1::instance(
+            WorldId::decode(&decode_uuid("world", world)?)
+                .map_err(|_| Failure::Input("world".into()))?,
+            decode_uuid("instance", instance)?,
+        )
+        .map_err(|_| Failure::Input("instance".into())),
+        _ => Err(Failure::Usage(
+            "assignment requires exactly one --channel or --instance",
+        )),
+    }
 }
 
 /// The ownership-authority reporting channel (`--report-config`, runtime-status
@@ -1373,18 +1639,18 @@ async fn report_committed(
     reporter: Option<&Reporter>,
     file: &AssignmentRequestFile,
 ) -> Outcome {
-    match reporter {
-        None => Ok(()),
-        Some(reporter) if file.command == "revoke" => {
-            report(operator, reporter, &file.world_id, &file.channel_id, None).await
-        }
-        Some(reporter) => {
-            if let Some(holder) = target_holder(file)? {
-                promote_identity(operator, &file.operation_key, &holder)?;
-            }
-            report(operator, reporter, &file.world_id, &file.channel_id, None).await
-        }
+    let Some(reporter) = reporter else {
+        return Ok(());
+    };
+    let channel = file.channel_id.as_deref().ok_or(Failure::Usage(
+        "Instance assignments have no Platform report",
+    ))?;
+    if file.command != "revoke"
+        && let Some(holder) = target_holder(file)?
+    {
+        promote_identity(operator, &file.operation_key, &holder)?;
     }
+    report(operator, reporter, &file.world_id, channel, None).await
 }
 
 /// Canonical scope text and the scope itself.
@@ -1566,6 +1832,11 @@ async fn assignment(operator: &Operator, mut arguments: Arguments) -> Outcome {
         arguments.finish()?;
         let file = AssignmentRequestFile::decode(&operator.read_state(&name)?)
             .map_err(|_| Failure::Input("assignment request".into()))?;
+        if file.instance_id.is_some() && reporter.is_some() {
+            return Err(Failure::Usage(
+                "Instance assignments have no Platform report",
+            ));
+        }
         let request = request_of(&file)?;
         return match writer
             .reconcile_with_channel_policy(&request, assignment_policy(&file)?)
@@ -1596,8 +1867,14 @@ async fn assignment(operator: &Operator, mut arguments: Arguments) -> Outcome {
         )));
     }
     let world = arguments.take("world")?;
-    let channel = arguments.take("channel")?;
-    let scope = scope_of(&world, &channel)?;
+    let channel = arguments.take_optional("channel");
+    let instance = arguments.take_optional("instance");
+    let scope = assignment_scope(&world, channel.as_deref(), instance.as_deref())?;
+    if instance.is_some() && reporter.is_some() {
+        return Err(Failure::Usage(
+            "Instance assignments have no Platform report",
+        ));
+    }
     let (target_node_id, target_registration_revision) = match action.as_str() {
         "assign" | "replace" => {
             let node = arguments.take("node-id")?;
@@ -1630,7 +1907,12 @@ async fn assignment(operator: &Operator, mut arguments: Arguments) -> Outcome {
         let identity = node_identity.ok_or(Failure::Usage(
             "--report-config requires --node-identity for assign and replace",
         ))?;
-        let (world_id, channel_id, _) = canonical_scope(&world, &channel)?;
+        let (world_id, channel_id, _) = canonical_scope(
+            &world,
+            channel
+                .as_deref()
+                .ok_or(Failure::Usage("Platform report requires --channel"))?,
+        )?;
         if !reporter.config.allows(&world_id, &channel_id, &identity) {
             return Err(Failure::Rejected(
                 "node identity is not configured for the scope".into(),
@@ -1673,6 +1955,7 @@ async fn assignment(operator: &Operator, mut arguments: Arguments) -> Outcome {
         command: action,
         world_id: world,
         channel_id: channel,
+        instance_id: instance,
         pvp_type,
         player_capacity,
         predecessor_generation: predecessor.map(|p| p.ownership_generation),
@@ -1938,11 +2221,204 @@ fn check_service_uid(invoking: u32, service_uid: u32, qualification_uid: Option<
     Ok(())
 }
 
+/// Export the owner-importable catalogue without using a database credential.
+fn world_reset_house_catalogue(mut arguments: Arguments, uid: u32) -> Outcome {
+    use oteryn_game_server::durability::world_reset::BundleHouseCatalogue;
+    let bundle = PathBuf::from(arguments.take("bundle")?);
+    let digest = arguments.take("digest")?;
+    arguments.finish()?;
+    let digest =
+        hex_bytes::<32>(&digest).map_err(|_| Failure::Input("invalid bundle digest".into()))?;
+    let bytes = read_file(
+        "--bundle",
+        &bundle,
+        FileClass::Trusted,
+        uid,
+        oteryn_world_bundle::bundle::READ_CAPS.file_bytes,
+    )?;
+    let catalogue = BundleHouseCatalogue::decode(&bytes, digest)
+        .map_err(|error| Failure::Input(error.to_string()))?;
+    let json = serde_json::json!({"bundle_digest": hex(&digest), "house_tiles": catalogue.tiles()});
+    serde_json::to_writer(std::io::stdout().lock(), &json)
+        .map_err(|error| Failure::Unavailable(error.to_string()))?;
+    println!();
+    Ok(())
+}
+
+const WORLD_RESET_USAGE: &str = "world-reset cutover --node-config <path> --epoch <active epoch> \
+--request <file>: end the active epoch of a World and move it to the release of that node \
+configuration. world-reset initialize --node-config <path>: write epoch zero of a World without \
+one. Both use the [projection] operator credential of the ops config and need every node of the \
+World stopped. world-reset house-catalogue --bundle <path> --digest <digest>: export the Houses of \
+a World bundle.";
+
+/// `world-reset cutover` and `world-reset initialize` run as the schema owner, like
+/// `projection resync`, and instead of the operator root.
+async fn world_reset(
+    config: OpsConfig,
+    invoking: u32,
+    mut arguments: Arguments,
+    connect: impl AsyncFn(&DatabaseConfig) -> Result<DurabilityRoot, Failure>,
+) -> Outcome {
+    use oteryn_game_server::node::serve::world_cutover::WorldRelease;
+    let cutover = match arguments.words.get(1).map(String::as_str) {
+        Some("cutover") if arguments.words.len() == 2 => Some((
+            parse_u64("epoch", &arguments.take("epoch")?)?,
+            arguments.take("request")?,
+        )),
+        Some("initialize") if arguments.words.len() == 2 => None,
+        _ => return Err(Failure::Usage(WORLD_RESET_USAGE)),
+    };
+    let node_path = arguments.take("node-config")?;
+    arguments.finish()?;
+    let database = config
+        .projection
+        .as_ref()
+        .ok_or(Failure::Usage(
+            "world-reset requires the [projection] section",
+        ))?
+        .database
+        .clone();
+    let service = config.operator.service_uid;
+    let state = secure_file::open_state_directory(&config.operator.state_directory, invoking)
+        .map_err(|error| Failure::Input(format!("operator.state_directory: {error:?}")))?;
+    let node = node_config(service, &node_path)?;
+    let release = WorldRelease::read(&node, |path| {
+        Ok(read_file(
+            "world_bundle.path",
+            path,
+            FileClass::Trusted,
+            service,
+            oteryn_world_bundle::bundle::READ_CAPS.file_bytes,
+        )?)
+    })
+    .map_err(|error| Failure::Input(error.to_string()))?;
+    let operator = Operator {
+        root: connect(&database).await?,
+        config,
+        state,
+    };
+    match cutover {
+        Some((epoch, request)) => world_cutover(&operator, &release, epoch, &request).await,
+        None => world_initialize(&operator, &release).await,
+    }
+}
+
+async fn world_initialize(
+    operator: &Operator,
+    release: &oteryn_game_server::node::serve::world_cutover::WorldRelease,
+) -> Outcome {
+    use oteryn_game_server::durability::DurabilityError;
+    let content = release
+        .content(false)
+        .map_err(|error| Failure::Input(error.to_string()))?;
+    match operator
+        .root
+        .initialize_world_epoch(release.world(), content)
+        .await
+    {
+        Ok(Ok(created)) => {
+            event(if created {
+                "world_epoch=initialized reset_epoch=0"
+            } else {
+                "world_epoch=already_initialized reset_epoch=0"
+            });
+            Ok(())
+        }
+        Ok(Err(reason)) => Err(Failure::Rejected(reason)),
+        Err(error @ DurabilityError::CommitOutcomeUnknown) => {
+            Err(Failure::Ambiguous(error.to_string()))
+        }
+        Err(error) => Err(Failure::Unavailable(error.to_string())),
+    }
+}
+
+async fn world_cutover(
+    operator: &Operator,
+    release: &oteryn_game_server::node::serve::world_cutover::WorldRelease,
+    epoch: u64,
+    request: &str,
+) -> Outcome {
+    use oteryn_game_server::durability::DurabilityError;
+    use oteryn_game_server::durability::public_projections::RESYNC_DEADLINE;
+    use oteryn_game_server::durability::world_reset::WorldCutoverOutcome;
+    let input =
+        |error: oteryn_game_server::node::serve::BootError| Failure::Input(error.to_string());
+    let content = release.content(true).map_err(input)?;
+    let file = WorldCutoverRequestFile {
+        version: FILE_VERSION,
+        world_id: uuid_text(release.world().as_bytes()),
+        reset_epoch: epoch,
+        world_bundle_digest: hex(&content.target),
+        map_revision: content.map_revision.clone(),
+        server_artifact_digest: hex(&content.server),
+        client_artifact_digest: hex(&content.client),
+        frame_binding_digest: hex(&content.frame),
+    };
+    let invalid = || Failure::Input(format!("retained World cutover request {request}"));
+    match operator.read_state_optional(request)? {
+        Some(bytes) => {
+            let retained = WorldCutoverRequestFile::decode(&bytes).map_err(|_| invalid())?;
+            if retained != file {
+                return Err(Failure::Input(format!(
+                    "the retained request {request} names another World cutover"
+                )));
+            }
+        }
+        None => {
+            let bytes = file.encode().map_err(|_| invalid())?;
+            operator.create_state(request, None, &bytes)?;
+        }
+    }
+    let root = &operator.root;
+    // Every node of the World is stopped; one transaction qualifies all its Houses.
+    let _deadline = root.boot_pass_deadline(RESYNC_DEADLINE);
+    let unavailable = |error: DurabilityError| Failure::Unavailable(error.to_string());
+    let installed = root
+        .installed_house_decorations(release.world())
+        .await
+        .map_err(unavailable)?;
+    let cutover = release.cutover(epoch, content, &installed).map_err(input)?;
+    root.maintain_ready_once().await.map_err(unavailable)?;
+    match root.publish_world_cutover(release.world(), cutover).await {
+        Ok(WorldCutoverOutcome::Published) => {
+            event(&format!("world_cutover=published reset_epoch={epoch}"));
+            Ok(())
+        }
+        Ok(WorldCutoverOutcome::AlreadyPublished) => {
+            event(&format!(
+                "world_cutover=already_published reset_epoch={epoch}"
+            ));
+            Ok(())
+        }
+        Ok(WorldCutoverOutcome::HouseConflicts(conflicts)) => {
+            for (house, reason) in &conflicts {
+                event(&format!(
+                    "world_cutover=house_conflict house={house} reason=\"{reason}\""
+                ));
+            }
+            Err(Failure::Rejected(format!(
+                "{} House conflicts; nothing was written",
+                conflicts.len()
+            )))
+        }
+        Ok(WorldCutoverOutcome::Refused(reason)) => Err(Failure::Rejected(reason)),
+        Err(DurabilityError::CommitOutcomeUnknown) => Err(Failure::Ambiguous(format!(
+            "World cutover outcome unknown; re-run with the same --request {request}"
+        ))),
+        Err(error) => Err(unavailable(error)),
+    }
+}
+
 async fn run(raw: Vec<String>) -> Outcome {
     let mut arguments = Arguments::parse(raw)?;
-    let config_path = PathBuf::from(arguments.take("config")?);
     let invoking = secure_file::effective_uid();
     let qualification_uid = oteryn_game_server::node::qualification_operator_uid();
+    if arguments.words == ["world-reset", "house-catalogue"] {
+        check_operator_uid(invoking, qualification_uid)?;
+        return world_reset_house_catalogue(arguments, invoking);
+    }
+    let config_path = PathBuf::from(arguments.take("config")?);
     check_operator_uid(invoking, qualification_uid)?;
     let document = read_file(
         "--config",
@@ -1980,6 +2456,12 @@ async fn dispatch(
     if arguments.words.first().map(String::as_str) == Some("public-projection") {
         return public_projection(&config, arguments, connect).await;
     }
+    if arguments.words.first().map(String::as_str) == Some("world-reset") {
+        return world_reset(config, invoking, arguments, connect).await;
+    }
+    if arguments.words == ["character", "restore-services"] {
+        return restore_services(&config, arguments, connect).await;
+    }
     let state = secure_file::open_state_directory(&config.operator.state_directory, invoking)
         .map_err(|error| Failure::Input(format!("operator.state_directory: {error:?}")))?;
     let root = connect(&config.database).await?;
@@ -1996,7 +2478,7 @@ async fn dispatch(
         Some("assignment") => assignment(&operator, arguments).await,
         Some("content") => content(&operator, arguments).await,
         _ => Err(Failure::Usage(
-            "oteryn-game-ops --config <path> assignment|authorization|character|content|offline|projection|public-projection|registration|s2 ...",
+            "oteryn-game-ops --config <path> assignment|authorization|character|content|offline|projection|public-projection|registration|s2|world-reset ...",
         )),
     }
 }
@@ -2040,15 +2522,15 @@ fn main() -> ExitCode {
         }
     };
     drop(startup);
-    let command =
-        raw.iter()
-            .find_map(|word| match word.as_str() {
-                "assignment" | "authorization" | "character" | "content" | "offline"
-                | "offline-executor" | "projection" | "public-projection" | "registration"
-                | "s2" => Some(word.as_str()),
-                _ => None,
-            })
-            .unwrap_or("unknown");
+    let command = raw
+        .iter()
+        .find_map(|word| match word.as_str() {
+            "assignment" | "authorization" | "character" | "content" | "offline"
+            | "offline-executor" | "projection" | "public-projection" | "registration" | "s2"
+            | "world-reset" => Some(word.as_str()),
+            _ => None,
+        })
+        .unwrap_or("unknown");
     let mut span = oteryn_error_codes::Span::start(
         oteryn_error_codes::Level::Info,
         "ops",
@@ -2402,6 +2884,7 @@ database = "oteryn"
 username = "node_login"
 password_file = "{path}/pg-password"
 root_ca_file = "{path}/db-ca.pem"
+holder_slot = 0
 [character]
 fence_directory = "{path}/character-fence"
 authority_scope_id = "character-primary"
@@ -2729,13 +3212,29 @@ node_identities = ["status.test"]
         }
     }
     #[test]
+    fn active_interpretation_prints_the_line_the_deploy_wrapper_parses() -> Result<(), String> {
+        assert_eq!(
+            active_interpretation_line(None),
+            "character_interpretation=none"
+        );
+        let active = CharacterInterpretationV1::new("profile.1", "rules:1", "content_1", "s-1")
+            .map_err(|error| format!("{error:?}"))?;
+        assert_eq!(
+            active_interpretation_line(Some(&(7, active))),
+            "character_interpretation=active revision=7 profile=profile.1 \
+             ruleset=rules:1 content=content_1 starter=s-1"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn projection_resync_connects_only_the_projection_login() {
         let database = |username: &str, password: &str| {
             format!(
                 "transport_ip = \"127.0.0.1\"\nport = 5432\ntls_server_name = \"db.internal\"\n\
                  database = \"oteryn\"\nusername = \"{username}\"\n\
                  password_file = \"/etc/oteryn/ops/{password}\"\n\
-                 root_ca_file = \"/etc/oteryn/ops/db-ca.pem\"\n"
+                 root_ca_file = \"/etc/oteryn/ops/db-ca.pem\"\nholder_slot = 1\n"
             )
         };
         let document = format!(
@@ -2790,13 +3289,127 @@ node_identities = ["status.test"]
     }
 
     #[test]
+    fn world_reset_refuses_wrong_arguments_before_any_login() {
+        let document = |projection: &str| {
+            format!(
+                "[operator]\nstate_directory = \"/nonexistent/oteryn-ops-state\"\nservice_uid = 990\n\
+                 [database]\n{WORLD_RESET_DATABASE}\
+                 [character]\nfence_directory = \"/var/lib/oteryn/character-fence\"\n\
+                 authority_scope_id = \"character-primary\"\nissuer_identity = \"game-ops\"\n{projection}"
+            )
+        };
+        let owner = format!(
+            "[projection]\nepoch_fence_file = \"/var/lib/oteryn/projection/epoch-fence\"\n\
+             [projection.database]\n{WORLD_RESET_DATABASE}"
+        );
+        let connected = RefCell::new(0);
+        let connect = async |_: &DatabaseConfig| {
+            *connected.borrow_mut() += 1;
+            Err(Failure::Unavailable("not connected in tests".into()))
+        };
+        let run = |projection: &str, words: &[&str]| {
+            let config = OpsConfig::parse(document(projection).as_bytes()).unwrap();
+            let arguments =
+                Arguments::parse(words.iter().map(|word| (*word).to_owned()).collect()).unwrap();
+            tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap()
+                .block_on(dispatch(config, 0, arguments, &connect))
+        };
+        let node = ["--node-config", "/etc/oteryn/node.toml"];
+        let cutover =
+            |tail: &[&'static str]| [&["world-reset", "cutover"][..], &node[..], tail].concat();
+        let whole = cutover(&["--epoch", "3", "--request", "cutover-3"]);
+        for words in [
+            vec!["world-reset"],
+            vec!["world-reset", "publish"],
+            [&["world-reset", "initialize", "now"][..], &node[..]].concat(),
+            vec!["world-reset", "initialize"],
+            [
+                &["world-reset", "initialize"][..],
+                &node[..],
+                &["--epoch", "3"],
+            ]
+            .concat(),
+            cutover(&["--epoch", "3"]),
+            cutover(&["--request", "cutover-3"]),
+            cutover(&["--epoch", "3", "--request", "cutover-3", "--force", "true"]),
+        ] {
+            let outcome = run(&owner, &words);
+            assert!(matches!(outcome, Err(Failure::Usage(_))), "{words:?}");
+        }
+        let outcome = run(
+            &owner,
+            &cutover(&["--epoch", "next", "--request", "cutover-3"]),
+        );
+        assert!(matches!(outcome, Err(Failure::Input(text)) if text == "invalid epoch"));
+        // The control login of the ops config cannot publish a reset.
+        let outcome = run("", &whole);
+        assert!(matches!(outcome, Err(Failure::Usage(text)) if text.contains("[projection]")));
+        // The request is retained before the database is asked, so its directory comes first.
+        let outcome = run(&owner, &whole);
+        assert!(
+            matches!(outcome, Err(Failure::Input(text)) if text.contains("operator.state_directory"))
+        );
+        assert_eq!(*connected.borrow(), 0);
+    }
+
+    const WORLD_RESET_DATABASE: &str = "transport_ip = \"127.0.0.1\"\nport = 5432\n\
+         tls_server_name = \"db.internal\"\ndatabase = \"oteryn\"\nusername = \"owner\"\n\
+         password_file = \"/etc/oteryn/ops/owner-password\"\n\
+         root_ca_file = \"/etc/oteryn/ops/db-ca.pem\"\nholder_slot = 1\n";
+
+    #[test]
+    fn restore_services_needs_its_section_and_never_opens_the_operator_root() {
+        let document = "[operator]\nstate_directory = \"/nonexistent/oteryn-ops-state\"\n\
+             service_uid = 990\n\
+             [database]\ntransport_ip = \"127.0.0.1\"\nport = 5432\n\
+             tls_server_name = \"db.internal\"\ndatabase = \"oteryn\"\n\
+             username = \"control_login\"\npassword_file = \"/etc/oteryn/ops/pg-password\"\n\
+             root_ca_file = \"/etc/oteryn/ops/db-ca.pem\"\nholder_slot = 1\n\
+             [character]\nfence_directory = \"/var/lib/oteryn/character-fence\"\n\
+             authority_scope_id = \"character-primary\"\nissuer_identity = \"game-ops\"\n";
+        let config = OpsConfig::parse(document.as_bytes()).unwrap();
+        let connected = RefCell::new(0);
+        let connect = async |_: &DatabaseConfig| {
+            *connected.borrow_mut() += 1;
+            Err(Failure::Unavailable("not connected in tests".into()))
+        };
+        let run = |words: &[&str]| {
+            let arguments =
+                Arguments::parse(words.iter().map(|word| (*word).to_owned()).collect()).unwrap();
+            tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap()
+                .block_on(dispatch(config.clone(), 0, arguments, &connect))
+        };
+        let missing = run(&[
+            "character",
+            "restore-services",
+            "--notice-config",
+            "/nonexistent/notice.toml",
+            "--node-config",
+            "/nonexistent/node.toml",
+        ]);
+        assert!(
+            matches!(missing, Err(Failure::Usage(text)) if text.contains("[store_services.database]"))
+        );
+        let incomplete = run(&["character", "restore-services"]);
+        assert!(matches!(
+            incomplete,
+            Err(Failure::Usage(RESTORE_SERVICES_USAGE))
+        ));
+        assert_eq!(*connected.borrow(), 0);
+    }
+
+    #[test]
     fn public_projection_resync_connects_only_the_public_projection_login() {
         let database = |username: &str, password: &str| {
             format!(
                 "transport_ip = \"127.0.0.1\"\nport = 5432\ntls_server_name = \"db.internal\"\n\
                  database = \"oteryn\"\nusername = \"{username}\"\n\
                  password_file = \"/etc/oteryn/ops/{password}\"\n\
-                 root_ca_file = \"/etc/oteryn/ops/db-ca.pem\"\n"
+                 root_ca_file = \"/etc/oteryn/ops/db-ca.pem\"\nholder_slot = 1\n"
             )
         };
         let document = format!(

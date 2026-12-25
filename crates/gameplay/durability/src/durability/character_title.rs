@@ -5,6 +5,7 @@ use super::DurabilityRoot;
 use super::character_authority::{
     CharacterAuthorityError, ReconciledCharacterAuthority, assert_recovery_fence,
 };
+use super::character_cyclopedia::DiscoveryRoster;
 use super::db::{begin_semantic_transaction, commit_semantic_transaction};
 use super::highscore_snapshot::BOSS_POINTS_CATEGORY;
 use super::item_transfer::CurrentCharacterItemFence;
@@ -47,6 +48,13 @@ impl From<super::DurabilityError> for CharacterInfoReadError {
     }
 }
 
+/// The selection decision under the current character/session fence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitleSelection {
+    Selected(u64),
+    Ineligible(CharacterTitle),
+}
+
 struct Sources {
     charm: Option<&'static charm::Source>,
     completion: Option<&'static completion::Source>,
@@ -58,7 +66,7 @@ struct Sources {
 impl Sources {
     fn new(
         cosmetics: Option<NativeCosmeticsView>,
-        discovery: Option<&oteryn_world_bundle::subarea::Table>,
+        discovery: Option<DiscoveryRoster>,
     ) -> Self {
         Self {
             charm: charm::source(),
@@ -141,6 +149,48 @@ fn revoked_conditional_titles(facts: TitleFacts) -> Vec<i16> {
         .collect()
 }
 
+/// Quest exchanges run under the Character root lock and read current earned titles.
+pub(super) async fn holds_required_titles(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: CharacterId,
+    required: &[u8],
+    cosmetics: Option<&NativeCosmeticsView>,
+) -> Result<bool, super::DurabilityError> {
+    let now: i64 = sqlx::query_scalar(
+        "SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint",
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    let ids: Vec<_> = required.iter().copied().map(i16::from).collect();
+    let held = sqlx::query_scalar::<_, i16>(
+        "SELECT title FROM game_character_titles WHERE character_id=encode($1,'hex')::uuid \
+            AND title=ANY($2) AND (expires_at_unix_ms IS NULL OR expires_at_unix_ms>$3)",
+    )
+    .bind(character.as_bytes().as_slice())
+    .bind(&ids)
+    .bind(now)
+    .fetch_all(&mut **tx)
+    .await?;
+    if held.len() != required.len() {
+        return Ok(false);
+    }
+
+    let mut live_facts = None;
+    for id in required {
+        let title = CharacterTitle::from_id(*id).ok_or(super::DurabilityError::InvalidStoredState)?;
+        if !title.permanent() {
+            if live_facts.is_none() {
+                let sources = Sources::new(cosmetics.cloned(), None);
+                live_facts = Some(read_title_facts(tx, character, now, &sources, false).await?);
+            }
+            if !live_facts.is_some_and(|facts| valid_at(qualify(title, facts), now)) {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
 /// One read of every native owner a title rule names (`TitleRule`). Absent owners count as
 /// zero/false. Highscore leads come from the published World snapshot (0129), filter 0, rank 1.
 async fn read_title_facts(
@@ -217,6 +267,7 @@ async fn read_title_facts(
         hot_cuisine_menu: row.try_get("hot_cuisine_menu")?,
         hero_of_bounac_finale: row.try_get("hero_of_bounac_finale")?,
         planegazer_finale: row.try_get("planegazer_finale")?,
+        rotten_blood_completed: row.try_get("rotten_blood_completed")?,
         schrodinger_visit: row.try_get("schrodinger_visit")?,
         formal_dress_quest: cosmetics.formal_dress_quest,
         explored_map_percent,
@@ -264,6 +315,7 @@ const TITLE_FACTS_SQL: &str = "WITH me AS (SELECT character_id,account_id,world_
  (SELECT count(*)=15 FROM game_character_quest_tracks q WHERE q.character_id=me.character_id AND q.track_key=ANY(ARRAY(SELECT 'oteryn:quest-progress/quest/u8_5/hot_cuisine_quest/kv/cookcount-'||n::text FROM generate_series(2,16) n)) AND q.value>=1) AS hot_cuisine_menu, \
  EXISTS(SELECT 1 FROM game_character_quest_tracks q WHERE q.character_id=me.character_id AND q.track_key='oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/augustin_door' AND q.value=1) AS hero_of_bounac_finale, \
  EXISTS(SELECT 1 FROM game_character_quest_states q WHERE q.character_id=me.character_id AND q.quest_key='oteryn:quest.opticording_sphere_quest' AND q.completed_character_revision IS NOT NULL) AS planegazer_finale, \
+ EXISTS(SELECT 1 FROM game_character_rotten_blood r WHERE r.character_id=me.character_id AND r.completed) AS rotten_blood_completed, \
  EXISTS(SELECT 1 FROM game_character_quest_tracks q WHERE q.character_id=me.character_id AND q.track_key='oteryn:quest-progress/schrodingers_island/visited' AND q.value=1) AS schrodinger_visit, \
  COALESCE((SELECT (progress->>'discovered')::boolean FROM game_character_cyclopedia c WHERE c.character_id=me.character_id),false) AS map_discovered, \
  EXISTS(SELECT 1 FROM game_character_quest_tracks q WHERE q.character_id=me.character_id AND q.track_key=$4 AND q.value=1) AS monk_pilgrimage, \
@@ -294,13 +346,13 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         now_unix_ms: i64,
         cosmetics: Option<NativeCosmeticsView>,
-        discovery: Option<&oteryn_world_bundle::subarea::Table>,
+        discovery: Option<DiscoveryRoster>,
     ) -> Result<Vec<CharacterTitle>, CharacterAuthorityError> {
         let recovery = authority.record_for(self)?;
         let node = node.clone();
         let character = fence.character_id;
         let sources = Sources::new(cosmetics, discovery);
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             super::db::lock_admission_relations(&mut tx).await?;
@@ -357,7 +409,7 @@ impl DurabilityRoot {
     ) -> Result<Vec<u8>, CharacterInfoReadError> {
         let catalogue = info_catalogue()?;
         let recovery = authority.record_for(self)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             let allowed: bool = super::cyclopedia_character::character_visible(&mut tx, viewer, target).await?;
@@ -432,13 +484,13 @@ impl DurabilityRoot {
         character: CharacterId,
         now_unix_ms: i64,
         cosmetics: Option<NativeCosmeticsView>,
-        discovery: Option<&oteryn_world_bundle::subarea::Table>,
+        discovery: Option<DiscoveryRoster>,
     ) -> Result<CharacterTitleState, CharacterInfoReadError> {
         let requalify_self = character == fence.character_id;
         let recovery = authority.record_for(self)?;
         let node = node.clone();
         let sources = Sources::new(cosmetics, discovery);
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             super::db::lock_admission_relations(&mut tx).await?;
@@ -512,7 +564,7 @@ impl DurabilityRoot {
         title: CharacterTitle,
         now_unix_ms: i64,
         cosmetics: Option<NativeCosmeticsView>,
-        discovery: Option<&oteryn_world_bundle::subarea::Table>,
+        discovery: Option<DiscoveryRoster>,
     ) -> Result<bool, CharacterAuthorityError> {
         if now_unix_ms < 0 {
             return Err(CharacterAuthorityError::Rejected);
@@ -520,7 +572,7 @@ impl DurabilityRoot {
         let recovery = authority.record_for(self)?;
         let node = node.clone();
         let sources = Sources::new(cosmetics, discovery);
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             super::db::lock_admission_relations(&mut tx).await?;
@@ -570,7 +622,8 @@ impl DurabilityRoot {
         let recovery = authority.record_for(self)?;
         let node = node.clone();
         let character = fence.character_id;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
@@ -602,8 +655,13 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         title: Option<CharacterTitle>,
     ) -> Result<u64, CharacterAuthorityError> {
-        self.select_character_title_inner(authority, node, fence, title, None)
-            .await
+        match self
+            .select_character_title_inner(authority, node, fence, title, None, None)
+            .await?
+        {
+            TitleSelection::Selected(revision) => Ok(revision),
+            TitleSelection::Ineligible(_) => Err(CharacterAuthorityError::Rejected),
+        }
     }
 
     /// Client selection must reference an award still alive at the server's observation time
@@ -615,11 +673,32 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         title: Option<CharacterTitle>,
         now_unix_ms: i64,
+        discovery: Option<DiscoveryRoster>,
     ) -> Result<u64, CharacterAuthorityError> {
+        match self
+            .select_character_title_outcome_at(authority, node, fence, title, now_unix_ms, discovery)
+            .await?
+        {
+            TitleSelection::Selected(revision) => Ok(revision),
+            TitleSelection::Ineligible(_) => Err(CharacterAuthorityError::Rejected),
+        }
+    }
+
+    /// Like `select_character_title_at`, but tells an unearned title apart from an
+    /// authority failure under the same character/session fence.
+    pub async fn select_character_title_outcome_at(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        title: Option<CharacterTitle>,
+        now_unix_ms: i64,
+        discovery: Option<DiscoveryRoster>,
+    ) -> Result<TitleSelection, CharacterAuthorityError> {
         if now_unix_ms < 0 {
             return Err(CharacterAuthorityError::Rejected);
         }
-        self.select_character_title_inner(authority, node, fence, title, Some(now_unix_ms))
+        self.select_character_title_inner(authority, node, fence, title, Some(now_unix_ms), discovery.and_then(exploration::Source::new))
             .await
     }
 
@@ -630,27 +709,47 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         title: Option<CharacterTitle>,
         now_unix_ms: Option<i64>,
-    ) -> Result<u64, CharacterAuthorityError> {
+        exploration: Option<exploration::Source>,
+    ) -> Result<TitleSelection, CharacterAuthorityError> {
         let recovery = authority.record_for(self)?;
         let node = node.clone();
         let character = fence.character_id;
-        self.try_issue_semantic_pass()?
+        let exploration_title = now_unix_ms.is_some()
+            && matches!(title, Some(CharacterTitle::DedicatedEntrepreneur | CharacterTitle::Globetrotter));
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     super::db::lock_admission_relations(&mut tx).await?;
-                    if super::character_progression::assert_session_fence(&mut tx, &fence, &node)
-                        .await?
-                        .is_err()
-                    {
+                    let fenced = if exploration_title {
+                        // The non-key Character lock serializes Find and Shuffle
+                        // while allowing the title tables' foreign key checks.
+                        super::character_progression::assert_market_item_fence(&mut tx, &fence, &node).await?.is_ok()
+                    } else {
+                        super::character_progression::assert_session_fence(&mut tx, &fence, &node).await?.is_ok()
+                    };
+                    if !fenced {
                         return Ok(Err(CharacterAuthorityError::Rejected));
                     }
                     if let (Some(title), Some(now)) = (title, now_unix_ms) {
+                        if exploration_title {
+                            let Some(source) = exploration else { return Ok(Err(CharacterAuthorityError::Rejected)); };
+                            let percent = source.read(&mut tx, character).await?;
+                            let facts = TitleFacts {
+                                explored_map_percent: percent,
+                                all_map_areas_discovered: percent == 100,
+                                ..TitleFacts::default()
+                            };
+                            if !valid_at(qualify(title, facts), now) {
+                                return Ok(Err(CharacterAuthorityError::Rejected));
+                            }
+                        }
                         let earned: Option<i16> = sqlx::query_scalar("SELECT title FROM game_character_titles WHERE character_id=encode($1,'hex')::uuid AND title=$2 AND (expires_at_unix_ms IS NULL OR expires_at_unix_ms>$3) FOR UPDATE")
                             .bind(character.as_bytes().as_slice()).bind(i16::from(title.id())).bind(now)
                             .fetch_optional(&mut *tx).await?;
-                        if earned.is_none() { return Ok(Err(CharacterAuthorityError::Rejected)); }
+                        if earned.is_none() { return Ok(Ok(TitleSelection::Ineligible(title))); }
                     }
                     let revision: i64 = sqlx::query_scalar(
                         "INSERT INTO game_character_title_selection(character_id,title,revision) \
@@ -667,7 +766,7 @@ impl DurabilityRoot {
                         Ok(revision) => revision,
                         Err(_) => return Ok(Err(CharacterAuthorityError::Rejected)),
                     };
-                    Ok(Ok(revision))
+                    Ok(Ok(TitleSelection::Selected(revision)))
                 })
             })
             .await?
@@ -784,6 +883,7 @@ mod summary_tests {
             CREATE TEMP TABLE game_item_instances(item_instance_id uuid,lifecycle smallint,world_id uuid,definition_family text,definition_production_key text,definition_revision_ref text,quantity bigint);
             CREATE TEMP TABLE game_item_keys(item_instance_id uuid,key_number integer);
             CREATE TEMP TABLE game_item_fluid_states(item_instance_id uuid,fluid_subtype smallint);
+            CREATE TEMP TABLE game_item_bindings(item_instance_id uuid);
             CREATE TEMP TABLE game_character_depot_box_counters(character_id uuid,committed bigint);
             CREATE TEMP TABLE game_character_inbox_counters(character_id uuid,committed bigint);
             CREATE TEMP TABLE game_character_stash_balances(character_id uuid,quantity bigint);

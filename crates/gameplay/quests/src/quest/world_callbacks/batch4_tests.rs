@@ -99,6 +99,155 @@ fn ray_of_light_loads_the_exact_native_crystal_and_retains_uid_1052() -> Result<
             appearance: 7807,
         })
     );
+    let light = crystal.effects.magic.as_ref().ok_or("Fasuon holy light")?;
+    assert_eq!(light.effect, 50);
+    assert_eq!(
+        light.position,
+        Some(
+            crystal
+                .selector
+                .native
+                .as_ref()
+                .ok_or("crystal position")?
+                .position
+        )
+    );
+    Ok(())
+}
+
+#[test]
+fn unnatural_selection_skull_pickup_advances_once() -> Result<(), String> {
+    let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    let pickup = catalogue
+        .transition("oteryn:quest-callback/unnatural-selection-skull")
+        .ok_or("native skull pickup transition")?;
+    let mission = "oteryn:quest-progress/quest/u8_54/unnatural_selection/mission01";
+    let mut tracks = BTreeMap::from([(mission.to_owned(), 1)]);
+    let changes = catalogue
+        .evaluate(pickup, &tracks, 0)
+        .map_err(|error| format!("{error:?}"))?;
+    let [change] = changes.as_slice() else {
+        return Err("expected one skull pickup progress change".into());
+    };
+    assert_eq!(
+        (change.track.as_str(), change.before, change.after),
+        (mission, 1, 2)
+    );
+    tracks.insert(change.track.clone(), change.after);
+    assert_eq!(
+        catalogue.evaluate(pickup, &tracks, 0),
+        Err(QuestRefusal::StageMismatch)
+    );
+    Ok(())
+}
+
+#[test]
+fn unnatural_selection_viewpoints_retain_all_source_tiles() -> Result<(), String> {
+    let callbacks = load()?;
+    // Crystal movements_mission2_all_around_the_world.lua registers 16 tiles
+    // on the fifth stop and five on the sixth.
+    let mut source_tile_counts = BTreeMap::new();
+    for view in callbacks.iter().filter(|row| {
+        row.key
+            .starts_with("oteryn:quest-callback/unnatural-selection-view-")
+    }) {
+        assert_eq!(view.trigger, Trigger::StepIn);
+        assert!(view.offerings.is_empty());
+        let [guard] = view.storage.as_slice() else {
+            return Err("expected one viewpoint stage guard".into());
+        };
+        let [skull] = view.present.as_slice() else {
+            return Err("expected one carried skull prerequisite".into());
+        };
+        assert_eq!(
+            (skull.item.as_str(), skull.count),
+            ("oteryn:item.tibia.i10159", 1)
+        );
+        assert_eq!(
+            (guard.maximum, guard.set),
+            (guard.minimum, guard.minimum + 1)
+        );
+        assert!(view.selector.position.is_some());
+        *source_tile_counts.entry(guard.minimum).or_insert(0) +=
+            1 + view.selector.position_aliases.len();
+    }
+    assert_eq!(
+        source_tile_counts,
+        BTreeMap::from([
+            (1, 1),
+            (2, 1),
+            (3, 1),
+            (4, 1),
+            (5, 16),
+            (6, 5),
+            (7, 1),
+            (8, 1),
+            (9, 1),
+            (10, 1),
+            (11, 1),
+        ])
+    );
+    Ok(())
+}
+
+#[test]
+fn unnatural_selection_viewpoints_advance_only_in_source_order() -> Result<(), String> {
+    let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    let callbacks = load_for(catalogue)?;
+    let mission = "oteryn:quest-progress/quest/u8_54/unnatural_selection/mission02";
+    let mut tracks = BTreeMap::from([(mission.to_owned(), 1)]);
+    for (index, (x, y, floor)) in [
+        (33263, 31834, -1),
+        (32711, 31668, -1),
+        (32537, 31772, -1),
+        (33216, 32450, -1),
+        (33153, 32845, -2),
+        (32689, 32742, -4),
+        (32346, 32808, -2),
+        (32789, 31238, -3),
+        (32236, 31096, -2),
+        (32344, 32265, 0),
+        (32316, 31752, 0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let expected = i64::try_from(index).map_err(|error| error.to_string())? + 2;
+        let stop = format!(
+            "oteryn:quest-callback/unnatural-selection-view-{:02}-",
+            index + 1
+        );
+        let callback = callbacks
+            .iter()
+            .find(|row| {
+                row.key.starts_with(&stop)
+                    && row.selector.matches_position(Position { x, y, floor })
+            })
+            .ok_or_else(|| format!("missing viewpoint at {x}, {y}, {floor}"))?;
+        let transition = catalogue.transition(&callback.key).ok_or(&callback.key)?;
+        let out_of_order = BTreeMap::from([(mission.to_owned(), expected)]);
+        assert_eq!(
+            catalogue.evaluate(transition, &out_of_order, 0),
+            Err(QuestRefusal::StageMismatch),
+            "{stop}"
+        );
+        let changes = catalogue
+            .evaluate(transition, &tracks, 0)
+            .map_err(|error| format!("{error:?}"))?;
+        let [change] = changes.as_slice() else {
+            return Err(format!("expected one stage change for {stop}"));
+        };
+        assert_eq!(
+            (change.track.as_str(), change.before, change.after),
+            (mission, expected - 1, expected)
+        );
+        tracks.insert(change.track.clone(), change.after);
+    }
+    assert_eq!(tracks.get(mission), Some(&12));
     Ok(())
 }
 
@@ -489,6 +638,56 @@ fn m33_feaster_registered_routes_choose_the_source_destination_by_programme() ->
             select_storage_phase(&routes, &used, &book)?.is_none(),
             "completed entry receipt cannot replay"
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn committed_nested_requirements_and_effects_reject_drift() -> Result<(), String> {
+    let document: serde_json::Value = serde_json::from_str(EMBEDDED).map_err(|e| e.to_string())?;
+    let authored = document["callbacks"]
+        .as_array()
+        .ok_or("authored callbacks")?;
+    let row = |suffix: &str| {
+        authored
+            .iter()
+            .find(|row| row["key"].as_str().is_some_and(|key| key.ends_with(suffix)))
+            .cloned()
+            .ok_or_else(|| format!("missing callback {suffix}"))
+    };
+
+    let mut paired = row("elemental_spheres/entry-1")?;
+    paired["effects"]["paired_transform"]["position"] = paired["selector"]["position"].clone();
+    let mut latch = row("elemental_spheres/lord-switch-1")?;
+    latch["effects"]["shared_latch"]["stations"]
+        .as_array_mut()
+        .ok_or("stations")?
+        .truncate(2);
+    let mut party = row("elemental_spheres/lord-admission")?;
+    party["requires_world_admission"] = false.into();
+    let fountain = row("lions-rock/fountain")?;
+    let mut appearance = fountain.clone();
+    appearance["effects"]["transform"] = appearance["effects"]["source_appearance"].clone();
+    let mut count = fountain.clone();
+    count["effects"]["item_reward"]["count"] = true.into();
+    let mut clock = fountain;
+    clock["state_operations"] = serde_json::json!([]);
+    let mut requirement = base();
+    requirement["world_requirements"] = serde_json::json!([true]);
+    let mut initial = base();
+    initial["track_initials"] = serde_json::json!({"oteryn:quest-progress/missing": 0});
+
+    for invalid in [
+        paired,
+        latch,
+        party,
+        appearance,
+        count,
+        clock,
+        requirement,
+        initial,
+    ] {
+        assert!(callbacks(invalid).is_err());
     }
     Ok(())
 }

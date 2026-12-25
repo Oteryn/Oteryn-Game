@@ -25,8 +25,12 @@ pub(in super::super) async fn host_with_policy(
     let client = CertificateParams::new(vec!["game.test".into()])?.signed_by(&client_key, &ca)?;
     let mut roots = rustls::RootCertStore::empty();
     roots.add(ca.der().clone())?;
-    let verifier = rustls::server::WebPkiClientVerifier::builder(Arc::new(roots)).build()?;
-    let config = rustls::ServerConfig::builder()
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+        Arc::new(roots), provider.clone(),
+    ).build()?;
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()?
         .with_client_cert_verifier(verifier)
         .with_single_cert(
             vec![server.der().clone()],

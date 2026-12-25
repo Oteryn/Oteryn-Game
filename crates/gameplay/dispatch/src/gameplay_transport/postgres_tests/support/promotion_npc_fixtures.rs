@@ -24,7 +24,26 @@ use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
 use std::sync::Arc;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Check {
+    Source,
+    Capacity,
+    Atelier,
+}
+
 pub(super) fn run_source_promotion_scenario(npc_stem: &'static str) -> TestResult {
+    run_promotion(npc_stem, Check::Source)
+}
+
+pub(super) fn run_capacity_promotion_scenario() -> TestResult {
+    run_promotion("eremo", Check::Capacity)
+}
+
+pub(super) fn run_atelier_promotion_scenario() -> TestResult {
+    run_promotion("eremo", Check::Atelier)
+}
+
+fn run_promotion(npc_stem: &'static str, check: Check) -> TestResult {
     run(async |admin| {
         reset();
         // Compile content before opening the admission holder; cold Native setup can exceed
@@ -66,8 +85,24 @@ pub(super) fn run_source_promotion_scenario(npc_stem: &'static str) -> TestResul
             crate::spell::cast::v1_spell_book().map_err(debug)?,
         )?;
         let (consumer, clock, activation, proof) = purchase_fixture::current(id(40));
-        let coordinator =
-            SpellPremiumCoordinator::new(consumer.clone(), Some(clock), None, Some(h.root.clone()));
+        let check_atelier = check == Check::Atelier;
+        if check_atelier {
+            h.root
+                .latch_premium_activation(
+                    &activation.activation_id,
+                    activation.switch_over_us,
+                    activation.switch_over_us + 60_000_000,
+                )
+                .await
+                .map_err(debug)?;
+            super::atelier_fixtures::fixture::eligible(&h.pool).await?;
+        }
+        let coordinator = SpellPremiumCoordinator::new(
+            consumer.clone(),
+            Some(clock),
+            check_atelier.then(|| activation.clone()),
+            Some(h.root.clone()),
+        );
         let mut owner = dependencies.owner(&h, &authority);
         owner.active_generation = Some(active);
         owner.premium_coordinator = Some(&coordinator);
@@ -126,8 +161,11 @@ pub(super) fn run_source_promotion_scenario(npc_stem: &'static str) -> TestResul
         sqlx::query("SET LOCAL session_replication_role=replica")
             .execute(&mut *tx)
             .await?;
-        sqlx::query("UPDATE game_character_progression_state SET level=120,total_experience=$2,simulation_revision=$3,evidence_revision=$4,declaration_revision=$5,policy_revision=$6,reward_revision=$7 WHERE character_id=encode($1,'hex')::uuid")
-            .bind(id(41).as_slice()).bind(initial_experience).bind(&progression.context.simulation).bind(&progression.context.evidence).bind(&progression.context.declaration).bind(&progression.policy_revision).bind(&progression.reward_revision).execute(&mut *tx).await?;
+        // The Atelier fixture has already earned an eligible level through the progression owner.
+        if !check_atelier {
+            sqlx::query("UPDATE game_character_progression_state SET level=120,total_experience=$2,simulation_revision=$3,evidence_revision=$4,declaration_revision=$5,policy_revision=$6,reward_revision=$7 WHERE character_id=encode($1,'hex')::uuid")
+                .bind(id(41).as_slice()).bind(initial_experience).bind(&progression.context.simulation).bind(&progression.context.evidence).bind(&progression.context.declaration).bind(&progression.policy_revision).bind(&progression.reward_revision).execute(&mut *tx).await?;
+        }
         sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
             "{}{}",
             crate::durability::item_fee_burn::test_support::item(
@@ -156,8 +194,70 @@ pub(super) fn run_source_promotion_scenario(npc_stem: &'static str) -> TestResul
             .map_err(|_| "current session fence")?
             .ok_or("active fence")?
             .item_fence();
+        if check == Check::Capacity {
+            // Serving refreshes the PvP locks, which needs the admitted Character lease.
+            dependencies.bind_lease(fence).await?;
+            let publication =
+                Box::pin(publish_promotion_capacity(&owner, &dependencies, npc, fence)).await;
+            assert!(
+                h.root.read_promotion_for_session(&authority, &h.node, fence)
+                    .await.map_err(debug)?,
+                "the NPC confirmation committed promotion"
+            );
+            publication?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
+        let atelier_session = if check_atelier {
+            let data = oteryn_gameplay_progression::wheel_gem_data::WheelGemData::embedded()
+                .map_err(debug)?;
+            owner.wheel_ruleset = Some(Arc::new(
+                crate::durability::character_wheel::WheelRuleset::from_catalogue(
+                    data.revision(),
+                    data.wheel(),
+                )
+                .map_err(debug)?,
+            ));
+            let (current, _) =
+                crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+                    .current_session_at(session)
+                    .await?;
+            dependencies
+                .runtime
+                .lock()
+                .await
+                .bind_attacker_lease(
+                    dependencies.actor,
+                    session,
+                    current.current_character_lease(),
+                )
+                .map_err(debug)?;
+            let mut admitted = dependencies.admitted;
+            admitted.item_fence = Some(fence);
+            admitted.continuity.selected_capabilities =
+                crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+                    crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                    &[
+                        oteryn_protocol_oteryn::atelier::CAPABILITY_WHEEL_ALLOCATION_V1,
+                        oteryn_protocol_oteryn::atelier::v2::CAPABILITY_GEM_ATELIER_V2,
+                    ],
+                )
+                .ok_or("Atelier capability selection")?;
+            owner.admit_wheel_session(session).await;
+            assert!(atelier_query(&owner, admitted).await?.refused);
+            Some(admitted)
+        } else {
+            None
+        };
         // Greetings, prompt, and confirmation are all real NPC_TALK dispatches.
-        for (command_id, text) in [(1, "hi"), (2, "promotion"), (3, "yes")] {
+        let greeting = if npc_stem == "king_tibianus" {
+            "Hail King"
+        } else {
+            "hi"
+        };
+        for (command_id, text) in [(1, greeting), (2, "promotion"), (3, "yes")] {
             let outcome = owner
                 .npc_talk(
                     dependencies.actor,
@@ -174,6 +274,13 @@ pub(super) fn run_source_promotion_scenario(npc_stem: &'static str) -> TestResul
                 .await;
             assert!(!outcome.unknown, "{text}: unknown outcome");
             assert_eq!(outcome.disposition, NpcIntentDisposition::Ok, "{text}");
+            if text == "Hail King" {
+                let conversation = outcome
+                    .conversation
+                    .as_ref()
+                    .ok_or("King's greeting absent")?;
+                assert_eq!(conversation.lines, ["I greet thee, my loyal subject."]);
+            }
             if text == "yes" {
                 assert!(
                     outcome.inventory_changed,
@@ -188,6 +295,29 @@ pub(super) fn run_source_promotion_scenario(npc_stem: &'static str) -> TestResul
             .await
             .map_err(debug)?;
         assert!(promoted);
+        let atelier_reply = if let Some(admitted) = atelier_session {
+            let reply = atelier_query(&owner, admitted).await?;
+            assert!(
+                !reply.refused,
+                "Atelier v2 must open immediately after promotion"
+            );
+            assert!(reply.revision > 0);
+            assert!(!reply.gems.is_empty());
+            assert_eq!(
+                owner
+                    .states
+                    .atelier_sessions
+                    .lock()
+                    .map_err(debug)?
+                    .get(&session)
+                    .and_then(Option::as_ref)
+                    .map(|state| state.revision),
+                Some(reply.revision),
+            );
+            Some((admitted, reply))
+        } else {
+            None
+        };
         let replay = owner
             .resume_npc_bank(
                 dependencies.actor,
@@ -204,6 +334,25 @@ pub(super) fn run_source_promotion_scenario(npc_stem: &'static str) -> TestResul
         assert_eq!(counts, (1, 1));
         let coins:i64=sqlx::query_scalar("SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(72).as_slice()).fetch_one(&h.pool).await?;
         assert_eq!(coins, 3);
+        if let Some((admitted, reply)) = atelier_reply {
+            // A rebuilt owner re-admits the same Character and reads the one GEM_INIT state.
+            let mut rebuilt = dependencies.owner(&h, &authority);
+            rebuilt.wheel_ruleset = owner.wheel_ruleset.clone();
+            rebuilt.premium_coordinator = Some(&coordinator);
+            rebuilt.admit_wheel_session(session).await;
+            assert_eq!(atelier_query(&rebuilt, admitted).await?, reply);
+            let initializations: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM game_character_atelier_receipts WHERE kind='GEM_INIT'",
+            )
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(initializations, 1);
+            drop(rebuilt);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if npc_stem != "eremo" {
             // New source promotion givers use the same permanent effect, fee and replay path.
             // Eremo's existing blessing, login and death assertions below remain unchanged.
@@ -260,7 +409,7 @@ pub(super) fn run_source_promotion_scenario(npc_stem: &'static str) -> TestResul
             Some(h.root.clone()),
         );
         owner.premium_coordinator = Some(&current);
-        owner.admit_promotion(session).await.map_err(debug)?;
+        owner.admit_promotion(session, None).await.map_err(debug)?;
         assert_eq!(
             owner
                 .states
@@ -275,7 +424,8 @@ pub(super) fn run_source_promotion_scenario(npc_stem: &'static str) -> TestResul
         consumer.release(id(40));
         assert_eq!(
             owner
-                .states.premium_sessions
+                .states
+                .premium_sessions
                 .lock()
                 .map_err(debug)?
                 .1
@@ -283,10 +433,11 @@ pub(super) fn run_source_promotion_scenario(npc_stem: &'static str) -> TestResul
             Some(&true)
         );
         // Re-admission projects the current entitlement rather than retaining the old display.
-        owner.admit_promotion(session).await.map_err(debug)?;
+        owner.admit_promotion(session, None).await.map_err(debug)?;
         assert_eq!(
             owner
-                .states.premium_sessions
+                .states
+                .premium_sessions
                 .lock()
                 .map_err(debug)?
                 .1
@@ -301,10 +452,11 @@ pub(super) fn run_source_promotion_scenario(npc_stem: &'static str) -> TestResul
                 .map_err(debug)?
         );
         consumer.prove_for_test(proof.clone());
-        owner.admit_promotion(session).await.map_err(debug)?;
+        owner.admit_promotion(session, None).await.map_err(debug)?;
         assert_eq!(
             owner
-                .states.premium_sessions
+                .states
+                .premium_sessions
                 .lock()
                 .map_err(debug)?
                 .1
@@ -360,27 +512,50 @@ pub(super) fn run_source_promotion_scenario(npc_stem: &'static str) -> TestResul
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+        sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
             .execute(&h.pool)
             .await?;
         tokio::time::sleep(std::time::Duration::from_millis(1050)).await;
         const WISDOM_OFFER: &str =
-            "Do you want to buy The Wisdom of Solitude at the price for your current level?";
+            "Would you like to receive that protection for a sacrifice of 20000 gold, child?";
         for (command_id, text) in [(6, "wisdom"), (7, "yes")] {
-            let outcome = owner
-                .npc_talk(
-                    dependencies.actor,
-                    UseCommand {
-                        game_session_id: session,
-                        command_id,
-                        item_fence: Some(fence),
-                    },
-                    NpcTalkIntent {
-                        npc_actor: npc,
-                        text: text.into(),
-                    },
-                )
-                .await;
+            let talk = owner.npc_talk(
+                dependencies.actor,
+                UseCommand {
+                    game_session_id: session,
+                    command_id,
+                    item_fence: Some(fence),
+                },
+                NpcTalkIntent {
+                    npc_actor: npc,
+                    text: text.into(),
+                },
+            );
+            let outcome = if text == "yes" {
+                // The holder stays busy past the whole command window. The purchase waits for
+                // it without the Channel's lane and still completes.
+                let gate = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+                let busy = async {
+                    gate.0.notified().await;
+                    let held = crate::gameplay_transport::fixture_checkout(
+                        h.root.checkout_semantic_pass(),
+                    )?;
+                    gate.1.notify_one();
+                    tokio::time::sleep(std::time::Duration::from_millis(2_000)).await;
+                    assert!(owner.spell_lane.try_acquire().is_some());
+                    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                    TestResult::Ok(())
+                };
+                let (outcome, held) = tokio::join!(
+                    crate::gameplay_transport::npc_command::PREMIUM_PURCHASE_READS
+                        .scope(Arc::clone(&gate), talk),
+                    busy
+                );
+                held?;
+                outcome
+            } else {
+                talk.await
+            };
             if text == "wisdom" {
                 assert_eq!(
                     outcome
@@ -586,4 +761,120 @@ pub(super) fn run_source_promotion_scenario(npc_stem: &'static str) -> TestResul
         drop(seal);
         h.cleanup().await
     })
+}
+
+async fn publish_promotion_capacity(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    dependencies: &Dependencies,
+    npc: EntityRef,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+) -> TestResult {
+    use super::capacity_publication;
+    use crate::durability::item_transfer::ItemWeightLookup;
+    use crate::gameplay_transport::connection::{FirstEntryOutcome, IDLE_LIVENESS, serve_admitted};
+    use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
+    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use oteryn_protocol_oteryn::npc_service as wire;
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, CommandStatus, MessageType, decode_command_result,
+        decode_wire_envelope, encode_client_command,
+    };
+    use std::time::Duration;
+
+    let selected = capacity_publication::select(wire::CAPABILITY_NPC_SERVICE_V1)?;
+    let mut admitted = dependencies.admitted;
+    admitted.first_entry = FirstEntryOutcome::Positioned;
+    admitted.item_fence = Some(fence);
+    admitted.continuity.selected_capabilities = selected;
+    let native = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .ok_or("native items")?;
+    let weight = NativeItemWeights(native)
+        .weight_of(&super::atelier_fixtures::fixture::fragment_definition(
+            "oteryn:item.tibia.i3043",
+        ))
+        .map_err(debug)?;
+    assert!(weight > 0, "the promotion fee has carried weight");
+
+    let (mut server, mut client) = tokio::io::duplex(256 * 1024);
+    let serving = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+    let driving = async move {
+        let before = loop {
+            let frame =
+                tokio::time::timeout(Duration::from_secs(2), read_frame(&mut client)).await??;
+            if let Some(value) =
+                capacity_publication::capacity(decode_wire_envelope(&frame)?, selected)?
+            {
+                break value;
+            }
+        };
+        let mut reply_sequence = 0;
+        for (command_id, text) in [(1, "hi"), (2, "promotion"), (3, "yes")] {
+            let payload = wire::encode_npc_talk_intent(&NpcTalkIntent {
+                npc_actor: npc,
+                text: text.into(),
+            })
+            .map_err(debug)?;
+            let frame = encode_client_command(
+                admitted.continuity.connection_generation,
+                &ClientCommandValue {
+                    command_id,
+                    command_type: wire::COMMAND_TYPE_NPC_TALK_INTENT,
+                    payload: &payload,
+                },
+            )?;
+            write_frame(&mut client, &frame).await?;
+            loop {
+                let frame =
+                    tokio::time::timeout(Duration::from_secs(2), read_frame(&mut client)).await??;
+                let envelope = decode_wire_envelope(&frame)?;
+                if envelope.message_type() == MessageType::CommandResult {
+                    let result = decode_command_result(envelope.payload())?;
+                    assert_eq!(
+                        (result.command_id, result.status),
+                        (command_id, CommandStatus::Accepted)
+                    );
+                    assert_eq!(
+                        wire::decode_npc_intent_result(result.payload).map_err(debug)?,
+                        NpcIntentDisposition::Ok
+                    );
+                    reply_sequence = envelope.server_sequence();
+                    break;
+                }
+            }
+        }
+        let frame = tokio::time::timeout(Duration::from_secs(2), read_frame(&mut client)).await??;
+        let envelope = decode_wire_envelope(&frame)?;
+        assert_eq!(envelope.server_sequence(), reply_sequence + 1);
+        let after = capacity_publication::capacity(envelope, selected)?
+            .ok_or("first frame after promotion reply must publish capacity")?;
+        assert_eq!(after.capacity, before.capacity);
+        assert_eq!(after.free, before.free + 2 * weight);
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (_, result) = tokio::join!(serving, driving);
+    result
+}
+
+async fn atelier_query(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+) -> TestResult<oteryn_protocol_oteryn::atelier::v2::AtelierReply> {
+    use crate::gameplay_transport::atelier::AtelierWireReply;
+    use oteryn_protocol_oteryn::atelier::v2 as wire;
+
+    match owner
+        .atelier_command(
+            admitted,
+            wire::COMMAND_TYPE_ATELIER_V2_QUERY,
+            &wire::encode_query(),
+        )
+        .await
+    {
+        AtelierWireReply::Payload(bytes) | AtelierWireReply::RefusedPayload(bytes, _) => {
+            wire::decode_reply(&bytes).map_err(debug)
+        }
+        other => Err(format!("Atelier v2 query: {other:?}").into()),
+    }
 }

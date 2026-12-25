@@ -14,11 +14,13 @@ use oteryn_protocol_oteryn::world_object::{
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Case {
+    SecretServiceKit,
     Costume,
     Dice,
     DiceStreak,
     Trumpet,
     LiveTrumpet,
+    RuntimeRoleTrumpet,
     Rocket,
     Hat,
     HatInBag,
@@ -28,6 +30,8 @@ enum Case {
     VoodooFarTarget,
     Present,
     DefinitionWatch(u32),
+    DefinitionWatchReadFailure,
+    DefinitionLanternBusyWrite,
     CarriedLanternClue { has_key: bool },
     GroundDice,
     GroundLanternOff,
@@ -49,16 +53,22 @@ enum Case {
 impl Case {
     fn key(self) -> &'static str {
         match self {
+            Self::SecretServiceKit => "oteryn:item.tibia.i397",
             Self::Costume | Self::NestedCostume | Self::GroundCostume => "oteryn:item.tibia.i653",
-            Self::GroundLanternOff | Self::DefinitionLanternOff => "oteryn:item.tibia.i23738",
+            // A watch writes nothing; the lantern is the carried item whose USE has a write.
+            Self::GroundLanternOff
+            | Self::DefinitionLanternOff
+            | Self::DefinitionLanternBusyWrite => "oteryn:item.tibia.i23738",
             Self::GroundLanternOn | Self::DefinitionLanternOn | Self::EquippedLantern => {
                 "oteryn:item.tibia.i23734"
             }
-            Self::DefinitionWatch(2906) => "oteryn:item.tibia.i2906",
+            Self::DefinitionWatch(2906) | Self::DefinitionWatchReadFailure => {
+                "oteryn:item.tibia.i2906"
+            }
             Self::DefinitionWatch(_) => "oteryn:item.tibia.i6091",
             Self::CarriedLanternClue { .. } => "oteryn:item.tibia.i23734",
             Self::Dice | Self::DiceStreak | Self::GroundDice => "oteryn:item.tibia.i5792",
-            Self::Trumpet | Self::LiveTrumpet | Self::GroundTrumpet | Self::NestedTrumpet => "oteryn:item.tibia.i6572",
+            Self::Trumpet | Self::LiveTrumpet | Self::RuntimeRoleTrumpet | Self::GroundTrumpet | Self::NestedTrumpet => "oteryn:item.tibia.i6572",
             Self::Rocket | Self::GroundRocket | Self::PendingLifecycle => "oteryn:item.tibia.i6576",
             Self::Hat | Self::HatInBag => "oteryn:item.tibia.i6578",
             Self::VoodooSuccess
@@ -107,6 +117,9 @@ impl Case {
             Self::Trumpet | Self::GroundTrumpet | Self::NestedTrumpet
         )
     }
+    fn live_trumpet(self) -> bool {
+        matches!(self, Self::LiveTrumpet | Self::RuntimeRoleTrumpet)
+    }
     fn refused(self) -> bool {
         matches!(
             self,
@@ -118,6 +131,11 @@ impl Case {
 fn qn5_feroxa_trap_ground_use_is_fenced_and_replay_safe() -> TestResult { run_case(Case::FeroxaTrap) }
 #[test]
 fn qn5_feroxa_trap_ground_use_checks_actor_room_boundary() -> TestResult { run_case(Case::FeroxaTrapOutside) }
+#[test]
+fn secret_service_carried_kit_consumes_once_and_projects_timed_source_colours() -> TestResult {
+    run_case(Case::SecretServiceKit)
+}
+
 #[test]
 fn novelty_costume_commits_condition_once() -> TestResult {
     run_case(Case::Costume)
@@ -138,6 +156,11 @@ fn novelty_trumpet_commits_original_absolute_deadline() -> TestResult {
 fn novelty_carried_trumpet_expiry_pushes_inventory_to_idle_session() -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else { return Ok(()) };
     run_case(Case::LiveTrumpet)
+}
+#[test]
+fn novelty_source_cycle_commits_carried_trumpet_expiry_as_runtime_role() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else { return Ok(()) };
+    run_case(Case::RuntimeRoleTrumpet)
 }
 #[test]
 fn novelty_carried_rocket_commits_ten_health_loss_once() -> TestResult {
@@ -166,6 +189,105 @@ fn novelty_voodoo_without_player_refuses_without_receipt() -> TestResult {
 #[test]
 fn novelty_explosive_present_commits_consumption_and_donor_cues_once() -> TestResult {
     run_case(Case::Present)
+}
+
+#[test]
+fn novelty_definition_probe_commit_loss_is_a_sequenced_read_refusal() -> TestResult {
+    run_case(Case::DefinitionWatchReadFailure)
+}
+#[test]
+fn novelty_definition_write_waits_for_a_busy_holder() -> TestResult {
+    run_case(Case::DefinitionLanternBusyWrite)
+}
+
+async fn definition_watch_refusal(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: crate::gameplay_transport::connection::AdmittedSession,
+    reference: std::num::NonZeroU32,
+    case: Case,
+) -> TestResult {
+    use super::cyclopedia_fixtures::support::exchange;
+    use crate::gameplay_transport::novelty_item_use::{
+        BEFORE_NOVELTY_WRITE, NOVELTY_PROBE_COMMIT_LOSS,
+    };
+    use oteryn_protocol_oteryn::{
+        CommandStatus,
+        item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+        world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
+        world_object::{self as wire, CAPABILITY_ITEM_USE_V1},
+        world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+    };
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        owner.offered_capabilities(),
+        &[
+            CAPABILITY_ITEM_VIEW_MOVE_V1,
+            CAPABILITY_WORLD_SPATIAL_ENTITIES,
+            CAPABILITY_ITEM_USE_V1,
+            CAPABILITY_WORLD_MAP_VIEW_V1,
+        ],
+    )
+    .ok_or("watch USE capabilities")?;
+    owner.states.chat.admit(admitted.game_session_id, "Item user", owner.owner_now());
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::ItemByDefinition(reference),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+
+    let first = admitted.continuity.next_command_id;
+    if case == Case::DefinitionLanternBusyWrite {
+        let write = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+        let using = BEFORE_NOVELTY_WRITE.scope(
+            std::cell::Cell::new(Some(Arc::clone(&write))),
+            exchange(owner, &mut admitted, first, wire::COMMAND_TYPE_USE_INTENT, &payload),
+        );
+        let contend = async {
+            write.0.notified().await;
+            super::maintain_ready(owner.root).await?;
+            let held = crate::gameplay_transport::fixture_checkout(
+                owner.root.checkout_semantic_pass(),
+            )?;
+            write.1.notify_one();
+            // The connection owner parks the refused USE and takes the holder ticket for it.
+            // `has_holder_waiter` sees only its own owner's ticket, so both run as one owner.
+            while !owner.root.has_holder_waiter() {
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (reply, ()) = tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            crate::durability::DurabilityRoot::with_holder_owner(async {
+                tokio::try_join!(using, contend)
+            }),
+        )
+        .await??;
+        assert_eq!(reply.0, CommandStatus::Accepted, "a busy holder only delays the USE");
+        return Ok(());
+    }
+    let armed = Arc::new(AtomicBool::new(true));
+    let reply = NOVELTY_PROBE_COMMIT_LOSS
+        .scope(
+            armed.clone(),
+            exchange(owner, &mut admitted, first, wire::COMMAND_TYPE_USE_INTENT, &payload),
+        )
+        .await;
+    assert!(!armed.load(Ordering::Acquire), "the novelty probe reached COMMIT");
+    assert_eq!(reply?.0, CommandStatus::Rejected);
+    super::maintain_ready(owner.root).await?;
+    assert_eq!(
+        exchange(owner, &mut admitted, first + 1, wire::COMMAND_TYPE_USE_INTENT, &payload).await?.0,
+        CommandStatus::Accepted,
+    );
+    Ok(())
 }
 
 #[test]

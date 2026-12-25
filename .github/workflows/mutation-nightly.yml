@@ -1,0 +1,133 @@
+name: Gameplay mutation nightly
+
+# Nightly cargo-mutants run over the crates in
+# tools/qualification/mutants/baseline.json, sharded across jobs and compared
+# with that ratchet. Informational: not a pull-request check and not required.
+on:
+  schedule:
+    - cron: '47 0 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Mutation nightly / plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Plan shards from the ratchet baseline
+        id: plan
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version=//p' tools/qualification/mutants/run.sh)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "matrix=$(python3 -I tools/ci/mutation_nightly.py plan)" >> "$GITHUB_OUTPUT"
+
+  shard:
+    name: Mutation nightly / ${{ matrix.crate }} shard ${{ matrix.shard }}
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      CARGO_MUTANTS_VERSION: ${{ needs.plan.outputs.version }}
+      CARGO_MUTANTS_ROOT: ${{ github.workspace }}/../cargo-mutants
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Free hosted runner disk for the mutation workspace copy
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" --profile minimal
+
+      - name: Restore cargo-mutants
+        id: mutants-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CARGO_MUTANTS_ROOT }}
+          key: cargo-mutants-${{ runner.os }}-${{ needs.plan.outputs.version }}
+
+      - name: Install pinned cargo-mutants
+        if: steps.mutants-cache.outputs.cache-hit != 'true'
+        run: cargo install cargo-mutants --version "=$CARGO_MUTANTS_VERSION" --locked --root "$CARGO_MUTANTS_ROOT"
+
+      - name: Run mutation shard
+        env:
+          CARGO_BUILD_JOBS: '1'
+          CARGO_INCREMENTAL: '0'
+          CRATE: ${{ matrix.crate }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          test "$("$CARGO_MUTANTS_ROOT/bin/cargo-mutants" mutants --version)" = "cargo-mutants $CARGO_MUTANTS_VERSION"
+          export TMPDIR="$RUNNER_TEMP/tmp"
+          mkdir -p "$TMPDIR"
+          python3 -I tools/ci/mutation_nightly.py shard \
+            --executable "$CARGO_MUTANTS_ROOT/bin/cargo-mutants" \
+            --crate "$CRATE" --index "$SHARD" --output "$RUNNER_TEMP/mutants"
+
+      - name: Upload mutants.out
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mutants-shard-${{ matrix.crate }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/mutants
+          if-no-files-found: ignore
+          retention-days: 14
+
+  compare:
+    name: Mutation nightly / compare with ratchet
+    needs: [plan, shard]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download shard results
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutants-shard-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/mutants
+
+      - name: Compare with the mutation ratchet
+        env:
+          CARGO_MUTANTS_VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          python3 -I tools/ci/mutation_nightly.py compare \
+            --version "$CARGO_MUTANTS_VERSION" \
+            --input "$RUNNER_TEMP/mutants" --summary "$RUNNER_TEMP/mutation-summary.json"
+
+      - name: Upload mutation summary
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mutation-summary
+          path: ${{ runner.temp }}/mutation-summary.json
+          if-no-files-found: warn
+          retention-days: 30

@@ -50,6 +50,11 @@ class MonsterReferenceLevelTests(unittest.TestCase):
         import validate_world_project_v2_to_tree as validation
         reference = json.loads((ROOT / "content/world/definitions/reference.json").read_text())
         apply_reference(reference["records"], ROOT)
+        validation.replay_world_loot(
+            reference["records"],
+            validation.source_qualified_item_references(reference, ROOT),
+            validation.load(ROOT / "imports/crystalserver/t2-loot/loot-completion.json"),
+        )
         declarations = json.loads((ROOT / "content/world/definitions/declarations.json").read_text())
         sources = json.loads((ROOT / "content/world/provenance/sources.json").read_text())
         validation.validate_creature_families(reference, declarations, sources)
@@ -87,11 +92,12 @@ class MonsterReferenceLevelTests(unittest.TestCase):
             patch("buddel_travel.install_buddel"),
             patch("travel_route_corrections.project_routes"),
             patch.object(regeneration, "derived_paths", return_value=set()),
-            patch.object(regeneration, "git", return_value=""),
+            patch.object(regeneration, "git", return_value="") as git,
             patch.object(regeneration, "run", side_effect=commands.append),
         ):
             self.assertEqual(regeneration.main(), 0)
         resolve.assert_not_called()
+        git.assert_called_once_with("diff", "--name-only", "--diff-filter=U")
         self.assertTrue(any("pin-refresh" in command for command in commands))
         self.assertFalse(any(command[0] == "git" for command in commands))
 

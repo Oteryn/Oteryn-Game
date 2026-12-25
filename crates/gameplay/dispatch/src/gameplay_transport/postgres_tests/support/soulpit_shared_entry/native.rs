@@ -15,10 +15,10 @@ use crate::gameplay_transport::connection::{FirstEntryOutcome, UseCommand};
 
 use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseDisposition, UseIntent, UseTarget};
 
-pub(in super::super) fn scenario(drive_native: bool, capacity: usize) -> TestResult { scenario_inner(drive_native,capacity,None, None) }
+pub(in super::super) fn scenario(drive_native: bool, capacity: usize) -> TestResult { scenario_inner(drive_native,capacity,None, None, false) }
 
 pub(in super::super) fn soulseal_scenario(mode:super::super::soulseal_fights_fixtures::Mode)->TestResult {
-    scenario_inner(false,if mode==super::super::soulseal_fights_fixtures::Mode::Capacity {11} else {32},Some(mode), None)
+    scenario_inner(false,if mode==super::super::soulseal_fights_fixtures::Mode::Capacity {11} else {32},Some(mode), None, false)
 }
 
 pub(in super::super) type ClientEntry = for<'a, 'b, 'c, 'd> fn(
@@ -31,10 +31,10 @@ pub(in super::super) type ClientEntry = for<'a, 'b, 'c, 'd> fn(
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = TestResult> + 'a>>;
 
 pub(in super::super) fn client_entry(capacity: usize, client: ClientEntry) -> TestResult {
-    scenario_inner(false, capacity, None, Some(client))
+    scenario_inner(false, capacity, None, Some(client), false)
 }
 
-fn scenario_inner(drive_native: bool, capacity: usize, soulseals:Option<super::super::soulseal_fights_fixtures::Mode>, client: Option<ClientEntry>) -> TestResult {
+fn scenario_inner(drive_native: bool, capacity: usize, soulseals:Option<super::super::soulseal_fights_fixtures::Mode>, client: Option<ClientEntry>, worker_liveness: bool) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -467,6 +467,17 @@ fn scenario_inner(drive_native: bool, capacity: usize, soulseals:Option<super::s
                 );
                 assert!(!std::ptr::eq(&source_map.overlay, &instance_map.overlay));
                 assert!(!std::ptr::eq(&source_map.facts, &instance_map.facts));
+                if worker_liveness {
+                    let result = qualify_return_liveness(
+                        &h, &owner, receipt.handoff, started + crate::domain::soulpit::TIME_LIMIT_MICROS,
+                    ).await;
+                    drop(destination);
+                    drop(owner);
+                    drop(authority);
+                    drop(seal);
+                    let cleanup = h.cleanup().await;
+                    return result.and(cleanup);
+                }
                 shared
                     .drive_soulpit(
                         &owner,
@@ -713,4 +724,76 @@ fn bundle(obelisk: u32) -> TestResult<(Vec<u8>, crate::map::BundlePins)> {
         .map_err(debug)?
         .digest;
     Ok((bytes, pins))
+}
+
+pub(in super::super) fn return_liveness_scenario() -> TestResult {
+    scenario_inner(true, 32, None, None, true)
+}
+
+async fn qualify_return_liveness(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    valid: [u8; 16],
+    due: u64,
+) -> TestResult {
+    use super::super::worker_liveness::{self, Disposition, Observation, Violations};
+    use sqlx::types::Uuid;
+    use std::cell::Cell;
+
+    let valid = Uuid::from_bytes(valid);
+    let poison = Uuid::parse_str("00000000-0000-7000-8000-000000000001")?;
+    assert!(poison < valid, "unavailable room must precede the healthy room");
+    let scope = super::super::activity_runtime_fixtures::allocate_ready_instance(h, 89).await?;
+    let instance = Uuid::from_bytes(scope.instance_id().ok_or("fixture Instance")?);
+    // The ready assignment has no registered local runtime. Only the discovery
+    // rows are fixture data. The healthy room still uses its actual entry receipt.
+    let mut seed = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *seed).await?;
+    sqlx::query("INSERT INTO game_activity_handoff_groups
+        SELECT (jsonb_populate_record(NULL::game_activity_handoff_groups,
+                  to_jsonb(g)||jsonb_build_object('handoff_id',$1::uuid,'instance_id',$2::uuid))).*
+        FROM game_activity_handoff_groups g WHERE g.handoff_id=$3")
+        .bind(poison).bind(instance).bind(valid).execute(&mut *seed).await?;
+    sqlx::query("INSERT INTO game_activity_handoff_participants
+        SELECT (jsonb_populate_record(NULL::game_activity_handoff_participants,
+                  to_jsonb(p)||jsonb_build_object('handoff_id',$1::uuid,'destination_game_session_id',uuidv7()))).*
+        FROM game_activity_handoff_participants p WHERE p.handoff_id=$2")
+        .bind(poison).bind(valid).execute(&mut *seed).await?;
+    sqlx::query("INSERT INTO game_soulpit_encounters
+        SELECT (jsonb_populate_record(NULL::game_soulpit_encounters,
+                  to_jsonb(f)||jsonb_build_object('handoff_id',$1::uuid,'source_transaction_id',uuidv7()))).*
+        FROM game_soulpit_encounters f WHERE f.handoff_id=$2")
+        .bind(poison).bind(valid).execute(&mut *seed).await?;
+    seed.commit().await?;
+
+    let attempts = Cell::new(0);
+    let shared = crate::gameplay_transport::BossActivityHandoff;
+    let result = worker_liveness::observe_bounded(
+        4,
+        async || {
+            super::super::maintain_ready(owner.root).await?;
+            match shared.drive_soulpit(owner, due, false).await {
+                Ok(_) => Ok(()),
+                Err(failure) if failure.step == "activity_runtime_get" && failure.transient() => {
+                    attempts.set(attempts.get() + 1);
+                    Ok(())
+                }
+                Err(failure) => Err(format!("unexpected Soulpit worker outcome: {failure:?}").into()),
+            }
+        },
+        async || {
+            let (poison_pending, returned): (bool, bool) = sqlx::query_as(
+                "SELECT EXISTS(SELECT 1 FROM game_activity_handoff_groups WHERE handoff_id=$1 AND state=2),
+                        EXISTS(SELECT 1 FROM game_activity_runtime_returns WHERE handoff_id=$2)",
+            ).bind(poison).bind(valid).fetch_one(&h.pool).await?;
+            Ok(Observation {
+                poison: if poison_pending { Disposition::Pending } else { Disposition::Parked },
+                valid: if returned { Disposition::Completed } else { Disposition::Pending },
+                poison_attempts: attempts.get(),
+            })
+        },
+    ).await?;
+    assert!(attempts.get() > 0 || !result.poison_not_parked);
+    worker_liveness::assert_allowlisted("soulpit-return-page", result, Violations::BLOCKED);
+    Ok(())
 }

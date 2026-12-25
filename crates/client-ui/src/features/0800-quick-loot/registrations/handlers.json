@@ -1,0 +1,20 @@
+{
+  "mechanic": "0800-quick-loot",
+  "kind": "handlers",
+  "id": "0800-quick-loot-result",
+  "status": "supported",
+  "commands": [],
+  "shared_commands": [
+    6253
+  ],
+  "direction": "client_to_server",
+  "capability": 800,
+  "entry": "protocol.rs::target_version",
+  "test": "protocol.rs::v2_suffix_follows_negotiation",
+  "not_applicable": {
+    "state": "The Quick Loot panel holds the negotiated flag and the decoded result.",
+    "input": "The existing item click requests the result.",
+    "settings": "The V2 grammar follows session negotiation.",
+    "view": "The existing Quick Loot panel shows the decoded result."
+  }
+}

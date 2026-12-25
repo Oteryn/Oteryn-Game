@@ -224,6 +224,15 @@ impl ChatRuntime {
         CharacterName::parse(&entry.name).ok()
     }
 
+    fn public_mute_wait(&self, admitted: &AdmittedSession, now: SemanticTimeMicros) -> Option<u32> {
+        let sessions = self.sessions.lock().ok()?;
+        let entry = sessions.get(&admitted.game_session_id)?;
+        if !entry.public_rooms.matches(admitted) {
+            return None;
+        }
+        entry.limiter.mute_wait_seconds(now)
+    }
+
     fn public_send_gate(
         &self,
         admitted: &AdmittedSession,
@@ -380,9 +389,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None => (self.states.chat.level(admitted.game_session_id), false),
             }
         };
-        let access = self
-            .root
-            .read_public_chat_access(self.character, self.holder, fence)
+        let access = super::super::AdmissionRetryBudget::for_command(self.root)
+            .retry_command_guard(async || {
+                self.root
+                    .read_public_chat_access(self.character, self.holder, fence)
+                    .await
+            })
             .await
             .ok()??;
         let facts = PublicChatFacts {
@@ -449,18 +461,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return Some(None);
             }
-            match self
-                .root
-                .read_help_channel_receipt(
-                    self.character,
-                    self.holder,
-                    fence,
-                    command_id,
-                    *action,
-                    target.clone(),
-                )
-                .await
-            {
+            // A chat command is never parked, so a busy holder is waited for here. Only a
+            // refused checkout is repeated, before any SQL of this command.
+            let receipt = super::super::AdmissionRetryBudget::for_command(self.root)
+                .retry_durability("help_channel_receipt", || {
+                    self.root.read_help_channel_receipt(
+                        self.character,
+                        self.holder,
+                        fence,
+                        command_id,
+                        *action,
+                        target.clone(),
+                    )
+                })
+                .await;
+            match receipt {
                 Ok(HelpReceipt::Retained(result)) => return Some(Some(result)),
                 Ok(HelpReceipt::Unrecorded) => {}
                 Ok(HelpReceipt::StaleFence) | Err(_) => return Some(None),
@@ -482,15 +497,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some((action, target)) = request else {
             return Some(refusal);
         };
-        self.root
-            .refuse_help_channel(
-                self.character,
-                self.holder,
-                fence,
-                command_id,
-                (*action, target.clone()),
-                refusal,
-            )
+        super::super::AdmissionRetryBudget::for_command(self.root)
+            .retry_durability("help_channel_refusal", || {
+                self.root.refuse_help_channel(
+                    self.character,
+                    self.holder,
+                    fence,
+                    command_id,
+                    (*action, target.clone()),
+                    refusal,
+                )
+            })
             .await
             .ok()
             .flatten()
@@ -517,6 +534,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(result(ChatDisposition::Rejected));
         }
         let session = admitted.game_session_id;
+        // A restored mute applies before a relay or an access refresh can fail. Help
+        // moderation commands still go through their role and durable receipt owner.
+        if let ChatIntent::Room { text, .. } = intent
+            && help.is_none()
+            && let Some(wait_seconds) = self
+                .states
+                .chat
+                .public_mute_wait(&admitted, self.owner_now())
+            && ChatText::parse(text).is_ok()
+        {
+            return self
+                .persist_chat_mute(session)
+                .await
+                .then_some(ChatIntentResult {
+                    disposition: ChatDisposition::Muted,
+                    wait_seconds,
+                });
+        }
         let Some((fence, access, mut facts)) = self.public_facts(admitted).await else {
             self.states.chat.public_update(&admitted, None);
             // Without current role facts we cannot classify a command-looking Help line
@@ -561,6 +596,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let now = self.owner_now();
         if let Some(refused) = self.states.chat.public_send_gate(&admitted, room, now) {
+            if refused.disposition == ChatDisposition::Muted
+                && !self.persist_chat_mute(session).await
+            {
+                return None;
+            }
             return self
                 .public_help_refusal(fence, command_id, moderation, refused)
                 .await;
@@ -624,19 +664,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await;
             };
-            return Some(
-                match self
-                    .root
-                    .mutate_help_channel(
+            let changed = super::super::AdmissionRetryBudget::for_command(self.root)
+                .retry_durability("help_channel_change", || {
+                    self.root.mutate_help_channel(
                         self.character,
                         self.holder,
                         fence,
                         command_id,
                         *action,
-                        target,
+                        target.clone(),
                     )
-                    .await
-                {
+                })
+                .await;
+            return Some(
+                // The mutation is over here: its holder wait never spans the relay send.
+                match changed {
                     Ok(Some(done)) => {
                         if done.applied
                             && let Some(target) = done.target_name
@@ -783,6 +825,28 @@ mod tests {
     }
 
     #[test]
+    fn burst_refills_at_the_exact_server_gate_boundary() {
+        use oteryn_gameplay_social_rules::spam::{ChatLimiter, ChatRefusal};
+
+        for (micros, expected) in [
+            (3_499_999, Err(ChatRefusal::Muted { seconds: 5 })),
+            (3_500_000, Ok(())),
+        ] {
+            let mut limiter = ChatLimiter::new(SemanticTimeMicros::from_micros(1_000_000));
+            for now in 1_000_000..=1_000_003 {
+                assert_eq!(
+                    limiter.pre_gate_relay(false, SemanticTimeMicros::from_micros(now)),
+                    Ok(())
+                );
+            }
+            assert_eq!(
+                limiter.pre_gate_relay(false, SemanticTimeMicros::from_micros(micros)),
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn public_advertising_intervals_are_independent_and_gamemasters_bypass_them()
     -> Result<(), Box<dyn std::error::Error>> {
         let session =
@@ -809,6 +873,14 @@ mod tests {
                 })
             );
         }
+        let after_two_seconds = SemanticTimeMicros::from_micros(now.get() + 2_000_001);
+        assert_eq!(
+            chat.public_claim_interval(&admitted, ChatRoom::Advertising, after_two_seconds),
+            Some(ChatIntentResult {
+                disposition: ChatDisposition::Exhausted,
+                wait_seconds: 118,
+            })
+        );
         let before = SemanticTimeMicros::from_micros(now.get() + 119_999_999);
         assert_eq!(
             chat.public_claim_interval(&admitted, ChatRoom::AdvertisingRookgaard, before),

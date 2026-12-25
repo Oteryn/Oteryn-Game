@@ -25,10 +25,11 @@ reset epoch u64, respawn factor u8 (1 or 2), visible count u8, then count record
 of x u16, y u16, Global floor i8 from 0 through 15. At most eight records. Code 0 success, 1 invalid,
 2 historical Premium refusal, 3 already discovered, 4 historical no-exploration
 refusal, 5 insufficient reachable pool, 6 insufficient funds, 7 area already improved
-(donation refused before charging a fee). Area percent counts completed canonical
-subareas within the current main area.
+(donation refused before charging a fee). Area percent is the completed share of the current
+main area's required discovery subareas, rounded down to an integer. A main area absent from
+the discovery roster reports zero.
 Only the requesting character's unfound same-floor POIs in its viewport are sent.
-Committed intent and initializing-query receipts retain the exact result, including query-time facts, for retries.
+Committed intent and state-changing query receipts retain the exact result, including query-time facts, for retries.
 New queries read current facts; progress survives session and process replacement.
 
 ## Durable fee source
@@ -81,17 +82,38 @@ subareas.
 
 Shuffle resets POIs, found count and completion. A same-transaction typed reset
 receipt permits the affected canonical subarea to lose completion; other progress
-regressions remain rejected. Area percentages and completed-area census are derived
-from current subarea rows. Completion is persisted, not the resulting bonus.
+regressions remain rejected. The server derives one completion roster from the
+admitted bundle. It includes source discovery mains with at least one subarea that
+supports a native seven-POI discovery run and counts only those supported subareas.
+A roster main is complete when every required subarea is complete. The area meter,
+discovery speed, milestone grants, and exploration title census use this roster.
+Titles use canonical completion evidence. The first successful map action that
+materializes missing legacy completion advances the Character revision, retains the
+original legacy evidence, and records a replayable receipt. A successful Shuffle
+reconciles eligible milestone grants from pre-reset progress in the reset transaction.
+Discovery speed is derived from persisted completion.
 
 The seventh accepted STEP queues the completion banner through the existing
 capability-31 status-text channel. The capability-57 client presents completion
 and labels Shuffle as Reset POIs.
 
+### Discoverer reward contract
+
+This W12 rule supersedes the Charos claim and 10/15/20 thresholds in
+[CYCLOPEDIA-0 §4.5](../../../architecture/reviews/OTERYN_GAME_CYCLOPEDIA0_MAP_DISCOVERY_AND_AREA_DONATIONS_DECISION_2026-10-03.md#45-grants-and-consumers).
+The server grants the Discoverer outfit for both appearances at the first completed main,
+addon 1 at 50 percent of the admitted roster, and addon 2 at 100 percent. On the
+20-main roster those milestones are 1, 10, and 20 completed mains. The first main
+also grants *Widely Travelled*. Full completion grants *Measuring the World*.
+
+The grants follow Crystal 201189f8 `data/scripts/discovery_system.lua:528–559`.
+They are automatic and account-wide. Find and STEP share the same fenced writer.
+A successful Query or Find also reconciles missing grants for existing completion.
+
 ### Discovery speed query
 
 Command 6178, capability 57, has an empty request and a two-byte little-endian
-u16 reply containing the current discovery speed contribution (zero when inactive).
+u16 reply containing the earned discovery speed bonus, even outside fully discovered areas.
 The client queues it after current-location map actions and shows the confirmed
 value alongside discovery status in the native map window. Legacy 72/73 layouts
 and receipt replay remain unchanged.

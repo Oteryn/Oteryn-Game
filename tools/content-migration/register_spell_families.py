@@ -166,19 +166,23 @@ def refresh_registered_loot(root: Path, generated: dict[str, bytes]) -> None:
 
 
 def refine_loot_inputs(root: Path, generated: dict[str, bytes]) -> None:
+    import phosphorus_radiant_loot
     import questpc7_hot_corpse_loot
     import questpc7_marsh_loot
     import questpc7_slug_loot
     import questpc7_smith_corpse_loot
+    import seasonal_raid_loot
     import world_change_loot_inputs
 
     item_path = spell_import.PROVIDER_DESTINATIONS["item_profiles"]
     for overlay in (
+        phosphorus_radiant_loot,
         world_change_loot_inputs,
         questpc7_marsh_loot,
         questpc7_slug_loot,
         questpc7_smith_corpse_loot,
         questpc7_hot_corpse_loot,
+        seasonal_raid_loot,
     ):
         overlay.apply(
             root, generated, item_path, NATIVE_MANIFEST, spell_import.canonical_bytes
@@ -451,7 +455,13 @@ def admit_portable_quest_items(root: Path, items: dict) -> None:
     # The retained i10009 inputs agree with Crystal 201189f8 items.xml:26415-26418
     # and appearances.dat object 10009 (take, no cumulative/unmove/forceuse/multiuse).
     # Crystal king_tibianus.lua:78,89 consumes the flask through dialogue.
-    ids = {10009, 29991, 30009}
+    # Crystal items.xml:73442-73444,73700-73707 backs the canary feather
+    # and the 26-slot Lilypad Backpack from the Marapur wedding.
+    # Last Creep's 12057 also agrees with Crystal 201189f8 XML and appearance:
+    # a movable, pickupable, nonstackable reward box with source weight 100.
+    # Crystal 201189f8 items.xml:29876-29879 agrees with the retained XML
+    # and client identity for bunches of winterberries.
+    ids = {10009, 12057, 12252, 29991, 30009, 39571, 39754}
     xml = (root / "imports/canary/items-xml/items.xml").read_bytes()
     client = (root / CLIENT).read_bytes()
     if (
@@ -470,11 +480,10 @@ def admit_portable_quest_items(root: Path, items: dict) -> None:
         profile = source.profile(
             item, nodes[item], appearances[item], physical[item], bindings, None
         )
-        if profile["admission"] != {
-            "materializable": True,
-            "stack_class": "NonStackable",
-            "legal_destinations": ["CharacterInventory", "Ground"],
-        }:
+        admission = profile["admission"]
+        if (not admission["materializable"]
+                or admission["stack_class"] not in ({"NonStackable", "StackCapable"} if item == 12252 else {"NonStackable"})
+                or admission["legal_destinations"] != ["CharacterInventory", "Ground"]):
             raise ValueError(f"PORTABLE_QUEST_ITEM_CUSTODY:{item}")
         profiles.append(profile)
     qualified = source.bind_profiles(
@@ -986,6 +995,16 @@ def _outputs(
         provider_order,
         spell_import.canonical_bytes,
     )
+    import thornfire_item_profiles
+
+    thornfire_item_profiles.admit(
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+    )
     import m41_quest_item_profiles
 
     m41_quest_item_profiles.admit(
@@ -1178,6 +1197,16 @@ def _outputs(
         spell_import.canonical_bytes,
     )
     admit_quest_reward_profiles(root, generated)
+    import isle_of_evil_item_profiles
+
+    isle_of_evil_item_profiles.admit(
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+    )
     import quest_finish_newhaven_items
 
     quest_finish_newhaven_items.apply_native(
@@ -1379,6 +1408,21 @@ def _outputs(
         provider_order,
         spell_import.canonical_bytes,
     )
+    tainted_talisman.admit(
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+        items={
+            20053: ("bucket filled with gravel", 2400, False),
+            20054: ("bucket filled with chalk", 2400, False),
+            20055: ("crude horn of bone", 400, False),
+            20169: ("gravel and chalk in a bucket", 2800, False),
+            20170: ("bucket full of mortar", 3000, False),
+        },
+    )
     quests_2_emperor_item_profiles.admit(
         root,
         generated,
@@ -1495,6 +1539,16 @@ def _outputs(
         provider_order,
         spell_import.canonical_bytes,
     )
+    import world_contribution_item_profiles
+
+    world_contribution_item_profiles.admit(
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+    )
     import engnpc2_slug_corpse_profiles
 
     engnpc2_slug_corpse_profiles.admit(
@@ -1538,6 +1592,16 @@ def _outputs(
     import engnpc_m05_item_profiles
 
     engnpc_m05_item_profiles.admit(
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+    )
+    import spirithunters_item_profiles
+
+    spirithunters_item_profiles.admit(
         root,
         generated,
         spell_import.PROVIDER_DESTINATIONS["item_profiles"],
@@ -1850,6 +1914,17 @@ def _outputs(
         provider_order,
         spell_import.canonical_bytes,
     )
+    # The Monster uses the existing private reward corpse and Ground scene owners.
+    import cradle_item_profiles
+
+    cradle_item_profiles.admit(
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+    )
     # Carry the exact explicit-empty Lua witness into the frozen native provider too.
     import primal_reference_overlay
 
@@ -1920,6 +1995,16 @@ def _outputs(
         provider_order,
         spell_import.canonical_bytes,
     )
+    native_goal_loot_items.admit_native(
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+        item_ids=task_board_item_profiles.NEW_NATIVE_DELIVERIES,
+        qualified_profiles=task_board_item_profiles.portable_delivery_profiles(root),
+    )
     # T174: qualify boot slots only after every shop/loot Item cohort is present.
     imbuement_item_profiles.complete_boots(
         root,
@@ -1976,7 +2061,21 @@ def _outputs(
 
     apply_ctgap_creatures(root, generated)
 
-    generated = bind_definitions(root, generated)
+    import quest_shared_boss_corpses
+    import seasonal_raid_loot
+    import w4_content
+
+    creatures = json.loads(generated[creature_path])
+    items = json.loads(generated[item_path])
+    seasonal_raid_loot.admit_jester_corpse(root, creatures, items, provider_order)
+    generated[item_path] = spell_import.canonical_bytes(items)
+    w4_content.bind_native(root, creatures)
+    quest_shared_boss_corpses.bind_asuri_princess_corpses(creatures)
+    quest_corpse_profiles.bind_marapur_foam_stalker(creatures)
+    quest_corpse_profiles.required(root, creatures)
+    generated[creature_path] = spell_import.canonical_bytes(creatures)
+
+    generated = bind_definitions(root, generated, drome_combat=True)
     presentation_path = spell_import.PROVIDER_DESTINATIONS["presentation_profiles"]
     manifest = json.loads(generated[NATIVE_MANIFEST])
     manifest["presentation_profiles"]["sha256"] = hashlib.sha256(
@@ -2016,6 +2115,9 @@ def _outputs(
         spell_import.canonical_bytes,
     )
     generated[creature_path] = spell_import.canonical_bytes(creatures)
+    isle_of_evil_item_profiles.bind_creatures(
+        generated, creature_path, NATIVE_MANIFEST, spell_import.canonical_bytes,
+    )
 
     item_path = spell_import.PROVIDER_DESTINATIONS["item_profiles"]
     items = json.loads(generated[item_path])
@@ -2039,6 +2141,12 @@ def _outputs(
     import protected_loot_yields
 
     protected_loot_yields.admit(root, items, provider_order)
+    import exact_item_custody_profiles
+
+    custody_items = exact_item_custody_profiles.admit(root, items, provider_order)
+    import inventory_grant_sources
+
+    inventory_grant_sources.admit(root, items, provider_order)
     # These late Item admissions belong to the base provider. Apply their
     # verified top-order facts before deriving the separate SRX-1 supplement.
     robbery_creatures = native_goal_corpse_items.bank_robbery_creatures(root)
@@ -2050,7 +2158,12 @@ def _outputs(
     )
     late_item_keys = protected_loot_yields.ARBAZILOTH_HARD_ITEMS | {
         f"oteryn:item.tibia.i{item_id}"
-        for item_id in late_item_ids | outfit_reward_item_profiles.SOURCE_ROWS.keys()
+        for item_id in (
+            late_item_ids
+            | outfit_reward_item_profiles.SOURCE_ROWS.keys()
+            | task_board_item_profiles.NEW_NATIVE_DELIVERIES
+            | inventory_grant_sources.IDS
+        )
     }
     late_items = [
         row
@@ -2060,7 +2173,7 @@ def _outputs(
     house_top_order = json.loads(
         (root / house_decoration_actions.PROFILES).read_bytes()
     )
-    house_decoration_actions.apply_top_order(late_items, house_top_order)
+    house_decoration_actions.apply_top_order(late_items + custody_items, house_top_order)
     from import_cyclopedia_global import apply_profile_weights
 
     apply_profile_weights(
@@ -2077,6 +2190,12 @@ def _outputs(
 
     portable_container_profiles.admit(root, items, provider_order)
     item_detail_source_facts.apply(root, items, item_detail_weights)
+    starter_path = starting_loadout_profiles.FRAGMENT
+    starter_items = json.loads(generated[starter_path])
+    item_detail_source_facts.apply_elemental_bonds(root, items, starter_items)
+    generated[starter_path] = newhaven_starter_profiles.encode_fragment(
+        starter_items["records"]
+    )
     # These boss drops and corpse stages join after the main appearance pass.
     # Apply the same client top-order facts in the base Item provider so the
     # separate SRX update section remains reserved for its specialized rows.
@@ -2176,6 +2295,9 @@ def _outputs(
         int(record["production_binding"]["external_id"])
         for record in ordinary_corpse_slice2.capture(root)["records"]
     )
+    import w4_content
+
+    w4_content.admit_rootthings(root, items, provider_order)
     fourth_quarter_corpses.apply_items(
         root, items, provider_order, ordinary_ids, corpse_capacity_projections
     )
@@ -2192,6 +2314,13 @@ def _outputs(
         ]
     }
     forge_item_profiles.project(forge_items, forge_item_profiles.owners(root))
+    import verified_loot_corpses
+
+    new_corpses = verified_loot_corpses.admit_native(
+        root, items, json.loads(generated[creature_path]), provider_order
+    )
+    house_decoration_actions.apply_top_order(new_corpses, house_top_order)
+    task_board_item_profiles.validate_global_delivery_profiles(root, items)
     import equipped_combat_forge_profiles
 
     equipped_combat_forge_profiles.apply(
@@ -2209,6 +2338,9 @@ def _outputs(
     forge_item_profiles.apply_corrections(root, items, starter_items)
     imbuement_item_profiles.apply_crystal_audit(root, items, starter_items)
     native_manifest = json.loads(generated[NATIVE_MANIFEST])
+    weapon_equip_requirements.apply_off_hand_group(starter_items["records"])
+    # The login kit lives in its own fragment: give it the client values too.
+    item_detail_source_facts.apply_global_item_values(starter_items, capture)
     starting_loadout_profiles.write_fragment(
         generated, native_manifest, starter_items["records"]
     )
@@ -2251,6 +2383,21 @@ def _outputs(
     itemcap_portable_profiles.admit(
         root, generated, item_path, provider_order, spell_import.canonical_bytes
     )
+    import guild_bank_receipt_profiles
+
+    guild_bank_receipt_profiles.apply(generated, item_path, spell_import.canonical_bytes)
+    import storm_arrow_profiles
+
+    storm_arrow_profiles.apply(
+        generated, item_path, provider_order, spell_import.canonical_bytes
+    )
+    weapon_equip_requirements.apply_native(
+        root, generated, spell_import.canonical_bytes, weapon_equip_requirements.SLOT_FACTS
+    )
+    items = json.loads(generated[item_path])
+    weapon_equip_requirements.apply_off_hand_group(items["records"])
+    item_detail_source_facts.apply_global_item_values(items, capture)
+    generated[item_path] = spell_import.canonical_bytes(items)
     # SRX-1 keeps the historical single-line provider byte-identical. The loader
     # composes only the changed records from a separately pinned small supplement.
     import srx1_profile_updates
@@ -2272,6 +2419,9 @@ def _outputs(
         generated[creature_path]
     ).hexdigest()
     generated[NATIVE_MANIFEST] = spell_import.canonical_bytes(native_manifest)
+    import spider_nest_profile
+
+    spider_nest_profile.admit(root, generated)
     project_spell_catalog(root, generated)
 
     if finalise_items is not None:
@@ -2293,6 +2443,12 @@ def _outputs(
         spell_import.canonical_bytes,
     )
 
+    corpse_requirements = json.loads((root / quest_corpse_profiles.REQUIREMENTS).read_bytes())
+    native_drop_corpses = corpse_requirements.get("native_drop_corpses", {})
+    if native_drop_corpses:
+        quest_corpse_profiles.validate_native_drop_corpses(
+            native_drop_corpses, json.loads(generated[item_path]),
+        )
     shared_corpse_keys = quest_corpse_profiles.shared_ordinary_stages(root)
     if shared_corpse_keys:
         quest_corpse_profiles.validate_shared_stages(
@@ -2349,6 +2505,11 @@ def _outputs(
             "runtime_activation": False,
         }
     )
+    return register_outputs(root, generated, descriptors)
+
+
+def register_outputs(root, generated, descriptors):
+    """Seal generated provider files and the family indexes that register them."""
     for family, path in FAMILY_INDEXES.items():
         index = json.loads((root / path).read_bytes())
         index["spell_imports"] = descriptors.get(family, [])
@@ -2385,6 +2546,10 @@ def _outputs(
     }
     manifest = json.loads((root / "content/manifest.json").read_bytes())
     managed = {row["path"] for row in manifest["managed_files"]} | set(generated)
+    # Item shards can be renamed when their record range grows.
+    item_index = json.loads(generated[FAMILY_INDEXES["Item"]])
+    managed = {path for path in managed if not path.startswith("content/items/definitions/items-")}
+    managed.update(item_index["shards"])
     manifest["managed_files"] = [{"path": path} for path in sorted(managed)]
     manifest["spell_import"] = registration
     generated["content/manifest.json"] = encoded(manifest, registry=True)
@@ -2394,17 +2559,97 @@ def _outputs(
     return generated
 
 
+def w4_rootthing_outputs(root):
+    """Refresh the W4 and Cradle bodies and their dependent native pins."""
+    sys.path.insert(0, str(root / "tools/content-schema/native-gameplay"))
+    import cradle_item_profiles
+    import srx1_profile_updates
+    import w4_content
+    from build_full_spell_artifact import LIMITS, item_keys
+    from native_profile_composition import read_starting_loadout_profiles, require_item_record_bound
+    from starting_loadout_profiles import FRAGMENT
+
+    manifest = json.loads((root / NATIVE_MANIFEST).read_bytes())
+    registry = json.loads((root / "content/manifest.json").read_bytes())
+    descriptors = registry["spell_import"]["collections"]
+    generated = {}
+    item_path = spell_import.PROVIDER_DESTINATIONS["item_profiles"]
+    creature_path = spell_import.PROVIDER_DESTINATIONS["creature_profiles"]
+    items = json.loads((root / item_path).read_bytes())
+    creatures = json.loads((root / creature_path).read_bytes())
+    w4_content.admit_rootthings(root, items, provider_order)
+    w4_content.bind_native(root, creatures, rootthings_only=True)
+    generated[item_path] = spell_import.canonical_bytes(items)
+    generated[creature_path] = spell_import.canonical_bytes(creatures)
+    generated[NATIVE_MANIFEST] = spell_import.canonical_bytes(manifest)
+    cradle_item_profiles.admit(
+        root, generated, item_path, NATIVE_MANIFEST, provider_order, spell_import.canonical_bytes
+    )
+    manifest = json.loads(generated[NATIVE_MANIFEST])
+
+    updates_path = srx1_profile_updates.PATH
+    update_bytes = (root / updates_path).read_bytes()
+    if hashlib.sha256(update_bytes).hexdigest() != manifest["item_profile_updates"]["sha256"]:
+        raise ValueError("W4 Item updates pin does not match the retained supplement")
+    updates = json.loads(update_bytes)
+    item_base = json.loads(generated[item_path])
+    base_definitions = {
+        row["production_definition"]["production_key"]: row["production_definition"]
+        for row in item_base["records"]
+    }
+    for row in updates["records"]:
+        definition = row["production_definition"]
+        if base_definitions.get(definition["production_key"], definition) != definition:
+            raise ValueError("W4 Item update changes definition identity")
+    require_item_record_bound(item_base, updates, read_starting_loadout_profiles(root, manifest))
+    updates["base_sha256"] = manifest["item_profiles"]["sha256"]
+    generated[updates_path] = srx1_profile_updates.encode_updates(updates)
+    manifest["item_profile_updates"]["sha256"] = hashlib.sha256(generated[updates_path]).hexdigest()
+    for key, family, path in (
+        ("item_profiles", "Item", item_path),
+        ("creature_profiles", "Creature", creature_path),
+    ):
+        digest = hashlib.sha256(generated[path]).hexdigest()
+        manifest[key]["sha256"] = digest
+        (entry,) = [record for record in descriptors[family] if record["path"] == path]
+        entry.update(sha256=digest, record_count=len(json.loads(generated[path])["records"]))
+    generated[NATIVE_MANIFEST] = spell_import.canonical_bytes(manifest)
+    generated[FRAGMENT] = (root / FRAGMENT).read_bytes()
+    refresh_registered_loot(root, generated)
+    keys_path = REPOSITORY_PINS["item_keys"]
+    keys = item_keys(root / "content/items/definitions")
+    if len(keys) > LIMITS["item_keys"]:
+        raise ValueError("Native input exceeds bounded provider size: item_keys")
+    canonical_revisions = dict(json.loads(keys)["records"])
+    for row in item_base["records"]:
+        definition = row["production_definition"]
+        if canonical_revisions.get(definition["production_key"]) != definition["revision_ref"]:
+            raise ValueError(f"Missing canonical Item identity: {definition}")
+    generated[keys_path] = keys
+    manifest = json.loads(generated[NATIVE_MANIFEST])
+    manifest["item_keys"]["sha256"] = hashlib.sha256(keys).hexdigest()
+    generated[NATIVE_MANIFEST] = spell_import.canonical_bytes(manifest)
+    return register_outputs(root, generated, descriptors)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--finalise-items", action="store_true")
+    parser.add_argument(
+        "--w4-rootthings",
+        action="store_true",
+        help="refresh the W4 Rootthing native corpses and their registry pins",
+    )
     args = parser.parse_args()
     if args.finalise_items:
+        if args.w4_rootthings:
+            parser.error("--w4-rootthings cannot be used with --finalise-items")
         from world_project_v2_to_tree import main as finalise
 
         return finalise(register_only=True)
-    generated = outputs()
+    generated = w4_rootthing_outputs(ROOT) if args.w4_rootthings else outputs()
     if args.check:
         drift = [
             path
@@ -2413,6 +2658,8 @@ def main() -> int:
         ]
         if drift:
             raise SystemExit("Spell import drift: " + ", ".join(drift))
+        if args.w4_rootthings:
+            return 0
         # Native Forge Content and its immutable SQL admission must agree.
         import forge_sql_admission
 

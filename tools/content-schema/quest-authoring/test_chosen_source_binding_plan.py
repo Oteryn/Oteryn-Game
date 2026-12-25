@@ -29,6 +29,14 @@ REGISTERED_TALK_STAGES = {(key, "s1") for key in REGISTERED_TALK_QUESTS} | {
     ("oteryn:quest.authored.child_of_destiny_quest", "s1"),
     ("oteryn:quest.authored.child_of_destiny_quest", "s5"),
     ("oteryn:quest.authored.make_believe_quest", "s1"),
+    # q115 train 2 registers native talk for 20 Years a Cook, Make Believe and Shards.
+    ("oteryn:quest.authored.20_years_a_cook_quest", "s1"),
+    ("oteryn:quest.authored.20_years_a_cook_quest", "s2"),
+    ("oteryn:quest.authored.make_believe_quest", "s3"),
+    ("oteryn:quest.authored.make_believe_quest", "s5"),
+    ("oteryn:quest.authored.shards_of_a_broken_moon_quest", "s1"),
+    ("oteryn:quest.authored.shards_of_a_broken_moon_quest", "s2"),
+    ("oteryn:quest.authored.shards_of_a_broken_moon_quest", "s5"),
     ("oteryn:quest.shadows_of_yalahar_quest", "s1"),
     ("oteryn:quest.the_shattered_isles_quest", "s1"),
     ("oteryn:quest.the_shattered_isles_quest", "s3"),
@@ -36,6 +44,8 @@ REGISTERED_TALK_STAGES = {(key, "s1") for key in REGISTERED_TALK_QUESTS} | {
     ("oteryn:quest.to_blind_the_enemy_quest", "s1"),
     ("oteryn:quest.authored.top_of_the_city_quest", "s1"),
     ("oteryn:quest.authored.top_of_the_city_quest", "s4"),
+    # q115 train 5 registers native talk for the Secret Service opening.
+    ("oteryn:quest.secret_service_quest", "s1"),
 } | {("oteryn:quest.pilgrimage_of_ashes", f"s{stage}") for stage in range(1, 8)}
 
 

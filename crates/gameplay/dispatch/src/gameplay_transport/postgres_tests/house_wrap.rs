@@ -35,6 +35,8 @@ const POSITION: [i32; 3] = [32310, 32804, 7];
 enum WrapFault {
     None,
     CommitRollback,
+    StatementRefusedOnce,
+    StatementFails,
     CommitAckLost,
     CommittedBeforeAclEdit,
     PreflightRead,
@@ -60,6 +62,16 @@ fn house_wrap_catalogue_matches_clicked_handle_postgres() -> TestResult {
 #[test]
 fn house_wrap_commit_rollback_returns_refusal_and_allows_next_wrap() -> TestResult {
     run_wrap_case(false, false, WrapFault::CommitRollback)
+}
+
+#[test]
+fn house_wrap_repeats_a_statement_another_lock_refused_postgres() -> TestResult {
+    run_wrap_case(false, false, WrapFault::StatementRefusedOnce)
+}
+
+#[test]
+fn house_wrap_failed_statement_returns_refusal_and_keeps_the_session_postgres() -> TestResult {
+    run_wrap_case(false, false, WrapFault::StatementFails)
 }
 
 #[test]
@@ -517,6 +529,65 @@ async fn scenario(
     }
     if matches!(fault, WrapFault::ContendedReceipt) {
         return Box::pin(wrap_while_receipt_contended(h, &owner, admitted, request)).await;
+    }
+    if matches!(
+        fault,
+        WrapFault::StatementRefusedOnce | WrapFault::StatementFails
+    ) {
+        // A sequence keeps its value when the refused attempt rolls back.
+        sqlx::raw_sql(
+            "CREATE SEQUENCE wrap_statement_attempt;
+             CREATE FUNCTION wrap_statement_fault() RETURNS trigger LANGUAGE plpgsql AS
+             $$ BEGIN
+                IF TG_ARGV[0] = '23514' THEN
+                    PERFORM nextval('wrap_statement_attempt');
+                    RAISE EXCEPTION 'wrap statement failed' USING ERRCODE = '23514';
+                END IF;
+                IF nextval('wrap_statement_attempt') = 1 THEN
+                    RAISE EXCEPTION 'could not obtain lock' USING ERRCODE = '55P03';
+                END IF;
+                RETURN NEW;
+             END $$;",
+        )
+        .execute(&h.pool)
+        .await?;
+        let refused_once = matches!(fault, WrapFault::StatementRefusedOnce);
+        sqlx::raw_sql(if refused_once {
+            "CREATE TRIGGER wrap_statement_fault BEFORE INSERT ON game_house_furniture_wrap_receipts
+             FOR EACH ROW EXECUTE FUNCTION wrap_statement_fault('55P03')"
+        } else {
+            "CREATE TRIGGER wrap_statement_fault BEFORE INSERT ON game_house_furniture_wrap_receipts
+             FOR EACH ROW EXECUTE FUNCTION wrap_statement_fault('23514')"
+        })
+        .execute(&h.pool)
+        .await?;
+        let first = exchange(&owner, &mut admitted, 1, request).await;
+        sqlx::query("DROP TRIGGER wrap_statement_fault ON game_house_furniture_wrap_receipts")
+            .execute(&h.pool)
+            .await?;
+        let attempts: i64 = sqlx::query_scalar("SELECT last_value FROM wrap_statement_attempt")
+            .fetch_one(&h.pool)
+            .await?;
+        if refused_once {
+            assert_eq!(first?, (CommandStatus::Accepted, wire::Reply::Committed(2)));
+            assert_eq!(attempts, 2, "the refused statement is repeated once");
+        } else {
+            assert_custody(h, "oteryn:item.tibia.i6355", true).await?;
+            assert_eq!(
+                first?,
+                (
+                    CommandStatus::Rejected,
+                    wire::Reply::Refused(wire::Refusal::Stale)
+                )
+            );
+            assert_eq!(attempts, 1, "a failure that cannot pass is not repeated");
+            assert!(owner.states.command_ingress.resumable(&admitted));
+            assert_eq!(
+                exchange(&owner, &mut admitted, 2, request).await?,
+                (CommandStatus::Accepted, wire::Reply::Committed(2))
+            );
+        }
+        return assert_custody(h, "oteryn:item.tibia.i6371", false).await;
     }
     if matches!(fault, WrapFault::CommitRollback) {
         sqlx::raw_sql(
@@ -1135,16 +1206,16 @@ async fn resume_lost_wrap(
     };
     assert_custody(h, key, in_house).await?;
     h.root.await_ready().await?;
+    if committed {
+        // The management receipt needs the session while it is still active.
+        edit_wrap_guest_list(h, &admitted, command + 1, request.acl_revision).await?;
+    }
     assert_eq!(
         owner
             .lose_control(admitted, std::time::Duration::ZERO, None)
             .await,
         ControlLossResult::Recorded
     );
-
-    if committed {
-        edit_wrap_guest_list(h, &admitted, command + 1, request.acl_revision).await?;
-    }
     if committed || matches!(fault, WrapFault::CommitAckLost) {
         let armed = Arc::new(AtomicBool::new(true));
         assert_eq!(
@@ -1518,12 +1589,43 @@ async fn house_cask(owner:&ComposedFreshAdmission<'_, '_, '_>,h:&Harness,mut adm
     }
     let command=|id|crate::gameplay_transport::connection::UseCommand{game_session_id:admitted.game_session_id,command_id:id,item_fence:admitted.item_fence};
     let actor=admitted.runtime_actor.ok_or("House actor")?;
+    let feet = {
+        let runtime = owner.runtime.lock().await;
+        let position = runtime.house_actor_state(actor, admitted.game_session_id).map_err(debug)?.position;
+        [position.x, position.y, i32::from(position.floor)].map(i32::to_be_bytes).concat()
+    };
+    assert_ne!(feet, position, "the dispenser is beside the actor");
     let first=owner.use_dispenser_action(actor,command(6),intent.clone(),Some(ItemKey::Instance(id(71))),Some(ItemKey::Instance(id(80)))).await.map_err(|_|"House first use unknown")?.ok_or("House dispenser production route")?;
     assert_eq!(first.disposition,UseDisposition::Committed);
     assert_eq!(sqlx::query_scalar::<_,i32>("SELECT charges FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(80).as_slice()).fetch_one(&h.pool).await?,1);
+    // Crystal cask_and_kegs.lua:47-53: a full backpack drops the potions at the actor.
+    let backpack = id(70);
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+    sqlx::query("WITH bag AS (
+          SELECT b.* FROM game_item_container_slots b WHERE b.item_instance_id=encode($1,'hex')::uuid
+        ), added AS (
+          INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id)
+          SELECT game_character_uuid_v7(),bag.world_id,'Item','oteryn:item.tibia.i3031','definition-r1',1,1,game_character_uuid_v7()
+          FROM bag,generate_series(1,20-(SELECT count(*) FROM game_item_container_entries e WHERE e.parent_item_instance_id=bag.item_instance_id))
+          RETURNING item_instance_id
+        )
+        INSERT INTO game_item_container_entries(character_id,world_id,parent_item_instance_id,item_instance_id,placement_ordinal,placed_transaction_id)
+        SELECT bag.character_id,bag.world_id,bag.item_instance_id,added.item_instance_id,100+row_number() OVER (ORDER BY added.item_instance_id),game_character_uuid_v7()
+        FROM bag,added")
+        .bind(backpack.as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_item_container_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid")
+        .bind(backpack.as_slice()).fetch_one(&h.pool).await?,20);
     let actor=admitted.runtime_actor.ok_or("House actor")?;
     let last=owner.use_dispenser_action(actor,command(7),intent.clone(),Some(ItemKey::Instance(id(72))),Some(ItemKey::Instance(id(80)))).await.map_err(|_|"House last use unknown")?.ok_or("House exhaustion route")?;
     assert_eq!(last.disposition,UseDisposition::Committed);
+    let placement: (i64, String, Vec<u8>, Vec<u8>) = sqlx::query_as("SELECT i.quantity,h.house_key,h.spatial_position,uuid_send(p.reclaim_subject_character_id)
+        FROM game_item_instances i JOIN game_item_house_interior_locations h USING(item_instance_id)
+        JOIN game_item_house_reclaim_provenance p USING(item_instance_id)
+        WHERE i.definition_production_key='oteryn:item.tibia.i236' AND i.lifecycle=1")
+        .fetch_one(&h.pool).await?;
+    assert_eq!(placement, (1, HOUSE.into(), feet.clone(), id(41).to_vec()));
     let item:(i64,i16)=sqlx::query_as("SELECT quantity,lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(80).as_slice()).fetch_one(&h.pool).await?;
     assert_eq!(item,(0,2));
     assert_eq!(sqlx::query_scalar::<_,i64>("SELECT (SELECT count(*) FROM game_item_house_interior_locations WHERE item_instance_id=encode($1,'hex')::uuid)+(SELECT count(*) FROM game_item_house_reclaim_provenance WHERE item_instance_id=encode($1,'hex')::uuid)").bind(id(80).as_slice()).fetch_one(&h.pool).await?,0);
@@ -1534,6 +1636,59 @@ async fn house_cask(owner:&ComposedFreshAdmission<'_, '_, '_>,h:&Harness,mut adm
         assert_eq!(replay.disposition,UseDisposition::Committed);
     }
     assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_item_consume_transform_records WHERE recipe='oteryn:dispenser.fill'").fetch_one(&h.pool).await?,2);
+    move_house_overflow(owner, h, admitted, feet, position).await
+}
+
+/// The overflow stays an ordinary House item: its owner can move it on the floor.
+async fn move_house_overflow(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    admitted: AdmittedSession,
+    feet: Vec<u8>,
+    destination: Vec<u8>,
+) -> TestResult {
+    use crate::durability::house_interior::{HouseItemAction, HouseItemOutcome, HouseItemRequest};
+    let fence = admitted.item_fence.ok_or("House inventory fence")?;
+    let (item, placement): (Vec<u8>, Vec<u8>) = sqlx::query_as(
+        "SELECT uuid_send(i.item_instance_id),uuid_send(h.placed_transaction_id)
+         FROM game_item_instances i JOIN game_item_house_interior_locations h USING(item_instance_id)
+         WHERE i.definition_production_key='oteryn:item.tibia.i236' AND h.spatial_position=$1",
+    )
+    .bind(feet)
+    .fetch_one(&h.pool)
+    .await?;
+    let item = <[u8; 16]>::try_from(item.as_slice())?;
+    let request = HouseItemRequest {
+        command: crate::foundation::CommandRef::new(
+            fence.game_session_id,
+            crate::foundation::CommandId::new(902).map_err(debug)?,
+        ),
+        house: HouseId::new(admitted.world_id, HOUSE).ok_or("House")?,
+        item_instance_id: item,
+        action: HouseItemAction::TileMove {
+            placement: placement.as_slice().try_into()?,
+            provenance_revision: 1,
+            position: destination.clone(),
+        },
+        expected_acl_revision: 1,
+        expected_guild_revisions: None,
+        backpack: None,
+        content_revision: "content-1".into(),
+        ruleset_revision: "ruleset-1".into(),
+        sim_revision: "sim-1".into(),
+    };
+    let frozen = owner.root.freeze_house_item(owner.character, owner.holder, fence, request).await.map_err(debug)?;
+    assert!(matches!(
+        owner.root.commit_house_item(owner.character, owner.holder, fence, &frozen).await.map_err(debug)?,
+        HouseItemOutcome::Committed(_)
+    ));
+    let stored: Vec<u8> = sqlx::query_scalar(
+        "SELECT spatial_position FROM game_item_house_interior_locations WHERE item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(item.as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(stored, destination);
     Ok(())
 }
 

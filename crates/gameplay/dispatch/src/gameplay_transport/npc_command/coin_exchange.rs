@@ -12,6 +12,7 @@ enum Topic {
     Amount(CoinExchange),
     Confirm(CoinExchange, u64),
 }
+#[derive(Clone)]
 pub(super) struct Pending {
     topic: Topic,
     context: (u64, u64, String),
@@ -22,7 +23,8 @@ pub(super) struct Pending {
 }
 pub(super) enum Step {
     Reply(String),
-    Exchange(CoinExchangeRequest),
+    /// The confirmed exchange, and its quote for a refusal that sent nothing.
+    Exchange(Box<(CoinExchangeRequest, Pending)>),
 }
 // Canary MsgContains uses a non-alphanumeric boundary on each side of the keyword.
 fn contains_keyword(text: &str, keyword: &str) -> bool {
@@ -184,15 +186,18 @@ pub(super) fn prepare(
             }
             Topic::Confirm(exchange, amount) => {
                 return Some(if contains_keyword(&text, "yes") {
-                    Step::Exchange(CoinExchangeRequest {
-                        exchange,
-                        amount,
-                        npc_identity: intent.npc_actor.identity,
-                        npc_generation: intent.npc_actor.generation,
-                        npc_key: context.2,
-                        catalogue_revision: context.0,
-                        conversation_revision: context.1,
-                    })
+                    Step::Exchange(Box::new((
+                        CoinExchangeRequest {
+                            exchange,
+                            amount,
+                            npc_identity: intent.npc_actor.identity,
+                            npc_generation: intent.npc_actor.generation,
+                            npc_key: context.2,
+                            catalogue_revision: context.0,
+                            conversation_revision: context.1,
+                        },
+                        pending,
+                    )))
                 } else {
                     Step::Reply(CANCEL.into())
                 });
@@ -227,11 +232,12 @@ pub(super) async fn apply(
 ) -> NpcTalkOutcome {
     match step {
         Step::Reply(line) => NpcConversations::bank_reply(&intent, line),
-        Step::Exchange(request) => {
+        Step::Exchange(confirmed) => {
             let Some(permit) = permit else {
-                return held_bank_outcome();
+                // Nothing was sent without the lane.
+                return NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
             };
-            execute(admission, actor, command, Some(request), permit)
+            execute(admission, actor, command, Some(*confirmed), permit)
                 .await
                 .unwrap_or_else(held_bank_outcome)
         }
@@ -252,9 +258,10 @@ async fn execute(
     admission: &super::super::ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     command: super::super::connection::UseCommand,
-    request: Option<CoinExchangeRequest>,
+    confirmed: Option<(CoinExchangeRequest, Pending)>,
     permit: &SpellLanePermit,
 ) -> Option<NpcTalkOutcome> {
+    let (request, quote) = confirmed.unzip();
     let fence = match command.item_fence {
         Some(fence) => fence,
         None => return Some(held_bank_outcome()),
@@ -298,6 +305,13 @@ async fn execute(
             return Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected));
         }
     }
+    let quoted_context = request.as_ref().map(|request| {
+        (
+            request.catalogue_revision,
+            request.conversation_revision,
+            request.npc_key.clone(),
+        )
+    });
     let request_was_fresh = request.is_some();
     if request_was_fresh
         && !admission.bind_use_receipt_owner(
@@ -309,7 +323,7 @@ async fn execute(
     {
         return Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected));
     }
-    let accepting = request.is_some();
+    drop(runtime);
     let result = admission
         .root
         .exchange_carried_coins(
@@ -329,6 +343,22 @@ async fn execute(
         Ok(None) => None,
         Err(error) if request_was_fresh && !error.issued => {
             super::super::command_write::record_prewrite_read_error(&error.error);
+            if error.error.is_holder_unavailable()
+                && let Some(quote) = quote
+            {
+                let intent = NpcTalkIntent {
+                    npc_actor: quote.npc,
+                    text: String::new(),
+                };
+                return Some(super::busy(
+                    admission,
+                    command,
+                    &intent,
+                    error.error,
+                    "coin_exchange",
+                    |state| state.exchange = Some(quote),
+                ));
+            }
             Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected))
         }
         Err(error)
@@ -343,7 +373,15 @@ async fn execute(
         }
         Err(_) => Some(held_bank_outcome()),
         Ok(Some(receipt)) => {
-            if accepting {
+            let (runtime, spells) = admission.runtime_with_spell_states().await;
+            if fence.game_session_id != command.game_session_id
+                || !super::super::composed_admission::current_item_actor(
+                    &runtime, &spells, actor, fence,
+                )
+            {
+                return Some(held_bank_outcome());
+            }
+            if request_was_fresh {
                 admission
                     .states
                     .npc_conversations
@@ -366,7 +404,7 @@ async fn execute(
                     command.game_session_id,
                     &intent,
                 )
-                .is_some();
+                .is_some_and(|context| quoted_context.is_none_or(|quoted| context == quoted));
             let mut outcome = NpcConversations::bank_reply(&intent, receipt.line);
             outcome.inventory_changed = receipt.changed;
             if !current && let Some(conversation) = outcome.conversation.as_mut() {

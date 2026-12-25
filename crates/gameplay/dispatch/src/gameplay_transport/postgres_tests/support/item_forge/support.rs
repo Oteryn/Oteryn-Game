@@ -83,6 +83,21 @@ pub(in super::super) fn forge_world(
     pin: &NativeEntryContentPin,
     native: &crate::content::native_gameplay::NativeGameplayState,
 ) -> TestResult<(ChannelContentPin, NativeEntryMovementCells)> {
+    let (channel_pin, cells, _) = forge_release(pin, native, false)?;
+    Ok((channel_pin, cells))
+}
+
+/// The same Forge bundle with its release evidence. `next` is another map release with the
+/// same tiles: only its content revision, and so its digest and map revision, differ.
+pub(in super::super) fn forge_release(
+    pin: &NativeEntryContentPin,
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    next: bool,
+) -> TestResult<(
+    ChannelContentPin,
+    NativeEntryMovementCells,
+    super::super::world_cutover_fixtures::Release,
+)> {
     let index = native.item_index().ok_or("item index")?;
     let item = |key| {
         index
@@ -91,10 +106,19 @@ pub(in super::super) fn forge_world(
             .map(|reference| (key, reference.get() - 1))
             .ok_or("fixture item definition")
     };
-    let (bytes, bundle) = boot::tests::bundle_with_item_ids(
+    let (mut bytes, mut bundle) = boot::tests::bundle_with_item_ids(
         item(FORGE_KEY)?,
         item("oteryn:item.tibia.i3031")?,
     );
+    if next {
+        let mut data = oteryn_world_bundle::bundle::read(&bytes)?;
+        data.manifest.identity.content_revision = "rev-2".into();
+        bytes =
+            oteryn_world_bundle::writer::write(&data.manifest, &data.sectors, &Default::default())?;
+        bundle.digest = oteryn_world_bundle::bundle::read(&bytes)?.digest;
+        bundle.content_revision = "rev-2".into();
+    }
+    let release = super::super::world_cutover_fixtures::Release::new(&bytes, bundle.digest)?;
     let start = TilePos {
         x: 7,
         y: 0,
@@ -126,7 +150,7 @@ pub(in super::super) fn forge_world(
         world.map_revision_digest(),
         (i32::from(start.x), i32::from(start.y), -i16::from(start.floor)),
     );
-    Ok((channel_pin, cells))
+    Ok((channel_pin, cells, release))
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -135,8 +159,10 @@ pub(in super::super) enum Case {
     Conversions,
     CurrentDust,
     DustLimit,
+    DustProgression(u16),
     DustCap,
     Refusals,
+    BusyHolder,
     Fences,
     Concurrent,
     NoRoom,
@@ -144,13 +170,21 @@ pub(in super::super) enum Case {
     Nested,
     HistoryBound,
     RevisionChanged,
+    RevisionChangedAfterCommit,
+    WorldCutoverAfterCommit,
     DustStageChanged,
     SqlGuards,
     LegacyBudget,
     LegacyLogin,
     Integrity,
+    Chest(Operation),
+    ChestFull { failed_roll: bool },
+    ChestScheduledInputs,
+    ChestGuards(Operation),
     CoreRefusal,
     MixedFee(crate::durability::character_forge_dust::ForgeCommitPhase),
+    TransferFee { carried: i64, bank: i64 },
+    FailureThenSuccess,
     Items(Operation),
 }
 
@@ -159,11 +193,6 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
         let h = Harness::create_with_admission_seed(admin, "item_forge", true, false).await?;
         super::super::reset();
         prepare_current_session(&h).await?;
-        sqlx::query(
-            "INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT DO NOTHING",
-        )
-        .execute(&h.pool)
-        .await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -207,6 +236,10 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
                 .current_session_at(deps.admitted.game_session_id)
                 .await?
                 .0;
+        let preview = matches!(
+            case,
+            Case::Preview | Case::Items(Operation::Transfer) | Case::TransferFee { .. }
+        );
         deps.runtime
             .lock()
             .await
@@ -224,12 +257,19 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             .bind(generation.identity().server_artifact_digest().as_slice()).bind(generation.identity().client_artifact_digest().as_slice()).bind(frame_digest.as_slice()).execute(&h.pool).await?;
         item_look_fixtures::seed_main_backpack(&h, &[]).await?;
         let (dust, limit) = match case {
-            Case::Preview
-            | Case::Items(_)
+            Case::Preview => (300, 300),
+            Case::FailureThenSuccess => (200, 200),
+            Case::Items(_)
+            | Case::Chest(_)
+            | Case::ChestFull { .. }
+            | Case::ChestScheduledInputs
+            | Case::ChestGuards(_)
             | Case::Integrity
             | Case::CoreRefusal
-            | Case::MixedFee(_) => (1000, 1000),
-            Case::Refusals => (59, 100),
+            | Case::MixedFee(_)
+            | Case::TransferFee { .. } => (1000, 1000),
+            Case::Refusals | Case::BusyHolder => (59, 100),
+            Case::DustProgression(limit) => (i64::from(limit), limit),
             Case::DustCap => {
                 let max = crate::domain::forge_dust::DustLimit::from_upgrade_count(
                     crate::domain::forge_dust::DUST_LIMIT_UPGRADES_MAX,
@@ -249,7 +289,7 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             &[4, 6, 12, 14, 152],
         )
         .ok_or("forge capabilities")?;
-        if matches!(case, Case::Preview) {
+        if preview {
             assert!(
                 admitted.continuity.selected_capabilities.contains(152),
                 "Preview fixture must negotiate152"
@@ -270,14 +310,17 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
                 "Preview fixture requires its active pinned item index"
             );
         }
-        if matches!(
-            case,
-            Case::Preview
-                | Case::RevisionChanged
-                | Case::DustStageChanged
-                | Case::LegacyBudget
-                | Case::LegacyLogin
-        ) {
+        if preview
+            || matches!(
+                case,
+                Case::RevisionChanged
+                    | Case::RevisionChangedAfterCommit
+                    | Case::WorldCutoverAfterCommit
+                    | Case::DustStageChanged
+                    | Case::LegacyBudget
+                    | Case::LegacyLogin
+            )
+        {
             let gameplay = owner
                 .current_quest_fence(admitted.game_session_id)
                 .await
@@ -299,8 +342,12 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             }
             Case::Conversions => super::conversions(&h, &owner, &mut admitted).await?,
             Case::DustLimit => super::dust_limit(&h, &owner, &mut admitted).await?,
+            Case::DustProgression(limit) => {
+                super::dust_progression(&h, &owner, &mut admitted, limit).await?
+            }
             Case::DustCap => super::dust_cap(&h, &owner, &mut admitted).await?,
             Case::Refusals => super::refusals(&h, &owner, &mut admitted).await?,
+            Case::BusyHolder => super::busy_holder(&h, &owner, &mut admitted).await?,
             Case::Fences => super::fences(&h, &owner, &mut admitted).await?,
             Case::Concurrent => super::concurrent(&h, &owner, &mut admitted).await?,
             Case::NoRoom => super::no_room(&h, &owner, &mut admitted).await?,
@@ -312,6 +359,24 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             Case::RevisionChanged => {
                 super::revision_and_guards::revision_changed(&h, &owner, &deps, &mut admitted)
                     .await?
+            }
+            Case::RevisionChangedAfterCommit => {
+                super::revision_and_guards::revision_changed_after_commit(
+                    &h,
+                    &owner,
+                    &mut admitted,
+                    false,
+                )
+                .await?
+            }
+            Case::WorldCutoverAfterCommit => {
+                super::revision_and_guards::revision_changed_after_commit(
+                    &h,
+                    &owner,
+                    &mut admitted,
+                    true,
+                )
+                .await?
             }
             Case::DustStageChanged => {
                 super::revision_and_guards::dust_stage_changed(&h, &owner, &deps, &mut admitted)
@@ -330,12 +395,50 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
                 super::super::item_forge_fusion_fixtures::exercise(operation, &h, &owner, &mut admitted)
                     .await?
             }
+            Case::Chest(operation) => {
+                super::super::item_forge_fusion_fixtures::chest_case(
+                    operation,
+                    &h,
+                    &owner,
+                    &mut admitted,
+                )
+                .await?
+            }
+            Case::ChestFull { failed_roll } => {
+                super::super::item_forge_fusion_fixtures::full_inventory(
+                    &h,
+                    &owner,
+                    &mut admitted,
+                    failed_roll,
+                )
+                .await?
+            }
+            Case::ChestScheduledInputs => {
+                super::super::item_forge_fusion_fixtures::scheduled_inputs(
+                    &h,
+                    &owner,
+                    &mut admitted,
+                )
+                .await?
+            }
+            Case::ChestGuards(operation) => {
+                super::super::item_forge_integrity_fixtures::chest_guards(&h, &admitted, operation)
+                    .await?
+            }
             Case::Integrity => {
                 super::super::item_forge_integrity_fixtures::exercise(&h, &owner, &mut admitted).await?
             }
             Case::CoreRefusal => {
                 super::super::item_forge_fusion_fixtures::insufficient_cores(&h, &owner, &mut admitted)
                     .await?
+            }
+            Case::TransferFee { carried, bank } => {
+                super::super::item_forge_fusion_fixtures::fee::transfer(&h, &owner, &mut admitted, carried, bank).await?;
+            }
+            Case::FailureThenSuccess => {
+                super::super::item_forge_fusion_fixtures::fee::failure_then_success(
+                    &h, &owner, admitted,
+                ).await?
             }
             Case::MixedFee(phase) => {
                 super::super::item_forge_fusion_fixtures::fee::exercise(&h, &owner, &mut admitted, phase)
@@ -562,6 +665,9 @@ pub(in super::super) fn server_end_summary(end: &ConnectionEnd) -> String {
         }
         ConnectionEnd::AdmittedThenDisconnected(admitted) => {
             ("admitted then disconnected".to_owned(), Some(admitted))
+        }
+        ConnectionEnd::AdmittedThenFrameReadFailed(admitted, error) => {
+            (format!("admitted then frame read failed: {error:?}"), Some(admitted))
         }
         ConnectionEnd::AdmittedThenControlLost(admitted) => {
             ("admitted then control lost".to_owned(), Some(admitted))

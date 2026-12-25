@@ -357,7 +357,7 @@ fn navigation_controls(
         .id();
     commands.entity(panel).add_child(buttons);
     let float = art::fixed(commands, &skins.font, "minimap-float", Vec2::splat(20.));
-    commands.entity(float).insert((
+    commands.entity(float).try_insert((
         Name::new("Minimap float"),
         bevy::ui_widgets::Button,
         super::hud_panes::float::FloatToggle(super::hud_panes::float::MINIMAP),
@@ -382,13 +382,13 @@ fn navigation_controls(
         let button = art::fixed(commands, &skins.font, key, Vec2::splat(20.));
         commands
             .entity(button)
-            .insert(bevy::ui_widgets::Button)
+            .try_insert(bevy::ui_widgets::Button)
             .observe(navigate);
         match action {
             Some(action) => commands
                 .entity(button)
-                .insert(NavigationControl { generation, action }),
-            None => commands.entity(button).insert(FullMap(generation)),
+                .try_insert(NavigationControl { generation, action }),
+            None => commands.entity(button).try_insert(FullMap(generation)),
         };
         commands.entity(buttons).add_child(button);
     }
@@ -511,7 +511,7 @@ fn shortcuts(
         }
     }
 }
-/// Places the layer knob at the shown floor: the deepest (-15) left, the highest (0) right.
+/// Places the layer knob at the shown floor: the deepest (15) left, the highest (0) right.
 #[derive(Component)]
 struct ClockLabel;
 fn camera_label(
@@ -529,7 +529,7 @@ fn camera_label(
         }
     }
     let (_, _, floor, _, _) = play.view.minimap_camera();
-    let left = px(f32::from((floor + 15).clamp(0, 15)) * (ROSE - 5.) / 15.);
+    let left = px(f32::from((15 - floor).clamp(0, 15)) * (ROSE - 5.) / 15.);
     for mut node in &mut knobs {
         if node.left != left {
             node.left = left;

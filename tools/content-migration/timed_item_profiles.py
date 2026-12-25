@@ -49,8 +49,18 @@ PLASMA = {
 }
 PRISMATIC = 16114
 ARBOREAL = 39186
+# The Rookie Guard: Hyacinth grants the carried Star Ring (Crystal 201189f8 hyacinth.lua:133).
+# Pinned Canary 04b83b51 items.xml:30620-30646 (the donor read below; the TIMED packet
+# already carries both rows): 12669 stopduration, transformequipto 12670; 12670
+# duration 600, transformdeequipto 12669, decayTo 0, and no regeneration attribute.
+STAR_RING = 12669
 PLASMA_EXPIRY_UPDATES = {base: worn for base, worn in PLASMA.items() if base not in PLASMA_PAIRS}
-EQUIP_EXPIRY_PAIRS = {PRISMATIC: 16264, **PLASMA_EXPIRY_UPDATES, ARBOREAL: 39187}
+EQUIP_EXPIRY_PAIRS = {
+    PRISMATIC: 16264,
+    **PLASMA_EXPIRY_UPDATES,
+    ARBOREAL: 39187,
+    STAR_RING: 12670,
+}
 
 
 def known(value):
@@ -196,6 +206,12 @@ def equip_expiry_updates(root, records, pairs=EQUIP_EXPIRY_PAIRS):
         if worn_id not in existing:
             for group in ("equipment", "stack", "container", "physical"):
                 worn_semantics[group] = copy.deepcopy(base_semantics[group])
+            if base_id == STAR_RING and worn_semantics.get("classification") == known({
+                "item_type": {"state": "NOT_APPLICABLE"},
+                "capabilities": {"state": "UNKNOWN"},
+            }):
+                # The existing Star Ring overlay carries no classification claim.
+                worn_semantics.pop("classification")
         if base_id in PLASMA:
             _, modifiers = canary_modifiers(
                 {key: value for key, value in attrs.items() if key not in REGENERATION}

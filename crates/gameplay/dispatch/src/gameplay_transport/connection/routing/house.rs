@@ -12,7 +12,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     command: ClientCommandView<'_>,
 ) -> Dispatch {
     use oteryn_protocol_oteryn::house as wire;
-    let selected = admitted.continuity.selected_capabilities.as_slice();
+    let selected = &admitted.continuity.selected_capabilities.to_vec();
     let include_kind = selected.contains(&wire::CAPABILITY_GUILDHALL_V1);
     let use_command = UseCommand {
         game_session_id: admitted.game_session_id,
@@ -99,7 +99,7 @@ pub(in super::super) async fn guild_acl<A: FreshAdmissionAuthority>(
     command: ClientCommandView<'_>,
 ) -> Dispatch {
     use oteryn_protocol_oteryn::house as wire;
-    let selected = admitted.continuity.selected_capabilities.as_slice();
+    let selected = &admitted.continuity.selected_capabilities.to_vec();
     let rejected =
         |reason| Dispatch::House(Some(transport::house_intent::rejected(selected, reason)));
     let Ok(intent) = wire::decode_house_guild_acl(command.payload) else {

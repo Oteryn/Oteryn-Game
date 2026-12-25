@@ -8,19 +8,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn admit_promotion(
         &self,
         session: GameSessionId,
+        admission_fence: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
     ) -> Result<(), AdmissionRefusal> {
         use crate::durability::DurabilityError;
         use crate::durability::character_progression::CharacterProgressionError;
         let budget = AdmissionRetryBudget::for_root(&session, self.root);
         let promoted = match budget
             .retry_command_guard(async || {
-                let fence = self
-                    .current_quest_fence_durable(session)
-                    .await?
-                    .ok_or(DurabilityError::CommitRejected)?;
+                // Committed admission already carries the session and lease binding.
+                // The promotion transaction rechecks that exact binding before reading.
+                let fence = match admission_fence {
+                    Some(fence) if fence.game_session_id == session => fence,
+                    Some(_) => return Err(DurabilityError::CommitRejected),
+                    None => self
+                        .current_quest_fence_durable(session)
+                        .await?
+                        .ok_or(DurabilityError::CommitRejected)?
+                        .item_fence(),
+                };
                 let _slot = self.revision_sequencer.acquire(fence.character_id).await;
                 self.root
-                    .read_promotion_for_session(self.character, self.holder, fence.item_fence())
+                    .read_promotion_for_session(self.character, self.holder, fence)
                     .await
                     .map_err(|error| match error {
                         CharacterProgressionError::Unavailable(error) => error,
@@ -91,6 +99,10 @@ impl PremiumSessions {
         self.0
             .iter()
             .find_map(|(account, sessions)| sessions.contains(&session).then_some(*account))
+    }
+
+    pub(super) fn accounts(&self) -> impl Iterator<Item = [u8; 16]> + '_ {
+        self.0.keys().copied()
     }
 
     pub(super) fn promotion_snapshot(&self, session: GameSessionId) -> PromotionSnapshot {

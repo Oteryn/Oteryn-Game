@@ -144,6 +144,16 @@ def compact_item_record(row):
     return row
 
 
+def same_projected_record(existing, capture):
+    """Whether an admitted row is the capture after provider compaction."""
+    rows = [copy.deepcopy(existing), copy.deepcopy(capture)]
+    for row in rows:
+        compact_item_record(row)
+        row["attributes"].pop("always_on_top", None)
+        row["attributes"].pop("always_on_top_order", None)
+    return rows[0] == rows[1]
+
+
 def encode_updates(document):
     return (
         json.dumps(document, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
@@ -210,8 +220,10 @@ def coalesce_dispenser_top_order(document, source_records, house_overlay):
 def generate(
     root, generated, profile_path, manifest_path, order, canonical, *, draft=False
 ):
+    import crystal_item_decay
     import dispenser_item_profiles
     import equipment_eligibility
+    import foolish_item_profiles
     import house_decoration_actions
     import qengine_reward_item_profiles
     import srx1_potion_variants
@@ -244,6 +256,8 @@ def generate(
     house_decoration_actions.apply_top_order(
         original_document["records"], house_overlay
     )
+    for provider in (original_document, enriched):
+        foolish_item_profiles.admit(root, provider, order)
     # Qualify both provider versions after the source owners' exact comparisons
     # so updated records cannot restore unknown eligibility.
     eligibility = equipment_eligibility.load_facts(root)
@@ -274,6 +288,12 @@ def generate(
     add_radiant_loot_profiles(root, updates, order)
     if not updates or len(updates) > 128:
         raise ValueError("SRX1_ITEM_UPDATE_BOUNDS")
+    updates = with_condition_ring_updates(
+        root, original_document, updates, order, house_overlay, draft=draft
+    )
+    # Project xdecay after the specialized owners so their existing records
+    # keep their non-temporal facts, including those in the SRX-1 supplement.
+    crystal_item_decay.apply_to_providers(root, original_document, updates, order)
     # Ground-only decoration records can omit unknown field conditions.
     # Keep the separate source records used by exact policy witnesses intact.
     decoration_keys = {
@@ -307,9 +327,6 @@ def generate(
         base = compact_item_provider(original_document, canonical, exact_keys)
     if len(base) > MAX_ITEM_PROFILES:
         raise ValueError("SRX1_ITEM_PROVIDER_SIZE")
-    updates = with_condition_ring_updates(
-        root, original_document, updates, order, house_overlay, draft=draft
-    )
     if not updates or len(updates) > 128:
         raise ValueError("SRX1_ITEM_UPDATE_BOUNDS")
     document = {

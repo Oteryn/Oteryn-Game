@@ -128,7 +128,7 @@ pub(super) fn filtered(
             entry(
                 &mut rows,
                 "Next fights",
-                Some(Kind::Extra(Action::Page(after))),
+                (panel.fights.pending.is_none()).then_some(Kind::Extra(Action::Page(after))),
             );
         }
         return rows;
@@ -329,6 +329,27 @@ pub(super) fn shop_confirmation(
     }
 }
 
+pub(super) fn delivery_confirmation(
+    commands: &mut Commands,
+    skins: &Skins,
+    frame: Entity,
+    state: &State,
+    link: Option<&crate::play::PlayLink>,
+) {
+    let Some(chosen) = state.delivery else {
+        return;
+    };
+    let catalogue = link.map(|link| link.inspection_panel().catalogue);
+    let name = catalogue
+        .as_ref()
+        .and_then(|items| items.get(&chosen.item()))
+        .map(|item| item.name.as_str());
+    widget(commands, skins, frame, state, &chosen.prompt(name), None);
+    let confirm = Some(Kind::ConfirmDeliver);
+    widget(commands, skins, frame, state, "Confirm", confirm);
+    widget(commands, skins, frame, state, "Cancel", Some(Kind::Cancel));
+}
+
 pub(super) fn select_tab(link: &crate::play::PlayLink, state: &mut State, tab: Tab) {
     if state.tab == Tab::Weekly && tab != Tab::Weekly {
         link.market_cancel_open_book();
@@ -343,6 +364,5 @@ pub(super) fn select_tab(link: &crate::play::PlayLink, state: &mut State, tab: T
     state.fight_cursor = 0;
     state.restart_fights = false;
     state.confirm = false;
-    state.buy_talisman = false;
     state.dirty = true;
 }

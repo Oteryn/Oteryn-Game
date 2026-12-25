@@ -59,23 +59,46 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let runtime = self.runtime.lock().await;
             runtime.owner_fence().ok()?;
             let binding = runtime.binding();
-            let positioned: Vec<_> = runtime.positioned_actor_census().ok()?
-                .into_iter().filter_map(|(_, _, session)| session).collect();
-            (binding.runtime_scope(), binding.scope_generation().get(), positioned)
+            let positioned: Vec<_> = runtime
+                .positioned_player_census()
+                .ok()?
+                .into_iter()
+                .map(|(_, _, session)| session)
+                .collect();
+            (
+                binding.runtime_scope(),
+                binding.scope_generation().get(),
+                positioned,
+            )
         };
+        if self.states.arena_matches.poll_is_quiet(&positioned) {
+            return Some(Vec::new());
+        }
+        let read_at = std::time::Instant::now();
         let cursor = *self.states.arena_matches.relocation_cursor.lock().ok()?;
         let read = self.root.read_arena_projection_leases(
-            self.character, scope, generation, &positioned, cursor,
+            self.character,
+            scope,
+            generation,
+            &positioned,
+            cursor,
         );
         #[cfg(test)]
         let read = pause_poll_read(read);
         let (now_ms, leased) = read.await.ok()?;
+        if leased.is_empty()
+            && cursor.is_none()
+            && let Ok(mut quiet) = self.states.arena_matches.quiet.lock()
+        {
+            *quiet = Some((positioned, read_at));
+        }
         // Advance even when a row cannot be projected. An empty page starts
         // a new sweep so temporarily blocked rows still get retried.
         {
             let mut saved = self.states.arena_matches.relocation_cursor.lock().ok()?;
             if *saved == cursor {
-                *saved = leased.iter()
+                *saved = leased
+                    .iter()
                     .filter(|projection| projection.relocation_pending)
                     .map(|projection| projection.character)
                     .max_by_key(|character| *character.as_bytes());
@@ -85,17 +108,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         for projection in leased {
             let state = projection.state;
             let session = projection.session;
-            let live = self.states.arena_matches.live.lock().ok()?.get(&session).cloned();
-            if !projection.relocation_pending && live.as_ref().is_some_and(|current| current.state == state) {
+            let live = self
+                .states
+                .arena_matches
+                .live
+                .lock()
+                .ok()?
+                .get(&session)
+                .cloned();
+            if !projection.relocation_pending
+                && live.as_ref().is_some_and(|current| current.state == state)
+            {
                 continue;
             }
             let actor = {
                 let runtime = self.runtime.lock().await;
-                runtime.positioned_player_for_session(session).ok().flatten().map(|(actor, _)| actor)
+                runtime
+                    .positioned_player_for_session(session)
+                    .ok()
+                    .flatten()
+                    .map(|(actor, _)| actor)
             };
             let Some(actor) = actor else { continue };
-            let Some(permit) = self.optional_spell_lane_permit().await else { continue };
-            let Ok(Some(fence)) = self.current_quest_fence(session).await else { continue };
+            let Some(permit) = self.optional_spell_lane_permit().await else {
+                continue;
+            };
+            let Ok(Some(fence)) = self.current_quest_fence(session).await else {
+                continue;
+            };
             if fence.character_id != projection.character
                 || fence.runtime_scope != scope
                 || fence.scope_ownership_generation.get() != generation
@@ -109,12 +149,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             let state = if projection.relocation_pending {
-                let Ok(Some(rebound)) = self.root
-                    .prepare_arena_relocation(self.character, self.holder, fence, &state).await
-                else { continue };
+                let Ok(Some(rebound)) = self
+                    .root
+                    .prepare_arena_relocation(self.character, self.holder, fence, &state)
+                    .await
+                else {
+                    continue;
+                };
                 rebound
-            } else if self.root
-                .arena_projection_current(self.character, self.holder, fence, &state).await.unwrap_or(false)
+            } else if self
+                .root
+                .arena_projection_current(self.character, self.holder, fence, &state)
+                .await
+                .unwrap_or(false)
             {
                 state
             } else {
@@ -125,34 +172,55 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if !self.arena_poll_current(&runtime, actor, fence) {
                     continue;
                 }
-                if projection.legacy_victory_pit.is_none() && projection.relocation_pending && state.phase == 3 {
-                    let Ok(current) = runtime.read_actor_position(actor) else { continue };
+                if projection.legacy_victory_pit.is_none()
+                    && projection.relocation_pending
+                    && state.phase == 3
+                {
+                    let Ok(current) = runtime.read_actor_position(actor) else {
+                        continue;
+                    };
                     // Admission can restore any saved cell. Prove the reward destination
                     // before acknowledging a committed victory.
                     let reward = position(donor::REWARD_ROOM);
                     if current.position() != reward
                         && (!walkable(self, &runtime, reward)
-                            || runtime.relocate_arena_player(actor, session, current, reward).is_err())
+                            || runtime
+                                .relocate_arena_player(actor, session, current, reward)
+                                .is_err())
                     {
                         continue;
                     }
                 }
                 projection.legacy_victory_pit.is_some_and(|pit| {
-                    runtime.read_actor_position(actor).is_ok_and(|at| !in_pit(at.position(), pit))
+                    runtime
+                        .read_actor_position(actor)
+                        .is_ok_and(|at| !in_pit(at.position(), pit))
                 })
             };
             self.recover_arena_journal(session, &state);
             resumed.push(session);
             if matches!(state.phase, 1 | 2) && now_ms >= state.deadline_ms {
                 drop(permit);
-                let pending = LiveMatch { actor, opponent: None, state, deadline: Instant::now() };
+                let pending = LiveMatch {
+                    actor,
+                    opponent: None,
+                    state,
+                    deadline: Instant::now(),
+                };
                 let _ = Box::pin(self.settle_arena_timeout(session, &pending)).await;
                 continue;
             }
-            if (already_left || self.restore_arena_projection(actor, session, &state, now_ms, &permit, fence).await.is_some())
+            if (already_left
+                || self
+                    .restore_arena_projection(actor, session, &state, now_ms, &permit, fence)
+                    .await
+                    .is_some())
                 && projection.relocation_pending
             {
-                let _ = self.root.acknowledge_arena_relocation(self.character, self.holder, fence, &state).await;
+                let _ = self
+                    .root
+                    .acknowledge_arena_relocation(self.character, self.holder, fence, &state)
+                    .await;
             }
         }
         Some(resumed)
@@ -164,18 +232,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if !walkable(self, &runtime, position(donor::KICK)) {
                 return;
             }
-            let Ok(matches) = self.states.arena_matches.live.lock() else { return };
-            let Ok(positioned) = runtime.positioned_actor_census() else { return };
-            positioned.into_iter().filter_map(|(actor, at, session)| {
-                let session = session?;
-                (!matches.contains_key(&session) && (1..=10).any(|pit| in_pit(at.position(), pit)))
+            let Ok(matches) = self.states.arena_matches.live.lock() else {
+                return;
+            };
+            let Ok(positioned) = runtime.positioned_player_census() else {
+                return;
+            };
+            positioned
+                .into_iter()
+                .filter_map(|(actor, at, session)| {
+                    (!matches.contains_key(&session)
+                        && (1..=10).any(|pit| in_pit(at.position(), pit)))
                     .then_some((actor, at, session))
-            }).take(donor::CENTERS.len()).collect::<Vec<_>>()
+                })
+                .take(donor::CENTERS.len())
+                .collect::<Vec<_>>()
         };
         for (actor, at, session) in candidates {
-            let Some(_permit) = self.optional_spell_lane_permit().await else { continue };
-            let Ok(Some(fence)) = self.current_quest_fence(session).await else { continue };
-            if !self.root.arena_orphan_can_leave(self.character, self.holder, fence).await.unwrap_or(false) {
+            let Some(_permit) = self.optional_spell_lane_permit().await else {
+                continue;
+            };
+            let Ok(Some(fence)) = self.current_quest_fence(session).await else {
+                continue;
+            };
+            if !self
+                .root
+                .arena_orphan_can_leave(self.character, self.holder, fence)
+                .await
+                .unwrap_or(false)
+            {
                 continue;
             }
             let mut runtime = self.runtime.lock().await;
@@ -251,11 +336,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if read.replay.is_some() || read.state != live.state {
             if read.state.run == live.state.run
                 && read.state.pit == live.state.pit
-                && self.root.arena_projection_current(self.character, self.holder, fence, &read.state)
-                    .await.unwrap_or(false)
+                && self
+                    .root
+                    .arena_projection_current(self.character, self.holder, fence, &read.state)
+                    .await
+                    .unwrap_or(false)
             {
                 let _ = self
-                    .restore_arena_projection(live.actor, session, &read.state, read.now_ms, &permit, fence)
+                    .restore_arena_projection(
+                        live.actor,
+                        session,
+                        &read.state,
+                        read.now_ms,
+                        &permit,
+                        fence,
+                    )
                     .await;
             }
             return;
@@ -278,7 +373,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 fence,
                 MatchTransition {
                     native_origin: Some(origin),
- cause: (command).into(),
+                    cause: (command).into(),
                     payload,
                     before,
                     after: after.clone(),

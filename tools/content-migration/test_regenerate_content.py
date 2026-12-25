@@ -122,6 +122,8 @@ def test_world_regeneration_stages_generated_closure_only() -> None:
         "content/world/placements/index.json",
         "content/world/placements/region-z07-x126-y121.b3",
         "content/world/spawns/index.json",
+        "content/world/placements/authored-questpc7-smith.json",
+        "content/world/placements/authored-questpc7.json",
         "content/world/transitions/index.json",
         "content/world/transitions/teleports-00000-00499.json",
         "content/world/areas/islands/index.json",
@@ -174,6 +176,7 @@ def test_world_regeneration_stages_generated_closure_only() -> None:
                 conflict_inventory = rc.derived_paths()
                 assert rc.needs_person(removed, conflict_inventory)
                 assert rc.needs_person(modified[1], conflict_inventory)
+                assert rc.needs_person("content/world/placements/index.json", conflict_inventory)
                 rc.stage_generated_outputs([])
             staged = set(git(root, "diff", "--cached", "--name-status").splitlines())
             expected = {
@@ -575,6 +578,17 @@ def test_callback_proof_refresh_preserves_reviewed_snapshots() -> None:
         assert json.loads(first[0]) == approval
         assert json.loads(first[1]) == receipt
 
+        snapshot = root / directory / "compiler-baseline/world-callbacks.json"
+        snapshot.parent.mkdir()
+        snapshot.write_bytes((root / callback).read_bytes())
+        write(root, callback, {"schema": 1, "callbacks": [{"key": "live-only"}]})
+        with patch.object(rc, "ROOT", root):
+            rc.refresh_quest_callback_proof()
+            assert first == [path.read_bytes() for path in paths]
+            snapshot.write_bytes(snapshot.read_bytes() + b" ")
+            with unittest.TestCase().assertRaisesRegex(ValueError, "input/proof/compiler SHA mismatch"):
+                rc.refresh_quest_callback_proof()
+
 
 def test_unstaged_binary_conflict_does_not_require_text_decoding() -> None:
     with tempfile.TemporaryDirectory() as temp:
@@ -719,7 +733,13 @@ def test_normal_repin_updates_raw_extent_without_rewriting_history_checks() -> N
         write(
             root,
             "apps/game-server/tests/content_npc_catalogue.rs",
-            f'assert_eq!(catalogue.source_tree_digest(), "{"0" * 64}");\n',
+            f'assert_eq!(catalogue.source_tree_digest(), "{"0" * 64}");\n'
+            "assert_eq!(catalogue.service_count(), 0);\n",
+        )
+        write(
+            root,
+            "content/world/definitions/declarations.json",
+            {"records": [{"kind": "Service"}, {"kind": "NPC"}, {"kind": "Service"}]},
         )
         path = (
             root
@@ -740,6 +760,8 @@ def test_normal_repin_updates_raw_extent_without_rewriting_history_checks() -> N
         assert "assert_eq!(batches.len(), 3);" in text
         assert "assert_eq!(historical.len(), 2);" in text
         assert "assert_eq!(&batches[..prior.len()], prior.as_slice());" in text
+        npc_text = (root / "apps/game-server/tests/content_npc_catalogue.rs").read_text()
+        assert "assert_eq!(catalogue.service_count(), 2);" in npc_text
         placement_sha = hashlib.sha256(
             (world / "placements/index.json").read_bytes()
         ).hexdigest()
@@ -846,6 +868,22 @@ def test_normal_generation_orders_native_callback_producers() -> None:
         assert (
             commands.index(tree) < commands.index(producer) < commands.index(consumer)
         ), (producer, consumer)
+
+
+def test_authored_quest_props_follow_quest_shards_before_lowering() -> None:
+    commands: list[tuple[str, ...]] = []
+    assert full_generation_trace(commands, lambda *_: None, checks=True) == 0
+    prefix = "tools/content-schema/quest-authoring/"
+    tree = next(
+        i for i, command in enumerate(commands)
+        if command[:2] == ("python3", prefix + "quest_tree_authoring.py")
+    )
+    lowering = commands.index(("python3", prefix + "quest_state_lowering.py"))
+    props = max(
+        i for i, command in enumerate(commands[:lowering])
+        if command == ("python3", prefix + "qengine_rewards.py")
+    )
+    assert tree < props < lowering
 
 
 def test_raid_catalogue_follows_final_placements_before_seasonal_inventory() -> None:
@@ -1923,6 +1961,7 @@ def main() -> None:
         test_native_generation_refreshes_custody_census_before_first_pin,
         test_item_bootstrap_precedes_materializer_and_refusal_stops_world_work,
         test_normal_generation_orders_native_callback_producers,
+        test_authored_quest_props_follow_quest_shards_before_lowering,
         test_raid_catalogue_follows_final_placements_before_seasonal_inventory,
         test_world_canonicalization_precedes_cohort_and_pins_and_refusal_stops_them,
         test_materializer_copies_only_a_complete_document_inventory,

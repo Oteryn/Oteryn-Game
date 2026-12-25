@@ -90,6 +90,9 @@ class QuestCallbackProfiles(unittest.TestCase):
         self.callbacks = json.loads((ROOT / 'content/quests/world-callbacks.json').read_bytes())
         (self.root / 'content/quests/killing-in-the-name-of.json').write_bytes(
             (ROOT / 'content/quests/killing-in-the-name-of.json').read_bytes())
+        (self.root / 'content/quests/world-callbacks').mkdir()
+        (self.root / 'content/quests/world-callbacks/beregar-railway.json').symlink_to(
+            ROOT / 'content/quests/world-callbacks/beregar-railway.json')
         self.document = copy.deepcopy(self.predecessor)
         self.document['records'] = [r for r in self.document['records']
                                     if r['production_definition']['production_key'] not in
@@ -301,7 +304,7 @@ class QuestCallbackProfiles(unittest.TestCase):
         wanted = {f"oteryn:item.tibia.i{item}" for item in (2970, 7140, 7141)}
         self.assertTrue(wanted <= profiles.requested_keys(ROOT))
         callbacks = self.root / "content/quests/world-callbacks"
-        callbacks.mkdir()
+        callbacks.mkdir(exist_ok=True)
         (callbacks / "qm48-mammoth.json").symlink_to(
             ROOT / "content/quests/world-callbacks/qm48-mammoth.json"
         )

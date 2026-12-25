@@ -33,9 +33,6 @@ impl ChannelAttackStates {
         if order.is_empty() {
             return;
         }
-        // CREATURE-AI-0 §5.3: +40 over a tile another actor stands on (a creature, an NPC or
-        // another player; never the chasing player), and the target's own tile is no path tile.
-        let standing = crate::movement::path_search::standing_positions(runtime);
         let mut stepping: Vec<(ExactActorRef, MovementLocalPosition)> = entries
             .iter()
             .filter_map(|entry| {
@@ -61,6 +58,14 @@ impl ChannelAttackStates {
             else {
                 continue;
             };
+            // CREATURE-AI-0 §5.3: +40 over a tile another actor stands on (a creature, an NPC or
+            // another player; never the chasing player), and the target's own tile is no path
+            // tile. One tile past the search distance: a stepper there may step into it.
+            let standing = crate::movement::path_search::standing_around(
+                runtime,
+                from,
+                crate::movement::path_search::CHASE_SEARCH_DISTANCE + 1,
+            );
             let occupied: std::collections::BTreeSet<(i32, i32)> = standing
                 .iter()
                 .filter(|(other, _)| *other != entry.actor)

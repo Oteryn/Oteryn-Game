@@ -1,4 +1,4 @@
-//! NX-1 account bans: actual signed wire ingress, captured live sessions and expiry.
+//! NX-1 character bans: actual signed wire ingress, captured live sessions and expiry.
 use super::*;
 use crate::domain::AccountId;
 use crate::foundation::GameSessionId;
@@ -94,8 +94,18 @@ impl Chain<'_> {
         Ok((signed, outcome))
     }
 }
+/// One round of the Channel's owner watch: the proof read, then the enforcement read.
+async fn watch(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult {
+    let (scope, generation) = {
+        let runtime = owner.runtime.lock().await;
+        let binding = runtime.binding();
+        (binding.runtime_scope(), binding.scope_generation())
+    };
+    assert!(!owner.prove_owner(scope, generation).await.map_err(debug)?);
+    owner.refresh_ordinary().await.map_err(debug)
+}
 #[test]
-fn nx1_staff_ban_unban_account_scope_live_guard_replay_and_expiry_postgres() -> TestResult {
+fn nx1_staff_ban_unban_character_scope_live_guard_replay_and_expiry_postgres() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -168,6 +178,21 @@ fn scenario() -> TestResult {
             owner.staff_refresh(target_admitted).await,
             "normal player initially passes live guard"
         );
+        // Once the watch has read it, an ordinary player's guard makes no root pass.
+        // One round is short and a change of another test ends it too, so a missed one is
+        // repeated.
+        let mut rounds = 0;
+        loop {
+            watch(&owner).await?;
+            let guard =
+                crate::durability::observe_passes(owner.staff_refresh(target_admitted)).await;
+            assert!(guard.0);
+            if guard.1 == 0 {
+                break;
+            }
+            rounds += 1;
+            assert!(rounds < 50, "the short cut never answered");
+        }
         // A victim can obtain an operator's signed inspection of that victim.
         // The signed issuer prevents transporting it through the victim's own
         // session from turning that ordinary character into a GM.
@@ -234,7 +259,7 @@ fn scenario() -> TestResult {
         assert_eq!(wire::decode_result(&protected)?.disposition, 2);
         assert!(
             !h.root
-                .staff_account_banned(&authority, issuer_account)
+                .staff_admission_banned(&authority, issuer_account, crate::domain::CharacterId::from_bytes(id(41)).map_err(debug)?)
                 .await?
         );
         let (ban, first) = chain
@@ -250,8 +275,31 @@ fn scenario() -> TestResult {
             )
             .await?;
         assert_eq!(wire::decode_result(&first)?.code, wire::StaffCode::Ok);
+        let admission_scope: (bool, bool) = sqlx::query_as(
+            "SELECT game_admin_enforcement_banned(encode($1,'hex')::uuid,encode($2,'hex')::uuid), \
+                    game_admin_enforcement_banned(encode($1,'hex')::uuid,NULL)",
+        )
+        .bind(target_account.as_bytes().as_slice())
+        .bind(id(101).as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(admission_scope, (true, false));
+
         let before = counts(&h).await?;
         assert_eq!(submit_wire(&owner, admitted, &ban, false).await?, first);
+        assert_eq!(counts(&h).await?, before);
+        let mut conflicting: rules::Request = serde_json::from_slice(&ban.canonical)?;
+        if let rules::Action::Ban { reason, .. } = &mut conflicting.action {
+            *reason = "Different signed ban intent".into();
+        }
+        assert!(h.root.submit_staff_tools(
+            &authority,
+            owner.holder,
+            fence,
+            signing.sign(&canonical(&conflicting)?, false)?,
+            false,
+            clock,
+        ).await?.is_none());
         assert_eq!(counts(&h).await?, before);
         let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_staff_bans")
             .fetch_one(&h.pool)
@@ -270,7 +318,7 @@ fn scenario() -> TestResult {
         );
         assert!(
             h.root
-                .staff_account_banned(&authority, target_account)
+                .staff_admission_banned(&authority, target_account, crate::domain::CharacterId::from_bytes(id(101)).map_err(debug)?)
                 .await?,
             "stored ban={stored_ban:?}; host clock={:?}; fixture clock={:?}",
             clock(),
@@ -278,7 +326,7 @@ fn scenario() -> TestResult {
         );
         assert!(
             !h.root
-                .staff_account_banned(&authority, issuer_account)
+                .staff_admission_banned(&authority, issuer_account, crate::domain::CharacterId::from_bytes(id(41)).map_err(debug)?)
                 .await?
         );
         let target = h
@@ -286,6 +334,13 @@ fn scenario() -> TestResult {
             .staff_live_status(&authority, owner.holder, target_fence)
             .await?;
         assert!(target.banned && target.kicked);
+        // The COMMIT of the ban ended the short cut without a round of the watch, and the next
+        // round does not bring it back. The issuer's own inspection made it a staff member, who
+        // is always read for itself.
+        assert!(!owner.states.owner_copies.ordinary(&target_fence));
+        watch(&owner).await?;
+        assert!(!owner.states.owner_copies.ordinary(&target_fence));
+        assert!(!owner.states.owner_copies.ordinary(&fence));
         assert!(
             !owner.staff_refresh(target_admitted).await,
             "ban reaches the real live connection guard"
@@ -303,7 +358,7 @@ fn scenario() -> TestResult {
         assert_eq!(wire::decode_result(&unbanned)?.code, wire::StaffCode::Ok);
         assert!(
             !h.root
-                .staff_account_banned(&authority, target_account)
+                .staff_admission_banned(&authority, target_account, crate::domain::CharacterId::from_bytes(id(101)).map_err(debug)?)
                 .await?
         );
         assert_eq!(
@@ -313,7 +368,7 @@ fn scenario() -> TestResult {
         );
         assert!(
             !h.root
-                .staff_account_banned(&authority, target_account)
+                .staff_admission_banned(&authority, target_account, crate::domain::CharacterId::from_bytes(id(101)).map_err(debug)?)
                 .await?
         );
         let target = h
@@ -359,7 +414,7 @@ fn scenario() -> TestResult {
         tokio::time::timeout(std::time::Duration::from_secs(3), async {
             while h
                 .root
-                .staff_account_banned(&authority, target_account)
+                .staff_admission_banned(&authority, target_account, crate::domain::CharacterId::from_bytes(id(101)).map_err(debug)?)
                 .await?
             {
                 tokio::task::yield_now().await;
@@ -369,9 +424,81 @@ fn scenario() -> TestResult {
         .await??;
         assert!(
             !h.root
-                .staff_account_banned(&authority, target_account)
+                .staff_admission_banned(&authority, target_account, crate::domain::CharacterId::from_bytes(id(101)).map_err(debug)?)
                 .await?
         );
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        h.cleanup().await
+    })
+}
+
+
+#[test]
+fn nx1_staff_ban_refuses_fresh_admission_until_lifted_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| offline_scenario().map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "NX-1 offline admission case panicked")??;
+    Ok(())
+}
+
+fn offline_scenario() -> TestResult {
+    use crate::durability::fresh_admission::FreshAdmissionStore;
+    use crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1;
+
+    run(async |admin| {
+        let signing = Signing::new()?;
+        let h = Harness::create_with_admission_seed(admin, "nx1_ban_login", true, false).await?;
+        prepare_current_session(&h).await?;
+        h.seed_pvp_target().await?;
+        signing.bootstrap(&h).await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+        let deps = Dependencies::new()?;
+        let owner = deps.owner(&h, &authority);
+        deps.initialize(&owner).await;
+        bind_tools_actor(&owner, deps.actor, deps.admitted.game_session_id).await?;
+        owner.runtime.lock().await.initialize_first_entry_position(deps.actor).map_err(debug)?;
+        let mut admitted = deps.admitted;
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        admitted.item_fence = Some(owner.current_quest_fence(admitted.game_session_id)
+            .await.map_err(|_| "issuer fence")?.ok_or("issuer fence")?.item_fence());
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[wire::CAPABILITY_STAFF_V1, protocol::staff_tools::CAPABILITY_STAFF_TOOLS_V1],
+        ).ok_or("staff tools selection")?;
+        let mut chain = Chain {
+            signing: &signing,
+            pool: &h.pool,
+            sequence: 1,
+            previous: signing.config.newest_activation_sha256.clone(),
+        };
+        let (_, inspect) = chain.action(&owner, admitted, 90,
+            rules::Action::Inspect { character_id: hex(&id(41)) }).await?;
+        assert_eq!(wire::decode_result(&inspect)?.code, wire::StaffCode::Ok);
+        let (_, ban) = chain.action(&owner, admitted, 91, rules::Action::Ban {
+            character_id: hex(&id(101)),
+            duration_ms: "60000".into(),
+            reason: "Rule violation".into(),
+        }).await?;
+        assert_eq!(wire::decode_result(&ban)?.code, wire::StaffCode::Ok);
+        let store = FreshAdmissionStore::from_root(h.root.clone());
+        let request = observer::prepare_peer_admission(&h, 101, 110, 8, None).await?;
+        assert_eq!(
+            store.commit(&request).await?,
+            FreshAdmissionDurableOutcomeV1::RejectedStaleAuthority,
+        );
+        let (_, lift) = chain.action(&owner, admitted, 92,
+            rules::Action::Unban { character_id: hex(&id(101)) }).await?;
+        assert_eq!(wire::decode_result(&lift)?.code, wire::StaffCode::Ok);
+        assert!(matches!(store.commit(&request).await?, FreshAdmissionDurableOutcomeV1::Committed(_)));
+        eprintln!("POSTGRES_ASSERTED nx1_staff_ban_refuses_fresh_admission_until_lifted_postgres");
         drop(owner);
         drop(authority);
         drop(seal);

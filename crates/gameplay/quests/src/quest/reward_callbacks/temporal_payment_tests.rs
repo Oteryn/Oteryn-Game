@@ -165,3 +165,43 @@ fn m38_travel_bound_clock_preserves_legacy_effect_encodings() {
     assert_eq!(bound, [&[12][..], &[7; 32][..]].concat());
     assert_ne!(bound, legacy);
 }
+
+#[test]
+fn horse_station_registers_both_paid_rentals_on_the_same_clock() -> Result<(), String> {
+    use crate::quest::authored_bindings::{
+        HORSE_RENTAL_CALLBACKS, HORSE_RENTAL_TRACK, HORSE_STATION_QUEST,
+    };
+    let catalogue = crate::quest::loader::load_embedded_quest_state("horse-station-r1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = catalogue.catalogue();
+    assert_eq!(
+        catalogue
+            .track(HORSE_RENTAL_TRACK)
+            .map(|track| track.initial),
+        Some(0)
+    );
+    assert!(
+        catalogue
+            .predecessors
+            .get(HORSE_STATION_QUEST)
+            .is_some_and(|entries| entries
+                .iter()
+                .any(|entry| entry.defaults.get(HORSE_RENTAL_TRACK) == Some(&0)))
+    );
+    let callbacks = super::load()?;
+    for key in HORSE_RENTAL_CALLBACKS {
+        let rental = callbacks
+            .iter()
+            .find(|callback| callback.key == key)
+            .ok_or(key)?;
+        assert_eq!(rental.quest, HORSE_STATION_QUEST);
+        assert_eq!(
+            catalogue.transition(key),
+            Some(&super::primary_transition(rental)?)
+        );
+        assert_eq!(rental.state_ops[0].track, HORSE_RENTAL_TRACK);
+        assert_eq!(rental.state_ops[0].effect, StateMutation::SetNow);
+        assert!(super::gated_binding(rental)?.is_some());
+    }
+    Ok(())
+}

@@ -312,6 +312,14 @@ fn case(protected: bool, stale: bool) -> TestResult {
                     }
                     MessageType::StateDelta => {
                         let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())?;
+                        // A client without the entity view is still told where the server put it.
+                        if protected
+                            && probes >= 2
+                            && delta.domain_id
+                                == oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY
+                        {
+                            continue;
+                        }
                         assert_eq!(delta.domain_id, 23);
                         assert_eq!(
                             oteryn_protocol_oteryn::tutorial_notices::decode_tutorial_notice(delta.payload)

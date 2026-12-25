@@ -5,8 +5,8 @@ use crate::{
     CharacterDisconnectResult, CharacterRescueParams, CharacterRescueResult, CompensationParams,
     CompensationResult, ConfiscationParams, ConfiscationResult, DbQueryReadParams,
     DbQueryReadResult, EnforcementId as CanonicalId, NodeEnrollResult, NodeIdentityParams,
-    NodeRemoveResult, PlacementParams, PlacementResult, RiskClass, StaffRenameParams,
-    StaffRenameResult, WireError,
+    NodeRemoveResult, PlacementParams, PlacementResult, RiskClass, StaffParams, StaffRenameParams,
+    StaffRenameResult, StaffResult, WireError,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -150,42 +150,55 @@ closed!(AnalyticsCatalog { metrics: Vec<AnalyticsMetric> });
 
 // Keep the wire name, risk, and schema pair together so every catalog entry is exported.
 macro_rules! operations {
-    ($($variant:ident => ($name:literal, $phase:literal, $kind:ident, $risk:ident, $perm:literal, $params:ty, $result:ty)),+ $(,)?) => {
+    (
+        $($variant:ident => ($name:literal, $phase:literal, $kind:ident, $risk:ident, $perm:literal, $params:ty, $result:ty),)+
+        @staff {
+            $($staff:ident => ($staff_name:literal, $staff_permission:literal)),+ $(,)?
+        }
+    ) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
         pub enum Operation {
-            $(#[serde(rename = $name)] $variant),+
+            $(#[serde(rename = $name)] $variant,)+
+            $(#[serde(rename = $staff_name)] $staff),+
         }
 
         impl Operation {
-            pub const ALL: [Self; [$(Self::$variant),+].len()] = [$(Self::$variant),+];
+            pub const ALL: [Self; [$(Self::$variant,)+ $(Self::$staff),+].len()] = [$(Self::$variant,)+ $(Self::$staff),+];
 
             pub fn name(self) -> &'static str {
-                match self { $(Self::$variant => $name),+ }
+                match self { $(Self::$variant => $name,)+ $(Self::$staff => $staff_name),+ }
+            }
+
+            pub fn is_staff_write(self) -> bool {
+                matches!(self, $(Self::$staff)|+)
             }
 
             pub fn phase(self) -> u8 {
-                match self { $(Self::$variant => $phase),+ }
+                match self { $(Self::$variant => $phase,)+ $(Self::$staff => 2),+ }
             }
 
             pub fn kind(self) -> crate::Kind {
-                match self { $(Self::$variant => crate::Kind::$kind),+ }
+                match self { $(Self::$variant => crate::Kind::$kind,)+ $(Self::$staff => crate::Kind::Command),+ }
             }
 
             /// Base minimum. Use minimum_for_params for named queries.
             pub fn minimum(self) -> RiskClass {
-                match self { $(Self::$variant => RiskClass::$risk),+ }
+                match self { $(Self::$variant => RiskClass::$risk,)+ $(Self::$staff => RiskClass::R3),+ }
             }
 
             pub fn permission(self) -> &'static str {
-                match self { $(Self::$variant => $perm),+ }
+                match self { $(Self::$variant => $perm,)+ $(Self::$staff => $staff_permission),+ }
             }
 
             fn decode_params(self, value: &Value) -> Result<(), WireError> {
-                match self { $(Self::$variant => decode::<$params>(value)),+ }
+                match self { $(Self::$variant => decode::<$params>(value),)+ $(Self::$staff)|+ => serde_json::from_value::<StaffParams>(value.clone())?.validate(self), }
             }
 
             pub fn validate_result(self, value: &Value) -> Result<(), WireError> {
-                match self { $(Self::$variant => decode::<$result>(value)),+ }
+                match self {
+                    $(Self::$variant => decode::<$result>(value),)+
+                    $(Self::$staff)|+ => serde_json::from_value::<StaffResult>(value.clone())?.validate_for(self),
+                }
             }
 
             pub(crate) fn insert_schemas(out: &mut std::collections::BTreeMap<String, String>) -> Result<(), WireError> {
@@ -205,6 +218,10 @@ macro_rules! operations {
         pub enum OperationResult {
             $($variant($result)),+,
             PlayerInventoryV2(crate::ItemCorrectionCandidate),
+            #[schemars(skip)]
+            ActivityQuery(crate::ActivityResult),
+            #[schemars(skip)]
+            Staff(StaffResult),
         }
     };
 }
@@ -219,6 +236,7 @@ operations! {
     CharacterDeletionStatusGet => ("character.deletion.status.get", 1, Query, R1, "game.player.deletion.status.read", CharacterDeletionStatusParams, CharacterDeletionStatus),
     CharacterItemCompensate => ("character.item.compensate", 3, Command, R3, "game.player.item.compensate", CompensationParams, CompensationResult),
     CharacterItemConfiscate => ("character.item.confiscate", 3, Command, R4, "game.player.item.confiscate", ConfiscationParams, ConfiscationResult),
+    CharacterOutfitCorrect => ("character.outfit.correct", 3, Command, R2, "game.player.outfit.correct", crate::OutfitCorrectionParams, crate::OutfitCorrectionResult),
     CharacterRenameStaff => ("character.rename.staff", 3, Command, R3, "game.player.rename.staff", StaffRenameParams, StaffRenameResult),
     CharacterRescueTeleport => ("character.rescue.teleport", 3, Command, R3, "game.player.rescue", CharacterRescueParams, CharacterRescueResult),
     CharacterSessionDisconnect => ("character.session.disconnect", 3, Command, R3, "game.player.session.disconnect", CharacterDisconnectParams, CharacterDisconnectResult),
@@ -229,7 +247,16 @@ operations! {
     DbQueryRead => ("db.query.read", 3, Query, R1, "game.db.query", DbQueryReadParams, DbQueryReadResult),
     DbRestore => ("db.restore", 4, Command, R4, "game.db.admin", DatabaseRestoreParams, DatabaseRestoreResult),
     DbStatus => ("db.status", 1, Query, R0, "game.db.read", ReadParams, DatabaseStatus),
+    GuildDisband => ("guild.disband", 3, Command, R3, "game.player.manage", crate::GuildDisbandParams, crate::GuildDisbandResult),
+    GuildGet => ("guild.get", 3, Query, R1, "game.player.manage", crate::GuildGetParams, crate::GuildDisbandImpact),
+    GuildMemberRemove => ("guild.member.remove", 3, Command, R3, "game.player.manage", crate::GuildMemberRemoveParams, crate::GuildMemberRemoveResult),
+    GuildRename => ("guild.rename", 3, Command, R3, "game.player.manage", crate::GuildRenameParams, crate::GuildRenameResult),
+    HouseEvict => ("house.evict", 3, Command, R3, "game.player.manage", crate::HouseModerationParams, crate::HouseModerationResult),
+    HouseGet => ("house.get", 3, Query, R1, "game.player.read", crate::HouseGetParams, crate::HouseModerationImpact),
+    HouseReset => ("house.reset", 3, Command, R3, "game.player.manage", crate::HouseModerationParams, crate::HouseModerationResult),
+    HouseTransfer => ("house.transfer", 3, Command, R3, "game.player.manage", crate::HouseTransferParams, crate::HouseModerationResult),
     IncidentEvidenceTimelineList => ("incident.evidence.timeline.list", 1, Query, R1, "game.incident.evidence.read", IncidentTimelineParams, IncidentTimelinePage),
+    MarketOfferCancel => ("market.offer.cancel", 3, Command, R2, "game.economy.moderate", crate::MarketCancelParams, crate::MarketCancelResult),
     NodeDrain => ("node.drain", 2, Command, R2, "game.node.ops", ReadParams, DrainResult),
     NodeEnroll => ("node.enroll", 4, Command, R4, "game.node.admin", NodeIdentityParams, NodeEnrollResult),
     NodeGet => ("node.get", 1, Query, R0, "game.node.read", ReadParams, Node),
@@ -253,6 +280,7 @@ operations! {
     SanctionBanCharacter => ("sanction.ban.character", 2, Command, R3, "game.sanction.ban", BanParams, BanCharacterResult),
     SanctionList => ("sanction.list", 1, Query, R1, "game.sanction.read", Page, SanctionPage),
     SanctionMute => ("sanction.mute", 2, Command, R2, "game.sanction.write", MuteParams, MuteResult),
+    SanctionNamelock => ("sanction.namelock", 3, Command, R3, "game.sanction.write", NamelockParams, NamelockResult),
     SanctionNotationAdd => ("sanction.notation.add", 2, Command, R2, "game.sanction.write", NotationParams, NotationResult),
     SanctionRevoke => ("sanction.revoke", 2, Command, R3, "game.sanction.ban", RevokeParams, RevokeResult),
     SanctionUnmute => ("sanction.unmute", 2, Command, R2, "game.sanction.write", UnmuteParams, UnmuteResult),
@@ -260,10 +288,21 @@ operations! {
     WorldBroadcastPublish => ("world.broadcast.publish", 3, Command, R3, "game.world.broadcast", BroadcastPublishParams, BroadcastPublishResult),
     WorldGet => ("world.get", 1, Query, R0, "game.world.read", ReadParams, World),
     WorldList => ("world.list", 1, Query, R0, "game.world.read", Page, WorldPage),
+    WorldMaintenanceControl => ("world.maintenance.control", 3, Command, R4, "game.world.maintenance.set", crate::MaintenanceParams, crate::MaintenanceResult),
     WorldMotdSet => ("world.motd.set", 2, Command, R2, "game.world.ops", MotdParams, MotdResult),
+    WorldRaidSchedule => ("world.raid.schedule", 3, Command, R4, "game.world.events", crate::adm_g13::RaidScheduleParams, crate::adm_g13::RaidScheduleResult),
+    WorldRaidTrigger => ("world.raid.trigger", 3, Command, R4, "game.world.events", crate::adm_g13::RaidTriggerParams, crate::adm_g13::RaidTriggerResult),
     WorldRestart => ("world.restart", 2, Command, R3, "game.world.ops", RestartParams, RestartResult),
     WorldSaveNow => ("world.save_now", 2, Command, R2, "game.world.ops", ReadParams, SaveReceipt),
+    WorldSpawnCreature => ("world.spawn.creature", 3, Command, R2, "game.world.events", crate::adm_g13::CreatureSpawnParams, crate::adm_g13::CreatureSpawnResult),
     WorldStateSet => ("world.state.set", 2, Command, R3, "game.world.config", WorldStateParams, WorldStateResult),
+    @staff {
+        StaffBan => ("staff.ban", "game.sanction.ban"),
+        StaffNamelock => ("staff.namelock", "game.sanction.ban"),
+        StaffNotation => ("staff.notation", "game.sanction.write"),
+        StaffUnban => ("staff.unban", "game.sanction.ban"),
+        StaffWarning => ("staff.warning", "game.sanction.write"),
+    }
 }
 
 fn decode<T: serde::de::DeserializeOwned>(value: &Value) -> Result<(), WireError> {
@@ -280,6 +319,9 @@ impl Operation {
     pub fn minimum_for_params(self, params: &Value) -> Result<RiskClass, WireError> {
         if self == Self::AnalyticsQuery {
             return Ok(serde_json::from_value::<AnalyticsQueryParams>(params.clone())?.minimum());
+        }
+        if self.is_staff_write() {
+            return Ok(serde_json::from_value::<StaffParams>(params.clone())?.minimum(self));
         }
         if self == Self::CharacterItemCompensate {
             return Ok(
@@ -304,15 +346,17 @@ impl Operation {
     }
 
     pub fn is_sanction_write(self) -> bool {
-        matches!(
-            self,
-            Self::SanctionBanAccount
-                | Self::SanctionBanCharacter
-                | Self::SanctionMute
-                | Self::SanctionNotationAdd
-                | Self::SanctionRevoke
-                | Self::SanctionUnmute
-        )
+        self.is_staff_write()
+            || matches!(
+                self,
+                Self::SanctionBanAccount
+                    | Self::SanctionBanCharacter
+                    | Self::SanctionMute
+                    | Self::SanctionNamelock
+                    | Self::SanctionNotationAdd
+                    | Self::SanctionRevoke
+                    | Self::SanctionUnmute
+            )
     }
 
     pub fn validate_target(self, target: &crate::Target) -> Result<(), WireError> {
@@ -328,6 +372,11 @@ impl Operation {
                 .world_id
                 .as_ref()
                 .is_some_and(|world| CanonicalId::try_from(world.clone()).is_ok()),
+            Self::CharacterOutfitCorrect => {
+                present(&target.account_ref)
+                    && present(&target.character_id)
+                    && present(&target.world_id)
+            }
             Self::CharacterRescueTeleport => {
                 [&target.world_id, &target.character_id, &target.account_ref]
                     .into_iter()
@@ -353,9 +402,13 @@ impl Operation {
             Self::AnalyticsQuery
             | Self::DbQueryRead
             | Self::WorldGet
+            | Self::WorldMaintenanceControl
             | Self::WorldMotdSet
+            | Self::WorldRaidSchedule
+            | Self::WorldRaidTrigger
             | Self::WorldRestart
             | Self::WorldSaveNow
+            | Self::WorldSpawnCreature
             | Self::WorldStateSet => present(&target.world_id),
             Self::CharacterDeletionStatusGet => {
                 present(&target.world_id)
@@ -372,6 +425,15 @@ impl Operation {
                     && present(&target.character_id)
                     && present(&target.world_id)
             }
+            Self::GuildMemberRemove => crate::guild_moderation::valid_member_target(target),
+            Self::GuildDisband
+            | Self::GuildGet
+            | Self::GuildRename
+            | Self::HouseEvict
+            | Self::HouseGet
+            | Self::HouseReset
+            | Self::HouseTransfer
+            | Self::MarketOfferCancel => crate::market_moderation::valid_target(target),
             Self::NodeDrain | Self::NodeGet => present(&target.node_id),
             Self::NodeEnroll | Self::NodeRemove => valid_node_identity_target(target),
             Self::PlayerCharacterGet
@@ -382,8 +444,14 @@ impl Operation {
             | Self::PlayerTeleport
             | Self::SanctionBanCharacter
             | Self::SanctionMute
+            | Self::SanctionNamelock
             | Self::SanctionUnmute => present(&target.character_id) && present(&target.world_id),
-            Self::SanctionBanAccount => present(&target.account_ref),
+            Self::StaffNamelock => present(&target.account_ref) && present(&target.character_id),
+            Self::StaffBan
+            | Self::StaffNotation
+            | Self::StaffUnban
+            | Self::StaffWarning
+            | Self::SanctionBanAccount => present(&target.account_ref),
             Self::SanctionList | Self::SanctionNotationAdd | Self::SanctionRevoke => {
                 present(&target.character_id) || present(&target.account_ref)
             }
@@ -442,7 +510,10 @@ impl Operation {
     /// Payload schemas in the contract catalog. Executor support is advertised separately.
     pub fn versions(self) -> &'static [u32] {
         match self {
-            Self::AdminLedgerQuery | Self::PlayerInventoryGet | Self::PlayerKick => &[1, 2],
+            Self::AdminLedgerQuery
+            | Self::AnalyticsQuery
+            | Self::PlayerInventoryGet
+            | Self::PlayerKick => &[1, 2],
             _ => &[1],
         }
     }
@@ -455,6 +526,9 @@ impl Operation {
         if !self.supports_version(version) {
             return Err("unknown operation version".into());
         }
+        if self == Self::AnalyticsQuery && version == 2 {
+            return decode::<crate::ActivityQuery>(value);
+        }
         if self == Self::PlayerInventoryGet && version == 2 {
             return decode::<crate::ItemCorrectionLookup>(value);
         }
@@ -464,9 +538,24 @@ impl Operation {
         self.validate_params(value)
     }
 
+    pub fn minimum_for_versioned_params(
+        self,
+        version: u32,
+        value: &Value,
+    ) -> Result<RiskClass, WireError> {
+        if self == Self::AnalyticsQuery && version == 2 {
+            self.validate_versioned_params(version, value)?;
+            return Ok(RiskClass::R0);
+        }
+        self.minimum_for_params(value)
+    }
+
     pub fn validate_versioned_result(self, version: u32, value: &Value) -> Result<(), WireError> {
         if !self.supports_version(version) {
             return Err("unknown operation version".into());
+        }
+        if self == Self::AnalyticsQuery && version == 2 {
+            return decode::<crate::ActivityResult>(value);
         }
         if self == Self::PlayerInventoryGet && version == 2 {
             return decode::<crate::ItemCorrectionCandidate>(value);
@@ -486,6 +575,10 @@ impl Operation {
     }
 
     pub fn validate_params(self, value: &Value) -> Result<(), WireError> {
+        if self == Self::CharacterOutfitCorrect {
+            return serde_json::from_value::<crate::OutfitCorrectionParams>(value.clone())?
+                .validate();
+        }
         if self == Self::CharacterRenameStaff {
             return serde_json::from_value::<StaffRenameParams>(value.clone())?.validate();
         }

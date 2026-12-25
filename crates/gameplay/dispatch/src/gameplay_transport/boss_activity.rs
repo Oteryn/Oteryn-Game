@@ -15,6 +15,14 @@ use oteryn_protocol_oteryn::boss_encounter as wire;
 
 mod staged_room_admission;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static PRIMAL_ROOM_LOOKUP: (
+        std::sync::Arc<tokio::sync::Notify>,
+        std::sync::Arc<tokio::sync::Notify>,
+    );
+}
+
 pub(super) type BossActivityResult = Option<(CommandStatus, Vec<u8>)>;
 
 impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
@@ -25,7 +33,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         kind: u32,
         payload: &[u8],
     ) -> BossActivityResult {
-        self.boss_activity_action(admitted, id, kind, payload, false)
+        self.boss_activity_action(admitted, id, kind, payload, false, None)
             .await
     }
 
@@ -35,8 +43,86 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         id: u64,
         payload: &[u8],
     ) -> BossActivityResult {
-        self.boss_activity_action(admitted, id, wire::COMMAND_TYPE_BOSS_LEVER, payload, true)
-            .await
+        self.boss_activity_action(
+            admitted,
+            id,
+            wire::COMMAND_TYPE_BOSS_LEVER,
+            payload,
+            true,
+            None,
+        )
+        .await
+    }
+
+    pub(super) async fn boss_activity_source_lever(
+        &self,
+        admitted: AdmittedSession,
+        id: u64,
+        lever: crate::content::LogicalCell,
+    ) -> Result<oteryn_protocol_oteryn::world_object::UseDisposition, ()> {
+        use oteryn_protocol_oteryn::world_object::UseDisposition;
+        let disposition = |(status, _): (CommandStatus, Vec<u8>)| {
+            if status == CommandStatus::Accepted {
+                UseDisposition::Committed
+            } else {
+                UseDisposition::Rejected
+            }
+        };
+        // A replay's source actor can already have moved into the destination.
+        // Resolve retained identities before consulting fresh physical reach.
+        match self.retry_native_activity(admitted, id, HERALD_BOSS).await {
+            Ok(Some(retained)) => {
+                return self
+                    .boss_activity_result(retained, false)
+                    .map(disposition)
+                    .ok_or(());
+            }
+            Err(_) => {}
+            Ok(None) => {
+                let actor = admitted.runtime_actor.ok_or(())?;
+                let reachable = {
+                    let runtime = self.runtime.lock().await;
+                    let at = runtime
+                        .read_actor_position(actor)
+                        .map_err(|_| ())?
+                        .position();
+                    herald_lever_in_reach(at, lever)
+                };
+                if !reachable {
+                    return Ok(UseDisposition::TooFar);
+                }
+                let payload = wire::encode_boss_key(HERALD_BOSS).map_err(|_| ())?;
+                if let Some(result) = self
+                    .boss_activity_action(
+                        admitted,
+                        id,
+                        wire::COMMAND_TYPE_BOSS_LEVER,
+                        &payload,
+                        false,
+                        Some(lever),
+                    )
+                    .await
+                {
+                    return Ok(disposition(result));
+                }
+            }
+        }
+        for retry in 0..super::RECONCILE_ATTEMPTS {
+            if retry != 0 {
+                tokio::time::sleep(super::RECONCILE_BACKOFF).await;
+            }
+            match self.retry_native_activity(admitted, id, HERALD_BOSS).await {
+                Ok(Some(retained)) => {
+                    return self
+                        .boss_activity_result(retained, false)
+                        .map(disposition)
+                        .ok_or(());
+                }
+                Ok(None) => return Err(()),
+                Err(_) => {}
+            }
+        }
+        Err(())
     }
 
     async fn boss_activity_action(
@@ -46,12 +132,13 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         kind: u32,
         payload: &[u8],
         difficulty_start: bool,
+        herald_lever: Option<crate::content::LogicalCell>,
     ) -> BossActivityResult {
         let malformed = || Some((CommandStatus::Rejected, Vec::new()));
         let detail_selected = kind == wire::COMMAND_TYPE_BOSS_LEVER
             && !difficulty_start
             && oteryn_protocol_oteryn::refusal_detail::command_refusal_detail_selected(
-                admitted.continuity.selected_capabilities.as_slice(),
+                &admitted.continuity.selected_capabilities.to_vec(),
             );
         let refusal = |reason| activity_refusal(reason, detail_selected);
         if id == 0
@@ -73,6 +160,11 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         };
         if let Some(canonical) = super::endgame_entry::canonical_boss_key(&intent.boss_key) {
             intent.boss_key = canonical;
+        }
+        if kind == wire::COMMAND_TYPE_BOSS_LEVER
+            && (intent.boss_key == HERALD_BOSS) != herald_lever.is_some()
+        {
+            return refusal(ActivityRefusal::Position);
         }
         let outburst = super::outburst_entry::is_outburst(&intent.boss_key);
         if outburst {
@@ -127,7 +219,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             && let Some(retained) = self
                 .retry_native_activity(admitted, id, &intent.boss_key)
                 .await
-                .map_err(log_native_activity_error)
+                .map_err(|error| log_native_activity_error(id, error))
                 .ok()?
         {
             return self.boss_activity_result(retained, detail_selected);
@@ -162,7 +254,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         }
         if kind == wire::COMMAND_TYPE_BOSS_LEVER
             && primal
-            && let Err(reason) = self.prepare_primal_catalogue(admitted).await
+            && let Err(reason) = self.prepare_primal_catalogue(admitted, id).await
         {
             return refusal(reason);
         }
@@ -181,7 +273,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         if kind == wire::COMMAND_TYPE_BOSS_LEVER
             && rotten.is_some()
             && let Err(reason) = self
-                .prepare_rotten_blood_catalogue(admitted, &intent.boss_key)
+                .prepare_rotten_blood_catalogue(admitted, &intent.boss_key, id)
                 .await
         {
             return refusal(reason);
@@ -192,7 +284,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             && rotten.is_none()
             && super::endgame_entry::encounter_for_boss_key(&intent.boss_key).is_some()
         {
-            match self.endgame_boss_entry(admitted, payload).await {
+            match self.endgame_boss_entry_retried(admitted, payload).await {
                 Ok(Err(reason)) => {
                     return refusal(reason.into());
                 }
@@ -200,19 +292,34 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     return refusal(ActivityRefusal::AuthorityRejected);
                 }
                 Ok(Ok(())) => {}
+                Err(CharacterProgressionError::Unavailable(cause)) => {
+                    return boss_read_refusal("endgame_entry", id, &cause, detail_selected);
+                }
                 Err(_) => return activity_unavailable("endgame_entry"),
             };
         }
         let owner = ActivityHandoffOwner::new(self.root.clone());
-        let definition = owner
-            .read_boss_room_with_pin(
+        #[cfg(test)]
+        if primal && let Ok((reached, held)) = PRIMAL_ROOM_LOOKUP.try_with(Clone::clone) {
+            reached.notify_one();
+            held.notified().await;
+        }
+        let read_room = || {
+            owner.read_boss_room_with_pin(
                 self.character,
                 self.holder,
                 fence,
                 &intent.boss_key,
                 origin_pin,
             )
-            .await;
+        };
+        let definition = if kind == wire::COMMAND_TYPE_BOSS_LEVER {
+            super::AdmissionRetryBudget::for_command(self.root)
+                .retry_preparation(async || read_room().await)
+                .await
+        } else {
+            read_room().await
+        };
         #[cfg(test)]
         let definition = if BOSS_ROOM_READ_DEADLINE.try_with(|()| ()).is_ok() {
             Err(DurabilityError::RootPassDeadlineExceeded)
@@ -222,7 +329,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         let definition = match definition {
             Ok(Some(definition)) => definition,
             Ok(None) => return refusal(ActivityRefusal::ContentUnavailable),
-            Err(error) => return boss_room_read_error(kind, error, detail_selected),
+            Err(error) => return boss_room_read_error(kind, id, error, detail_selected),
         };
         if kind == wire::COMMAND_TYPE_BOSS_LEVER
             && !staged_room_admission::matches_source_policy(&definition)
@@ -295,6 +402,22 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         if !matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. }) {
             return refusal(ActivityRefusal::AuthorityRejected);
         }
+        let off_herald_pad = |at: MovementLocalPosition| {
+            herald_lever.is_some_and(|lever| {
+                !herald_lever_in_reach(at, lever)
+                    || !definition
+                        .lever_positions
+                        .iter()
+                        .any(|pad| (pad.x, pad.y, pad.floor) == (at.x, at.y, at.floor))
+            })
+        };
+        // A lever used off its pads prepares no room. The owner turn below checks again.
+        if herald_lever.is_some() {
+            let at = self.runtime.lock().await.read_actor_position(actor).ok()?;
+            if off_herald_pad(at.position()) {
+                return refusal(ActivityRefusal::Position);
+            }
+        }
         let template_ready = if outburst {
             self.ensure_outburst_definition_runtime(&definition).await
         } else if rotten.is_some() {
@@ -324,11 +447,19 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         let mut after = None;
         let mut selected = None;
         loop {
-            let allocations = owner
-                .ready_allocations(self.character, self.holder, admitted.world_id, after)
+            let allocations = match super::AdmissionRetryBudget::for_command(self.root)
+                .retry_preparation(async || {
+                    owner
+                        .ready_allocations(self.character, self.holder, admitted.world_id, after)
+                        .await
+                })
                 .await
-                .ok()
-                .or_else(|| activity_unavailable("allocation_read"))?;
+            {
+                Ok(allocations) => allocations,
+                Err(error) => {
+                    return boss_read_refusal("allocation_read", id, &error, detail_selected);
+                }
+            };
             for allocation in &allocations {
                 let Some(registered) = self
                     .activity_runtimes
@@ -374,6 +505,11 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 .positioned_actor_census()
                 .ok()
                 .or_else(|| activity_unavailable("participant_census"))?;
+            if herald_lever.is_some()
+                && off_herald_pad(runtime.read_actor_position(actor).ok()?.position())
+            {
+                return refusal(ActivityRefusal::Position);
+            }
             let partition = if definition.boss_key == "oteryn:boss.bakragore" {
                 let cell = runtime
                     .read_actor_position(actor)
@@ -448,11 +584,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                             .transport_ref()
                             .or_else(|| activity_unavailable("destination_transport"))?,
                     ),
-                    selected_capabilities: member
-                        .continuity
-                        .selected_capabilities
-                        .as_slice()
-                        .to_vec(),
+                    selected_capabilities: member.continuity.selected_capabilities.to_vec(),
                     source_position: saved.record,
                     source_position_write_sequence: saved.write_sequence,
                     destination_cell: *definition
@@ -482,10 +614,20 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     .activity_runtimes
                     .connection(participant.source.game_session_id)
                     .or_else(|| activity_unavailable("participant_connection"))?;
-                match self.endgame_boss_entry(member, payload).await {
+                match self.endgame_boss_entry_retried(member, payload).await {
                     Ok(Ok(())) => {}
                     Ok(Err(reason)) => return refusal(reason.into()),
-                    Err(_) => return refusal(ActivityRefusal::AuthorityRejected),
+                    Err(CharacterProgressionError::Unavailable(cause))
+                        if super::transient_preparation(&cause) =>
+                    {
+                        return boss_read_refusal("participant_entry", id, &cause, detail_selected);
+                    }
+                    Err(error) => {
+                        super::operator_event(&format!(
+                            "event=boss_activity_refused phase=participant_entry error={error:?} command_id={id}",
+                        ));
+                        return refusal(ActivityRefusal::AuthorityRejected);
+                    }
                 }
             }
         }
@@ -523,7 +665,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         self.boss_activity_result(
             self.enter_native_boss_activity(request, wire_binding)
                 .await
-                .map_err(log_native_activity_error)
+                .map_err(|error| log_native_activity_error(id, error))
                 .ok()?,
             detail_selected,
         )
@@ -560,10 +702,10 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
     }
 }
 
-fn log_native_activity_error(error: NativeActivityError) {
+fn log_native_activity_error(command_id: u64, error: NativeActivityError) {
     let (stage, cause) = error.diagnostic();
     super::operator_event(&format!(
-        "event=boss_activity_unavailable stage=native_handoff_{stage} cause={cause}"
+        "event=boss_activity_unavailable stage=native_handoff_{stage} phase=native_handoff_{stage} cause={cause} error={cause} command_id={command_id}"
     ));
 }
 
@@ -574,16 +716,36 @@ fn activity_unavailable<T>(stage: &str) -> Option<T> {
 
 fn boss_room_read_error(
     kind: u32,
+    id: u64,
     error: DurabilityError,
     detail_selected: bool,
 ) -> BossActivityResult {
-    if kind == wire::COMMAND_TYPE_BOSS_LEVER
-        && (error.is_holder_unavailable()
-            || matches!(error, DurabilityError::RootPassDeadlineExceeded))
-    {
-        return activity_refusal(ActivityRefusal::Busy, detail_selected);
+    if kind == wire::COMMAND_TYPE_BOSS_LEVER {
+        super::operator_event(&format!(
+            "event=boss_activity_unavailable phase=room_read error={error:?} command_id={id}",
+        ));
+        if super::transient_preparation(&error) {
+            return activity_refusal(ActivityRefusal::Busy, detail_selected);
+        }
     }
     activity_unavailable("room_read")
+}
+
+/// A transient read refusal is the typed Busy outcome; anything else is unavailable.
+fn boss_read_refusal(
+    phase: &'static str,
+    id: u64,
+    error: &DurabilityError,
+    detail_selected: bool,
+) -> BossActivityResult {
+    super::operator_event(&format!(
+        "event=boss_activity_unavailable phase={phase} error={error:?} command_id={id}",
+    ));
+    if super::transient_preparation(error) {
+        activity_refusal(ActivityRefusal::Busy, detail_selected)
+    } else {
+        None
+    }
 }
 
 fn activity_refusal(reason: ActivityRefusal, detail_selected: bool) -> BossActivityResult {
@@ -642,6 +804,7 @@ mod tests {
     fn boss_lever_selected_preflight_uses_busy_payload() -> Result<(), Box<dyn std::error::Error>> {
         let (status, payload) = boss_room_read_error(
             wire::COMMAND_TYPE_BOSS_LEVER,
+            1,
             DurabilityError::RootPassDeadlineExceeded,
             true,
         )
@@ -659,7 +822,7 @@ mod tests {
             DurabilityError::RootPassDeadlineExceeded,
         ] {
             let (status, payload) =
-                boss_room_read_error(wire::COMMAND_TYPE_BOSS_LEVER, error, false)
+                boss_room_read_error(wire::COMMAND_TYPE_BOSS_LEVER, 1, error, false)
                     .ok_or("boss lever must return a result")?;
             assert_eq!(status, CommandStatus::Rejected);
             assert_eq!(
@@ -672,6 +835,7 @@ mod tests {
         assert!(
             boss_room_read_error(
                 wire::COMMAND_TYPE_BOSS_LEVER,
+                1,
                 DurabilityError::InvalidStoredState,
                 true,
             )
@@ -680,6 +844,7 @@ mod tests {
         assert!(
             boss_room_read_error(
                 wire::COMMAND_TYPE_BOSS_DEFEATED,
+                1,
                 DurabilityError::RootNotReady,
                 true,
             )
@@ -698,7 +863,7 @@ mod tests {
         .await?
         .err()
         .ok_or("boss lever dispatch must preserve the durability error")?;
-        let (status, payload) = boss_room_read_error(wire::COMMAND_TYPE_BOSS_LEVER, read, false)
+        let (status, payload) = boss_room_read_error(wire::COMMAND_TYPE_BOSS_LEVER, 1, read, false)
             .ok_or("boss lever dispatch must return a reply")?;
 
         assert_eq!(status, CommandStatus::Rejected);
@@ -716,4 +881,12 @@ mod tests {
 tokio::task_local! {
     pub(super) static BOSS_ROOM_READ_DEADLINE: ();
     pub(super) static PRE_BOSS_PAD_QUALIFICATION: super::logout::RetryBarrier;
+}
+
+pub(super) const HERALD_BOSS: &str = "oteryn:boss.herald_of_fire";
+fn herald_lever_in_reach(at: MovementLocalPosition, lever: crate::content::LogicalCell) -> bool {
+    oteryn_gameplay_items::reach::within_reach(
+        (at.x, at.y, i32::from(at.floor)),
+        (lever.x, lever.y, lever.z),
+    )
 }

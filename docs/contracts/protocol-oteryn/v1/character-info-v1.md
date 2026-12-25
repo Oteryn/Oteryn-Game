@@ -32,9 +32,21 @@ reply has the one-byte payload `1` (`AUTHORIZATION_DENIED`). The same refusal
 covers an unknown target. Sessions without 670 and storage failures use the
 empty rejection payload. The S7 P12c qualification client negotiates 670.
 
+A `Select` of a title the character has not earned, or whose award has expired, returns
+`REJECTED`. With capability 756 (`TITLE_SELECTION_REFUSAL_V1`, requires 97) selected, this
+reply has the two-byte payload `2, title_id` (`TITLE_INELIGIBLE`), naming the requested title.
+Code 2 extends the capability-670 refusal codes; code 1 keeps its meaning. Sessions without
+756 and fence or storage failures keep the existing rejection payload. The native client
+advertises 756 and shows the refusal on the title panel.
+
 Permanent titles remain earned. Conditional titles are displayable only while their predicate is
 true. Rotation titles carry the next-rotation expiry. A read or look requalifies the selected title;
 the fenced durable owner clears a selection that is no longer qualified.
+
+Migration 3833 admits Cleansing Conqueror as durable title ID 96. Capability 97
+self, visible-character and look replies project the deployed catalogue through
+Big Boss (ID 95). They omit newer earned IDs and encode a newer selection as
+zero. Explicit unlock and select commands still use the durable catalogue.
 
 The stable Game title catalogue appends Pensive Wanderer as ID 5 (MONKQUEST3,
 owner decision 2026-10-30). IDs 1–4 retain their meanings. Honouring the Shrine of
@@ -145,10 +157,15 @@ payload formats remain unchanged; the existing `u8` title field admits these val
 | --- | --- |
 | 85–87 | Aspiring Huntsman, Competent Beastslayer, Feared Bountyhunter: existing Task Board points at 160000, 320000 and 430000 (explicit owner replacement of excluded hunting tasks). |
 | 88 | Chompmeister: all fifteen Jean Pierre dish counters at least once. |
-| 89 | Dedicated Entrepreneur: completed canonical main-area percentage at least 50; conditional. |
+| 89 | Dedicated Entrepreneur requires canonical completion in at least 50 percent of the discovery roster. Qualification is conditional. |
 | 90–91 | Hero of Bounac and Planegazer: their exact fenced final NPC reports. |
 | 92–93 | Time Traveller: compatible quest Formal Dress base grant; Proconsul of Iksupan: compatible full Ancient Aucar grant. Store facts never qualify. |
 | 94 | Robinson Crusoe: committed source action 15998 island ingress, level at least 999. |
+
+Dedicated Entrepreneur and Globetrotter count canonical main-area completion against the
+same roster as the map. Globetrotter requires 100 percent completion. Select rechecks
+both predicates in its fenced transaction and rejects a title that has lost eligibility.
+See [Basic Cyclopedia map v1](cyclopedia-basic-v1.md#automatic-discovery-and-poi-reset-t186t187-2026-11-09).
 
 All appended titles except 89 are permanent. Source qualification, exact donor/retained-wiki
 citations, interface copy differences and cross-task producer boundaries are recorded in

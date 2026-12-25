@@ -15,8 +15,16 @@ owners. No parallel Forge wallet is gameplay truth.
 Eligible inputs are recursively carried, unequipped native items without imbuements.
 Materials can be consumed from carried inventory and the existing native stash under
 their current custody proofs. A successful fusion or transfer preserves the retained
-ItemInstance; consumption burns the source through the native item lifecycle. No
-Exaltation Chest is created, so these operations do not require a spare backpack slot.
+ItemInstance; consumption burns the source through the native item lifecycle. A
+successful fusion or transfer delivers its surviving ItemInstances inside one freshly
+minted Exaltation Chest, placed in a free carried slot, so these operations require that
+slot and the carried capacity for the chest; without it they are refused before any
+spending ([TibiaWiki Exaltation Chest](https://tibia.fandom.com/wiki/Exaltation_Chest): "One is obtained containing the resulting item(s) when using the Exaltation Forge to fuse items or transfer tiers"; owner decision 2026-12-14). A failed fusion creates no chest.
+Because the rolls are fixed per occurrence and a refusal is replayed, the chest slot and
+the carried capacity for the chest are checked for every pair request before its roll is
+used: without them the request is refused with `NO_ROOM` or `OVERWEIGHT` whatever the
+roll, and no operand, dust, core or fee is spent. The weight check counts both operands
+as still carried and the consumed materials as gone.
 Conversions check room before spending because they create a physical output item.
 
 ## Request
@@ -102,7 +110,11 @@ receipt cannot be proven during serving, the connection closes with the command
 pending. Resume checks the receipt under the original fence before validating live
 placement. The reservation transaction records its command with the work charge.
 Recovery serializes with the effects transaction and returns Busy when it proves
-only preparation committed. A new ordinal can then retry the same occurrence.
+only preparation committed or the reservation rolled back. A new ordinal can then
+retry the same occurrence. Code 23 (Cooldown) is a terminal result for an
+occurrence evaluated inside the mutation cooldown. Code 24 (CapacityExhausted)
+is terminal when the occurrence's work allowance has been exhausted. A client
+can submit a new occurrence after either refusal.
 
 ## Authority, replay and state consumers
 

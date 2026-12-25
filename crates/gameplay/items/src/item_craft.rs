@@ -37,6 +37,7 @@ impl CookingConversion {
 pub struct CarriedCookingConversion {
     pub conversion: CookingConversion,
     pub target_debit: u32,
+    pub consumes_source: bool,
     /// The caller must have observed the target quantity, including when it is one.
     pub requires_quantity_witness: bool,
 }
@@ -44,7 +45,8 @@ pub struct CarriedCookingConversion {
 impl CarriedCookingConversion {
     /// Compatibility boundary for owners which cannot supply a locked quantity.
     pub fn into_quantity_blind_conversion(self) -> Option<CookingConversion> {
-        (!self.requires_quantity_witness && self.target_debit == 1).then_some(self.conversion)
+        (self.consumes_source && !self.requires_quantity_witness && self.target_debit == 1)
+            .then_some(self.conversion)
     }
 }
 
@@ -81,11 +83,7 @@ pub fn carried_cooking_conversion_with_quantity(
         return None;
     }
     if let Some(conversion) = quest_recipes::carried(native, used, target) {
-        return Some(CarriedCookingConversion {
-            conversion,
-            target_debit: 1,
-            requires_quantity_witness: false,
-        });
+        return Some(conversion);
     }
     let rows = catalogue_rows()?;
     let used_ref = source_ref(native, used)?;
@@ -117,6 +115,10 @@ pub fn fishing_conversion(
     if tool.production_key != FISHING_ROD
         || bait.production_key != WORM
         || !is_water(&water.production_key)
+        || matches!(
+            water.production_key.as_str(),
+            "oteryn:item.tibia.i13988" | "oteryn:item.tibia.i13989" | "oteryn:item.tibia.i9582"
+        )
     {
         return None;
     }
@@ -132,6 +134,15 @@ pub fn fishing_conversion(
             1,
         )],
     })
+}
+
+/// Resolve a source tool-on-material recipe without consuming the tool.
+pub fn carried_tool_conversion(
+    native: &NativeGameplayState,
+    tool: &TypedDefinitionRef,
+    material: &TypedDefinitionRef,
+) -> Option<CookingConversion> {
+    quest_recipes::retained_tool(native, tool, material)
 }
 
 /// Resolve a fixed cooking row from server-owned data and this generation's exact item policies.
@@ -221,9 +232,10 @@ fn carried_row(
         || target_operand.role != ProjectV2ConversionRole::Target
         || target_operand.item_id != *target
         || target_operand.count != 1
+        // A fluid container without a stored fluid subtype is empty, subtype 0 (Crystal).
         || target_operand
             .sub_type
-            .is_some_and(|required| Some(u32::from(required)) != target_sub_type)
+            .is_some_and(|required| u32::from(required) != target_sub_type.unwrap_or(0))
     {
         return None;
     }
@@ -277,6 +289,7 @@ fn carried_row(
         },
         target_debit,
         requires_quantity_witness: target_operand.capture_target_stack,
+        consumes_source: true,
     })
 }
 
@@ -391,6 +404,36 @@ pub fn output_definition(
 }
 
 #[cfg(test)]
+mod carried_food_tests {
+    use super::*;
+    use oteryn_gameplay_content::content::native_gameplay::test_support;
+
+    #[test]
+    fn i11_global_cookie_tray_fills_with_cake_dough() -> Result<(), Box<dyn std::error::Error>> {
+        let seed = test_support::activated_with_item_keys(None);
+        let world = seed.active().ok_or("seed")?.identity().world_id();
+        let (controller, _) = test_support::activated_with_loot_tables(world, None);
+        let native = controller
+            .active()
+            .and_then(|generation| generation.native_gameplay())
+            .ok_or("native")?;
+        let item = |id| TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: format!("oteryn:item.tibia.i{id}"),
+            revision_ref: "definition-r1".into(),
+        };
+        let tray = item(3464);
+        let conversion =
+            carried_cooking_conversion_with_quantity(native, &item(6276), &tray, None, 1)
+                .ok_or("Global cookie tray fill")?;
+        assert_eq!(conversion.target_debit, 1);
+        assert_eq!(conversion.conversion.outputs, [(item(8020), 1)]);
+        assert!(carried_cooking_conversion(native, &item(3604), &tray).is_none());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
 mod target_stack_tests {
     use super::*;
     use oteryn_gameplay_content::content::ProjectV2ConversionOperand;
@@ -434,6 +477,42 @@ mod target_stack_tests {
     }
 
     #[test]
+    fn the_mango_juice_recipe_uses_the_mango_and_keeps_the_squeezer()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use oteryn_gameplay_content::content::native_gameplay::test_support;
+        let seed = test_support::activated_with_item_keys(None);
+        let world = seed.active().ok_or("seed")?.identity().world_id();
+        let (controller, _) = test_support::activated_with_loot_tables(world, None);
+        let state = controller
+            .active()
+            .and_then(|g| g.native_gameplay())
+            .ok_or("native")?;
+        let item = |id| TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: format!("oteryn:item.tibia.i{id}"),
+            revision_ref: "definition-r1".into(),
+        };
+
+        let squeeze =
+            carried_cooking_conversion_with_quantity(state, &item(5865), &item(5096), None, 2)
+                .ok_or("selected squeezer and mango have a native recipe")?;
+        assert!(!squeeze.consumes_source);
+        assert_eq!(squeeze.target_debit, 1);
+        assert_eq!(squeeze.conversion.outputs, [(item(39338), 1)]);
+        let mix =
+            carried_cooking_conversion_with_quantity(state, &item(39338), &item(5902), None, 2)
+                .ok_or("selected mango juice and honeycomb have a native recipe")?;
+        assert!(mix.consumes_source);
+        assert_eq!(mix.target_debit, 1);
+        assert_eq!(mix.conversion.outputs, [(item(39339), 1)]);
+        assert!(
+            carried_cooking_conversion_with_quantity(state, &item(5096), &item(5865), None, 1)
+                .is_none()
+        );
+        Ok(())
+    }
+
+    #[test]
     fn m22_captured_target_debit_uses_exact_bounded_stack() -> Result<(), Box<dyn std::error::Error>>
     {
         let mut operand: ProjectV2ConversionOperand = serde_json::from_value(serde_json::json!({
@@ -450,4 +529,38 @@ mod target_stack_tests {
         assert_eq!(carried_target_debit(&operand, 7), Some(1));
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn roshamuul_mortar_requires_the_selected_water_bucket() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_gameplay_content::content::native_gameplay::test_support;
+    let seed = test_support::activated_with_item_keys(None);
+    let world = seed.active().ok_or("seed")?.identity().world_id();
+    let (controller, _) = test_support::activated_with_loot_tables(world, None);
+    let native = controller
+        .active()
+        .and_then(|g| g.native_gameplay())
+        .ok_or("native")?;
+    let item = |id| TypedDefinitionRef {
+        family: "Item".into(),
+        production_key: format!("oteryn:item.tibia.i{id}"),
+        revision_ref: "definition-r1".into(),
+    };
+    for (used, target) in [(20053, 20054), (20054, 20053)] {
+        let mixture = carried_cooking_conversion(native, &item(used), &item(target))
+            .ok_or("gravel and chalk conversion")?;
+        assert_eq!(mixture.outputs, [(item(2873), 1), (item(20169), 1)]);
+    }
+    for subtype in [None, Some(0), Some(9)] {
+        assert!(
+            carried_cooking_conversion_with_sub_type(native, &item(20169), &item(2873), subtype)
+                .is_none()
+        );
+    }
+    let mortar =
+        carried_cooking_conversion_with_sub_type(native, &item(20169), &item(2873), Some(1))
+            .ok_or("water bucket conversion")?;
+    assert_eq!(mortar.outputs, [(item(2873), 1), (item(20170), 1)]);
+    Ok(())
 }

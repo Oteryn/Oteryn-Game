@@ -236,14 +236,39 @@ impl InputRouter {
                 if !self.held.insert(atom) {
                     return Vec::new();
                 }
-                if self.held.len() > MAX_CHORD_INPUTS {
-                    return Vec::new();
-                }
-                let Ok(chord) = InputChord::new(modifiers, self.held.iter().copied().collect())
-                else {
-                    return Vec::new();
+                let resolve = |chord: InputChord| {
+                    self.map
+                        .resolve(&self.active_contexts, &chord)
+                        .map(|binding| (chord, binding))
                 };
-                let Some(binding) = self.map.resolve(&self.active_contexts, &chord) else {
+                let exact = if self.held.len() <= MAX_CHORD_INPUTS {
+                    InputChord::new(modifiers, self.held.iter().copied().collect())
+                        .ok()
+                        .and_then(resolve)
+                } else {
+                    None
+                };
+                let matched = exact.or_else(|| {
+                    if !matches!(atom, InputAtom::Key(_)) {
+                        return None;
+                    }
+                    // Keep the key being pressed so a held hotkey cannot be rearmed by walking.
+                    let inputs: Vec<_> = self
+                        .held
+                        .iter()
+                        .copied()
+                        .filter(|&held| {
+                            held == atom
+                                || !matches!(held, InputAtom::Key(key) if key.direction().is_some())
+                        })
+                        .take(MAX_CHORD_INPUTS + 1)
+                        .collect();
+                    if inputs.len() == self.held.len() {
+                        return None;
+                    }
+                    InputChord::new(modifiers, inputs).ok().and_then(resolve)
+                });
+                let Some((chord, binding)) = matched else {
                     return Vec::new();
                 };
 

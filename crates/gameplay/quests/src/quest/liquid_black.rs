@@ -244,10 +244,18 @@ fn parse_dialogue(text: &str) -> Result<Vec<Keyword>, String> {
     Ok(result)
 }
 
-#[must_use]
-pub fn reply(key: Reply) -> Option<&'static [String]> {
+fn dialogue() -> &'static Result<Vec<Keyword>, String> {
     static DATA: OnceLock<Result<Vec<Keyword>, String>> = OnceLock::new();
     DATA.get_or_init(|| parse_dialogue(DIALOGUE))
+}
+
+pub(super) fn check() -> Result<(), String> {
+    dialogue().as_ref().map(|_| ()).map_err(Clone::clone)
+}
+
+#[must_use]
+pub fn reply(key: Reply) -> Option<&'static [String]> {
+    dialogue()
         .as_ref()
         .ok()?
         .iter()
@@ -255,11 +263,16 @@ pub fn reply(key: Reply) -> Option<&'static [String]> {
         .map(|entry| entry.reply.as_slice())
 }
 
+pub(super) fn source_state(
+    content_revision: &str,
+) -> Result<super::loader::LoweredQuestState, String> {
+    super::loader::parse_quest_state(STATE, content_revision).map_err(|error| format!("{error:?}"))
+}
+
 pub(super) fn extend(
     catalogue: super::QuestStateCatalogue,
 ) -> Result<super::QuestStateCatalogue, String> {
-    let extra = super::loader::parse_quest_state(STATE, &catalogue.content_revision)
-        .map_err(|error| format!("{error:?}"))?;
+    let extra = source_state(&catalogue.content_revision)?;
     let mut tracks = catalogue.tracks.values().cloned().collect::<Vec<_>>();
     for track in extra.catalogue().tracks.values() {
         if let Some(existing) = tracks.iter().find(|existing| existing.key == track.key) {
@@ -274,6 +287,52 @@ pub(super) fn extend(
     transitions.extend(extra.catalogue().transitions.values().cloned());
     super::QuestStateCatalogue::new(catalogue.content_revision, tracks, transitions)
         .map_err(|error| format!("{error:?}"))
+}
+
+pub(super) fn retain_predecessor(next: &mut super::QuestStateCatalogue) -> Result<(), String> {
+    let quest = "oteryn:quest.liquid_black_quest";
+    let callbacks = super::world_callbacks::load()?;
+    let mut additions = BTreeSet::new();
+    for callback in callbacks.iter().filter(|callback| {
+        matches!(
+            callback.key.as_str(),
+            "oteryn:quest-callback/liquid-black-seashell"
+                | "oteryn:quest-callback/liquid-black-shortcut-east"
+        )
+    }) {
+        if callback.has_item_reward() {
+            additions.insert(super::world_callbacks::published_markers::key(callback)?);
+        }
+        additions.insert(callback.key.clone());
+    }
+    let original_tracks: Vec<_> = next
+        .tracks
+        .values()
+        .filter(|track| track.quest == quest)
+        .cloned()
+        .collect();
+    let defaults = original_tracks
+        .iter()
+        .map(|track| (track.key.clone(), track.initial))
+        .collect();
+    let original = super::QuestStateCatalogue::new(
+        &next.content_revision,
+        original_tracks,
+        next.transitions
+            .values()
+            .filter(|transition| transition.quest == quest && !additions.contains(&transition.key))
+            .cloned()
+            .collect(),
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    let hash = original
+        .definition_hash(quest)
+        .ok_or("Liquid Black pre-seashell definition")?;
+    next.predecessors
+        .entry(quest.into())
+        .or_default()
+        .push(super::NpcDefinitionPredecessor { hash, defaults });
+    Ok(())
 }
 
 #[cfg(test)]
@@ -367,6 +426,8 @@ mod tests {
     #[test]
     fn source_text_is_complete_and_does_not_create_a_gold_reward() -> Result<(), String> {
         assert_eq!(parse_dialogue(DIALOGUE)?.len(), 8);
+        assert!(parse_dialogue("{").is_err());
+        assert_eq!(check(), Ok(()));
         assert_eq!(reply(Reply::SpectulusYes21).ok_or("yes21")?.len(), 6);
         assert!(reply(Reply::SpectulusYes22).ok_or("yes22")?[2].contains("take this gold"));
         let state = super::super::loader::parse_quest_state(STATE, "source")
@@ -375,6 +436,24 @@ mod tests {
         assert_eq!(transition.experience, None);
         assert_eq!(transition.effects.len(), 1);
         assert_eq!(transition.effects[0].track, VISITOR);
+        Ok(())
+    }
+
+    #[test]
+    fn liquid_black_npc_admission_requires_the_exact_source_operation() -> Result<(), String> {
+        let lowered = super::super::loader::load_embedded_quest_state("liquid-black")
+            .map_err(|error| format!("{error:?}"))?;
+        let catalogue = lowered.catalogue();
+        for key in [START, ACCESS] {
+            let operation = catalogue.transition(key).ok_or("missing NPC transition")?;
+            super::super::admission_binding::validate_for_catalogue(catalogue, operation, false)?;
+            let mut changed = operation.clone();
+            changed.effects.pop();
+            assert!(
+                super::super::admission_binding::validate_for_catalogue(catalogue, &changed, false)
+                    .is_err()
+            );
+        }
         Ok(())
     }
 

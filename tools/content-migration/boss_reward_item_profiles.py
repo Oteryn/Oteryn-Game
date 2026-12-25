@@ -46,7 +46,7 @@ CRYSTAL_HASHES = {
  'data/libs/functions/boss_lever.lua': '0a91d34c17c8fb2a20cdfddd3bb57df23d52ddafbc2053b03c938ee9162edd03',
  'data/scripts/creaturescripts/monster/boss_lever_death.lua': '25155bf01a3b717408842c593af196bd19011ba5012d6e23a3380c3534ffbcf7',
 }
-CAPTURE_SHA256 = 'b4ee39b6c75b93d27643c052bddbb1156bcaeb21124d9ef6b0d07c3c6385fc2b'
+CAPTURE_SHA256 = 'c2e8827ef7baf9f0b27bb7d9bdd700bce5ea0276ee9a127fe7eb64ac90eef4f0'
 
 
 def canonical(value):
@@ -143,8 +143,11 @@ def admit(root,generated,profile_path,manifest_path,order,encode):
 
 
 if __name__=='__main__':
- parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--canary',type=Path,required=True);parser.add_argument('--crystal',type=Path,required=True);parser.add_argument('--check',action='store_true');args=parser.parse_args()
- raw=canonical(capture(args.canary,args.crystal))
+ parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--canary',type=Path,required=True);parser.add_argument('--crystal',type=Path,required=True);parser.add_argument('--check',action='store_true')
+ parser.add_argument('--closure-only',action='store_true',help='refresh the Creature closure and keep the captured Item rows');args=parser.parse_args()
+ document=capture(args.canary,args.crystal)
+ if args.closure_only: document={**json.loads((ROOT/PATH).read_bytes()),'callback_closure':document['callback_closure']}
+ raw=canonical(document)
  if args.check:
   if (ROOT/PATH).read_bytes()!=raw or hashlib.sha256(raw).hexdigest()!=CAPTURE_SHA256: raise SystemExit('BOSS_CAPTURE_DRIFT')
  else:

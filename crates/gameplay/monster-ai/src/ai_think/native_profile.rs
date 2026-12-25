@@ -219,12 +219,9 @@ impl CreatureAiTable {
             .is_empty();
         let mut has_player = false;
         for (player, at, session) in runtime
-            .positioned_actor_census()
+            .positioned_player_census()
             .map_err(|_| ProfileRefusal::Invalid)?
         {
-            let Some(session) = session else {
-                continue;
-            };
             if at.context() != position.context()
                 || !targeting::sees_native(position.position(), at.position())
             {
@@ -486,6 +483,7 @@ mod soulpit_preflight_tests {
                 position: at,
                 eligible: true,
                 invisible: false,
+                recifar_disguise: false,
                 health: 100,
                 damage: 1,
             }

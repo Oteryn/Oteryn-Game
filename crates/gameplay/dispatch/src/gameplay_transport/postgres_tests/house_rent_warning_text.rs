@@ -19,6 +19,7 @@ use crate::foundation::admission_authority_publication::{
 };
 use crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1;
 use crate::foundation::{MovementLocalPosition, RuntimeScopeRefV1};
+use crate::gameplay_transport::item_view::ItemKey;
 use crate::gameplay_transport::{
     ComposedFreshAdmission,
     capabilities::SelectedCapabilities,
@@ -51,6 +52,7 @@ const HOUSE_NAME: &str = "Admiral's Avenue 1";
 #[derive(Clone, Copy)]
 enum Case {
     Fresh,
+    RetrieveAll { with_legacy: bool },
     DetachedInbox,
     RestoredInbox(Option<WarningMove>),
     LegacyInscription,
@@ -96,6 +98,16 @@ fn owner_opens_backfilled_rent_warning_in_inbox_postgres() -> TestResult {
 #[test]
 fn rent_warning_catalogue_refresh_skips_closing_house_postgres() -> TestResult {
     run_case(Case::ClosingCatalogue)
+}
+
+#[test]
+fn rent_warning_letter_is_readable_after_inbox_claim_postgres() -> TestResult {
+    run_case(Case::RetrieveAll { with_legacy: false })
+}
+
+#[test]
+fn retrieve_all_claims_legacy_and_new_house_rent_letters_postgres() -> TestResult {
+    run_case(Case::RetrieveAll { with_legacy: true })
 }
 
 fn run_case(case: Case) -> TestResult {
@@ -301,7 +313,15 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         return Ok(());
     }
 
-    if !matches!(case, Case::Fresh) {
+    let legacy_claim = matches!(case, Case::RetrieveAll { with_legacy: true });
+    let current_tick: Option<String> = if legacy_claim {
+        Some(sqlx::query_scalar(
+            "SELECT pg_get_functiondef('game_house_rent_tick(uuid,uuid,numeric,bytea)'::regprocedure)",
+        ).fetch_one(&h.pool).await?)
+    } else {
+        None
+    };
+    if !matches!(case, Case::Fresh | Case::RetrieveAll { with_legacy: false }) {
         h.root
             .sync_public_house_catalogue(&authority, &h.node, catalogue(houses))
             .await
@@ -315,12 +335,70 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         sqlx::query("UPDATE game_house_rent_state SET warnings=2, next_rent_at=statement_timestamp()-interval '2 days 1 second' WHERE house_key=$1")
             .bind(HOUSE).execute(&h.pool).await?;
     }
+    if matches!(case, Case::RetrieveAll { .. }) {
+        let privileges: (bool, bool, bool) = sqlx::query_as(
+            "SELECT has_table_privilege('oteryn_game_runtime','game_house_rent_state','SELECT'),
+                    has_table_privilege('oteryn_game_runtime','game_house_rent_state','INSERT'),
+                    has_table_privilege('oteryn_game_runtime','game_house_rent_state','UPDATE')",
+        )
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(
+            privileges,
+            (true, false, false),
+            "the runtime reads state and writes through the fenced tick"
+        );
+    }
     let scope = RuntimeScopeRefV1::channel(world, channel);
     assert!(
         h.root
             .advance_house_rent(&authority, &h.node, scope, 1)
             .await?
     );
+    if let Some(current_tick) = current_tick {
+        assert_eq!(legacy_custody(h).await?.2, "house-rent-warning");
+        apply_warning_migration(h).await?;
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("DROP FUNCTION game_house_rent_tick(UUID,UUID,NUMERIC,BYTEA)")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(current_tick))
+            .execute(&mut *tx)
+            .await?;
+        sqlx::raw_sql(
+            "REVOKE ALL ON FUNCTION game_house_rent_tick(UUID,UUID,NUMERIC,BYTEA) FROM PUBLIC;
+             GRANT EXECUTE ON FUNCTION game_house_rent_tick(UUID,UUID,NUMERIC,BYTEA) TO oteryn_game_runtime;",
+        ).execute(&mut *tx).await?;
+        // The next unpaid period is due while the historical letter is still in the Inbox.
+        sqlx::query(
+            "UPDATE game_house_properties
+             SET paid_until=statement_timestamp()-interval '1 hour',revision=revision+1
+             WHERE house_key=$1",
+        )
+        .bind(HOUSE)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "UPDATE game_house_rent_state SET warnings=0,next_rent_at=statement_timestamp()
+             WHERE house_key=$1",
+        )
+        .bind(HOUSE)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        assert!(
+            h.root
+                .advance_house_rent(&authority, &h.node, scope, 1)
+                .await?
+        );
+    }
+    if matches!(case, Case::RetrieveAll { .. }) {
+        assert!(
+            !h.root
+                .advance_house_rent(&authority, &h.node, scope, 1)
+                .await?
+        );
+    }
     let warning = if overdue { 3_i16 } else { 1 };
     let delivered: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_house_rent_inbox_letters r \
@@ -396,9 +474,12 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         }
         148
     } else {
-        210
+        7
     };
 
+    if matches!(case, Case::RetrieveAll { .. }) {
+        super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
+    }
     let movement = if let Case::RestoredInbox(Some(movement)) = case {
         super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
         Some(movement)
@@ -459,11 +540,89 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         ],
     )
     .ok_or("Inbox and inscription capabilities")?;
-    let expected = format!(
-        "Warning! \nThe monthly rent of 100 gold for your house \"{HOUSE_NAME}\" is payable. Have it within {days} days or you will lose this house."
-    );
+    let expected = warning_copy(days);
+    if let Case::RetrieveAll { with_legacy } = case {
+        return retrieve_all_warnings(h, &owner, admitted, &expected, with_legacy).await;
+    }
     read_inbox_letter(&owner, admitted, &expected, movement.map(|m| (m, &h.pool))).await?;
     eprintln!("house rent warning opened through the Inbox and inscription commands");
+    Ok(())
+}
+
+fn warning_copy(days: usize) -> String {
+    format!(
+        "Warning! \nThe monthly rent of 100 gold for your house \"{HOUSE_NAME}\" is payable. Have it within {days} days or you will lose this house."
+    )
+}
+
+async fn retrieve_all_warnings(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    expected: &str,
+    with_legacy: bool,
+) -> TestResult {
+    let letters: Vec<Vec<u8>> = sqlx::query_scalar(
+        "SELECT uuid_send(letter_id) FROM game_house_rent_inbox_letters
+         WHERE house_key=$1 ORDER BY delivered_at,letter_id",
+    )
+    .bind(HOUSE)
+    .fetch_all(&h.pool)
+    .await?;
+    let count = if with_legacy { 2 } else { 1 };
+    assert_eq!(letters.len(), count, "each due period issued one warning");
+    for letter in &letters {
+        let item = ItemKey::Instance(letter.as_slice().try_into()?);
+        assert_eq!(
+            owner
+                .item_inscription_read(admitted, Some(item), false)
+                .await,
+            None
+        );
+    }
+    let payload = depot::encode_request(depot::Request::Retrieve {
+        client_id: 3506,
+        all: true,
+    })
+    .map_err(debug)?;
+    let command = admitted.continuity.next_command_id;
+    let (status, result) = super::guild_wire_fixtures::exchange(
+        owner,
+        &mut admitted,
+        command,
+        depot::COMMAND_TYPE_DEPOT_SEARCH,
+        &payload,
+    )
+    .await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    let reply = depot::decode_reply(&result).map_err(debug)?;
+    assert_eq!(
+        (reply.outcome, reply.retrieved),
+        (depot::Outcome::Retrieved, u32::try_from(count)?)
+    );
+    for (index, letter) in letters.iter().enumerate() {
+        let item = ItemKey::Instance(letter.as_slice().try_into()?);
+        let bytes = owner
+            .item_inscription_read(admitted, Some(item), false)
+            .await
+            .ok_or("claimed warning inscription")?;
+        let reply = inscription::LegacyReply::decode(&bytes).ok_or("warning inscription reply")?;
+        let copy = if with_legacy && index == 0 {
+            // The historical first warning used the monthly rent cycle.
+            warning_copy(210)
+        } else {
+            expected.to_owned()
+        };
+        assert_eq!(
+            reply,
+            inscription::LegacyReply {
+                text: copy,
+                max_length: 1_999,
+                writable: false
+            }
+        );
+    }
+    eprintln!("PG_MARKER retrieved and read {count} rent warning letters");
     Ok(())
 }
 
@@ -713,6 +872,9 @@ async fn rewind_rent_warning_schema(h: &Harness) -> TestResult {
         .ok_or("old rent tick")?;
     let mut tx = h.pool.begin().await?;
     sqlx::query("ALTER TABLE game_house_properties DROP COLUMN display_name")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DROP FUNCTION game_house_rent_tick(UUID,UUID,NUMERIC,BYTEA)")
         .execute(&mut *tx)
         .await?;
     sqlx::raw_sql(&old[start..]).execute(&mut *tx).await?;

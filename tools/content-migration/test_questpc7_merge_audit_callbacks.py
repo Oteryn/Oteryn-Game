@@ -44,8 +44,9 @@ class CallbackOwnerInventoryTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'QUESTPC7_CALLBACK_'):
                     audit.check_callback_inventory(root)
             else:
-                self.assertEqual(audit.check_callback_inventory(root), (118, 2, 120, 103))
-                self.assertEqual(audit.check_callback_inventory(root), (118, 2, 120, 103))
+                # q115 train 3 adds 55 main-owner keys outside the legacy residual.
+                self.assertEqual(audit.check_callback_inventory(root), (237, 2, 239, 148))
+                self.assertEqual(audit.check_callback_inventory(root), (237, 2, 239, 148))
             self.assertEqual({path: (root / path).read_bytes() for path in original}, original,
                              'validation and refusal must preserve both owners and the Rust guards')
 
@@ -99,14 +100,15 @@ class CallbackOwnerInventoryTests(unittest.TestCase):
         self.check(main=empty, refused=True)
 
     def test_missing_commented_or_monolithic_runtime_guards_are_refused(self):
+        # Staging's q115 train 3 runtime guards include its 55 main-owner callbacks.
         guards = (
-            'assert_eq!((callbacks.len(), phase_callbacks.len()), (118, 2));',
+            'assert_eq!((callbacks.len(), phase_callbacks.len()), (237, 2));',
             'assert!(keys.is_disjoint(&phase_keys));',
-            'assert_eq!(keys.len() + phase_keys.len(), 120);',
+            'assert_eq!(keys.len() + phase_keys.len(), 239);',
         )
         for guard in guards:
             self.assertEqual(self.fixture.count(guard), 1)
-            for replacement in ('', '// ' + guard, 'assert_eq!(parse(source)?.len(), 120);'):
+            for replacement in ('', '// ' + guard, 'assert_eq!(parse(source)?.len(), 165);'):
                 with self.subTest(guard=guard, replacement=replacement):
                     self.check(fixture=self.fixture.replace(guard, replacement), refused=True)
 

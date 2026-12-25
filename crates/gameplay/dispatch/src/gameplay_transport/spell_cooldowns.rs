@@ -5,13 +5,25 @@ use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use crate::spell::{Cooldowns, SpellBook, cast::PlayerSpellState};
 use oteryn_protocol_oteryn::presentation as wire;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::{Future, poll_fn};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::task::Poll;
 use tokio::sync::{Notify, futures::OwnedNotified};
 
 type Key = (wire::ActorCooldownKind, u32);
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static TEST_PUBLICATION_DELAY_US: Arc<std::sync::atomic::AtomicU64>;
+}
+/// The command and semantic owner clock of a committed cooldown change.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct CooldownCommit {
+    pub(super) command_id: u64,
+    pub(super) clock_us: u64,
+}
+
 pub type Vitals = (u64, ActorVitals);
 pub type JoinVitals = (Option<Vitals>, Option<CooldownFeed>);
 
@@ -22,6 +34,7 @@ pub struct CooldownFeed {
     snapshot: BTreeMap<Key, u64>,
     pending: Arc<Mutex<Option<CommittedCooldowns>>>,
     connection_generation: u64,
+    pub(super) game_session_id: GameSessionId,
     recovery: Arc<RecoveringTransportViews>,
 }
 
@@ -118,7 +131,10 @@ pub(super) struct PausedTransportViews(u64);
 
 #[derive(Debug, Default)]
 pub(super) struct CommittedCooldowns {
+    // Keep provenance per slot so coalesced changes retain their own command.
+    pub(super) commits: BTreeMap<Key, CooldownCommit>,
     pub(super) deadlines: Option<BTreeMap<Key, u64>>,
+    pub(super) started: BTreeSet<Key>,
     pub(super) rescued: Option<Vitals>,
 }
 
@@ -464,6 +480,7 @@ impl ChannelSpellStates {
             snapshot,
             pending,
             connection_generation: fence.connection_generation.get(),
+            game_session_id: session,
             recovery,
         })
     }
@@ -475,6 +492,7 @@ impl ChannelSpellStates {
         session: GameSessionId,
         before: &PlayerSpellState,
         after: &PlayerSpellState,
+        commit: Option<CooldownCommit>,
     ) {
         after.sync_timed_equipment_life(before);
         let activation = after.wheel_gift_activation();
@@ -488,9 +506,14 @@ impl ChannelSpellStates {
             &before.cooldowns,
             &after.cooldowns,
             rescued,
+            commit,
         );
     }
 
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "Keep the cooldown change and its provenance in one mailbox update"
+    )]
     pub(super) fn record_cooldown_changes(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -499,6 +522,7 @@ impl ChannelSpellStates {
         before: &Cooldowns,
         after: &Cooldowns,
         rescued: Option<Vitals>,
+        commit: Option<CooldownCommit>,
     ) {
         if before == after {
             return;
@@ -526,6 +550,16 @@ impl ChannelSpellStates {
             return;
         };
         if before != after {
+            pending.commits.retain(|key, _| after.contains_key(key));
+            for (key, deadline) in &after {
+                if before.get(key) != Some(deadline) {
+                    if let Some(commit) = commit {
+                        pending.commits.insert(*key, commit);
+                    } else {
+                        pending.commits.remove(key);
+                    }
+                }
+            }
             if subscriber.sparse {
                 let changes = pending.deadlines.get_or_insert_with(BTreeMap::new);
                 for (key, deadline) in &after {
@@ -537,6 +571,15 @@ impl ChannelSpellStates {
                     changes.insert(*key, 0);
                 }
             } else {
+                pending
+                    .started
+                    .extend(after.iter().filter_map(|(key, deadline)| {
+                        before
+                            .get(key)
+                            .is_none_or(|old| old < deadline)
+                            .then_some(*key)
+                    }));
+                pending.started.retain(|key| after.contains_key(key));
                 pending.deadlines = Some(after);
             }
         }
@@ -550,9 +593,10 @@ pub(super) fn payload(
     deadlines: &BTreeMap<Key, u64>,
     now_us: u64,
     complete: bool,
+    started: Option<&BTreeSet<Key>>,
 ) -> Result<Vec<u8>, wire::PresentationWireError> {
-    // The existing codec subtracts server_now_ms. A zero base lets deltas send
-    // remaining time directly; complete views retain absolute expiries.
+    // A legacy delta includes a cooldown started by the commit even if it elapsed
+    // before encoding. Its original absolute deadline leaves zero remaining time.
     let server_now_ms = if complete {
         (now_us / 1000).min(wire::MAX_CLOCK_MS)
     } else {
@@ -561,7 +605,10 @@ pub(super) fn payload(
     let entries = deadlines
         .iter()
         .filter_map(|(&(kind, id), &deadline)| {
-            if complete && deadline <= now_us {
+            if complete
+                && deadline <= now_us
+                && !started.is_some_and(|keys| keys.contains(&(kind, id)))
+            {
                 return None;
             }
             Some(wire::ActorCooldown {
@@ -609,6 +656,7 @@ impl TestReceipt {
             snapshot: BTreeMap::new(),
             pending: Arc::clone(&self.pending),
             connection_generation: admitted.continuity.connection_generation,
+            game_session_id: admitted.game_session_id,
             recovery: self.recovery.clone(),
         }
     }

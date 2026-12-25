@@ -1,45 +1,35 @@
 //! Source-keyed shared World switch leases; no invented personal Quest progress.
 pub mod native;
+use super::mechanic_tables::{self, Key, leaked, leaked_option, leaked_rows};
 use super::world_callbacks::{
     Callback, CallbackEffectSet, MagicEffect, Position, Selector, Storage, Trigger,
 };
+use crate::r4_entries::present;
+use native::NativeSwitchBinding;
+use serde::Deserialize;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Recipe {
-    pub key: &'static str,
-    pub group: &'static str,
+    #[serde(deserialize_with = "leaked")]
+    pub key: Key,
+    #[serde(deserialize_with = "leaked")]
+    pub group: Key,
     pub action: u16,
     pub lifetime_millis: i64,
     pub source_line: u16,
+    #[serde(deserialize_with = "leaked_rows")]
+    bindings: &'static [NativeSwitchBinding],
 }
-pub const RECIPES: &[Recipe] = &[
-    Recipe {
-        key: "oteryn:quest-callback/ancient-tombs-thalas-switch",
-        group: "oteryn:world-counter/ancient-tombs/thalas",
-        action: 12121,
-        lifetime_millis: 1_200_000,
-        source_line: 2,
-    },
-    Recipe {
-        key: "oteryn:quest-callback/ancient-tombs-diprath-switch",
-        group: "oteryn:world-counter/ancient-tombs/diprath",
-        action: 12122,
-        lifetime_millis: 1_200_000,
-        source_line: 10,
-    },
-    Recipe {
-        key: "oteryn:quest-callback/ancient-tombs-ashmunrah-switch",
-        group: "oteryn:world-counter/ancient-tombs/ashmunrah",
-        action: 12123,
-        lifetime_millis: 1_200_000,
-        source_line: 18,
-    },
-];
+pub fn recipes() -> &'static [Recipe] {
+    &mechanic_tables::get().shared_switches
+}
 pub fn recipe(key: &str) -> Option<&'static Recipe> {
-    RECIPES.iter().find(|recipe| recipe.key == key)
+    recipes().iter().find(|recipe| recipe.key == key)
 }
 fn activation_callbacks() -> impl Iterator<Item = Callback> {
-    RECIPES.iter().map(|r| Callback {
+    recipes().iter().map(|r| Callback {
+        step_requirements: None,
         use_range: 1,
         disguise: None,
         state_operations: Vec::new(),
@@ -68,112 +58,50 @@ reward_bundle: false,
 }
 
 /// One source shared-count STEP predicate, with no personal progress substitute.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Gate {
-    pub quest: &'static str,
-    pub key: &'static str,
+    #[serde(deserialize_with = "leaked")]
+    pub quest: Key,
+    #[serde(deserialize_with = "leaked")]
+    pub key: Key,
     pub unique: u16,
-    pub counter_recipe: &'static str,
+    #[serde(deserialize_with = "leaked")]
+    pub counter_recipe: Key,
     pub required: u16,
     pub destination: Position,
     pub effect: u16,
-    pub source_file: &'static str,
+    #[serde(deserialize_with = "leaked")]
+    pub source_file: Key,
     pub source_line: u16,
     /// A durable, one-way personal completion flag; missing rows never satisfy it.
-    pub personal_completion: Option<&'static str>,
+    #[serde(default, deserialize_with = "leaked_option")]
+    pub personal_completion: Option<Key>,
+    #[serde(default, deserialize_with = "present")]
     pub progress: Option<Progress>,
+    #[serde(deserialize_with = "leaked_rows")]
+    bindings: &'static [NativeSwitchBinding],
 }
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Progress {
-    pub track: &'static str,
+    #[serde(deserialize_with = "leaked")]
+    pub track: Key,
     pub minimum: i64,
     pub maximum: i64,
     pub target: i64,
 }
-pub const GATES: &[Gate] = &[
-    Gate {
-        quest: "oteryn:quest.the_ancient_tombs_quest",
-        key: "oteryn:quest-callback/ancient-tombs-thalas-switch-gate",
-        unique: 50135,
-        counter_recipe: "oteryn:quest-callback/ancient-tombs-thalas-switch",
-        required: 8,
-        destination: Position {
-            x: 33367,
-            y: 32805,
-            floor: -14,
-        },
-        effect: 11,
-        source_file: "movements_enter_thalas_teleport_switches_done.lua",
-        source_line: 7,
-        personal_completion: None,
-        progress: None,
-    },
-    Gate {
-        quest: "oteryn:quest.the_ancient_tombs_quest",
-        key: "oteryn:quest-callback/ancient-tombs-diprath-switch-gate",
-        unique: 50137,
-        counter_recipe: "oteryn:quest-callback/ancient-tombs-diprath-switch",
-        required: 7,
-        destination: Position {
-            x: 33083,
-            y: 32568,
-            floor: -14,
-        },
-        effect: 11,
-        source_file: "movements_enter_diprath_teleport_switche_done.lua",
-        source_line: 8,
-        personal_completion: None,
-        progress: None,
-    },
-    Gate {
-        quest: "oteryn:quest.the_ancient_tombs_quest",
-        key: "oteryn:quest-callback/ancient-tombs-ashmunrah-switch-gate",
-        unique: 50138,
-        counter_recipe: "oteryn:quest-callback/ancient-tombs-ashmunrah-switch",
-        required: 5,
-        destination: Position {
-            x: 33198,
-            y: 32885,
-            floor: -11,
-        },
-        effect: 11,
-        source_file: "movements_enter_ashmunrah_teleport_switche_done.lua",
-        source_line: 9,
-        personal_completion: None,
-        progress: None,
-    },
-    Gate {
-        quest: "oteryn:quest.the_ancient_tombs_quest",
-        key: "oteryn:quest-callback/ancient-tombs-diprath-room",
-        unique: 40083,
-        counter_recipe: "oteryn:quest-callback/ancient-tombs-diprath-switch",
-        required: 7,
-        destination: Position {
-            x: 33092,
-            y: 32590,
-            floor: -15,
-        },
-        effect: 11,
-        source_file: "movements_enter_diprath_room.lua",
-        source_line: 11,
-        personal_completion: Some(
-            "oteryn:quest-progress/quest/u7_4/the_ancient_tombs/diprath_sign8",
-        ),
-        progress: Some(Progress {
-            track: "oteryn:quest-track/ancient-tombs/diprath-treasure",
-            minimum: -1,
-            maximum: i64::MAX,
-            target: 3,
-        }),
-    },
-];
+pub fn gates() -> &'static [Gate] {
+    &mechanic_tables::get().shared_gates
+}
 pub fn gate(key: &str) -> Option<&'static Gate> {
-    GATES.iter().find(|gate| gate.key == key)
+    gates().iter().find(|gate| gate.key == key)
 }
 pub(super) fn callbacks() -> impl Iterator<Item = Callback> {
-    activation_callbacks().chain(GATES.iter().map(|gate| {
+    activation_callbacks().chain(gates().iter().map(|gate| {
         let mut effects=CallbackEffectSet::default();effects.magic=Some(MagicEffect {position:Some(gate.destination),effect:gate.effect});
         Callback {
+        step_requirements: None,
         use_range: 1,
         disguise: None,
         state_operations: Vec::new(),

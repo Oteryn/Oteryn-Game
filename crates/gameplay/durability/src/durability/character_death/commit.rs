@@ -1,6 +1,7 @@
 //! Fenced death commit, including promotion and held-blessing settlement.
 use super::super::pvp_death_consequences::{RetroDeath, apply_pvp_death_in_transaction};
 use super::*;
+use super::super::character_progression::assert_gameplay_fence_with_account;
 use crate::domain::death::DeathExperienceRule;
 use super::super::spell_field_policy::{FieldWorldType, read_world_field_policy_in_transaction};
 
@@ -18,7 +19,7 @@ impl DurabilityRoot {
         formula: Option<&dyn BuildFormula>,
         premium: Option<&dyn promotion::DeathPremiumOwner>,
         selection_root: Option<[u8; 32]>,
-    ) -> Result<CharacterDeathOutcome> {
+    ) -> Result<RuntimeDeathOutcome> {
         validate_request(&fence, &request)?;
         let charm_loss = premium.and_then(|owner| owner.charm_loss()).cloned();
         if charm_loss
@@ -36,7 +37,8 @@ impl DurabilityRoot {
         let durability = self.clone();
 
         let mut owners = (formula, premium);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut owners, move |holder, deadline, owners| {
                 Box::pin(async move {
                     let (formula, premium) = owners;
@@ -79,7 +81,7 @@ impl DurabilityRoot {
                             return Ok(Err(CharacterProgressionError::ConflictingOccurrence));
                         }
                         commit_semantic_transaction(tx, deadline).await?;
-                        return Ok(Ok(CharacterDeathOutcome::AlreadyCommitted(committed)));
+                        return Ok(Ok(RuntimeDeathOutcome::AlreadyCommitted(committed)));
                     }
 
                     // Resolve Premium in this transaction, before the Character row lock,
@@ -94,8 +96,8 @@ impl DurabilityRoot {
                     {
                         return Ok(Err(CharacterProgressionError::AuthorityRejected));
                     }
-                    let root = match assert_gameplay_fence(&mut tx, &fence, &node).await? {
-                        Ok(root) => root,
+                    let (root, account_id) = match assert_gameplay_fence_with_account(&mut tx, &fence, &node).await? {
+                        Ok(facts) => facts,
                         Err(error) => return Ok(Err(error)),
                     };
                     let root_revision = root.revision;
@@ -208,14 +210,20 @@ impl DurabilityRoot {
                         regular_blessings,
                         promoted_with_current_premium: promotion::benefit(&mut tx, fence.character_id, premium).await?,
                     };
-                    let mut staged = match crate::domain::progression::calculate_progression_with_death_rule(
+                    let opponent_levels = if !adventurer_applied && matches!(world, Some(FieldWorldType::Pvp)) {
+                        unfair_fight_opponent_levels(&mut tx, fence, contributors).await?
+                    } else { 0 };
+                    let mut staged = match crate::domain::progression::calculate_progression_with_opponents(
                         &snapshot,
                         &request.context,
                         &request.policy_revision,
                         &operation,
                         &request.policy,
-                        charm_loss.as_ref().map_or(0, |loss| loss.percent),
-                        world.map_or(DeathExperienceRule::Standard, FieldWorldType::death_experience_rule),
+                        crate::domain::progression::DeathLossModifiers {
+                            bless_reduction_percent: charm_loss.as_ref().map_or(0, |loss| loss.percent),
+                            death_rule: world.map_or(DeathExperienceRule::Standard, FieldWorldType::death_experience_rule),
+                            opponent_levels,
+                        },
                     ) {
                         Ok(staged) => staged,
                         Err(error) => {
@@ -246,6 +254,11 @@ impl DurabilityRoot {
                         |build| build_command_binding(&binding, build),
                     );
 
+                    // Memory must not count further kills from the value that changes here.
+                    crate::durability::experience_gate::direct_write(
+                        Some(&node),
+                        fence.character_id.as_bytes(),
+                    )?;
                     let root_update = sqlx::query(
                         "UPDATE game_character_roots SET character_revision = $2::text::numeric(20,0) \
                           WHERE character_id = encode($1,'hex')::uuid \
@@ -296,16 +309,18 @@ impl DurabilityRoot {
                     )
                     .fetch_one(&mut *tx)
                     .await?;
-                    let effective_red_or_black: bool = sqlx::query_scalar(
-                        "SELECT EXISTS(SELECT 1 FROM game_character_pvp_state \
+                    let skull: Option<i16> = sqlx::query_scalar(
+                        "SELECT skull FROM game_character_pvp_state \
                          WHERE character_id = encode($1,'hex')::uuid \
-                           AND skull > 0 AND skull_until > clock_timestamp())",
+                           AND skull > 0 AND skull_until > clock_timestamp()",
                     )
                     .bind(fence.character_id.as_bytes().as_slice())
-                    .fetch_one(&mut *tx)
+                    .fetch_optional(&mut *tx)
                     .await?;
-                    let effective_red_or_black = effective_red_or_black
+
+                    let effective_red_or_black = skull.is_some()
                         && !retro_world.is_some_and(|world| world.is_hardcore());
+                    let black_skull = effective_red_or_black && skull == Some(2);
                     let disposition = oteryn_gameplay_combat_rules::pvp::death::blessing_disposition(
                         !contributors.is_empty(),
                         effective_red_or_black,
@@ -313,11 +328,23 @@ impl DurabilityRoot {
                         usize::from(regular_blessings),
                         has_twist && retro_world.is_none(),
                     );
-                    let blessings_after = match disposition {
+                    let after_disposition = match disposition {
                         oteryn_gameplay_combat_rules::pvp::death::BlessingDisposition::KeepAll => held.clone(),
                         oteryn_gameplay_combat_rules::pvp::death::BlessingDisposition::ConsumeRegular => held.iter().filter(|key| key.as_str() == twist_key).cloned().collect(),
                         oteryn_gameplay_combat_rules::pvp::death::BlessingDisposition::ConsumeTwist => held.iter().filter(|key| key.as_str() != twist_key).cloned().collect(),
                     };
+                    let candidates: Vec<String> = held.iter().filter(|key| !after_disposition.contains(key)).cloned().collect();
+                    let stacked: Vec<String> = sqlx::query_scalar(
+                        "SELECT blessing_key FROM game_character_blessing_extra_charges
+                         WHERE character_id=encode($1,'hex')::uuid AND blessing_key=ANY($2) ORDER BY blessing_key COLLATE \"C\"",
+                    )
+                    .bind(fence.character_id.as_bytes().as_slice())
+                    .bind(&candidates)
+                    .fetch_all(&mut *tx)
+                    .await?;
+                    let blessings_after: Vec<String> = held.iter()
+                        .filter(|key| after_disposition.contains(key) || stacked.contains(key))
+                        .cloned().collect();
                     let items = match selection_root {
                         Some(root) => Some(items::select(
                             &mut tx, fence.character_id, &request, level,
@@ -348,12 +375,12 @@ impl DurabilityRoot {
                            ruleset_revision, content_revision, simulation_revision, \
                            evidence_revision, declaration_revision, policy_revision, \
                            reward_revision, committed_at, \
-                           vocation, magic_level_before, mana_spent_before, fist_level_before, fist_tries_before, club_level_before, club_tries_before, sword_level_before, sword_tries_before, axe_level_before, axe_tries_before, distance_level_before, distance_tries_before, shielding_level_before, shielding_tries_before, fishing_level_before, fishing_tries_before, magic_level_after, mana_spent_after, fist_level_after, fist_tries_after, club_level_after, club_tries_after, sword_level_after, sword_tries_after, axe_level_after, axe_tries_after, distance_level_after, distance_tries_after, shielding_level_after, shielding_tries_after, fishing_level_after, fishing_tries_after, death_scope_kind, death_instance_id, death_scope_generation) \
+                           vocation, magic_level_before, mana_spent_before, fist_level_before, fist_tries_before, club_level_before, club_tries_before, sword_level_before, sword_tries_before, axe_level_before, axe_tries_before, distance_level_before, distance_tries_before, shielding_level_before, shielding_tries_before, fishing_level_before, fishing_tries_before, magic_level_after, mana_spent_after, fist_level_after, fist_tries_after, club_level_after, club_tries_after, sword_level_after, sword_tries_after, axe_level_after, axe_tries_after, distance_level_after, distance_tries_after, shielding_level_after, shielding_tries_after, fishing_level_after, fishing_tries_after, death_scope_kind, death_instance_id, death_scope_generation, stacked_blessings_consumed, black_skull) \
                          VALUES (encode($1,'hex')::uuid, $2, $3, encode($4,'hex')::uuid, \
                            $5::text::numeric(20,0), $6::text::numeric(20,0), $7, $8, $9, $10, \
                            $11, $12, $13, $25::text::uuid, $26::text[]::uuid[], $27, encode($14,'hex')::uuid, \
                            encode($15,'hex')::uuid, $16, $17, $18, $19, ($20::text[])[1], ($20::text[])[2], ($20::text[])[3], ($20::text[])[4], \
-                           ($20::text[])[5], ($20::text[])[6], ($20::text[])[7], ($20::text[])[8], $21, $22, ($23::bigint[])[1]::integer, ($23::bigint[])[2], ($23::bigint[])[3]::integer, ($23::bigint[])[4], ($23::bigint[])[5]::integer, ($23::bigint[])[6], ($23::bigint[])[7]::integer, ($23::bigint[])[8], ($23::bigint[])[9]::integer, ($23::bigint[])[10], ($23::bigint[])[11]::integer, ($23::bigint[])[12], ($23::bigint[])[13]::integer, ($23::bigint[])[14], ($23::bigint[])[15]::integer, ($23::bigint[])[16], ($24::bigint[])[1]::integer, ($24::bigint[])[2], ($24::bigint[])[3]::integer, ($24::bigint[])[4], ($24::bigint[])[5]::integer, ($24::bigint[])[6], ($24::bigint[])[7]::integer, ($24::bigint[])[8], ($24::bigint[])[9]::integer, ($24::bigint[])[10], ($24::bigint[])[11]::integer, ($24::bigint[])[12], ($24::bigint[])[13]::integer, ($24::bigint[])[14], ($24::bigint[])[15]::integer, ($24::bigint[])[16], $28, encode($29,'hex')::uuid, $30::text::numeric)",
+                           ($20::text[])[5], ($20::text[])[6], ($20::text[])[7], ($20::text[])[8], $21, $22, ($23::bigint[])[1]::integer, ($23::bigint[])[2], ($23::bigint[])[3]::integer, ($23::bigint[])[4], ($23::bigint[])[5]::integer, ($23::bigint[])[6], ($23::bigint[])[7]::integer, ($23::bigint[])[8], ($23::bigint[])[9]::integer, ($23::bigint[])[10], ($23::bigint[])[11]::integer, ($23::bigint[])[12], ($23::bigint[])[13]::integer, ($23::bigint[])[14], ($23::bigint[])[15]::integer, ($23::bigint[])[16], ($24::bigint[])[1]::integer, ($24::bigint[])[2], ($24::bigint[])[3]::integer, ($24::bigint[])[4], ($24::bigint[])[5]::integer, ($24::bigint[])[6], ($24::bigint[])[7]::integer, ($24::bigint[])[8], ($24::bigint[])[9]::integer, ($24::bigint[])[10], ($24::bigint[])[11]::integer, ($24::bigint[])[12], ($24::bigint[])[13]::integer, ($24::bigint[])[14], ($24::bigint[])[15]::integer, ($24::bigint[])[16], $28, encode($29,'hex')::uuid, $30::text::numeric, $31, $32)",
                     )
                     .bind(request.occurrence.0.as_slice())
                     .bind(&binding)
@@ -387,7 +414,9 @@ impl DurabilityRoot {
                         .bind(items.as_ref().map(|i| i.root.to_vec()))
                         .bind(death_kind)
                         .bind(death_instance)
-                        .bind(fence.scope_ownership_generation.get().to_string());
+                        .bind(fence.scope_ownership_generation.get().to_string())
+                        .bind(&stacked)
+                        .bind(black_skull);
                     receipt
                         .execute(&mut *tx)
                         .await?;
@@ -431,6 +460,11 @@ impl DurabilityRoot {
                         contributors,
                     )
                     .await?;
+                    if !stacked.is_empty() {
+                        super::super::store::service_blessings::consume_extra_charges(
+                            &mut tx, fence.character_id.as_bytes(), &stacked,
+                        ).await?;
+                    }
                     let consumed = sqlx::query(
                         "DELETE FROM game_character_blessings \
                           WHERE character_id = encode($1,'hex')::uuid \
@@ -465,6 +499,7 @@ impl DurabilityRoot {
                         experience_before: staged.experience_before,
                         experience_after: staged.experience_after,
                         experience_lost: staged.death_experience_lost,
+                        black_skull,
                         blessings_before: held,
                         blessings_after,
                         death_cell: request.death_cell.clone(),
@@ -473,9 +508,49 @@ impl DurabilityRoot {
                         items,
                     };
                     commit_semantic_transaction(tx, deadline).await?;
-                    Ok(Ok(CharacterDeathOutcome::Committed(committed)))
+                    Ok(Ok(RuntimeDeathOutcome::Committed {
+                        receipt: committed,
+                        account_id,
+                    }))
                 })
             })
             .await?
     }
+}
+
+/// Snapshot the levels of damaging opponents under the existing admission fence.
+async fn unfair_fight_opponent_levels(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: CurrentCharacterGameplayFence,
+    contributors: &[crate::durability::pvp_death_consequences::PvpDeathContributor],
+) -> std::result::Result<u64, DurabilityError> {
+    use crate::durability::pvp_death_consequences::PvpContributorKind;
+
+    let opponents: Vec<_> = contributors
+        .iter()
+        .filter(|c| c.kind == PvpContributorKind::Damage)
+        .map(|c| c.character_id.as_bytes().to_vec())
+        .collect();
+    if opponents.is_empty() || !matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. }) {
+        return Ok(0);
+    }
+    let levels: i64 = sqlx::query_scalar(concat!(
+        "SELECT COALESCE(sum(p.level), 0)::bigint FROM unnest($1::bytea[]) AS opponent(id) \
+         JOIN game_character_roots r ON r.character_id = encode(opponent.id,'hex')::uuid \
+         JOIN game_character_progression_state p USING(character_id) \
+         WHERE r.world_id = encode($2,'hex')::uuid AND NOT EXISTS ( \
+           SELECT 1 FROM game_guild_members attacker \
+           JOIN game_guild_members victim ON victim.character_id=encode($3,'hex')::uuid \
+           JOIN game_guild_wars w ON w.world_id=r.world_id AND ",
+        crate::durability::guild_war::active_war_predicate!(),
+        " AND ((w.declaring_guild=attacker.guild_id AND w.opposing_guild=victim.guild_id) \
+            OR (w.opposing_guild=attacker.guild_id AND w.declaring_guild=victim.guild_id)) \
+           WHERE attacker.character_id=r.character_id)",
+    ))
+    .bind(&opponents)
+    .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+    .bind(fence.character_id.as_bytes().as_slice())
+    .fetch_one(&mut **tx)
+    .await?;
+    u64::try_from(levels).map_err(|_| DurabilityError::InvalidStoredState)
 }

@@ -19,7 +19,7 @@ use crate::content::{
     NativeEntryMovementCells,
 };
 use crate::foundation::{ChannelId, RuntimeScopeRefV1, WorldId};
-use crate::movement::speed::{EngineeringGroundSpeed, GroundSpeedSource};
+use crate::movement::speed::GroundSpeedSource;
 use oteryn_gameplay_content::content::{ProjectV2SpawnEligibility, ProjectV2SpawnPeriod};
 use oteryn_gameplay_entities::carrier::ActivationSpawnPoint;
 use oteryn_world_bundle::bundle;
@@ -117,7 +117,8 @@ impl From<FactsRefusal> for BootRefusal {
 }
 
 /// The production bundle Item lookup. A known pinned reference may have no
-/// native profile: its unknown facts stay blocking/non-pickupable. Terrain-backed
+/// native profile: Crystal's collision facts then fill its solidity and sight,
+/// and an Item without either stays blocking/non-pickupable. Terrain-backed
 /// floor classification remains the map owner's existing qualified fallback.
 pub fn native_item_definition(
     gameplay: Option<&crate::content::native_gameplay::NativeGameplayState>,
@@ -145,14 +146,18 @@ pub fn native_item_definition(
     let attributes = profile.map(|profile| &profile.attributes);
     let passable = library_bookstand::is_passable_scenery(key, revision);
     let projectile_clear = passable || library_bookstand::is_projectile_clear_floor(key, revision);
+    let donor = oteryn_world_bundle::crystal_item_collision::for_key(key);
     Some(ItemDefinition {
         reference,
         solid: attributes
             .and_then(|attributes| attributes.blocks_movement)
-            .or_else(|| passable.then_some(false)),
+            .or_else(|| passable.then_some(false))
+            .or_else(|| donor.map(|item| item.solid)),
         blocks_projectile: attributes
             .and_then(|attributes| attributes.blocks_projectile)
-            .unwrap_or(!projectile_clear),
+            .or_else(|| projectile_clear.then_some(false))
+            .or_else(|| donor.map(|item| item.blocks_projectile))
+            .unwrap_or(true),
         pickupable,
         door,
     })
@@ -162,6 +167,7 @@ pub fn native_item_definition(
 /// the walkable tiles a wall or a solid item blocks.
 #[derive(Debug)]
 pub struct BundleWorld {
+    recipes: super::daily::recipes::VariantProjection,
     source_bases: Arc<crate::content::QualifiedBundleSourceBases>,
     daily: Option<super::daily::DailyMap>,
     base: Arc<WorldBase>,
@@ -247,6 +253,11 @@ pub struct CheckedBundle {
 }
 
 impl CheckedBundle {
+    /// The checked, unprojected artifact used by the World reset qualifier.
+    pub fn encoded_bundle(&self) -> (&[u8], [u8; 32]) {
+        (&self.data, self.pins.digest)
+    }
+
     /// Regional/fixture bundles omit changes outside their admitted geography.
     #[cfg(test)]
     fn compose_admitted_layers(self, keys: &[&str]) -> Result<Self, BootRefusal> {
@@ -461,12 +472,14 @@ impl CheckedBundle {
         Ok(BundleWorld {
             source_bases: Arc::new(source_bases),
             daily: self.daily,
+            recipes: projection.map(|p| p.recipes).unwrap_or_default(),
             map: BundleMap {
                 entry_start: self.start,
                 overlay: ChannelOverlay::for_scope(Arc::clone(&self.base), scope),
                 facts,
                 floors,
                 spell_tiles,
+                herald_rune_fields: Default::default(),
             }
             .bind_phase_owner()?,
             base: self.base,
@@ -518,6 +531,14 @@ fn scan(
             return Ok(());
         };
         for tile in &sector.tiles {
+            let at = TilePos {
+                x: tile.x,
+                y: tile.y,
+                floor: sector.floor,
+            };
+            if daily.is_some_and(|p| p.recipes.barrier(at)) {
+                blocked.insert(at);
+            }
             let mask = tile
                 .items
                 .iter()
@@ -586,24 +607,10 @@ fn scan(
         None => BundleFacts::palette(&manifest, item)?,
     };
     facts.finish();
+    if let Some(p) = daily {
+        facts.set_daily_variant_passages(p.recipes.passages());
+    }
     Ok((facts, blocked, floors))
-}
-
-/// The one ground speed switch point of a bundle World (§2.4): the server paces every step with
-/// the Engineering 150 source until MAP-CLIENT-1, not the bundle's stored ground speed.
-fn ground_speed(pos: TilePos) -> u16 {
-    EngineeringGroundSpeed.ground_speed(LogicalCell {
-        x: i32::from(pos.x),
-        y: i32::from(pos.y),
-        z: -i32::from(pos.floor),
-    })
-}
-
-/// The ground speed domain 17 sends for `pos`, whose base ground stores `stored` (0 without a
-/// ground item): the speed the server paces with ([`ground_speed`]), so server and client stay
-/// on the Engineering 150 source until MAP-CLIENT-1; 0 without a ground item.
-pub fn view_ground_speed(pos: TilePos, stored: u16) -> u16 {
-    if stored == 0 { 0 } else { ground_speed(pos) }
 }
 
 /// A tile a player can enter: its ground is walkable and no entry blocks it.
@@ -703,11 +710,13 @@ impl BundleWorld {
             facts: self.map.facts.fresh_for_test(),
             floors: self.map.floors.clone(),
             spell_tiles: Arc::new(self.map.spell_tiles.fork_without_phases()),
+            herald_rune_fields: Default::default(),
         }
         .bind_phase_owner()?;
         Ok(Self {
             source_bases: Arc::clone(&self.source_bases),
             daily: self.daily.clone(),
+            recipes: self.recipes.clone(),
             base: Arc::clone(&self.base),
             map,
             map_revision: self.map_revision.clone(),
@@ -733,11 +742,54 @@ impl BundleWorld {
     ) -> Option<Vec<BundleSpawnFacts>> {
         let mut sources =
             table_activation_spawns_with_eligibility(&self.spawns, &profile, eligibility)?;
-        if !self.base.active_layers().is_empty() {
+        let gates = oteryn_gameplay_world_change::bindings::layer_spawn_gates().ok()?;
+        for gate in gates {
+            if self.base.active_layers().contains(&gate.layer) {
+                if gate.additional_homes.is_empty() {
+                    continue;
+                }
+                let template = sources
+                    .iter()
+                    .flat_map(|(points, _)| points)
+                    .find(|point| {
+                        point.creature == gate.creature && gate.homes.contains(&point.position)
+                    })?
+                    .clone();
+                for &position in &gate.additional_homes {
+                    if !sources
+                        .iter()
+                        .flat_map(|(points, _)| points)
+                        .any(|point| point.creature == gate.creature && point.position == position)
+                    {
+                        sources.push((
+                            vec![ActivationSpawnPoint {
+                                position,
+                                ..template.clone()
+                            }],
+                            BUNDLE_OCCUPANCY_RETRY_MS,
+                        ));
+                    }
+                }
+            } else {
+                for (points, _) in &mut sources {
+                    points.retain(|point| !gate.owns(&point.creature, &point.position));
+                }
+            }
+        }
+        sources.retain(|(points, _)| !points.is_empty());
+        if !self.base.active_layers().is_empty()
+            || self
+                .daily
+                .as_ref()
+                .is_some_and(|day| day.recipes.installed())
+        {
             // A layer may replace previously admitted ground. Recheck the composed map
             // before handing ordinary source points to the creature owner.
             for (points, _) in &mut sources {
                 points.retain(|point| {
+                    if self.recipes.owns_spawn(point.position) {
+                        return false;
+                    }
                     let (x, y, z) = point.position;
                     let (Ok(x), Ok(y), Ok(floor)) =
                         (u16::try_from(x), u16::try_from(y), i8::try_from(-z))
@@ -756,7 +808,13 @@ impl BundleWorld {
             sources.retain(|(points, _)| !points.is_empty());
         }
         if let Some(daily) = &self.daily {
-            sources.extend(super::daily::grimvale_spawns(self, daily, profile)?);
+            sources.extend(super::daily::grimvale_spawns(self, daily, &profile)?);
+            if let Some(variants) = &daily.variants {
+                super::daily::variant_spawns(self, variants, &mut sources, &profile)?;
+            }
+            if let Some(spawns) = &daily.rotating_spawns {
+                sources.extend(super::daily::rotating_spawns(self, spawns, &profile)?);
+            }
         }
         Some(sources)
     }
@@ -892,10 +950,10 @@ impl BundleWorld {
             })
     }
 
-    /// The ground speed a step onto `pos` uses. This is the one switch point: Engineering 150
-    /// until the map's own ground speed is served (MAP-CLIENT-1).
+    /// The composed tile's pacing speed, with the default from
+    /// [`crate::movement::speed::EngineeringGroundSpeed`] when no speed is stored.
     pub fn ground_speed(&self, pos: TilePos) -> u16 {
-        ground_speed(pos)
+        self.map.ground_speed_at(pos)
     }
 
     /// The Channel's movement cells over this bundle: `entry`'s scope in the bundle's frame and
@@ -937,9 +995,43 @@ pub struct BundleMap {
     pub floors: FloorTable,
     /// The spell tile facts of the bundle (BUNDLE-TILES-1).
     pub spell_tiles: Arc<BundleSpellTiles>,
+    herald_rune_fields: std::sync::RwLock<BTreeSet<TilePos>>,
+}
+
+impl GroundSpeedSource for BundleMap {
+    fn ground_speed(&self, cell: LogicalCell) -> u16 {
+        tile_pos(cell).map_or(0, |pos| self.ground_speed_at(pos))
+    }
 }
 
 impl BundleMap {
+    fn ground_speed_at(&self, pos: TilePos) -> u16 {
+        super::view::ground_speed(self.overlay.base(), &self.facts, pos).unwrap_or(0)
+    }
+
+    /// House snapshots read the authored ground under their own custody.
+    pub fn house_ground_speed(&self, pos: TilePos) -> u16 {
+        super::view::ground_speed(self.overlay.base(), &self.facts.base_only(), pos).unwrap_or(0)
+    }
+
+    /// The current Instance's spell lane replaces this with qualified durable Ground.
+    pub fn replace_herald_rune_fields(
+        &self,
+        scope: crate::foundation::RuntimeScopeRefV1,
+        fields: BTreeSet<TilePos>,
+    ) -> bool {
+        if self.overlay.runtime_scope() != scope
+            || !matches!(scope, crate::foundation::RuntimeScopeRefV1::Instance { .. })
+        {
+            return false;
+        }
+        let Ok(mut current) = self.herald_rune_fields.write() else {
+            return false;
+        };
+        *current = fields;
+        true
+    }
+
     fn bind_phase_owner(self) -> Result<Arc<Self>, BootRefusal> {
         let map = Arc::new(self);
         if !map
@@ -1086,6 +1178,22 @@ impl crate::content::native_cell_lookup::BundleCollisionLookup for BundleCollisi
     ) -> Result<CollisionClass, StaticCellEngineError> {
         self.lookup(scope, cell)
     }
+    fn herald_fire_field(&self, instance: [u8; 16], cell: LogicalCell) -> Option<bool> {
+        if !matches!(self.map.overlay.runtime_scope(),
+            crate::foundation::RuntimeScopeRefV1::Instance { instance_id, .. } if instance_id == instance)
+        {
+            return None;
+        }
+        let pos = crate::content::bundle_spell_tiles::tile_pos(cell)?;
+        let tile = super::view::compose_tile(&self.map.overlay, &self.map.facts, pos).ok()??;
+        Some(
+            tile.entries
+                .iter()
+                .any(|entry| matches!(entry.facts.appearance_id, 2118..=2120))
+                || self.map.herald_rune_fields.read().ok()?.contains(&pos),
+        )
+    }
+
     fn house_tiles_present(
         &self,
         scope: &EngineeringStaticCellScope,
@@ -1169,6 +1277,7 @@ impl BundleCollisionData {
                 None => self.map.floors.activity_region(bounds),
             },
             spell_tiles,
+            herald_rune_fields: Default::default(),
         }
         .bind_phase_owner()
         .ok()?;
@@ -1247,6 +1356,7 @@ impl BundleCollisionIndexExt for BundleCollisionIndex {
             facts: source.map.facts.activity_copy(bounds),
             floors: source.map.floors.clone(),
             spell_tiles: Arc::new(source.map.spell_tiles.fork_without_phases()),
+            herald_rune_fields: Default::default(),
         }
         .bind_phase_owner()
         .ok()?;
@@ -1292,6 +1402,160 @@ pub mod tests {
         crate::foundation::{ChannelRuntimeV1, GameSessionId, MovementLocalPosition, NodeId},
         oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin,
     };
+
+    #[test]
+    fn nomads_projection_admits_only_selected_cache_and_spawn_points() -> Result<(), Box<dyn Error>>
+    {
+        use oteryn_gameplay_quests::quest::world_callbacks::{self, Trigger};
+        use oteryn_gameplay_world_change::variants::{NomadCamp, nomads};
+        use oteryn_world_bundle::{bundle, sector, writer};
+        let callbacks: Vec<_> = world_callbacks::load()?
+            .into_iter()
+            .filter(|row| row.quest == "oteryn:quest.authored.nomads_mini_world_change")
+            .collect();
+        assert!(!callbacks.is_empty());
+        let (bytes, mut load) = self::bundle();
+        let mut base = bundle::read(&bytes)?;
+        base.manifest.palette[0].key = "oteryn:terrain.tibia.i231".into();
+        let source = nomads(None)?;
+        let mut spawn_cells = BTreeSet::new();
+        for spawn in source
+            .group
+            .variants
+            .iter()
+            .flat_map(|variant| &variant.spawns)
+        {
+            spawn_cells.insert(spawn.position);
+        }
+        let mut sectors = std::collections::BTreeMap::new();
+        for (x, y, z) in spawn_cells.iter().copied() {
+            base.manifest.world.max_x = base.manifest.world.max_x.max(x + 1);
+            base.manifest.world.max_y = base.manifest.world.max_y.max(y + 1);
+            sectors
+                .entry((-z, x / 32, y / 32))
+                .or_insert_with(Vec::new)
+                .push(sector::Tile {
+                    x,
+                    y,
+                    flags: 0,
+                    house: 0,
+                    zones: Vec::new(),
+                    items: vec![sector::Item {
+                        palette: 0,
+                        depth: 0,
+                        attrs: Default::default(),
+                    }],
+                });
+        }
+        for row in &callbacks {
+            let at = row.selector.position.ok_or("camp position")?;
+            base.manifest.world.max_x = base.manifest.world.max_x.max(at.x + 1);
+            base.manifest.world.max_y = base.manifest.world.max_y.max(at.y + 1);
+        }
+        base.sectors
+            .extend(sectors.into_iter().map(|((floor, sx, sy), mut tiles)| {
+                tiles.sort_by_key(|tile| (tile.y, tile.x));
+                bundle::Sector {
+                    floor,
+                    sx,
+                    sy,
+                    tiles,
+                }
+            }));
+        base.sectors
+            .sort_by_key(|sector| (sector.floor, sector.sy, sector.sx));
+        let bytes = writer::write(&base.manifest, &base.sectors, &Default::default())?;
+        load.digest = bundle::read(&bytes)?.digest;
+        for camp in NomadCamp::ALL.map(Some).into_iter().chain([None]) {
+            let selected = nomads(camp)?;
+            let day = super::super::daily::DailyMap {
+                recipes: Default::default(),
+                unavailable_variants: Vec::new(),
+                seed: [0; 32],
+                fungus: false,
+                lumberjack: false,
+                thornfire_stage: 0,
+                seasonal_items: Vec::new(),
+                grimvale_full_moon: false,
+                items: Vec::new(),
+                trader: None,
+                rotating_spawns: None,
+                variants: Some(selected.clone()),
+                lake_state: None,
+            };
+            let world = check(bytes.clone(), pins(load.clone(), 2))?
+                .with_daily_map(day)
+                .boot(
+                    WorldId::decode(&id(1))?,
+                    ChannelId::decode(&id(2))?,
+                    |key| {
+                        items(key).or_else(|| {
+                            let appearance = super::super::palette_appearance(key)?;
+                            Some(ItemDefinition {
+                                reference: std::num::NonZeroU32::new(u32::from(appearance) + 1)?,
+                                solid: Some(false),
+                                blocks_projectile: false,
+                                pickupable: false,
+                                door: false,
+                            })
+                        })
+                    },
+                )?;
+            for row in &callbacks {
+                let at = row.selector.position.ok_or("cache selector position")?;
+                let pos = TilePos {
+                    x: at.x,
+                    y: at.y,
+                    floor: at.floor,
+                };
+                let placement =
+                    crate::map::view::placement_key(pos, u8::from(row.trigger == Trigger::Use))
+                        .ok_or("cache placement")?;
+                let matching = camp.is_some_and(|camp| {
+                    row.world_change
+                        .as_deref()
+                        .and_then(|key| key.strip_prefix("nomads/"))
+                        == Some(camp.key())
+                });
+                assert_eq!(
+                    world.facts().quest_callback_matches(
+                        placement,
+                        row.selector.unique,
+                        row.selector.action,
+                        row.selector.appearance
+                    ),
+                    matching,
+                    "{}",
+                    row.key
+                );
+                if matching && row.trigger == Trigger::StepIn {
+                    assert!(world.enterable(pos));
+                }
+            }
+            let spawns = world
+                .activation_spawns(|_| Some((100, false)))
+                .ok_or("spawn facts")?;
+            let points: BTreeSet<_> = spawns
+                .into_iter()
+                .flat_map(|(points, _)| points.into_iter())
+                .map(|point| (point.position, point.creature))
+                .collect();
+            let expected: BTreeSet<_> = selected
+                .active()
+                .into_iter()
+                .flat_map(|variant| &variant.spawns)
+                .map(|spawn| {
+                    let (x, y, z) = spawn.position;
+                    (
+                        (i32::from(x), i32::from(y), i16::from(z)),
+                        spawn.creature.clone(),
+                    )
+                })
+                .collect();
+            assert_eq!(points, expected);
+        }
+        Ok(())
+    }
 
     /// SPAWN-1b (Codex P1 on #1981): a bundle source stays one runtime source whatever its
     /// points mix, including timed points and sources comprised entirely of them.
@@ -1494,7 +1758,7 @@ pub mod tests {
     }
 
     /// [`bundle_with_item_ids`] with the house marker `door_house` on the tile at x 6.
-    fn bundle_with_house(
+    pub fn bundle_with_house(
         boxed: &str,
         boxed_id: u32,
         coin: &str,
@@ -1642,17 +1906,22 @@ pub mod tests {
     /// [`floor_bundle`], plus a stair up onto a hole whose floor below leads back to the stair
     /// (`cycle`): stair `i1947` (north) on `z` 8 at (3, 3) and (3, 2), the hole on `z` 7 at (3, 2).
     pub fn floor_bundle_with(cycle: bool) -> (Vec<u8>, BundlePins) {
-        floor_bundle_of(cycle, false)
+        floor_bundle_of(cycle, false, false)
     }
 
     /// NEWHAVEN-TELEPORT-1: [`floor_bundle`], plus a row of teleports (palette Item `i37001`)
     /// on `z` 8 at `y` 1: (0, 1) to (5, 1), (3, 1) to the missing tile (9, 1) and (4, 1) to (6, 1)
     /// under a solid box; (5, 1) is plain grass in a protection zone (tile flag bit 0).
     pub fn teleport_bundle() -> (Vec<u8>, BundlePins) {
-        floor_bundle_of(false, true)
+        floor_bundle_of(false, true, false)
     }
 
-    fn floor_bundle_of(cycle: bool, teleports: bool) -> (Vec<u8>, BundlePins) {
+    /// Adds same-floor steps onto marble, grass and ground without waypoints.
+    pub fn pacing_bundle() -> (Vec<u8>, BundlePins) {
+        floor_bundle_of(false, false, true)
+    }
+
+    fn floor_bundle_of(cycle: bool, teleports: bool, pacing: bool) -> (Vec<u8>, BundlePins) {
         use oteryn_world_bundle::sector::{Attrs, Item, Tile};
         use oteryn_world_bundle::writer::{
             self as bundle, BuildClass, Extent, Family, Identity, Manifest, PaletteEntry, Sector,
@@ -1762,10 +2031,27 @@ pub mod tests {
                 tile(6, 1, &[0, 3]),
             ]);
         }
+        if pacing {
+            let mut marble = terrain("oteryn:terrain.tibia.i409", 5);
+            marble.terrain.as_mut().expect("terrain").ground_speed = Some(100);
+            let mut no_waypoints = terrain("oteryn:terrain.tibia.i410", 6);
+            let ground = no_waypoints.terrain.as_mut().expect("terrain");
+            ground.walkable = Some(false);
+            ground.ground_speed = Some(0);
+            let mut slow_ground = terrain("terrain:slow", 7);
+            slow_ground.terrain.as_mut().expect("terrain").ground_speed = Some(1);
+            manifest.palette.extend([marble, no_waypoints, slow_ground]);
+            lower.extend([
+                tile(0, 1, &[5]),
+                tile(1, 1, &[0]),
+                tile(2, 1, &[6]),
+                tile(3, 1, &[7]),
+            ]);
+        }
         for tiles in [&mut lower, &mut upper] {
             tiles.sort_by_key(|tile| (tile.y, tile.x));
         }
-        let sectors = [
+        let mut sectors = vec![
             Sector {
                 floor: -8,
                 sx: 0,
@@ -1779,6 +2065,39 @@ pub mod tests {
                 tiles: upper,
             },
         ];
+        if pacing {
+            let vortex = "oteryn:terrain.tibia.i23049";
+            let id = crate::content::static_surface_definition_id(vortex).expect("vortex id");
+            let mut vortex = terrain(vortex, id);
+            vortex.terrain.as_mut().expect("terrain").blocks_projectile = Some(false);
+            let mut endcap = item("oteryn:item.tibia.i12113", 4);
+            let mut marble = terrain("oteryn:terrain.tibia.i408", 8);
+            marble.terrain.as_mut().expect("terrain").ground_speed = Some(100);
+            endcap.terrain = marble.terrain;
+            manifest.palette.extend([vortex, endcap, marble]);
+            manifest.world.max_x = 33306;
+            manifest.world.max_y = 32803;
+            sectors.extend([
+                Sector {
+                    floor: -7,
+                    sx: 33300 / 32,
+                    sy: 32052 / 32,
+                    tiles: vec![tile(33299, 32052, &[0]), tile(33300, 32052, &[6])],
+                },
+                Sector {
+                    floor: -7,
+                    sx: 32306 / 32,
+                    sy: 32802 / 32,
+                    tiles: (32306..=32307)
+                        .map(|x| Tile {
+                            house: 1,
+                            ..tile(x, 32802, &[10])
+                        })
+                        .collect(),
+                },
+            ]);
+            sectors.sort_by_key(|sector| (sector.floor, sector.sy, sector.sx));
+        }
         let bytes =
             bundle::write(&manifest, &sectors, &Default::default()).expect("written bundle");
         let digest = bundle::read(&bytes).expect("read bundle").digest;
@@ -1800,6 +2119,7 @@ pub mod tests {
             "oteryn:item.tibia.i100" => (2, Some(true)),
             "oteryn:item.tibia.i1947" => (3, Some(false)),
             "oteryn:item.tibia.i37001" => (4, Some(false)),
+            "oteryn:item.tibia.i12113" => (5, Some(false)),
             _ => return None,
         };
         Some(ItemDefinition {
@@ -2017,12 +2337,19 @@ pub mod tests {
         let world = checked
             .compose_epoch_layers(1, &["fury_gates/thais"], &["fury_gates/thais"])?
             .with_daily_map(super::super::daily::DailyMap {
+                recipes: Default::default(),
+                unavailable_variants: Vec::new(),
                 seed: [7; 32],
                 lumberjack: false,
                 fungus: true,
+                thornfire_stage: 0,
                 grimvale_full_moon: false,
                 items: Vec::new(),
+                seasonal_items: Vec::new(),
                 trader: None,
+                rotating_spawns: None,
+                variants: None,
+                lake_state: None,
             })
             .boot(WorldId::decode(&id(1))?, ChannelId::decode(&id(2))?, served)?;
         assert_eq!(world.base().digest(), load.digest);
@@ -2221,6 +2548,42 @@ pub mod tests {
                 .index()
                 .lookup(cells.scope(), LogicalCell { x: 1, y: 0, z: 16 }),
             Err(StaticCellEngineError::Absent)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn faceless_bane_return_carpet_is_walkable_in_bundle() -> Result<(), Box<dyn Error>> {
+        // The captured return tile stacks a floor decoration on walkable ground.
+        let carpet = "oteryn:item.tibia.i17396";
+        let (bytes, load) = bundle_with_items("item:box", carpet);
+        let world_id = WorldId::decode(&id(1))?;
+        let world = boot(
+            &bytes,
+            &pins(load, 2),
+            world_id,
+            ChannelId::decode(&id(2))?,
+            |key| {
+                if key == carpet {
+                    return Some(ItemDefinition {
+                        reference: std::num::NonZeroU32::new(2)?,
+                        solid: None,
+                        blocks_projectile: true,
+                        pickupable: false,
+                        door: false,
+                    });
+                }
+                items(key)
+            },
+        )?;
+        let room = crate::content::qualify_native_entry_room(world_id)?;
+        let cells = world.movement_cells(room.movement_cells())?;
+        assert_eq!(
+            cells
+                .index()
+                .lookup(cells.scope(), LogicalCell { x: 7, y: 0, z: 7 }),
+            Ok(CollisionClass::Walkable),
+            "the walkable Ornate Carpet must not block the Faceless Bane return cell"
         );
         Ok(())
     }
@@ -2475,14 +2838,16 @@ pub mod tests {
     pub fn door_world_with(
         item: impl Fn(&str) -> Option<ItemDefinition>,
     ) -> Result<BundleWorld, Box<dyn Error>> {
+        door_world_in(WorldId::decode(&id(1))?, ChannelId::decode(&id(2))?, item)
+    }
+
+    pub fn door_world_in(
+        world: WorldId,
+        channel: ChannelId,
+        item: impl Fn(&str) -> Option<ItemDefinition>,
+    ) -> Result<BundleWorld, Box<dyn Error>> {
         let (bytes, load) = bundle_with_items("oteryn:item.tibia.i1629", "oteryn:item.tibia.i1000");
-        Ok(boot(
-            &bytes,
-            &pins(load, 2),
-            WorldId::decode(&id(1))?,
-            ChannelId::decode(&id(2))?,
-            item,
-        )?)
+        Ok(boot(&bytes, &pins(load, 2), world, channel, item)?)
     }
 
     pub fn door_world() -> Result<BundleWorld, Box<dyn Error>> {
@@ -3364,6 +3729,22 @@ pub mod tests {
         assert!(!world.enterable(DOOR_AT));
         assert!(world.facts().house_tile(DOOR_AT));
         Ok(())
+    }
+}
+
+impl BundleWorld {
+    pub fn daily_variant_spawns(
+        &self,
+    ) -> impl Iterator<Item = (&str, &[oteryn_gameplay_world_change::recipes::Spawn])> {
+        self.recipes.spawns()
+    }
+
+    pub fn owns_daily_variant_npc(&self, key: &str) -> bool {
+        self.recipes.owns_npc(key)
+    }
+
+    pub fn daily_variant_npcs(&self) -> impl Iterator<Item = (&'static str, (u16, u16, i8))> + '_ {
+        self.recipes.npcs()
     }
 }
 

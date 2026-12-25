@@ -186,14 +186,15 @@ async fn read_progress(
         None if revision.get() == 1 => (1, 0),
         _ => return Err(DurabilityError::InvalidStoredState.into()),
     };
-    let row = sqlx::query(
-        "SELECT committed_character_revision::text AS revision, vocation,
-                magic_level, mana_spent,
-                fist_level, fist_tries, club_level, club_tries, sword_level, sword_tries,
-                axe_level, axe_tries, distance_level, distance_tries, shielding_level,
-                shielding_tries, fishing_level, fishing_tries
-         FROM game_character_build_state WHERE character_id = encode($1, 'hex')::uuid",
-    )
+    let row = sqlx::query(concat!(
+        "SELECT b.committed_character_revision::text AS revision, b.vocation,
+                b.magic_level, b.mana_spent,
+                b.fist_level, b.fist_tries, b.club_level, b.club_tries, b.sword_level, b.sword_tries,
+                b.axe_level, b.axe_tries, b.distance_level, b.distance_tries, b.shielding_level,
+                b.shielding_tries, b.fishing_level, b.fishing_tries, ",
+        durable_build_binding_column!(),
+        " FROM game_character_build_state b WHERE b.character_id = encode($1, 'hex')::uuid",
+    ))
     .bind(character.as_bytes().as_slice())
     .fetch_optional(&mut **tx)
     .await
@@ -207,7 +208,7 @@ async fn read_progress(
         if build_revision == 0 || build_revision > revision.get() {
             return Err(DurabilityError::InvalidStoredState.into());
         }
-        DurableBuildState::stored(&row, "vocation", "")?
+        DurableBuildState::stored_with_mana_policy(&row)?
     } else {
         DurableBuildState::default()
     };

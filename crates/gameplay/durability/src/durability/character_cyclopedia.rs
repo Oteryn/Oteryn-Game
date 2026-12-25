@@ -18,13 +18,19 @@ use oteryn_protocol_oteryn::cyclopedia::{MapResult, encode_result};
 use sqlx::Row;
 use std::collections::BTreeSet;
 
+mod milestones;
+pub(super) mod discovery;
 mod respawn;
 mod raid_warnings;
 mod speed;
 mod storage;
 mod world;
 pub use raid_warnings::{CommittedRaidPlan, CyclopediaRaidWarnings};
-pub use world::CyclopediaWorldBinding;
+pub use speed::CyclopediaDiscovery;
+pub use world::{CyclopediaEpochError, CyclopediaWorldBinding};
+
+pub type DiscoveryRoster = std::sync::Arc<[(u32, u32)]>;
+
 #[derive(Debug, Clone)]
 pub struct MapRequest {
     pub command: CommandRef,
@@ -38,6 +44,7 @@ pub struct MapRequest {
     pub main_areas: BTreeSet<u32>,
     pub subarea: Option<u32>,
     pub subareas: Vec<(u32, u32)>,
+    pub milestone_subareas: DiscoveryRoster,
     pub pool: Vec<Point>,
     pub at: Point,
     pub fee: Option<FeeChangeFacts>,
@@ -45,6 +52,12 @@ pub struct MapRequest {
     pub event: [u8; 16],
     pub now: i64,
 }
+pub struct CyclopediaCommit {
+    pub bytes: Vec<u8>,
+    /// True only when this invocation committed a newly discovered subarea.
+    pub discovered_now: bool,
+}
+
 pub trait CyclopediaPremiumGate: Sync {
     fn premium(
         &self,
@@ -60,17 +73,20 @@ impl DurabilityRoot {
         fence: CurrentCharacterGameplayFence,
         request: MapRequest,
         gate: &G,
-    ) -> Result<(u64, Vec<u8>), CharacterProgressionError> {
+    ) -> Result<(u64, Vec<u8>, bool), CharacterProgressionError> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         let mut gate = gate;
-        self.try_issue_semantic_pass()?.run_with_context(&mut gate, move |holder, deadline, _gate| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut gate, move |holder, deadline, _gate| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
             if request.command.game_session_id() != fence.game_session_id || !(1..=1024).contains(&request.area) || !(1..=1024).contains(&request.legacy_area) || !request.main_areas.contains(&request.area) || request.subarea.is_none_or(|id| !request.subareas.contains(&(request.area,id))) || request.subareas.len() > 512 || request.pool.len() > 128 || request.pool.len() < 7 || request.now <= 0 {
+                return Ok(Err(CharacterProgressionError::InvalidInput));
+            }
+            if request.milestone_subareas.len() > request.subareas.len() {
                 return Ok(Err(CharacterProgressionError::InvalidInput));
             }
             let receipt_query = || sqlx::query("SELECT binding,result FROM game_character_cyclopedia_receipts WHERE character_id=encode($1,'hex')::uuid AND command_session_id=encode($2,'hex')::uuid AND command_id=$3::text::numeric")
@@ -97,7 +113,7 @@ impl DurabilityRoot {
             }
             if let Some(row) = receipt {
                 if row.try_get::<Vec<u8>,_>("binding")? != request.binding { return Ok(Err(CharacterProgressionError::ConflictingOccurrence)); }
-                return Ok(Ok((root.revision,row.try_get("result")?)));
+                return Ok(Ok((root.revision,row.try_get("result")?,false)));
             }
             // A pending reset holds admission's relation fence; active epoch and bundle must
             // still match this boot. No client value chooses either.
@@ -110,13 +126,19 @@ impl DurabilityRoot {
             let improved = respawn::prepare(&mut tx, world, request.bundle, request.epoch, &request.main_areas, request.legacy_area)
                 .await?.contains(&request.area);
             let area=BasicArea::embedded().ok_or(DurabilityError::InvalidStoredState)?;
-            let mut progress=storage::load(&mut tx,&fence,&request).await?;
-            let changed = match area.apply(&mut progress,request.action,&request.pool,request.at,false,&request.occurrence) {
+            let (mut progress, materialized_legacy)=storage::load(&mut tx,&fence,&request).await?;
+            let subarea=request.subarea.ok_or(DurabilityError::InvalidStoredState)?;
+            let current=progress.subareas.get_mut(&subarea).ok_or(DurabilityError::InvalidStoredState)?;
+            let was_discovered=current.discovered;
+            let outcome=area.apply(current,request.action,&request.pool,request.at,false,&request.occurrence);
+            let current=progress.subareas.get(&subarea).ok_or(DurabilityError::InvalidStoredState)?;
+            let percent=progress.completion(&request.milestone_subareas).area(request.area).percent();
+            let changed = match outcome {
                 Ok(changed)=>changed,
                 Err(reason)=> {
                     let code=match reason { MapRefusal::Invalid=>1, MapRefusal::PremiumRequired=>2, MapRefusal::AlreadyDiscovered=>3, MapRefusal::NoExploration=>4, MapRefusal::InsufficientPool=>5 };
                     let pool=storage::pool(&mut tx,world,request.bundle,request.area).await?;
-                    return Ok(Ok((root.revision,projection(code,root.revision,&progress,pool,improved,&request,storage::percentage(&mut tx,&fence,&request,&progress).await?)?)));
+                    return Ok(Ok((root.revision,projection(code,root.revision,current,pool,improved,&request,percent)?,false)));
                 }
             };
             // On prepared days, the gold owner locks root, coins and bank before the area pool.
@@ -124,19 +146,19 @@ impl DurabilityRoot {
                 if crate::domain::cyclopedia::DonationAmount::new(i64::from(amount)).is_err() { return Ok(Err(CharacterProgressionError::InvalidInput)); }
                 if improved {
                     let pool=storage::pool(&mut tx,world,request.bundle,request.area).await?;
-                    let bytes=projection(7,root.revision,&progress,pool,improved,&request,storage::percentage(&mut tx,&fence,&request,&progress).await?)?;
+                    let bytes=projection(7,root.revision,current,pool,improved,&request,percent)?;
                     storage::save(&mut tx,&fence,&request,&progress,false,0,pool,pool,&bytes).await?;
                     tx.commit(deadline).await?;
-                    return Ok(Ok((root.revision,bytes)));
+                    return Ok(Ok((root.revision,bytes,false)));
                 }
                 let Some(change)=request.fee.clone() else { return Ok(Err(CharacterProgressionError::InvalidInput)); };
-                let fee=FeeBurnRequest { cause:FeeBurnCause::AreaDonation {world:fence.runtime_scope.world_id(),area:request.area,occurrence:request.occurrence},fee_gold_units:u64::from(amount),transaction_id:request.transaction,event_id:request.event,occurred_at_unix_ms:request.now,server_build_id:"oteryn-game-server".into(),change };
+                let fee=FeeBurnRequest { cause:FeeBurnCause::AreaDonation {world:fence.runtime_scope.world_id(),area:request.area,occurrence:request.occurrence},fee_gold_units:u64::from(amount),transaction_id:request.transaction,event_id:request.event,occurred_at_unix_ms:request.now,server_build_id:crate::durability::character_authority::SERVER_BUILD_ID.into(),change };
                 match burn_fee_in_transaction(&mut tx,&fence,&fee).await {
                     Ok(FeeBurnOutcome::Burned(_))=>(),
                     Ok(FeeBurnOutcome::AlreadyBurned(_))=>return Err(DurabilityError::InvalidStoredState),
                     Err(FeeBurnError::InsufficientFunds|FeeBurnError::ChangeDoesNotFit|FeeBurnError::CapacityExceeded)=> {
                         let pool=storage::pool(&mut tx,world,request.bundle,request.area).await?;
-                        return Ok(Ok((root.revision,projection(6,root.revision,&progress,pool,improved,&request,storage::percentage(&mut tx,&fence,&request,&progress).await?)?)));
+                        return Ok(Ok((root.revision,projection(6,root.revision,current,pool,improved,&request,percent)?,false)));
                     }
                     Err(FeeBurnError::Unavailable(e))=>return Err(e),
                     Err(_)=>return Ok(Err(CharacterProgressionError::InvalidInput)),
@@ -145,17 +167,48 @@ impl DurabilityRoot {
             } else {0};
             let pool=storage::pool(&mut tx,world,request.bundle,request.area).await?;
             let pool_after=pool.checked_add(donation).filter(|v|*v<=i64::MAX as u64).ok_or(DurabilityError::InvalidStoredState)?;
-            let advanced=changed || donation>0;
+            let advanced=changed || donation>0 || materialized_legacy;
             let revision=root.revision.checked_add(u64::from(advanced)).ok_or(DurabilityError::InvalidStoredState)?;
-            let bytes=projection(0,revision,&progress,pool_after,improved,&request,storage::percentage(&mut tx,&fence,&request,&progress).await?)?;
+            let bytes=projection(0,revision,current,pool_after,improved,&request,percent)?;
+            if request.action == MapAction::Shuffle {
+                // A successful Shuffle can erase eligibility. Use the pre-reset row
+                // under the current fence and commit its grants with the reset.
+                milestones::reconcile(&mut tx, &fence, &request).await?;
+            }
             if advanced || request.action != MapAction::Query {
                 storage::save(&mut tx,&fence,&request,&progress,advanced,donation,pool,pool_after,&bytes).await?;
             }
+            if matches!(request.action, MapAction::Query | MapAction::Find) {
+                milestones::reconcile(&mut tx, &fence, &request).await?;
+            }
             tx.commit(deadline).await?;
-            Ok(Ok((revision,bytes)))
+            let discovered_now=request.action == MapAction::Find && !was_discovered && current.discovered;
+            Ok(Ok((revision,bytes,discovered_now)))
         })).await?
     }
 }
+/// Titles require canonical discovery evidence from the admitted completion roster.
+pub(super) fn canonical_discovery_percent(
+    roster: &[(u32, u32)],
+    progress: &serde_json::Value,
+) -> u8 {
+    let Some(subareas) = progress
+        .get("subareas")
+        .and_then(serde_json::Value::as_object)
+    else {
+        return 0;
+    };
+    storage::DiscoveryCompletion::new(roster, |id| {
+        subareas
+            .get(&id.to_string())
+            .and_then(|state| state.get("discovered"))
+            .and_then(serde_json::Value::as_bool)
+            == Some(true)
+    })
+    .mains()
+    .percent()
+}
+
 #[allow(clippy::too_many_arguments, reason = "fixed bounded wire projection")]
 fn projection(
     code: u8,

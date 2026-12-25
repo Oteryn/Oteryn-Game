@@ -2347,7 +2347,7 @@
             "key": "oteryn:item.tibia.i8720",
             "revision": "definition-r1"
           },
-          "unit_price": 4000,
+          "unit_price": 40000,
           "requirements": [
             {
               "quest": "oteryn:quest.the_thieves_guild_quest",
@@ -2401,7 +2401,7 @@
             "key": "oteryn:item.tibia.i8774",
             "revision": "definition-r1"
           },
-          "unit_price": 7000,
+          "unit_price": 1500,
           "requirements": [
             {
               "quest": "oteryn:quest.the_thieves_guild_quest",
@@ -2888,7 +2888,7 @@
     },
     {
       "npc": "oteryn:npc.cael",
-      "service": "oteryn:service.quest_shop.cael",
+      "service": "oteryn:service.trade.cael",
       "offers": [
         {
           "item": {
@@ -2964,7 +2964,36 @@
         }
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/cael.lua:30-37:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd"
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/cael.lua:33-38:sha256:d08aefb047d8318f0da923d4cb30bb71f0aa21a40aeb660962f0194b1e808af6"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.captain_haba",
+      "service": "oteryn:service.quest.sea_serpent_bait",
+      "offers": [
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i939",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 50,
+          "count": 1,
+          "sub_type": null,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+              "track": "oteryn:quest-progress/sea-serpent/aboard",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 1
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba_open_sea.lua:176-185"
       ]
     },
     {

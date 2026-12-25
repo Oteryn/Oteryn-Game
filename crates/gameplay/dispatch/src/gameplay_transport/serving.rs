@@ -1,4 +1,6 @@
+use super::channel_journal::RunEnd;
 use super::*;
+use crate::durability::DurabilityError;
 
 /// Constructed only here after the listener and physical owner jobs have joined
 /// (or been dropped) and the shared input gate has drained. A disabled ready
@@ -10,6 +12,174 @@ fn log_owner_unavailable(owner: &str, scope: crate::foundation::RuntimeScopeRefV
     operator_event(&format!(
         "event=gameplay_owner_unavailable owner={owner} scope={scope}"
     ));
+}
+
+/// A startup read that ended without an answer, and not because the answer is bad: a holder
+/// refusal, or a pass that ran out of its own deadline or lost its connection while the node was
+/// still busy starting. Such a read wrote nothing, so repeating it has no unknown commit.
+fn startup_read_unanswered(error: &DurabilityError) -> bool {
+    use crate::durability::SqlxFailureClass;
+    checkout_outcome(error).is_some()
+        || matches!(
+            error,
+            DurabilityError::RootPassDeadlineExceeded
+                | DurabilityError::Database(
+                    SqlxFailureClass::RetryableStatement | SqlxFailureClass::Transport
+                )
+        )
+}
+
+/// Retries only a read-only step that got no answer ([`startup_read_unanswered`]); every other
+/// error stays fatal. Startup callers use the bound from `AdmissionRetryBudget::for_initial_read`.
+pub(super) async fn read_startup_owner<T>(
+    budget: &AdmissionRetryBudget<'_>,
+    mut read: impl AsyncFnMut() -> Result<T, DurabilityError>,
+) -> Result<T, DurabilityError> {
+    loop {
+        match read().await {
+            Err(error)
+                if startup_read_unanswered(&error)
+                    && budget
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await => {}
+            result => return result,
+        }
+    }
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[test]
+fn startup_owner_read_retries_busy_but_preserves_permanent_errors()
+-> Result<(), Box<dyn std::error::Error>> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()?
+        .block_on(async {
+            let budget = AdmissionRetryBudget::for_command_with_optional_root(None);
+            let mut attempts = 0;
+            let result = read_startup_owner(&budget, async || {
+                attempts += 1;
+                if attempts == 1 {
+                    Err(DurabilityError::RootNotReady)
+                } else {
+                    Ok(false)
+                }
+            })
+            .await;
+            assert!(matches!(result, Ok(false)));
+            assert_eq!(attempts, 2);
+
+            let mut attempts = 0;
+            let result = read_startup_owner(&budget, async || {
+                attempts += 1;
+                Err::<(), _>(DurabilityError::InvalidStoredState)
+            })
+            .await;
+            assert!(matches!(result, Err(DurabilityError::InvalidStoredState)));
+            assert_eq!(attempts, 1);
+        });
+    Ok(())
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[test]
+fn startup_owner_read_repeats_a_read_that_ran_out_of_its_pass()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::durability::SqlxFailureClass;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .build()?
+        .block_on(async {
+            for unanswered in [
+                || DurabilityError::RootPassDeadlineExceeded,
+                || DurabilityError::Database(SqlxFailureClass::RetryableStatement),
+                || DurabilityError::Database(SqlxFailureClass::Transport),
+            ] {
+                let budget = AdmissionRetryBudget::for_command_with_optional_root(None);
+                let mut attempts = 0;
+                let result = read_startup_owner(&budget, async || {
+                    attempts += 1;
+                    if attempts == 1 {
+                        Err(unanswered())
+                    } else {
+                        Ok(true)
+                    }
+                })
+                .await;
+                assert!(matches!(result, Ok(true)), "{:?}", unanswered());
+                assert_eq!(attempts, 2);
+            }
+            // An answer that is bad, and a commit nobody knows the end of, are never repeated.
+            for fatal in [
+                || DurabilityError::CommitOutcomeUnknown,
+                || DurabilityError::Database(SqlxFailureClass::Data),
+                || DurabilityError::Unavailable,
+            ] {
+                let budget = AdmissionRetryBudget::for_command_with_optional_root(None);
+                let mut attempts = 0;
+                let result = read_startup_owner(&budget, async || {
+                    attempts += 1;
+                    Err::<(), _>(fatal())
+                })
+                .await;
+                assert!(result.is_err());
+                assert_eq!(attempts, 1, "{:?}", fatal());
+            }
+        });
+    Ok(())
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[test]
+fn startup_owner_read_returns_busy_when_budget_is_exhausted()
+-> Result<(), Box<dyn std::error::Error>> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .build()?
+        .block_on(async {
+            let budget = AdmissionRetryBudget::for_command_with_optional_root(None);
+            let max_attempts = COMMAND_HOLDER_WINDOW
+                .as_nanos()
+                .div_ceil(RECONCILE_BACKOFF.as_nanos());
+            let mut attempts = 0;
+            let result = tokio::time::timeout(
+                COMMAND_HOLDER_WINDOW,
+                read_startup_owner(&budget, async || {
+                    attempts += 1;
+                    assert!(attempts <= max_attempts);
+                    Err::<(), _>(DurabilityError::RootNotReady)
+                }),
+            )
+            .await?;
+            assert!(matches!(result, Err(DurabilityError::RootNotReady)));
+            assert_eq!(attempts, max_attempts);
+            Ok(())
+        })
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    /// Set once the shared login data exists; the first admission must never build it.
+    pub(super) static SHARED_LOGIN_DATA_READY: std::sync::Arc<std::sync::atomic::AtomicBool>;
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    /// Builds the process-wide content that every login reads: the catalogues behind the
+    /// capability offer and the discovery roster of this map. They are built on first use,
+    /// which was the first login of a node: the build blocks this task and its time came out
+    /// of that login's join window.
+    async fn prepare_shared_login_data(&self) {
+        // Nothing is selected for an empty client set; only the offer itself is evaluated.
+        let _ = connection::fresh_capability_selection(self, &[]).await;
+        if let Some(map) = self.bundle_map() {
+            let _ = cyclopedia::discovery_roster(map);
+        }
+        #[cfg(test)]
+        let _ = SHARED_LOGIN_DATA_READY
+            .try_with(|ready| ready.store(true, std::sync::atomic::Ordering::Release));
+    }
 }
 
 /// The production gameplay seam: TCP + TLS 1.3 (ALPN `oteryn-game/1`),
@@ -32,6 +202,7 @@ pub async fn serve_gameplay(
         config.max_handshake_units,
         config.entry_deadline,
     )
+    .and_then(|limits| limits.with_handshake_deadline(config.handshake_deadline))
     .ok_or(GameplayServeError::InvalidLimits)?;
     let tls = tcp_tls::tls_config(config.certificates, config.private_key)
         .map_err(GameplayServeError::InvalidTls)?;
@@ -81,7 +252,23 @@ pub async fn serve_gameplay(
     let game_reconnect_key = game_reconnect_key::GameReconnectKey::from_env()
         .map_err(|_| GameplayServeError::InvalidReconnectSigningKey)?
         .map(std::sync::Arc::new);
+    let scope = crate::foundation::RuntimeScopeRefV1::channel(owners.world_id, owners.channel_id);
+    let platform_jail_enabled = read_startup_owner(
+        &AdmissionRetryBudget::for_initial_read(owners.root),
+        async || {
+            owners
+                .root
+                .platform_jail_configured(owners.character, owners.world_id)
+                .await
+        },
+    )
+    .await
+    .map_err(|_| {
+        log_owner_unavailable("platform_jail_policy", scope);
+        GameplayServeError::OwnerUnavailable
+    })?;
     let authority = ComposedFreshAdmission {
+        analytics_spool: owners.analytics_spool,
         server_motd: &config.server_motd,
         reset_epoch: drain.epoch(),
         emit: owners.emit,
@@ -110,6 +297,7 @@ pub async fn serve_gameplay(
         activity_runtimes: Default::default(),
         states: std::sync::Arc::new(channel_states::ChannelSessionStates {
             platform_enforcement_enabled: owners.platform_enforcement_enabled,
+            platform_jail_enabled,
             security_revocation_stream_enabled: crate::platform_streams::enabled(
                 crate::platform_streams::SECURITY_REVOCATIONS_ENABLED_VAR,
                 std::env::var_os(crate::platform_streams::SECURITY_REVOCATIONS_ENABLED_VAR),
@@ -121,9 +309,7 @@ pub async fn serve_gameplay(
             gameplay_idle_policy: owners.gameplay_idle_policy,
             ..Default::default()
         }),
-        revision_sequencer:
-            crate::durability::character_revision_sequencer::CharacterRevisionSequencer::new()
-                .into(),
+        revision_sequencer: owners.revision_sequencer,
         quest_catalogue: Some(std::sync::Arc::clone(owners.quest_catalogue)),
         quest_log_content: Some(owners.quest_log_content.clone()),
         // WHEEL-W1: the embedded Wheel ruleset; without it every Wheel load fails closed.
@@ -146,6 +332,9 @@ pub async fn serve_gameplay(
         ),
         store: owners
             .store
+            .map(|client| std::sync::Arc::new(tokio::sync::Mutex::new(client))),
+        coins: owners
+            .coins
             .map(|client| std::sync::Arc::new(tokio::sync::Mutex::new(client))),
         store_purchases: owners.store_purchases,
     };
@@ -178,10 +367,17 @@ pub async fn serve_gameplay(
         .register_current_runtime()
         .await
         .map_err(|_| GameplayServeError::OwnerUnavailable)?;
+    authority
+        .open_list(owners.background_save)
+        .await
+        .ok_or(GameplayServeError::OwnerUnavailable)?;
     if let Some(map) = authority.bundle_map() {
         Box::pin(authority.restore_paid_quest_scene(map))
             .await
-            .ok_or(GameplayServeError::OwnerUnavailable)?;
+            .ok_or_else(|| {
+                log_owner_unavailable("paid_quest_scene", scope);
+                GameplayServeError::OwnerUnavailable
+            })?;
     }
     for template in owners.activity_templates {
         authority
@@ -207,7 +403,11 @@ pub async fn serve_gameplay(
     // CHAT-2B: the World chat relay, when its key file is configured.
     if let Some(relay) = chat_relay::configured(
         *owners.world_id.as_bytes(),
-        owners.root.chat_relay_connect_options(),
+        (
+            owners.root.chat_relay_connect_options(),
+            owners.root.slot_member(),
+        ),
+        owners.chat_relay_keys_file,
     ) {
         authority
             .states
@@ -234,6 +434,7 @@ pub async fn serve_gameplay(
     // Recover retained boss awards before the listener and the other cadences
     // start competing for the durability holder.
     let _ = authority.reconcile_boss_achievement_queue().await;
+    authority.prepare_shared_login_data().await;
 
     // Retry deferred boss awards and QUEST-STATE-0 §5.4 obligations even in an empty Channel.
     let owner_retries = async {
@@ -267,20 +468,30 @@ pub async fn serve_gameplay(
         ),
         DurabilityRoot::with_background_holder(owner_retries),
     );
-    let mut serving = pin!(serving);
+    let mut serving = Box::pin(serving);
     let cycles_stop = CancellationToken::new();
-    let mut cycles = pin!(DurabilityRoot::with_background_holder(
-        authority.run_source_owner_cycles(&cycles_stop)
+    let mut cycles = Box::pin(DurabilityRoot::with_background_holder(
+        authority.run_scope_owner_cycles(&cycles_stop),
     ));
-    let mut activities = pin!(DurabilityRoot::with_background_holder(
-        authority.run_activity_owner_cycles(&cycles_stop)
+    let mut activities = Box::pin(DurabilityRoot::with_background_holder(
+        authority.run_activity_owner_cycles(&cycles_stop),
     ));
+    // The list of the Channel is saved until nothing can be added to it any more. The owner ends
+    // after its last save, so no COMMIT of it is ever left without an answer.
+    let (list_stop, list_saved) = (CancellationToken::new(), CancellationToken::new());
+    let mut saver = Box::pin(DurabilityRoot::with_holder_owner(
+        authority.run_list_saver(&list_stop),
+    ));
+    let mut saver_done = false;
+    // The settlements that a dead player's connection does not wait for. They end with the cycles.
+    let mut deaths = Box::pin(authority.run_handed_deaths());
     let mut activities_done = false;
     let mut respawns = Box::pin(DurabilityRoot::with_background_holder(
         authority.run_world_respawns(shutdown),
     ));
     let mut respawns_done = false;
     let mut owner_failed = false;
+    let mut owner_watch = Box::pin(authority.run_owner_watch());
     let mut countdown = pin!(authority.run_server_save_countdown(shutdown));
     let mut countdown_done = false;
     let mut quiesce = pin!(async {
@@ -290,13 +501,21 @@ pub async fn serve_gameplay(
     let mut quiesced = false;
     // CHAR-POSITION-0 §3.2 (`CHARPOS0-RL-01`): the periodic last-position writes run on their own
     // deadlines, so no other cadence work delays them.
-    let mut positions = pin!(DurabilityRoot::with_background_holder(
-        authority.run_last_position_writes(shutdown)
+    let mut positions = Box::pin(DurabilityRoot::with_background_holder(
+        authority.run_last_position_writes(shutdown),
     ));
     // CHAR-POSITION-0 §3.2: the shutdown write is polled with the seam and never holds its end.
     let mut flush = pin!(async {
         match owners.last_position_flush {
-            Some(flush) => flush.serve(&authority).await,
+            Some(flush) => {
+                // Unsaved items go first: no command adds one any more, and the sessions are still
+                // fenced in.
+                flush.requested().await;
+                authority.states.input_gate.quiesce().await;
+                list_stop.cancel();
+                list_saved.cancelled().await;
+                flush.serve(&authority).await;
+            }
             None => std::future::pending().await,
         }
     });
@@ -306,6 +525,16 @@ pub async fn serve_gameplay(
             Some(relay) => relay.run(&authority.states.chat, shutdown).await,
             None => std::future::pending().await,
         }
+    });
+    let mut party_icon_listener = Box::pin(async {
+        if let Some(options) = authority.root.chat_relay_connect_options() {
+            authority
+                .states
+                .party_icon_updates
+                .listen(*owners.world_id.as_bytes(), options)
+                .await;
+        }
+        std::future::pending::<()>().await;
     });
     let mut serving_done = false;
     let mut cycles_done = false;
@@ -325,8 +554,27 @@ pub async fn serve_gameplay(
                 return Poll::Ready(());
             }
         }
+        // Ends only when another owner holds this scope: the Channel stops at once.
+        if owner_watch.as_mut().poll(context).is_ready() {
+            log_owner_unavailable("channel_owner_replaced", scope);
+            owner_failed = true;
+            return Poll::Ready(());
+        }
         if !countdown_done && countdown.as_mut().poll(context).is_ready() {
             countdown_done = true;
+        }
+        if !saver_done && let Poll::Ready(end) = saver.as_mut().poll(context) {
+            saver_done = true;
+            match end {
+                RunEnd::Off | RunEnd::Saved => list_saved.cancel(),
+                // What is not saved is lost now, or belongs to another owner. Nothing more may be
+                // answered from memory.
+                RunEnd::Unsaved(_) | RunEnd::LostRight => {
+                    log_owner_unavailable("channel_list", scope);
+                    owner_failed = true;
+                    return Poll::Ready(());
+                }
+            }
         }
         if !quiesced && quiesce.as_mut().poll(context).is_ready() {
             quiesced = true;
@@ -341,6 +589,7 @@ pub async fn serve_gameplay(
         let _ = positions.as_mut().poll(context);
         // Never ends: it parks once shutdown is requested.
         let _ = relay.as_mut().poll(context);
+        let _ = party_icon_listener.as_mut().poll(context);
         if !serving_done && serving.as_mut().poll(context).is_ready() {
             serving_done = true;
             cycles_stop.cancel();
@@ -348,14 +597,19 @@ pub async fn serve_gameplay(
         if !cycles_done && cycles.as_mut().poll(context).is_ready() {
             cycles_done = true;
         }
+        // Never ends.
+        let _ = deaths.as_mut().poll(context);
         if !activities_done && activities.as_mut().poll(context).is_ready() {
             activities_done = true;
         }
         if serving_done && cycles_done && activities_done {
-            Poll::Ready(())
-        } else {
-            Poll::Pending
+            // Nothing adds to the list any more.
+            list_stop.cancel();
+            if saver_done {
+                return Poll::Ready(());
+            }
         }
+        Poll::Pending
     })
     .await;
     // The listener does not finish until all connections and control-loss
@@ -363,6 +617,22 @@ pub async fn serve_gameplay(
     // above. Drop the remaining boxed respawn/raid/Soulpit future so none of
     // its local child owners can be polled while the terminal SQL awaits.
     drop(respawns);
+    drop(deaths);
+    if !saver_done {
+        // Another part of the owner failed. What the players were shown is saved all the same, if
+        // this owner still has the right to it. Nobody may hold a lock or a lane meanwhile.
+        drop(serving);
+        drop(cycles);
+        drop(activities);
+        drop(positions);
+        list_stop.cancel();
+        if tokio::time::timeout(LIST_SAVED_AT_STOP + Duration::from_secs(1), saver)
+            .await
+            .is_err()
+        {
+            operator_event("event=channel_save_incomplete unsaved=unknown");
+        }
+    }
     if !owner_failed && serving_done && cycles_done && activities_done {
         authority.states.input_gate.quiesce().await;
         let quiesced = QuiescedKillOwners(());

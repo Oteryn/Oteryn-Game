@@ -1,5 +1,5 @@
 //! Source personal kill counters ride the existing native death queue and revision slot.
-use super::{ComposedFreshAdmission, kill_reward::PendingKillSettlement};
+use super::{ComposedFreshAdmission, kill_reward::PendingKillSettlement, owner_copy::Part};
 use crate::durability::{
     DurabilityError,
     character_progression::{CharacterProgressionError, ExperienceRewardOccurrence},
@@ -93,6 +93,30 @@ pub(super) async fn settle(
                 continue;
             }
         }
+        let mut death = recipient.death.clone();
+        if !death.qualify_outfit(
+            catalogue,
+            owner
+                .active_generation
+                .and_then(|active| active.native_gameplay()),
+        ) {
+            continue;
+        }
+        let consumes_worn =
+            oteryn_gameplay_quests::quest::native_kills::counter_for(catalogue, &death.transition)
+                .and_then(|counter| counter.outfit_reward)
+                .is_some_and(|reward| !reward.consume_equipped.is_empty());
+        // The reward takes worn items. The kill is settled again later if it must wait.
+        let writing = if consumes_worn {
+            let writing = owner.states.server_item_write(
+                recipient.session,
+                Part::Worn,
+                super::channel_journal::Unsaved::RefuseAny,
+            );
+            Some(writing.ok_or(DurabilityError::Unavailable)?)
+        } else {
+            None
+        };
         let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
         let outcome = slot
             .commit_native_quest_kill_with_admission(
@@ -101,11 +125,15 @@ pub(super) async fn settle(
                 owner.holder,
                 fence,
                 QuestCause::CreatureDeath(occurrence),
-                &recipient.death,
+                &death,
                 Arc::clone(catalogue),
                 &owner.premium_coordinator,
+                owner
+                    .active_generation
+                    .and_then(|generation| generation.native_gameplay()),
             )
             .await;
+        drop(writing);
         drop(slot);
         if let Ok(QuestTransitionOutcome::Committed(receipt)) = &outcome
             && let Some((species, npc)) =
@@ -189,7 +217,61 @@ pub(super) async fn settle(
                         return Err(DurabilityError::CommitRejected);
                     }
                 }
+                if consumes_worn {
+                    owner
+                        .states
+                        .timed_items
+                        .sessions
+                        .lock()
+                        .await
+                        .entry(recipient.session)
+                        .or_default()
+                        .refresh_equipment = true;
+                    owner
+                        .states
+                        .attack
+                        .lock()
+                        .await
+                        .forget_weapon(recipient.actor, recipient.session);
+                    owner
+                        .states
+                        .item_deadline_epoch
+                        .fetch_add(1, std::sync::atomic::Ordering::Release);
+                }
                 owner.refresh_quest_session(recipient.session, false).await;
+                if let Some(rule) =
+                    oteryn_gameplay_quests::quest::source_deaths::rule(&recipient.death.transition)
+                    && let Some(destination) = rule.reward_destination
+                    && !publish_reward_arrival(owner, recipient, destination, |from| {
+                        rule.recipient([from.x, from.y, -i32::from(from.floor)], false)
+                    })
+                    .await
+                {
+                    return Err(DurabilityError::CommitRejected);
+                }
+                // Crystal's Pythius kill script moves the live top damager to the reward room.
+                if receipt.transition_key == "oteryn:quest-transition/native-kills/beregar/pythius"
+                    && recipient.character == *entry.facts.top_damage_character.as_bytes()
+                    && !publish_reward_arrival(
+                        owner,
+                        recipient,
+                        oteryn_gameplay_quests::quest::world_callbacks::Position {
+                            x: 32577,
+                            y: 31403,
+                            floor: -15,
+                        },
+                        |from| {
+                            from.floor == 15
+                                && (32559..=32573).contains(&from.x)
+                                && (31399..=31413).contains(&from.y)
+                        },
+                    )
+                    .await
+                {
+                    // The kill receipt is durable; a failed room transport does not
+                    // reject the settlement of the remaining recipients.
+                    super::operator_event("quest_kill_reward_transport_failed key=pythius");
+                }
             }
             Ok(QuestTransitionOutcome::Refused(_) | QuestTransitionOutcome::ObligationClosed) => {}
             Err(
@@ -238,4 +320,67 @@ pub(super) async fn resolve_source_party(
         let _ = frozen.source_party.set(party);
     }
     Ok(())
+}
+
+async fn publish_reward_arrival(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    recipient: &Recipient,
+    destination: oteryn_gameplay_quests::quest::world_callbacks::Position,
+    in_reward_source: impl FnOnce(crate::foundation::MovementLocalPosition) -> bool,
+) -> bool {
+    let Some(map) = owner.bundle_map() else {
+        return false;
+    };
+    let mut runtime = owner.runtime.lock().await;
+    let mut states = owner.states.spell_states.lock().await;
+    let actor = recipient.actor;
+    let session = recipient.session;
+    if states.is_dead(actor)
+        || !runtime
+            .bound_attacker_lease(actor, session)
+            .is_ok_and(|lease| {
+                lease.character_id().as_bytes() == &recipient.character
+                    && lease.generation() == recipient.lease_generation
+            })
+    {
+        return true;
+    }
+    let Ok(expected) = runtime.read_actor_position(actor) else {
+        return false;
+    };
+    let from = expected.position();
+    if !in_reward_source(from) {
+        return true;
+    }
+    let to = crate::foundation::MovementLocalPosition {
+        x: i32::from(destination.x),
+        y: i32::from(destination.y),
+        floor: -i16::from(destination.floor),
+    };
+    let doors = crate::map::floor::BundleDoors(&map.facts);
+    let Ok(proof) = crate::map::floor::prepare_quest_encounter_ejection(
+        &runtime,
+        owner.movement_cells(),
+        actor,
+        session,
+        expected,
+        to,
+        &doors,
+    ) else {
+        return false;
+    };
+    let Ok(arrival) = runtime.commit_source_step(proof) else {
+        return false;
+    };
+    states.stage_special_movement_step(
+        &runtime,
+        map,
+        actor,
+        session,
+        owner.owner_now().get(),
+        Some(from),
+        arrival.position(),
+        None,
+    );
+    true
 }

@@ -193,6 +193,87 @@ mod offers_golden;
 mod fragments;
 use fragments::runtime_fragments;
 
+#[test]
+fn a_selection_holds_exactly_its_ids_at_every_word_edge() {
+    let offered = [0, 63, 64, 1023].map(|id| OfferedCapability { id, requires: &[] });
+    // An unknown ID a selection cannot hold is ignored like any other unknown ID.
+    let selected = SelectedCapabilities::select(&offered, &[1024, 1023, 64, u32::MAX, 63, 0, 0])
+        .expect("selection");
+    assert_eq!(selected.to_vec(), [0, 63, 64, 1023]);
+    assert_eq!(format!("{selected:?}"), "{0, 63, 64, 1023}");
+    for id in [1, 62, 65, 1022, 1024, 1024 + 63, u32::MAX] {
+        assert!(!selected.contains(id), "{id}");
+    }
+    for id in [0, 63, 64, 1023] {
+        assert!(selected.contains(id), "{id}");
+        let without = selected.without_projection(id);
+        assert!(!without.contains(id));
+        assert_eq!(without.ids().count(), 3);
+        assert_ne!(without, selected);
+    }
+    assert_eq!(selected.without_projection(1024), selected);
+
+    // A stored or received selection is compared as it is, never repaired.
+    assert!(selected.is_exactly(&[0, 63, 64, 1023]));
+    for other in [
+        &[0, 63, 64][..],
+        &[0, 63, 64, 1023, 1024],
+        &[0, 63, 64, 1023, 1023],
+        &[63, 0, 64, 1023],
+        &[],
+    ] {
+        assert!(!selected.is_exactly(other), "{other:?}");
+    }
+    assert!(SelectedCapabilities::NONE.is_exactly(&[]));
+
+    // Offered and supported, but no selection can hold it: refused, never dropped.
+    let high = [OfferedCapability {
+        id: 1024,
+        requires: &[],
+    }];
+    assert_eq!(SelectedCapabilities::select(&high, &[1024]), None);
+    assert_eq!(
+        SelectedCapabilities::select(&high, &[1]),
+        Some(SelectedCapabilities::NONE)
+    );
+}
+
+#[test]
+fn the_full_bundle_selection_keeps_its_wire_and_stored_form() -> Result<(), Box<dyn Error>> {
+    let offered: Vec<u32> = BUNDLE_WORLD_OFFERED_CAPABILITIES
+        .iter()
+        .map(|capability| capability.id)
+        .collect();
+    let mut supported = offered.clone();
+    supported.reverse();
+    let selected = SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &supported)
+        .ok_or("selection")?;
+    assert_eq!(selected.to_vec(), offered);
+
+    let accepted = |selection: &[u32]| {
+        encode_server_accepted(&ServerAcceptedValue {
+            game_session_id: GameSessionId::decode(&SESSION).expect("session"),
+            world_id: WorldId::decode(&WORLD).expect("world"),
+            channel_id: ChannelId::decode(&CHANNEL).expect("channel"),
+            connection_generation: 1,
+            current_server_sequence: 0,
+            next_command_id: 1,
+            schema_revision: 1,
+            selected_capabilities: selection,
+        })
+    };
+    let frame = accepted(&selected.to_vec())?;
+    assert_eq!(frame, accepted(&offered)?);
+
+    // The stored form is this list; it selects itself again.
+    let stored = selected.to_vec();
+    let restored = SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &stored)
+        .ok_or("restored")?;
+    assert!(restored.is_exactly(&stored));
+    assert_eq!(restored, selected);
+    Ok(())
+}
+
 /// A superseding capability is offered only by a bundle World, never by the production or the
 /// fixture item-view set, so a fixture World session keeps the core domain it supersedes. A
 /// superseded domain is a core domain: no capability gates it.
@@ -363,11 +444,11 @@ impl FreshAdmissionAuthority for NegotiatingAuthority {
     async fn activity_scope_snapshot(
         &self,
         _admitted: AdmittedSession,
-    ) -> Result<Option<Vec<u8>>, ()> {
+    ) -> Result<super::super::connection::ActivityScopeProjection, ()> {
         if self.scope_fails.get() {
             Err(())
         } else {
-            Ok(None)
+            Ok(super::super::connection::ActivityScopeProjection::Unclassified)
         }
     }
 
@@ -603,10 +684,7 @@ fn fresh_admission_echoes_and_keeps_the_selection() -> Result<(), Box<dyn Error>
             8,  // ACHIEVEMENT_NOTICES_V1
             10, // ANALYSER_V1
         ];
-        assert_eq!(
-            admitted.continuity.selected_capabilities.as_slice(),
-            expected
-        );
+        assert_eq!(admitted.continuity.selected_capabilities.to_vec(), expected);
         // Capability 8 selected: domain 13 starts at revision 0.
         assert_eq!(admitted.continuity.achievement_notice_revision, Some(0));
 
@@ -655,10 +733,7 @@ fn production_admission_selects_capabilities_6_7_10_13_and_17_and_nothing_else()
             13, // PACED_MOVEMENT_V1
             17, // ATTACK_V1
         ];
-        assert_eq!(
-            admitted.continuity.selected_capabilities.as_slice(),
-            expected
-        );
+        assert_eq!(admitted.continuity.selected_capabilities.to_vec(), expected);
         assert_eq!(admitted.continuity.achievement_notice_revision, None);
         // ATTACK-1b: 6 and 17 alone select both; 17 without its required 6 selects nothing.
         let (_, frames) = admit(

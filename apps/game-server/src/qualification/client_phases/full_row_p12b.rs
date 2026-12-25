@@ -10,7 +10,6 @@
 //! missing precondition instead of passing an empty list.
 use super::*;
 use oteryn_dev_client::DevClientSession;
-use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::cyclopedia_character::{
     Badge, BadgeFacts, BaseVocation, CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
     COMMAND_TYPE_CYCLOPEDIA_BADGES, newly_earned,
@@ -60,11 +59,7 @@ async fn reply_badges(client: &mut DevClientSession) -> TestResult<Vec<u8>> {
             &[],
         )
         .await?;
-    expect(
-        reply.status == CommandStatus::Accepted,
-        "badges",
-        reply.status,
-    )?;
+    require_mechanic_acceptance(reply.status, "badges")?;
     Ok(decode_badges(&reply.payload).map_err(|error| format!("step=decode;observed={error}"))?)
 }
 
@@ -86,9 +81,7 @@ async fn stored_badges(clients: &SeamClients<'_>) -> TestResult<Vec<u8>> {
 async fn expected_badges(clients: &SeamClients<'_>) -> TestResult<Vec<u8>> {
     let mut connection = sqlx::PgConnection::connect(clients.url).await?;
     let now_ms = i64::try_from(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)?
-            .as_millis(),
+        oteryn_gameplay_world::world_clock::now_utc_ms().ok_or("World clock unavailable")?,
     )?;
     let row = sqlx::query(FACTS_SQL)
         .bind(clients.characters[1].as_slice())

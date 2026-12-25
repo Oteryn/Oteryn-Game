@@ -1,19 +1,21 @@
 //! ITEM_INSCRIPTION_READ_V1: the stored text of one carried item for the writing window.
 //! Custody is the MAIL text writer's, proven under the same session item fence; the read may
 //! reconcile the carried death tree but never writes the item text.
-use super::{ComposedFreshAdmission, connection::AdmittedSession, item_view::ItemKey};
+use super::{
+    AdmissionRetryBudget, ComposedFreshAdmission, connection::AdmittedSession, item_view::ItemKey,
+};
 use crate::content::ReferenceItemField::Known;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::domain::item_definition::TypedDefinitionRef;
-use crate::durability::item_use::CarriedItemText;
+use crate::durability::item_use::{CarriedItemText, ItemUseError};
 use crate::durability::mail_text_policy::NativeGameplayMailTextPolicyExt;
 use oteryn_protocol_oteryn::item_inscription::{
     CAPABILITY_ITEM_INSCRIPTION_ATTRIBUTION_V1, CAPABILITY_ITEM_INSCRIPTION_READ_V1,
     MAX_TEXT_LENGTH, Reply,
 };
 
-/// The item's content text profile: readable with a known maximum. `writable` is exactly
-/// whether the MAIL text writer's policy admits a rewrite of this definition.
+/// The item's content text profile. A generated Guild Bank receipt uses its
+/// fixed body length as the read window bound. MAIL policy controls rewriting.
 pub(super) fn reply(
     native: &NativeGameplayState,
     definition: &TypedDefinitionRef,
@@ -40,15 +42,22 @@ pub(super) fn reply(
     let Known(profile) = &policy.record().semantics.readable_writeable else {
         return None;
     };
-    let (Known(true), &Known(max_length @ 1..=MAX_TEXT_LENGTH)) =
-        (&profile.readable, &profile.max_text_length)
-    else {
+    if profile.readable != Known(true) {
         return None;
+    }
+    let writable = native.mail_text_policy(definition).is_ok();
+    let max_length = match profile.max_text_length {
+        Known(max_length @ 1..=MAX_TEXT_LENGTH) => max_length,
+        _ if !writable && matches!(
+            definition.production_key.as_str(),
+            "oteryn:item.tibia.i21932" | "oteryn:item.tibia.i21933"
+        ) => u32::try_from(text.chars().count().max(1)).ok()?,
+        _ => return None,
     };
     let reply = Reply {
         text,
         max_length,
-        writable: native.mail_text_policy(definition).is_ok(),
+        writable,
         writer_name: None,
         written_at_unix_ms: None,
     };
@@ -78,9 +87,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let fence = admitted.item_fence?;
         let native = self.active_generation?.native_gameplay()?;
         let (definition, inscription) = match item? {
-            ItemKey::Instance(item) => self.root.read_carried_item_text(
-                self.character, self.holder, fence, self.resident_origin(admitted).await, item,
-            ).await.ok()??,
+            ItemKey::Instance(item) => {
+                let house_origin = self.resident_origin(admitted).await;
+                let read = AdmissionRetryBudget::for_command(self.root)
+                    .retry_command_guard(async || {
+                        match self
+                            .root
+                            .read_carried_item_text(self.character, self.holder, fence, house_origin, item)
+                            .await
+                        {
+                            Err(ItemUseError::Unavailable(error)) => Err(error),
+                            result => Ok(result),
+                        }
+                    })
+                    .await
+                    .ok()?;
+                read.ok()??
+            }
             ItemKey::InboxEntry(item) => {
                 use crate::durability::item_loop_move::{MailInboxRead, MailInboxView};
                 use oteryn_protocol_oteryn::container_tree::CAPABILITY_INBOX_CONTAINER_V1;

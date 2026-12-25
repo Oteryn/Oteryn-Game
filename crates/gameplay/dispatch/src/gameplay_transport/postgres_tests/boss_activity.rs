@@ -84,6 +84,7 @@ enum Case {
     CapabilityMismatch,
     OfflineDeathMismatch,
     OfflineDeathDeadline,
+    BlackSkullRespawn,
     SoulWarEntry,
     SoulWarFinalEntry,
     RottenBloodEntry,
@@ -118,6 +119,9 @@ fn srx3_rotten_essence_activity_scope_real_handoff_postgres() -> TestResult {
 
 #[test]
 fn boss_activity_postgres_real_wire_native_entry_and_scope_barrier() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     run_scenario(Case::Entry)
 }
 
@@ -193,6 +197,15 @@ fn boss_activity_postgres_capability_mismatch_returns_before_terminal_release() 
 }
 
 #[test]
+fn black_skull_activity_death_returns_with_reduced_vitals() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    run_scenario(Case::BlackSkullRespawn)
+}
+
+#[test]
 fn boss_activity_postgres_offline_native_death_returns_before_mismatch_release() -> TestResult {
     run_scenario(Case::OfflineDeathMismatch)
 }
@@ -263,16 +276,30 @@ fn boss_difficulty_postgres_unlock_start_native_victory_and_phosphorus_record() 
 
 #[test]
 fn w16_radiant_scraps_require_difficulty_five_on_real_boss_reward_collection() -> TestResult {
-    for creature in [
-        "oteryn:creature.maior_domus",
-        "oteryn:creature.mimar_haffar",
-    ] {
-        for level in [4, 5] {
-            run_scenario(Case::RadiantScraps(summer_scraps::Fight {
-                creature,
-                level,
-            }))?;
-        }
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    for level in [4, 5] {
+        run_scenario(Case::RadiantScraps(summer_scraps::Fight {
+            creature: "oteryn:creature.maior_domus",
+            level,
+        }))?;
+    }
+    // Mimar has no private boss room. Its native fight selects no difficulty,
+    // so even a certain scrap roll grants nothing there.
+    use super::mimar_encounter_fixtures as mimar;
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(mimar::NAME, 256 << 20, || {
+        super::quest_world_callbacks_fixtures::scenario(mimar::NAME, mimar::START, false)
+    })
+}
+
+#[test]
+fn phosphorus_radiant_scraps_require_difficulty_five_on_native_reward_collection() -> TestResult {
+    for level in [4, 5] {
+        run_scenario(Case::RadiantScraps(summer_scraps::Fight {
+            creature: "oteryn:creature.phosphorus",
+            level,
+        }))?;
     }
     Ok(())
 }
@@ -398,7 +425,7 @@ fn scenario(case: Case) -> TestResult {
         let late = matches!(case, Case::LateRewards | Case::SoulWarLateDefeat);
         let with_death = matches!(
             case,
-            Case::OfflineDeathMismatch | Case::OfflineDeathDeadline | Case::SecurityDead
+            Case::OfflineDeathMismatch | Case::OfflineDeathDeadline | Case::BlackSkullRespawn | Case::SecurityDead
         );
         reset();
         // Real progression cases let the current Character admission owner
@@ -730,7 +757,14 @@ fn scenario(case: Case) -> TestResult {
             .and_then(oteryn_gameplay_encounters::bosses::endgame_entry::source_entry_policy)
             .map_or(20, |source| source.retry_seconds),
         )?;
-        sqlx::query("INSERT INTO game_boss_room_catalogue(boss_key,content_revision,boss_creature_key,minimum_players,maximum_players,minimum_level,cooldown_seconds,time_limit_seconds,lever_positions,room_template_key,reward_key,enabled,template_revision,entry_positions,exit_position,boss_position,after_kill_seconds) VALUES($1,'content-1',$2,1,1,1,$9,$8,$3,$4,'fixture:reward',true,'fixture-r1',$5,$6,$7,1)")
+        sqlx::query("INSERT INTO game_boss_room_catalogue(boss_key,content_revision,boss_creature_key,minimum_players,maximum_players,minimum_level,cooldown_seconds,time_limit_seconds,lever_positions,room_template_key,reward_key,enabled,template_revision,entry_positions,exit_position,boss_position,after_kill_seconds) VALUES($1,'content-1',$2,1,1,1,$9,$8,$3,$4,'fixture:reward',true,'fixture-r1',$5,$6,$7,1) ON CONFLICT (boss_key) DO UPDATE SET
+            content_revision=EXCLUDED.content_revision,boss_creature_key=EXCLUDED.boss_creature_key,
+            minimum_players=EXCLUDED.minimum_players,maximum_players=EXCLUDED.maximum_players,
+            minimum_level=EXCLUDED.minimum_level,cooldown_seconds=EXCLUDED.cooldown_seconds,
+            time_limit_seconds=EXCLUDED.time_limit_seconds,lever_positions=EXCLUDED.lever_positions,
+            room_template_key=EXCLUDED.room_template_key,reward_key=EXCLUDED.reward_key,enabled=EXCLUDED.enabled,
+            template_revision=EXCLUDED.template_revision,entry_positions=EXCLUDED.entry_positions,
+            exit_position=EXCLUDED.exit_position,boss_position=EXCLUDED.boss_position,after_kill_seconds=EXCLUDED.after_kill_seconds")
             .bind(&boss_key).bind(&policy.definition_key).bind(serde_json::json!([cell_json(source_cell)]))
             .bind(TEMPLATE).bind(serde_json::json!([cell_json(entry)]))
             .bind(cell_json(source_cell)).bind(cell_json(boss_cell)).bind(if late || matches!(case, Case::Entry | Case::OfflineDeathDeadline) { 1_i32 } else if case == Case::NonRewardDefeat { 5 } else { 900 }).bind(cooldown_seconds).execute(&h.pool).await?;
@@ -1274,6 +1308,9 @@ fn scenario(case: Case) -> TestResult {
             }
             Case::CapabilityMismatch => {
                 recovery::assert_capability_mismatch(&h, &owner, admitted).await?
+            }
+            Case::BlackSkullRespawn => {
+                offline_death::assert_black_skull_respawn(&h, &owner, &destination, admitted).await?
             }
             Case::OfflineDeathMismatch | Case::OfflineDeathDeadline => {
                 offline_death::assert_offline_death(

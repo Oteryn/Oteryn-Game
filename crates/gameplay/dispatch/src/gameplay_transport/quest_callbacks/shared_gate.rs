@@ -53,9 +53,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 nest_spawn: None,
                 participants: Vec::new(),
                 projection_target: None,
-                tomb: None,
+                ground_actors: None,
                 flame_effect_sent: false,
                 selected_tool: None,
+                fenced_scene: None,
             });
             if pending.actor != actor
                 || pending.expected != expected

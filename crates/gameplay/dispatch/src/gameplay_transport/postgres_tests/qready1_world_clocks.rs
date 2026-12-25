@@ -5,18 +5,22 @@ use super::TestResult;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 
 #[test]
-fn qready1_bewitched_daily_contribution_real_dispatch() -> TestResult {
+fn qready1_bewitched_daily_callback_cannot_consume_fresh_offerings() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    let callback = oteryn_gameplay_quests::quest::world_callbacks::load()?
+        .into_iter()
+        .find(|row| row.key == oteryn_gameplay_quests::quest::bewitched::LEGACY_DAILY)
+        .ok_or("historical Bewitched callback")?;
     run(
         "qready1-bewitched-contribution",
-        Position {
-            x: 32769,
-            y: 32026,
-            floor: -8,
-        },
+        callback.selector.position.ok_or("historical cauldron")?,
     )
 }
+
 #[test]
-fn qready1_raven_herb_interval_real_dispatch() -> TestResult {
+fn raven_herb_appears_at_night_and_harvests_through_real_dispatch() -> TestResult {
     run(
         "qready1-threatened-raven-herb",
         Position {
@@ -26,6 +30,14 @@ fn qready1_raven_herb_interval_real_dispatch() -> TestResult {
         },
     )
 }
+#[test]
+fn bewitched_donation_admits_its_own_attacker_and_awards_experience_once() -> TestResult {
+    run(
+        super::qready1_world_clocks_fixtures::COMPLETE_BEWITCHED,
+        Position { x: 32769, y: 32026, floor: -8 },
+    )
+}
+
 fn run(name: &'static str, position: Position) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());

@@ -159,8 +159,10 @@ fn the_advertised_set_carries_chat_and_stays_closed() {
     // Inscription attribution adds 596 (command 6356, requires 511).
     // Container page seeks add 606.
     // NPC purchase attribution (629, requires 3 and 4) links committed commands to inventory replacements.
+    // Guild chat guests add 656 (requires 36 and 40); the guild member activity adds 657.
     // Loyalty V2 adds 667 (account ranking, requires 9).
     // cgbatch3 adds 673 (authoritative revision on timed-item refusals).
+    // Party loot (798) uses an independent delta on the same server-message domain.
     // Multi-character offline training adds 722 (world statue open).
     // G05 adds 675 (Forge world open, command 6391, requires 152).
     // The death screen adds 692 (DeathOutcome: committed item and skill losses on command 6331).
@@ -175,7 +177,7 @@ fn the_advertised_set_carries_chat_and_stays_closed() {
     assert_eq!(
         CLIENT_SUPPORTED_CAPABILITIES,
         &[
-            3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26, 28, 30, 31, 36, 37, 39, 40, 42, 43, 49, 51, 53, 54, 55, 57, 59, 60, 61, 62, 63, 64, 66, 67, 68, 72, 75, 76, 80, 81, 82, 83, 86, 87, 91, 92, 93, 97, 98, 99, 103, 104, 115, 117, 132, 134, 140, 146, 147, 148, 149, 150, 151, 152, 153, 154, 164, 165, 168, 170, 171, 179, 180, 182, 195, 197, 199, 200, 207, 224, 225, 230, 232, 233, 240, 250, 258, 259, 272, 274, 275, 276, 277, 278, 279, 280, 285, 286, 287, 288, 290, 291, 292, 330, 350, 370, 371, 372, 381, 382, 383, 384, 385, 386, 445, 446, 447, 448, 449, 450, 451, 461, 462, 463, 470, 474, 479, 480, 483, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 500, 501, 502, 503, 504, 505, 506, 507, 508, 509, 510, 511, 512, 513, 514, 515, 575, 576, 577, 578, 579, 580, 582, 583, 584, 585, 586, 587, 588, 589, 590, 591, 592, 593, 594, 595, 596, 597, 598, 599, 600, 601, 602, 603, 604, 605, 606, 607, 608, 609, 611, 612, 613, 614, 618, 626, 627, 629, 631, 667,
+            3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26, 28, 30, 31, 36, 37, 39, 40, 42, 43, 49, 51, 53, 54, 55, 57, 59, 60, 61, 62, 63, 64, 66, 67, 68, 72, 75, 76, 80, 81, 82, 83, 86, 87, 91, 92, 93, 97, 98, 99, 103, 104, 115, 117, 132, 134, 140, 146, 147, 148, 149, 150, 151, 152, 153, 154, 164, 165, 168, 170, 171, 179, 180, 182, 195, 197, 199, 200, 207, 224, 225, 230, 232, 233, 240, 250, 258, 259, 272, 274, 275, 276, 277, 278, 279, 280, 285, 286, 287, 288, 290, 291, 292, 330, 350, 370, 371, 372, 381, 382, 383, 384, 385, 386, 445, 446, 447, 448, 449, 450, 451, 461, 462, 463, 470, 474, 479, 480, 483, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 500, 501, 502, 503, 504, 505, 506, 507, 508, 509, 510, 511, 512, 513, 514, 515, 575, 576, 577, 578, 579, 580, 582, 583, 584, 585, 586, 587, 588, 589, 590, 591, 592, 593, 594, 595, 596, 597, 598, 599, 600, 601, 602, 603, 604, 605, 606, 607, 608, 609, 611, 612, 613, 614, 618, 626, 627, 629, 631, 656, 657, 667,
             oteryn_protocol_oteryn::character_info::CAPABILITY_CHARACTER_INFO_REFUSAL_V1,
             oteryn_protocol_oteryn::vip::CAPABILITY_VIP_UNAVAILABLE_DETAIL_V1,
             673, 675, 692, 693, 694, 722, 723, 724, 731, 732, 733, 734, 735, 736, 737, 738,
@@ -199,6 +201,21 @@ fn the_advertised_set_carries_chat_and_stays_closed() {
             // Exact depot search locations add 751.
             751,
             752,
+            // Party invitation and disband notices add 754.
+            754,
+            // Outgoing charm damage attribution adds 755.
+            755,
+            // Typed title-selection refusals add 756.
+            756,
+            // Quick-loot committed corpse counts add 757.
+            757,
+            // Perfect-shot damage markers add 758.
+            758,
+            // Guild message-of-the-day text intents add 763.
+            763,
+            798,
+            // Guild actions by character name add 801.
+            801,
         ]
     );
 }

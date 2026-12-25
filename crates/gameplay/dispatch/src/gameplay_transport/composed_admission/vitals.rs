@@ -20,8 +20,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .ok()??
                 .item_fence();
-            let (runtime, states) = self.runtime_with_spell_states().await;
-            return states.house_vitals(&runtime, actor, game_session_id, fence);
+            return self.observe_house_actor_vitals(actor, fence).await;
         }
         if !self
             .prepare_channel_vitals(actor, game_session_id, None)
@@ -31,6 +30,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let (runtime, states) = self.runtime_with_spell_states().await;
         actor_spell::observe_vitals(&runtime, &states, actor, game_session_id)
+    }
+
+    pub(in crate::gameplay_transport) async fn observe_house_actor_vitals(
+        &self,
+        actor: ExactActorRef,
+        fence: CurrentCharacterItemFence,
+    ) -> Option<(u64, actor_spell::ActorVitals)> {
+        let session = fence.game_session_id;
+        let (runtime, mut states) = self.runtime_with_spell_states().await;
+        if !states.current_cooldown_transport(actor, session, fence.connection_generation.get()) {
+            return None;
+        }
+        self.refresh_house_wheel_vitals(&runtime, &mut states, actor, fence);
+        states.house_vitals(&runtime, actor, session, fence)
     }
 
     pub(in crate::gameplay_transport) async fn await_current_join_transport(
@@ -104,7 +117,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 admitted
                     .item_fence
                     .filter(|fence| fence.connection_generation.get() == generation)
-                    .and_then(|fence| states.house_vitals(&runtime, actor, session, fence))
+                    .filter(|fence| fence.game_session_id == session)
+                    .and_then(|fence| {
+                        self.refresh_house_wheel_vitals(&runtime, &mut states, actor, fence);
+                        states.house_vitals(&runtime, actor, session, fence)
+                    })
             } else if ready {
                 actor_spell::observe_vitals(&runtime, &states, actor, session)
             } else {
@@ -171,10 +188,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
         }
         let deadline = self.cake_regeneration_deadline();
+        let seasonal = self.seasonal_regeneration_deadline();
         let (runtime, mut states) = self.runtime_with_spell_states().await;
         if !states.current_cooldown_transport(actor, session, fence.connection_generation.get()) {
             return None;
         }
+        self.refresh_house_wheel_vitals(&runtime, &mut states, actor, fence);
         if ready
             && self
                 .active_generation
@@ -194,8 +213,53 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 runtime.content_pin().server_artifact_digest(),
                 session,
             );
+            if let Some((deadline, percent)) = seasonal {
+                let now = self.owner_now().get();
+                let _ = super::super::cake_event::apply_world_regeneration(
+                    state,
+                    deadline,
+                    now,
+                    runtime.content_pin().server_artifact_digest(),
+                    session,
+                    Some(percent),
+                );
+                let _ = crate::spell::actor_conditions::tick_spell_regeneration(
+                    state,
+                    now,
+                    super::super::cake_event::SEASON_REGENERATION_KEY,
+                );
+            }
         }
         states.house_vitals(&runtime, actor, session, fence)
+    }
+
+    pub(in crate::gameplay_transport) fn advance_actor_regeneration(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+    ) -> Option<(u64, actor_spell::ActorVitals)> {
+        self.active_generation?.native_gameplay()?;
+        let session = admitted.game_session_id;
+        let mut runtime = self.runtime.try_lock().ok()?;
+        let mut states = self.states.spell_states.try_lock().ok()?;
+        if !current_vitals_owner(
+            &runtime,
+            &states,
+            actor,
+            session,
+            admitted.continuity.connection_generation,
+        ) || states.is_dead(actor)
+        {
+            return None;
+        }
+        // Resting tiers and their effects are qualified by the full owner pass.
+        if actor_spell::qualified_protection_zone(&mut runtime, self.movement_cells(), actor)? {
+            return None;
+        }
+        let state = states.get_mut(&runtime, actor, session)?;
+        state
+            .advance_native_regeneration(self.owner_now().get(), false)
+            .then(|| (state.revision(), state.vitals()))
     }
 
     pub(in crate::gameplay_transport) async fn tick_actor_vitals(
@@ -233,15 +297,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         // I10a: the real one-second Channel cadence owns splash expiry, independently of
-        // another fluid use or a map/object read.
-        let _ = self
-            .root
-            .expire_item_fluid_splashes(
-                self.character,
-                *self.world_id.as_bytes(),
-                *self.channel_id.as_bytes(),
-            )
-            .await;
+        // another fluid use or a map/object read. The first player of each second makes the
+        // pass for the whole Channel.
+        if self
+            .states
+            .spell_states
+            .lock()
+            .await
+            .claim_splash_expiry_pass(self.owner_now().get())
+        {
+            let _ = self
+                .root
+                .expire_item_fluid_splashes(
+                    self.character,
+                    *self.world_id.as_bytes(),
+                    *self.channel_id.as_bytes(),
+                )
+                .await;
+        }
+        Box::pin(self.refresh_potion_bonuses()).await;
         self.load_wheel_gift(actor, game_session_id).await;
         // Creature work belongs to the shared source-owner cycle. A connection's
         // vitals refresh must not census or qualify the world's monster population.
@@ -272,19 +346,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             (death, lethal)
         };
         if let Some(death) = death {
-            if let Some((revision, mut vitals)) = lethal {
-                if death_occurrence_selected {
-                    vitals.death_occurrence_id = self
-                        .lethal_vitals_occurrence(actor, game_session_id, death)
-                        .await
-                        .ok()?;
-                }
-                return Some((revision, vitals));
-            }
-            self.end_death_summons(actor, game_session_id, death)
-                .await?;
+            let turn = (lethal, death_occurrence_selected);
             return self
-                .respawn_after_death(actor, game_session_id, death)
+                .tick_player_death(actor, game_session_id, generation, death, turn)
                 .await;
         }
         self.refresh_level_up_vitals(actor, game_session_id).await;

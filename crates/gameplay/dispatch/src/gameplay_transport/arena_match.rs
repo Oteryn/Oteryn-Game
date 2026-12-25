@@ -25,9 +25,11 @@ impl super::quest_admission::QuestSession {
     }
 
     fn publish_arena_progress(&mut self, paid_rank: u8, completed_rank: u8) {
-        if self.copy.as_mut().is_some_and(|copy| {
-            copy.observe_arena_journal(paid_rank, completed_rank)
-        }) {
+        if self
+            .copy
+            .as_mut()
+            .is_some_and(|copy| copy.observe_arena_journal(paid_rank, completed_rank))
+        {
             if let Some(version) = self.version.checked_add(1) {
                 self.version = version;
             } else {
@@ -79,7 +81,11 @@ macro_rules! composed_methods {
             id: u64,
             payload: &[u8],
         ) -> Option<Vec<u8>> {
-            self.arena_match_wire(admitted, id, payload).await
+            // The command may write a lease whose answer is lost: poll again.
+            self.states.arena_matches.wake_poll();
+            let outcome = self.arena_match_wire(admitted, id, payload).await;
+            self.states.arena_matches.wake_poll();
+            outcome
         }
     };
 }
@@ -100,10 +106,31 @@ pub(in crate::gameplay_transport) struct Matches {
     live: Mutex<HashMap<GameSessionId, LiveMatch>>,
     victory_poll: Mutex<Option<(u64, u64)>>,
     relocation_cursor: Mutex<Option<crate::domain::CharacterId>>,
+    /// The sessions of the last poll that found no lease, and when it read.
+    quiet: Mutex<Option<(Vec<GameSessionId>, std::time::Instant)>>,
     #[cfg(test)]
     fixture_pit_ms: std::sync::atomic::AtomicU64,
 }
 impl Matches {
+    /// An arena without a fight is read again after this, or at once when a
+    /// session arrives or leaves or an arena command runs.
+    const QUIET_POLL: std::time::Duration = std::time::Duration::from_secs(10);
+
+    pub(in crate::gameplay_transport) fn wake_poll(&self) {
+        if let Ok(mut quiet) = self.quiet.lock() {
+            *quiet = None;
+        }
+    }
+
+    /// Whether the last poll still answers for these sessions.
+    fn poll_is_quiet(&self, positioned: &[GameSessionId]) -> bool {
+        self.live.lock().is_ok_and(|live| live.is_empty())
+            && self.quiet.lock().is_ok_and(|quiet| {
+                quiet.as_ref().is_some_and(|(sessions, read)| {
+                    sessions == positioned && read.elapsed() < Self::QUIET_POLL
+                })
+            })
+    }
     fn pit_millis(&self) -> i64 {
         #[cfg(test)]
         {
@@ -232,7 +259,9 @@ fn credited_victory(
 ) -> Option<crate::foundation::CreatureDeathOccurrenceKey> {
     let death = runtime.borrow_combat_death();
     let (key, _) = death.projected_death(opponent).ok()?;
-    death.top_damage_character(opponent).ok()?
+    death
+        .top_damage_character(opponent)
+        .ok()?
         .filter(|winner| winner.as_bytes() == character)
         .map(|_| key)
 }
@@ -243,7 +272,9 @@ pub(in crate::gameplay_transport) fn pit_exit_open(
     session: GameSessionId,
 ) -> bool {
     owner.states.arena_matches.live.lock().is_ok_and(|matches| {
-        matches.get(&session).is_some_and(|live| live.state.phase == 2)
+        matches
+            .get(&session)
+            .is_some_and(|live| live.state.phase == 2)
     })
 }
 
@@ -358,13 +389,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return None;
         }
-        let bytes = self.arena_match_native(
-            ArenaCaller { actor, supplied, world: admitted.world_id, channel: admitted.channel_id },
-            command.into(), action, payload, None, None,
-        ).await?;
+        let bytes = self
+            .arena_match_native(
+                ArenaCaller {
+                    actor,
+                    supplied,
+                    world: admitted.world_id,
+                    channel: admitted.channel_id,
+                },
+                command.into(),
+                action,
+                payload,
+                None,
+                None,
+            )
+            .await?;
         let result = wire::decode_match_result(&bytes).ok()?;
         self.publish_arena_journal(admitted.game_session_id, action, &result);
-        if result.state.completed_rank == 3 && result.state.claimed_masks.iter().all(|mask| mask & 8 != 0) {
+        if result.state.completed_rank == 3
+            && result.state.claimed_masks.iter().all(|mask| mask & 8 != 0)
+        {
             self.finish_arena_quest(supplied, command).await?;
         }
         Some(bytes)
@@ -392,19 +436,45 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: CommandRef,
     ) -> Option<()> {
         use crate::durability::quest_state::QuestTransitionOutcome;
-        use oteryn_gameplay_quests::quest::{arena_completion, QuestRefusal};
-        let fence = self.current_quest_fence(command.game_session_id()).await.ok()??;
-        if fence.item_fence() != supplied { return None; }
-        let copy = self.root.read_character_quest_state(self.character, fence.character_id).await.ok()?;
-        if copy.states().get(arena_completion::QUEST).is_some_and(|state| state.completed) { return Some(()); }
+        use oteryn_gameplay_quests::quest::{QuestRefusal, arena_completion};
+        let fence = self
+            .current_quest_fence(command.game_session_id())
+            .await
+            .ok()??;
+        if fence.item_fence() != supplied {
+            return None;
+        }
+        let copy = self
+            .root
+            .read_character_quest_state(self.character, fence.character_id)
+            .await
+            .ok()?;
+        if copy
+            .states()
+            .get(arena_completion::QUEST)
+            .is_some_and(|state| state.completed)
+        {
+            return Some(());
+        }
         let catalogue = self.quest_catalogue.as_ref()?;
         let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
-        let outcome = slot.commit_arena_quest_completion(self.root, self.character, self.holder, fence, command,
-            std::sync::Arc::clone(catalogue), &self.premium_coordinator).await.ok()?;
+        let outcome = slot
+            .commit_arena_quest_completion(
+                self.root,
+                self.character,
+                self.holder,
+                fence,
+                command,
+                std::sync::Arc::clone(catalogue),
+                &self.premium_coordinator,
+            )
+            .await
+            .ok()?;
         drop(slot);
         match outcome {
             QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_) => {
-                self.refresh_quest_session(command.game_session_id(), false).await;
+                self.refresh_quest_session(command.game_session_id(), false)
+                    .await;
                 Some(())
             }
             // Earned trophies remain claimed while a required current admission is absent.
@@ -428,10 +498,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let session = command.game_session_id();
         // Native STEP already holds the spell lane. Arena metadata and pending
         // combat settlement serialize on the same Character revision slot.
-        if matches!(cause, durable::MatchCause::Command(_)) && !matches!(
-            self.drain_kill_rewards(session).await,
-            super::kill_reward::DrainOutcome::Drained
-        ) {
+        if matches!(cause, durable::MatchCause::Command(_))
+            && !matches!(
+                self.drain_kill_rewards(session).await,
+                super::kill_reward::DrainOutcome::Drained
+            )
+        {
             return None;
         }
         let owned_permit;
@@ -441,11 +513,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             owned_permit = self.optional_spell_lane_permit().await?;
             &owned_permit
         };
-        drop(arena_command_gate(&self.states.arena_matches.command, matches!(cause, durable::MatchCause::Step { .. })).await?);
-        let mut fence = self
-            .current_quest_fence(session)
-            .await
-            .ok()??;
+        drop(
+            arena_command_gate(
+                &self.states.arena_matches.command,
+                matches!(cause, durable::MatchCause::Step { .. }),
+            )
+            .await?,
+        );
+        let mut fence = self.current_quest_fence(session).await.ok()??;
         if fence.item_fence() != supplied {
             return None;
         }
@@ -477,7 +552,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if let Some(expected) = expected
                 && (runtime.read_actor_position(actor) != Ok(expected)
                     || !pit_exit::owns_exit(self, actor, session, expected.position()))
-            { return None; }
+            {
+                return None;
+            }
         }
         let read = self
             .root
@@ -598,12 +675,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         after.phase = 3;
                         after.pit = 0;
                         after.deadline_ms = 0;
-                    } else if self.arena_pit_ready(
-                        &runtime,
-                        after.rank,
-                        after.pit + 1,
-                        session,
-                    ) {
+                    } else if self.arena_pit_ready(&runtime, after.rank, after.pit + 1, session) {
                         after.pit += 1;
                         after.phase = 1;
                         after.deadline_ms = read.now_ms + self.states.arena_matches.pit_millis();
@@ -652,7 +724,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     category,
                                     choice,
                                     payload.to_vec(),
-                                    &super::item_ref_admission::NativeItemWeights(native).with_suspended_imbuements(self, None),
+                                    &super::item_ref_admission::NativeItemWeights(native)
+                                        .with_suspended_imbuements(self, None),
                                 )
                                 .await;
                             return match result {
@@ -755,7 +828,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && after != before
             && after.phase != 2
         {
-            let _ = self.root.acknowledge_arena_relocation(self.character, self.holder, fence, &after).await;
+            let _ = self
+                .root
+                .acknowledge_arena_relocation(self.character, self.holder, fence, &after)
+                .await;
         }
         Some(bytes)
     }
@@ -770,7 +846,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return false;
         };
         current_arena_actor(runtime, actor, fence)
-            && self.states.spell_states.try_lock().is_ok_and(|states| !states.is_dead(actor))
+            && self
+                .states
+                .spell_states
+                .try_lock()
+                .is_ok_and(|states| !states.is_dead(actor))
     }
 
     async fn restore_arena_projection(
@@ -888,9 +968,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .spawn_arena_opponent(&key, summon, |runtime, at| Some(admits(self, runtime, at)))
                 .ok()?;
             let before = runtime.read_actor_position(actor).ok()?;
-            if before.position() != destination && runtime
-                .relocate_arena_player(actor, session, before, destination)
-                .is_err()
+            if before.position() != destination
+                && runtime
+                    .relocate_arena_player(actor, session, before, destination)
+                    .is_err()
             {
                 let _ = runtime.remove_arena_opponent(target);
                 return None;
@@ -1038,7 +1119,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None => facts(2854)?,
         };
         let root_text = if category == 4 {
-            let name = self.root.read_character_chat_name(self.character, fence.character_id).await.ok()??;
+            let name = self
+                .root
+                .read_character_chat_name(self.character, fence.character_id)
+                .await
+                .ok()??;
             Some(format!("Awarded to {}.", name.as_str()))
         } else {
             None
@@ -1063,6 +1148,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .collect::<String>()
         );
         Some(RewardClaimMintRequest {
+            cooldown_hours: None,
             backpack_outputs: false,
             additional_items: Vec::new(),
             command,
@@ -1097,18 +1183,27 @@ fn current_arena_actor(
     runtime.owner_fence().is_ok()
         && runtime.binding().runtime_scope() == fence.runtime_scope
         && runtime.binding().scope_generation() == fence.scope_ownership_generation
-        && runtime.player_control_facts(actor, fence.game_session_id)
+        && runtime
+            .player_control_facts(actor, fence.game_session_id)
             .is_ok_and(|facts| facts.control_loss.is_none())
-        && runtime.bound_attacker_lease(actor, fence.game_session_id)
+        && runtime
+            .bound_attacker_lease(actor, fence.game_session_id)
             .is_ok_and(|lease| {
                 lease.character_id().as_bytes() == fence.character_id.as_bytes()
                     && lease.generation() == fence.character_lease_generation
             })
 }
 
-async fn arena_command_gate(gate: &tokio::sync::Mutex<()>, native_step: bool) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+async fn arena_command_gate(
+    gate: &tokio::sync::Mutex<()>,
+    native_step: bool,
+) -> Option<tokio::sync::MutexGuard<'_, ()>> {
     // Native STEP already owns the spell lane and must not queue for the gate.
-    if native_step { gate.try_lock().ok() } else { Some(gate.lock().await) }
+    if native_step {
+        gate.try_lock().ok()
+    } else {
+        Some(gate.lock().await)
+    }
 }
 
 #[cfg(test)]
@@ -1120,7 +1215,10 @@ async fn review7_native_step_does_not_wait_for_arena_command_gate() {
     let held = gate.lock().await;
     {
         let mut step = std::pin::pin!(arena_command_gate(&gate, true));
-        assert!(matches!(step.as_mut().poll(&mut Context::from_waker(Waker::noop())), Poll::Ready(None)));
+        assert!(matches!(
+            step.as_mut().poll(&mut Context::from_waker(Waker::noop())),
+            Poll::Ready(None)
+        ));
     }
     drop(held);
     assert!(arena_command_gate(&gate, true).await.is_some());
@@ -1130,8 +1228,8 @@ async fn review7_native_step_does_not_wait_for_arena_command_gate() {
 #[cfg(test)]
 #[test]
 fn arena_polls_never_hold_the_command_gate_across_an_await() -> std::io::Result<()> {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("src/gameplay_transport/arena_match");
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/gameplay_transport/arena_match");
     for file in std::fs::read_dir(path)? {
         let file = file?;
         if file.file_name().to_string_lossy().ends_with("_poll.rs") {
@@ -1139,8 +1237,12 @@ fn arena_polls_never_hold_the_command_gate_across_an_await() -> std::io::Result<
             // Polls must call the synchronous fence check. A guard must never
             // enter a poll future, so future durability reads are covered too.
             let tokens: String = source.chars().filter(|c| !c.is_whitespace()).collect();
-            assert!(!tokens.contains("arena_matches.command") && !tokens.contains("arena_command_gate("),
-                "{} acquires the arena command gate directly", file.path().display());
+            assert!(
+                !tokens.contains("arena_matches.command")
+                    && !tokens.contains("arena_command_gate("),
+                "{} acquires the arena command gate directly",
+                file.path().display()
+            );
         }
     }
     Ok(())

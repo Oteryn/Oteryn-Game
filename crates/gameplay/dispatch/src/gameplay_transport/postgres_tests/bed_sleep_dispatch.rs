@@ -102,3 +102,14 @@ fn c10_production_bed_sleep_logout_fresh_login_saved_rest_postgres() -> TestResu
     }
     result
 }
+
+#[test]
+fn guildhall_leader_and_member_can_sleep_in_a_native_bed() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    for rank in [1, 3] {
+        super::hireling_lifecycle_fixtures::guildhall_bed_case(admin.clone(), rank)?;
+    }
+    Ok(())
+}

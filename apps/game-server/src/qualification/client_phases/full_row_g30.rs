@@ -4,10 +4,15 @@
 //! within range, then logs out, admits again and requires the cards and bars to stay consistent.
 use super::*;
 use oteryn_dev_client::DevClientSession;
+use oteryn_protocol_oteryn::cyclopedia_character::{
+    CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1, CAPABILITY_CYCLOPEDIA_DEATH_DETAILS_V1,
+};
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
+            .await;
     let (status, detail) = match result {
         Ok(Ok(detail)) => ("PASS", token(&detail)),
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
@@ -39,7 +44,7 @@ async fn panel_call(
     client: &mut DevClientSession,
     panel: &mut cyc::CyclopediaCharacterPanel,
     intent: cyc::Intent,
-) -> TestResult<bool> {
+) -> TestResult {
     let command = cyc::request(panel, intent).ok_or_else(|| {
         format!(
             "step=cyclopedia-request observed=local-refusal:{:?}",
@@ -47,7 +52,18 @@ async fn panel_call(
         )
     })?;
     let reply = raw_feature::send(client.session_mut(), &command).await?;
-    Ok(cyc::apply_result(panel, &reply))
+    if reply.status != raw_feature::CommandStatus::Accepted || !cyc::apply_result(panel, &reply) {
+        return Err(format!(
+            "step={intent:?} command_id={} server_sequence={} status={:?} payload_len={} feedback={:?}",
+            reply.command_id,
+            reply.server_sequence,
+            reply.status,
+            reply.payload.len(),
+            panel.feedback,
+        )
+        .into());
+    }
+    Ok(())
 }
 
 fn require_cyclopedia(client: &DevClientSession) -> TestResult {
@@ -60,17 +76,10 @@ fn require_cyclopedia(client: &DevClientSession) -> TestResult {
 async fn misc(
     client: &mut DevClientSession,
 ) -> TestResult<(Vec<(&'static str, String)>, [(u16, u16); 2], (u32, u32))> {
-    let mut panel = cyc::CyclopediaCharacterPanel {
-        selected: true,
-        ..Default::default()
-    };
+    let mut panel = misc_panel(client.selected_capabilities());
     let tab = oteryn_dev_client::client_runtime::cyclopedia_character::CharacterTab::Misc;
-    if !panel_call(client, &mut panel, cyc::Intent::SelectTab(tab)).await? {
-        return Err("step=misc-tab observed=reply-not-applied".into());
-    }
-    if !panel_call(client, &mut panel, cyc::Intent::MiscResources).await? {
-        return Err("step=misc-resources observed=reply-not-applied".into());
-    }
+    panel_call(client, &mut panel, cyc::Intent::SelectTab(tab)).await?;
+    panel_call(client, &mut panel, cyc::Intent::MiscResources).await?;
     let cards = cyc::misc_cards(&panel);
     let bars = cyc::misc_bars(&panel).ok_or("step=misc-bars observed=none")?;
     if cards.is_empty() {
@@ -118,4 +127,24 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "misc-cards:{}-bars:{bars_again:?}-durable",
         again.len()
     ))
+}
+
+fn misc_panel(selected: &[u32]) -> cyc::CyclopediaCharacterPanel {
+    cyc::CyclopediaCharacterPanel {
+        selected: true,
+        extensions: cyc::TabExtensions {
+            vocation: selected.contains(&CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1),
+            death_details: selected.contains(&CAPABILITY_CYCLOPEDIA_DEATH_DETAILS_V1),
+        },
+        ..Default::default()
+    }
+}
+#[test]
+fn misc_panel_uses_negotiated_extensions() {
+    let panel = misc_panel(&[CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1]);
+    assert!(panel.extensions.vocation);
+    assert!(!panel.extensions.death_details);
+    let panel = misc_panel(&[CAPABILITY_CYCLOPEDIA_DEATH_DETAILS_V1]);
+    assert!(!panel.extensions.vocation);
+    assert!(panel.extensions.death_details);
 }

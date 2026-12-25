@@ -1,6 +1,8 @@
 //! The connection authority contract and production composition.
 
 use super::*;
+use crate::gameplay_transport::item_use::from_memory::{CarriedUse, Remembered, StoredItems};
+use crate::gameplay_transport::rune_use_bridge::CarriedRuneSource;
 
 mod composed;
 #[cfg(test)]
@@ -40,6 +42,14 @@ pub struct DepotObservation {
 /// The owning fresh-admission authority. Production composes the real owners;
 /// nothing on the transport side can mark a connection admitted.
 pub trait FreshAdmissionAuthority {
+    fn reconcile_jail(
+        &self,
+        _admitted: AdmittedSession,
+        _joining: bool,
+    ) -> impl Future<Output = bool> {
+        async { true }
+    }
+
     /// Check the exact controller before command ingress reaches any owner hooks.
     fn command_controller_current(&self, admitted: AdmittedSession) -> impl Future<Output = bool> {
         async move {
@@ -120,6 +130,8 @@ pub trait FreshAdmissionAuthority {
     ) -> impl Future<Output = Option<oteryn_protocol_oteryn::daily_boost::login::WorldInfo>> {
         async { None }
     }
+    /// A command of this session may have changed the stored values its steps use.
+    fn drop_owner_copies(&self, _session: crate::foundation::GameSessionId) {}
     /// NX-1: current durable bans/kicks and session staff flags; independent of presentation capabilities.
     fn staff_refresh(&self, _admitted: AdmittedSession) -> impl Future<Output = bool> {
         async { true }
@@ -148,6 +160,11 @@ pub trait FreshAdmissionAuthority {
     /// Read-only current native presentation source; never an offer for casting.
     fn native_world_presentation_available(&self) -> impl Future<Output = bool> {
         async { false }
+    }
+
+    /// Durability root required by the production admission owner.
+    fn admission_durability_root(&self) -> Option<&crate::durability::DurabilityRoot> {
+        None
     }
 
     fn item_move_holder_root(&self) -> Option<&crate::durability::DurabilityRoot> {
@@ -292,6 +309,7 @@ pub trait FreshAdmissionAuthority {
         &self,
         _admitted: AdmittedSession,
         target: Option<[u8; 16]>,
+        _profile: bool,
         _badges: &[oteryn_protocol_oteryn::cyclopedia_character::Badge],
     ) -> impl Future<Output = Result<bool, crate::durability::DurabilityError>> {
         async move { Ok(cfg!(test) && target.is_none()) }
@@ -299,8 +317,8 @@ pub trait FreshAdmissionAuthority {
     fn activity_scope_snapshot(
         &self,
         _admitted: AdmittedSession,
-    ) -> impl Future<Output = Result<Option<Vec<u8>>, ()>> {
-        async { Ok(None) }
+    ) -> impl Future<Output = Result<ActivityScopeProjection, ()>> {
+        async { Ok(ActivityScopeProjection::Unclassified) }
     }
 
     fn house_transfer_input(
@@ -662,11 +680,12 @@ pub trait FreshAdmissionAuthority {
         None
     }
 
+    /// A deferred read leaves the connection's mailbox available for another attempt.
     fn take_party_membership_notices(
         &self,
         _admitted: AdmittedSession,
-    ) -> impl Future<Output = Vec<crate::durability::world_party::MembershipNotice>> {
-        async { Vec::new() }
+    ) -> impl Future<Output = Option<Vec<crate::durability::world_party::MembershipNotice>>> {
+        async { Some(Vec::new()) }
     }
 
     /// PARITY-EVENT-CALLBACKS-1: the Channel's currently due server-save countdown minute.
@@ -797,13 +816,25 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
-    fn use_map_item(
+    fn use_cult_quest_corpse(
         &self,
         _actor: ExactActorRef,
         _command: UseCommand,
         _item: ItemKey,
-    ) -> impl Future<Output = Option<UseOutcome>> {
-        async { None }
+        _intent: &[u8],
+    ) -> impl Future<Output = Result<Option<UseOutcome>, ()>> + Send {
+        async { Ok(None) }
+    }
+
+    fn use_map_item(
+        &self,
+        _actor: ExactActorRef,
+        _admitted: AdmittedSession,
+        _command: UseCommand,
+        _item: ItemKey,
+        _intent: oteryn_protocol_oteryn::world_object::UseIntent,
+    ) -> impl Future<Output = Result<Option<UseOutcome>, ()>> {
+        async { Ok(None) }
     }
 
     /// ITEM-USE-1c: one `USE` of the main backpack direct entry `item` (food or a potion) under
@@ -827,6 +858,134 @@ pub trait FreshAdmissionAuthority {
         async move { Some(self.use_item(actor, command, item).await) }
     }
 
+    /// A USE of a plain map object (door, ladder, hole, rope spot) answered from the memory of
+    /// the Channel. `None`: nothing has happened, and the other owners decide.
+    fn use_object_from_memory(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _intent: &UseIntent,
+        _source: Option<ItemKey>,
+        _target: Option<ItemKey>,
+    ) -> impl Future<Output = Option<UseOutcome>> {
+        async { None }
+    }
+
+    /// A USE of a carried item answered from the memory of the Channel, before every owner that
+    /// asks the database. `None`: nothing has happened, and the other owners decide.
+    fn use_from_memory(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _source: CarriedUse,
+    ) -> impl Future<Output = Option<UseOutcome>> {
+        async { None }
+    }
+
+    /// A rune out of a carried bag answered from the memory of the Channel. As
+    /// [`Self::use_from_memory`].
+    fn use_rune_from_memory(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _intent: &UseIntent,
+        _source: CarriedRuneSource,
+        _visible: bool,
+        _field_runes: bool,
+    ) -> impl Future<Output = Option<UseOutcome>> {
+        async { None }
+    }
+
+    /// A move inside the carried tree answered from the memory of the Channel, before every owner
+    /// that asks the database. `None`: nothing has happened, and the owners decide.
+    fn move_from_memory(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _request: LoopMove,
+    ) -> impl Future<Output = Option<LoopMoveResult>> {
+        async { None }
+    }
+
+    /// A main backpack entry into an equipment slot or back, answered from the memory of the
+    /// Channel. As [`Self::move_from_memory`].
+    fn equip_from_memory(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _request: EquipmentMove,
+    ) -> impl Future<Output = Option<LoopMoveResult>> {
+        async { None }
+    }
+
+    /// `entry` of the open `corpse` into the main backpack, answered from the memory of the
+    /// Channel. As [`Self::move_from_memory`].
+    fn loot_from_memory(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _corpse: ItemKey,
+        _entry: ItemKey,
+    ) -> impl Future<Output = Option<LoopMoveResult>> {
+        async { None }
+    }
+
+    /// Whether memory answered this move already. Its receipt may not be stored yet.
+    fn moved_from_memory(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+    ) -> impl Future<Output = bool> {
+        async { false }
+    }
+
+    /// Before a command that reads or writes stored items: save what the player was shown.
+    fn before_stored_items(&self, _admitted: AdmittedSession) -> impl Future<Output = StoredItems> {
+        async { StoredItems::NothingRemembered }
+    }
+
+    /// Domain 9 from the memory of the Channel, for the equipment slots that `view` shows.
+    fn remembered_inventory(
+        &self,
+        _game_session_id: GameSessionId,
+        _view: &SessionItemView,
+    ) -> impl Future<Output = Remembered<InventoryItems>> {
+        async { Remembered::Stored }
+    }
+
+    /// A carried handle USE can retain its original wire identity after the view refreshes.
+    /// A plain food or potion directly in the main backpack, before any unrelated
+    /// receipt owner. `None` leaves the USE to the remaining owners.
+    fn use_backpack_consumable(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _item: ItemKey,
+        _definition: std::num::NonZeroU32,
+        _handle: std::num::NonZeroU64,
+    ) -> impl Future<Output = Option<UseOutcome>> {
+        async { None }
+    }
+
+    fn use_item_handle_completion(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        item: ItemKey,
+        _handle: std::num::NonZeroU64,
+    ) -> impl Future<Output = Option<UseOutcome>> {
+        self.use_item_completion(actor, command, item)
+    }
+
+    fn replay_stamina_extension_handle(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _handle: std::num::NonZeroU64,
+    ) -> impl Future<Output = Result<Option<UseOutcome>, ()>> {
+        async { Ok(None) }
+    }
+
     /// I10a: a carried fluid container used on a map source or ground tile.
     fn use_fluid_on_map(
         &self,
@@ -846,6 +1005,16 @@ pub trait FreshAdmissionAuthority {
         _session: GameSessionId,
     ) -> impl Future<Output = bool> {
         async { false }
+    }
+
+    /// Plain USE on a server-resolved spatial or map Item.
+    fn use_quest_corpse(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _target: ItemKey,
+    ) -> impl Future<Output = Result<Option<UseOutcome>, ()>> {
+        async { Ok(None) }
     }
 
     /// Explicit quest owner for a carried tool and a resolved map-item handle.
@@ -871,6 +1040,19 @@ pub trait FreshAdmissionAuthority {
     ) -> impl Future<Output = Result<Option<UseOutcome>, crate::gameplay_transport::ReceiptOutcome>>
     {
         async { Ok(None) }
+    }
+
+    fn use_event_item_with_binding(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: UseIntent,
+        source: Option<ItemKey>,
+        _legacy_binding: Option<[u8; 16]>,
+        visible_target: bool,
+    ) -> impl Future<Output = Result<Option<UseOutcome>, crate::gameplay_transport::ReceiptOutcome>>
+    {
+        self.use_event_item(actor, command, intent, source, visible_target)
     }
 
     fn use_consume_transform(
@@ -942,7 +1124,7 @@ pub trait FreshAdmissionAuthority {
         &self,
         _actor: ExactActorRef,
         _command: UseCommand,
-        _source: ItemKey,
+        _source: super::super::house_destroy::wooden_bars::Source,
         _target: super::super::house_destroy::wooden_bars::Target,
     ) -> std::pin::Pin<Box<dyn Future<Output = Option<UseOutcome>> + Send + '_>> {
         Box::pin(async { None })
@@ -1023,12 +1205,14 @@ pub trait FreshAdmissionAuthority {
     ) -> impl Future<Output = Option<oteryn_protocol_oteryn::loop_training::TrainingResult>> {
         async { Some(oteryn_protocol_oteryn::loop_training::TrainingResult::REFUSED) }
     }
+    /// `None` ends control when the exercise state is unproven. A deferred
+    /// exercise stop returns `Some(false)` and refuses only this command.
     fn training_activity(
         &self,
         _admitted: AdmittedSession,
         _kind: u32,
-    ) -> impl Future<Output = bool> {
-        async { true }
+    ) -> impl Future<Output = Option<bool>> {
+        async { Some(true) }
     }
     /// BED0 §9: choice from a live map-item handle. An authority without the
     /// house reservation/logout owner refuses; decoding never grants bed access.
@@ -1092,6 +1276,26 @@ pub trait FreshAdmissionAuthority {
         async { Ok(None) }
     }
 
+    /// Recognize removed gem uses from the current backpack and map observations.
+    fn legacy_gem_use_is_unusable(
+        &self,
+        _actor: ExactActorRef,
+        _source_definition: std::num::NonZeroU32,
+        _intent: &UseIntent,
+        _target: Option<ItemKey>,
+    ) -> impl Future<Output = bool> {
+        async { false }
+    }
+
+    /// Recognize retired melee weapon enchanting from two pinned backpack definitions.
+    fn legacy_weapon_enchanting(
+        &self,
+        _source_definition: std::num::NonZeroU32,
+        _target_definition: std::num::NonZeroU32,
+    ) -> impl Future<Output = bool> {
+        async { false }
+    }
+
     /// CRAFT-1: use-with a map cooking station. Replay resolves before current handles.
     fn use_craft(
         &self,
@@ -1102,6 +1306,10 @@ pub trait FreshAdmissionAuthority {
         _target: Option<ItemKey>,
     ) -> impl Future<Output = Option<UseOutcome>> {
         async { Some(UseOutcome::rejected()) }
+    }
+
+    fn is_rune_use_source(&self, _definition: std::num::NonZeroU32) -> impl Future<Output = bool> {
+        async { false }
     }
 
     /// Capability 22's exact direct-entry Rune adapter. Unknown commits keep the command open.
@@ -1136,6 +1344,19 @@ pub trait FreshAdmissionAuthority {
         _game_session_id: GameSessionId,
     ) -> impl Future<Output = Option<InventoryItems>> {
         async { None }
+    }
+
+    /// Complete admitted inventory snapshot for domain 9.
+    fn observe_join_inventory(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+        view: &SessionItemView,
+    ) -> impl Future<Output = Option<InventoryItems>>
+    where
+        Self: Sized,
+    {
+        async move { item_move::observe_inventory(self, actor, admitted.game_session_id, view).await }
     }
 
     /// EQUIP-WIRE-1: the admitted Character's occupied equipment slots for domain 9 under
@@ -1363,6 +1584,25 @@ pub trait FreshAdmissionAuthority {
         self.move_loop_item_with_house_capacity(actor, command, request, house_capacity_v2)
     }
 
+    /// The wire observation binds an equipped source to the exact durable slot.
+    fn move_loop_item_with_source_from_wire(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        request: LoopMove,
+        house_capacity_v2: bool,
+        binding: crate::durability::item_loop_move::HouseMoveBinding<'_>,
+        equipped_slot: Option<u8>,
+    ) -> impl Future<Output = LoopMoveResult> {
+        async move {
+            if equipped_slot.is_some() {
+                return LoopMoveResult::Refused(LoopMoveRefusal::NotSupported);
+            }
+            self.move_loop_item_from_wire(actor, command, request, house_capacity_v2, binding)
+                .await
+        }
+    }
+
     /// ITEM-VIEW-1b: the Channel owner's view of the item a `USE` handle resolved to, with the
     /// actor's position, read together. `None` when it cannot be observed (`STALE_STATE`).
     fn observe_item_target(
@@ -1443,6 +1683,15 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
+    /// Classify a server-projected Item definition using the active generation.
+    /// False keeps container observation for containers and unknown definitions.
+    fn is_projected_non_container(
+        &self,
+        _definition: std::num::NonZeroU32,
+    ) -> impl Future<Output = bool> {
+        std::future::ready(false)
+    }
+
     /// Legacy authorities keep capability14's original20 bound.
     fn observe_container_with_house_capacity(
         &self,
@@ -1465,6 +1714,26 @@ pub trait FreshAdmissionAuthority {
         >,
     > {
         std::future::ready(Err(crate::durability::DurabilityError::Unavailable))
+    }
+
+    /// Subscribe to committed changes that need an independent party icon refresh.
+    fn party_icon_updates(
+        &self,
+        _admitted: AdmittedSession,
+    ) -> Option<tokio::sync::watch::Receiver<()>> {
+        None
+    }
+
+    fn observe_party_icons_for_push(
+        &self,
+        admitted: AdmittedSession,
+    ) -> impl Future<
+        Output = Result<
+            Vec<oteryn_protocol_oteryn::party_skull::PartyIcon>,
+            crate::durability::DurabilityError,
+        >,
+    > {
+        self.observe_party_icons(admitted)
     }
 
     /// GUILD-EMBLEM-1: every positioned player's guild emblem relative to this session's
@@ -1520,13 +1789,31 @@ pub trait FreshAdmissionAuthority {
         async { crate::gameplay_transport::StaffReply::Rejected }
     }
 
-    /// QUEST-LOG-WIRE-1: the session's quest copy with the quest log content, unless the copy
-    /// still has version `since` (`Unchanged`). `Unavailable` while the copy is not loaded: the
-    /// domain then shows nothing new and every query is `REJECTED`.
     fn quest_tracker_is_premium(&self, _session: GameSessionId) -> impl Future<Output = bool> {
         async { false }
     }
 
+    fn load_quest_tracker(
+        &self,
+        _admitted: AdmittedSession,
+        _mission_tracking: bool,
+    ) -> impl Future<Output = Option<Vec<crate::durability::quest_tracker::QuestTrackerEntry>>>
+    {
+        std::future::ready(None)
+    }
+
+    fn save_quest_tracker(
+        &self,
+        _admitted: AdmittedSession,
+        _mission_tracking: bool,
+        _selection: Vec<crate::durability::quest_tracker::QuestTrackerEntry>,
+    ) -> impl Future<Output = bool> {
+        std::future::ready(false)
+    }
+
+    /// QUEST-LOG-WIRE-1: the session's quest copy with the quest log content, unless the copy
+    /// still has version `since` (`Unchanged`). `Unavailable` while the copy is not loaded: the
+    /// domain then shows nothing new and every query is `REJECTED`.
     fn observe_quest_log(
         &self,
         _actor: ExactActorRef,
@@ -1552,6 +1839,14 @@ pub trait FreshAdmissionAuthority {
         _session: GameSessionId,
     ) -> impl Future<Output = ChatRoomSet> {
         async { ChatRoomSet::default() }
+    }
+
+    /// A relay publication can wake its recipient before the next chat refresh.
+    fn chat_relay_wake(
+        &self,
+        _session: GameSessionId,
+    ) -> Option<std::sync::Arc<tokio::sync::Notify>> {
+        None
     }
 
     /// Initializes the shared chat and NPC state for a snapshot's transport.
@@ -1777,6 +2072,14 @@ pub trait FreshAdmissionAuthority {
         })
     }
 
+    fn chat_guild_guest_intent(
+        &self,
+        _admitted: AdmittedSession,
+        _intent: oteryn_protocol_oteryn::chat::guild_guest::GuildGuestIntent,
+    ) -> impl Future<Output = Option<oteryn_protocol_oteryn::chat::ChatIntentResult>> {
+        std::future::ready(None)
+    }
+
     fn chat_guild_intent(
         &self,
         _admitted: AdmittedSession,
@@ -1794,6 +2097,27 @@ pub trait FreshAdmissionAuthority {
         _remaining: &mut usize,
     ) -> impl Future<Output = Option<ChatLine>> {
         self.chat_next(admitted.game_session_id)
+    }
+
+    /// Retain the durable notice identifier alongside its line until the frame is written.
+    fn chat_next_delivery(
+        &self,
+        admitted: AdmittedSession,
+        remaining: &mut usize,
+    ) -> impl Future<Output = Option<(ChatLine, Option<i64>)>> {
+        async move {
+            self.chat_next_bound(admitted, remaining)
+                .await
+                .map(|line| (line, None))
+        }
+    }
+
+    fn guild_war_notice_written(
+        &self,
+        _admitted: AdmittedSession,
+        _notice: i64,
+    ) -> impl Future<Output = ()> {
+        async {}
     }
 
     /// CHAT-WIRE-1: the oldest line queued for the session, if any.
@@ -1906,6 +2230,15 @@ pub trait FreshAdmissionAuthority {
         _game_session_id: GameSessionId,
     ) -> impl Future<Output = Option<(u64, ActorVitals)>> {
         async { None }
+    }
+
+    /// Read committed movement effects from the current Channel transport.
+    fn observe_movement_vitals(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+    ) -> impl Future<Output = Option<(u64, ActorVitals)>> {
+        self.observe_vitals(actor, admitted.game_session_id)
     }
 
     /// Validates the actor and transport after the refresh has collected its vitals.
@@ -2147,6 +2480,15 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
+    /// Drive local regeneration when the periodic owner turn is waiting.
+    fn tick_native_regeneration(
+        &self,
+        _actor: ExactActorRef,
+        _admitted: AdmittedSession,
+    ) -> Option<(u64, ActorVitals)> {
+        None
+    }
+
     /// ATTACK-1b: one `ATTACK_TARGET_INTENT` (command 11) of the admitted actor, applied by the
     /// Channel owner; `None` stops attacking. `command_id` is the CommandId of the command, whose
     /// `CommandRef` starts the new target's swing lineage.
@@ -2215,6 +2557,16 @@ pub trait FreshAdmissionAuthority {
         }
     }
 
+    /// The expert modes this process holds for the session, without a database read. An accepted
+    /// expert command leaves them already checked; `None` where they are not kept.
+    fn held_expert_modes(
+        &self,
+        _actor: ExactActorRef,
+        _game_session_id: GameSessionId,
+    ) -> impl Future<Output = Option<oteryn_protocol_oteryn::pvp_expert::ExpertFightModes>> {
+        async { None }
+    }
+
     fn observe_expert_modes(
         &self,
         _actor: ExactActorRef,
@@ -2230,6 +2582,15 @@ pub trait FreshAdmissionAuthority {
         _actor: ExactActorRef,
         _game_session_id: GameSessionId,
     ) -> impl Future<Output = Option<ActorCombatState>> {
+        async { None }
+    }
+
+    /// When to recheck an in-fight combat projection, including an already expired lock.
+    fn combat_unlock_deadline(
+        &self,
+        _actor: ExactActorRef,
+        _session: GameSessionId,
+    ) -> impl Future<Output = Option<tokio::time::Instant>> {
         async { None }
     }
 
@@ -2256,6 +2617,17 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
+    /// True once when the session's last committed item use was a rune.
+    fn take_rune_cast(&self, _game_session_id: GameSessionId) -> bool {
+        false
+    }
+
+    /// Settle the kills of a committed cast after its result left the connection. Logout still
+    /// waits for the same ordered queue.
+    fn settle_cast_rewards(&self, _game_session_id: GameSessionId) -> impl Future<Output = ()> {
+        std::future::ready(())
+    }
+
     /// After `wait` without restored control, record authoritative unexpected control loss
     /// for the ended admitted connection (`DISCONNECT-PROTECTION-V1` §§1, 4).
     fn lose_control(
@@ -2265,6 +2637,19 @@ pub trait FreshAdmissionAuthority {
         _reset: Option<&crate::durability::world_reset::RetiringWorldReset>,
     ) -> impl Future<Output = ControlLossResult> {
         async { ControlLossResult::NotApplicable }
+    }
+
+    // Owners with scheduled Premium pulls settle them before live commands.
+    fn await_admitted_premium(&self, _admitted: AdmittedSession) -> impl Future<Output = ()> {
+        std::future::ready(())
+    }
+
+    /// Release the exact controller of a committed fresh join refused before acceptance.
+    fn release_unaccepted_join(
+        &self,
+        _admitted: AdmittedSession,
+    ) -> impl Future<Output = GraceExpiryResult> {
+        async { GraceExpiryResult::NotApplicable }
     }
 
     /// Terminally release a resumed session whose recovered connection ended again, so it
@@ -2315,3 +2700,6 @@ pub trait FreshAdmissionAuthority {
         async { GraceExpiryResult::NotApplicable }
     }
 }
+
+#[cfg(test)]
+pub(in crate::gameplay_transport) use composed::{TRANSFER_GUARD_BARRIER, TransferGuard};

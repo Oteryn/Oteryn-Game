@@ -245,3 +245,56 @@ fn seam_input_house_transfer_guard_retries_busy_holder_before_dispatch() -> Test
         })
     })
 }
+
+#[test]
+fn seam_join_tracker_lists_share_one_holder_pass_postgres() -> TestResult {
+    use crate::durability::DurabilityRoot;
+    use std::future::{Future, poll_fn};
+    use std::task::Poll;
+
+    super::kill_reward_e2e_fixtures::scenario_thread::run("seam-tracker-one-pass", || {
+        run(async |admin| {
+            let h = Harness::create_with_admission_seed(admin, "seam_tracker_one_pass", false, false)
+                .await?;
+            prepare_current_session(&h).await?;
+            let seal = h.recovery.seal_current().map_err(debug)?;
+            let authority = h
+                .root
+                .open_character_authority(&seal)
+                .await
+                .map_err(debug)?;
+            let deps = Dependencies::new()?;
+            let owner = deps.owner(&h, &authority);
+            let mut admitted = deps.admitted;
+            admitted.item_fence = crate::gameplay_transport::item_fence_of(
+                FreshAdmissionStore::from_root(h.root.clone())
+                    .current_session(admitted.game_session_id)
+                    .await?,
+            );
+            let expected = owner
+                .cyclopedia_tracker_snapshot(admitted)
+                .await
+                .ok_or("baseline tracker snapshot")?;
+            {
+                // Both lists come from the first checkout. A different owner
+                // queued behind it must not be needed for the second list.
+                let mut reading = std::pin::pin!(DurabilityRoot::with_holder_owner(
+                    owner.cyclopedia_tracker_snapshot(admitted)
+                ));
+                let first = poll_fn(|cx| Poll::Ready(reading.as_mut().poll(cx))).await;
+                assert!(first.is_pending() && !h.root.is_ready());
+                let read = crate::gameplay_transport::with_next_checkout_taken(
+                    &h.root,
+                    std::future::ready(()),
+                    reading,
+                )
+                .await;
+                assert_eq!(read, Some(expected));
+            }
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await
+        })
+    })
+}

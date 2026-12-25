@@ -2,8 +2,7 @@ use super::*;
 use oteryn_dev_client::{DevClientSession, ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome};
 use oteryn_protocol_oteryn::world_map::{MapDefinition, MapItem, MapOrigin};
 use oteryn_protocol_oteryn::world_object::{
-    UseDisposition, UseIntent, UseTarget, WorldObjectTarget, decode_use_result,
-    encode_item_use_intent,
+    UseDisposition, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
 };
 use oteryn_protocol_oteryn::{item_inscription as inscription, mail};
 use std::num::{NonZeroU32, NonZeroU64};
@@ -96,13 +95,32 @@ pub(super) async fn run(
     let mut logged_out = false;
     let result = documents(&mut client, clients, world, &mut action, &mut logged_out).await;
     report(I04, started, action, result.as_ref().err().map(Box::as_ref));
+    if result.as_ref().is_err_and(|error| {
+        matches!(
+            verdict::classify(error.as_ref()),
+            verdict::Cause::Transport { .. }
+        )
+    }) {
+        // I04 already recorded its failure. Start the independent hunt rows in Thais.
+        drop(client);
+        reset_core_fixture_position(clients, position(TOWN)).await?;
+        let fresh = connect_world(clients, 0xb6).await?;
+        let actual = tile(fresh.world_spatial().actor_position)?;
+        if actual != TOWN {
+            return Err(
+                format!("inventory recovery expected {TOWN:?}, arrived at {actual:?}").into(),
+            );
+        }
+        evidence("E2EF3_OBSERVATION after=I04 transport=readmitted position=Thais");
+        return Ok(fresh);
+    }
     if logged_out {
         result?;
     }
     Ok(client)
 }
 
-fn position(at: TilePos) -> ActorPosition {
+pub(super) fn position(at: TilePos) -> ActorPosition {
     ActorPosition {
         x: i32::from(at.x),
         y: i32::from(at.y),
@@ -128,7 +146,7 @@ async fn approach(
     walk(client, world, &path).await
 }
 
-async fn visible_item(
+pub(super) async fn visible_item(
     client: &mut DevClientSession,
     at: TilePos,
     appearance: u16,
@@ -224,7 +242,7 @@ async fn furniture(
     client.take_events();
     let reply = client.session_mut().world_context_use(&payload).await?;
     if reply.status != CommandStatus::Accepted
-        || decode_use_result(&reply.payload) != Ok(UseDisposition::Committed)
+        || crate::qualification::decode_use_reply(&reply.payload) != Ok(UseDisposition::Committed)
     {
         return Err(format!("chair USE observed {reply:?}").into());
     }
@@ -408,7 +426,7 @@ const REVISED: &str = "Second inscription: żółw 🐢";
 
 async fn acquire_document(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     index: &crate::content::item_ref::ItemDefinitionIndex,
     at: TilePos,
     appearance: u16,
@@ -461,7 +479,7 @@ async fn document_trade_cannot_mask_a_failed_ground_assertion() -> TestResult {
 
 async fn rewrite_parchment(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     index: &crate::content::item_ref::ItemDefinitionIndex,
     rewritable: NonZeroU32,
 ) -> TestResult {
@@ -497,7 +515,7 @@ const SEALED: &str = "Sealed inscription: żółw 🐢";
 
 async fn write_document(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     action: &mut &'static str,
     definitions: &crate::content::item_ref::ItemDefinitionIndex,
     once: NonZeroU32,
@@ -565,7 +583,7 @@ async fn write_document(
 async fn documents(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     action: &mut &'static str,
     logged_out: &mut bool,
 ) -> TestResult {
@@ -591,7 +609,7 @@ async fn documents(
     let admission = async {
         approach(client, world, TOWN, |at| at == TOWN).await?;
         let session = client.join_snapshot().game_session_id;
-        let (outcome, detail, attempts, busy) = super::logout_retrying_busy(client).await?;
+        let (outcome, detail, attempts, busy) = super::logout_once(client).await?;
         if outcome != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
             return Err(format!(
                 "logout observed {outcome:?} {detail}; attempts={attempts}, busy={busy}"
@@ -650,29 +668,19 @@ fn document_outcome(
     if failures.peek().is_none() {
         return Err(first);
     }
-    let mut additional = String::new();
+    let mut cause = verdict::classify(first.as_ref());
+    let mut message = first.to_string();
     for (phase, error) in failures {
-        additional.push_str(&format!("; {phase}: {error}"));
+        if !matches!(cause, verdict::Cause::Transport { .. }) {
+            let later = verdict::classify(error.as_ref());
+            if matches!(later, verdict::Cause::Transport { .. }) {
+                cause = later;
+                *action = phase;
+            }
+        }
+        message.push_str(&format!("; {phase}: {error}"));
     }
-    Err(Box::new(DocumentFailures { first, additional }))
-}
-
-#[derive(Debug)]
-struct DocumentFailures {
-    first: Box<dyn std::error::Error>,
-    additional: String,
-}
-
-impl std::fmt::Display for DocumentFailures {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "{}{}", self.first, self.additional)
-    }
-}
-
-impl std::error::Error for DocumentFailures {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(self.first.as_ref())
-    }
+    Err(verdict::HarnessError::boxed(cause, message))
 }
 
 async fn check_document_durability<C>(
@@ -699,6 +707,29 @@ async fn check_document_durability<C>(
             ("relogin-rewritable-text", parchment),
         ]),
     )
+}
+
+#[test]
+fn document_outcome_keeps_later_transport_failure_for_recovery() -> TestResult {
+    let mut action = "";
+    let result = document_outcome(
+        &mut action,
+        [
+            ("assertion", Err("text mismatch".into())),
+            (
+                "relogin",
+                Err(std::io::Error::from(std::io::ErrorKind::ConnectionReset).into()),
+            ),
+        ],
+    );
+    let error = result.err().ok_or("document failure was lost")?;
+    assert!(matches!(
+        verdict::classify(error.as_ref()),
+        verdict::Cause::Transport { .. }
+    ));
+    assert_eq!(action, "relogin");
+    assert!(error.to_string().contains("text mismatch"));
+    Ok(())
 }
 
 #[tokio::test]

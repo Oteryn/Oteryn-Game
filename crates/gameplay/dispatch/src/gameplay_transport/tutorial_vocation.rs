@@ -59,6 +59,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     async fn newhaven_kit_has_room(
         &self,
+        actor: ExactActorRef,
         fence: crate::durability::character_progression::CurrentCharacterGameplayFence,
         choice: Option<u8>,
     ) -> Option<()> {
@@ -69,7 +70,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let native = self.active_generation?.native_gameplay()?;
             let weights = super::item_ref_admission::NativeItemWeights(native);
             let capacity = weights.loop_facts(&backpack.backpack.definition)?.container_capacity?.min(20);
-            let equipment = super::equipment_move::read_current_equipment(self, fence.game_session_id).await?;
+            let equipment = self.worn_equipment(actor, fence.game_session_id).await?;
             let kit = newhaven_starter_items(wire::VOCATIONS[usize::from(choice - 1)])?;
             let needed = kit.iter().filter(|item| match item.destination {
                 NewhavenStarterDestination::Quiver => false,
@@ -138,7 +139,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .map_or(0, |index| (index + 1) as u8);
             let offered = progress && before.vocation() == NO_VOCATION;
             if offered {
-                self.newhaven_kit_has_room(initial, choice).await?;
+                self.newhaven_kit_has_room(actor, initial, choice).await?;
             }
             if choice.is_none() || choice == Some(chosen) {
                 if chosen != 0
@@ -161,14 +162,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .active_generation?
             .native_gameplay()?
             .training_formula()?;
-        if retained.is_none()
-            && !matches!(
-                self.save_spell_training(actor, session, true).await,
+        if retained.is_none() {
+            let saved = match self.save_spell_training_checked(actor, session, true).await {
+                Ok(saved) => saved,
+                Err(error) if error.is_holder_unavailable() => {
+                    return Some(oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec());
+                }
+                Err(_) => return None,
+            };
+            if !matches!(
+                saved,
                 super::actor_spell::TrainingSave::Saved
                     | super::actor_spell::TrainingSave::NotApplicable
-            )
-        {
-            return None;
+            ) {
+                return None;
+            }
         }
         let fence = self.npc_vocation_fence(session).await?;
         if !same_authority(&initial, &fence) {

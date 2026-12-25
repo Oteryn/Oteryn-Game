@@ -380,7 +380,7 @@
       "key": "down_the_drain",
       "title": "Down the Drain Mini World Change",
       "quest": "oteryn:quest.authored.down_the_drain_mini_world_change",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00200-00299.json",
@@ -397,6 +397,10 @@
         {
           "path": "tools/content-schema/quest-authoring/samples/donor-source/corpus.tar.gz",
           "locator": "corpus-manifest.json;retained Crystal9f5/Canary04b8/Crystal-summer00ce components audited;no native title inferred from metadata"
+        },
+        {
+          "path": "content/encounters/world-changes/down-the-drain-source.json",
+          "locator": "Crystal spawn witnesses and bounded route"
         }
       ],
       "source_refs": [
@@ -417,14 +421,16 @@
           "url": "https://tibia.fandom.com/index.php?curid=76219&oldid=887142"
         }
       ],
-      "reason": "W 15 fixes 307 permille. Native flooded/dry river topology, active spawn membership and world-state projection are absent.",
-      "missing_facts": [
-        "W 15 fixes 307 permille. Native flooded/dry river topology, active spawn membership and world-state projection are absent."
-      ],
+      "reason": "The committed 307 permille reset selects the river crossing and the cave spawn membership.",
       "trigger": {
         "kind": "at_reset",
         "chance_permille": 307,
         "duration": "until_next_reset"
+      },
+      "binding": {
+        "kind": "reset_variant",
+        "active": "down_the_drain/drained",
+        "inactive": "down_the_drain/flooded"
       }
     },
     {
@@ -984,10 +990,26 @@
       "hold_kind": "NATIVE_IMPLEMENTATION_GAP; no missing donor fact identified for basic gates"
     },
     {
+      "key": "nimmersatts_lair",
+      "title": "Nimmersatt's Lair",
+      "quest": "oteryn:quest.authored.nimmersatt_s_lair",
+      "status": "QUALIFIED",
+      "evidence": [
+        {
+          "path": "tools/content-schema/quest-authoring/wiki_quest_facts.json",
+          "locator": "EN 1082105/1058810"
+        }
+      ],
+      "reason": "World-owned invasion, shared wall hits and per-occurrence reward settlement.",
+      "binding": {
+        "callbacks": "content/quests/world-callbacks/nimmersatt-lair.json"
+      }
+    },
+    {
       "key": "nomads",
       "title": "Nomads Mini World Change",
       "quest": "oteryn:quest.authored.nomads_mini_world_change",
-      "status": "HELD",
+      "status": "READY",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00300-00351.json",
@@ -1024,10 +1046,7 @@
           "url": "https://tibia.fandom.com/index.php?curid=76252&oldid=1128611"
         }
       ],
-      "reason": "W 15/D 1055 fixes 799 permille, four camps and equal weights 1. Native camp/spawn/chest membership and selection-to-map binding are absent; base Nomad spawns do not establish camp variants.",
-      "missing_facts": [
-        "W 15/D 1055 fixes 799 permille, four camps and equal weights 1. Native camp/spawn/chest membership and selection-to-map binding are absent; base Nomad spawns do not establish camp variants."
-      ],
+      "reason": "W15/D1055 assigns equal weights to four donor-derived camp variants; the committed reset selection projects camp tiles, spawns and authored cache callbacks.",
       "trigger": {
         "kind": "at_reset",
         "chance_permille": 799,
@@ -1044,7 +1063,7 @@
       "key": "noodles_is_gone",
       "title": "Noodles is Gone Mini World Change",
       "quest": "oteryn:quest.authored.noodles_is_gone_mini_world_change",
-      "status": "HELD",
+      "status": "READY",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00300-00351.json",
@@ -1081,10 +1100,7 @@
           "url": "https://tibia.fandom.com/index.php?curid=76254&oldid=1122443"
         }
       ],
-      "reason": "W 15 fixes 92 permille. Retained Noodles mutations are PostmanMission 06; Dog Collar escort, disappearance/return and next-save Dog Lady transition are absent.",
-      "missing_facts": [
-        "W 15 fixes 92 permille. Retained Noodles mutations are PostmanMission 06; Dog Collar escort, disappearance/return and next-save Dog Lady transition are absent."
-      ],
+      "reason": "W15 fixes 92 permille. A saved disappearance relocates Noodles, carried Dog Collar use starts the escort, and the return schedules Dog Lady for the next save.",
       "trigger": {
         "kind": "at_reset",
         "chance_permille": 92,
@@ -1200,7 +1216,7 @@
       "key": "poacher_caves",
       "title": "Poacher Caves Mini World Change",
       "quest": "oteryn:quest.authored.poacher_caves_mini_world_change",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00300-00351.json",
@@ -1213,6 +1229,10 @@
         {
           "path": "tools/content-schema/quest-authoring/samples/donor-source/corpus.tar.gz",
           "locator": "corpus-manifest.json;retained Crystal9f5/Canary04b8/Crystal-summer00ce components audited;no native title inferred from metadata"
+        },
+        {
+          "path": "docs/reference/WPKG-CONTRACT-NOTES.md",
+          "locator": "WVAR Poacher rules"
         }
       ],
       "source_refs": [
@@ -1233,10 +1253,13 @@
           "url": "https://tibia.fandom.com/index.php?curid=76258&oldid=1175805"
         }
       ],
-      "reason": "Native three-state population transition, credited kills and active Game/poacher map/spawn membership are absent.",
-      "missing_facts": [
-        "Native three-state population transition, credited kills and active Game/poacher map/spawn membership are absent."
-      ]
+      "reason": "Credited cave Poacher deaths qualify the Game population for the next server save. Game and Gloomy each last until the next save. The personal journal requires exploration, its own ten credited kills, and a return while Game is active.",
+      "binding": {
+        "kind": "counter",
+        "counter_key": "poacher_caves",
+        "counter_bindings": "content/encounters/world-changes/credited-kills.json",
+        "journal": "content/quests/world-change-journals.json"
+      }
     },
     {
       "key": "rathleton",
@@ -1283,9 +1306,9 @@
           "url": "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889"
         }
       ],
-      "reason": "50/150/300/500 spent-vote rank thresholds are known. Ballot identity, election period, eligibility/point debit, winner transition and native rank admission are absent.",
+      "reason": "Marvin, ranks, shared results, shortcut and dungeon routes are bound. Boss and raid outcomes have no live encounter variant binding.",
       "missing_facts": [
-        "50/150/300/500 spent-vote rank thresholds are known. Ballot identity, election period, eligibility/point debit, winner transition and native rank admission are absent."
+        "Native boss and factory raid variant membership for the elected outcomes."
       ]
     },
     {
@@ -1334,8 +1357,12 @@
       "key": "river_runs_deep",
       "title": "River Runs Deep Mini World Change",
       "quest": "oteryn:quest.authored.river_runs_deep_mini_world_change",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
+        {
+          "path": "content/encounters/world-changes/layers.json",
+          "locator": "river_runs_deep/dry;river_runs_deep/flowing"
+        },
         {
           "path": "content/quests/definitions/quests-00300-00351.json",
           "locator": "oteryn:quest.authored.river_runs_deep_mini_world_change"
@@ -1371,10 +1398,15 @@
           "url": "https://tibia.fandom.com/index.php?curid=76260&oldid=887153"
         }
       ],
-      "reason": "W 15 fixes 269 permille and fishing callback exists. Flooded/dry river layer and fishing-object/spawn membership are not bound.",
-      "missing_facts": [
-        "W 15 fixes 269 permille and fishing callback exists. Flooded/dry river layer and fishing-object/spawn membership are not bound."
-      ],
+      "reason": "Committed resets select the Crystal North Zao fishing footprint or its dry sand replacement. A native Sandfish catch earns Desert Fisher and journal completion.",
+      "missing_facts": [],
+      "binding": {
+        "kind": "variant_fishing",
+        "flowing_layer": "river_runs_deep/flowing",
+        "dry_layer": "river_runs_deep/dry",
+        "catch_item": "oteryn:item.tibia.i13992",
+        "achievement": "oteryn:achievement/desert_fisher"
+      },
       "trigger": {
         "kind": "at_reset",
         "chance_permille": 269,
@@ -1382,10 +1414,32 @@
       }
     },
     {
+      "key": "roshamuul",
+      "title": "Roshamuul Quest",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "status": "QUALIFIED",
+      "binding": {
+        "counter_key": "roshamuul",
+        "counter_bindings": "content/encounters/world-changes/credited-kills.json",
+        "native_callbacks": "content/quests/world-callbacks/roshamuul.json"
+      },
+      "evidence": [
+        {
+          "path": "content/quests/world-callbacks/roshamuul.json",
+          "locator": "oteryn:quest-callback/roshamuul-"
+        },
+        {
+          "path": "content/encounters/world-changes/credited-kills.json",
+          "locator": "roshamuul"
+        }
+      ],
+      "reason": "Fenced mortar and resonance contributions open permanent shared travel phases on server save."
+    },
+    {
       "key": "spider_nest",
       "title": "Spider Nest Mini World Change",
       "quest": "oteryn:quest.authored.spider_nest_mini_world_change",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00300-00351.json",
@@ -1418,16 +1472,17 @@
           "url": "https://tibia.fandom.com/index.php?curid=76262&oldid=887154"
         }
       ],
-      "reason": "Mamma Longlegs spell/base creature exists; active nest spawn membership, entry barrier, daily activation rule and kill progression are not bound.",
-      "missing_facts": [
-        "Mamma Longlegs spell/base creature exists; active nest spawn membership, entry barrier, daily activation rule and kill progression are not bound."
-      ]
+      "reason": "The saved nest selection owns entry, repeatable Mamma spawns and credited kills.",
+      "binding": {
+        "kind": "daily_encounter",
+        "recipe": "content/encounters/world-changes/layers.json"
+      }
     },
     {
       "key": "spirit_grounds",
       "title": "Spirit Grounds Mini World Change",
       "quest": "oteryn:quest.authored.spirit_grounds_mini_world_change",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00300-00351.json",
@@ -1460,16 +1515,18 @@
           "url": "https://tibia.fandom.com/index.php?curid=76264&oldid=887160"
         }
       ],
-      "reason": "Named gate regions/storage metadata exist; rotation rule, source/destination pairing and spawn-variant membership are absent.",
-      "missing_facts": [
-        "Named gate regions/storage metadata exist; rotation rule, source/destination pairing and spawn-variant membership are absent."
-      ]
+      "reason": "The persisted daily decision selects an entrance and independent population. The composed layer binds passage and spawn homes; arrival, credited defeats and return drive the authored journal.",
+      "binding": {
+        "kind": "rotating_passage",
+        "recipe": "content/encounters/world-changes/rotating-passages.json",
+        "journal": "content/quests/world-change-journals.json"
+      }
     },
     {
       "key": "spring_into_life",
       "title": "Spring into Life",
       "quest": "oteryn:quest.authored.spring_into_life",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00300-00351.json",
@@ -1502,10 +1559,50 @@
           "url": "https://tibia.fandom.com/index.php?curid=59009&oldid=1099118"
         }
       ],
-      "reason": "Egg/nest/hatchling identities are described; exact seasonal dates, native nest membership, hatch timing, reward weights and merchant admission are absent.",
-      "missing_facts": [
-        "Egg/nest/hatchling identities are described; exact seasonal dates, native nest membership, hatch timing, reward weights and merchant admission are absent."
-      ]
+      "reason": "Public dragon nests arm a seasonal Dragon Hatchling raid and admit a participation reward from Rosemarie.",
+      "missing_facts": [],
+      "binding": {
+        "kind": "timed_hatch",
+        "timed_hatch": {
+          "start": [
+            4,
+            16
+          ],
+          "end": [
+            4,
+            23
+          ],
+          "delay_ms": 3600000,
+          "lifetime_ms": 3600000,
+          "appearance": 14098,
+          "creature": "oteryn:creature.dragon_hatchling",
+          "npc": "oteryn:npc.rosemarie",
+          "npc_at": [
+            32534,
+            32827,
+            7
+          ],
+          "reward_item": "oteryn:item.tibia.i14759",
+          "nests": [
+            {
+              "position": [
+                32344,
+                31604,
+                6
+              ],
+              "raid": "oteryn:raid.timed_hatch.spring_nest_1"
+            },
+            {
+              "position": [
+                33977,
+                32646,
+                6
+              ],
+              "raid": "oteryn:raid.timed_hatch.spring_nest_2"
+            }
+          ]
+        }
+      }
     },
     {
       "key": "stampede",
@@ -1572,7 +1669,7 @@
       "key": "steamship",
       "title": "Steamship World Change",
       "quest": "oteryn:quest.steamship_world_change",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00200-00299.json",
@@ -1605,16 +1702,23 @@
           "url": "https://tibia.fandom.com/index.php?curid=54769&oldid=772277"
         }
       ],
-      "reason": "200 sharedCoal and Junkar destinations/prices are known. Coal custody/debit, shared unlock transition and transport gate are absent; savecoal dialogue is not a debit.",
-      "missing_facts": [
-        "200 sharedCoal and Junkar destinations/prices are known. Coal custody/debit, shared unlock transition and transport gate are absent; savecoal dialogue is not a debit."
-      ]
+      "reason": "Junkar in Thais accepts carried Coal against the shared 200-item goal. The next server save opens the one-way Kazordoon passage; Robson's Isle also requires Awash.",
+      "trigger": {
+        "kind": "shared_item_contribution"
+      },
+      "binding": {
+        "resource": "coal",
+        "item": "oteryn:item.tibia.i12600",
+        "npc": "oteryn:npc.junkar_thais",
+        "keyword": "coal",
+        "goal": 200
+      }
     },
     {
       "key": "swamp_fever",
       "title": "Swamp Fever World Change",
       "quest": "oteryn:quest.swamp_fever_world_change",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00200-00299.json",
@@ -1647,10 +1751,17 @@
           "url": "https://tibia.fandom.com/index.php?curid=55045&oldid=749214"
         }
       ],
-      "reason": "Ottokar exchanges medicine 12517 for belongings 12413 as an individual task. Epidemic threshold, medicine drop/custody and shared disease transition are absent.",
-      "missing_facts": [
-        "Ottokar exchanges medicine 12517 for belongings 12413 as an individual task. Epidemic threshold, medicine drop/custody and shared disease transition are absent."
-      ]
+      "reason": "The retiring day's 100 shared medicine donations prevent the following saved day's epidemic. The epidemic enables the existing Feverish Citizens raid and the native Swamp Troll medicine drop. Saved days predating phase selection keep ordinary Swamp Troll loot. Ottokar's personal exchange remains independent.",
+      "contribution": {
+        "resource": "medicine",
+        "item": "oteryn:item.tibia.i12517",
+        "threshold": 100,
+        "drop_creature": "oteryn:creature.swamp_troll"
+      },
+      "binding": {
+        "kind": "raid",
+        "raid_key": "raid:venore.feverishcitizens"
+      }
     },
     {
       "key": "thawing",
@@ -1800,7 +1911,7 @@
       "key": "the_mummy_s_curse",
       "title": "The Mummy's Curse World Change",
       "quest": "oteryn:quest.the_mummys_curse_world_change",
-      "status": "HELD",
+      "status": "READY",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00200-00299.json",
@@ -1813,6 +1924,10 @@
         {
           "path": "tools/content-schema/quest-authoring/samples/donor-source/corpus.tar.gz",
           "locator": "corpus-manifest.json;retained Crystal9f5/Canary04b8/Crystal-summer00ce components audited;no native title inferred from metadata"
+        },
+        {
+          "path": "content/encounters/world-changes/mummys-curse.json",
+          "locator": "Native jar, barrier and encounter bindings"
         }
       ],
       "source_refs": [
@@ -1833,10 +1948,11 @@
           "url": "https://tibia.fandom.com/index.php?curid=55049&oldid=1084983"
         }
       ],
-      "reason": "Jar actionids 50006-50010, chances and boss/wall coordinates exist. Native shared jar/world composition is absent; duplicate boss spawn and conflicting wall timing in retained donor are unresolved.",
-      "missing_facts": [
-        "Jar actionids 50006-50010, chances and boss/wall coordinates exist. Native shared jar/world composition is absent; duplicate boss spawn and conflicting wall timing in retained donor are unresolved."
-      ]
+      "reason": "Native ordered jar Use opens the Channel tomb, admits one Horestis, and projects the scheduled walls and Honour Guard recovery.",
+      "missing_facts": [],
+      "trigger": {
+        "kind": "ordered_use"
+      }
     },
     {
       "key": "their_masters_voice",
@@ -1892,7 +2008,7 @@
       "key": "thornfire",
       "title": "Thornfire World Change",
       "quest": "oteryn:quest.thornfire_world_change",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00200-00299.json",
@@ -1925,16 +2041,16 @@
           "url": "https://tibia.fandom.com/index.php?curid=54126&oldid=1020842"
         }
       ],
-      "reason": "Native global fire/spawn membership, water/action credit, release condition and reset transition are absent.",
-      "missing_facts": [
-        "Native global fire/spawn membership, water/action credit, release condition and reset transition are absent."
-      ]
+      "reason": "The shared counter owns restored and burning rosters, epoch-scoped fire credit, and save-time restoration. The 500-use World goal is native authoring based on the documented personal achievement count. The three Overseers represent prison release.",
+      "binding": {
+        "native_callbacks": "crates/gameplay/world-change/src/phase.rs"
+      }
     },
     {
       "key": "twisted_waters",
       "title": "Twisted Waters World Change",
       "quest": "oteryn:quest.authored.twisted_waters_world_change",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00300-00351.json",
@@ -1967,10 +2083,29 @@
           "url": "https://tibia.fandom.com/index.php?curid=55048&oldid=935150"
         }
       ],
-      "reason": "1000 worldcorpse deposits, save transitions and 20-hour personal restriction are known. Deposit debit, lake-state projection and catch eligibility are absent.",
-      "missing_facts": [
-        "1000 worldcorpse deposits, save transitions and 20-hour personal restriction are known. Deposit debit, lake-state projection and catch eligibility are absent."
-      ]
+      "trigger": {
+        "kind": "saved_contribution",
+        "resource": "corpses",
+        "threshold": 1000
+      },
+      "binding": {
+        "source_corpse": 4178,
+        "lake_bounds": [
+          32597,
+          32642,
+          32630,
+          32671,
+          7
+        ],
+        "water_states": [
+          4610,
+          12561,
+          12563
+        ],
+        "shimmer_swimmer": 12557,
+        "personal_restriction_hours": 20
+      },
+      "reason": "Owned aged corpses contribute to the shared save tally. The saved lake phase controls native water appearance and fishing eligibility, with a 20-hour personal Shimmer Swimmer restriction."
     },
     {
       "key": "warpath",

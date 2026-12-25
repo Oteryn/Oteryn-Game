@@ -35,7 +35,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let world = fence.runtime_scope.world_id();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;
             lock_admission_relations(&mut tx).await?;
@@ -99,7 +99,7 @@ impl DurabilityRoot {
                     let entries = load_nested_entries(&mut tx, item).await.map_err(view_error)?;
                     let fluids = super::super::item_transfer::load_fluids(&mut tx, &entries).await?;
                     Some(MailInboxView::Parcel(LoopContainer {
-                        container, parent: None, entries, fluids,
+                        container, parent: None, entries, fluids, capacity_override: None,
                     }))
                 } else {
                     None

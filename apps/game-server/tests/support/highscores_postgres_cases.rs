@@ -58,13 +58,13 @@ impl BuildFormula for Formula {
         "content-1"
     }
 }
-fn world() -> WorldId {
+pub(super) fn world() -> WorldId {
     WorldId::decode(&id(WORLD)).unwrap()
 }
 fn asking() -> CharacterId {
     CharacterId::decode(&id(CHARACTER)).unwrap()
 }
-fn generated(index: u32) -> [u8; 16] {
+pub(super) fn generated(index: u32) -> [u8; 16] {
     let mut bytes = [0; 16];
     bytes[..4].copy_from_slice(&index.to_be_bytes());
     bytes[6] = 0x70;
@@ -74,7 +74,7 @@ fn generated(index: u32) -> [u8; 16] {
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
-fn run<F>(tag: &'static str, body: F) -> TestResult
+pub(super) fn run<F>(tag: &'static str, body: F) -> TestResult
 where
     F: AsyncFnOnce(&Harness) -> TestResult,
 {
@@ -129,7 +129,7 @@ where
 /// bootstrap/admission producer, nor proof that these synthetic Characters can log in.
 /// The native build template remains unchanged; each source dataset clone has fresh ids,
 /// native root revision/XP/build consistency, and actual same-xid build receipt provenance.
-async fn dataset(
+pub(super) async fn dataset(
     h: &Harness,
     start: u32,
     count: u32,
@@ -990,9 +990,9 @@ fn account_representatives_include_vocation_none_and_choose_level_before_identit
             .bind(&rows).bind(id(CHARACTER).as_slice()).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_character_progression_state SELECT (jsonb_populate_record(NULL::game_character_progression_state,to_jsonb(p)||jsonb_build_object('character_id',x.id,'character_revision',1,'level',x.level))).* FROM jsonb_to_recordset($1::jsonb) AS x(id TEXT,level BIGINT) CROSS JOIN game_character_progression_state p WHERE p.character_id=encode($2,'hex')::uuid")
             .bind(&rows).bind(id(CHARACTER).as_slice()).execute(&mut *tx).await?;
-        // Migration 0009 keeps a bootstrap-only Character (revision one, no progression row)
-        // valid even with a creation-time vocation. One shares the initialized account and sorts first by
-        // identity; another is its account's only Character. Neither has a level to rank.
+        // Migration 3780 seeds a bootstrap-only Character (revision one, no progression row) with
+        // a creation-time vocation at level 1. One shares the initialized account and sorts first by
+        // identity; another is its account's only Character.
         let bootstrap = serde_json::to_string(&serde_json::json!([
             {"id":hex(&generated(198)),"account":hex(&id(40)),"name":"Bootstrap Hero"},
             {"id":hex(&generated(202)),"account":hex(&generated(401)),"name":"Bootstrap Only"}
@@ -1012,31 +1012,32 @@ fn account_representatives_include_vocation_none_and_choose_level_before_identit
             .map_err(debug)?;
         assert_eq!(published.len(), COMPLETE_CATEGORIES.len());
         let accounts = page(h, 10, None, 1, 0).await?;
-        // The highest initialized Character represents its account, the bootstrap-only
-        // account has no representative, and the whole cut published.
-        assert_eq!(accounts.rows.len(), 2);
-        assert!(accounts.rows.iter().all(|row| row.vocation == "none"));
-        assert!(
-            accounts
-                .rows
-                .iter()
-                .any(|row| row.character_id.as_bytes() == &generated(200) && row.level == 60)
+        // The highest Character represents its account, the bootstrap-only account is represented
+        // at its creation level, and the whole cut published.
+        let mut represented: Vec<_> = accounts
+            .rows
+            .iter()
+            .map(|row| {
+                (
+                    *row.character_id.as_bytes(),
+                    row.level,
+                    row.vocation.to_string(),
+                )
+            })
+            .collect();
+        represented.sort();
+        assert_eq!(
+            represented,
+            [
+                (generated(200), 60, "none".to_owned()),
+                (generated(201), 70, "none".to_owned()),
+                (generated(202), 1, "knight".to_owned()),
+            ]
         );
-        assert!(
-            accounts
-                .rows
-                .iter()
-                .any(|row| row.character_id.as_bytes() == &generated(201) && row.level == 70)
-        );
-        assert!(
-            accounts
-                .rows
-                .iter()
-                .all(|row| ![generated(198), generated(202)].contains(row.character_id.as_bytes()))
-        );
-        assert!(page(h, 10, Some("knight"), 1, 0).await?.rows.is_empty());
-        assert_eq!(page(h, 1, None, 1, 0).await?.rows.len(), 1);
-        assert_eq!(page(h, 11, None, 1, 0).await?.rows.len(), 1);
+        assert_eq!(page(h, 10, Some("knight"), 1, 0).await?.rows.len(), 1);
+        // The harness Character and both bootstrap Characters have a vocation to rank.
+        assert_eq!(page(h, 1, None, 1, 0).await?.rows.len(), 3);
+        assert_eq!(page(h, 11, None, 1, 0).await?.rows.len(), 3);
         Ok(())
     })
 }
@@ -1572,15 +1573,25 @@ fn boss_points_query_is_served_through_the_client_handler() -> TestResult {
     })
 }
 
-/// Migration 3555's extended guard on the cluster-global job group, as the migration runs it.
+/// Migration 3555's extended guard on the cluster-global job group, as the migration runs it,
+/// with the one grant that a later migration (3780) adds.
 fn job_role_guard() -> &'static str {
     const MIGRATION: &str = include_str!("../../migrations/3555_highscore_charm_points.sql");
     const END: &str = "END $highscore_role_guard$;";
-    let start = MIGRATION
-        .find("DO $highscore_role_guard$")
-        .expect("3555 extends the role guard");
-    let end = start + MIGRATION[start..].find(END).expect("the guard block ends") + END.len();
-    &MIGRATION[start..end]
+    const EXPECTED: &str = "('game_character_build_state', ARRAY['SELECT']),";
+    static GUARD: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let start = MIGRATION
+            .find("DO $highscore_role_guard$")
+            .expect("3555 extends the role guard");
+        let end = start + MIGRATION[start..].find(END).expect("the guard block ends") + END.len();
+        let guard = &MIGRATION[start..end];
+        assert_eq!(guard.matches(EXPECTED).count(), 1);
+        guard.replace(
+            EXPECTED,
+            &format!("{EXPECTED}\n('game_character_creation_progression', ARRAY['SELECT']),"),
+        )
+    });
+    &GUARD
 }
 
 /// Runs `statements` and then the 3555 guard in one transaction. With `refusal` the guard must
@@ -1758,7 +1769,7 @@ fn job_role_guard_refuses_a_pre_existing_group_with_direct_privileges() -> TestR
     run("hsjobprivileges", async |h| {
         let guard = job_role_guard();
         assert!(guard.contains("pg_shdepend"));
-        // Provisioned: the table-level grants through 3555 plus exactly the
+        // Provisioned: the table-level grants through 3780 plus exactly the
         // closure predicate of 0996, no shared grants, and the group owns nothing.
         let grants: Vec<(String, String)> = sqlx::query_as(
             "SELECT c.relname::text, string_agg(a.privilege_type, ',' ORDER BY a.privilege_type COLLATE \"C\") \
@@ -1777,6 +1788,7 @@ fn job_role_guard_refuses_a_pre_existing_group_with_direct_privileges() -> TestR
             ("game_character_boss_difficulty_records", "SELECT"),
             ("game_character_bosstiary_progress", "SELECT"),
             ("game_character_build_state", "SELECT"),
+            ("game_character_creation_progression", "SELECT"),
             ("game_character_echo_warden_rewards", "SELECT"),
             ("game_character_progression_state", "SELECT"),
             ("game_character_roots", "SELECT"),

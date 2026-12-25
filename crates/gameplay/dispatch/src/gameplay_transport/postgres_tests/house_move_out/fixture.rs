@@ -105,7 +105,7 @@ pub(super) async fn reclaim_character(
         "operation_id": uuid(&id(character)),
         "operation": "INITIAL_CHARACTER_BOOTSTRAP", "account_id": account_text,
         "target_world_id": uuid(&id(world)),
-        "requested_sex":"Male","requested_vocation":"Knight","requested_name": format!("House Reclaimer {}{}", char::from(b'A' + character / 26), char::from(b'a' + character % 26)),
+        "requested_sex":"Male","requested_vocation":"Knight","requested_name": format!("House Reclaimer {}x{}", char::from(b'A' + character / 26), char::from(b'a' + character % 26)),
         "interpretation_context": {"profile_revision":"profile-1", "ruleset_revision":"ruleset-1",
             "content_revision":"content-1", "starter_template_revision":"starter-1"},
         "issued_at_source": (now - 1).to_string(), "expires_at_source": (now + 120).to_string(),
@@ -236,19 +236,18 @@ pub(super) async fn retire_recipient(h: &Harness, recipient: [u8; 16]) -> TestRe
         "{decision:?}"
     );
 
-    sqlx::query(
+    use crate::native_admission_source::character_services_v2::MAX_INTENT_TTL_SECONDS;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "CREATE OR REPLACE FUNCTION game_character_service_now() RETURNS BIGINT LANGUAGE sql
          STABLE SET search_path=pg_catalog,public AS
-         'SELECT effective_at FROM public.game_character_service_deletions LIMIT 1'",
-    )
+         'SELECT effective_at + {MAX_INTENT_TTL_SECONDS} FROM public.game_character_service_deletions LIMIT 1'",
+    )))
     .execute(&h.pool)
     .await?;
-    assert!(
-        h.root
-            .finalize_character_service_deletion(&authority, &h.node)
-            .await
-            .map_err(debug)?
-    );
+    let page = h.root.finalize_character_service_deletion_page(&authority, &h.node, None, &Default::default())
+        .await.map_err(debug)?;
+    assert_eq!(page.finalized, 1);
+    assert_eq!(page.failed, 0);
     sqlx::query(
         "CREATE OR REPLACE FUNCTION game_character_service_now() RETURNS BIGINT LANGUAGE sql
          STABLE SET search_path=pg_catalog,public AS 'SELECT public.game_account_closure_now()'",

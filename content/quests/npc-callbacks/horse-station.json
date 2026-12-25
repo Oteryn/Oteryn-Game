@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/horse-station/rental-start",
+      "quest": "oteryn:quest.horse_station_world_change",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "writable": true,
+      "sources": [
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/palomino.lua#L207-L220"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/horse-station/appaloosa/rent",
+      "quest": "oteryn:quest.horse_station_world_change",
+      "npc": "oteryn:npc.appaloosa",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/horse-station/rental-start",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 86400
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "fee": {
+        "gold": 500,
+        "include_bank": true
+      },
+      "achievement": "oteryn:achievement/natural_born_cowboy",
+      "reply": [
+        "Your horse is available for the next 24 hours."
+      ],
+      "failure_reply": [
+        "I can't rent you a horse right now."
+      ],
+      "sources": [
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/appaloosa.lua#L183-L223"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/horse-station/palomino/rent",
+      "quest": "oteryn:quest.horse_station_world_change",
+      "npc": "oteryn:npc.palomino",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/horse-station/rental-start",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 86400
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "fee": {
+        "gold": 500,
+        "include_bank": true
+      },
+      "achievement": "oteryn:achievement/natural_born_cowboy",
+      "reply": [
+        "Your horse is available for the next 24 hours."
+      ],
+      "failure_reply": [
+        "I can't rent you a horse right now."
+      ],
+      "sources": [
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/palomino.lua#L183-L223"
+      ]
+    }
+  ]
+}

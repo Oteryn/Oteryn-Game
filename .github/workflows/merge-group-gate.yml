@@ -423,12 +423,12 @@ jobs:
           persist-credentials: false
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: ${{ matrix.language }}
 
       - name: Perform CodeQL analysis
-        uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: /language:${{ matrix.language }}-merge-queue
 
@@ -1050,13 +1050,22 @@ jobs:
           [[ "$ARCHIVE" =~ ^lib-([1-7])$ ]]
           shard="${BASH_REMATCH[1]}"
           (( shard <= PG_SHARDS ))
+          # Two rustc jobs on the dispatch harness thrash the hosted runner until it is lost.
+          export CARGO_BUILD_JOBS=1
           export OTERYN_DISPATCH_PG_SHARD="$shard/$PG_SHARDS"
           unset OTERYN_DISPATCH_PG_UNITS
           if (( PG_SHARDS >= 4 )); then export OTERYN_DISPATCH_PG_UNITS=separate; fi
           mkdir -p "$RUNNER_TEMP/pg-archives"
-          cargo +1.100.1 nextest archive --locked \
+          # Same watchdog as the PR archive build: a lost runner otherwise hangs the queue.
+          status=0
+          timeout --kill-after=60s 32m cargo +1.100.1 nextest archive --locked \
             --config 'profile.dev.package.oteryn-gameplay-dispatch.debug=0' -p oteryn-gameplay-dispatch --features test-support --lib \
-            --archive-file "$RUNNER_TEMP/pg-archives/pg-$ARCHIVE.tar.zst"
+            --archive-file "$RUNNER_TEMP/pg-archives/pg-$ARCHIVE.tar.zst" || status=$?
+          if [[ "$status" == 124 || "$status" == 137 ]]; then
+            echo "::error title=Dispatch archive stalled::$ARCHIVE local build exceeded 32 min; rerun this job once"
+            free -m || true
+          fi
+          if [[ "$status" != 0 ]]; then exit "$status"; fi
 
       - name: Record archive digest and candidate
         id: digest
@@ -1635,7 +1644,7 @@ jobs:
           set -euo pipefail
           python3 tools/qualification/node_boot/matrix.py plan --set pr > "$RUNNER_TEMP/shards.json"
           # Every shard boots against the reviewed Platform producer.
-          test "$(python3 -c 'import json,sys; print(" ".join(sorted({s["platform_ref"] for s in json.load(open(sys.argv[1]))})))' "$RUNNER_TEMP/shards.json")" = 90681496a9bfcb11bb735a629a16267b20abc528
+          test "$(python3 -c 'import json,sys; print(" ".join(sorted({s["platform_ref"] for s in json.load(open(sys.argv[1]))})))' "$RUNNER_TEMP/shards.json")" = 08a8b85756b52dc248ec46e02a4402a4ff7dc82a
           printf 'shards=%s\n' "$(cat "$RUNNER_TEMP/shards.json")" >> "$GITHUB_OUTPUT"
           variants="$(python3 tools/qualification/node_boot/prebuilt.py plan "$RUNNER_TEMP/shards.json")"
           printf 'build_variants=%s\n' "$variants" >> "$GITHUB_OUTPUT"
@@ -1975,12 +1984,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Oteryn/Oteryn-Platform
-          ref: 90681496a9bfcb11bb735a629a16267b20abc528
+          ref: 08a8b85756b52dc248ec46e02a4402a4ff7dc82a
           path: _platform
           persist-credentials: false
 
       - name: Verify exact Platform revision
-        run: test "$(git -C _platform rev-parse HEAD)" = 90681496a9bfcb11bb735a629a16267b20abc528
+        run: test "$(git -C _platform rev-parse HEAD)" = 08a8b85756b52dc248ec46e02a4402a4ff7dc82a
 
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.100.1 --profile minimal

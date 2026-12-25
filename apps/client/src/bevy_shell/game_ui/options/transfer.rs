@@ -36,7 +36,7 @@ pub(super) fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
         "misc.transfer.path",
         &default_path(),
     );
-    commands.entity(field).insert(PathField);
+    commands.entity(field).try_insert(PathField);
     let bar = section::bar(commands, parent);
     for (caption, action, id) in [
         ("Export", Action::Export, "misc.transfer.export"),
@@ -49,7 +49,7 @@ pub(super) fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
         ),
     ] {
         let button = section::action(commands, bar, skins, caption, 140., id, false);
-        commands.entity(button).insert(action).observe(activate);
+        commands.entity(button).try_insert(action).observe(activate);
     }
 }
 

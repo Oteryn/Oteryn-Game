@@ -1,0 +1,1125 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/inquisition-portal-2150",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": 2150,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33158,
+        "y": 31728,
+        "floor": -11
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/movements_teleport_main.lua:1-219"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/inquisition-portal-2151",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": 2151,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33069,
+        "y": 31782,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/enter_teleport",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/movements_teleport_main.lua:1-219",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/creaturescripts_inquisition_boss.lua:1-32"
+      ],
+      "failure_teleport": {
+        "x": 33165,
+        "y": 31709,
+        "floor": -14
+      },
+      "requires_world_admission": true,
+      "effects": {
+        "combat_gate": {
+          "window_ms": 600000,
+          "members": [
+            {
+              "creature": "oteryn:creature.ushuriel",
+              "spawn": {
+                "x": 33166,
+                "y": 31728,
+                "floor": -11
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/inquisition-portal-2153",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": 2153,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33069,
+        "y": 31782,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/enter_teleport",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/movements_teleport_main.lua:1-219"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/inquisition-portal-2157",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": 2157,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33372,
+        "y": 31613,
+        "floor": -14
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/enter_teleport",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 2,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/movements_teleport_main.lua:1-219",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/creaturescripts_inquisition_boss.lua:1-32"
+      ],
+      "failure_teleport": {
+        "x": 33165,
+        "y": 31709,
+        "floor": -14
+      },
+      "requires_world_admission": true,
+      "effects": {
+        "combat_gate": {
+          "window_ms": 600000,
+          "members": [
+            {
+              "creature": "oteryn:creature.zugurosh",
+              "spawn": {
+                "x": 33139,
+                "y": 31692,
+                "floor": -11
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/inquisition-portal-2159",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": 2159,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33372,
+        "y": 31613,
+        "floor": -14
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/enter_teleport",
+          "minimum": 2,
+          "maximum": 2147483647,
+          "set": 2,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/movements_teleport_main.lua:1-219"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/inquisition-portal-2162",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": 2162,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33153,
+        "y": 31782,
+        "floor": -12
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/enter_teleport",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 3,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/movements_teleport_main.lua:1-219",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/creaturescripts_inquisition_boss.lua:1-32"
+      ],
+      "failure_teleport": {
+        "x": 33165,
+        "y": 31709,
+        "floor": -14
+      },
+      "requires_world_admission": true,
+      "effects": {
+        "combat_gate": {
+          "window_ms": 600000,
+          "members": [
+            {
+              "creature": "oteryn:creature.madareth",
+              "spawn": {
+                "x": 33197,
+                "y": 31757,
+                "floor": -11
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/inquisition-portal-2164",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": 2164,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33153,
+        "y": 31782,
+        "floor": -12
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/enter_teleport",
+          "minimum": 3,
+          "maximum": 2147483647,
+          "set": 3,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/movements_teleport_main.lua:1-219"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/inquisition-portal-2168",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": 2168,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33038,
+        "y": 31753,
+        "floor": -15
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/enter_teleport",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 4,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/movements_teleport_main.lua:1-219",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/creaturescripts_inquisition_boss.lua:1-32"
+      ],
+      "failure_teleport": {
+        "x": 33165,
+        "y": 31709,
+        "floor": -14
+      },
+      "requires_world_admission": true,
+      "effects": {
+        "combat_gate": {
+          "window_ms": 600000,
+          "members": [
+            {
+              "creature": "oteryn:creature.latrivan",
+              "spawn": {
+                "x": 33228,
+                "y": 31728,
+                "floor": -11
+              }
+            },
+            {
+              "creature": "oteryn:creature.golgordan",
+              "spawn": {
+                "x": 33236,
+                "y": 31728,
+                "floor": -11
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/inquisition-portal-2170",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": 2170,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33038,
+        "y": 31753,
+        "floor": -15
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/enter_teleport",
+          "minimum": 4,
+          "maximum": 2147483647,
+          "set": 4,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/movements_teleport_main.lua:1-219"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/inquisition-portal-2174",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": 2174,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33199,
+        "y": 31686,
+        "floor": -12
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/enter_teleport",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 5,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/movements_teleport_main.lua:1-219",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/creaturescripts_inquisition_boss.lua:1-32"
+      ],
+      "failure_teleport": {
+        "x": 33165,
+        "y": 31709,
+        "floor": -14
+      },
+      "requires_world_admission": true,
+      "effects": {
+        "combat_gate": {
+          "window_ms": 600000,
+          "members": [
+            {
+              "creature": "oteryn:creature.annihilon",
+              "spawn": {
+                "x": 33197,
+                "y": 31690,
+                "floor": -11
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/inquisition-portal-2176",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": 2176,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33199,
+        "y": 31686,
+        "floor": -12
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/enter_teleport",
+          "minimum": 5,
+          "maximum": 2147483647,
+          "set": 5,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/movements_teleport_main.lua:1-219"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/inquisition-portal-2178",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": 2178,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33110,
+        "y": 31682,
+        "floor": -12
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/enter_teleport",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 6,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/movements_teleport_main.lua:1-219",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/creaturescripts_inquisition_boss.lua:1-32"
+      ],
+      "failure_teleport": {
+        "x": 33165,
+        "y": 31709,
+        "floor": -14
+      },
+      "requires_world_admission": true,
+      "effects": {
+        "combat_gate": {
+          "window_ms": 600000,
+          "members": [
+            {
+              "creature": "oteryn:creature.hellgorak",
+              "spawn": {
+                "x": 33104,
+                "y": 31722,
+                "floor": -11
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/inquisition-reward-1300",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": 1300,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline",
+          "minimum": 24,
+          "maximum": 24,
+          "set": 25
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/mission07",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/actions_rewards.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/henricus.lua:305-311"
+      ],
+      "requires_world_admission": true,
+      "completes": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i8062",
+        "count": 1
+      },
+      "reward_bundle": true,
+      "effects": {
+        "outfit_reward": {
+          "outfit": "oteryn:outfit.demon_hunter",
+          "addons": 3
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/master_of_the_nexus"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/inquisition-reward-1301",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": 1301,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline",
+          "minimum": 24,
+          "maximum": 24,
+          "set": 25
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/mission07",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/actions_rewards.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/henricus.lua:305-311"
+      ],
+      "requires_world_admission": true,
+      "completes": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i8090",
+        "count": 1
+      },
+      "reward_bundle": true,
+      "effects": {
+        "outfit_reward": {
+          "outfit": "oteryn:outfit.demon_hunter",
+          "addons": 3
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/master_of_the_nexus"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/inquisition-reward-1302",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": 1302,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline",
+          "minimum": 24,
+          "maximum": 24,
+          "set": 25
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/mission07",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/actions_rewards.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/henricus.lua:305-311"
+      ],
+      "requires_world_admission": true,
+      "completes": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i8053",
+        "count": 1
+      },
+      "reward_bundle": true,
+      "effects": {
+        "outfit_reward": {
+          "outfit": "oteryn:outfit.demon_hunter",
+          "addons": 3
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/master_of_the_nexus"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/inquisition-reward-1303",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": 1303,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline",
+          "minimum": 24,
+          "maximum": 24,
+          "set": 25
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/mission07",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/actions_rewards.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/henricus.lua:305-311"
+      ],
+      "requires_world_admission": true,
+      "completes": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i8060",
+        "count": 1
+      },
+      "reward_bundle": true,
+      "effects": {
+        "outfit_reward": {
+          "outfit": "oteryn:outfit.demon_hunter",
+          "addons": 3
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/master_of_the_nexus"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/inquisition-reward-1304",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": 1304,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline",
+          "minimum": 24,
+          "maximum": 24,
+          "set": 25
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/mission07",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/actions_rewards.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/henricus.lua:305-311"
+      ],
+      "requires_world_admission": true,
+      "completes": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i8023",
+        "count": 1
+      },
+      "reward_bundle": true,
+      "effects": {
+        "outfit_reward": {
+          "outfit": "oteryn:outfit.demon_hunter",
+          "addons": 3
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/master_of_the_nexus"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/inquisition-reward-1305",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": 1305,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline",
+          "minimum": 24,
+          "maximum": 24,
+          "set": 25
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/mission07",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/actions_rewards.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/henricus.lua:305-311"
+      ],
+      "requires_world_admission": true,
+      "completes": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i8096",
+        "count": 1
+      },
+      "reward_bundle": true,
+      "effects": {
+        "outfit_reward": {
+          "outfit": "oteryn:outfit.demon_hunter",
+          "addons": 3
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/master_of_the_nexus"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/inquisition-reward-1306",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": 1306,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline",
+          "minimum": 24,
+          "maximum": 24,
+          "set": 25
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/mission07",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/actions_rewards.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/henricus.lua:305-311"
+      ],
+      "requires_world_admission": true,
+      "completes": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i8100",
+        "count": 1
+      },
+      "reward_bundle": true,
+      "effects": {
+        "outfit_reward": {
+          "outfit": "oteryn:outfit.demon_hunter",
+          "addons": 3
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/master_of_the_nexus"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/inquisition-reward-1307",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": 1307,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline",
+          "minimum": 24,
+          "maximum": 24,
+          "set": 25
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/mission07",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/actions_rewards.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/henricus.lua:305-311"
+      ],
+      "requires_world_admission": true,
+      "completes": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i8102",
+        "count": 1
+      },
+      "reward_bundle": true,
+      "effects": {
+        "outfit_reward": {
+          "outfit": "oteryn:outfit.demon_hunter",
+          "addons": 3
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/master_of_the_nexus"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/inquisition-reward-1308",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": 1308,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline",
+          "minimum": 24,
+          "maximum": 24,
+          "set": 25
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/mission07",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/actions_rewards.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/henricus.lua:305-311"
+      ],
+      "requires_world_admission": true,
+      "completes": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i8026",
+        "count": 1
+      },
+      "reward_bundle": true,
+      "effects": {
+        "outfit_reward": {
+          "outfit": "oteryn:outfit.demon_hunter",
+          "addons": 3
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/master_of_the_nexus"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/inquisition-reward-1309",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": 1309,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline",
+          "minimum": 24,
+          "maximum": 24,
+          "set": 25
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/mission07",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_inquisition_quest/actions_rewards.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/henricus.lua:305-311"
+      ],
+      "requires_world_admission": true,
+      "completes": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i50261",
+        "count": 1
+      },
+      "reward_bundle": true,
+      "effects": {
+        "outfit_reward": {
+          "outfit": "oteryn:outfit.demon_hunter",
+          "addons": 3
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/master_of_the_nexus"
+      ]
+    }
+  ]
+}

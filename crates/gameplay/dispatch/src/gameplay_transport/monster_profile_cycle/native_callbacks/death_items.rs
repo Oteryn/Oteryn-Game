@@ -4,7 +4,7 @@ use crate::durability::creature_source_items::W01DeathGroundCallback as Callback
 use crate::foundation::owner_timer::{
     CatchUpPolicy, FamilyPolicy, OwnerClock, OwnerTimerLane, SemanticTimeMicros, TimerFamily,
 };
-use crate::gameplay_transport::source_death::PreparedSourceDeathAction;
+use crate::gameplay_transport::source_death::{PreparedSourceDeathAction, SourceDeathPreparation};
 use std::sync::Arc;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Family {
@@ -45,10 +45,10 @@ impl NativeDeathItems {
         room: &QualifiedNativeEntryRoom,
         native: &NativeGameplayState,
         action: &PreparedSourceDeathAction,
-    ) -> Result<bool, ()> {
+    ) -> Result<SourceDeathPreparation, ()> {
         if let Some(pending) = &self.pending {
             if pending.action == *action {
-                return Ok(true);
+                return Ok(SourceDeathPreparation::Ready);
             }
             if !pending.published {
                 return Err(());
@@ -59,13 +59,14 @@ impl NativeDeathItems {
             ("oteryn:creature.minion_of_gaz_haragoth", "MinionGazDeath")
                 | ("oteryn:creature.corrupted_soul", "CorruptedSoul")
         ) {
-            return Ok(false);
+            return Ok(SourceDeathPreparation::Busy);
         }
         use crate::map::boot::BundleCollisionIndexExt;
         let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
             room.movement_cells().index()
         else {
-            return Err(());
+            // A Channel keeps its map form, so these ground Items never have a tile here.
+            return Ok(SourceDeathPreparation::Unported);
         };
         let at = runtime
             .read_actor_position(action.begin().actor())
@@ -78,12 +79,13 @@ impl NativeDeathItems {
             .ok_or(())?;
         // CURRENT durable down-items are read under the same SQL Item lock.
         // A static WorldObject with these IDs needs its own existing transform
-        // owner; never silently turn it into a portable Ground Item.
+        // owner; never silently turn it into a portable Ground Item. The object and
+        // the tile of this death do not change, so the callback is passed and logged.
         if stack.entries.iter().any(|entry| {
             matches!(entry.source, crate::map::view::EntrySource::Base { .. })
                 && matches!(entry.facts.appearance_id, 20121 | 23726 | 23727 | 23728)
         }) {
-            return Err(());
+            return Ok(SourceDeathPreparation::Unported);
         }
         let callback = Callback::from_source_death(
             runtime,
@@ -103,7 +105,7 @@ impl NativeDeathItems {
             expiry: None,
             published: false,
         });
-        Ok(true)
+        Ok(SourceDeathPreparation::Ready)
     }
     pub(super) fn callback(
         &self,
@@ -273,9 +275,14 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 }
                 (callbacks, callback)
             };
-            self.root
+            if let Err(error) = self
+                .root
                 .commit_w01_death_ground(permit, self.holder, &callback, now)
-                .await?;
+                .await
+                && !crate::gameplay_transport::source_callback_ended("w01_death_item", &error)
+            {
+                return Err(error.into());
+            }
             self.states.loop_ground.invalidate();
             let runtime = self.runtime.lock().await;
             if callbacks

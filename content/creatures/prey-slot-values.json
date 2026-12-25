@@ -17,82 +17,82 @@
     },
     "oteryn:creature.acolyte_of_the_cult": {
       "kills_per_hour_micros": 417391304,
-      "loot_per_kill_micros": 49093152,
+      "loot_per_kill_micros": 54699202,
       "tier": 2
     },
     "oteryn:creature.adept_of_the_cult": {
       "kills_per_hour_micros": 338823529,
-      "loot_per_kill_micros": 105607635,
+      "loot_per_kill_micros": 111419535,
       "tier": 2
     },
     "oteryn:creature.adult_goanna": {
       "kills_per_hour_micros": 56415279,
-      "loot_per_kill_micros": 1354398310,
+      "loot_per_kill_micros": 1526879320,
       "tier": 4
     },
     "oteryn:creature.afflicted_strider": {
       "kills_per_hour_micros": 48896434,
-      "loot_per_kill_micros": 3519455885,
+      "loot_per_kill_micros": 3931410265,
       "tier": 4
     },
     "oteryn:creature.amazon": {
       "kills_per_hour_micros": 5230182,
-      "loot_per_kill_micros": 15943249,
+      "loot_per_kill_micros": 15953065,
       "tier": 1
     },
     "oteryn:creature.ancient_scarab": {
       "kills_per_hour_micros": 123076923,
-      "loot_per_kill_micros": 241597350,
+      "loot_per_kill_micros": 280638964,
       "tier": 2
     },
     "oteryn:creature.angry_sugar_fairy": {
       "kills_per_hour_micros": 160445682,
-      "loot_per_kill_micros": 906264750,
+      "loot_per_kill_micros": 1000076500,
       "tier": 3
     },
     "oteryn:creature.animated_feather": {
       "kills_per_hour_micros": 41084165,
-      "loot_per_kill_micros": 3760156055,
+      "loot_per_kill_micros": 3959763637,
       "tier": 4
     },
     "oteryn:creature.animated_snowman": {
       "kills_per_hour_micros": 332947976,
-      "loot_per_kill_micros": 352029250,
+      "loot_per_kill_micros": 492959000,
       "tier": 2
     },
     "oteryn:creature.arachnophobica": {
       "kills_per_hour_micros": 96160267,
-      "loot_per_kill_micros": 1032564080,
+      "loot_per_kill_micros": 1316986580,
       "tier": 3
     },
     "oteryn:creature.arctic_faun": {
       "kills_per_hour_micros": 400000000,
-      "loot_per_kill_micros": 229712801,
+      "loot_per_kill_micros": 258965975,
       "tier": 2
     },
     "oteryn:creature.armadile": {
       "kills_per_hour_micros": 113609467,
-      "loot_per_kill_micros": 885324500,
+      "loot_per_kill_micros": 1172163038,
       "tier": 3
     },
     "oteryn:creature.askarak_demon": {
       "kills_per_hour_micros": 106469500,
-      "loot_per_kill_micros": 227188125,
+      "loot_per_kill_micros": 255560602,
       "tier": 2
     },
     "oteryn:creature.askarak_lord": {
       "kills_per_hour_micros": 232258064,
-      "loot_per_kill_micros": 209164500,
+      "loot_per_kill_micros": 252908520,
       "tier": 3
     },
     "oteryn:creature.askarak_prince": {
       "kills_per_hour_micros": 182278481,
-      "loot_per_kill_micros": 384252700,
+      "loot_per_kill_micros": 478200894,
       "tier": 3
     },
     "oteryn:creature.assassin": {
       "kills_per_hour_micros": 847058823,
-      "loot_per_kill_micros": 40864291,
+      "loot_per_kill_micros": 41316296,
       "tier": 2
     },
     "oteryn:creature.azure_frog": {
@@ -107,7 +107,7 @@
     },
     "oteryn:creature.baleful_bunny": {
       "kills_per_hour_micros": 256000000,
-      "loot_per_kill_micros": 394503325,
+      "loot_per_kill_micros": 396264955,
       "tier": 2
     },
     "oteryn:creature.bandit": {
@@ -127,27 +127,27 @@
     },
     "oteryn:creature.banshee": {
       "kills_per_hour_micros": 154423592,
-      "loot_per_kill_micros": 97011595,
+      "loot_per_kill_micros": 178528613,
       "tier": 2
     },
     "oteryn:creature.barbarian_bloodwalker": {
       "kills_per_hour_micros": 543396226,
-      "loot_per_kill_micros": 60025405,
+      "loot_per_kill_micros": 60182638,
       "tier": 2
     },
     "oteryn:creature.barbarian_brutetamer": {
       "kills_per_hour_micros": 62337662,
-      "loot_per_kill_micros": 32275339,
+      "loot_per_kill_micros": 32389149,
       "tier": 1
     },
     "oteryn:creature.barbarian_headsplitter": {
       "kills_per_hour_micros": 106273062,
-      "loot_per_kill_micros": 27168857,
+      "loot_per_kill_micros": 27963114,
       "tier": 1
     },
     "oteryn:creature.barbarian_skullhunter": {
       "kills_per_hour_micros": 55384615,
-      "loot_per_kill_micros": 139703346,
+      "loot_per_kill_micros": 140590897,
       "tier": 1
     },
     "oteryn:creature.barkless_devotee": {
@@ -162,7 +162,7 @@
     },
     "oteryn:creature.bashmu": {
       "kills_per_hour_micros": 57947686,
-      "loot_per_kill_micros": 2706946750,
+      "loot_per_kill_micros": 2807211850,
       "tier": 4
     },
     "oteryn:creature.bat": {
@@ -177,47 +177,47 @@
     },
     "oteryn:creature.behemoth": {
       "kills_per_hour_micros": 101408450,
-      "loot_per_kill_micros": 607764805,
+      "loot_per_kill_micros": 817651994,
       "tier": 3
     },
     "oteryn:creature.berserker_chicken": {
       "kills_per_hour_micros": 397241379,
-      "loot_per_kill_micros": 33442716,
+      "loot_per_kill_micros": 25164816,
       "tier": 2
     },
     "oteryn:creature.betrayed_wraith": {
       "kills_per_hour_micros": 106469500,
-      "loot_per_kill_micros": 1356689715,
+      "loot_per_kill_micros": 1404295997,
       "tier": 3
     },
     "oteryn:creature.biting_book": {
       "kills_per_hour_micros": 41438848,
-      "loot_per_kill_micros": 4808316000,
+      "loot_per_kill_micros": 4808323500,
       "tier": 4
     },
     "oteryn:creature.black_sphinx_acolyte": {
       "kills_per_hour_micros": 58596134,
-      "loot_per_kill_micros": 893907700,
+      "loot_per_kill_micros": 1275695700,
       "tier": 4
     },
     "oteryn:creature.blemished_spawn": {
       "kills_per_hour_micros": 59689119,
-      "loot_per_kill_micros": 3106799218,
+      "loot_per_kill_micros": 4326005768,
       "tier": 4
     },
     "oteryn:creature.blightwalker": {
       "kills_per_hour_micros": 75195822,
-      "loot_per_kill_micros": 1955075610,
+      "loot_per_kill_micros": 2449276232,
       "tier": 4
     },
     "oteryn:creature.bloated_man_maggot": {
       "kills_per_hour_micros": 10712293,
-      "loot_per_kill_micros": 7117750300,
+      "loot_per_kill_micros": 8720620800,
       "tier": 5
     },
     "oteryn:creature.blood_beast": {
-      "kills_per_hour_micros": 296907216,
-      "loot_per_kill_micros": 146652900,
+      "kills_per_hour_micros": 298445595,
+      "loot_per_kill_micros": 202212634,
       "tier": 3
     },
     "oteryn:creature.blood_crab": {
@@ -227,22 +227,22 @@
     },
     "oteryn:creature.blood_hand": {
       "kills_per_hour_micros": 176687116,
-      "loot_per_kill_micros": 222922500,
+      "loot_per_kill_micros": 329696414,
       "tier": 2
     },
     "oteryn:creature.blood_priest": {
       "kills_per_hour_micros": 145454545,
-      "loot_per_kill_micros": 256512005,
+      "loot_per_kill_micros": 321829311,
       "tier": 2
     },
     "oteryn:creature.blue_djinn": {
       "kills_per_hour_micros": 472131147,
-      "loot_per_kill_micros": 62411997,
+      "loot_per_kill_micros": 62685158,
       "tier": 2
     },
     "oteryn:creature.bluebeak": {
       "kills_per_hour_micros": 182857142,
-      "loot_per_kill_micros": 774422764,
+      "loot_per_kill_micros": 817538764,
       "tier": 3
     },
     "oteryn:creature.boar": {
@@ -252,62 +252,62 @@
     },
     "oteryn:creature.boar_man": {
       "kills_per_hour_micros": 52079566,
-      "loot_per_kill_micros": 1741106870,
+      "loot_per_kill_micros": 1818654937,
       "tier": 4
     },
     "oteryn:creature.bog_raider": {
       "kills_per_hour_micros": 155675675,
-      "loot_per_kill_micros": 94203545,
+      "loot_per_kill_micros": 134810999,
       "tier": 2
     },
     "oteryn:creature.bonebeast": {
       "kills_per_hour_micros": 246153846,
-      "loot_per_kill_micros": 71468747,
+      "loot_per_kill_micros": 79232027,
       "tier": 2
     },
     "oteryn:creature.bonelord": {
       "kills_per_hour_micros": 669767441,
-      "loot_per_kill_micros": 64188286,
+      "loot_per_kill_micros": 75708565,
       "tier": 2
     },
     "oteryn:creature.bony_sea_devil": {
       "kills_per_hour_micros": 17860465,
-      "loot_per_kill_micros": 6234853800,
+      "loot_per_kill_micros": 6852978387,
       "tier": 4
     },
     "oteryn:creature.boogy": {
       "kills_per_hour_micros": 92160000,
-      "loot_per_kill_micros": 411199005,
+      "loot_per_kill_micros": 416880174,
       "tier": 2
     },
     "oteryn:creature.brachiodemon": {
       "kills_per_hour_micros": 17312894,
-      "loot_per_kill_micros": 5735811600,
+      "loot_per_kill_micros": 6146867562,
       "tier": 4
     },
     "oteryn:creature.brain_squid": {
       "kills_per_hour_micros": 29767441,
-      "loot_per_kill_micros": 2942446650,
+      "loot_per_kill_micros": 3007416650,
       "tier": 4
     },
     "oteryn:creature.braindeath": {
       "kills_per_hour_micros": 132718894,
-      "loot_per_kill_micros": 102460911,
+      "loot_per_kill_micros": 218229911,
       "tier": 2
     },
     "oteryn:creature.bramble_wyrmling": {
       "kills_per_hour_micros": 183439490,
-      "loot_per_kill_micros": 751618791,
+      "loot_per_kill_micros": 760999071,
       "tier": 3
     },
     "oteryn:creature.branchy_crawler": {
       "kills_per_hour_micros": 16102879,
-      "loot_per_kill_micros": 6754677500,
+      "loot_per_kill_micros": 6803969103,
       "tier": 4
     },
     "oteryn:creature.breach_brood": {
       "kills_per_hour_micros": 132413793,
-      "loot_per_kill_micros": 935898260,
+      "loot_per_kill_micros": 961641530,
       "tier": 3
     },
     "oteryn:creature.bride_of_night": {
@@ -317,21 +317,21 @@
     },
     "oteryn:creature.brimstone_bug": {
       "kills_per_hour_micros": 118518518,
-      "loot_per_kill_micros": 361649325,
+      "loot_per_kill_micros": 368481000,
       "tier": 2
     },
     "oteryn:creature.brinebrute_inferniarch": {
-      "kills_per_hour_micros": 19296482,
-      "loot_per_kill_micros": 7496645950,
+      "kills_per_hour_micros": 17204301,
+      "loot_per_kill_micros": 8158375469,
       "tier": 5
     },
     "oteryn:creature.broken_shaper": {
       "kills_per_hour_micros": 199307958,
-      "loot_per_kill_micros": 424949735,
+      "loot_per_kill_micros": 510953980,
       "tier": 3
     },
     "oteryn:creature.broodrider_inferniarch": {
-      "kills_per_hour_micros": 60377358,
+      "kills_per_hour_micros": 52941176,
       "loot_per_kill_micros": 1540890000,
       "tier": 4
     },
@@ -341,33 +341,33 @@
       "tier": 1
     },
     "oteryn:creature.bulltaur_alchemist": {
-      "kills_per_hour_micros": 50659630,
-      "loot_per_kill_micros": 1707835325,
+      "kills_per_hour_micros": 56692913,
+      "loot_per_kill_micros": 1718656894,
       "tier": 3
     },
     "oteryn:creature.bulltaur_brute": {
-      "kills_per_hour_micros": 37820091,
-      "loot_per_kill_micros": 1550775720,
+      "kills_per_hour_micros": 47329498,
+      "loot_per_kill_micros": 1577675770,
       "tier": 3
     },
     "oteryn:creature.bulltaur_forgepriest": {
-      "kills_per_hour_micros": 58955987,
-      "loot_per_kill_micros": 1901271145,
+      "kills_per_hour_micros": 64791901,
+      "loot_per_kill_micros": 1995241645,
       "tier": 4
     },
     "oteryn:creature.burning_book": {
       "kills_per_hour_micros": 29984383,
-      "loot_per_kill_micros": 4266441690,
+      "loot_per_kill_micros": 4520241910,
       "tier": 4
     },
     "oteryn:creature.burning_gladiator": {
       "kills_per_hour_micros": 41558441,
-      "loot_per_kill_micros": 1815709560,
+      "loot_per_kill_micros": 1825330660,
       "tier": 4
     },
     "oteryn:creature.burster_spectre": {
       "kills_per_hour_micros": 0,
-      "loot_per_kill_micros": 612330880,
+      "loot_per_kill_micros": 951917040,
       "tier": 4
     },
     "oteryn:creature.cake_golem": {
@@ -377,17 +377,17 @@
     },
     "oteryn:creature.candy_floss_elemental": {
       "kills_per_hour_micros": 75689881,
-      "loot_per_kill_micros": 900061735,
+      "loot_per_kill_micros": 948652710,
       "tier": 3
     },
     "oteryn:creature.candy_horror": {
-      "kills_per_hour_micros": 152380952,
-      "loot_per_kill_micros": 753700360,
+      "kills_per_hour_micros": 144723618,
+      "loot_per_kill_micros": 823685001,
       "tier": 3
     },
     "oteryn:creature.capricious_phantom": {
       "kills_per_hour_micros": 16013344,
-      "loot_per_kill_micros": 6063043600,
+      "loot_per_kill_micros": 6234224550,
       "tier": 4
     },
     "oteryn:creature.carniphila": {
@@ -397,7 +397,7 @@
     },
     "oteryn:creature.carnivostrich": {
       "kills_per_hour_micros": 72819216,
-      "loot_per_kill_micros": 1716149175,
+      "loot_per_kill_micros": 2098198255,
       "tier": 4
     },
     "oteryn:creature.carrion_worm": {
@@ -407,16 +407,16 @@
     },
     "oteryn:creature.cave_chimera": {
       "kills_per_hour_micros": 66512702,
-      "loot_per_kill_micros": 4878078550,
+      "loot_per_kill_micros": 4981583112,
       "tier": 4
     },
     "oteryn:creature.cave_devourer": {
       "kills_per_hour_micros": 105301645,
-      "loot_per_kill_micros": 618631500,
+      "loot_per_kill_micros": 661762300,
       "tier": 3
     },
     "oteryn:creature.cave_rat": {
-      "kills_per_hour_micros": 334883720,
+      "kills_per_hour_micros": 518918918,
       "loot_per_kill_micros": 2038683,
       "tier": 1
     },
@@ -446,33 +446,33 @@
       "tier": 3
     },
     "oteryn:creature.chocolate_blob": {
-      "kills_per_hour_micros": 26229508,
+      "kills_per_hour_micros": 0,
       "loot_per_kill_micros": 0,
       "tier": 1
     },
     "oteryn:creature.choking_fear": {
       "kills_per_hour_micros": 70158343,
-      "loot_per_kill_micros": 1261198580,
+      "loot_per_kill_micros": 1462906052,
       "tier": 3
     },
     "oteryn:creature.cinder_wyrmling": {
       "kills_per_hour_micros": 183439490,
-      "loot_per_kill_micros": 701337832,
+      "loot_per_kill_micros": 738471232,
       "tier": 3
     },
     "oteryn:creature.clay_guardian": {
       "kills_per_hour_micros": 161344537,
-      "loot_per_kill_micros": 74346970,
+      "loot_per_kill_micros": 74898636,
       "tier": 2
     },
     "oteryn:creature.cliff_strider": {
       "kills_per_hour_micros": 48080133,
-      "loot_per_kill_micros": 2165081985,
+      "loot_per_kill_micros": 2821240700,
       "tier": 4
     },
     "oteryn:creature.cloak_of_terror": {
       "kills_per_hour_micros": 14769230,
-      "loot_per_kill_micros": 7161901000,
+      "loot_per_kill_micros": 7827238044,
       "tier": 4
     },
     "oteryn:creature.clomp": {
@@ -487,7 +487,7 @@
     },
     "oteryn:creature.cobra_assassin": {
       "kills_per_hour_micros": 46791226,
-      "loot_per_kill_micros": 1600899733,
+      "loot_per_kill_micros": 1624388233,
       "tier": 4
     },
     "oteryn:creature.cobra_scout": {
@@ -497,12 +497,12 @@
     },
     "oteryn:creature.cobra_vizier": {
       "kills_per_hour_micros": 50086956,
-      "loot_per_kill_micros": 1791250515,
+      "loot_per_kill_micros": 2444634850,
       "tier": 4
     },
     "oteryn:creature.converter": {
       "kills_per_hour_micros": 25285338,
-      "loot_per_kill_micros": 8985470700,
+      "loot_per_kill_micros": 9187155329,
       "tier": 5
     },
     "oteryn:creature.coral_frog": {
@@ -512,12 +512,12 @@
     },
     "oteryn:creature.corrupted_ghost": {
       "kills_per_hour_micros": 227667984,
-      "loot_per_kill_micros": 8548094,
+      "loot_per_kill_micros": 16016694,
       "tier": 1
     },
     "oteryn:creature.corrupted_skeleton": {
       "kills_per_hour_micros": 88751926,
-      "loot_per_kill_micros": 10987192,
+      "loot_per_kill_micros": 15484592,
       "tier": 1
     },
     "oteryn:creature.corym_charlatan": {
@@ -537,7 +537,7 @@
     },
     "oteryn:creature.courage_leech": {
       "kills_per_hour_micros": 14378432,
-      "loot_per_kill_micros": 7691779500,
+      "loot_per_kill_micros": 7981490116,
       "tier": 4
     },
     "oteryn:creature.crab": {
@@ -547,17 +547,17 @@
     },
     "oteryn:creature.crape_man": {
       "kills_per_hour_micros": 48403361,
-      "loot_per_kill_micros": 1840217400,
+      "loot_per_kill_micros": 1868563550,
       "tier": 4
     },
     "oteryn:creature.crawler": {
       "kills_per_hour_micros": 318232044,
-      "loot_per_kill_micros": 216496200,
+      "loot_per_kill_micros": 261477743,
       "tier": 3
     },
     "oteryn:creature.crazed_beggar": {
       "kills_per_hour_micros": 10696378,
-      "loot_per_kill_micros": 6998694,
+      "loot_per_kill_micros": 7723779,
       "tier": 1
     },
     "oteryn:creature.crazed_summer_rearguard": {
@@ -567,17 +567,17 @@
     },
     "oteryn:creature.crazed_summer_vanguard": {
       "kills_per_hour_micros": 100000000,
-      "loot_per_kill_micros": 901968450,
+      "loot_per_kill_micros": 1000977650,
       "tier": 4
     },
     "oteryn:creature.crazed_winter_rearguard": {
       "kills_per_hour_micros": 86616541,
-      "loot_per_kill_micros": 883791725,
+      "loot_per_kill_micros": 1175214311,
       "tier": 3
     },
     "oteryn:creature.crazed_winter_vanguard": {
       "kills_per_hour_micros": 94581280,
-      "loot_per_kill_micros": 1095954600,
+      "loot_per_kill_micros": 1240105930,
       "tier": 4
     },
     "oteryn:creature.cream_blob": {
@@ -592,7 +592,7 @@
     },
     "oteryn:creature.crimson_frog": {
       "kills_per_hour_micros": 65084745,
-      "loot_per_kill_micros": 4630149,
+      "loot_per_kill_micros": 4252386,
       "tier": 1
     },
     "oteryn:creature.crocodile": {
@@ -602,12 +602,12 @@
     },
     "oteryn:creature.crusader": {
       "kills_per_hour_micros": 112280701,
-      "loot_per_kill_micros": 863063441,
+      "loot_per_kill_micros": 956918116,
       "tier": 3
     },
     "oteryn:creature.crustacea_gigantica": {
       "kills_per_hour_micros": 229482071,
-      "loot_per_kill_micros": 69760000,
+      "loot_per_kill_micros": 173918800,
       "tier": 3
     },
     "oteryn:creature.crypt_construct": {
@@ -627,32 +627,32 @@
     },
     "oteryn:creature.crypt_mage": {
       "kills_per_hour_micros": 29372768,
-      "loot_per_kill_micros": 2129099250,
+      "loot_per_kill_micros": 2322647250,
       "tier": 4
     },
     "oteryn:creature.crypt_shambler": {
       "kills_per_hour_micros": 414388489,
-      "loot_per_kill_micros": 36085607,
+      "loot_per_kill_micros": 36130862,
       "tier": 2
     },
     "oteryn:creature.crypt_warden": {
       "kills_per_hour_micros": 56581532,
-      "loot_per_kill_micros": 1102920170,
+      "loot_per_kill_micros": 1103852870,
       "tier": 4
     },
     "oteryn:creature.crypt_warrior": {
       "kills_per_hour_micros": 74131274,
-      "loot_per_kill_micros": 1615439549,
+      "loot_per_kill_micros": 1616049443,
       "tier": 4
     },
     "oteryn:creature.crystal_spider": {
       "kills_per_hour_micros": 132718894,
-      "loot_per_kill_micros": 245484469,
+      "loot_per_kill_micros": 309863155,
       "tier": 2
     },
     "oteryn:creature.crystal_wolf": {
       "kills_per_hour_micros": 229482071,
-      "loot_per_kill_micros": 629890990,
+      "loot_per_kill_micros": 851890990,
       "tier": 2
     },
     "oteryn:creature.crystalcrusher": {
@@ -662,52 +662,52 @@
     },
     "oteryn:creature.cult_believer": {
       "kills_per_hour_micros": 121518987,
-      "loot_per_kill_micros": 68972700,
+      "loot_per_kill_micros": 102673650,
       "tier": 2
     },
     "oteryn:creature.cult_enforcer": {
       "kills_per_hour_micros": 344910179,
-      "loot_per_kill_micros": 82078949,
+      "loot_per_kill_micros": 126462387,
       "tier": 3
     },
     "oteryn:creature.cult_scholar": {
       "kills_per_hour_micros": 225000000,
-      "loot_per_kill_micros": 70441600,
+      "loot_per_kill_micros": 104882312,
       "tier": 3
     },
     "oteryn:creature.cunning_werepanther": {
       "kills_per_hour_micros": 101766784,
-      "loot_per_kill_micros": 888873528,
+      "loot_per_kill_micros": 919547528,
       "tier": 3
     },
     "oteryn:creature.cursed_ape": {
       "kills_per_hour_micros": 283743842,
-      "loot_per_kill_micros": 143150050,
+      "loot_per_kill_micros": 143766499,
       "tier": 3
     },
     "oteryn:creature.cursed_book": {
       "kills_per_hour_micros": 26568265,
-      "loot_per_kill_micros": 4111572100,
+      "loot_per_kill_micros": 4139103127,
       "tier": 4
     },
     "oteryn:creature.cursed_prospector": {
       "kills_per_hour_micros": 53781512,
-      "loot_per_kill_micros": 996513150,
+      "loot_per_kill_micros": 1021645332,
       "tier": 4
     },
     "oteryn:creature.cyclops": {
       "kills_per_hour_micros": 576000000,
-      "loot_per_kill_micros": 31347766,
+      "loot_per_kill_micros": 32355686,
       "tier": 2
     },
     "oteryn:creature.cyclops_drone": {
       "kills_per_hour_micros": 453543307,
-      "loot_per_kill_micros": 23988886,
+      "loot_per_kill_micros": 25281280,
       "tier": 2
     },
     "oteryn:creature.cyclops_smith": {
       "kills_per_hour_micros": 331034482,
-      "loot_per_kill_micros": 64432517,
+      "loot_per_kill_micros": 65793236,
       "tier": 2
     },
     "oteryn:creature.cyclursus": {
@@ -717,37 +717,37 @@
     },
     "oteryn:creature.damaged_worker_golem": {
       "kills_per_hour_micros": 0,
-      "loot_per_kill_micros": 33456710,
+      "loot_per_kill_micros": 33924710,
       "tier": 1
     },
     "oteryn:creature.dark_apprentice": {
       "kills_per_hour_micros": 669767441,
-      "loot_per_kill_micros": 17264122,
+      "loot_per_kill_micros": 23374381,
       "tier": 2
     },
     "oteryn:creature.dark_carnisylvan": {
       "kills_per_hour_micros": 64864864,
-      "loot_per_kill_micros": 1696527330,
+      "loot_per_kill_micros": 2260874491,
       "tier": 3
     },
     "oteryn:creature.dark_faun": {
       "kills_per_hour_micros": 78367346,
-      "loot_per_kill_micros": 328299025,
+      "loot_per_kill_micros": 339296173,
       "tier": 2
     },
     "oteryn:creature.dark_magician": {
       "kills_per_hour_micros": 492307692,
-      "loot_per_kill_micros": 22029964,
+      "loot_per_kill_micros": 31424430,
       "tier": 2
     },
     "oteryn:creature.dark_monk": {
       "kills_per_hour_micros": 720000000,
-      "loot_per_kill_micros": 14990212,
+      "loot_per_kill_micros": 16167654,
       "tier": 2
     },
     "oteryn:creature.dark_torturer": {
       "kills_per_hour_micros": 64937993,
-      "loot_per_kill_micros": 2090010397,
+      "loot_per_kill_micros": 2275718380,
       "tier": 3
     },
     "oteryn:creature.darklight_construct": {
@@ -762,7 +762,7 @@
     },
     "oteryn:creature.darklight_matter": {
       "kills_per_hour_micros": 15854665,
-      "loot_per_kill_micros": 5680906400,
+      "loot_per_kill_micros": 5770179504,
       "tier": 4
     },
     "oteryn:creature.darklight_source": {
@@ -772,17 +772,17 @@
     },
     "oteryn:creature.darklight_striker": {
       "kills_per_hour_micros": 12128869,
-      "loot_per_kill_micros": 8180623050,
+      "loot_per_kill_micros": 8216200800,
       "tier": 4
     },
     "oteryn:creature.dawnfire_asura": {
       "kills_per_hour_micros": 166956521,
-      "loot_per_kill_micros": 932862777,
+      "loot_per_kill_micros": 970302115,
       "tier": 3
     },
     "oteryn:creature.day_night_harpy": {
       "kills_per_hour_micros": 47368421,
-      "loot_per_kill_micros": 1392750000,
+      "loot_per_kill_micros": 1531997000,
       "tier": 5
     },
     "oteryn:creature.death_blob": {
@@ -792,57 +792,57 @@
     },
     "oteryn:creature.death_priest": {
       "kills_per_hour_micros": 177777777,
-      "loot_per_kill_micros": 216565000,
+      "loot_per_kill_micros": 221715000,
       "tier": 2
     },
     "oteryn:creature.deathling_scout": {
       "kills_per_hour_micros": 69818181,
-      "loot_per_kill_micros": 1326119765,
+      "loot_per_kill_micros": 1338227048,
       "tier": 4
     },
     "oteryn:creature.deathling_spellsinger": {
       "kills_per_hour_micros": 69818181,
-      "loot_per_kill_micros": 1700849020,
+      "loot_per_kill_micros": 1712769524,
       "tier": 4
     },
     "oteryn:creature.deepling_brawler": {
       "kills_per_hour_micros": 423529411,
-      "loot_per_kill_micros": 69536549,
+      "loot_per_kill_micros": 65787509,
       "tier": 2
     },
     "oteryn:creature.deepling_elite": {
       "kills_per_hour_micros": 145088161,
-      "loot_per_kill_micros": 599550130,
+      "loot_per_kill_micros": 635797167,
       "tier": 3
     },
     "oteryn:creature.deepling_guard": {
       "kills_per_hour_micros": 238016528,
-      "loot_per_kill_micros": 513146360,
+      "loot_per_kill_micros": 551737042,
       "tier": 3
     },
     "oteryn:creature.deepling_master_librarian": {
       "kills_per_hour_micros": 285148514,
-      "loot_per_kill_micros": 590666127,
+      "loot_per_kill_micros": 620734027,
       "tier": 3
     },
     "oteryn:creature.deepling_scout": {
       "kills_per_hour_micros": 677647058,
-      "loot_per_kill_micros": 37836052,
+      "loot_per_kill_micros": 38843902,
       "tier": 2
     },
     "oteryn:creature.deepling_spellsinger": {
       "kills_per_hour_micros": 518918918,
-      "loot_per_kill_micros": 320459167,
+      "loot_per_kill_micros": 321685267,
       "tier": 3
     },
     "oteryn:creature.deepling_tyrant": {
       "kills_per_hour_micros": 99310344,
-      "loot_per_kill_micros": 1021065810,
+      "loot_per_kill_micros": 1103307352,
       "tier": 3
     },
     "oteryn:creature.deepling_warrior": {
       "kills_per_hour_micros": 300000000,
-      "loot_per_kill_micros": 297235040,
+      "loot_per_kill_micros": 347580769,
       "tier": 3
     },
     "oteryn:creature.deepling_worker": {
@@ -857,7 +857,7 @@
     },
     "oteryn:creature.deepworm": {
       "kills_per_hour_micros": 134894613,
-      "loot_per_kill_micros": 630881150,
+      "loot_per_kill_micros": 677302550,
       "tier": 3
     },
     "oteryn:creature.defiler": {
@@ -867,12 +867,12 @@
     },
     "oteryn:creature.demon": {
       "kills_per_hour_micros": 51752021,
-      "loot_per_kill_micros": 2195530400,
+      "loot_per_kill_micros": 3101848514,
       "tier": 4
     },
     "oteryn:creature.demon_outcast": {
       "kills_per_hour_micros": 71287128,
-      "loot_per_kill_micros": 1115627731,
+      "loot_per_kill_micros": 1689688420,
       "tier": 4
     },
     "oteryn:creature.demon_parrot": {
@@ -882,12 +882,12 @@
     },
     "oteryn:creature.demon_skeleton": {
       "kills_per_hour_micros": 351219512,
-      "loot_per_kill_micros": 75150894,
+      "loot_per_kill_micros": 83377900,
       "tier": 2
     },
     "oteryn:creature.destroyer": {
       "kills_per_hour_micros": 105301645,
-      "loot_per_kill_micros": 640203002,
+      "loot_per_kill_micros": 831062682,
       "tier": 3
     },
     "oteryn:creature.devoted_radiant_acolyte": {
@@ -922,27 +922,27 @@
     },
     "oteryn:creature.devourer": {
       "kills_per_hour_micros": 250434782,
-      "loot_per_kill_micros": 515715113,
+      "loot_per_kill_micros": 581230938,
       "tier": 3
     },
     "oteryn:creature.diabolic_imp": {
       "kills_per_hour_micros": 252631578,
-      "loot_per_kill_micros": 223854940,
+      "loot_per_kill_micros": 390216340,
       "tier": 3
     },
     "oteryn:creature.diamond_servant": {
       "kills_per_hour_micros": 157377049,
-      "loot_per_kill_micros": 148438020,
+      "loot_per_kill_micros": 166869400,
       "tier": 2
     },
     "oteryn:creature.diamond_servant_replica": {
       "kills_per_hour_micros": 239004149,
-      "loot_per_kill_micros": 276922034,
+      "loot_per_kill_micros": 210244764,
       "tier": 3
     },
     "oteryn:creature.dire_penguin": {
       "kills_per_hour_micros": 800000000,
-      "loot_per_kill_micros": 20841602,
+      "loot_per_kill_micros": 22952002,
       "tier": 2
     },
     "oteryn:creature.diremaw": {
@@ -952,7 +952,7 @@
     },
     "oteryn:creature.distorted_phantom": {
       "kills_per_hour_micros": 18402555,
-      "loot_per_kill_micros": 7174436400,
+      "loot_per_kill_micros": 7586257575,
       "tier": 4
     },
     "oteryn:creature.doom_deer": {
@@ -967,72 +967,72 @@
     },
     "oteryn:creature.dragolisk": {
       "kills_per_hour_micros": 49698015,
-      "loot_per_kill_micros": 1939514295,
+      "loot_per_kill_micros": 1965926808,
       "tier": 3
     },
     "oteryn:creature.dragon": {
       "kills_per_hour_micros": 151181102,
-      "loot_per_kill_micros": 111089696,
+      "loot_per_kill_micros": 175055545,
       "tier": 2
     },
     "oteryn:creature.dragon_hatchling": {
       "kills_per_hour_micros": 446511627,
-      "loot_per_kill_micros": 27940936,
+      "loot_per_kill_micros": 28026599,
       "tier": 2
     },
     "oteryn:creature.dragon_lord": {
       "kills_per_hour_micros": 249350649,
-      "loot_per_kill_micros": 244595902,
+      "loot_per_kill_micros": 364536110,
       "tier": 3
     },
     "oteryn:creature.dragon_lord_hatchling": {
       "kills_per_hour_micros": 204255319,
-      "loot_per_kill_micros": 67088898,
+      "loot_per_kill_micros": 67171928,
       "tier": 2
     },
     "oteryn:creature.dragonling": {
       "kills_per_hour_micros": 187012987,
-      "loot_per_kill_micros": 110236590,
+      "loot_per_kill_micros": 128952810,
       "tier": 3
     },
     "oteryn:creature.draken_abomination": {
       "kills_per_hour_micros": 77419354,
-      "loot_per_kill_micros": 1351646300,
+      "loot_per_kill_micros": 1438300810,
       "tier": 3
     },
     "oteryn:creature.draken_elite": {
       "kills_per_hour_micros": 76089828,
-      "loot_per_kill_micros": 1914389532,
+      "loot_per_kill_micros": 1947487826,
       "tier": 3
     },
     "oteryn:creature.draken_spellweaver": {
       "kills_per_hour_micros": 112941176,
-      "loot_per_kill_micros": 893826433,
+      "loot_per_kill_micros": 945345308,
       "tier": 3
     },
     "oteryn:creature.draken_warmaster": {
       "kills_per_hour_micros": 108067542,
-      "loot_per_kill_micros": 903231639,
+      "loot_per_kill_micros": 1073024539,
       "tier": 3
     },
     "oteryn:creature.draptor": {
       "kills_per_hour_micros": 190099009,
-      "loot_per_kill_micros": 500650000,
+      "loot_per_kill_micros": 568153556,
       "tier": 3
     },
     "oteryn:creature.dread_intruder": {
       "kills_per_hour_micros": 98799313,
-      "loot_per_kill_micros": 1135216735,
+      "loot_per_kill_micros": 1169460508,
       "tier": 3
     },
     "oteryn:creature.drillworm": {
       "kills_per_hour_micros": 309677419,
-      "loot_per_kill_micros": 298736185,
+      "loot_per_kill_micros": 301159685,
       "tier": 3
     },
     "oteryn:creature.druid_s_apparition": {
       "kills_per_hour_micros": 30267997,
-      "loot_per_kill_micros": 6886549000,
+      "loot_per_kill_micros": 7330329998,
       "tier": 5
     },
     "oteryn:creature.dryad": {
@@ -1047,17 +1047,17 @@
     },
     "oteryn:creature.dwarf": {
       "kills_per_hour_micros": 12734910,
-      "loot_per_kill_micros": 22733892,
+      "loot_per_kill_micros": 22839592,
       "tier": 1
     },
     "oteryn:creature.dwarf_geomancer": {
       "kills_per_hour_micros": 439694656,
-      "loot_per_kill_micros": 49115957,
+      "loot_per_kill_micros": 54623257,
       "tier": 2
     },
     "oteryn:creature.dwarf_guard": {
       "kills_per_hour_micros": 468292682,
-      "loot_per_kill_micros": 34586412,
+      "loot_per_kill_micros": 34853722,
       "tier": 2
     },
     "oteryn:creature.dwarf_henchman": {
@@ -1067,52 +1067,52 @@
     },
     "oteryn:creature.dwarf_soldier": {
       "kills_per_hour_micros": 1965736,
-      "loot_per_kill_micros": 22803497,
+      "loot_per_kill_micros": 22916897,
       "tier": 1
     },
     "oteryn:creature.dworc_fleshhunter": {
       "kills_per_hour_micros": 53185595,
-      "loot_per_kill_micros": 11124900,
+      "loot_per_kill_micros": 12105600,
       "tier": 1
     },
     "oteryn:creature.dworc_shadowstalker": {
       "kills_per_hour_micros": 53382761,
-      "loot_per_kill_micros": 1984248145,
+      "loot_per_kill_micros": 1985103145,
       "tier": 4
     },
     "oteryn:creature.dworc_venomsniper": {
       "kills_per_hour_micros": 56304985,
-      "loot_per_kill_micros": 9106544,
+      "loot_per_kill_micros": 9880424,
       "tier": 1
     },
     "oteryn:creature.dworc_voodoomaster": {
       "kills_per_hour_micros": 56304985,
-      "loot_per_kill_micros": 10709163,
+      "loot_per_kill_micros": 11404693,
       "tier": 1
     },
     "oteryn:creature.earth_elemental": {
       "kills_per_hour_micros": 132413793,
-      "loot_per_kill_micros": 56481110,
+      "loot_per_kill_micros": 57858441,
       "tier": 2
     },
     "oteryn:creature.efreet": {
       "kills_per_hour_micros": 285148514,
-      "loot_per_kill_micros": 100659720,
+      "loot_per_kill_micros": 115554360,
       "tier": 2
     },
     "oteryn:creature.elder_bonelord": {
       "kills_per_hour_micros": 349090909,
-      "loot_per_kill_micros": 109956612,
+      "loot_per_kill_micros": 111256589,
       "tier": 2
     },
     "oteryn:creature.elder_mummy": {
       "kills_per_hour_micros": 160445682,
-      "loot_per_kill_micros": 151995431,
+      "loot_per_kill_micros": 157076351,
       "tier": 2
     },
     "oteryn:creature.elder_wyrm": {
       "kills_per_hour_micros": 167441860,
-      "loot_per_kill_micros": 493942515,
+      "loot_per_kill_micros": 578838698,
       "tier": 3
     },
     "oteryn:creature.elephant": {
@@ -1127,12 +1127,12 @@
     },
     "oteryn:creature.elf_arcanist": {
       "kills_per_hour_micros": 677647058,
-      "loot_per_kill_micros": 24970775,
+      "loot_per_kill_micros": 51191956,
       "tier": 2
     },
     "oteryn:creature.elf_overseer": {
       "kills_per_hour_micros": 344910179,
-      "loot_per_kill_micros": 75535928,
+      "loot_per_kill_micros": 103885177,
       "tier": 2
     },
     "oteryn:creature.elf_scout": {
@@ -1142,57 +1142,57 @@
     },
     "oteryn:creature.emerald_damselfly": {
       "kills_per_hour_micros": 21444527,
-      "loot_per_kill_micros": 14255526,
+      "loot_per_kill_micros": 15542331,
       "tier": 1
     },
     "oteryn:creature.emerald_tortoise": {
       "kills_per_hour_micros": 15278514,
-      "loot_per_kill_micros": 4154871550,
+      "loot_per_kill_micros": 4168315405,
       "tier": 4
     },
     "oteryn:creature.energetic_book": {
       "kills_per_hour_micros": 28713858,
-      "loot_per_kill_micros": 4480490280,
+      "loot_per_kill_micros": 4712059420,
       "tier": 4
     },
     "oteryn:creature.energuardian_of_tales": {
       "kills_per_hour_micros": 38196286,
-      "loot_per_kill_micros": 2361500390,
+      "loot_per_kill_micros": 2571011390,
       "tier": 4
     },
     "oteryn:creature.energy_elemental": {
       "kills_per_hour_micros": 214925373,
-      "loot_per_kill_micros": 106927040,
+      "loot_per_kill_micros": 162193827,
       "tier": 2
     },
     "oteryn:creature.enfeebled_silencer": {
       "kills_per_hour_micros": 408510638,
-      "loot_per_kill_micros": 269135770,
+      "loot_per_kill_micros": 663041212,
       "tier": 3
     },
     "oteryn:creature.enlightened_of_the_cult": {
       "kills_per_hour_micros": 200696864,
-      "loot_per_kill_micros": 98858034,
+      "loot_per_kill_micros": 134107530,
       "tier": 2
     },
     "oteryn:creature.enraged_crystal_golem": {
       "kills_per_hour_micros": 170919881,
-      "loot_per_kill_micros": 137406000,
+      "loot_per_kill_micros": 154717350,
       "tier": 2
     },
     "oteryn:creature.enslaved_dwarf": {
       "kills_per_hour_micros": 123605150,
-      "loot_per_kill_micros": 694369287,
+      "loot_per_kill_micros": 952848179,
       "tier": 3
     },
     "oteryn:creature.eternal_guardian": {
       "kills_per_hour_micros": 143283582,
-      "loot_per_kill_micros": 472987567,
+      "loot_per_kill_micros": 536067571,
       "tier": 3
     },
     "oteryn:creature.evil_prospector": {
       "kills_per_hour_micros": 20884699,
-      "loot_per_kill_micros": 758696175,
+      "loot_per_kill_micros": 3104117105,
       "tier": 4
     },
     "oteryn:creature.evil_sheep": {
@@ -1207,57 +1207,57 @@
     },
     "oteryn:creature.execowtioner": {
       "kills_per_hour_micros": 121775898,
-      "loot_per_kill_micros": 436611280,
+      "loot_per_kill_micros": 690695379,
       "tier": 3
     },
     "oteryn:creature.exotic_bat": {
       "kills_per_hour_micros": 303157894,
-      "loot_per_kill_micros": 427677600,
+      "loot_per_kill_micros": 453871183,
       "tier": 3
     },
     "oteryn:creature.exotic_cave_spider": {
       "kills_per_hour_micros": 243037974,
-      "loot_per_kill_micros": 315711500,
+      "loot_per_kill_micros": 325401050,
       "tier": 3
     },
     "oteryn:creature.eyeless_devourer": {
       "kills_per_hour_micros": 58358662,
-      "loot_per_kill_micros": 4114463000,
+      "loot_per_kill_micros": 4434727006,
       "tier": 4
     },
     "oteryn:creature.falcon_knight": {
       "kills_per_hour_micros": 36112852,
-      "loot_per_kill_micros": 1756809630,
+      "loot_per_kill_micros": 2132632984,
       "tier": 4
     },
     "oteryn:creature.falcon_paladin": {
       "kills_per_hour_micros": 54700854,
-      "loot_per_kill_micros": 2546886265,
+      "loot_per_kill_micros": 2666282152,
       "tier": 4
     },
     "oteryn:creature.faun": {
       "kills_per_hour_micros": 107462686,
-      "loot_per_kill_micros": 378429403,
+      "loot_per_kill_micros": 431079329,
       "tier": 2
     },
     "oteryn:creature.feral_sphinx": {
       "kills_per_hour_micros": 45933014,
-      "loot_per_kill_micros": 1184407625,
+      "loot_per_kill_micros": 1722143525,
       "tier": 4
     },
     "oteryn:creature.feral_werecrocodile": {
       "kills_per_hour_micros": 63227222,
-      "loot_per_kill_micros": 2201985106,
+      "loot_per_kill_micros": 2267471136,
       "tier": 4
     },
     "oteryn:creature.feverish_citizen": {
       "kills_per_hour_micros": 0,
-      "loot_per_kill_micros": 5876144,
+      "loot_per_kill_micros": 5924552,
       "tier": 1
     },
     "oteryn:creature.feversleep": {
       "kills_per_hour_micros": 78367346,
-      "loot_per_kill_micros": 1321219400,
+      "loot_per_kill_micros": 1524131472,
       "tier": 4
     },
     "oteryn:creature.filth_toad": {
@@ -1267,7 +1267,7 @@
     },
     "oteryn:creature.fire_devil": {
       "kills_per_hour_micros": 720000000,
-      "loot_per_kill_micros": 18262480,
+      "loot_per_kill_micros": 31472780,
       "tier": 2
     },
     "oteryn:creature.fire_elemental": {
@@ -1282,12 +1282,12 @@
     },
     "oteryn:creature.flimsy_lost_soul": {
       "kills_per_hour_micros": 54186265,
-      "loot_per_kill_micros": 536870940,
+      "loot_per_kill_micros": 1250844440,
       "tier": 3
     },
     "oteryn:creature.floating_savant": {
       "kills_per_hour_micros": 67685076,
-      "loot_per_kill_micros": 3467903630,
+      "loot_per_kill_micros": 3468263630,
       "tier": 4
     },
     "oteryn:creature.flying_book": {
@@ -1297,7 +1297,7 @@
     },
     "oteryn:creature.foam_stalker": {
       "kills_per_hour_micros": 91283676,
-      "loot_per_kill_micros": 3884221351,
+      "loot_per_kill_micros": 4023923037,
       "tier": 3
     },
     "oteryn:creature.forest_fury": {
@@ -1312,37 +1312,37 @@
     },
     "oteryn:creature.frazzlemaw": {
       "kills_per_hour_micros": 100699300,
-      "loot_per_kill_micros": 1241628501,
+      "loot_per_kill_micros": 1397555584,
       "tier": 3
     },
     "oteryn:creature.freakish_lost_soul": {
       "kills_per_hour_micros": 29968782,
-      "loot_per_kill_micros": 1290722960,
+      "loot_per_kill_micros": 1353588960,
       "tier": 4
     },
     "oteryn:creature.frost_dragon": {
       "kills_per_hour_micros": 243037974,
-      "loot_per_kill_micros": 241321687,
+      "loot_per_kill_micros": 334041622,
       "tier": 3
     },
     "oteryn:creature.frost_dragon_hatchling": {
       "kills_per_hour_micros": 197260273,
-      "loot_per_kill_micros": 59339896,
+      "loot_per_kill_micros": 59434263,
       "tier": 2
     },
     "oteryn:creature.frost_flower_asura": {
       "kills_per_hour_micros": 139805825,
-      "loot_per_kill_micros": 1120546621,
+      "loot_per_kill_micros": 1305358928,
       "tier": 3
     },
     "oteryn:creature.frost_giant": {
       "kills_per_hour_micros": 543396226,
-      "loot_per_kill_micros": 40522686,
+      "loot_per_kill_micros": 41147852,
       "tier": 2
     },
     "oteryn:creature.frost_giantess": {
       "kills_per_hour_micros": 553846153,
-      "loot_per_kill_micros": 39456301,
+      "loot_per_kill_micros": 40248396,
       "tier": 2
     },
     "oteryn:creature.frost_troll": {
@@ -1357,22 +1357,22 @@
     },
     "oteryn:creature.furious_troll": {
       "kills_per_hour_micros": 626086956,
-      "loot_per_kill_micros": 79589700,
+      "loot_per_kill_micros": 85306330,
       "tier": 2
     },
     "oteryn:creature.fury": {
       "kills_per_hour_micros": 136492890,
-      "loot_per_kill_micros": 946588200,
+      "loot_per_kill_micros": 1367460100,
       "tier": 3
     },
     "oteryn:creature.gang_member": {
       "kills_per_hour_micros": 0,
-      "loot_per_kill_micros": 12545655,
+      "loot_per_kill_micros": 13505555,
       "tier": 1
     },
     "oteryn:creature.gargoyle": {
       "kills_per_hour_micros": 439694656,
-      "loot_per_kill_micros": 35673388,
+      "loot_per_kill_micros": 37415061,
       "tier": 2
     },
     "oteryn:creature.gazer": {
@@ -1382,17 +1382,17 @@
     },
     "oteryn:creature.gazer_spectre": {
       "kills_per_hour_micros": 13271889,
-      "loot_per_kill_micros": 998392850,
+      "loot_per_kill_micros": 1109562350,
       "tier": 3
     },
     "oteryn:creature.ghastly_dragon": {
       "kills_per_hour_micros": 70761670,
-      "loot_per_kill_micros": 2928923405,
+      "loot_per_kill_micros": 3199532453,
       "tier": 3
     },
     "oteryn:creature.ghost": {
       "kills_per_hour_micros": 0,
-      "loot_per_kill_micros": 18736513,
+      "loot_per_kill_micros": 26109810,
       "tier": 2
     },
     "oteryn:creature.ghost_wolf": {
@@ -1402,17 +1402,17 @@
     },
     "oteryn:creature.ghoul": {
       "kills_per_hour_micros": 2628336,
-      "loot_per_kill_micros": 21717459,
+      "loot_per_kill_micros": 21902186,
       "tier": 1
     },
     "oteryn:creature.ghoulish_hyaena": {
       "kills_per_hour_micros": 414388489,
-      "loot_per_kill_micros": 41826382,
+      "loot_per_kill_micros": 45077020,
       "tier": 2
     },
     "oteryn:creature.giant_spider": {
       "kills_per_hour_micros": 139805825,
-      "loot_per_kill_micros": 208924109,
+      "loot_per_kill_micros": 269117097,
       "tier": 2
     },
     "oteryn:creature.gingerbread_man": {
@@ -1422,7 +1422,7 @@
     },
     "oteryn:creature.girtablilu_warrior": {
       "kills_per_hour_micros": 57715430,
-      "loot_per_kill_micros": 3864321340,
+      "loot_per_kill_micros": 4063076137,
       "tier": 4
     },
     "oteryn:creature.gladiator": {
@@ -1432,7 +1432,7 @@
     },
     "oteryn:creature.gloom_maw": {
       "kills_per_hour_micros": 56748768,
-      "loot_per_kill_micros": 1893926585,
+      "loot_per_kill_micros": 1918647110,
       "tier": 4
     },
     "oteryn:creature.gloom_wolf": {
@@ -1442,27 +1442,27 @@
     },
     "oteryn:creature.glooth_anemone": {
       "kills_per_hour_micros": 200696864,
-      "loot_per_kill_micros": 566167955,
+      "loot_per_kill_micros": 637245721,
       "tier": 3
     },
     "oteryn:creature.glooth_bandit": {
       "kills_per_hour_micros": 154423592,
-      "loot_per_kill_micros": 551351325,
+      "loot_per_kill_micros": 595533525,
       "tier": 3
     },
     "oteryn:creature.glooth_blob": {
       "kills_per_hour_micros": 216541353,
-      "loot_per_kill_micros": 99264175,
+      "loot_per_kill_micros": 117908800,
       "tier": 2
     },
     "oteryn:creature.glooth_brigand": {
       "kills_per_hour_micros": 176146788,
-      "loot_per_kill_micros": 599398400,
+      "loot_per_kill_micros": 623337414,
       "tier": 3
     },
     "oteryn:creature.glooth_golem": {
       "kills_per_hour_micros": 161797752,
-      "loot_per_kill_micros": 748164125,
+      "loot_per_kill_micros": 813685389,
       "tier": 3
     },
     "oteryn:creature.gnarlhound": {
@@ -1472,37 +1472,37 @@
     },
     "oteryn:creature.goblin": {
       "kills_per_hour_micros": 37919684,
-      "loot_per_kill_micros": 5001247,
+      "loot_per_kill_micros": 5316731,
       "tier": 1
     },
     "oteryn:creature.goblin_assassin": {
       "kills_per_hour_micros": 7607977,
-      "loot_per_kill_micros": 5995926,
+      "loot_per_kill_micros": 6333489,
       "tier": 1
     },
     "oteryn:creature.goblin_leader": {
       "kills_per_hour_micros": 37919684,
-      "loot_per_kill_micros": 6386681,
+      "loot_per_kill_micros": 6501398,
       "tier": 1
     },
     "oteryn:creature.goblin_scavenger": {
       "kills_per_hour_micros": 9335494,
-      "loot_per_kill_micros": 6062283,
+      "loot_per_kill_micros": 6563121,
       "tier": 1
     },
     "oteryn:creature.goggle_cake": {
       "kills_per_hour_micros": 167441860,
-      "loot_per_kill_micros": 1054309141,
+      "loot_per_kill_micros": 1082445472,
       "tier": 3
     },
     "oteryn:creature.golden_servant": {
       "kills_per_hour_micros": 276923076,
-      "loot_per_kill_micros": 73921400,
+      "loot_per_kill_micros": 75700188,
       "tier": 2
     },
     "oteryn:creature.golden_servant_replica": {
       "kills_per_hour_micros": 235102040,
-      "loot_per_kill_micros": 156928544,
+      "loot_per_kill_micros": 118335305,
       "tier": 3
     },
     "oteryn:creature.goldhanded_cultist": {
@@ -1517,27 +1517,27 @@
     },
     "oteryn:creature.gore_horn": {
       "kills_per_hour_micros": 23733003,
-      "loot_per_kill_micros": 3677107700,
+      "loot_per_kill_micros": 3788513141,
       "tier": 4
     },
     "oteryn:creature.gorerilla": {
       "kills_per_hour_micros": 20697089,
-      "loot_per_kill_micros": 3549427214,
+      "loot_per_kill_micros": 3580109682,
       "tier": 4
     },
     "oteryn:creature.gorger_inferniarch": {
-      "kills_per_hour_micros": 61016949,
-      "loot_per_kill_micros": 1479271400,
+      "kills_per_hour_micros": 52892561,
+      "loot_per_kill_micros": 1482043200,
       "tier": 4
     },
     "oteryn:creature.gozzler": {
       "kills_per_hour_micros": 632967032,
-      "loot_per_kill_micros": 44604006,
+      "loot_per_kill_micros": 47490111,
       "tier": 2
     },
     "oteryn:creature.grave_guard": {
       "kills_per_hour_micros": 200696864,
-      "loot_per_kill_micros": 104312975,
+      "loot_per_kill_micros": 111026386,
       "tier": 2
     },
     "oteryn:creature.grave_robber": {
@@ -1547,22 +1547,22 @@
     },
     "oteryn:creature.gravedigger": {
       "kills_per_hour_micros": 80446927,
-      "loot_per_kill_micros": 201738425,
+      "loot_per_kill_micros": 379341683,
       "tier": 2
     },
     "oteryn:creature.green_djinn": {
       "kills_per_hour_micros": 391836734,
-      "loot_per_kill_micros": 53799955,
+      "loot_per_kill_micros": 54071283,
       "tier": 2
     },
     "oteryn:creature.grim_reaper": {
       "kills_per_hour_micros": 116599190,
-      "loot_per_kill_micros": 522921170,
+      "loot_per_kill_micros": 587516072,
       "tier": 4
     },
     "oteryn:creature.grimeleech": {
       "kills_per_hour_micros": 60062565,
-      "loot_per_kill_micros": 2976450166,
+      "loot_per_kill_micros": 3481848362,
       "tier": 4
     },
     "oteryn:creature.grynch_clan_goblin": {
@@ -1577,27 +1577,27 @@
     },
     "oteryn:creature.guardian_of_tales": {
       "kills_per_hour_micros": 35932626,
-      "loot_per_kill_micros": 4048363395,
+      "loot_per_kill_micros": 4663050395,
       "tier": 4
     },
     "oteryn:creature.guzzlemaw": {
       "kills_per_hour_micros": 77732793,
-      "loot_per_kill_micros": 1069937129,
+      "loot_per_kill_micros": 1244804970,
       "tier": 4
     },
     "oteryn:creature.hand_of_cursed_fate": {
       "kills_per_hour_micros": 88343558,
-      "loot_per_kill_micros": 1196957135,
+      "loot_per_kill_micros": 2016082005,
       "tier": 4
     },
     "oteryn:creature.harpy": {
       "kills_per_hour_micros": 75491480,
-      "loot_per_kill_micros": 2081156000,
+      "loot_per_kill_micros": 2202469000,
       "tier": 4
     },
     "oteryn:creature.haunted_dragon": {
       "kills_per_hour_micros": 86616541,
-      "loot_per_kill_micros": 1444539130,
+      "loot_per_kill_micros": 1532079671,
       "tier": 4
     },
     "oteryn:creature.haunted_hunter": {
@@ -1607,47 +1607,47 @@
     },
     "oteryn:creature.haunted_treeling": {
       "kills_per_hour_micros": 400000000,
-      "loot_per_kill_micros": 55178353,
+      "loot_per_kill_micros": 57073909,
       "tier": 2
     },
     "oteryn:creature.hawk_hopper": {
       "kills_per_hour_micros": 215730337,
-      "loot_per_kill_micros": 885065500,
+      "loot_per_kill_micros": 925261546,
       "tier": 3
     },
     "oteryn:creature.headpecker": {
       "kills_per_hour_micros": 31929046,
-      "loot_per_kill_micros": 3976924464,
+      "loot_per_kill_micros": 4147194426,
       "tier": 4
     },
     "oteryn:creature.headwalker": {
       "kills_per_hour_micros": 182278481,
-      "loot_per_kill_micros": 747765387,
+      "loot_per_kill_micros": 750691642,
       "tier": 3
     },
     "oteryn:creature.hellfire_fighter": {
       "kills_per_hour_micros": 61081654,
-      "loot_per_kill_micros": 538895475,
+      "loot_per_kill_micros": 966871075,
       "tier": 3
     },
     "oteryn:creature.hellflayer": {
       "kills_per_hour_micros": 42603550,
-      "loot_per_kill_micros": 3126696552,
+      "loot_per_kill_micros": 3257902478,
       "tier": 4
     },
     "oteryn:creature.hellhound": {
       "kills_per_hour_micros": 73751600,
-      "loot_per_kill_micros": 2113193155,
+      "loot_per_kill_micros": 3127904962,
       "tier": 4
     },
     "oteryn:creature.hellhunter_inferniarch": {
-      "kills_per_hour_micros": 45786963,
-      "loot_per_kill_micros": 2078074960,
+      "kills_per_hour_micros": 39560439,
+      "loot_per_kill_micros": 2098560710,
       "tier": 4
     },
     "oteryn:creature.hellspawn": {
       "kills_per_hour_micros": 120754716,
-      "loot_per_kill_micros": 371370754,
+      "loot_per_kill_micros": 599042564,
       "tier": 3
     },
     "oteryn:creature.herald_of_gloom": {
@@ -1657,7 +1657,7 @@
     },
     "oteryn:creature.hero": {
       "kills_per_hour_micros": 300000000,
-      "loot_per_kill_micros": 95812710,
+      "loot_per_kill_micros": 296835876,
       "tier": 3
     },
     "oteryn:creature.hibernal_moth": {
@@ -1667,27 +1667,27 @@
     },
     "oteryn:creature.hideous_fungus": {
       "kills_per_hour_micros": 107262569,
-      "loot_per_kill_micros": 929303370,
+      "loot_per_kill_micros": 997897674,
       "tier": 3
     },
     "oteryn:creature.high_voltage_elemental": {
       "kills_per_hour_micros": 218181818,
-      "loot_per_kill_micros": 271618250,
+      "loot_per_kill_micros": 313698432,
       "tier": 3
     },
     "oteryn:creature.hive_overseer": {
       "kills_per_hour_micros": 51938683,
-      "loot_per_kill_micros": 3310631715,
+      "loot_per_kill_micros": 3335779744,
       "tier": 4
     },
     "oteryn:creature.honey_elemental": {
       "kills_per_hour_micros": 139130434,
-      "loot_per_kill_micros": 643739330,
+      "loot_per_kill_micros": 665265416,
       "tier": 3
     },
     "oteryn:creature.honour_guard": {
       "kills_per_hour_micros": 12464834,
-      "loot_per_kill_micros": 17096978,
+      "loot_per_kill_micros": 19091838,
       "tier": 1
     },
     "oteryn:creature.hot_dog": {
@@ -1697,22 +1697,22 @@
     },
     "oteryn:creature.hulking_carnisylvan": {
       "kills_per_hour_micros": 53283996,
-      "loot_per_kill_micros": 2655965840,
+      "loot_per_kill_micros": 2796833192,
       "tier": 3
     },
     "oteryn:creature.hulking_prehemoth": {
       "kills_per_hour_micros": 21719457,
-      "loot_per_kill_micros": 4611243000,
+      "loot_per_kill_micros": 4670806923,
       "tier": 4
     },
     "oteryn:creature.humongous_fungus": {
       "kills_per_hour_micros": 142222222,
-      "loot_per_kill_micros": 877093180,
+      "loot_per_kill_micros": 1002028906,
       "tier": 3
     },
     "oteryn:creature.hunter": {
       "kills_per_hour_micros": 1028571428,
-      "loot_per_kill_micros": 36311460,
+      "loot_per_kill_micros": 59722667,
       "tier": 2
     },
     "oteryn:creature.hyaena": {
@@ -1722,42 +1722,42 @@
     },
     "oteryn:creature.hydra": {
       "kills_per_hour_micros": 219847328,
-      "loot_per_kill_micros": 320350867,
+      "loot_per_kill_micros": 504430870,
       "tier": 3
     },
     "oteryn:creature.ice_dragon": {
       "kills_per_hour_micros": 199307958,
-      "loot_per_kill_micros": 525312770,
+      "loot_per_kill_micros": 598723737,
       "tier": 3
     },
     "oteryn:creature.ice_golem": {
       "kills_per_hour_micros": 254867256,
-      "loot_per_kill_micros": 133730130,
+      "loot_per_kill_micros": 139806256,
       "tier": 2
     },
     "oteryn:creature.ice_witch": {
       "kills_per_hour_micros": 162711864,
-      "loot_per_kill_micros": 74937870,
+      "loot_per_kill_micros": 75947694,
       "tier": 2
     },
     "oteryn:creature.icecold_book": {
       "kills_per_hour_micros": 25363276,
-      "loot_per_kill_micros": 6231199510,
+      "loot_per_kill_micros": 6701832238,
       "tier": 4
     },
     "oteryn:creature.iceplume_strider": {
       "kills_per_hour_micros": 61081654,
-      "loot_per_kill_micros": 1930662300,
+      "loot_per_kill_micros": 2070642800,
       "tier": 4
     },
     "oteryn:creature.iks_ahpututu": {
       "kills_per_hour_micros": 303157894,
-      "loot_per_kill_micros": 657928050,
+      "loot_per_kill_micros": 675368700,
       "tier": 3
     },
     "oteryn:creature.iks_aucar": {
       "kills_per_hour_micros": 301570680,
-      "loot_per_kill_micros": 512914075,
+      "loot_per_kill_micros": 552311154,
       "tier": 3
     },
     "oteryn:creature.iks_chuka": {
@@ -1767,12 +1767,12 @@
     },
     "oteryn:creature.iks_pututu": {
       "kills_per_hour_micros": 386577181,
-      "loot_per_kill_micros": 678504327,
+      "loot_per_kill_micros": 681250821,
       "tier": 3
     },
     "oteryn:creature.iks_yapunac": {
-      "kills_per_hour_micros": 124945770,
-      "loot_per_kill_micros": 1094367980,
+      "kills_per_hour_micros": 132413793,
+      "loot_per_kill_micros": 1105366055,
       "tier": 3
     },
     "oteryn:creature.infected_weeper": {
@@ -1782,7 +1782,7 @@
     },
     "oteryn:creature.infernal_demon": {
       "kills_per_hour_micros": 8275862,
-      "loot_per_kill_micros": 6998294800,
+      "loot_per_kill_micros": 7537197173,
       "tier": 4
     },
     "oteryn:creature.infernal_frog": {
@@ -1792,37 +1792,37 @@
     },
     "oteryn:creature.infernal_phantom": {
       "kills_per_hour_micros": 18402555,
-      "loot_per_kill_micros": 5500294180,
+      "loot_per_kill_micros": 7426079562,
       "tier": 4
     },
     "oteryn:creature.infernalist": {
       "kills_per_hour_micros": 150000000,
-      "loot_per_kill_micros": 217140550,
+      "loot_per_kill_micros": 629669379,
       "tier": 3
     },
     "oteryn:creature.infernoid_blob": {
       "kills_per_hour_micros": 1476923076,
-      "loot_per_kill_micros": 26540000,
+      "loot_per_kill_micros": 32615000,
       "tier": 2
     },
     "oteryn:creature.infernoid_hound": {
       "kills_per_hour_micros": 1476923076,
-      "loot_per_kill_micros": 20950000,
+      "loot_per_kill_micros": 26425000,
       "tier": 2
     },
     "oteryn:creature.infernoid_soul": {
       "kills_per_hour_micros": 1309090909,
-      "loot_per_kill_micros": 24790000,
+      "loot_per_kill_micros": 30890000,
       "tier": 2
     },
     "oteryn:creature.infernoid_spiritual": {
       "kills_per_hour_micros": 1280000000,
-      "loot_per_kill_micros": 24790000,
+      "loot_per_kill_micros": 32395000,
       "tier": 2
     },
     "oteryn:creature.ink_blob": {
       "kills_per_hour_micros": 61016949,
-      "loot_per_kill_micros": 6475051200,
+      "loot_per_kill_micros": 6546583200,
       "tier": 4
     },
     "oteryn:creature.ink_splash": {
@@ -1832,7 +1832,7 @@
     },
     "oteryn:creature.insane_siren": {
       "kills_per_hour_micros": 93354943,
-      "loot_per_kill_micros": 886226820,
+      "loot_per_kill_micros": 1305914764,
       "tier": 4
     },
     "oteryn:creature.insect_swarm": {
@@ -1842,67 +1842,67 @@
     },
     "oteryn:creature.insectoid_scout": {
       "kills_per_hour_micros": 593814432,
-      "loot_per_kill_micros": 37417556,
+      "loot_per_kill_micros": 37565156,
       "tier": 2
     },
     "oteryn:creature.insectoid_worker": {
       "kills_per_hour_micros": 160445682,
-      "loot_per_kill_micros": 138568790,
+      "loot_per_kill_micros": 139400770,
       "tier": 2
     },
     "oteryn:creature.instable_breach_brood": {
       "kills_per_hour_micros": 213333333,
-      "loot_per_kill_micros": 332078449,
+      "loot_per_kill_micros": 342592467,
       "tier": 3
     },
     "oteryn:creature.instable_sparkion": {
       "kills_per_hour_micros": 236065573,
-      "loot_per_kill_micros": 368389963,
+      "loot_per_kill_micros": 388603211,
       "tier": 3
     },
     "oteryn:creature.iron_servant": {
       "kills_per_hour_micros": 464516129,
-      "loot_per_kill_micros": 51843843,
+      "loot_per_kill_micros": 52182449,
       "tier": 2
     },
     "oteryn:creature.iron_servant_replica": {
       "kills_per_hour_micros": 142928039,
-      "loot_per_kill_micros": 105681092,
+      "loot_per_kill_micros": 106053885,
       "tier": 2
     },
     "oteryn:creature.ironblight": {
       "kills_per_hour_micros": 68735083,
-      "loot_per_kill_micros": 1745421600,
+      "loot_per_kill_micros": 1906880543,
       "tier": 4
     },
     "oteryn:creature.island_troll": {
       "kills_per_hour_micros": 37919684,
-      "loot_per_kill_micros": 9820189,
+      "loot_per_kill_micros": 9875139,
       "tier": 1
     },
     "oteryn:creature.jaracal": {
       "kills_per_hour_micros": 121775898,
-      "loot_per_kill_micros": 847039088,
+      "loot_per_kill_micros": 852341099,
       "tier": 3
     },
     "oteryn:creature.juggernaut": {
       "kills_per_hour_micros": 20571428,
-      "loot_per_kill_micros": 3880184925,
+      "loot_per_kill_micros": 4513253499,
       "tier": 4
     },
     "oteryn:creature.jungle_moa": {
       "kills_per_hour_micros": 269158878,
-      "loot_per_kill_micros": 361758774,
+      "loot_per_kill_micros": 366950496,
       "tier": 3
     },
     "oteryn:creature.juvenile_bashmu": {
       "kills_per_hour_micros": 52079566,
-      "loot_per_kill_micros": 2346410495,
+      "loot_per_kill_micros": 2479013495,
       "tier": 3
     },
     "oteryn:creature.killer_caiman": {
-      "kills_per_hour_micros": 80785413,
-      "loot_per_kill_micros": 170322767,
+      "kills_per_hour_micros": 77628032,
+      "loot_per_kill_micros": 192854717,
       "tier": 2
     },
     "oteryn:creature.killer_rabbit": {
@@ -1912,22 +1912,22 @@
     },
     "oteryn:creature.knight_s_apparition": {
       "kills_per_hour_micros": 12612218,
-      "loot_per_kill_micros": 7228747246,
+      "loot_per_kill_micros": 7566636249,
       "tier": 5
     },
     "oteryn:creature.knowledge_elemental": {
       "kills_per_hour_micros": 52268602,
-      "loot_per_kill_micros": 3854771505,
+      "loot_per_kill_micros": 4451922770,
       "tier": 4
     },
     "oteryn:creature.kollos": {
       "kills_per_hour_micros": 121518987,
-      "loot_per_kill_micros": 969033875,
+      "loot_per_kill_micros": 993860950,
       "tier": 3
     },
     "oteryn:creature.kongra": {
       "kills_per_hour_micros": 453543307,
-      "loot_per_kill_micros": 33601394,
+      "loot_per_kill_micros": 34039518,
       "tier": 2
     },
     "oteryn:creature.lacewing_moth": {
@@ -1942,7 +1942,7 @@
     },
     "oteryn:creature.lamassu": {
       "kills_per_hour_micros": 54545454,
-      "loot_per_kill_micros": 1835041920,
+      "loot_per_kill_micros": 1851759720,
       "tier": 4
     },
     "oteryn:creature.lancer_beetle": {
@@ -1957,22 +1957,22 @@
     },
     "oteryn:creature.lava_golem": {
       "kills_per_hour_micros": 38528428,
-      "loot_per_kill_micros": 1637882396,
+      "loot_per_kill_micros": 2144324474,
       "tier": 4
     },
     "oteryn:creature.lava_lurker": {
       "kills_per_hour_micros": 72635561,
-      "loot_per_kill_micros": 51980250,
+      "loot_per_kill_micros": 52599000,
       "tier": 3
     },
     "oteryn:creature.lavafungus": {
       "kills_per_hour_micros": 70761670,
-      "loot_per_kill_micros": 3177674225,
+      "loot_per_kill_micros": 4120069225,
       "tier": 4
     },
     "oteryn:creature.lavaworm": {
       "kills_per_hour_micros": 71199011,
-      "loot_per_kill_micros": 4669830536,
+      "loot_per_kill_micros": 5168389200,
       "tier": 4
     },
     "oteryn:creature.leaf_golem": {
@@ -1982,12 +1982,12 @@
     },
     "oteryn:creature.lich": {
       "kills_per_hour_micros": 141523341,
-      "loot_per_kill_micros": 220450209,
+      "loot_per_kill_micros": 291409666,
       "tier": 2
     },
     "oteryn:creature.liodile": {
       "kills_per_hour_micros": 68085106,
-      "loot_per_kill_micros": 1970950780,
+      "loot_per_kill_micros": 2029945985,
       "tier": 4
     },
     "oteryn:creature.lion": {
@@ -1997,7 +1997,7 @@
     },
     "oteryn:creature.lion_hydra": {
       "kills_per_hour_micros": 156521739,
-      "loot_per_kill_micros": 774320563,
+      "loot_per_kill_micros": 823068563,
       "tier": 3
     },
     "oteryn:creature.little_corym_charlatan": {
@@ -2007,127 +2007,127 @@
     },
     "oteryn:creature.lizard_chosen": {
       "kills_per_hour_micros": 157377049,
-      "loot_per_kill_micros": 532794790,
+      "loot_per_kill_micros": 624101520,
       "tier": 3
     },
     "oteryn:creature.lizard_commander": {
       "kills_per_hour_micros": 900000000,
-      "loot_per_kill_micros": 36465000,
+      "loot_per_kill_micros": 88065000,
       "tier": 2
     },
     "oteryn:creature.lizard_dragon_priest": {
       "kills_per_hour_micros": 346987951,
-      "loot_per_kill_micros": 157200725,
+      "loot_per_kill_micros": 231716335,
       "tier": 3
     },
     "oteryn:creature.lizard_executioner": {
       "kills_per_hour_micros": 16961130,
-      "loot_per_kill_micros": 18935000,
+      "loot_per_kill_micros": 20465000,
       "tier": 1
     },
     "oteryn:creature.lizard_henchman": {
       "kills_per_hour_micros": 78260869,
-      "loot_per_kill_micros": 10575000,
+      "loot_per_kill_micros": 12105000,
       "tier": 1
     },
     "oteryn:creature.lizard_high_guard": {
       "kills_per_hour_micros": 260633484,
-      "loot_per_kill_micros": 250408170,
+      "loot_per_kill_micros": 341749975,
       "tier": 3
     },
     "oteryn:creature.lizard_legionnaire": {
       "kills_per_hour_micros": 340828402,
-      "loot_per_kill_micros": 183921360,
+      "loot_per_kill_micros": 186598104,
       "tier": 3
     },
     "oteryn:creature.lizard_magician": {
       "kills_per_hour_micros": 129729729,
-      "loot_per_kill_micros": 14565000,
+      "loot_per_kill_micros": 20355000,
       "tier": 1
     },
     "oteryn:creature.lizard_magistratus": {
       "kills_per_hour_micros": 85459940,
-      "loot_per_kill_micros": 254209123,
+      "loot_per_kill_micros": 259696721,
       "tier": 3
     },
     "oteryn:creature.lizard_noble": {
       "kills_per_hour_micros": 76089828,
-      "loot_per_kill_micros": 271337947,
+      "loot_per_kill_micros": 278787937,
       "tier": 3
     },
     "oteryn:creature.lizard_sentinel": {
       "kills_per_hour_micros": 600000000,
-      "loot_per_kill_micros": 62285702,
+      "loot_per_kill_micros": 67830704,
       "tier": 2
     },
     "oteryn:creature.lizard_snakecharmer": {
       "kills_per_hour_micros": 518918918,
-      "loot_per_kill_micros": 31958025,
+      "loot_per_kill_micros": 52134008,
       "tier": 2
     },
     "oteryn:creature.lizard_swordmaster": {
       "kills_per_hour_micros": 29090909,
-      "loot_per_kill_micros": 17800000,
+      "loot_per_kill_micros": 19330000,
       "tier": 1
     },
     "oteryn:creature.lizard_templar": {
       "kills_per_hour_micros": 369230769,
-      "loot_per_kill_micros": 44240595,
+      "loot_per_kill_micros": 44391895,
       "tier": 2
     },
     "oteryn:creature.lizard_zaogun": {
       "kills_per_hour_micros": 152380952,
-      "loot_per_kill_micros": 535234680,
+      "loot_per_kill_micros": 627579917,
       "tier": 3
     },
     "oteryn:creature.lost_basher": {
       "kills_per_hour_micros": 175075987,
-      "loot_per_kill_micros": 628892426,
+      "loot_per_kill_micros": 745479031,
       "tier": 3
     },
     "oteryn:creature.lost_berserker": {
       "kills_per_hour_micros": 57773319,
-      "loot_per_kill_micros": 959940155,
+      "loot_per_kill_micros": 1227220594,
       "tier": 3
     },
     "oteryn:creature.lost_exile": {
       "kills_per_hour_micros": 276923076,
-      "loot_per_kill_micros": 457864780,
+      "loot_per_kill_micros": 618835185,
       "tier": 3
     },
     "oteryn:creature.lost_husher": {
       "kills_per_hour_micros": 272985781,
-      "loot_per_kill_micros": 962906370,
+      "loot_per_kill_micros": 1080279497,
       "tier": 3
     },
     "oteryn:creature.lost_soul": {
       "kills_per_hour_micros": 87009063,
-      "loot_per_kill_micros": 1017639975,
+      "loot_per_kill_micros": 1277868435,
       "tier": 3
     },
     "oteryn:creature.lost_thrower": {
-      "kills_per_hour_micros": 250434782,
-      "loot_per_kill_micros": 389452040,
+      "kills_per_hour_micros": 245106382,
+      "loot_per_kill_micros": 407149947,
       "tier": 3
     },
     "oteryn:creature.lumbering_carnivor": {
       "kills_per_hour_micros": 144360902,
-      "loot_per_kill_micros": 591777304,
+      "loot_per_kill_micros": 785548304,
       "tier": 3
     },
     "oteryn:creature.mad_scientist": {
       "kills_per_hour_micros": 492307692,
-      "loot_per_kill_micros": 21758207,
+      "loot_per_kill_micros": 29598654,
       "tier": 2
     },
     "oteryn:creature.magma_crawler": {
       "kills_per_hour_micros": 80672268,
-      "loot_per_kill_micros": 992366700,
+      "loot_per_kill_micros": 1164158789,
       "tier": 3
     },
     "oteryn:creature.makara": {
       "kills_per_hour_micros": 105494505,
-      "loot_per_kill_micros": 1424363917,
+      "loot_per_kill_micros": 1168304892,
       "tier": 4
     },
     "oteryn:creature.mammoth": {
@@ -2142,22 +2142,22 @@
     },
     "oteryn:creature.manticore": {
       "kills_per_hour_micros": 56916996,
-      "loot_per_kill_micros": 1142667120,
+      "loot_per_kill_micros": 1243310768,
       "tier": 3
     },
     "oteryn:creature.mantosaurus": {
       "kills_per_hour_micros": 26543778,
-      "loot_per_kill_micros": 4203863650,
+      "loot_per_kill_micros": 4274097740,
       "tier": 4
     },
     "oteryn:creature.many_faces": {
       "kills_per_hour_micros": 13876174,
-      "loot_per_kill_micros": 7235239400,
+      "loot_per_kill_micros": 7546973420,
       "tier": 4
     },
     "oteryn:creature.marid": {
       "kills_per_hour_micros": 285148514,
-      "loot_per_kill_micros": 96507575,
+      "loot_per_kill_micros": 121709699,
       "tier": 2
     },
     "oteryn:creature.marsh_stalker": {
@@ -2167,52 +2167,52 @@
     },
     "oteryn:creature.massive_earth_elemental": {
       "kills_per_hour_micros": 265437788,
-      "loot_per_kill_micros": 143765330,
+      "loot_per_kill_micros": 156305240,
       "tier": 3
     },
     "oteryn:creature.massive_energy_elemental": {
       "kills_per_hour_micros": 71375464,
-      "loot_per_kill_micros": 132580000,
+      "loot_per_kill_micros": 175202342,
       "tier": 2
     },
     "oteryn:creature.massive_fire_elemental": {
       "kills_per_hour_micros": 130612244,
-      "loot_per_kill_micros": 157700650,
+      "loot_per_kill_micros": 266192650,
       "tier": 3
     },
     "oteryn:creature.massive_water_elemental": {
       "kills_per_hour_micros": 227667984,
-      "loot_per_kill_micros": 134840128,
+      "loot_per_kill_micros": 156739877,
       "tier": 3
     },
     "oteryn:creature.mean_lost_soul": {
       "kills_per_hour_micros": 47840531,
-      "loot_per_kill_micros": 785850090,
+      "loot_per_kill_micros": 1350719530,
       "tier": 4
     },
     "oteryn:creature.meandering_mushroom": {
       "kills_per_hour_micros": 20274551,
-      "loot_per_kill_micros": 5909864852,
+      "loot_per_kill_micros": 5979631852,
       "tier": 5
     },
     "oteryn:creature.medusa": {
       "kills_per_hour_micros": 106666666,
-      "loot_per_kill_micros": 971808950,
+      "loot_per_kill_micros": 1128140764,
       "tier": 3
     },
     "oteryn:creature.mega_dragon": {
       "kills_per_hour_micros": 62405200,
-      "loot_per_kill_micros": 2158013930,
+      "loot_per_kill_micros": 2189056177,
       "tier": 4
     },
     "oteryn:creature.menacing_carnivor": {
       "kills_per_hour_micros": 70415647,
-      "loot_per_kill_micros": 763032072,
+      "loot_per_kill_micros": 1083698339,
       "tier": 3
     },
     "oteryn:creature.mercurial_menace": {
       "kills_per_hour_micros": 22119815,
-      "loot_per_kill_micros": 4082074200,
+      "loot_per_kill_micros": 4243030200,
       "tier": 4
     },
     "oteryn:creature.mercury_blob": {
@@ -2222,22 +2222,22 @@
     },
     "oteryn:creature.merlkin": {
       "kills_per_hour_micros": 640000000,
-      "loot_per_kill_micros": 22985002,
+      "loot_per_kill_micros": 33998590,
       "tier": 2
     },
     "oteryn:creature.metal_gargoyle": {
       "kills_per_hour_micros": 175075987,
-      "loot_per_kill_micros": 394810797,
+      "loot_per_kill_micros": 484675640,
       "tier": 3
     },
     "oteryn:creature.midnight_asura": {
       "kills_per_hour_micros": 140487804,
-      "loot_per_kill_micros": 832061633,
+      "loot_per_kill_micros": 957566162,
       "tier": 3
     },
     "oteryn:creature.midnight_panther": {
       "kills_per_hour_micros": 119502074,
-      "loot_per_kill_micros": 53209451,
+      "loot_per_kill_micros": 454263504,
       "tier": 2
     },
     "oteryn:creature.midnight_spawn": {
@@ -2252,12 +2252,12 @@
     },
     "oteryn:creature.minotaur": {
       "kills_per_hour_micros": 0,
-      "loot_per_kill_micros": 35689485,
+      "loot_per_kill_micros": 35743885,
       "tier": 1
     },
     "oteryn:creature.minotaur_amazon": {
       "kills_per_hour_micros": 185209003,
-      "loot_per_kill_micros": 613008978,
+      "loot_per_kill_micros": 699895228,
       "tier": 3
     },
     "oteryn:creature.minotaur_archer": {
@@ -2267,37 +2267,37 @@
     },
     "oteryn:creature.minotaur_cult_follower": {
       "kills_per_hour_micros": 92903225,
-      "loot_per_kill_micros": 876644857,
+      "loot_per_kill_micros": 970882482,
       "tier": 2
     },
     "oteryn:creature.minotaur_cult_prophet": {
       "kills_per_hour_micros": 300000000,
-      "loot_per_kill_micros": 428762037,
+      "loot_per_kill_micros": 507897544,
       "tier": 3
     },
     "oteryn:creature.minotaur_cult_zealot": {
       "kills_per_hour_micros": 266666666,
-      "loot_per_kill_micros": 309724802,
+      "loot_per_kill_micros": 318541534,
       "tier": 3
     },
     "oteryn:creature.minotaur_guard": {
       "kills_per_hour_micros": 729113924,
-      "loot_per_kill_micros": 30160138,
+      "loot_per_kill_micros": 30698885,
       "tier": 2
     },
     "oteryn:creature.minotaur_hunter": {
       "kills_per_hour_micros": 332947976,
-      "loot_per_kill_micros": 270569348,
+      "loot_per_kill_micros": 282633011,
       "tier": 3
     },
     "oteryn:creature.minotaur_invader": {
       "kills_per_hour_micros": 260633484,
-      "loot_per_kill_micros": 375193705,
+      "loot_per_kill_micros": 433845975,
       "tier": 3
     },
     "oteryn:creature.minotaur_mage": {
       "kills_per_hour_micros": 859701492,
-      "loot_per_kill_micros": 36792413,
+      "loot_per_kill_micros": 49014826,
       "tier": 2
     },
     "oteryn:creature.misguided_bully": {
@@ -2307,17 +2307,17 @@
     },
     "oteryn:creature.misguided_thief": {
       "kills_per_hour_micros": 219847328,
-      "loot_per_kill_micros": 202094466,
+      "loot_per_kill_micros": 206569590,
       "tier": 3
     },
     "oteryn:creature.mitmah_scout": {
       "kills_per_hour_micros": 110556621,
-      "loot_per_kill_micros": 879655505,
+      "loot_per_kill_micros": 884469431,
       "tier": 3
     },
     "oteryn:creature.mitmah_seer": {
       "kills_per_hour_micros": 100000000,
-      "loot_per_kill_micros": 704047470,
+      "loot_per_kill_micros": 793039950,
       "tier": 3
     },
     "oteryn:creature.mole": {
@@ -2327,27 +2327,27 @@
     },
     "oteryn:creature.monk": {
       "kills_per_hour_micros": 559223300,
-      "loot_per_kill_micros": 12032472,
+      "loot_per_kill_micros": 14243672,
       "tier": 2
     },
     "oteryn:creature.monk_s_apparition": {
       "kills_per_hour_micros": 20146904,
-      "loot_per_kill_micros": 8881619068,
+      "loot_per_kill_micros": 9867433905,
       "tier": 5
     },
     "oteryn:creature.mooh_tah_warrior": {
       "kills_per_hour_micros": 101052631,
-      "loot_per_kill_micros": 303275510,
+      "loot_per_kill_micros": 389849076,
       "tier": 2
     },
     "oteryn:creature.moohtant": {
       "kills_per_hour_micros": 146564885,
-      "loot_per_kill_micros": 483487250,
+      "loot_per_kill_micros": 562023504,
       "tier": 3
     },
     "oteryn:creature.moonspawn_blightspitter": {
       "kills_per_hour_micros": 59565667,
-      "loot_per_kill_micros": 1955229700,
+      "loot_per_kill_micros": 2066751700,
       "tier": 4
     },
     "oteryn:creature.moonspawn_juggernaut": {
@@ -2357,7 +2357,7 @@
     },
     "oteryn:creature.moonspawn_oozecrown": {
       "kills_per_hour_micros": 56692913,
-      "loot_per_kill_micros": 1441869780,
+      "loot_per_kill_micros": 1469989780,
       "tier": 4
     },
     "oteryn:creature.moonstone_excavator": {
@@ -2367,42 +2367,42 @@
     },
     "oteryn:creature.moonstone_overseer": {
       "kills_per_hour_micros": 89719626,
-      "loot_per_kill_micros": 1118856500,
+      "loot_per_kill_micros": 1187256500,
       "tier": 3
     },
     "oteryn:creature.mould_phantom": {
       "kills_per_hour_micros": 17107217,
-      "loot_per_kill_micros": 6885976300,
+      "loot_per_kill_micros": 7325267300,
       "tier": 4
     },
     "oteryn:creature.mummy": {
       "kills_per_hour_micros": 640000000,
-      "loot_per_kill_micros": 43050630,
+      "loot_per_kill_micros": 48183765,
       "tier": 2
     },
     "oteryn:creature.mutated_bat": {
       "kills_per_hour_micros": 183439490,
-      "loot_per_kill_micros": 130268850,
+      "loot_per_kill_micros": 161163000,
       "tier": 2
     },
     "oteryn:creature.mutated_human": {
       "kills_per_hour_micros": 640000000,
-      "loot_per_kill_micros": 46476964,
+      "loot_per_kill_micros": 48122540,
       "tier": 2
     },
     "oteryn:creature.mutated_rat": {
-      "kills_per_hour_micros": 270422535,
-      "loot_per_kill_micros": 86419003,
+      "kills_per_hour_micros": 275598086,
+      "loot_per_kill_micros": 90255077,
       "tier": 2
     },
     "oteryn:creature.mutated_tiger": {
       "kills_per_hour_micros": 144000000,
-      "loot_per_kill_micros": 83161233,
+      "loot_per_kill_micros": 152353528,
       "tier": 2
     },
     "oteryn:creature.mycobiontic_beetle": {
       "kills_per_hour_micros": 14608166,
-      "loot_per_kill_micros": 9274157135,
+      "loot_per_kill_micros": 9437318504,
       "tier": 5
     },
     "oteryn:creature.naga_archer": {
@@ -2412,47 +2412,47 @@
     },
     "oteryn:creature.naga_warrior": {
       "kills_per_hour_micros": 63928967,
-      "loot_per_kill_micros": 1368500432,
+      "loot_per_kill_micros": 1442501647,
       "tier": 4
     },
     "oteryn:creature.necromancer": {
       "kills_per_hour_micros": 219847328,
-      "loot_per_kill_micros": 45934283,
+      "loot_per_kill_micros": 116118125,
       "tier": 2
     },
     "oteryn:creature.nibblemaw": {
-      "kills_per_hour_micros": 150000000,
-      "loot_per_kill_micros": 879017400,
+      "kills_per_hour_micros": 142574257,
+      "loot_per_kill_micros": 899465782,
       "tier": 3
     },
     "oteryn:creature.night_harpy": {
       "kills_per_hour_micros": 46376811,
-      "loot_per_kill_micros": 1768117500,
+      "loot_per_kill_micros": 1911058680,
       "tier": 5
     },
     "oteryn:creature.nightfiend": {
       "kills_per_hour_micros": 164102564,
-      "loot_per_kill_micros": 184898797,
+      "loot_per_kill_micros": 201316675,
       "tier": 3
     },
     "oteryn:creature.nighthunter": {
       "kills_per_hour_micros": 27298578,
-      "loot_per_kill_micros": 4111438300,
+      "loot_per_kill_micros": 4141988658,
       "tier": 4
     },
     "oteryn:creature.nightmare": {
       "kills_per_hour_micros": 189473684,
-      "loot_per_kill_micros": 307457065,
+      "loot_per_kill_micros": 436921086,
       "tier": 3
     },
     "oteryn:creature.nightmare_scion": {
       "kills_per_hour_micros": 346987951,
-      "loot_per_kill_micros": 129790065,
+      "loot_per_kill_micros": 170584825,
       "tier": 3
     },
     "oteryn:creature.nightstalker": {
       "kills_per_hour_micros": 216541353,
-      "loot_per_kill_micros": 48461630,
+      "loot_per_kill_micros": 104743090,
       "tier": 2
     },
     "oteryn:creature.noble_lion": {
@@ -2477,42 +2477,42 @@
     },
     "oteryn:creature.norcferatu_heartless": {
       "kills_per_hour_micros": 80334728,
-      "loot_per_kill_micros": 1548432435,
+      "loot_per_kill_micros": 1667480435,
       "tier": 4
     },
     "oteryn:creature.norcferatu_nightweaver": {
       "kills_per_hour_micros": 81934566,
-      "loot_per_kill_micros": 1400654440,
+      "loot_per_kill_micros": 1503669508,
       "tier": 4
     },
     "oteryn:creature.novice_of_the_cult": {
       "kills_per_hour_micros": 606315789,
-      "loot_per_kill_micros": 18951542,
+      "loot_per_kill_micros": 19684042,
       "tier": 2
     },
     "oteryn:creature.noxious_ripptor": {
       "kills_per_hour_micros": 15759233,
-      "loot_per_kill_micros": 4096715190,
+      "loot_per_kill_micros": 4166850174,
       "tier": 4
     },
     "oteryn:creature.nymph": {
       "kills_per_hour_micros": 90140845,
-      "loot_per_kill_micros": 245713870,
+      "loot_per_kill_micros": 357817953,
       "tier": 2
     },
     "oteryn:creature.ogre_brute": {
       "kills_per_hour_micros": 115662650,
-      "loot_per_kill_micros": 225352128,
+      "loot_per_kill_micros": 250667157,
       "tier": 2
     },
     "oteryn:creature.ogre_rowdy": {
       "kills_per_hour_micros": 72271016,
-      "loot_per_kill_micros": 710092080,
+      "loot_per_kill_micros": 1089580080,
       "tier": 3
     },
     "oteryn:creature.ogre_ruffian": {
       "kills_per_hour_micros": 38221632,
-      "loot_per_kill_micros": 879487353,
+      "loot_per_kill_micros": 863723183,
       "tier": 4
     },
     "oteryn:creature.ogre_sage": {
@@ -2522,22 +2522,22 @@
     },
     "oteryn:creature.ogre_savage": {
       "kills_per_hour_micros": 111627906,
-      "loot_per_kill_micros": 275879784,
+      "loot_per_kill_micros": 301568976,
       "tier": 2
     },
     "oteryn:creature.ogre_shaman": {
       "kills_per_hour_micros": 193288590,
-      "loot_per_kill_micros": 255046550,
+      "loot_per_kill_micros": 304724550,
       "tier": 2
     },
     "oteryn:creature.omnivora": {
       "kills_per_hour_micros": 106864564,
-      "loot_per_kill_micros": 169934087,
+      "loot_per_kill_micros": 183571702,
       "tier": 2
     },
     "oteryn:creature.oozing_carcass": {
       "kills_per_hour_micros": 22659323,
-      "loot_per_kill_micros": 9110308130,
+      "loot_per_kill_micros": 9312605118,
       "tier": 5
     },
     "oteryn:creature.oozing_corpus": {
@@ -2557,47 +2557,47 @@
     },
     "oteryn:creature.orc_cult_fanatic": {
       "kills_per_hour_micros": 405633802,
-      "loot_per_kill_micros": 262569276,
+      "loot_per_kill_micros": 736110550,
       "tier": 3
     },
     "oteryn:creature.orc_cult_inquisitor": {
       "kills_per_hour_micros": 303157894,
-      "loot_per_kill_micros": 319487480,
+      "loot_per_kill_micros": 326519492,
       "tier": 3
     },
     "oteryn:creature.orc_cult_minion": {
       "kills_per_hour_micros": 143283582,
-      "loot_per_kill_micros": 220360450,
+      "loot_per_kill_micros": 226615465,
       "tier": 2
     },
     "oteryn:creature.orc_cult_priest": {
       "kills_per_hour_micros": 374025974,
-      "loot_per_kill_micros": 277161610,
+      "loot_per_kill_micros": 296614857,
       "tier": 3
     },
     "oteryn:creature.orc_cultist": {
       "kills_per_hour_micros": 106273062,
-      "loot_per_kill_micros": 192641700,
+      "loot_per_kill_micros": 199386243,
       "tier": 2
     },
     "oteryn:creature.orc_leader": {
       "kills_per_hour_micros": 336842105,
-      "loot_per_kill_micros": 30398323,
+      "loot_per_kill_micros": 45699756,
       "tier": 2
     },
     "oteryn:creature.orc_marauder": {
       "kills_per_hour_micros": 600000000,
-      "loot_per_kill_micros": 58475508,
+      "loot_per_kill_micros": 63334608,
       "tier": 2
     },
     "oteryn:creature.orc_rider": {
       "kills_per_hour_micros": 811267605,
-      "loot_per_kill_micros": 78135617,
+      "loot_per_kill_micros": 82642507,
       "tier": 2
     },
     "oteryn:creature.orc_shaman": {
       "kills_per_hour_micros": 1200000000,
-      "loot_per_kill_micros": 21094545,
+      "loot_per_kill_micros": 31769545,
       "tier": 2
     },
     "oteryn:creature.orc_spearman": {
@@ -2607,12 +2607,12 @@
     },
     "oteryn:creature.orc_warlord": {
       "kills_per_hour_micros": 147692307,
-      "loot_per_kill_micros": 105772491,
+      "loot_per_kill_micros": 135609836,
       "tier": 2
     },
     "oteryn:creature.orc_warrior": {
       "kills_per_hour_micros": 2109890,
-      "loot_per_kill_micros": 16657298,
+      "loot_per_kill_micros": 16699598,
       "tier": 1
     },
     "oteryn:creature.orchid_frog": {
@@ -2627,22 +2627,22 @@
     },
     "oteryn:creature.orclops_doomhauler": {
       "kills_per_hour_micros": 253744493,
-      "loot_per_kill_micros": 463431000,
+      "loot_per_kill_micros": 428472300,
       "tier": 3
     },
     "oteryn:creature.orclops_ravager": {
       "kills_per_hour_micros": 394520547,
-      "loot_per_kill_micros": 437566990,
+      "loot_per_kill_micros": 462204353,
       "tier": 3
     },
     "oteryn:creature.orewalker": {
       "kills_per_hour_micros": 55119617,
-      "loot_per_kill_micros": 1636245560,
+      "loot_per_kill_micros": 2137846073,
       "tier": 4
     },
     "oteryn:creature.paladin_s_apparition": {
       "kills_per_hour_micros": 20146904,
-      "loot_per_kill_micros": 7983310508,
+      "loot_per_kill_micros": 8259039555,
       "tier": 5
     },
     "oteryn:creature.panda": {
@@ -2652,7 +2652,7 @@
     },
     "oteryn:creature.parder": {
       "kills_per_hour_micros": 301570680,
-      "loot_per_kill_micros": 324877520,
+      "loot_per_kill_micros": 330914096,
       "tier": 3
     },
     "oteryn:creature.penguin": {
@@ -2662,47 +2662,47 @@
     },
     "oteryn:creature.percht": {
       "kills_per_hour_micros": 190728476,
-      "loot_per_kill_micros": 288281000,
+      "loot_per_kill_micros": 315476500,
       "tier": 2
     },
     "oteryn:creature.phantasm": {
       "kills_per_hour_micros": 0,
-      "loot_per_kill_micros": 728806510,
+      "loot_per_kill_micros": 942242989,
       "tier": 3
     },
     "oteryn:creature.pirat_bombardier": {
       "kills_per_hour_micros": 219847328,
-      "loot_per_kill_micros": 622755225,
+      "loot_per_kill_micros": 650155933,
       "tier": 3
     },
     "oteryn:creature.pirat_cutthroat": {
       "kills_per_hour_micros": 137142857,
-      "loot_per_kill_micros": 363436775,
+      "loot_per_kill_micros": 717647975,
       "tier": 3
     },
     "oteryn:creature.pirat_mate": {
       "kills_per_hour_micros": 142222222,
-      "loot_per_kill_micros": 621859790,
+      "loot_per_kill_micros": 836926790,
       "tier": 3
     },
     "oteryn:creature.pirat_scoundrel": {
       "kills_per_hour_micros": 157377049,
-      "loot_per_kill_micros": 62118990,
+      "loot_per_kill_micros": 736029963,
       "tier": 3
     },
     "oteryn:creature.pirate_buccaneer": {
       "kills_per_hour_micros": 366878980,
-      "loot_per_kill_micros": 40385655,
+      "loot_per_kill_micros": 40754781,
       "tier": 2
     },
     "oteryn:creature.pirate_cook": {
       "kills_per_hour_micros": 1371428571,
-      "loot_per_kill_micros": 24950000,
+      "loot_per_kill_micros": 30050000,
       "tier": 2
     },
     "oteryn:creature.pirate_corsair": {
       "kills_per_hour_micros": 213333333,
-      "loot_per_kill_micros": 61101610,
+      "loot_per_kill_micros": 66710398,
       "tier": 2
     },
     "oteryn:creature.pirate_cutthroat": {
@@ -2712,47 +2712,47 @@
     },
     "oteryn:creature.pirate_ghost": {
       "kills_per_hour_micros": 0,
-      "loot_per_kill_micros": 37278578,
+      "loot_per_kill_micros": 38266578,
       "tier": 2
     },
     "oteryn:creature.pirate_gunner": {
       "kills_per_hour_micros": 44651162,
-      "loot_per_kill_micros": 11160000,
+      "loot_per_kill_micros": 16267000,
       "tier": 1
     },
     "oteryn:creature.pirate_marauder": {
       "kills_per_hour_micros": 738461538,
-      "loot_per_kill_micros": 26310996,
+      "loot_per_kill_micros": 26409099,
       "tier": 2
     },
     "oteryn:creature.pirate_navigator": {
       "kills_per_hour_micros": 52363636,
-      "loot_per_kill_micros": 10750000,
+      "loot_per_kill_micros": 16450000,
       "tier": 1
     },
     "oteryn:creature.pirate_quartermaster": {
       "kills_per_hour_micros": 15643671,
-      "loot_per_kill_micros": 16950000,
+      "loot_per_kill_micros": 22650000,
       "tier": 1
     },
     "oteryn:creature.pirate_skeleton": {
       "kills_per_hour_micros": 0,
-      "loot_per_kill_micros": 27467679,
+      "loot_per_kill_micros": 27560667,
       "tier": 1
     },
     "oteryn:creature.pixie": {
       "kills_per_hour_micros": 133025404,
-      "loot_per_kill_micros": 203399567,
+      "loot_per_kill_micros": 225033611,
       "tier": 2
     },
     "oteryn:creature.plaguesmith": {
       "kills_per_hour_micros": 60567823,
-      "loot_per_kill_micros": 946191845,
+      "loot_per_kill_micros": 1246711277,
       "tier": 3
     },
     "oteryn:creature.poacher": {
       "kills_per_hour_micros": 0,
-      "loot_per_kill_micros": 24319658,
+      "loot_per_kill_micros": 24368502,
       "tier": 1
     },
     "oteryn:creature.poison_spider": {
@@ -2762,7 +2762,7 @@
     },
     "oteryn:creature.poisonous_carnisylvan": {
       "kills_per_hour_micros": 62270270,
-      "loot_per_kill_micros": 2372642200,
+      "loot_per_kill_micros": 2906515625,
       "tier": 3
     },
     "oteryn:creature.polar_bear": {
@@ -2772,22 +2772,22 @@
     },
     "oteryn:creature.pooka": {
       "kills_per_hour_micros": 234146341,
-      "loot_per_kill_micros": 167263613,
+      "loot_per_kill_micros": 193451948,
       "tier": 2
     },
     "oteryn:creature.priestess": {
       "kills_per_hour_micros": 417391304,
-      "loot_per_kill_micros": 35018253,
+      "loot_per_kill_micros": 68824726,
       "tier": 2
     },
     "oteryn:creature.priestess_of_the_wild_sun": {
       "kills_per_hour_micros": 55705996,
-      "loot_per_kill_micros": 1447655880,
+      "loot_per_kill_micros": 1545451880,
       "tier": 4
     },
     "oteryn:creature.putrid_mummy": {
       "kills_per_hour_micros": 79012345,
-      "loot_per_kill_micros": 357179320,
+      "loot_per_kill_micros": 357339790,
       "tier": 2
     },
     "oteryn:creature.quara_constrictor": {
@@ -2797,17 +2797,17 @@
     },
     "oteryn:creature.quara_constrictor_scout": {
       "kills_per_hour_micros": 371612903,
-      "loot_per_kill_micros": 92091595,
+      "loot_per_kill_micros": 67102595,
       "tier": 2
     },
     "oteryn:creature.quara_hydromancer": {
       "kills_per_hour_micros": 147314578,
-      "loot_per_kill_micros": 119886980,
+      "loot_per_kill_micros": 176938668,
       "tier": 2
     },
     "oteryn:creature.quara_hydromancer_scout": {
       "kills_per_hour_micros": 147314578,
-      "loot_per_kill_micros": 112135552,
+      "loot_per_kill_micros": 191629060,
       "tier": 2
     },
     "oteryn:creature.quara_looter": {
@@ -2817,7 +2817,7 @@
     },
     "oteryn:creature.quara_mantassin": {
       "kills_per_hour_micros": 222393822,
-      "loot_per_kill_micros": 72363560,
+      "loot_per_kill_micros": 127078762,
       "tier": 2
     },
     "oteryn:creature.quara_mantassin_scout": {
@@ -2827,32 +2827,32 @@
     },
     "oteryn:creature.quara_pincher": {
       "kills_per_hour_micros": 220689655,
-      "loot_per_kill_micros": 219056544,
+      "loot_per_kill_micros": 361363200,
       "tier": 3
     },
     "oteryn:creature.quara_pincher_scout": {
       "kills_per_hour_micros": 102673796,
-      "loot_per_kill_micros": 116036165,
+      "loot_per_kill_micros": 151857421,
       "tier": 2
     },
     "oteryn:creature.quara_plunderer": {
       "kills_per_hour_micros": 34573829,
-      "loot_per_kill_micros": 1592435500,
+      "loot_per_kill_micros": 1696363500,
       "tier": 4
     },
     "oteryn:creature.quara_predator": {
       "kills_per_hour_micros": 208695652,
-      "loot_per_kill_micros": 473716050,
+      "loot_per_kill_micros": 507295897,
       "tier": 3
     },
     "oteryn:creature.quara_predator_scout": {
       "kills_per_hour_micros": 159116022,
-      "loot_per_kill_micros": 142736390,
+      "loot_per_kill_micros": 190078620,
       "tier": 2
     },
     "oteryn:creature.quara_raider": {
       "kills_per_hour_micros": 33294797,
-      "loot_per_kill_micros": 1264583570,
+      "loot_per_kill_micros": 1355495570,
       "tier": 4
     },
     "oteryn:creature.radiant_acolyte": {
@@ -2887,7 +2887,7 @@
     },
     "oteryn:creature.rage_squid": {
       "kills_per_hour_micros": 28642466,
-      "loot_per_kill_micros": 3261721260,
+      "loot_per_kill_micros": 4351749172,
       "tier": 4
     },
     "oteryn:creature.raging_fire": {
@@ -2896,13 +2896,13 @@
       "tier": 3
     },
     "oteryn:creature.rat": {
-      "kills_per_hour_micros": 505263157,
+      "kills_per_hour_micros": 789041095,
       "loot_per_kill_micros": 2970456,
       "tier": 1
     },
     "oteryn:creature.raubritter_chastener": {
       "kills_per_hour_micros": 57427716,
-      "loot_per_kill_micros": 1832389050,
+      "loot_per_kill_micros": 1934359850,
       "tier": 4
     },
     "oteryn:creature.raubritter_marksman": {
@@ -2912,7 +2912,7 @@
     },
     "oteryn:creature.raubritter_skirmisher": {
       "kills_per_hour_micros": 40307907,
-      "loot_per_kill_micros": 1242939537,
+      "loot_per_kill_micros": 1403254000,
       "tier": 4
     },
     "oteryn:creature.ravenous_lava_lurker": {
@@ -2922,52 +2922,52 @@
     },
     "oteryn:creature.reality_reaver": {
       "kills_per_hour_micros": 113163064,
-      "loot_per_kill_micros": 1002872310,
+      "loot_per_kill_micros": 1069007407,
       "tier": 3
     },
     "oteryn:creature.renegade_knight": {
       "kills_per_hour_micros": 263013698,
-      "loot_per_kill_micros": 173153650,
+      "loot_per_kill_micros": 376505002,
       "tier": 3
     },
     "oteryn:creature.renegade_quara_constrictor": {
       "kills_per_hour_micros": 323595505,
-      "loot_per_kill_micros": 251195535,
+      "loot_per_kill_micros": 281167421,
       "tier": 3
     },
     "oteryn:creature.renegade_quara_hydromancer": {
       "kills_per_hour_micros": 251528384,
-      "loot_per_kill_micros": 502583475,
+      "loot_per_kill_micros": 564042944,
       "tier": 3
     },
     "oteryn:creature.renegade_quara_mantassin": {
       "kills_per_hour_micros": 429850746,
-      "loot_per_kill_micros": 111148930,
+      "loot_per_kill_micros": 209567370,
       "tier": 3
     },
     "oteryn:creature.renegade_quara_pincher": {
       "kills_per_hour_micros": 144000000,
-      "loot_per_kill_micros": 561302156,
+      "loot_per_kill_micros": 697521329,
       "tier": 3
     },
     "oteryn:creature.renegade_quara_predator": {
       "kills_per_hour_micros": 145088161,
-      "loot_per_kill_micros": 814649870,
+      "loot_per_kill_micros": 831054099,
       "tier": 3
     },
     "oteryn:creature.retching_horror": {
       "kills_per_hour_micros": 78904109,
-      "loot_per_kill_micros": 1040933623,
+      "loot_per_kill_micros": 1625049718,
       "tier": 3
     },
     "oteryn:creature.rhindeer": {
       "kills_per_hour_micros": 61935483,
-      "loot_per_kill_micros": 2039427150,
+      "loot_per_kill_micros": 2221609900,
       "tier": 4
     },
     "oteryn:creature.ripper_spectre": {
       "kills_per_hour_micros": 32414181,
-      "loot_per_kill_micros": 769096220,
+      "loot_per_kill_micros": 1039053910,
       "tier": 3
     },
     "oteryn:creature.roaming_dread": {
@@ -2977,7 +2977,7 @@
     },
     "oteryn:creature.roaring_lion": {
       "kills_per_hour_micros": 146938775,
-      "loot_per_kill_micros": 144367320,
+      "loot_per_kill_micros": 163051130,
       "tier": 2
     },
     "oteryn:creature.rootthing_amber_shaper": {
@@ -2987,27 +2987,27 @@
     },
     "oteryn:creature.rootthing_bug_tracker": {
       "kills_per_hour_micros": 30573248,
-      "loot_per_kill_micros": 2384429750,
+      "loot_per_kill_micros": 2498549750,
       "tier": 4
     },
     "oteryn:creature.rootthing_nutshell": {
       "kills_per_hour_micros": 26205641,
-      "loot_per_kill_micros": 2288470000,
+      "loot_per_kill_micros": 2212125000,
       "tier": 4
     },
     "oteryn:creature.rorc": {
       "kills_per_hour_micros": 570297029,
-      "loot_per_kill_micros": 44713573,
+      "loot_per_kill_micros": 49130323,
       "tier": 2
     },
     "oteryn:creature.rot_elemental": {
       "kills_per_hour_micros": 156948228,
-      "loot_per_kill_micros": 106736675,
+      "loot_per_kill_micros": 132561857,
       "tier": 2
     },
     "oteryn:creature.rotten_golem": {
       "kills_per_hour_micros": 11747909,
-      "loot_per_kill_micros": 6133442500,
+      "loot_per_kill_micros": 6795263600,
       "tier": 4
     },
     "oteryn:creature.rotten_man_maggot": {
@@ -3022,12 +3022,12 @@
     },
     "oteryn:creature.rustheap_golem": {
       "kills_per_hour_micros": 171428571,
-      "loot_per_kill_micros": 464957555,
+      "loot_per_kill_micros": 544672790,
       "tier": 3
     },
     "oteryn:creature.sabretooth": {
       "kills_per_hour_micros": 29906542,
-      "loot_per_kill_micros": 4619850000,
+      "loot_per_kill_micros": 4854470000,
       "tier": 4
     },
     "oteryn:creature.sacred_spider": {
@@ -3037,7 +3037,7 @@
     },
     "oteryn:creature.salamander": {
       "kills_per_hour_micros": 133025404,
-      "loot_per_kill_micros": 15080685,
+      "loot_per_kill_micros": 10250869,
       "tier": 1
     },
     "oteryn:creature.sandcrawler": {
@@ -3047,7 +3047,7 @@
     },
     "oteryn:creature.sandstone_scorpion": {
       "kills_per_hour_micros": 181132075,
-      "loot_per_kill_micros": 134189068,
+      "loot_per_kill_micros": 148530073,
       "tier": 2
     },
     "oteryn:creature.scarab": {
@@ -3057,7 +3057,7 @@
     },
     "oteryn:creature.schiach": {
       "kills_per_hour_micros": 183439490,
-      "loot_per_kill_micros": 271996510,
+      "loot_per_kill_micros": 347908460,
       "tier": 2
     },
     "oteryn:creature.scorpion": {
@@ -3067,37 +3067,37 @@
     },
     "oteryn:creature.sea_captain": {
       "kills_per_hour_micros": 729113924,
-      "loot_per_kill_micros": 52630000,
+      "loot_per_kill_micros": 74230000,
       "tier": 2
     },
     "oteryn:creature.sea_serpent": {
       "kills_per_hour_micros": 267906976,
-      "loot_per_kill_micros": 296622035,
+      "loot_per_kill_micros": 352181338,
       "tier": 3
     },
     "oteryn:creature.seacrest_serpent": {
       "kills_per_hour_micros": 142574257,
-      "loot_per_kill_micros": 839367515,
+      "loot_per_kill_micros": 960959574,
       "tier": 3
     },
     "oteryn:creature.serpent_spawn": {
       "kills_per_hour_micros": 161797752,
-      "loot_per_kill_micros": 603119230,
+      "loot_per_kill_micros": 808759767,
       "tier": 3
     },
     "oteryn:creature.shaburak_demon": {
       "kills_per_hour_micros": 323595505,
-      "loot_per_kill_micros": 126538500,
+      "loot_per_kill_micros": 149494693,
       "tier": 3
     },
     "oteryn:creature.shaburak_lord": {
       "kills_per_hour_micros": 232258064,
-      "loot_per_kill_micros": 254442950,
+      "loot_per_kill_micros": 290585706,
       "tier": 3
     },
     "oteryn:creature.shaburak_prince": {
       "kills_per_hour_micros": 182278481,
-      "loot_per_kill_micros": 388046850,
+      "loot_per_kill_micros": 491836101,
       "tier": 3
     },
     "oteryn:creature.shadow_hound": {
@@ -3107,72 +3107,72 @@
     },
     "oteryn:creature.shadow_pupil": {
       "kills_per_hour_micros": 321787709,
-      "loot_per_kill_micros": 79432580,
+      "loot_per_kill_micros": 98425208,
       "tier": 2
     },
     "oteryn:creature.shaper_matriarch": {
       "kills_per_hour_micros": 244067796,
-      "loot_per_kill_micros": 545657720,
+      "loot_per_kill_micros": 604813576,
       "tier": 3
     },
     "oteryn:creature.shark": {
       "kills_per_hour_micros": 129147982,
-      "loot_per_kill_micros": 58834485,
+      "loot_per_kill_micros": 89105118,
       "tier": 2
     },
     "oteryn:creature.shell_drake": {
       "kills_per_hour_micros": 148837209,
-      "loot_per_kill_micros": 797415550,
+      "loot_per_kill_micros": 800211038,
       "tier": 3
     },
     "oteryn:creature.shock_head": {
       "kills_per_hour_micros": 93658536,
-      "loot_per_kill_micros": 105093437,
+      "loot_per_kill_micros": 156393437,
       "tier": 3
     },
     "oteryn:creature.shrieking_cry_stal": {
       "kills_per_hour_micros": 16652211,
-      "loot_per_kill_micros": 4538371800,
+      "loot_per_kill_micros": 4555696670,
       "tier": 4
     },
     "oteryn:creature.sibang": {
       "kills_per_hour_micros": 669767441,
-      "loot_per_kill_micros": 19905213,
+      "loot_per_kill_micros": 20504655,
       "tier": 2
     },
     "oteryn:creature.sight_of_surrender": {
       "kills_per_hour_micros": 12149335,
-      "loot_per_kill_micros": 12496876370,
+      "loot_per_kill_micros": 13675978061,
       "tier": 4
     },
     "oteryn:creature.silencer": {
       "kills_per_hour_micros": 98630136,
-      "loot_per_kill_micros": 785762149,
+      "loot_per_kill_micros": 1361630298,
       "tier": 4
     },
     "oteryn:creature.silverfrost_sentinel": {
       "kills_per_hour_micros": 46601941,
-      "loot_per_kill_micros": 2182878200,
+      "loot_per_kill_micros": 2203852700,
       "tier": 4
     },
     "oteryn:creature.sineater_inferniarch": {
-      "kills_per_hour_micros": 66512702,
-      "loot_per_kill_micros": 1463956550,
+      "kills_per_hour_micros": 59198355,
+      "loot_per_kill_micros": 1539374468,
       "tier": 4
     },
     "oteryn:creature.skeleton": {
       "kills_per_hour_micros": 90000000,
-      "loot_per_kill_micros": 15119437,
+      "loot_per_kill_micros": 15817945,
       "tier": 1
     },
     "oteryn:creature.skeleton_elite_warrior": {
       "kills_per_hour_micros": 73657289,
-      "loot_per_kill_micros": 2597952348,
+      "loot_per_kill_micros": 2703473456,
       "tier": 4
     },
     "oteryn:creature.skeleton_warrior": {
       "kills_per_hour_micros": 16066945,
-      "loot_per_kill_micros": 7210223,
+      "loot_per_kill_micros": 7719862,
       "tier": 1
     },
     "oteryn:creature.skunk": {
@@ -3192,7 +3192,7 @@
     },
     "oteryn:creature.smuggler": {
       "kills_per_hour_micros": 2032247,
-      "loot_per_kill_micros": 8946521,
+      "loot_per_kill_micros": 12660566,
       "tier": 1
     },
     "oteryn:creature.snake": {
@@ -3207,47 +3207,47 @@
     },
     "oteryn:creature.sopping_carcass": {
       "kills_per_hour_micros": 18485237,
-      "loot_per_kill_micros": 6155240250,
+      "loot_per_kill_micros": 6290396344,
       "tier": 5
     },
     "oteryn:creature.sopping_corpus": {
       "kills_per_hour_micros": 10708310,
-      "loot_per_kill_micros": 9264059400,
+      "loot_per_kill_micros": 9502723653,
       "tier": 5
     },
     "oteryn:creature.sorcerer_s_apparition": {
       "kills_per_hour_micros": 30267997,
-      "loot_per_kill_micros": 6940249500,
+      "loot_per_kill_micros": 7379381266,
       "tier": 5
     },
     "oteryn:creature.soul_broken_harbinger": {
       "kills_per_hour_micros": 84333821,
-      "loot_per_kill_micros": 1752104890,
+      "loot_per_kill_micros": 2139450930,
       "tier": 4
     },
     "oteryn:creature.souleater": {
       "kills_per_hour_micros": 180564263,
-      "loot_per_kill_micros": 352132850,
+      "loot_per_kill_micros": 403129245,
       "tier": 3
     },
     "oteryn:creature.sparkion": {
       "kills_per_hour_micros": 164571428,
-      "loot_per_kill_micros": 704588145,
+      "loot_per_kill_micros": 752212536,
       "tier": 3
     },
     "oteryn:creature.spectre": {
       "kills_per_hour_micros": 36828644,
-      "loot_per_kill_micros": 342967325,
+      "loot_per_kill_micros": 588571615,
       "tier": 3
     },
     "oteryn:creature.spellreaper_inferniarch": {
-      "kills_per_hour_micros": 43669446,
-      "loot_per_kill_micros": 2085980885,
+      "kills_per_hour_micros": 37548891,
+      "loot_per_kill_micros": 2142383885,
       "tier": 4
     },
     "oteryn:creature.sphinx": {
       "kills_per_hour_micros": 55544840,
-      "loot_per_kill_micros": 1206050320,
+      "loot_per_kill_micros": 1414623920,
       "tier": 4
     },
     "oteryn:creature.spider": {
@@ -3257,17 +3257,17 @@
     },
     "oteryn:creature.spidris": {
       "kills_per_hour_micros": 128000000,
-      "loot_per_kill_micros": 868851750,
+      "loot_per_kill_micros": 924109240,
       "tier": 3
     },
     "oteryn:creature.spidris_elite": {
       "kills_per_hour_micros": 93811074,
-      "loot_per_kill_micros": 1525056850,
+      "loot_per_kill_micros": 1610383922,
       "tier": 3
     },
     "oteryn:creature.spiky_carnivor": {
       "kills_per_hour_micros": 97792869,
-      "loot_per_kill_micros": 528622686,
+      "loot_per_kill_micros": 925299078,
       "tier": 3
     },
     "oteryn:creature.spit_nettle": {
@@ -3277,12 +3277,12 @@
     },
     "oteryn:creature.spitter": {
       "kills_per_hour_micros": 311351351,
-      "loot_per_kill_micros": 316955900,
+      "loot_per_kill_micros": 340177900,
       "tier": 3
     },
     "oteryn:creature.squid_warden": {
       "kills_per_hour_micros": 32432432,
-      "loot_per_kill_micros": 4375247785,
+      "loot_per_kill_micros": 4602018487,
       "tier": 4
     },
     "oteryn:creature.squidgy_slime": {
@@ -3292,42 +3292,42 @@
     },
     "oteryn:creature.stabilizing_dread_intruder": {
       "kills_per_hour_micros": 167930029,
-      "loot_per_kill_micros": 603327239,
+      "loot_per_kill_micros": 628284081,
       "tier": 3
     },
     "oteryn:creature.stabilizing_reality_reaver": {
       "kills_per_hour_micros": 180000000,
-      "loot_per_kill_micros": 534108138,
+      "loot_per_kill_micros": 609232627,
       "tier": 3
     },
     "oteryn:creature.stalker": {
       "kills_per_hour_micros": 0,
-      "loot_per_kill_micros": 5766266,
+      "loot_per_kill_micros": 11004716,
       "tier": 1
     },
     "oteryn:creature.stalking_stalk": {
       "kills_per_hour_micros": 28872180,
-      "loot_per_kill_micros": 3815354350,
+      "loot_per_kill_micros": 3903280550,
       "tier": 4
     },
     "oteryn:creature.stampor": {
       "kills_per_hour_micros": 119008264,
-      "loot_per_kill_micros": 174500948,
+      "loot_per_kill_micros": 270367200,
       "tier": 2
     },
     "oteryn:creature.starving_wolf": {
       "kills_per_hour_micros": 53185595,
-      "loot_per_kill_micros": 1180930,
+      "loot_per_kill_micros": 1829930,
       "tier": 1
     },
     "oteryn:creature.stone_devourer": {
       "kills_per_hour_micros": 92753623,
-      "loot_per_kill_micros": 1302423360,
+      "loot_per_kill_micros": 1563682677,
       "tier": 3
     },
     "oteryn:creature.stone_golem": {
       "kills_per_hour_micros": 457142857,
-      "loot_per_kill_micros": 49597761,
+      "loot_per_kill_micros": 52483081,
       "tier": 2
     },
     "oteryn:creature.stone_rhino": {
@@ -3342,7 +3342,7 @@
     },
     "oteryn:creature.streaked_devourer": {
       "kills_per_hour_micros": 76190476,
-      "loot_per_kill_micros": 5301444350,
+      "loot_per_kill_micros": 5627529850,
       "tier": 4
     },
     "oteryn:creature.sugar_cube": {
@@ -3357,17 +3357,17 @@
     },
     "oteryn:creature.sulphider": {
       "kills_per_hour_micros": 21184258,
-      "loot_per_kill_micros": 3714788193,
+      "loot_per_kill_micros": 4044314154,
       "tier": 4
     },
     "oteryn:creature.sulphur_spouter": {
       "kills_per_hour_micros": 23319838,
-      "loot_per_kill_micros": 4175077875,
+      "loot_per_kill_micros": 4354020861,
       "tier": 4
     },
     "oteryn:creature.swamp_troll": {
       "kills_per_hour_micros": 10203720,
-      "loot_per_kill_micros": 4313694,
+      "loot_per_kill_micros": 4466516,
       "tier": 1
     },
     "oteryn:creature.swampling": {
@@ -3377,7 +3377,7 @@
     },
     "oteryn:creature.swan_maiden": {
       "kills_per_hour_micros": 116599190,
-      "loot_per_kill_micros": 181540424,
+      "loot_per_kill_micros": 435274119,
       "tier": 2
     },
     "oteryn:creature.swarmer": {
@@ -3387,12 +3387,12 @@
     },
     "oteryn:creature.tarantula": {
       "kills_per_hour_micros": 662068965,
-      "loot_per_kill_micros": 29916607,
+      "loot_per_kill_micros": 30061507,
       "tier": 2
     },
     "oteryn:creature.tarnished_spirit": {
       "kills_per_hour_micros": 0,
-      "loot_per_kill_micros": 40860438,
+      "loot_per_kill_micros": 48253733,
       "tier": 2
     },
     "oteryn:creature.terramite": {
@@ -3407,27 +3407,27 @@
     },
     "oteryn:creature.terror_bird": {
       "kills_per_hour_micros": 548571428,
-      "loot_per_kill_micros": 29106669,
+      "loot_per_kill_micros": 29142774,
       "tier": 2
     },
     "oteryn:creature.terrorsleep": {
       "kills_per_hour_micros": 62540716,
-      "loot_per_kill_micros": 1540231251,
+      "loot_per_kill_micros": 2128421950,
       "tier": 4
     },
     "oteryn:creature.thanatursus": {
       "kills_per_hour_micros": 54084507,
-      "loot_per_kill_micros": 2212283653,
+      "loot_per_kill_micros": 2633615035,
       "tier": 4
     },
     "oteryn:creature.thornback_tortoise": {
       "kills_per_hour_micros": 314754098,
-      "loot_per_kill_micros": 44039254,
+      "loot_per_kill_micros": 46641788,
       "tier": 2
     },
     "oteryn:creature.thornfire_wolf": {
       "kills_per_hour_micros": 285148514,
-      "loot_per_kill_micros": 61860333,
+      "loot_per_kill_micros": 93762333,
       "tier": 2
     },
     "oteryn:creature.tiger": {
@@ -3437,12 +3437,12 @@
     },
     "oteryn:creature.toad": {
       "kills_per_hour_micros": 32597623,
-      "loot_per_kill_micros": 12908363,
+      "loot_per_kill_micros": 13763923,
       "tier": 1
     },
     "oteryn:creature.tomb_servant": {
       "kills_per_hour_micros": 309677419,
-      "loot_per_kill_micros": 66861807,
+      "loot_per_kill_micros": 67366492,
       "tier": 2
     },
     "oteryn:creature.tortoise": {
@@ -3452,22 +3452,22 @@
     },
     "oteryn:creature.tremendous_tyrant": {
       "kills_per_hour_micros": 44205679,
-      "loot_per_kill_micros": 4714786440,
+      "loot_per_kill_micros": 5087442990,
       "tier": 4
     },
     "oteryn:creature.troll": {
       "kills_per_hour_micros": 37919684,
-      "loot_per_kill_micros": 9424762,
+      "loot_per_kill_micros": 9466312,
       "tier": 1
     },
     "oteryn:creature.troll_champion": {
       "kills_per_hour_micros": 0,
-      "loot_per_kill_micros": 7389502,
+      "loot_per_kill_micros": 7452102,
       "tier": 1
     },
     "oteryn:creature.troll_guard": {
       "kills_per_hour_micros": 163172804,
-      "loot_per_kill_micros": 6496188,
+      "loot_per_kill_micros": 6607788,
       "tier": 1
     },
     "oteryn:creature.troll_legionnaire": {
@@ -3477,22 +3477,22 @@
     },
     "oteryn:creature.true_dawnfire_asura": {
       "kills_per_hour_micros": 66512702,
-      "loot_per_kill_micros": 2847085175,
+      "loot_per_kill_micros": 2911079277,
       "tier": 4
     },
     "oteryn:creature.true_feverbloom_asura": {
       "kills_per_hour_micros": 53185595,
-      "loot_per_kill_micros": 1810040650,
+      "loot_per_kill_micros": 1885170379,
       "tier": 4
     },
     "oteryn:creature.true_frost_flower_asura": {
       "kills_per_hour_micros": 128000000,
-      "loot_per_kill_micros": 2534734705,
+      "loot_per_kill_micros": 2862663131,
       "tier": 4
     },
     "oteryn:creature.true_midnight_asura": {
       "kills_per_hour_micros": 57773319,
-      "loot_per_kill_micros": 2556251990,
+      "loot_per_kill_micros": 2746671878,
       "tier": 4
     },
     "oteryn:creature.truffle": {
@@ -3512,87 +3512,87 @@
     },
     "oteryn:creature.turbulent_elemental": {
       "kills_per_hour_micros": 13565708,
-      "loot_per_kill_micros": 5918201500,
+      "loot_per_kill_micros": 6113896877,
       "tier": 4
     },
     "oteryn:creature.twisted_pooka": {
       "kills_per_hour_micros": 138461538,
-      "loot_per_kill_micros": 149269330,
+      "loot_per_kill_micros": 154098151,
       "tier": 2
     },
     "oteryn:creature.twisted_shaper": {
       "kills_per_hour_micros": 187012987,
-      "loot_per_kill_micros": 558651600,
+      "loot_per_kill_micros": 643436275,
       "tier": 3
     },
     "oteryn:creature.two_headed_turtle": {
       "kills_per_hour_micros": 78154681,
-      "loot_per_kill_micros": 1964216785,
+      "loot_per_kill_micros": 2064022880,
       "tier": 3
     },
     "oteryn:creature.undead_cavebear": {
       "kills_per_hour_micros": 318232044,
-      "loot_per_kill_micros": 28156100,
+      "loot_per_kill_micros": 76777100,
       "tier": 2
     },
     "oteryn:creature.undead_dragon": {
       "kills_per_hour_micros": 63436123,
-      "loot_per_kill_micros": 1788854005,
+      "loot_per_kill_micros": 2352731776,
       "tier": 4
     },
     "oteryn:creature.undead_elite_gladiator": {
       "kills_per_hour_micros": 64646464,
-      "loot_per_kill_micros": 2827206970,
+      "loot_per_kill_micros": 3016557659,
       "tier": 4
     },
     "oteryn:creature.undead_gladiator": {
       "kills_per_hour_micros": 117073170,
-      "loot_per_kill_micros": 125111648,
+      "loot_per_kill_micros": 161808774,
       "tier": 2
     },
     "oteryn:creature.undead_mine_worker": {
       "kills_per_hour_micros": 16066945,
-      "loot_per_kill_micros": 32786695,
+      "loot_per_kill_micros": 33294803,
       "tier": 1
     },
     "oteryn:creature.undead_prospector": {
       "kills_per_hour_micros": 81586402,
-      "loot_per_kill_micros": 34324987,
+      "loot_per_kill_micros": 34971862,
       "tier": 1
     },
     "oteryn:creature.undertaker": {
       "kills_per_hour_micros": 25657015,
-      "loot_per_kill_micros": 3820106800,
+      "loot_per_kill_micros": 3931639510,
       "tier": 4
     },
     "oteryn:creature.usurper_archer": {
       "kills_per_hour_micros": 63576158,
-      "loot_per_kill_micros": 1524605084,
+      "loot_per_kill_micros": 2189927701,
       "tier": 4
     },
     "oteryn:creature.usurper_knight": {
       "kills_per_hour_micros": 48566610,
-      "loot_per_kill_micros": 1571788174,
+      "loot_per_kill_micros": 1821109212,
       "tier": 4
     },
     "oteryn:creature.usurper_warlock": {
       "kills_per_hour_micros": 62337662,
-      "loot_per_kill_micros": 1361363230,
+      "loot_per_kill_micros": 1759523430,
       "tier": 4
     },
     "oteryn:creature.valkyrie": {
       "kills_per_hour_micros": 0,
-      "loot_per_kill_micros": 23636647,
+      "loot_per_kill_micros": 23714286,
       "tier": 1
     },
     "oteryn:creature.vampire": {
       "kills_per_hour_micros": 220689655,
-      "loot_per_kill_micros": 76847671,
+      "loot_per_kill_micros": 108029233,
       "tier": 2
     },
     "oteryn:creature.vampire_bride": {
       "kills_per_hour_micros": 378947368,
-      "loot_per_kill_micros": 185293975,
+      "loot_per_kill_micros": 286851961,
       "tier": 3
     },
     "oteryn:creature.vampire_pig": {
@@ -3602,97 +3602,97 @@
     },
     "oteryn:creature.vampire_viscount": {
       "kills_per_hour_micros": 92753623,
-      "loot_per_kill_micros": 85622936,
+      "loot_per_kill_micros": 125947864,
       "tier": 2
     },
     "oteryn:creature.varg": {
       "kills_per_hour_micros": 87009063,
-      "loot_per_kill_micros": 1508029990,
+      "loot_per_kill_micros": 1509475604,
       "tier": 4
     },
     "oteryn:creature.varnished_diremaw": {
       "kills_per_hour_micros": 72544080,
-      "loot_per_kill_micros": 3182445764,
+      "loot_per_kill_micros": 4558081050,
       "tier": 4
     },
     "oteryn:creature.venerable_girtablilu": {
       "kills_per_hour_micros": 56526005,
-      "loot_per_kill_micros": 2996889440,
+      "loot_per_kill_micros": 3475788840,
       "tier": 4
     },
     "oteryn:creature.vexclaw": {
       "kills_per_hour_micros": 61407249,
-      "loot_per_kill_micros": 2340388260,
+      "loot_per_kill_micros": 3136067027,
       "tier": 4
     },
     "oteryn:creature.vibrant_phantom": {
       "kills_per_hour_micros": 17744916,
-      "loot_per_kill_micros": 7468891500,
+      "loot_per_kill_micros": 8069226365,
       "tier": 4
     },
     "oteryn:creature.vicious_manbat": {
       "kills_per_hour_micros": 257142857,
-      "loot_per_kill_micros": 277604773,
+      "loot_per_kill_micros": 323214436,
       "tier": 3
     },
     "oteryn:creature.vicious_squire": {
       "kills_per_hour_micros": 106469500,
-      "loot_per_kill_micros": 91474147,
+      "loot_per_kill_micros": 135636097,
       "tier": 2
     },
     "oteryn:creature.vile_grandmaster": {
       "kills_per_hour_micros": 212546125,
-      "loot_per_kill_micros": 305386927,
+      "loot_per_kill_micros": 617258605,
       "tier": 3
     },
     "oteryn:creature.vulcongra": {
       "kills_per_hour_micros": 288000000,
-      "loot_per_kill_micros": 266863990,
+      "loot_per_kill_micros": 313967175,
       "tier": 3
     },
     "oteryn:creature.wailing_widow": {
       "kills_per_hour_micros": 205714285,
-      "loot_per_kill_micros": 112687550,
+      "loot_per_kill_micros": 114504670,
       "tier": 2
     },
     "oteryn:creature.walker": {
       "kills_per_hour_micros": 146192893,
-      "loot_per_kill_micros": 698918200,
+      "loot_per_kill_micros": 801312165,
       "tier": 3
     },
     "oteryn:creature.walking_dread": {
       "kills_per_hour_micros": 16613787,
-      "loot_per_kill_micros": 4859561000,
+      "loot_per_kill_micros": 4901229000,
       "tier": 4
     },
     "oteryn:creature.walking_pillar": {
       "kills_per_hour_micros": 16851960,
-      "loot_per_kill_micros": 5799080345,
+      "loot_per_kill_micros": 5934364164,
       "tier": 5
     },
     "oteryn:creature.wandering_pillar": {
       "kills_per_hour_micros": 18130311,
-      "loot_per_kill_micros": 7237429970,
+      "loot_per_kill_micros": 7368716270,
       "tier": 5
     },
     "oteryn:creature.war_golem": {
       "kills_per_hour_micros": 100699300,
-      "loot_per_kill_micros": 888879565,
+      "loot_per_kill_micros": 974944321,
       "tier": 3
     },
     "oteryn:creature.war_wolf": {
       "kills_per_hour_micros": 1890135,
-      "loot_per_kill_micros": 4326860,
+      "loot_per_kill_micros": 6003860,
       "tier": 1
     },
     "oteryn:creature.wardragon": {
       "kills_per_hour_micros": 69064748,
-      "loot_per_kill_micros": 1877873790,
+      "loot_per_kill_micros": 1886729999,
       "tier": 4
     },
     "oteryn:creature.warlock": {
       "kills_per_hour_micros": 152380952,
-      "loot_per_kill_micros": 315792968,
+      "loot_per_kill_micros": 863003838,
       "tier": 3
     },
     "oteryn:creature.wasp": {
@@ -3712,82 +3712,82 @@
     },
     "oteryn:creature.water_elemental": {
       "kills_per_hour_micros": 185209003,
-      "loot_per_kill_micros": 92201194,
+      "loot_per_kill_micros": 104415133,
       "tier": 2
     },
     "oteryn:creature.weakened_frazzlemaw": {
       "kills_per_hour_micros": 357763975,
-      "loot_per_kill_micros": 436883306,
+      "loot_per_kill_micros": 460348872,
       "tier": 3
     },
     "oteryn:creature.weeper": {
       "kills_per_hour_micros": 80334728,
-      "loot_per_kill_micros": 1277100280,
+      "loot_per_kill_micros": 1660754843,
       "tier": 4
     },
     "oteryn:creature.werebadger": {
       "kills_per_hour_micros": 270422535,
-      "loot_per_kill_micros": 551456879,
+      "loot_per_kill_micros": 613866028,
       "tier": 3
     },
     "oteryn:creature.werebear": {
       "kills_per_hour_micros": 191362126,
-      "loot_per_kill_micros": 770404853,
+      "loot_per_kill_micros": 813358181,
       "tier": 3
     },
     "oteryn:creature.wereboar": {
       "kills_per_hour_micros": 223255813,
-      "loot_per_kill_micros": 563715236,
+      "loot_per_kill_micros": 606788838,
       "tier": 3
     },
     "oteryn:creature.werecrocodile": {
       "kills_per_hour_micros": 73751600,
-      "loot_per_kill_micros": 1104682710,
+      "loot_per_kill_micros": 1358881780,
       "tier": 3
     },
     "oteryn:creature.werefox": {
       "kills_per_hour_micros": 296907216,
-      "loot_per_kill_micros": 448942523,
+      "loot_per_kill_micros": 476658191,
       "tier": 3
     },
     "oteryn:creature.werehyaena": {
       "kills_per_hour_micros": 194594594,
-      "loot_per_kill_micros": 570070808,
+      "loot_per_kill_micros": 657929558,
       "tier": 3
     },
     "oteryn:creature.werehyaena_shaman": {
       "kills_per_hour_micros": 208695652,
-      "loot_per_kill_micros": 362734290,
+      "loot_per_kill_micros": 976114898,
       "tier": 3
     },
     "oteryn:creature.werelion": {
       "kills_per_hour_micros": 170414201,
-      "loot_per_kill_micros": 695435606,
+      "loot_per_kill_micros": 976744956,
       "tier": 3
     },
     "oteryn:creature.werelioness": {
       "kills_per_hour_micros": 157808219,
-      "loot_per_kill_micros": 776201390,
+      "loot_per_kill_micros": 855327380,
       "tier": 3
     },
     "oteryn:creature.werepanther": {
       "kills_per_hour_micros": 104347826,
-      "loot_per_kill_micros": 921900734,
+      "loot_per_kill_micros": 1012900734,
       "tier": 3
     },
     "oteryn:creature.weretiger": {
       "kills_per_hour_micros": 91719745,
-      "loot_per_kill_micros": 1109898795,
+      "loot_per_kill_micros": 1394366670,
       "tier": 3
     },
     "oteryn:creature.werewolf": {
       "kills_per_hour_micros": 242016806,
-      "loot_per_kill_micros": 413043586,
+      "loot_per_kill_micros": 456103289,
       "tier": 3
     },
     "oteryn:creature.white_lion": {
       "kills_per_hour_micros": 174545454,
-      "loot_per_kill_micros": 974010206,
+      "loot_per_kill_micros": 1030003523,
       "tier": 3
     },
     "oteryn:creature.white_shade": {
@@ -3802,12 +3802,12 @@
     },
     "oteryn:creature.white_weretiger": {
       "kills_per_hour_micros": 91139240,
-      "loot_per_kill_micros": 2129466362,
+      "loot_per_kill_micros": 2330866362,
       "tier": 4
     },
     "oteryn:creature.wiggler": {
       "kills_per_hour_micros": 111411992,
-      "loot_per_kill_micros": 244871434,
+      "loot_per_kill_micros": 287698245,
       "tier": 2
     },
     "oteryn:creature.wild_warrior": {
@@ -3822,7 +3822,7 @@
     },
     "oteryn:creature.winged_jaracal": {
       "kills_per_hour_micros": 57199602,
-      "loot_per_kill_micros": 1502578202,
+      "loot_per_kill_micros": 1508383820,
       "tier": 4
     },
     "oteryn:creature.winter_wolf": {
@@ -3832,7 +3832,7 @@
     },
     "oteryn:creature.witch": {
       "kills_per_hour_micros": 593814432,
-      "loot_per_kill_micros": 39421469,
+      "loot_per_kill_micros": 51515916,
       "tier": 2
     },
     "oteryn:creature.wolf": {
@@ -3842,22 +3842,22 @@
     },
     "oteryn:creature.worker_golem": {
       "kills_per_hour_micros": 293877551,
-      "loot_per_kill_micros": 105511485,
+      "loot_per_kill_micros": 127861537,
       "tier": 3
     },
     "oteryn:creature.worm_priestess": {
-      "kills_per_hour_micros": 433082706,
-      "loot_per_kill_micros": 291107982,
+      "kills_per_hour_micros": 436363636,
+      "loot_per_kill_micros": 367538308,
       "tier": 3
     },
     "oteryn:creature.wyrm": {
       "kills_per_hour_micros": 260633484,
-      "loot_per_kill_micros": 381530480,
+      "loot_per_kill_micros": 426332339,
       "tier": 3
     },
     "oteryn:creature.wyvern": {
       "kills_per_hour_micros": 200696864,
-      "loot_per_kill_micros": 100956754,
+      "loot_per_kill_micros": 125433253,
       "tier": 2
     },
     "oteryn:creature.yeti": {
@@ -3867,29 +3867,30 @@
     },
     "oteryn:creature.yielothax": {
       "kills_per_hour_micros": 338823529,
-      "loot_per_kill_micros": 244054460,
+      "loot_per_kill_micros": 272134629,
       "tier": 3
     },
     "oteryn:creature.young_goanna": {
       "kills_per_hour_micros": 70158343,
-      "loot_per_kill_micros": 1042152535,
+      "loot_per_kill_micros": 1383618360,
       "tier": 4
     },
     "oteryn:creature.young_sea_serpent": {
       "kills_per_hour_micros": 528440366,
-      "loot_per_kill_micros": 132182910,
+      "loot_per_kill_micros": 135672396,
       "tier": 3
     },
     "oteryn:creature.zombie": {
       "kills_per_hour_micros": 336842105,
-      "loot_per_kill_micros": 83061256,
+      "loot_per_kill_micros": 83669975,
       "tier": 2
     }
   },
-  "model_input_sha256": "9608e6a194e790550e718f7482092861ad1bf6dde0ab407729f397a650746187",
+  "model_input_sha256": "886c23c56206add9a061130682eb0344632698044c8f890cb9a22ce0e2357a88",
   "npc_price_policy": "maximum_catalogue_offer",
   "npc_sell_prices": {
     "oteryn:item.tibia.i10196": 150,
+    "oteryn:item.tibia.i10244": 6000,
     "oteryn:item.tibia.i10272": 35,
     "oteryn:item.tibia.i10273": 95,
     "oteryn:item.tibia.i10274": 50,
@@ -3945,6 +3946,7 @@
     "oteryn:item.tibia.i10391": 10000,
     "oteryn:item.tibia.i10392": 500,
     "oteryn:item.tibia.i10397": 250,
+    "oteryn:item.tibia.i10398": 15000,
     "oteryn:item.tibia.i10404": 150,
     "oteryn:item.tibia.i10405": 200,
     "oteryn:item.tibia.i10406": 500,
@@ -3960,7 +3962,9 @@
     "oteryn:item.tibia.i10416": 130,
     "oteryn:item.tibia.i10417": 500,
     "oteryn:item.tibia.i10418": 100,
+    "oteryn:item.tibia.i10419": 8000,
     "oteryn:item.tibia.i10420": 250,
+    "oteryn:item.tibia.i10421": 3000,
     "oteryn:item.tibia.i10438": 12000,
     "oteryn:item.tibia.i10439": 12000,
     "oteryn:item.tibia.i10444": 175,
@@ -3973,6 +3977,8 @@
     "oteryn:item.tibia.i10455": 80,
     "oteryn:item.tibia.i10456": 20,
     "oteryn:item.tibia.i10457": 1500,
+    "oteryn:item.tibia.i1047": 1,
+    "oteryn:item.tibia.i1048": 1,
     "oteryn:item.tibia.i11443": 30,
     "oteryn:item.tibia.i11444": 60,
     "oteryn:item.tibia.i11445": 30,
@@ -4050,6 +4056,16 @@
     "oteryn:item.tibia.i11693": 60000,
     "oteryn:item.tibia.i11702": 380,
     "oteryn:item.tibia.i11703": 210,
+    "oteryn:item.tibia.i12039": 750,
+    "oteryn:item.tibia.i12040": 300,
+    "oteryn:item.tibia.i12172": 50,
+    "oteryn:item.tibia.i12309": 800,
+    "oteryn:item.tibia.i12312": 280,
+    "oteryn:item.tibia.i12313": 150,
+    "oteryn:item.tibia.i12314": 400,
+    "oteryn:item.tibia.i12315": 250,
+    "oteryn:item.tibia.i12316": 550,
+    "oteryn:item.tibia.i12317": 950,
     "oteryn:item.tibia.i12482": 500,
     "oteryn:item.tibia.i12483": 1000,
     "oteryn:item.tibia.i12510": 250,
@@ -4113,7 +4129,11 @@
     "oteryn:item.tibia.i14246": 28000,
     "oteryn:item.tibia.i14247": 12000,
     "oteryn:item.tibia.i14250": 7000,
+    "oteryn:item.tibia.i16096": 6500,
     "oteryn:item.tibia.i16102": 500,
+    "oteryn:item.tibia.i16115": 6000,
+    "oteryn:item.tibia.i16117": 6000,
+    "oteryn:item.tibia.i16118": 6500,
     "oteryn:item.tibia.i16119": 1500,
     "oteryn:item.tibia.i16120": 1500,
     "oteryn:item.tibia.i16121": 1500,
@@ -4133,6 +4153,8 @@
     "oteryn:item.tibia.i16138": 440,
     "oteryn:item.tibia.i16139": 540,
     "oteryn:item.tibia.i16140": 510,
+    "oteryn:item.tibia.i16160": 2000,
+    "oteryn:item.tibia.i16161": 10000,
     "oteryn:item.tibia.i16163": 35000,
     "oteryn:item.tibia.i16164": 35000,
     "oteryn:item.tibia.i16165": 1500,
@@ -4144,6 +4166,7 @@
     "oteryn:item.tibia.i17462": 50,
     "oteryn:item.tibia.i17463": 25,
     "oteryn:item.tibia.i17809": 35,
+    "oteryn:item.tibia.i1781": 1,
     "oteryn:item.tibia.i17810": 250,
     "oteryn:item.tibia.i17812": 500,
     "oteryn:item.tibia.i17813": 300,
@@ -4189,6 +4212,7 @@
     "oteryn:item.tibia.i19358": 1500,
     "oteryn:item.tibia.i19359": 300,
     "oteryn:item.tibia.i19372": 4000,
+    "oteryn:item.tibia.i20062": 500,
     "oteryn:item.tibia.i20183": 3000,
     "oteryn:item.tibia.i20184": 1900,
     "oteryn:item.tibia.i20198": 700,
@@ -4201,6 +4225,7 @@
     "oteryn:item.tibia.i20205": 650,
     "oteryn:item.tibia.i20206": 350,
     "oteryn:item.tibia.i20207": 480,
+    "oteryn:item.tibia.i21103": 350,
     "oteryn:item.tibia.i21164": 7000,
     "oteryn:item.tibia.i21165": 11000,
     "oteryn:item.tibia.i21166": 6000,
@@ -4218,8 +4243,23 @@
     "oteryn:item.tibia.i21178": 1500,
     "oteryn:item.tibia.i21179": 1500,
     "oteryn:item.tibia.i21180": 1500,
+    "oteryn:item.tibia.i21182": 125,
     "oteryn:item.tibia.i21183": 2000,
+    "oteryn:item.tibia.i21193": 260,
+    "oteryn:item.tibia.i21194": 160,
+    "oteryn:item.tibia.i21195": 130,
+    "oteryn:item.tibia.i21196": 390,
+    "oteryn:item.tibia.i21197": 320,
+    "oteryn:item.tibia.i21198": 430,
+    "oteryn:item.tibia.i21199": 170,
+    "oteryn:item.tibia.i21200": 140,
+    "oteryn:item.tibia.i21201": 240,
+    "oteryn:item.tibia.i21202": 110,
+    "oteryn:item.tibia.i21204": 210,
     "oteryn:item.tibia.i21400": 15,
+    "oteryn:item.tibia.i21747": 400,
+    "oteryn:item.tibia.i21800": 150,
+    "oteryn:item.tibia.i21801": 260,
     "oteryn:item.tibia.i21892": 10000,
     "oteryn:item.tibia.i21974": 270,
     "oteryn:item.tibia.i21975": 350,
@@ -4236,6 +4276,9 @@
     "oteryn:item.tibia.i22085": 5000,
     "oteryn:item.tibia.i22086": 7500,
     "oteryn:item.tibia.i22087": 1500,
+    "oteryn:item.tibia.i22101": 9000,
+    "oteryn:item.tibia.i22102": 10000,
+    "oteryn:item.tibia.i22103": 11000,
     "oteryn:item.tibia.i22171": 2500,
     "oteryn:item.tibia.i22172": 1500,
     "oteryn:item.tibia.i22183": 3600,
@@ -4254,6 +4297,9 @@
     "oteryn:item.tibia.i22730": 1200,
     "oteryn:item.tibia.i22866": 45000,
     "oteryn:item.tibia.i22867": 45000,
+    "oteryn:item.tibia.i23373": 163,
+    "oteryn:item.tibia.i23374": 163,
+    "oteryn:item.tibia.i23375": 217,
     "oteryn:item.tibia.i23501": 260,
     "oteryn:item.tibia.i23502": 290,
     "oteryn:item.tibia.i23503": 300,
@@ -4285,13 +4331,20 @@
     "oteryn:item.tibia.i23532": 8000,
     "oteryn:item.tibia.i23533": 8000,
     "oteryn:item.tibia.i23534": 8000,
+    "oteryn:item.tibia.i23535": 1,
     "oteryn:item.tibia.i23542": 6000,
     "oteryn:item.tibia.i23543": 6000,
     "oteryn:item.tibia.i23544": 6000,
+    "oteryn:item.tibia.i236": 39,
+    "oteryn:item.tibia.i237": 36,
+    "oteryn:item.tibia.i23721": 1,
+    "oteryn:item.tibia.i238": 53,
+    "oteryn:item.tibia.i239": 75,
     "oteryn:item.tibia.i23986": 30,
     "oteryn:item.tibia.i2418": 1,
     "oteryn:item.tibia.i24380": 150,
     "oteryn:item.tibia.i24381": 200,
+    "oteryn:item.tibia.i24382": 1,
     "oteryn:item.tibia.i24384": 260,
     "oteryn:item.tibia.i24385": 180,
     "oteryn:item.tibia.i24386": 300,
@@ -4325,15 +4378,19 @@
     "oteryn:item.tibia.i25701": 1000,
     "oteryn:item.tibia.i25702": 500,
     "oteryn:item.tibia.i25735": 50,
-    "oteryn:item.tibia.i25737": 500,
+    "oteryn:item.tibia.i25737": 800,
     "oteryn:item.tibia.i25742": 200,
     "oteryn:item.tibia.i25743": 500,
     "oteryn:item.tibia.i25744": 250,
     "oteryn:item.tibia.i25745": 200,
+    "oteryn:item.tibia.i25759": 37,
+    "oteryn:item.tibia.i266": 17,
+    "oteryn:item.tibia.i268": 19,
     "oteryn:item.tibia.i27301": 80,
     "oteryn:item.tibia.i27369": 40,
     "oteryn:item.tibia.i27462": 100,
     "oteryn:item.tibia.i27463": 200,
+    "oteryn:item.tibia.i27509": 1,
     "oteryn:item.tibia.i27592": 800,
     "oteryn:item.tibia.i27593": 650,
     "oteryn:item.tibia.i27594": 500,
@@ -4360,6 +4417,8 @@
     "oteryn:item.tibia.i27625": 15000,
     "oteryn:item.tibia.i27626": 10000,
     "oteryn:item.tibia.i27627": 8000,
+    "oteryn:item.tibia.i27706": 9000,
+    "oteryn:item.tibia.i27713": 1,
     "oteryn:item.tibia.i27874": 250,
     "oteryn:item.tibia.i281": 3000,
     "oteryn:item.tibia.i2814": 6,
@@ -4385,8 +4444,11 @@
     "oteryn:item.tibia.i28822": 280,
     "oteryn:item.tibia.i28823": 650,
     "oteryn:item.tibia.i28824": 950,
+    "oteryn:item.tibia.i28853": 1,
+    "oteryn:item.tibia.i28865": 1,
     "oteryn:item.tibia.i2903": 250,
     "oteryn:item.tibia.i2906": 6,
+    "oteryn:item.tibia.i2920": 1,
     "oteryn:item.tibia.i2933": 150,
     "oteryn:item.tibia.i29345": 60,
     "oteryn:item.tibia.i29346": 180,
@@ -4426,6 +4488,8 @@
     "oteryn:item.tibia.i3017": 150,
     "oteryn:item.tibia.i3018": 200,
     "oteryn:item.tibia.i30180": 30000,
+    "oteryn:item.tibia.i30185": 150,
+    "oteryn:item.tibia.i30186": 200,
     "oteryn:item.tibia.i3019": 32000,
     "oteryn:item.tibia.i3025": 200,
     "oteryn:item.tibia.i3026": 160,
@@ -4449,23 +4513,57 @@
     "oteryn:item.tibia.i3042": 100,
     "oteryn:item.tibia.i3043": 10000,
     "oteryn:item.tibia.i3044": 100,
+    "oteryn:item.tibia.i3045": 30,
+    "oteryn:item.tibia.i3046": 35,
+    "oteryn:item.tibia.i3048": 250,
     "oteryn:item.tibia.i3049": 200,
+    "oteryn:item.tibia.i3050": 50,
+    "oteryn:item.tibia.i3051": 100,
+    "oteryn:item.tibia.i3052": 50,
+    "oteryn:item.tibia.i3053": 100,
+    "oteryn:item.tibia.i3054": 50,
     "oteryn:item.tibia.i3055": 2500,
+    "oteryn:item.tibia.i3056": 50,
     "oteryn:item.tibia.i3057": 45000,
     "oteryn:item.tibia.i3058": 200,
     "oteryn:item.tibia.i3059": 30,
+    "oteryn:item.tibia.i3060": 750,
     "oteryn:item.tibia.i3061": 85,
     "oteryn:item.tibia.i3062": 170,
     "oteryn:item.tibia.i3063": 8000,
+    "oteryn:item.tibia.i3065": 2000,
     "oteryn:item.tibia.i3066": 100,
+    "oteryn:item.tibia.i3067": 3000,
     "oteryn:item.tibia.i3068": 10000,
+    "oteryn:item.tibia.i3069": 1000,
+    "oteryn:item.tibia.i3070": 200,
+    "oteryn:item.tibia.i3071": 3000,
+    "oteryn:item.tibia.i3072": 1000,
+    "oteryn:item.tibia.i3073": 2000,
     "oteryn:item.tibia.i3074": 100,
+    "oteryn:item.tibia.i3075": 200,
     "oteryn:item.tibia.i3076": 190,
+    "oteryn:item.tibia.i3077": 100,
+    "oteryn:item.tibia.i3078": 50,
+    "oteryn:item.tibia.i3079": 30000,
     "oteryn:item.tibia.i3080": 50000,
     "oteryn:item.tibia.i3081": 500,
+    "oteryn:item.tibia.i3082": 100,
+    "oteryn:item.tibia.i3083": 50,
     "oteryn:item.tibia.i3084": 100,
+    "oteryn:item.tibia.i3085": 100,
     "oteryn:item.tibia.i3086": 200,
+    "oteryn:item.tibia.i3091": 100,
+    "oteryn:item.tibia.i3092": 100,
+    "oteryn:item.tibia.i3093": 100,
+    "oteryn:item.tibia.i3097": 100,
     "oteryn:item.tibia.i30975": 25,
+    "oteryn:item.tibia.i3098": 100,
+    "oteryn:item.tibia.i3105": 1,
+    "oteryn:item.tibia.i3111": 1,
+    "oteryn:item.tibia.i3115": 1,
+    "oteryn:item.tibia.i3116": 1,
+    "oteryn:item.tibia.i3122": 1,
     "oteryn:item.tibia.i31323": 42000,
     "oteryn:item.tibia.i31324": 38000,
     "oteryn:item.tibia.i31331": 270,
@@ -4531,9 +4629,10 @@
     "oteryn:item.tibia.i3269": 400,
     "oteryn:item.tibia.i32698": 820,
     "oteryn:item.tibia.i3270": 1,
+    "oteryn:item.tibia.i32703": 1000,
     "oteryn:item.tibia.i32704": 500,
     "oteryn:item.tibia.i32705": 500,
-    "oteryn:item.tibia.i3271": 240,
+    "oteryn:item.tibia.i3271": 1000,
     "oteryn:item.tibia.i32711": 50,
     "oteryn:item.tibia.i3272": 5,
     "oteryn:item.tibia.i32724": 500,
@@ -4550,12 +4649,12 @@
     "oteryn:item.tibia.i32773": 8000,
     "oteryn:item.tibia.i32774": 6000,
     "oteryn:item.tibia.i3278": 460,
-    "oteryn:item.tibia.i3279": 470,
-    "oteryn:item.tibia.i3280": 1000,
-    "oteryn:item.tibia.i3281": 100,
+    "oteryn:item.tibia.i3279": 1200,
+    "oteryn:item.tibia.i3280": 4000,
+    "oteryn:item.tibia.i3281": 17000,
     "oteryn:item.tibia.i3282": 100,
     "oteryn:item.tibia.i3283": 118,
-    "oteryn:item.tibia.i3284": 250,
+    "oteryn:item.tibia.i3284": 1000,
     "oteryn:item.tibia.i3285": 51,
     "oteryn:item.tibia.i3286": 30,
     "oteryn:item.tibia.i3287": 2,
@@ -4568,31 +4667,33 @@
     "oteryn:item.tibia.i3294": 10,
     "oteryn:item.tibia.i3295": 6000,
     "oteryn:item.tibia.i3296": 360,
-    "oteryn:item.tibia.i3297": 15,
+    "oteryn:item.tibia.i3297": 900,
     "oteryn:item.tibia.i3298": 2,
-    "oteryn:item.tibia.i3299": 5,
+    "oteryn:item.tibia.i3299": 50,
     "oteryn:item.tibia.i3300": 35,
-    "oteryn:item.tibia.i3301": 10,
-    "oteryn:item.tibia.i3302": 90,
+    "oteryn:item.tibia.i3301": 500,
+    "oteryn:item.tibia.i3302": 9000,
     "oteryn:item.tibia.i3303": 300,
     "oteryn:item.tibia.i3304": 50,
     "oteryn:item.tibia.i3305": 120,
     "oteryn:item.tibia.i3306": 1000,
-    "oteryn:item.tibia.i3307": 10,
+    "oteryn:item.tibia.i3307": 150,
     "oteryn:item.tibia.i3308": 6,
     "oteryn:item.tibia.i3309": 450,
     "oteryn:item.tibia.i3310": 9,
     "oteryn:item.tibia.i3311": 170,
     "oteryn:item.tibia.i3312": 270,
-    "oteryn:item.tibia.i3313": 50,
+    "oteryn:item.tibia.i3313": 500,
     "oteryn:item.tibia.i3314": 2000,
     "oteryn:item.tibia.i3315": 11000,
     "oteryn:item.tibia.i3316": 350,
     "oteryn:item.tibia.i3317": 185,
-    "oteryn:item.tibia.i3318": 50,
+    "oteryn:item.tibia.i3318": 2000,
     "oteryn:item.tibia.i3319": 320,
-    "oteryn:item.tibia.i3320": 280,
+    "oteryn:item.tibia.i3320": 8000,
+    "oteryn:item.tibia.i3322": 2000,
     "oteryn:item.tibia.i3323": 1500,
+    "oteryn:item.tibia.i3324": 6000,
     "oteryn:item.tibia.i3326": 8000,
     "oteryn:item.tibia.i3327": 110,
     "oteryn:item.tibia.i3328": 1000,
@@ -4632,11 +4733,11 @@
     "oteryn:item.tibia.i3366": 90000,
     "oteryn:item.tibia.i3367": 66,
     "oteryn:item.tibia.i3368": 320,
-    "oteryn:item.tibia.i3369": 696,
-    "oteryn:item.tibia.i3370": 875,
-    "oteryn:item.tibia.i3371": 375,
+    "oteryn:item.tibia.i3369": 5000,
+    "oteryn:item.tibia.i3370": 5000,
+    "oteryn:item.tibia.i3371": 5000,
     "oteryn:item.tibia.i3372": 49,
-    "oteryn:item.tibia.i3373": 55,
+    "oteryn:item.tibia.i3373": 500,
     "oteryn:item.tibia.i3374": 22,
     "oteryn:item.tibia.i3375": 16,
     "oteryn:item.tibia.i3376": 20,
@@ -4646,17 +4747,19 @@
     "oteryn:item.tibia.i33780": 230000,
     "oteryn:item.tibia.i33781": 10000,
     "oteryn:item.tibia.i3379": 3,
-    "oteryn:item.tibia.i3380": 140,
-    "oteryn:item.tibia.i3381": 210,
-    "oteryn:item.tibia.i3382": 60,
-    "oteryn:item.tibia.i3383": 130,
-    "oteryn:item.tibia.i3384": 40,
-    "oteryn:item.tibia.i3385": 70,
+    "oteryn:item.tibia.i3380": 900,
+    "oteryn:item.tibia.i3381": 12000,
+    "oteryn:item.tibia.i3382": 12000,
+    "oteryn:item.tibia.i3383": 400,
+    "oteryn:item.tibia.i3384": 250,
+    "oteryn:item.tibia.i3385": 2500,
     "oteryn:item.tibia.i3386": 40000,
     "oteryn:item.tibia.i3387": 40000,
     "oteryn:item.tibia.i3388": 195,
     "oteryn:item.tibia.i3389": 84,
     "oteryn:item.tibia.i3390": 155,
+    "oteryn:item.tibia.i3391": 6000,
+    "oteryn:item.tibia.i3392": 30000,
     "oteryn:item.tibia.i33920": 620000,
     "oteryn:item.tibia.i33921": 850000,
     "oteryn:item.tibia.i33922": 640000,
@@ -4667,7 +4770,7 @@
     "oteryn:item.tibia.i33927": 737000,
     "oteryn:item.tibia.i33928": 1900000,
     "oteryn:item.tibia.i33929": 2200,
-    "oteryn:item.tibia.i33932": 3200,
+    "oteryn:item.tibia.i33932": 3500,
     "oteryn:item.tibia.i33933": 1300,
     "oteryn:item.tibia.i33934": 1600,
     "oteryn:item.tibia.i33935": 2700,
@@ -4720,8 +4823,8 @@
     "oteryn:item.tibia.i34147": 3000,
     "oteryn:item.tibia.i34148": 1200,
     "oteryn:item.tibia.i34149": 1200,
-    "oteryn:item.tibia.i3415": 180,
-    "oteryn:item.tibia.i3416": 360,
+    "oteryn:item.tibia.i3415": 2000,
+    "oteryn:item.tibia.i3416": 4000,
     "oteryn:item.tibia.i34160": 270,
     "oteryn:item.tibia.i34161": 130,
     "oteryn:item.tibia.i34162": 190,
@@ -4729,25 +4832,27 @@
     "oteryn:item.tibia.i34164": 200,
     "oteryn:item.tibia.i3417": 520,
     "oteryn:item.tibia.i34170": 30000,
-    "oteryn:item.tibia.i3418": 79,
-    "oteryn:item.tibia.i3419": 109,
+    "oteryn:item.tibia.i3418": 1200,
+    "oteryn:item.tibia.i3419": 8000,
     "oteryn:item.tibia.i3420": 30000,
     "oteryn:item.tibia.i3421": 400,
+    "oteryn:item.tibia.i34219": 12000,
     "oteryn:item.tibia.i3422": 480,
     "oteryn:item.tibia.i3423": 650,
     "oteryn:item.tibia.i3424": 1500,
     "oteryn:item.tibia.i3425": 100,
     "oteryn:item.tibia.i3426": 16,
     "oteryn:item.tibia.i3427": 49,
-    "oteryn:item.tibia.i3428": 90,
-    "oteryn:item.tibia.i3429": 5,
+    "oteryn:item.tibia.i3428": 8000,
+    "oteryn:item.tibia.i3429": 800,
     "oteryn:item.tibia.i3430": 50,
     "oteryn:item.tibia.i3431": 85,
-    "oteryn:item.tibia.i3432": 49,
+    "oteryn:item.tibia.i3432": 900,
     "oteryn:item.tibia.i3433": 3000,
-    "oteryn:item.tibia.i3434": 119,
+    "oteryn:item.tibia.i3434": 15000,
     "oteryn:item.tibia.i3435": 5000,
     "oteryn:item.tibia.i3436": 9000,
+    "oteryn:item.tibia.i3439": 16000,
     "oteryn:item.tibia.i3440": 2000,
     "oteryn:item.tibia.i3441": 80,
     "oteryn:item.tibia.i3442": 35000,
@@ -4790,8 +4895,11 @@
     "oteryn:item.tibia.i35613": 150000,
     "oteryn:item.tibia.i35614": 120000,
     "oteryn:item.tibia.i3562": 1,
+    "oteryn:item.tibia.i3565": 1,
+    "oteryn:item.tibia.i3567": 10000,
     "oteryn:item.tibia.i3568": 50,
     "oteryn:item.tibia.i3571": 150,
+    "oteryn:item.tibia.i3574": 150,
     "oteryn:item.tibia.i3575": 5000,
     "oteryn:item.tibia.i3577": 2,
     "oteryn:item.tibia.i3578": 2,
@@ -4880,8 +4988,8 @@
     "oteryn:item.tibia.i39382": 3000,
     "oteryn:item.tibia.i39383": 2300,
     "oteryn:item.tibia.i39384": 1800,
-    "oteryn:item.tibia.i39386": 2800,
-    "oteryn:item.tibia.i39387": 2800,
+    "oteryn:item.tibia.i39386": 2998,
+    "oteryn:item.tibia.i39387": 2998,
     "oteryn:item.tibia.i39388": 1300,
     "oteryn:item.tibia.i39389": 2600,
     "oteryn:item.tibia.i39391": 1200,
@@ -4914,6 +5022,7 @@
     "oteryn:item.tibia.i3994": 2,
     "oteryn:item.tibia.i4007": 5,
     "oteryn:item.tibia.i4033": 40000,
+    "oteryn:item.tibia.i40522": 480,
     "oteryn:item.tibia.i40527": 120,
     "oteryn:item.tibia.i40528": 135,
     "oteryn:item.tibia.i40529": 175,
@@ -4954,6 +5063,9 @@
     "oteryn:item.tibia.i43858": 3000,
     "oteryn:item.tibia.i43859": 5800,
     "oteryn:item.tibia.i43888": 5000,
+    "oteryn:item.tibia.i43915": 14000,
+    "oteryn:item.tibia.i43916": 15000,
+    "oteryn:item.tibia.i43917": 14000,
     "oteryn:item.tibia.i43961": 3400000,
     "oteryn:item.tibia.i43962": 3200000,
     "oteryn:item.tibia.i43963": 5400000,
@@ -5006,7 +5118,9 @@
     "oteryn:item.tibia.i48255": 1870,
     "oteryn:item.tibia.i48256": 95000,
     "oteryn:item.tibia.i48273": 6750,
+    "oteryn:item.tibia.i4831": 500,
     "oteryn:item.tibia.i4839": 500,
+    "oteryn:item.tibia.i4840": 50,
     "oteryn:item.tibia.i48508": 850,
     "oteryn:item.tibia.i48509": 1250,
     "oteryn:item.tibia.i48510": 950,
@@ -5132,6 +5246,7 @@
     "oteryn:item.tibia.i5799": 3000,
     "oteryn:item.tibia.i5803": 42000,
     "oteryn:item.tibia.i5804": 2000,
+    "oteryn:item.tibia.i5808": 12000,
     "oteryn:item.tibia.i5809": 6000,
     "oteryn:item.tibia.i5810": 500,
     "oteryn:item.tibia.i5875": 2000,
@@ -5178,6 +5293,7 @@
     "oteryn:item.tibia.i5922": 90,
     "oteryn:item.tibia.i5925": 70,
     "oteryn:item.tibia.i5930": 2000,
+    "oteryn:item.tibia.i5943": 15000,
     "oteryn:item.tibia.i5944": 25,
     "oteryn:item.tibia.i5948": 200,
     "oteryn:item.tibia.i5954": 1000,
@@ -5206,6 +5322,7 @@
     "oteryn:item.tibia.i6540": 50000,
     "oteryn:item.tibia.i6546": 50000,
     "oteryn:item.tibia.i6553": 45000,
+    "oteryn:item.tibia.i6558": 1,
     "oteryn:item.tibia.i6561": 20000,
     "oteryn:item.tibia.i675": 250,
     "oteryn:item.tibia.i676": 250,
@@ -5215,6 +5332,8 @@
     "oteryn:item.tibia.i7159": 100,
     "oteryn:item.tibia.i7183": 20000,
     "oteryn:item.tibia.i7290": 2000,
+    "oteryn:item.tibia.i7365": 3,
+    "oteryn:item.tibia.i7368": 34,
     "oteryn:item.tibia.i7379": 1500,
     "oteryn:item.tibia.i7380": 6000,
     "oteryn:item.tibia.i7381": 300,
@@ -5226,28 +5345,46 @@
     "oteryn:item.tibia.i7388": 30000,
     "oteryn:item.tibia.i7389": 30000,
     "oteryn:item.tibia.i7390": 40000,
+    "oteryn:item.tibia.i7391": 16000,
     "oteryn:item.tibia.i7392": 6000,
+    "oteryn:item.tibia.i7393": 40000,
+    "oteryn:item.tibia.i7394": 3000,
+    "oteryn:item.tibia.i7395": 1000,
+    "oteryn:item.tibia.i7396": 20000,
+    "oteryn:item.tibia.i7397": 3000,
+    "oteryn:item.tibia.i7398": 500,
+    "oteryn:item.tibia.i7399": 10000,
+    "oteryn:item.tibia.i7400": 3000,
+    "oteryn:item.tibia.i7401": 500,
     "oteryn:item.tibia.i7402": 15000,
     "oteryn:item.tibia.i7403": 40000,
     "oteryn:item.tibia.i7404": 20000,
     "oteryn:item.tibia.i7406": 6000,
+    "oteryn:item.tibia.i7407": 8000,
     "oteryn:item.tibia.i7408": 1500,
+    "oteryn:item.tibia.i7410": 20000,
+    "oteryn:item.tibia.i7411": 20000,
+    "oteryn:item.tibia.i7412": 18000,
+    "oteryn:item.tibia.i7413": 4000,
     "oteryn:item.tibia.i7414": 20000,
     "oteryn:item.tibia.i7415": 30000,
     "oteryn:item.tibia.i7416": 30000,
     "oteryn:item.tibia.i7417": 45000,
     "oteryn:item.tibia.i7418": 35000,
-    "oteryn:item.tibia.i7419": 10000,
+    "oteryn:item.tibia.i7419": 15000,
+    "oteryn:item.tibia.i7421": 22000,
     "oteryn:item.tibia.i7422": 25000,
     "oteryn:item.tibia.i7423": 90,
     "oteryn:item.tibia.i7424": 5000,
     "oteryn:item.tibia.i7425": 500,
     "oteryn:item.tibia.i7426": 8000,
     "oteryn:item.tibia.i7427": 9000,
+    "oteryn:item.tibia.i7428": 10000,
     "oteryn:item.tibia.i7429": 40000,
     "oteryn:item.tibia.i7430": 3000,
     "oteryn:item.tibia.i7432": 1000,
     "oteryn:item.tibia.i7434": 40000,
+    "oteryn:item.tibia.i7436": 5000,
     "oteryn:item.tibia.i7437": 7000,
     "oteryn:item.tibia.i7438": 2000,
     "oteryn:item.tibia.i7439": 500,
@@ -5255,8 +5392,10 @@
     "oteryn:item.tibia.i7441": 250,
     "oteryn:item.tibia.i7443": 500,
     "oteryn:item.tibia.i7449": 600,
+    "oteryn:item.tibia.i7451": 10000,
     "oteryn:item.tibia.i7452": 5000,
     "oteryn:item.tibia.i7453": 55000,
+    "oteryn:item.tibia.i7454": 3000,
     "oteryn:item.tibia.i7456": 10000,
     "oteryn:item.tibia.i7457": 2000,
     "oteryn:item.tibia.i7459": 1500,
@@ -5265,6 +5404,9 @@
     "oteryn:item.tibia.i7462": 400,
     "oteryn:item.tibia.i7463": 6000,
     "oteryn:item.tibia.i7464": 850,
+    "oteryn:item.tibia.i761": 2,
+    "oteryn:item.tibia.i7642": 85,
+    "oteryn:item.tibia.i7643": 127,
     "oteryn:item.tibia.i7774": 100,
     "oteryn:item.tibia.i7786": 700,
     "oteryn:item.tibia.i7991": 150,
@@ -5294,6 +5436,12 @@
     "oteryn:item.tibia.i8073": 8000,
     "oteryn:item.tibia.i8074": 13000,
     "oteryn:item.tibia.i8075": 19000,
+    "oteryn:item.tibia.i8082": 4400,
+    "oteryn:item.tibia.i8083": 1500,
+    "oteryn:item.tibia.i8084": 3600,
+    "oteryn:item.tibia.i8092": 3600,
+    "oteryn:item.tibia.i8093": 1500,
+    "oteryn:item.tibia.i8094": 4400,
     "oteryn:item.tibia.i8095": 36,
     "oteryn:item.tibia.i811": 11000,
     "oteryn:item.tibia.i812": 11000,

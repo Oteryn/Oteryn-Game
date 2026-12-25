@@ -4,12 +4,21 @@ use oteryn_admin_contracts::{HostHash, sign};
 use serde_json::json;
 use std::{cell::Cell, fs, path::Path};
 
+mod delegation;
+mod deploy;
+pub(crate) mod evidence;
+pub(super) mod files;
+mod install;
+mod provision;
+mod reconcile;
+mod transitions;
+
 struct TestDirectory(PathBuf);
 
 impl TestDirectory {
     fn new() -> Result<Self, WireError> {
         let path = std::env::temp_dir().join(format!("adm-host-{}", Uuid::now_v7()));
-        fs::create_dir(&path)?;
+        files::create_dir(&path)?;
         Ok(Self(path))
     }
 }
@@ -451,6 +460,7 @@ async fn read_failure_and_recovered_issuance_stay_distinct() -> Result<(), WireE
         &command,
         &digest,
         (HostReceiptStatus::Accepted, HostState::Unknown, None),
+        HostSafePoint::BeforeEffect,
         &audit_id,
         None,
         now,
@@ -459,6 +469,7 @@ async fn read_failure_and_recovered_issuance_stay_distinct() -> Result<(), WireE
         &command,
         &digest,
         (HostReceiptStatus::InProgress, HostState::Stopped, None),
+        HostSafePoint::BeforeEffect,
         &audit_id,
         None,
         now,
@@ -469,6 +480,8 @@ async fn read_failure_and_recovered_issuance_stay_distinct() -> Result<(), WireE
         admitted_at: now,
         final_receipt: None,
         in_progress: Some(in_progress),
+        boundaries: Vec::new(),
+        planned: None,
         effect: None,
     });
     executor.journal.persist(&directory.0)?;
@@ -549,7 +562,7 @@ async fn journal_reopen_rejects_a_gap_before_a_retained_command() -> Result<(), 
     let path = directory.0.join("journal.json");
     let mut entries: Vec<serde_json::Value> = serde_json::from_slice(&fs::read(&path)?)?;
     entries.remove(0);
-    fs::write(path, serde_json::to_vec(&entries)?)?;
+    files::write(path, serde_json::to_vec(&entries)?)?;
     assert!(state(&directory.0, HostEnvironment::Test).is_err());
     Ok(())
 }
@@ -707,6 +720,13 @@ fn socket_activation_allows_requests_during_database_outage() {
                 && line.contains("oteryn-check-postgres-socket")),
         "the PostgreSQL probe blocks quiescent status and journal replay before the request handler"
     );
+    // Two release checks, a stop, a start and the reads between them.
+    let longest = RELEASE_BUDGET * 2 + STOP_BUDGET + START_BUDGET;
+    let limit = unit
+        .lines()
+        .find_map(|line| line.strip_prefix("RuntimeMaxSec=")?.parse().ok())
+        .map(Duration::from_secs);
+    assert!(limit.is_some_and(|limit| longest < limit && limit < socket::COMMAND_TIMEOUT));
 }
 
 #[tokio::test]
@@ -904,6 +924,7 @@ pub(crate) async fn postgres_start(
             target,
             read_pool,
             use_sudo: false,
+            store: None,
         },
         event,
         reads: Cell::new(0),
@@ -926,4 +947,36 @@ pub(crate) async fn postgres_start(
         return Err(error);
     }
     result(receipt)
+}
+
+#[tokio::test]
+async fn direct_start_and_status_reject_a_fresh_id_at_a_stale_sequence() -> Result<(), WireError> {
+    let directory = TestDirectory::new()?;
+    let mut executor = state(&directory.0, HostEnvironment::Test)?;
+    let authority = TestAuthority::new()?;
+    let machine = FakeMachine::default();
+    let status = authority.command("status", 1, false)?;
+    let receipt = result(
+        executor
+            .execute(&status, authority.context(), &machine)
+            .await,
+    )?;
+    assert_eq!(receipt.status, HostReceiptStatus::Succeeded);
+
+    let reads = machine.reads.get();
+    for verb in ["start", "status"] {
+        let mut stale = parse_json(&authority.command(verb, 1, false)?)?;
+        stale["command_id"] = json!(format!("fresh-{verb}"));
+        stale["signature"] = json!(sign(&stale, &authority.signer)?);
+        assert!(matches!(
+            executor
+                .execute(&serde_json::to_vec(&stale)?, authority.context(), &machine)
+                .await,
+            Err(Refusal::Host(HostError::Replay))
+        ));
+    }
+    assert_eq!(executor.journal.entries.len(), 1);
+    assert_eq!(machine.reads.get(), reads);
+    assert_eq!(machine.starts.get(), 0);
+    Ok(())
 }

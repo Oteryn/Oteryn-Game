@@ -116,6 +116,27 @@
     {
       "npc": "oteryn:npc.lazaran",
       "keywords": [
+        "mission"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "next_topic": 6,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/questline",
+          "minimum": 14,
+          "maximum": 14,
+          "set": 14,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Did you bring the pot of beer?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.lazaran",
+      "keywords": [
         "yes"
       ],
       "msg_contains": true,

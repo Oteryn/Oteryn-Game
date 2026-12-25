@@ -55,6 +55,9 @@ MAIL_FACTS = "tools/content-schema/native-gameplay/mail-item-facts.json"
 QUEST_REWARDS = "tools/content-schema/native-gameplay/qengine-reward-item-profiles.json"
 WRITABLE_PROFILES = "content/items/writable-profiles.json"
 WRITING_ADMISSION = "tools/content-schema/native-gameplay/writing-item-profiles.json"
+TASK_BOARD_PROFILES = (
+    "tools/content-schema/native-gameplay/task-board-item-profiles.json"
+)
 
 
 def group_value(record, name):
@@ -212,8 +215,19 @@ def header_holds(root, ground_carriers):
     )
     # The authored callback's XML custody path depends on the Reference header.
     # Keep that path so its richer native mechanics survive ordinary composition.
+    # The Ulala offering takes the lizard leather whose header the existing
+    # gathering provider already admits.
     _, authored_items, _ = _requested_inputs(root)
-    keys.update(authored_items)
+    # The task board pins the lowered definition of its cohort. An authored
+    # callback that only names one of those Items reuses that admission.
+    task_board = {
+        row["key"] for row in read(root / TASK_BOARD_PROFILES)["canonical_inputs"]
+    }
+    # An Item that only the Beregar railway names keeps its Global admission;
+    # the railway reuses it. Items another authored owner names stay sealed.
+    _, without_railway, _ = _requested_inputs(root, railway=False)
+    railway = set(authored_items) - set(without_railway)
+    keys.update(set(authored_items) - task_board - railway - {f"{PREFIX}5876"})
     for key in keys:
         holds.setdefault(key, "sealed_owner_header")
     return holds
@@ -316,7 +330,11 @@ def apply_admissions(definitions, root, *, native_outputs=None):
     profiles = source_facts[0]
     for key in admissions.keys() & portable_custody_keys(root):
         for group in PORTABLE_CUSTODY_GROUPS:
-            admissions[key]["semantics"][group] = profiles[key]["semantics"][group]
+            # A compacted native update (srx1 compact_item_record, e.g. the timed
+            # Star Ring pair) omits an Unknown fact; the native decoder reads it as Unknown.
+            admissions[key]["semantics"][group] = profiles[key]["semantics"].get(
+                group, {"state": "UNKNOWN"}
+            )
     for definition in definitions:
         if lowered := admissions.get(definition["identity"]["key"]):
             definition.update(lowered)

@@ -86,12 +86,16 @@ pub(in crate::gameplay_transport) fn value_command_guard() -> Result<(), Box<dyn
         BTreeSet::from([
             "11".into(),
             "23".into(),
+            // Busy-guard refusal payload only; no value write.
+            "COMMAND_TYPE_BOSS_LEVER".into(),
             "COMMAND_TYPE_CHAT_INTENT".into(),
             "COMMAND_TYPE_FORGE_WORLD_OPEN".into(),
             "COMMAND_TYPE_HOTKEY_EQUIP".into(),
             "COMMAND_TYPE_HOUSE_TRANSFER".into(),
             "COMMAND_TYPE_IMBUEMENT".into(),
             "COMMAND_TYPE_ITEM_MOVE_INTENT".into(),
+            // Runs the input guards under the logout fence; the logout route owns any write.
+            "COMMAND_TYPE_LOGOUT_INTENT".into(),
             "COMMAND_TYPE_MAIL".into(),
             "COMMAND_TYPE_OFFLINE_TRAINING_CHOOSE".into(),
             "COMMAND_TYPE_USE_INTENT".into(),

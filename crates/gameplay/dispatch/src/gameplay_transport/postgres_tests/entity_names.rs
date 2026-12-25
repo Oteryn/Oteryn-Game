@@ -47,6 +47,25 @@ fn scenario() -> TestResult {
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(owner.offered_capabilities(), &[6, 286])
                 .ok_or("named selection")?;
+        // Publishing a display name has no dependency on an in-flight progression write.
+        let mut progression = h.pool.begin().await?;
+        sqlx::query("LOCK TABLE game_character_progression_state IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *progression)
+            .await?;
+        let named = owner
+            .observe_projected_entities(deps.actor, admitted.continuity.selected_capabilities)
+            .await;
+        progression.rollback().await?;
+        let named = named.map_err(|error| format!("name with progression locked: {error:?}"))?;
+        let player = named
+            .entities
+            .iter()
+            .find(|entry| entry.identity == deps.actor.placement_identity())
+            .ok_or("named player with progression locked")?;
+        assert_eq!(
+            player.display_name.ok_or("player name with progression locked")?.as_str().map_err(debug)?,
+            "Fixture Hero"
+        );
         let (_, output) =
             super::weather_wire_fixtures::fixture_access::serve_input(&owner, admitted, &[]).await?;
         let mut cursor = 0;

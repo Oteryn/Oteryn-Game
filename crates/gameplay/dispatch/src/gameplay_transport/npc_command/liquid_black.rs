@@ -360,8 +360,10 @@ pub(super) async fn apply(
         .revision_sequencer
         .acquire(item_fence.character_id)
         .await;
-    let Ok(Some(fence)) = admission.current_quest_fence(command.game_session_id).await else {
-        return unknown();
+    let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let fence = match super::read_npc_quest_fence(admission, command, &budget).await {
+        Ok(fence) => fence,
+        Err(error) => return error.reply(&intent, command, "liquid_black_fence"),
     };
     if fence.item_fence() != item_fence {
         return rejected();
@@ -396,7 +398,7 @@ pub(super) async fn apply(
         transition_key: transition.into(),
         cause: QuestCause::Command(CommandRef::new(command.game_session_id, id)),
     };
-    {
+    let previous = {
         let Ok(mut sessions) = admission.states.npc_conversations.sessions.lock() else {
             return unknown();
         };
@@ -404,15 +406,15 @@ pub(super) async fn apply(
         if matches!(state.liquid_black, Some(State::Commit { .. })) {
             return unknown();
         }
-        state.liquid_black = Some(State::Commit {
+        state.liquid_black.replace(State::Commit {
             character: fence.character_id,
             context: step.context,
             request: request.clone(),
             intent: intent.clone(),
             reply: choice.reply,
             next_topic: choice.topic,
-        });
-    }
+        })
+    };
     let outcome = slot
         .commit_quest_transition(
             admission.root,
@@ -426,12 +428,26 @@ pub(super) async fn apply(
     drop(slot);
     match outcome {
         Ok(QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)) => {
+            #[cfg(test)]
+            if super::drops_quest_npc_ack(command) {
+                return unknown();
+            }
             complete(admission, command.game_session_id, &request, true);
             admission
                 .refresh_quest_session(command.game_session_id, false)
                 .await;
             source_reply(&intent, choice.reply)
         }
+        Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
+            error,
+        )) if error.is_holder_unavailable() => super::busy(
+            admission,
+            command,
+            &intent,
+            error,
+            "liquid_black_commit",
+            |state| state.liquid_black = previous,
+        ),
         Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
             _,
         )) => unknown(),
@@ -445,6 +461,7 @@ pub(super) async fn apply(
 pub(in crate::gameplay_transport) async fn resume(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     command: UseCommand,
+    lost_actor: Option<ExactActorRef>,
 ) -> Option<NpcTalkOutcome> {
     let pending = admission
         .states
@@ -466,14 +483,38 @@ pub(in crate::gameplay_transport) async fn resume(
         return None;
     };
     let id = CommandId::new(command.command_id).ok()?;
-    if request.cause != QuestCause::Command(CommandRef::new(command.game_session_id, id)) {
+    let original = CommandRef::new(command.game_session_id, id);
+    if request.cause != QuestCause::Command(original) {
         return None;
     }
-    match admission
+    let result = admission
         .root
         .reconcile_character_quest_transition(admission.character, character, request.clone())
-        .await
-    {
+        .await;
+    if let Some(actor) = lost_actor {
+        let Ok(receipt) = result else {
+            return Some(super::held_quest_npc());
+        };
+        let runtime = super::lock_lost_quest_npc_after_read(admission).await;
+        if !super::complete_lost_quest_npc(
+            admission,
+            &runtime,
+            actor,
+            command,
+            original,
+            super::QuestNpcRecovery::LiquidBlack,
+            receipt.is_some(),
+        ) {
+            return Some(super::held_quest_npc());
+        }
+        return Some(if let Some(receipt) = receipt {
+            admission.recover_quest_progress_notice(command.game_session_id, &receipt);
+            NpcTalkOutcome::only(NpcIntentDisposition::Ok)
+        } else {
+            NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
+        });
+    }
+    match result {
         Ok(receipt) => {
             complete(
                 admission,

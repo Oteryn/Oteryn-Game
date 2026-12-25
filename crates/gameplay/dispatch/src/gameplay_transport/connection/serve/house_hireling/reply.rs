@@ -9,7 +9,7 @@ pub(in super::super) fn result(
     dispatch: &Dispatch,
 ) -> Result<(CommandStatus, Vec<u8>), ServeEnd> {
     let detail = |mut payload: Vec<u8>, detail| {
-        append_refusal_detail(&mut payload, selected.as_slice(), detail);
+        append_refusal_detail(&mut payload, &selected.to_vec(), detail);
         payload
     };
     Ok(match dispatch {
@@ -45,7 +45,7 @@ pub(in super::super) fn result(
                 CommandStatus::Accepted
             },
             detail(
-                encode_step_outcome(selected.as_slice(), outcome.disposition, *wait),
+                encode_step_outcome(&selected.to_vec(), outcome.disposition, *wait),
                 RefusalDetail::of_step(outcome.disposition),
             ),
         ),
@@ -78,7 +78,7 @@ pub(in super::super) fn result(
                 .map_err(|_| ServeEnd::Disconnected)?;
             append_use_refusal_detail(
                 &mut payload,
-                selected.as_slice(),
+                &selected.to_vec(),
                 outcome.disposition,
                 outcome.refusal_detail,
             );
@@ -94,12 +94,17 @@ pub(in super::super) fn result(
         Dispatch::UseItem(decision, _) => {
             let disposition = match decision {
                 OpenDecision::Open => UseDisposition::Committed,
+                OpenDecision::Rejected => UseDisposition::Rejected,
                 OpenDecision::TooFar => UseDisposition::TooFar,
                 OpenDecision::StaleState => UseDisposition::StaleState,
                 OpenDecision::NothingToUse => UseDisposition::NothingToUse,
             };
             (
-                CommandStatus::Accepted,
+                if disposition == UseDisposition::Rejected {
+                    CommandStatus::Rejected
+                } else {
+                    CommandStatus::Accepted
+                },
                 detail(
                     encode_use_result(disposition).map_err(|_| ServeEnd::Disconnected)?,
                     RefusalDetail::of_use(disposition),

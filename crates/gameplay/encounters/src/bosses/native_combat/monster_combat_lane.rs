@@ -817,7 +817,7 @@ impl MonsterCombatLane {
             .collect();
         let summon_catalog = if behavior.summons.is_some() {
             Some(
-                crate::monster_summon::NativeSummonCatalog::from_project(
+                crate::monster_summon::NativeSummonCatalog::from_native_project(
                     runtime,
                     creature,
                     draft,
@@ -3177,9 +3177,9 @@ mod native_ability_coverage {
         // Crystal201189f cake_golem.lua:77-81 adds three supported attacks.
         // Regenerate pins: tools/content-migration/refresh_season_creature_inventory.py.
         let expected: BTreeMap<String, usize> = [
-            ("melee:Ok(())", 1798),
+            ("melee:Ok(())", 1799),
             ("spell:Err(UnsupportedShape)", 127),
-            ("spell:Ok(())", 4415),
+            ("spell:Ok(())", 4428),
         ]
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v))
@@ -3202,5 +3202,179 @@ impl oteryn_gameplay_monster_ai::monster_combat_lane::EncounterHooks for Monster
         revisions: RevisionSet,
     ) -> Result<Self::Pulse, Self::Error> {
         self.run_encounter_turn(runtime, states, current, clock, reader, revisions)
+    }
+}
+
+#[cfg(test)]
+mod summon_registration_tests {
+    use super::*;
+    use crate::content::native_gameplay::CreatureProfilesDocument;
+    use crate::monster_summon::{NativeSummonCatalog, SummonError};
+    use std::path::Path;
+
+    #[test]
+    fn leiden_boss_lane_admits_repeated_native_summons() -> Result<(), String> {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(leiden_admission)
+            .map_err(|error| error.to_string())?
+            .join()
+            .map_err(|_| "Leiden admission test thread".to_owned())?
+    }
+
+    fn leiden_admission() -> Result<(), String> {
+        let world = crate::content::native_gameplay_test_world_id()
+            .map_err(|error| format!("{error:?}"))?;
+        let (mut runtime, mut fence, other, _, _, mut proposal) =
+            crate::monster_summon::summon_execution_fixture_for_world(world);
+        let content = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content");
+        let read = |name| std::fs::read(content.join(name)).map_err(|error| error.to_string());
+        let document: CreatureProfilesDocument =
+            serde_json::from_slice(&read("creatures/definitions/spell-native-profiles.json")?)
+                .map_err(|error| error.to_string())?;
+        let key = "oteryn:creature.leiden";
+        let (mut records, mut profiles) = (Vec::new(), Vec::new());
+        for key in [key, "oteryn:creature.barkless_fanatic"] {
+            let definitions = document
+                .records
+                .iter()
+                .find(|record| record.profile.target.key == key)
+                .and_then(|record| record.attack_definitions.as_ref())
+                .ok_or_else(|| format!("missing native closure for {key}"))?;
+            records.extend(definitions.records.iter().cloned());
+            profiles.extend(definitions.profiles.iter().cloned());
+        }
+        let creature = profiles
+            .iter()
+            .find(|profile| profile.target.key == key)
+            .ok_or("Leiden creature profile")?
+            .target
+            .clone();
+        let mut provenance: serde_json::Value =
+            serde_json::from_slice(&read("world/provenance/sources.json")?)
+                .map_err(|error| error.to_string())?;
+        let draft = ProjectV2Draft {
+            core: crate::content::ProjectDraft {
+                world_id: world
+                    .as_bytes()
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect(),
+                records,
+                project_revision: "definition-r1".into(),
+                package_key: "oteryn:content.world-project".into(),
+                semantic_schema_version: "reference-schema-v1".into(),
+                licensing_metadata: "PENDING".into(),
+                coordinate_frame: "global-target-2026-09-27".into(),
+                imports: Vec::new(),
+                metadata: Vec::new(),
+            },
+            state: crate::content::ProjectV2State {
+                authoring_profiles: profiles,
+                sources: serde_json::from_value(provenance["sources"].take())
+                    .map_err(|error| error.to_string())?,
+                source_identity_bindings: serde_json::from_value(
+                    provenance["source_identity_bindings"].take(),
+                )
+                .map_err(|error| error.to_string())?,
+                ..Default::default()
+            },
+        };
+        let actor = runtime
+            .admit_source_pinned_lab_creature(
+                oteryn_gameplay_entities::MovementLocalPosition {
+                    x: 100,
+                    y: 101,
+                    floor: 7,
+                },
+                key,
+                100,
+            )
+            .map_err(|error| format!("{error:?}"))?;
+        let mut lane =
+            MonsterCombatLane::new(&runtime, &fence).map_err(|error| format!("{error:?}"))?;
+        let digest = runtime.content_pin().server_artifact_digest();
+        assert_eq!(
+            NativeSummonCatalog::from_project(&runtime, &creature, &draft, digest).err(),
+            Some(SummonError::InvalidSource),
+            "detached project qualification keeps its uniqueness rule"
+        );
+        let result = lane.register_project(
+            &runtime,
+            &mut fence,
+            actor,
+            &creature,
+            &draft,
+            digest,
+            SemanticTimeMicros::from_micros(0),
+        );
+        assert_eq!(
+            result
+                .map(|occurrence| occurrence.actor)
+                .map_err(|error| format!("{error:?}")),
+            Ok(actor)
+        );
+        let registered = &lane.actors[0];
+        let catalog = registered.summons.as_ref().ok_or("Leiden summon catalog")?;
+        let summons = registered
+            .behavior
+            .summons
+            .as_ref()
+            .ok_or("Leiden summons")?;
+        let occurrence = ThinkOccurrence { actor, sequence: 0 };
+        let counts = |runtime: &ChannelRuntimeV1, expected| {
+            let facts = catalog.facts(runtime, occurrence, None);
+            assert_eq!(facts.total_count, expected);
+            assert_eq!(
+                facts
+                    .entry_counts
+                    .iter()
+                    .map(|entry| (entry.creature.key.as_str(), entry.count))
+                    .collect::<Vec<_>>(),
+                [("oteryn:creature.barkless_fanatic", expected); 2]
+            );
+        };
+        counts(&runtime, 0);
+
+        let ordinal = fence
+            .accept_input(runtime.binding().scope_generation())
+            .map_err(|error| format!("{error:?}"))?;
+        let stamp = fence.stamp(ordinal);
+        proposal.occurrence = occurrence;
+        proposal.creature = summons.entries[0].creature.clone();
+        proposal.maximum_total = summons.max_summons;
+        proposal.maximum_of_creature = summons.entries[0].count;
+        assert_eq!(proposal.maximum_of_creature, 1);
+        let mut map = native_summon_follow_tests::FollowSpawnMap;
+        let birth = lane
+            .summons
+            .execute(&mut runtime, &fence, stamp, catalog, &proposal, &mut map)
+            .map_err(|error| format!("{error:?}"))?;
+        assert!(birth.newly_created);
+        assert_eq!(runtime.native_summon_role(birth.child), Ok(Some(actor)));
+        assert_eq!(
+            lane.summons
+                .execute(&mut runtime, &fence, stamp, catalog, &proposal, &mut map),
+            Ok(crate::monster_summon::SummonReceipt {
+                newly_created: false,
+                ..birth
+            })
+        );
+
+        proposal.entry_index = 1;
+        assert_eq!(
+            lane.summons
+                .execute(&mut runtime, &fence, stamp, catalog, &proposal, &mut map),
+            Err(SummonError::Carrier(CarrierError::CapacityExceeded))
+        );
+        counts(&runtime, 1);
+        proposal.occurrence.actor = other;
+        assert_eq!(
+            lane.summons
+                .execute(&mut runtime, &fence, stamp, catalog, &proposal, &mut map),
+            Err(SummonError::StaleParent)
+        );
+        assert_eq!(runtime.native_summon_count(other, None), 0);
+        Ok(())
     }
 }

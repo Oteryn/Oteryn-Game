@@ -14,6 +14,39 @@ pub use world_projection::WorldSpawnProjection;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SpawnSourceId(pub u16);
 
+/// A spawn lifecycle event logged through the structured `world` logging module.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SpawnLogEvent {
+    Death,
+    Respawn,
+}
+
+pub(super) fn log_spawn_event(
+    event: SpawnLogEvent,
+    actor: ExactActorRef,
+    source: SpawnSourceId,
+    ordinal: usize,
+    owner_time_ms: u64,
+) {
+    use oteryn_error_codes::{FieldValue, Level, Line, emit};
+
+    let line = match event {
+        SpawnLogEvent::Death => Line::new(Level::Info, "world", "creature_death"),
+        SpawnLogEvent::Respawn => Line::new(Level::Info, "world", "creature_respawn"),
+    };
+    let identity = u128::from_be_bytes(actor.placement_identity());
+    emit(
+        "oteryn-game-server",
+        &line
+            .field("creature_id", FieldValue::Owned(format!("{identity:032x}")))
+            .field(
+                "spawn_id",
+                FieldValue::Owned(format!("{}:{}", source.0, ordinal)),
+            )
+            .field("owner_time_ms", FieldValue::U64(owner_time_ms)),
+    );
+}
+
 /// §4.3/§4.8: one spawn source's content-declared definition. Code never invents these
 /// values; a missing one is a content-validation failure at a higher layer, not here.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,6 +65,7 @@ pub struct SpawnDefinition {
     weighted: BTreeMap<usize, Vec<WeightedSpawnCreature>>,
     /// D115: 5,000,000 (5 s).
     occupancy_retry_interval_micros: u64,
+    kill_prerequisites: Vec<((i32, i32, i16), String)>,
     /// Only the full-pin Content XML qualifier can select source warning phases.
     /// Ordinary D115 definitions retain their accepted warning policy.
     pub(super) xml_source: Option<
@@ -47,6 +81,7 @@ struct SpawnPointDefinition {
     world_change: Option<(String, u64)>,
     /// Assigned only by the admitted map owner.
     cyclopedia_improved: bool,
+    cyclopedia_standalone: bool,
     /// D115: 60,000,000 (60 s, in the owner clock's microsecond unit).
     respawn_delay_micros: u64,
     creature_target_identity: String,
@@ -72,6 +107,26 @@ struct WeightedSpawnCreature {
 type SpawnPointBuild = ((i32, i32, i16), SpawnPointDefinition);
 
 impl SpawnDefinition {
+    /// Keep this source dormant until every named home spawn cell has one committed
+    /// death. Repeated deaths of one respawning cell never replace another prerequisite.
+    /// Activation resolves the identities before admitting anything; an unknown,
+    /// ambiguous or itself gated prerequisite refuses the complete activation.
+    pub fn with_kill_prerequisites(
+        mut self,
+        prerequisites: Vec<((i32, i32, i16), String)>,
+    ) -> Result<Self, CarrierError> {
+        let mut cells = BTreeSet::new();
+        if prerequisites.len() > CREATUREAI0_SPAWN_POINTS_PER_SOURCE_MAX
+            || prerequisites
+                .iter()
+                .any(|(cell, creature)| creature.is_empty() || !cells.insert(*cell))
+        {
+            return Err(CarrierError::InvalidSpawnDefinition);
+        }
+        self.kill_prerequisites = prerequisites;
+        Ok(self)
+    }
+
     /// A source whose every point spawns the same creature with the same respawn delay.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -103,6 +158,7 @@ impl SpawnDefinition {
                             enabled: true,
                             world_change: None,
                             cyclopedia_improved: false,
+                            cyclopedia_standalone: false,
                             respawn_delay_micros,
                             creature_target_identity: creature_target_identity.clone(),
                             creature_initial_health,
@@ -141,6 +197,7 @@ impl SpawnDefinition {
             points: definitions,
             weighted: BTreeMap::new(),
             occupancy_retry_interval_micros,
+            kill_prerequisites: Vec::new(),
             xml_source: None,
         })
     }
@@ -164,7 +221,7 @@ impl SpawnDefinition {
 
     /// SPAWN-1b: one activated source of mixed points as a definition, in its authored point
     /// order; nothing is defaulted here.
-    pub(super) fn from_activation_source(
+    pub fn from_activation_source(
         facts: (Vec<impl Into<ActivationSpawnPoint>>, u64),
     ) -> Result<Self, CarrierError> {
         let (points, occupancy_retry_interval_ms) = facts;
@@ -222,6 +279,7 @@ impl SpawnDefinition {
                     enabled: true,
                     world_change: None,
                     cyclopedia_improved: false,
+                    cyclopedia_standalone: false,
                     respawn_delay_micros,
                     creature_target_identity: creature,
                     creature_initial_health: initial_health,
@@ -341,7 +399,7 @@ impl SpawnDefinition {
         let point = self.point(ordinal)?;
         Ok(spawn::PointTiming {
             respawn_delay_micros: point.respawn_delay_micros
-                / if point.cyclopedia_improved { 2 } else { 1 },
+                / if point.cyclopedia_standalone { 2 } else { 1 },
             occupancy_retry_interval_micros: self.occupancy_retry_interval_micros,
             blockable: point.blockable,
         })
@@ -443,6 +501,7 @@ pub struct SpawnDriveReport {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct SpawnCellState {
     /// The live creature currently occupying this cell, if any.
+    /// A dormant kill-gated cell has none before its first admission.
     pub(super) live: Option<ExactActorRef>,
     /// This cell's current respawn chain's attempt index (1-3), 0 before any attempt.
     pub(super) attempt: u8,
@@ -451,7 +510,7 @@ pub(super) struct SpawnCellState {
     pub(super) successor: u32,
 }
 
-/// One realized spawn source and its per-cell state, for this carrier's ownership
+/// One registered spawn source and its per-cell state, for this carrier's ownership
 /// generation (§4.3: `EphemeralScopeReset` -- a restart/scope-move realizes it again; nothing
 /// here is durable).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -460,6 +519,112 @@ pub(super) struct SpawnRealization {
     pub(super) definition: SpawnDefinition,
     /// Same order/length as `definition.placement_cells`.
     pub(super) cells: Vec<SpawnCellState>,
+}
+
+/// A bounded part of the existing spawn owner's state, not a firing scheduler.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct SpawnKillGate {
+    source: SpawnSourceId,
+    dependencies: Vec<SpawnKillDependency>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SpawnKillDependency {
+    point: spawn::SpawnPoint,
+    credited: bool,
+}
+
+impl SpawnKillGate {
+    fn open(&self) -> bool {
+        self.dependencies
+            .iter()
+            .all(|dependency| dependency.credited)
+    }
+}
+
+fn prepare_spawn_kill_gates(
+    definitions: &[SpawnDefinition],
+) -> Result<Vec<SpawnKillGate>, CarrierError> {
+    if definitions.iter().all(|d| d.kill_prerequisites.is_empty()) {
+        return Ok(Vec::new());
+    }
+    let dependency_count = definitions.iter().try_fold(0usize, |total, d| {
+        total
+            .checked_add(d.kill_prerequisites.len())
+            .ok_or(CarrierError::CapacityArithmeticOverflow)
+    })?;
+    if dependency_count > CREATUREAI0_SPAWN_POINTS_PER_CHANNEL_MAX {
+        return Err(CarrierError::CapacityExceeded);
+    }
+    let required: BTreeSet<_> = definitions
+        .iter()
+        .flat_map(|definition| &definition.kill_prerequisites)
+        .map(|(cell, name)| (*cell, name.as_str()))
+        .collect();
+    let mut homes = std::collections::BTreeMap::new();
+    for (source, definition) in definitions.iter().enumerate() {
+        let source = u16::try_from(source).map_err(|_| CarrierError::CapacityExceeded)?;
+        for (ordinal, (cell, point)) in definition
+            .placement_cells
+            .iter()
+            .zip(&definition.points)
+            .enumerate()
+        {
+            let ordinal = u8::try_from(ordinal).map_err(|_| CarrierError::CapacityExceeded)?;
+            let key = (
+                (cell.x, cell.y, cell.floor),
+                point.creature_target_identity.as_str(),
+            );
+            if !required.contains(&key) {
+                continue;
+            }
+            homes
+                .entry(key)
+                .and_modify(|found| *found = None)
+                .or_insert(Some(spawn::SpawnPoint { source, ordinal }));
+        }
+    }
+    let mut gates = Vec::new();
+    gates
+        .try_reserve_exact(
+            definitions
+                .iter()
+                .filter(|d| !d.kill_prerequisites.is_empty())
+                .count(),
+        )
+        .map_err(|_| CarrierError::AllocationFailed)?;
+    for (source, definition) in definitions.iter().enumerate() {
+        if definition.kill_prerequisites.is_empty() {
+            continue;
+        }
+        let mut dependencies = Vec::new();
+        dependencies
+            .try_reserve_exact(definition.kill_prerequisites.len())
+            .map_err(|_| CarrierError::AllocationFailed)?;
+        for (cell, creature) in &definition.kill_prerequisites {
+            let point = homes
+                .get(&(*cell, creature.as_str()))
+                .copied()
+                .flatten()
+                .filter(|p| {
+                    definitions[usize::from(p.source)]
+                        .kill_prerequisites
+                        .is_empty()
+                })
+                .ok_or(CarrierError::InvalidSpawnDefinition)?;
+            dependencies.push(SpawnKillDependency {
+                point,
+                credited: false,
+            });
+        }
+        gates.push(SpawnKillGate {
+            source: SpawnSourceId(
+                u16::try_from(source).map_err(|_| CarrierError::CapacityExceeded)?,
+            ),
+            dependencies,
+        });
+    }
+    Ok(gates)
 }
 
 /// AI-RL for respawn timers (§4.2's table; no separate `RESOURCE_LIMITS_REGISTRY.json` row is
@@ -580,11 +745,11 @@ impl SpawnActivation {
 /// SPAWN-CEILINGS-1: what one activation window call did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SpawnActivationProgress {
-    /// Creatures this call realized: 0 when its owner window had already realized one.
+    /// Points this call visited, including dormant cells: 0 for an already visited window.
     pub realized: usize,
-    /// Creatures the activation has realized so far.
+    /// Activation points visited so far; dormant cells remain actorless until unlocked.
     pub realized_total: usize,
-    /// Points still to realize; 0 means the activation is complete.
+    /// Points still to visit; 0 means the activation is complete.
     pub remaining: usize,
 }
 
@@ -636,6 +801,7 @@ impl ChannelRuntimeV1 {
     ) -> Result<usize, CarrierError> {
         if total_points > spawn::REALIZATIONS_PER_WINDOW_MAX {
             self.spawn_activation = None;
+            self.carrier.spawn_kill_gates.clear();
             return Err(CarrierError::CapacityExceeded);
         }
         let slots_before = self.carrier.slots.clone();
@@ -652,16 +818,22 @@ impl ChannelRuntimeV1 {
                 self.carrier.free_head = free_before;
                 self.carrier.occupied = occupied_before;
                 self.carrier.spawns.clear();
+                self.carrier.spawn_kill_gates.clear();
                 Err(error)
             }
         }
     }
-    pub(super) fn begin_spawn_definitions(
+    /// Begin the ordinary checked activation with definitions optionally carrying
+    /// exact kill prerequisites. All resolution precedes any actor admission.
+    pub fn begin_spawn_definitions(
         &mut self,
         definitions: Vec<SpawnDefinition>,
     ) -> Result<usize, CarrierError> {
         let total_points = self.check_spawn_activation(&definitions)?;
-        self.spawn_activation = Some(Box::new(SpawnActivation::new(definitions, total_points)?));
+        let gates = prepare_spawn_kill_gates(&definitions)?;
+        let activation = SpawnActivation::new(definitions, total_points)?;
+        self.carrier.spawn_kill_gates = gates;
+        self.spawn_activation = Some(Box::new(activation));
         Ok(total_points)
     }
     /// The checks every activation passes before anything is kept or admitted: the owner
@@ -808,6 +980,40 @@ impl ChannelRuntimeV1 {
         debug_assert!(points.windows(2).all(|pair| pair[0].0 < pair[1].0));
         points
     }
+
+    /// Correlate a catalogue creature key and home cell with the current spawn incarnation.
+    /// A duplicate point, a missing actor or an active replacement species has no exact answer.
+    pub fn creature_spawn_actor(
+        &self,
+        key: &str,
+        home: MovementLocalPosition,
+    ) -> Option<ExactActorRef> {
+        self.owner_fence().ok()?;
+        let home = LocalPosition {
+            x: home.x,
+            y: home.y,
+            floor: home.floor,
+        };
+        let mut matches = self.carrier.spawns.iter().flat_map(|spawn| {
+            spawn
+                .definition
+                .placement_cells
+                .iter()
+                .zip(&spawn.definition.points)
+                .zip(&spawn.cells)
+                .filter_map(move |((cell, point), state)| {
+                    (*cell == home && point.base_creature == key).then_some((point, state))
+                })
+        });
+        let (point, state) = matches.next()?;
+        if matches.next().is_some() || !point.enabled || point.creature_target_identity != key {
+            return None;
+        }
+        state
+            .live
+            .filter(|actor| self.carrier.creature_alive(&self.continuity, *actor))
+    }
+
     /// The pending respawn occurrence of `point`, if any.
     pub fn pending_respawn(&self, point: spawn::SpawnPoint) -> Option<spawn::PendingRespawn> {
         self.spawn_schedule.pending(point)
@@ -864,11 +1070,19 @@ impl ChannelRuntimeV1 {
                 source: spawn.source.0,
                 ordinal: u8::try_from(cell).map_err(|_| CarrierError::CapacityExceeded)?,
             };
+            let gate = self.carrier.spawn_kill_gate(spawn.source);
             if gone
                 && spawn.definition.points[cell].enabled
+                && gate.is_none_or(SpawnKillGate::open)
                 && self.spawn_schedule.pending(point).is_none()
             {
-                let timing = self.spawn_timing(point)?;
+                let mut timing = self.spawn_timing(point)?;
+                if gate.is_some()
+                    && spawn.cells[cell].live.is_none()
+                    && spawn.cells[cell].successor == 0
+                {
+                    timing.respawn_delay_micros = 0;
+                }
                 let due_micros = self
                     .spawn_schedule
                     .creature_gone(point, timing, now_micros)
@@ -965,6 +1179,34 @@ impl ChannelRuntimeV1 {
         self.world_change_cycles.as_ref()
     }
 
+    /// Project the durable World success deadline through the Channel owner.
+    pub fn install_world_event_leech(&mut self, until_ms: i64) -> Result<(), CarrierError> {
+        self.owner_fence()?;
+        self.world_event_leech_until_ms = until_ms;
+        Ok(())
+    }
+
+    pub fn world_event_leech_active(&self, now_ms: i64) -> bool {
+        now_ms > 0 && now_ms < self.world_event_leech_until_ms
+    }
+
+    /// Install the saved day's loot exclusion before native deaths are admitted.
+    pub fn install_world_loot_exclusion(
+        &mut self,
+        creature: &'static str,
+        item: &'static str,
+    ) -> Result<(), CarrierError> {
+        self.owner_fence()?;
+        self.world_loot_exclusion = Some((creature, item));
+        Ok(())
+    }
+
+    pub fn world_loot_exclusion(&self, creature: &str) -> Option<&'static str> {
+        self.world_loot_exclusion
+            .filter(|(source, _)| *source == creature)
+            .map(|(_, item)| item)
+    }
+
     /// Install only the durable epoch choice; repeated installation never compounds rates.
     pub fn install_daily_boost(
         &mut self,
@@ -986,10 +1228,11 @@ impl ChannelRuntimeV1 {
     /// Reassignment is idempotent; raids, summons and other non-home actors have no point.
     pub fn apply_cyclopedia_respawn(
         &mut self,
-        improved: impl Fn(LocalPosition, &str) -> bool,
+        improved: impl Fn(LocalPosition) -> bool,
+        standalone_eligible: impl Fn(&str) -> bool,
     ) -> Result<(), CarrierError> {
         self.owner_fence()?;
-        for source in &mut self.carrier.spawns {
+        for source in self.carrier.spawns.iter_mut() {
             for (ordinal, (cell, point)) in source
                 .definition
                 .placement_cells
@@ -1002,9 +1245,19 @@ impl ChannelRuntimeV1 {
                 } else {
                     &point.creature_target_identity
                 };
-                point.cyclopedia_improved = improved(*cell, key);
+                point.cyclopedia_improved = improved(*cell);
+                point.cyclopedia_standalone = point.cyclopedia_improved && standalone_eligible(key);
             }
         }
+        Ok(())
+    }
+    /// Install the World's competitive quest respawn bonus until its deadline.
+    pub fn install_competitive_respawn(
+        &mut self,
+        modifier: Option<(u32, std::time::Instant)>,
+    ) -> Result<(), CarrierError> {
+        self.owner_fence()?;
+        self.competitive_respawn = modifier;
         Ok(())
     }
     pub(super) fn spawn_timing(
@@ -1012,13 +1265,28 @@ impl ChannelRuntimeV1 {
         point: spawn::SpawnPoint,
     ) -> Result<spawn::PointTiming, CarrierError> {
         let definition = &self.spawn_realization(point)?.definition;
-        let ordinal = usize::from(point.ordinal);
+        self.spawn_definition_timing(definition, usize::from(point.ordinal), true)
+    }
+
+    pub(super) fn spawn_definition_timing(
+        &self,
+        definition: &SpawnDefinition,
+        ordinal: usize,
+        apply_standalone_boosts: bool,
+    ) -> Result<spawn::PointTiming, CarrierError> {
         let mut timing = definition.timing(ordinal)?;
         use oteryn_gameplay_foundation::scheduled_events;
-        let mut rate = scheduled_events::current_rates().spawn;
+        let rates = scheduled_events::current_rates();
+        let mut rate = rates.spawn;
+        let trial_rate = self
+            .competitive_respawn
+            .filter(|(_, until)| apply_standalone_boosts && std::time::Instant::now() < *until)
+            .map_or(scheduled_events::NEUTRAL_RATE, |(rate, _)| rate);
         let definition_point = definition.point(ordinal)?;
         // A World change can project a reward boss onto an existing home point.
-        if rate > scheduled_events::NEUTRAL_RATE
+        if (rates.rapid_respawn
+            || self.seasonal_spawn_rate(rate) > scheduled_events::NEUTRAL_RATE
+            || trial_rate > scheduled_events::NEUTRAL_RATE)
             && definition_point.world_change.is_some()
             && self
                 .companion_policy(&definition_point.creature_target_identity)
@@ -1032,16 +1300,37 @@ impl ChannelRuntimeV1 {
         } else {
             &definition_point.creature_target_identity
         };
-        if self
+        let boosted = self
             .daily_boost
             .as_ref()
-            .is_some_and(|choice| choice.creature == *creature)
+            .is_some_and(|choice| choice.creature == *creature);
+        if rates.rapid_respawn
+            && self
+                .companion_policies
+                .as_ref()
+                .is_none_or(|policies| policies.rapid_respawn_eligible(creature))
         {
-            rate = rate.saturating_add(100);
+            let event_rate = scheduled_events::RAPID_RESPAWN_RATE
+                + 200 * u32::from(definition_point.cyclopedia_improved)
+                + 200 * u32::from(boosted);
+            timing.respawn_delay_micros = scheduled_events::scale_respawn_delay_micros(
+                definition_point.respawn_delay_micros,
+                event_rate,
+            );
+        } else if boosted && apply_standalone_boosts {
+            rate = rate.saturating_mul(2);
         }
-        timing.respawn_delay_micros =
-            scheduled_events::scale_respawn_delay_micros(timing.respawn_delay_micros, rate);
+        timing.respawn_delay_micros = scheduled_events::scale_respawn_delay_micros(
+            scheduled_events::scale_respawn_delay_micros(
+                timing.respawn_delay_micros,
+                self.seasonal_spawn_rate(rate),
+            ),
+            trial_rate,
+        );
         Ok(timing)
+    }
+    pub(in crate::carrier) fn seasonal_spawn_rate(&self, rate: u32) -> u32 {
+        rate.saturating_mul(u32::from(self.seasonal_respawn_multiplier))
     }
     pub(super) fn spawn_cell(
         &self,
@@ -1103,6 +1392,36 @@ impl ChannelRuntimeV1 {
 impl ChannelActorCarrier {
     // AI-2 (§4.3, §4.9, D116): spawn realization and respawn.
 
+    fn spawn_kill_gate(&self, source: SpawnSourceId) -> Option<&SpawnKillGate> {
+        self.spawn_kill_gates
+            .binary_search_by_key(&source.0, |gate| gate.source.0)
+            .ok()
+            .map(|index| &self.spawn_kill_gates[index])
+    }
+
+    /// Called only after the ordinary lethal owner validates and retains its
+    /// committed death projection. Home point identity survives creature movement;
+    /// the exact actor comparison excludes slot reuse, foreign actors and despawns.
+    /// Only registered dependency cells are read, never a Channel-wide actor scan.
+    pub(super) fn record_spawn_dependency_death(&mut self, actor: ExactActorRef) {
+        for gate in 0..self.spawn_kill_gates.len() {
+            for dependency in 0..self.spawn_kill_gates[gate].dependencies.len() {
+                let expected = &self.spawn_kill_gates[gate].dependencies[dependency];
+                if expected.credited {
+                    continue;
+                }
+                let point = expected.point;
+                let matches = self
+                    .spawn_index(SpawnSourceId(point.source))
+                    .and_then(|index| self.spawns[index].cells.get(usize::from(point.ordinal)))
+                    .is_some_and(|cell| cell.live == Some(actor));
+                if matches {
+                    self.spawn_kill_gates[gate].dependencies[dependency].credited = true;
+                }
+            }
+        }
+    }
+
     /// The index of `source` in `self.spawns`, which is kept in strictly ascending source
     /// order: a binary search, not a scan of every realized source.
     fn spawn_index(&self, source: SpawnSourceId) -> Option<usize> {
@@ -1140,6 +1459,11 @@ impl ChannelActorCarrier {
     ) -> Result<(), CarrierError> {
         self.validate_current_continuity(continuity)?;
         self.validate_position_context(position_context)?;
+        // Prerequisite resolution is an activation-wide check, so a direct
+        // single-source realization cannot bypass the dormant activation path.
+        if !definition.kill_prerequisites.is_empty() {
+            return Err(CarrierError::InvalidSpawnDefinition);
+        }
         if self.spawn_index(source).is_some() {
             return Err(CarrierError::DuplicateSpawnSource);
         }
@@ -1269,6 +1593,7 @@ impl ChannelActorCarrier {
         let index = self
             .spawn_index(source)
             .ok_or(CarrierError::UnknownSpawnSource)?;
+        let gate_open = self.spawn_kill_gate(source).is_none_or(SpawnKillGate::open);
         let realization = &mut self.spawns[index];
         realization
             .definition
@@ -1276,6 +1601,14 @@ impl ChannelActorCarrier {
         let ordinal = usize::from(point.ordinal);
         if realization.cells.len() != ordinal {
             return Err(CarrierError::PlanConflict);
+        }
+        if !gate_open {
+            realization.cells.push(SpawnCellState {
+                live: None,
+                attempt: 0,
+                successor: 0,
+            });
+            return Ok(());
         }
         let cell = *realization
             .definition
@@ -1316,7 +1649,8 @@ impl ChannelActorCarrier {
             return true;
         }
         self.slots
-            .iter()
+            .slots_at(position_context, cell)
+            .map(|(_, slot)| slot)
             .filter(|slot| match slot {
                 Slot::Occupied { lifecycle, .. } if lifecycle.staff_ghost => false,
                 Slot::Occupied {
@@ -1421,6 +1755,9 @@ impl ChannelActorCarrier {
         let spawn_index = self
             .spawn_index(source)
             .ok_or(CarrierError::UnknownSpawnSource)?;
+        if !self.spawn_kill_gate(source).is_none_or(SpawnKillGate::open) {
+            return Err(CarrierError::PlanConflict);
+        }
         let cell = *self.spawns[spawn_index]
             .definition
             .placement_cells
@@ -1501,6 +1838,9 @@ impl ChannelActorCarrier {
         let spawn_index = self
             .spawn_index(source)
             .ok_or(CarrierError::UnknownSpawnSource)?;
+        if !self.spawn_kill_gate(source).is_none_or(SpawnKillGate::open) {
+            return Err(CarrierError::PlanConflict);
+        }
         let realization = &self.spawns[spawn_index];
         let cell = *realization
             .definition
@@ -1524,7 +1864,7 @@ impl ChannelActorCarrier {
         }
         // `CREATUREAI0-RL-04` (Codex 4242715014), as `admit_creature` checks it, counted after
         // the dead creature has left.
-        if self.occupied.len() >= CREATUREAI0_CREATURE_ACTORS_PER_CHANNEL_MAX {
+        if self.occupied_or_operator_reserved() >= CREATUREAI0_CREATURE_ACTORS_PER_CHANNEL_MAX {
             return Err(CarrierError::CapacityExceeded);
         }
         let actor = self.admit_inner(
@@ -1629,7 +1969,7 @@ mod daily_boost_tests {
             1_000_000
         );
         runtime.carrier.spawns[0].definition.points[0].respawn_delay_micros = 60_000_000;
-        runtime.apply_cyclopedia_respawn(|_, _| true)?;
+        runtime.apply_cyclopedia_respawn(|_| true, |_| true)?;
         assert_eq!(
             runtime
                 .spawn_timing(spawn::SpawnPoint {

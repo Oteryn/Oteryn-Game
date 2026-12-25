@@ -62,16 +62,71 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(());
             }
             let pending = queue.front().map_err(|_| ())?.ok_or(())?;
+            if let Some(step) = pending.escort() {
+                let catalogue = self.quest_catalogue.as_deref().ok_or(())?;
+                let mut fences = Vec::with_capacity(step.recipients().len());
+                for recipient in step.recipients() {
+                    if let Some(fence) = self.current_quest_fence(recipient.session).await? {
+                        fences.push(fence);
+                    }
+                }
+                let mut slots = Vec::with_capacity(fences.len());
+                for fence in &fences {
+                    slots.push(
+                        self.revision_sequencer
+                            .try_acquire(fence.character_id)
+                            .ok_or(())?,
+                    );
+                }
+                let credited = self
+                    .root
+                    .commit_escort_step(
+                        permit,
+                        self.character,
+                        self.holder,
+                        step,
+                        &fences,
+                        catalogue,
+                    )
+                    .await;
+                for mut slot in slots {
+                    slot.observe_endgame_progression();
+                }
+                let credited = credited.map_err(|_| ())?;
+                {
+                    let mut runtime = self.runtime.lock().await;
+                    queue
+                        .publish_known_escort_outcome(&mut runtime, &pending)
+                        .map_err(|_| ())?;
+                }
+                for session in credited {
+                    self.states
+                        .server_messages
+                        .send_current(session, ServerMessage::Advance(step.rule().notice.clone()));
+                    self.refresh_quest_session(session, false).await;
+                }
+                continue;
+            }
             let input = pending.input().ok_or(())?;
-            let outcome = self
+            let removed = match self
                 .root
                 .commit_source_ground_step(permit, self.character, self.holder, input)
-                .await?;
+                .await
+            {
+                Ok(outcome) => outcome.removed,
+                Err(error) => {
+                    if !crate::gameplay_transport::source_callback_ended("creature_step", &error) {
+                        return Err(error.into());
+                    }
+                    // The refused removal changed no Item: publish it as the source's miss.
+                    false
+                }
+            };
             let mut runtime = self.runtime.lock().await;
             queue
-                .publish_known_item_outcome(&mut runtime, &pending, outcome.removed)
+                .publish_known_item_outcome(&mut runtime, &pending, removed)
                 .map_err(|_| ())?;
-            if outcome.removed {
+            if removed {
                 self.states.loop_ground.invalidate();
             }
         }

@@ -380,7 +380,7 @@ async fn exercise_live_schedule(h: &Harness, miss_claim: bool) -> TestResult {
         reset_epoch: 1, now_ms: 0, bundle_digest: [7;32],
         candidates: vec![RaidScheduleCandidate {
             key: ProductionKey::new("raid:live-scheduler").map_err(debug)?, definition: definition()?,
-            eligible: true, calendar: None, firing_id: id(80), global_margin_ms: 0, lua: None, calendar_window: None,
+            eligible: true, calendar: None, firing_id: id(80), global_margin_ms: 0, lua: None, calendar_window: None, defeat_gate: None,
         }],
     };
     if miss_claim {
@@ -512,11 +512,11 @@ async fn exercise_cake_claim_window(h: &Harness) -> TestResult {
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
     let first_slot: i64 = sqlx::query_scalar(
-        "SELECT (extract(epoch FROM TIMESTAMPTZ '2030-02-21 06:04 Europe/Berlin')*1000)::bigint",
+        "SELECT (extract(epoch FROM TIMESTAMPTZ '2030-02-21 10:04 Europe/Berlin')*1000)::bigint",
     )
     .fetch_one(&h.pool)
     .await?;
-    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,'map-1',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,TIMESTAMPTZ '2030-02-21 06:00 Europe/Berlin','2030-02')")
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,'map-1',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,TIMESTAMPTZ '2030-02-21 10:00 Europe/Berlin','2030-02')")
         .bind(world.as_bytes().as_slice()).bind(digest.as_slice()).execute(&h.pool).await?;
     sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)")
         .bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
@@ -542,7 +542,7 @@ async fn exercise_cake_claim_window(h: &Harness) -> TestResult {
             world, channel, generation, reset_epoch: 1, now_ms: fired_at, bundle_digest: digest,
             candidates: vec![RaidScheduleCandidate {
                 key: key.clone(), definition: definition.clone(), eligible: true, calendar: None,
-                firing_id: firing, global_margin_ms: 0, lua: None,
+                firing_id: firing, global_margin_ms: 0, lua: None, defeat_gate: None,
                 calendar_window: Some(CalendarRaidScheduleCandidate {
                     window: window.window(), cadence: CalendarRaidCadence::Interval { interval_ms, repeat },
                 }),
@@ -751,6 +751,7 @@ async fn exercise_source_schedule(h: &Harness, case: SourceScheduleCase) -> Test
                 }),
                 SourceScheduleCase::Calendar => None,
             },
+            defeat_gate: None,
             calendar_window: match case {
                 SourceScheduleCase::Calendar => Some(CalendarRaidScheduleCandidate {
                     window: RaidCalendarWindow { start_month: 1, start_day: 2, end_month: 1, end_day: 2 },
@@ -921,6 +922,7 @@ async fn exercise_old_widow(h: &Harness) -> TestResult {
             definition,
             eligible: true,
             calendar: None,
+            defeat_gate: None,
             firing_id,
             global_margin_ms: 0,
             lua: Some(LuaRaidScheduleCandidate {

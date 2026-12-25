@@ -78,7 +78,16 @@ async fn accepted(
 }
 
 async fn finish(client: &mut DevClientSession) -> TestResult {
-    let (result, detail, _, _) = logout_retrying_busy(client).await?;
+    let (result, detail, _, _) = fixture_logout_retrying_busy(client).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("step=logout observed={detail}").into());
+    }
+    Ok(())
+}
+
+/// The relog before the durability read observes the first logout result.
+async fn durable_finish(client: &mut DevClientSession) -> TestResult {
+    let (result, detail, _, _) = logout_once(client).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("step=logout observed={detail}").into());
     }
@@ -300,7 +309,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     seed_history(clients, &previous, pending).await?;
     let mut client = connect_character(clients, 0x7c, 0).await?;
     let outcome = verdict::observe(body(&mut client, clients)).await;
-    let closed = verdict::observe(finish(&mut client)).await;
+    let closed = verdict::observe(durable_finish(&mut client)).await;
     let data = outcome?;
     closed?;
     let mut fresh = connect_character(clients, 0x7d, 0).await?;

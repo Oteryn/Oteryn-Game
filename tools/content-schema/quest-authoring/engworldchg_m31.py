@@ -1,19 +1,20 @@
-"""Compile the ten selected personal world-change recipes from explicit native bindings.
+"""Compile selected world-change journals from explicit native bindings.
 
-Global calendars, restoration thresholds and optional rare bosses are deliberately
-not substituted for the chosen on-demand recipes. Native map cells are witnesses,
-not new world terminals. The Rust journal owner consumes this finite programme file.
+On-demand recipes keep their personal stages. The shared escort uses the saved
+World occurrence and the same journal and reward callback owners.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import poacher_caves
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 OUTPUT = "content/quests/world-change-journals.json"
 I64_MAX = 2**63 - 1
 QUESTS = {
+    "down_the_drain": "oteryn:quest.authored.down_the_drain_mini_world_change",
     "fire_from_the_earth": "oteryn:quest.authored.fire_from_the_earth_mini_world_change",
     "fury_gates": "oteryn:quest.fury_gates_mini_world_change",
     "grimvale": "oteryn:quest.grimvale_mini_world_change",
@@ -24,6 +25,10 @@ QUESTS = {
     "jungle_camp": "oteryn:quest.authored.jungle_camp_mini_world_change",
     "kingsday": "oteryn:quest.authored.kingsday_mini_world_change",
     "lumberjack": "oteryn:quest.authored.lumberjack_mini_world_change",
+    "noodles_is_gone": "oteryn:quest.authored.noodles_is_gone_mini_world_change",
+    poacher_caves.KEY: poacher_caves.QUEST,
+    "spring_into_life": "oteryn:quest.authored.spring_into_life",
+    "spirit_grounds": "oteryn:quest.authored.spirit_grounds_mini_world_change",
 }
 
 
@@ -150,13 +155,34 @@ def expected(root=ROOT):
                    "requires_premium": recipe["requirements"]["premium"],
                    "minimum_level": recipe["requirements"]["min_level"],
                    "journal": {"name": definition["display_name"], "objectives": [s["objective"] for s in stages]},
-                   "runtime_enabled": key in {"fire_from_the_earth", "fury_gates", "grimvale", "hive_born", "hive_outpost", "kingsday", "insectoid_invasion", "lumberjack"},
+                   "runtime_enabled": key in {"down_the_drain", "fire_from_the_earth", "fury_gates", "grimvale", "hive_born", "hive_outpost", "kingsday", "insectoid_invasion", "lumberjack", poacher_caves.KEY, "spirit_grounds"},
                    "phase_track": track(key), "tracks": [], "world_callbacks": [],
                    "npc_callbacks": [], "counters": [], "stage_bindings": {},
                    "completion": {"callbacks": [], "counter_track": None, "counter_target": None},
                    "achievement": None, "taming": None, "sources": sources[key]}
         add_track(program, "phase", 7, minimum=-1)
         programs[key] = program
+
+    p = programs["down_the_drain"]
+    drain = json.loads((root / "content/encounters/world-changes/down-the-drain-source.json").read_text())
+    entry = position(*drain["entry"])
+    landing = position(*drain["cave_return"])
+    p["mode"] = "reset_bound"
+    p["reset_gate"] = {"key": p["key"]}
+    p["return_landing"] = position(*drain["surface_return"])
+    homes = drain["homes"] + drain["additional_homes"]
+    area = [min(h[0] for h in homes) - 3, max(h[0] for h in homes) + 3,
+            min(h[1] for h in homes) - 3, max(h[1] for h in homes) + 3, 8, 8]
+    _, active = kills(p, [drain["creature"]], drain["kill_target"], ["s2", "s3"], area, completes=True)
+    enter = world(p, "entry", entry, drain["ground"], (-1, 7), 1, ["s1"],
+                  writes=[state(active, 0, 1, 1)], teleport=landing)
+    enter["storage"][0]["at_least"] = True
+    enter["world_change"] = p["reset_gate"]["key"]
+    leave = world(p, "egress", landing, drain["ground"], (1, 7), 1, [], teleport=p["return_landing"])
+    leave["minimum_level"] = None
+    leave["storage"][0]["at_least"] = True
+    p["egress_callbacks"] = [leave["key"]]
+    p["achievement"] = "oteryn:achievement/down_the_drain"
 
     p = programs["fury_gates"]
     progress, active = kills(p, ["fury"], 10, ["s3"], [33257, 33342, 31784, 31867, 13, 15])
@@ -166,9 +192,15 @@ def expected(root=ROOT):
     dungeon = world(p, "dungeon", position(33290, 31786, 13), 10549, (1, 5), 2, ["s2"],
                     trigger="step_in", writes=[state(active, 0, 1, 1)])
     dungeon["storage"][0]["at_least"] = True
-    world(p, "seal", position(33290, 31785, 13), 776, (2, 2), 5, ["s4", "s5"],
-          guards=[state(progress, 10, 10, 10, preserve=True)],
-          writes=[state(active, 1, 1, 0)], completes=True, teleport=position(32265, 32164, 7))
+    portal_bindings = json.loads(
+        (root / "content/encounters/world-changes/portal-bindings-candidate.json").read_text()
+    )
+    return_arch = next(row["return_marker"] for row in portal_bindings["records"] if row["key"] == p["key"])
+    seal = world(p, "seal", position(*return_arch["position"]), return_arch["appearance"],
+                 (2, 2), 5, ["s4", "s5"], guards=[state(progress, 10, 10, 10, preserve=True)],
+                 writes=[state(active, 1, 1, 0)], completes=True, teleport=position(32265, 32164, 7))
+    # The B3 return arch retains Crystal's AID; a position-only USE does not own it.
+    seal["selector"]["action"] = return_arch["action_id"]
     egress = world(p, "egress", position(33290, 31786, 13), 10549, (1, 7), 1, [],
                    teleport=position(32265, 32164, 7))
     egress["minimum_level"] = None
@@ -228,6 +260,19 @@ def expected(root=ROOT):
     npc(p, "greeting", "king_tibianus", "hail the king", (1, 1), 3, ["s2", "s3"],
         achievement=p["achievement"], completes=True)
 
+    p = programs[poacher_caves.KEY]
+    recipe = definitions[poacher_caves.QUEST]["recipe"]
+    goal = next(stage["count"] for stage in recipe["stages"] if stage["key"] == "s2")
+    progress, active = kills(p, ["poacher"], goal, ["s2"], poacher_caves.cave_area())
+    p["counters"][0]["spawn_cohort"] = poacher_caves.KEY
+    world(p, "survey", position(*poacher_caves.DISCOVER), poacher_caves.GROUND,
+          (0, 0), 1, ["s1"], trigger="step_in", writes=[state(active, 0, 0, 1)])
+    world(p, "observe-game", position(*poacher_caves.OBSERVE_GAME), poacher_caves.GROUND,
+          (1, 1), 2, ["s3"], trigger="step_in",
+          guards=[state(progress, goal, goal, goal, preserve=True)],
+          writes=[state(active, 1, 1, 0)], teleport=position(*poacher_caves.GAME_LANDING),
+          completes=True)
+
     p = programs["lumberjack"]
     p["achievement"] = "oteryn:achievement/whistle_blower"
     world(p, "clearing", position(32418, 31701, 7), 4518, (-1, 0), 1, ["s1"], trigger="step_in")
@@ -278,6 +323,88 @@ def expected(root=ROOT):
     p["taming"] = taming
     bind(p, ["s2", "s3", "s4"], taming["transition"])
 
+    p = programs["noodles_is_gone"]
+    p.update(mode="shared_escort", runtime_enabled=True)
+    p["sources"].append(
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/king_tibianus.lua#L317"
+    )
+    collar = "oteryn:item.tibia.i14156"
+    issue = npc(p, "collar", "king_tibianus", "leashes", (0, 0), 1, ["s1"])
+    issue.update(keywords=["leashes", "dog collar", "collar"],
+                 give={"item": collar, "count": 1, "contents": []},
+                 reply=["Take this collar. Use it on Noodles and bring him back to me."])
+    escort = npc(p, "escort", "noodles", "", (1, 2), 2, ["s2", "s3"])
+    escort["counter"] = {"track": add_track(p, "escorts", 10_000), "maximum": 10_000}
+    escort.update(keywords=[], carried_item=collar, creature_target="oteryn:npc.noodles",
+                  present=[{"item": collar, "count": 1}], reply=["Noodles is following you."])
+    recipe = definitions[p["quest"]]["recipe"]
+    rewards = {row["kind"]: row for row in recipe["reward_intents"]}
+    p["achievement"] = "oteryn:achievement/" + rewards["achievement"]["name"].lower().replace(" ", "_")
+    claim = npc(p, "return", "king_tibianus", "noodles", (2, 2), 3, ["s4"],
+                achievement=p["achievement"], completes=True)
+    claim.update(experience=rewards["experience"]["count"],
+                 present=[{"item": collar, "count": 1}],
+                 give={"item": rewards["item"]["item"]["key"],
+                       "count": rewards["item"]["count"], "contents": []},
+                 reply=["Thank you for bringing Noodles home. Please accept this reward."])
+
+    for entry in catalogue["entries"]:
+        hatch = entry.get("binding", {}).get("timed_hatch")
+        if hatch is None or entry["status"] != "QUALIFIED":
+            continue
+        p = programs[entry["key"]]
+        p["runtime_enabled"] = True
+        p["journal"]["objectives"] = [
+            "Prepare a public dragon nest during the spring season.",
+            "After its hatchling appears, ask Rosemarie for your surprise nest.",
+            "Use the surprise nest from your backpack to reveal its contents.",
+        ]
+        for number, nest in enumerate(hatch["nests"], 1):
+            callback = world(p, f"nest-{number}", position(*nest["position"]),
+                             hatch["appearance"], (-1, 7), 1, ["s1"])
+            callback["storage"][0]["at_least"] = True
+            callback["failure_message"] = "This nest cannot take another participant right now."
+            callback["success_message"] = "You helped prepare the nest. Visit Rosemarie after it hatches."
+        reward = npc(p, "hatch-reward", hatch["npc"].removeprefix("oteryn:npc."),
+                         "spring nest", (1, 7), 2, ["s2", "s3", "s4"], completes=True)
+        reward["give"] = {"item": hatch["reward_item"], "count": 1}
+        reward["per_occurrence_mint"] = True
+        reward["reply"] = ["Thank you for helping with the hatch. Use this surprise nest from your backpack."]
+
+    p = programs["spirit_grounds"]
+    rotating = json.loads((root / "content/encounters/world-changes/rotating-passages.json").read_text())
+    recipe = next(row for row in rotating["passages"] if row["key"] == p["key"])
+    definition = definitions[p["quest"]]["recipe"]
+    count = next(stage["count"] for stage in definition["stages"] if stage["key"] == "s2")
+    floor = recipe["arrival"][2]
+    room = [t["position"] for t in recipe["room_tiles"]]
+    xs, ys, _ = zip(*room)
+    area = [min(xs), max(xs), min(ys), max(ys), floor, floor]
+    creatures = [key.removeprefix("oteryn:creature.") for key in recipe["populations"]]
+    p["journal"]["objectives"] = [
+        "Enter the Spirit Grounds through today's open gate.",
+        f"Defeat {count} creatures from the current Spirit Grounds population.",
+        "Leave the grounds through the return gate after the scouting run.",
+        "Record the Spirit Grounds scouting run.",
+    ]
+    progress, active = kills(p, creatures, count, ["s2"], area)
+    for counter in p["counters"]:
+        creature = counter["creature"].removeprefix("oteryn:creature.")
+        counter["world_change"] = f'{p["key"]}_population_{creature}'
+
+    entry = world(p, "arrival", position(*recipe["arrival"]), recipe["ground"], (-1, 0), 1,
+                  ["s1"], trigger="step_in", writes=[state(active, 0, 0, 1)])
+    entry["sources"].append("oteryn-native:daily-passage-arrival:v1")
+    for gate in recipe["gates"]:
+        name = gate["layer"].split("/", 1)[1]
+        completed = world(
+            p, f"return-{name}", position(*gate["return_to"]), recipe["ground"], (1, 1), 4,
+            ["s3", "s4"], trigger="step_in",
+            guards=[state(progress, count, count, count, preserve=True)],
+            writes=[state(active, 1, 1, 0)], completes=True,
+        )
+        completed["sources"].append("oteryn-native:daily-passage-arrival:v1")
+
     return {"schema": 1, "programs": list(programs.values())}
 
 
@@ -285,7 +412,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    text = json.dumps(expected(), indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+    document = expected()
+    poacher = next(p for p in document["programs"] if p["key"] == poacher_caves.KEY)
+    poacher_caves.generate(ROOT, poacher["counters"][0]["maximum"], check=args.check)
+    text = json.dumps(document, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
     path = ROOT / OUTPUT
     if args.check:
         if not path.exists() or path.read_text() != text:

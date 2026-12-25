@@ -180,7 +180,7 @@ impl Draw {
             .filter(|kind| previous.is_none_or(|b| b.grade != 10 || b.kind != *kind))
             .collect();
         let kind = choices[self.below(choices.len())];
-        let min = previous.map_or(2, |b| b.grade.saturating_add(1).min(10));
+        let min = previous.map_or(1, |b| b.grade.saturating_add(1).min(10));
         let grade = min + self.below(usize::from(11 - min)) as u8;
         // The bounds above make this a valid PREY-0 grade.
         PreyBonus {
@@ -410,12 +410,32 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn prey_first_bonus_draw_reaches_grade_one() {
+        let mut seen = [false; 4];
+        for n in 0..=u8::MAX {
+            let bonus = Draw::new(&[7; 32], &[n; 16], b"oteryn.prey.bonus.v1").bonus(None);
+            assert!((1..=10).contains(&bonus.grade));
+            if bonus.grade == 1 {
+                let (index, percent) = match bonus.kind {
+                    BonusType::Experience => (0, 13),
+                    BonusType::Loot => (1, 13),
+                    BonusType::Damage => (2, 7),
+                    BonusType::Reduction => (3, 12),
+                };
+                assert_eq!(bonus.percent, percent);
+                seen[index] = true;
+            }
+        }
+        assert_eq!(seen, [true; 4], "grade one must occur for every bonus type");
+    }
+
+    #[test]
     fn prey_bonus_reroll_increases_grade_and_changes_maximum_type() {
         let mut seen = std::collections::BTreeSet::new();
         for n in 0..200_u8 {
             let mut draw = Draw::new(&[7; 32], &[n; 16], b"bonus");
             let mut b = draw.bonus(None);
-            assert!((2..=10).contains(&b.grade));
+            assert!((1..=10).contains(&b.grade));
             seen.insert(format!("{:?}", b.kind));
             for _ in 0..10 {
                 let next = draw.bonus(Some(b));

@@ -211,7 +211,10 @@ impl ExchangeRegistry {
 
     pub(super) fn retire(mailbox: &mut Mailbox, transition: Retirement) {
         mailbox.exchanges.queue.clear();
-        mailbox.pending_panel_reads.clear();
+        if !matches!(transition, Retirement::Refusal) {
+            // A panel opened while the refused logout was pending still wants its data.
+            mailbox.pending_panel_reads.clear();
+        }
         let entries = std::mem::take(&mut mailbox.exchanges.entries);
         mailbox
             .exchanges
@@ -316,14 +319,16 @@ impl ExchangeRegistry {
         if mailbox.terminal_claimed() {
             return;
         }
-        crate::play::activity_scope::discard_commands(mailbox);
-        mailbox.cancel_queued_requests(&owned);
-        mailbox.cancel_world_gameplay_requests_with_reservations(
-            owned.contains(&ExchangeSlot::ItemMove),
-            #[cfg(bevy_shell)]
-            owned.contains(&ExchangeSlot::ManagedMove),
-        );
-        mailbox.use_with_pending = false;
+        crate::play::activity_scope::settle_commands(mailbox);
+        super::unsent::drop_waiting_clicks(mailbox);
+        if !owned.contains(&ExchangeSlot::ItemMove) {
+            mailbox.item_movement.pending = false;
+            mailbox.containers.bulk = Default::default();
+        }
+        #[cfg(bevy_shell)]
+        if !owned.contains(&ExchangeSlot::ManagedMove) {
+            mailbox.managed_move.active = None;
+        }
         Self::retire(mailbox, Retirement::Refusal);
         for reduction in follow_ups {
             Self::reserve_children(mailbox, reduction, Continuations::ReadOnly);
@@ -550,7 +555,9 @@ impl ExchangeRegistry {
             }
             Ok(ExchangeReply::DecodeFailed { command_id, error })
                 if mailbox.exchanges.entries.get(&id).is_some_and(|entry| {
+                    // A duplicate after a held reply is ignored like a decoded duplicate.
                     entry.progress.command_id() == Some(command_id)
+                        && entry.held.is_none()
                         && !(entry.request.kind == ExchangeKind::ReadContinuation
                             && entry.request.projection.slot() == Some(ExchangeSlot::Stash)
                             && entry

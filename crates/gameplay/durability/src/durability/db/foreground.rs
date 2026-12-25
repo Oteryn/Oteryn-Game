@@ -62,6 +62,26 @@ pub(super) async fn operation<F: Future>(priority: &Arc<HolderPriority>, future:
         .await
 }
 
+/// Gives one step that must finish a turn of its own instead of what is left of its caller's
+/// turn. While a foreground owner is preferred a new turn has to wait for the next window, so
+/// the step then keeps a caller's turn that still runs.
+pub(super) async fn own_operation<F: Future>(
+    priority: &Arc<HolderPriority>,
+    future: F,
+) -> F::Output {
+    let now = Instant::now();
+    let preferred = priority
+        .state
+        .lock()
+        .is_ok_and(|state| state.prefers_foreground(now));
+    if preferred && priority.background_can_attempt(now) {
+        return future.await;
+    }
+    BACKGROUND_OPERATION
+        .scope(None, operation(priority, future))
+        .await
+}
+
 /// Observe a scheduler branch without extending any of its unit grants.
 pub(super) async fn sweep_progress<F: Future>(priority: &Arc<HolderPriority>, future: F) -> (F::Output, bool) {
     let progress = Arc::new(AtomicBool::new(false));
@@ -74,23 +94,31 @@ pub(super) async fn sweep_progress<F: Future>(priority: &Arc<HolderPriority>, fu
 }
 
 /// Observe acquisition, rather than a helper's result: even an empty successful
-/// discovery consumed its turn and must advance the scheduler's cursor.
+/// discovery consumed its turn and must advance the scheduler's cursor. A step in a turn of
+/// its own ([`own_operation`]) counts too, because its unit reached the holder.
 pub(super) async fn operation_progress<F: Future>(
     priority: &Arc<HolderPriority>,
     future: F,
 ) -> (F::Output, bool) {
+    let progress = Arc::new(AtomicBool::new(false));
+    let mut observers = BACKGROUND_PROGRESS
+        .try_with(Clone::clone)
+        .unwrap_or_default();
+    observers.push((Arc::clone(priority), Arc::clone(&progress)));
+    let future = BACKGROUND_PROGRESS.scope(observers, future);
     if let Some(granted) = BACKGROUND_OPERATION.try_with(|operation| {
         operation.as_ref().and_then(|(current, granted)|
             (Arc::ptr_eq(current, priority) && granted.strong_count() > 0).then(|| granted.clone()))
     }).ok().flatten() {
         let output = future.await;
-        return (output, granted.upgrade().is_some_and(|grant| grant.get().is_some()));
+        let acquired = granted.upgrade().is_some_and(|grant| grant.get().is_some());
+        return (output, acquired || progress.load(Ordering::Relaxed));
     }
     let granted = Arc::new(OnceLock::new());
     let output = BACKGROUND_OPERATION
         .scope(Some((Arc::clone(priority), Arc::downgrade(&granted))), future)
         .await;
-    (output, granted.get().is_some())
+    (output, granted.get().is_some() || progress.load(Ordering::Relaxed))
 }
 
 pub(super) fn inherit_operation<F: Future>(future: F) -> impl Future<Output = F::Output> {
@@ -242,6 +270,43 @@ mod tests {
                 assert!(priority.foreground_can_attempt(expired));
                 assert!(!priority.background_can_attempt(expired));
                 assert_eq!(priority.background(expired, WINDOW, || Some(())), None);
+            })
+            .await;
+        });
+        Ok(())
+    }
+
+    #[test]
+    fn own_operation_replaces_a_spent_turn_but_waits_behind_foreground()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let runtime = tokio::runtime::Builder::new_current_thread().build()?;
+        runtime.block_on(async {
+            let priority = Arc::new(HolderPriority::default());
+            // Ahead of the real clock, so the turns below cannot end during the test.
+            let start = Instant::now() + Duration::from_secs(60);
+            let spent = start + BACKGROUND_HANDOFF;
+            operation(&priority, async {
+                assert_eq!(priority.background(start, WINDOW, || Some(())), Some(()));
+                assert_eq!(priority.background(spent, WINDOW, || Some(())), None);
+                own_operation(&priority, async {
+                    assert_eq!(priority.background(spent, WINDOW, || Some(())), Some(()));
+                })
+                .await;
+                assert_eq!(priority.background(spent, WINDOW, || Some(())), None);
+                let demand = priority.foreground(start, WINDOW);
+                assert!(demand.is_some());
+                own_operation(&priority, async {
+                    assert_eq!(priority.background(start, WINDOW, || Some(())), Some(()));
+                    assert_eq!(priority.background(spent, WINDOW, || Some(())), None);
+                })
+                .await;
+            })
+            .await;
+            // Without a turn of its caller, the step waits for the foreground window.
+            let demand = priority.foreground(start, WINDOW);
+            assert!(demand.is_some());
+            own_operation(&priority, async {
+                assert_eq!(priority.background(start, WINDOW, || Some(())), None);
             })
             .await;
         });
@@ -457,6 +522,16 @@ mod tests {
                 assert_eq!(priority.background(now + WINDOW, WINDOW, || Some(())), None);
             }).await;
             assert!(!acquired);
+            // A unit whose step takes a turn of its own has reached the holder as well.
+            let now = Instant::now() + Duration::from_secs(60);
+            let (_, acquired) = operation_progress(&priority, async {
+                own_operation(&priority, async {
+                    assert_eq!(priority.background(now, WINDOW, || Some(())), Some(()));
+                })
+                .await;
+            })
+            .await;
+            assert!(acquired);
         });
         Ok(())
     }

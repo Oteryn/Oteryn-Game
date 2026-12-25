@@ -2616,6 +2616,306 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/demon-helmet-lever",
+      "quest": "oteryn:quest.demon_helmet_quest",
+      "trigger": "use",
+      "selector": {
+        "unique": 30007,
+        "appearance": 2772,
+        "native": {
+          "position": {
+            "x": 33330,
+            "y": 31574,
+            "floor": -15
+          },
+          "ordinal": 2,
+          "appearance": 2772
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "open": [
+            {
+              "position": {
+                "x": 33316,
+                "y": 31574,
+                "floor": -15
+              },
+              "create": 1949,
+              "passable": true,
+              "destination": {
+                "x": 33328,
+                "y": 31592,
+                "floor": -14
+              }
+            },
+            {
+              "position": {
+                "x": 33314,
+                "y": 31575,
+                "floor": -15
+              },
+              "remove": 1842
+            }
+          ],
+          "close": [
+            {
+              "position": {
+                "x": 33316,
+                "y": 31574,
+                "floor": -15
+              },
+              "remove": 1949
+            },
+            {
+              "position": {
+                "x": 33314,
+                "y": 31575,
+                "floor": -15
+              },
+              "create": 1842,
+              "passable": false
+            }
+          ],
+          "evacuate_close": [
+            {
+              "from": {
+                "x": 33314,
+                "y": 31575,
+                "floor": -15
+              },
+              "players_to": {
+                "x": 33315,
+                "y": 31575,
+                "floor": -15
+              },
+              "creatures_to": {
+                "x": 33315,
+                "y": 31575,
+                "floor": -15
+              },
+              "all": true
+            }
+          ]
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_helmet/action-lever.lua:3",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/demon_helmet/action-lever.lua:3"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/demon-helmet-walls-close",
+      "quest": "oteryn:quest.demon_helmet_quest",
+      "trigger": "step_out",
+      "selector": {
+        "position": {
+          "x": 33190,
+          "y": 31629,
+          "floor": -13
+        },
+        "position_aliases": [
+          {
+            "x": 33191,
+            "y": 31629,
+            "floor": -13
+          }
+        ],
+        "ordinal": 0
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [
+            {
+              "position": {
+                "x": 33210,
+                "y": 31630,
+                "floor": -13
+              },
+              "create": 1295,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 33211,
+                "y": 31630,
+                "floor": -13
+              },
+              "create": 1295,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 33212,
+                "y": 31630,
+                "floor": -13
+              },
+              "create": 1295,
+              "passable": false
+            }
+          ],
+          "evacuate_close": [
+            {
+              "from": {
+                "x": 33210,
+                "y": 31630,
+                "floor": -13
+              },
+              "players_to": {
+                "x": 33211,
+                "y": 31631,
+                "floor": -13
+              },
+              "creatures_to": {
+                "x": 33211,
+                "y": 31631,
+                "floor": -13
+              },
+              "all": true
+            },
+            {
+              "from": {
+                "x": 33211,
+                "y": 31630,
+                "floor": -13
+              },
+              "players_to": {
+                "x": 33211,
+                "y": 31631,
+                "floor": -13
+              },
+              "creatures_to": {
+                "x": 33211,
+                "y": 31631,
+                "floor": -13
+              },
+              "all": true
+            },
+            {
+              "from": {
+                "x": 33212,
+                "y": 31630,
+                "floor": -13
+              },
+              "players_to": {
+                "x": 33211,
+                "y": 31631,
+                "floor": -13
+              },
+              "creatures_to": {
+                "x": 33211,
+                "y": 31631,
+                "floor": -13
+              },
+              "all": true
+            }
+          ]
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_helmet/movement-walls.lua:44",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/demon_helmet/movement-walls.lua:44"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/demon-helmet-walls-open",
+      "quest": "oteryn:quest.demon_helmet_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33190,
+          "y": 31629,
+          "floor": -13
+        },
+        "position_aliases": [
+          {
+            "x": 33191,
+            "y": 31629,
+            "floor": -13
+          }
+        ],
+        "ordinal": 0
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "player_pads": [
+            {
+              "x": 33190,
+              "y": 31629,
+              "floor": -13
+            },
+            {
+              "x": 33191,
+              "y": 31629,
+              "floor": -13
+            }
+          ],
+          "open": [
+            {
+              "position": {
+                "x": 33210,
+                "y": 31630,
+                "floor": -13
+              },
+              "remove": 1295,
+              "allow_missing": true
+            },
+            {
+              "position": {
+                "x": 33211,
+                "y": 31630,
+                "floor": -13
+              },
+              "remove": 1295,
+              "allow_missing": true
+            },
+            {
+              "position": {
+                "x": 33212,
+                "y": 31630,
+                "floor": -13
+              },
+              "remove": 1295,
+              "allow_missing": true
+            }
+          ],
+          "close": []
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_helmet/movement-walls.lua:15",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/demon_helmet/movement-walls.lua:15"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/demon-oak-reward-grave",
       "quest": "oteryn:quest.demon_oak",
       "trigger": "use",
@@ -2623,7 +2923,16 @@
         "position": null,
         "unique": 1001,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32710,
+            "y": 32398,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 1979
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2646,7 +2955,8 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/actions_demon_oak_gravestone.lua:2-11",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/quests/demon_oak.lua:4"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/quests/demon_oak.lua:4",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3784-3788"
       ]
     },
     {
@@ -2657,7 +2967,16 @@
         "position": null,
         "unique": 9001,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32713,
+            "y": 32339,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4521
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2675,7 +2994,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2092-2116"
       ]
     },
     {
@@ -2686,7 +3006,16 @@
         "position": null,
         "unique": 9002,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32706,
+            "y": 32342,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4521
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2704,7 +3033,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2092-2116"
       ]
     },
     {
@@ -2715,7 +3045,16 @@
         "position": null,
         "unique": 9003,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32702,
+            "y": 32350,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4521
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2733,7 +3072,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2092-2116"
       ]
     },
     {
@@ -2744,7 +3084,16 @@
         "position": null,
         "unique": 9004,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32716,
+            "y": 32360,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4521
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2762,7 +3111,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2092-2116"
       ]
     },
     {
@@ -2773,7 +3123,16 @@
         "position": null,
         "unique": 9005,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32729,
+            "y": 32344,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4521
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2791,7 +3150,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2092-2116"
       ]
     },
     {
@@ -3351,6 +3711,2306 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/elemental_spheres/charge-1-druid",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33268,
+          "y": 31830,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 842,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/elemental_spheres/quest_line",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i677",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/enchanting.lua:39-52"
+      ],
+      "effects": {
+        "base_vocation": "druid",
+        "magic": {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "effect": 48
+        }
+      },
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count": 0
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 842
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/charge-1-knight",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33268,
+          "y": 31830,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 842,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/elemental_spheres/quest_line",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i678",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/enchanting.lua:39-52"
+      ],
+      "effects": {
+        "base_vocation": "knight",
+        "magic": {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "effect": 48
+        }
+      },
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count": 0
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 842
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/charge-1-paladin",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33268,
+          "y": 31830,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 842,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/elemental_spheres/quest_line",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i675",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/enchanting.lua:39-52"
+      ],
+      "effects": {
+        "base_vocation": "paladin",
+        "magic": {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "effect": 48
+        }
+      },
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count": 0
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 842
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/charge-1-sorcerer",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33268,
+          "y": 31830,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 842,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/elemental_spheres/quest_line",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i676",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/enchanting.lua:39-52"
+      ],
+      "effects": {
+        "base_vocation": "sorcerer",
+        "magic": {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "effect": 48
+        }
+      },
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count": 0
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 842
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/charge-2-druid",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33269,
+          "y": 31830,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 843,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/elemental_spheres/quest_line",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i677",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/enchanting.lua:39-52"
+      ],
+      "effects": {
+        "base_vocation": "druid",
+        "magic": {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "effect": 48
+        }
+      },
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count": 0
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 843
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/charge-2-knight",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33269,
+          "y": 31830,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 843,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/elemental_spheres/quest_line",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i678",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/enchanting.lua:39-52"
+      ],
+      "effects": {
+        "base_vocation": "knight",
+        "magic": {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "effect": 48
+        }
+      },
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count": 0
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 843
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/charge-2-paladin",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33269,
+          "y": 31830,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 843,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/elemental_spheres/quest_line",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i675",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/enchanting.lua:39-52"
+      ],
+      "effects": {
+        "base_vocation": "paladin",
+        "magic": {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "effect": 48
+        }
+      },
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count": 0
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 843
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/charge-2-sorcerer",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33269,
+          "y": 31830,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 843,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/elemental_spheres/quest_line",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i676",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/enchanting.lua:39-52"
+      ],
+      "effects": {
+        "base_vocation": "sorcerer",
+        "magic": {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "effect": 48
+        }
+      },
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count": 0
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 843
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/enter-1-druid",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33268,
+          "y": 31830,
+          "floor": -10
+        },
+        "appearance": 842,
+        "native": {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 842,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        842,
+        846
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": {
+        "x": 33331,
+        "y": 32076,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
+          "minimum": 20,
+          "maximum": 2147483647,
+          "set": -20,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/actions_machine1.lua:1-43"
+      ],
+      "opening_only": true,
+      "effects": {
+        "paired_transform": {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearances": [
+            843,
+            847
+          ]
+        },
+        "base_vocation": "druid",
+        "teleport_effect": 11
+      },
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/enter-1-knight",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33268,
+          "y": 31830,
+          "floor": -10
+        },
+        "appearance": 842,
+        "native": {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 842,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        842,
+        846
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": {
+        "x": 33087,
+        "y": 32096,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
+          "minimum": 20,
+          "maximum": 2147483647,
+          "set": -20,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/actions_machine1.lua:1-43"
+      ],
+      "opening_only": true,
+      "effects": {
+        "paired_transform": {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearances": [
+            843,
+            847
+          ]
+        },
+        "base_vocation": "knight",
+        "teleport_effect": 11
+      },
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/enter-1-paladin",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33268,
+          "y": 31830,
+          "floor": -10
+        },
+        "appearance": 842,
+        "native": {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 842,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        842,
+        846
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": {
+        "x": 33265,
+        "y": 32202,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
+          "minimum": 20,
+          "maximum": 2147483647,
+          "set": -20,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/actions_machine1.lua:1-43"
+      ],
+      "opening_only": true,
+      "effects": {
+        "paired_transform": {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearances": [
+            843,
+            847
+          ]
+        },
+        "base_vocation": "paladin",
+        "teleport_effect": 11
+      },
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/enter-1-sorcerer",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33268,
+          "y": 31830,
+          "floor": -10
+        },
+        "appearance": 842,
+        "native": {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 842,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        842,
+        846
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": {
+        "x": 33183,
+        "y": 32197,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
+          "minimum": 20,
+          "maximum": 2147483647,
+          "set": -20,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/actions_machine1.lua:1-43"
+      ],
+      "opening_only": true,
+      "effects": {
+        "paired_transform": {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearances": [
+            843,
+            847
+          ]
+        },
+        "base_vocation": "sorcerer",
+        "teleport_effect": 11
+      },
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/enter-2-druid",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33269,
+          "y": 31830,
+          "floor": -10
+        },
+        "appearance": 843,
+        "native": {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 843,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        843,
+        847
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": {
+        "x": 33331,
+        "y": 32076,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
+          "minimum": 20,
+          "maximum": 2147483647,
+          "set": -20,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/actions_machine1.lua:1-43"
+      ],
+      "opening_only": true,
+      "effects": {
+        "paired_transform": {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearances": [
+            842,
+            846
+          ]
+        },
+        "base_vocation": "druid",
+        "teleport_effect": 11
+      },
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/enter-2-knight",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33269,
+          "y": 31830,
+          "floor": -10
+        },
+        "appearance": 843,
+        "native": {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 843,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        843,
+        847
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": {
+        "x": 33087,
+        "y": 32096,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
+          "minimum": 20,
+          "maximum": 2147483647,
+          "set": -20,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/actions_machine1.lua:1-43"
+      ],
+      "opening_only": true,
+      "effects": {
+        "paired_transform": {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearances": [
+            842,
+            846
+          ]
+        },
+        "base_vocation": "knight",
+        "teleport_effect": 11
+      },
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/enter-2-paladin",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33269,
+          "y": 31830,
+          "floor": -10
+        },
+        "appearance": 843,
+        "native": {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 843,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        843,
+        847
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": {
+        "x": 33265,
+        "y": 32202,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
+          "minimum": 20,
+          "maximum": 2147483647,
+          "set": -20,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/actions_machine1.lua:1-43"
+      ],
+      "opening_only": true,
+      "effects": {
+        "paired_transform": {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearances": [
+            842,
+            846
+          ]
+        },
+        "base_vocation": "paladin",
+        "teleport_effect": 11
+      },
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/enter-2-sorcerer",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33269,
+          "y": 31830,
+          "floor": -10
+        },
+        "appearance": 843,
+        "native": {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 843,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        843,
+        847
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": {
+        "x": 33183,
+        "y": 32197,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
+          "minimum": 20,
+          "maximum": 2147483647,
+          "set": -20,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/actions_machine1.lua:1-43"
+      ],
+      "opening_only": true,
+      "effects": {
+        "paired_transform": {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearances": [
+            842,
+            846
+          ]
+        },
+        "base_vocation": "sorcerer",
+        "teleport_effect": 11
+      },
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/entry-1",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33268,
+          "y": 31830,
+          "floor": -10
+        },
+        "appearance": 842,
+        "native": {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 842,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        842,
+        846
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
+          "minimum": 0,
+          "maximum": 19,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/actions_machine1.lua:1-43"
+      ],
+      "effects": {
+        "paired_transform": {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearances": [
+            843,
+            847
+          ]
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/entry-2",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33269,
+          "y": 31830,
+          "floor": -10
+        },
+        "appearance": 843,
+        "native": {
+          "position": {
+            "x": 33269,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearance": 843,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        843,
+        847
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/machine_gem_count",
+          "minimum": 0,
+          "maximum": 19,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/actions_machine1.lua:1-43"
+      ],
+      "effects": {
+        "paired_transform": {
+          "position": {
+            "x": 33268,
+            "y": 31830,
+            "floor": -10
+          },
+          "appearances": [
+            842,
+            846
+          ]
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/lord-admission",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33269,
+          "y": 31835,
+          "floor": -10
+        },
+        "appearance": 2772,
+        "native": {
+          "position": {
+            "x": 33269,
+            "y": 31835,
+            "floor": -10
+          },
+          "appearance": 2772,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/elemental_spheres/quest_line",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/actions_lever.lua:1-82"
+      ],
+      "opening_only": true,
+      "requires_world_admission": true,
+      "effects": {
+        "party_transfer": {
+          "activation_appearance": 2773,
+          "stations": [
+            {
+              "from": {
+                "x": 33268,
+                "y": 31833,
+                "floor": -10
+              },
+              "to": {
+                "x": 33268,
+                "y": 31833,
+                "floor": -12
+              },
+              "vocation": "sorcerer",
+              "offering": {
+                "x": 33268,
+                "y": 31833,
+                "floor": -10
+              }
+            },
+            {
+              "from": {
+                "x": 33268,
+                "y": 31838,
+                "floor": -10
+              },
+              "to": {
+                "x": 33267,
+                "y": 31838,
+                "floor": -12
+              },
+              "vocation": "druid",
+              "offering": {
+                "x": 33268,
+                "y": 31838,
+                "floor": -10
+              }
+            },
+            {
+              "from": {
+                "x": 33266,
+                "y": 31835,
+                "floor": -10
+              },
+              "to": {
+                "x": 33265,
+                "y": 31835,
+                "floor": -12
+              },
+              "vocation": "knight",
+              "offering": {
+                "x": 33266,
+                "y": 31835,
+                "floor": -10
+              }
+            },
+            {
+              "from": {
+                "x": 33270,
+                "y": 31835,
+                "floor": -10
+              },
+              "to": {
+                "x": 33270,
+                "y": 31835,
+                "floor": -12
+              },
+              "vocation": "paladin",
+              "offering": {
+                "x": 33270,
+                "y": 31835,
+                "floor": -10
+              }
+            }
+          ],
+          "carried_admission": {
+            "initiator": {
+              "x": 33270,
+              "y": 31835,
+              "floor": -10
+            },
+            "items": [
+              "oteryn:item.tibia.i946",
+              "oteryn:item.tibia.i947",
+              "oteryn:item.tibia.i948",
+              "oteryn:item.tibia.i942"
+            ],
+            "track": "oteryn:quest-progress/elemental_spheres/quest_line",
+            "minimum": 1,
+            "maximum": 3,
+            "room_min": {
+              "x": 33238,
+              "y": 31806,
+              "floor": -12
+            },
+            "room_max": {
+              "x": 33297,
+              "y": 31865,
+              "floor": -12
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/lord-switch-1",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33273,
+          "y": 31840,
+          "floor": -12
+        },
+        "appearance": 2772,
+        "native": {
+          "position": {
+            "x": 33273,
+            "y": 31840,
+            "floor": -12
+          },
+          "appearance": 2772,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua:1-189"
+      ],
+      "effects": {
+        "shared_latch": {
+          "switches": [
+            {
+              "x": 33273,
+              "y": 31840,
+              "floor": -12
+            },
+            {
+              "x": 33262,
+              "y": 31840,
+              "floor": -12
+            },
+            {
+              "x": 33262,
+              "y": 31831,
+              "floor": -12
+            },
+            {
+              "x": 33273,
+              "y": 31831,
+              "floor": -12
+            }
+          ],
+          "stations": [
+            {
+              "x": 33272,
+              "y": 31840,
+              "floor": -12
+            },
+            {
+              "x": 33263,
+              "y": 31840,
+              "floor": -12
+            },
+            {
+              "x": 33263,
+              "y": 31831,
+              "floor": -12
+            },
+            {
+              "x": 33272,
+              "y": 31831,
+              "floor": -12
+            }
+          ],
+          "room_min": {
+            "x": 33238,
+            "y": 31806,
+            "floor": -12
+          },
+          "room_max": {
+            "x": 33297,
+            "y": 31865,
+            "floor": -12
+          },
+          "exit": {
+            "x": 33265,
+            "y": 31838,
+            "floor": -10
+          },
+          "monster": {
+            "position": {
+              "x": 33267,
+              "y": 31836,
+              "floor": -12
+            },
+            "creature": "oteryn:creature.lord_of_the_elements"
+          },
+          "warning_after_ms": 300000,
+          "reset_after_ms": 600000
+        },
+        "scene": {
+          "open": [
+            {
+              "position": {
+                "x": 33275,
+                "y": 31834,
+                "floor": -12
+              },
+              "remove": null,
+              "create": 5072,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 33275,
+                "y": 31835,
+                "floor": -12
+              },
+              "remove": null,
+              "create": 5072,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 33275,
+                "y": 31836,
+                "floor": -12
+              },
+              "remove": null,
+              "create": 5072,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 33275,
+                "y": 31837,
+                "floor": -12
+              },
+              "remove": null,
+              "create": 5072,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 33275,
+                "y": 31838,
+                "floor": -12
+              },
+              "remove": null,
+              "create": 5072,
+              "passable": false
+            }
+          ],
+          "close": [
+            {
+              "position": {
+                "x": 33275,
+                "y": 31834,
+                "floor": -12
+              },
+              "remove": 5072,
+              "create": null,
+              "passable": null
+            },
+            {
+              "position": {
+                "x": 33275,
+                "y": 31835,
+                "floor": -12
+              },
+              "remove": 5072,
+              "create": null,
+              "passable": null
+            },
+            {
+              "position": {
+                "x": 33275,
+                "y": 31836,
+                "floor": -12
+              },
+              "remove": 5072,
+              "create": null,
+              "passable": null
+            },
+            {
+              "position": {
+                "x": 33275,
+                "y": 31837,
+                "floor": -12
+              },
+              "remove": 5072,
+              "create": null,
+              "passable": null
+            },
+            {
+              "position": {
+                "x": 33275,
+                "y": 31838,
+                "floor": -12
+              },
+              "remove": 5072,
+              "create": null,
+              "passable": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/lord-switch-2",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33262,
+          "y": 31840,
+          "floor": -12
+        },
+        "appearance": 2772,
+        "native": {
+          "position": {
+            "x": 33262,
+            "y": 31840,
+            "floor": -12
+          },
+          "appearance": 2772,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua:1-189"
+      ],
+      "effects": {
+        "shared_latch": {
+          "switches": [
+            {
+              "x": 33273,
+              "y": 31840,
+              "floor": -12
+            },
+            {
+              "x": 33262,
+              "y": 31840,
+              "floor": -12
+            },
+            {
+              "x": 33262,
+              "y": 31831,
+              "floor": -12
+            },
+            {
+              "x": 33273,
+              "y": 31831,
+              "floor": -12
+            }
+          ],
+          "stations": [
+            {
+              "x": 33272,
+              "y": 31840,
+              "floor": -12
+            },
+            {
+              "x": 33263,
+              "y": 31840,
+              "floor": -12
+            },
+            {
+              "x": 33263,
+              "y": 31831,
+              "floor": -12
+            },
+            {
+              "x": 33272,
+              "y": 31831,
+              "floor": -12
+            }
+          ],
+          "room_min": {
+            "x": 33238,
+            "y": 31806,
+            "floor": -12
+          },
+          "room_max": {
+            "x": 33297,
+            "y": 31865,
+            "floor": -12
+          },
+          "exit": {
+            "x": 33265,
+            "y": 31838,
+            "floor": -10
+          },
+          "monster": {
+            "position": {
+              "x": 33267,
+              "y": 31836,
+              "floor": -12
+            },
+            "creature": "oteryn:creature.lord_of_the_elements"
+          },
+          "warning_after_ms": 300000,
+          "reset_after_ms": 600000
+        },
+        "scene": {
+          "open": [
+            {
+              "position": {
+                "x": 33266,
+                "y": 31843,
+                "floor": -12
+              },
+              "remove": null,
+              "create": 5071,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 33267,
+                "y": 31843,
+                "floor": -12
+              },
+              "remove": null,
+              "create": 5071,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 33268,
+                "y": 31843,
+                "floor": -12
+              },
+              "remove": null,
+              "create": 5071,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 33269,
+                "y": 31843,
+                "floor": -12
+              },
+              "remove": null,
+              "create": 5071,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 33270,
+                "y": 31843,
+                "floor": -12
+              },
+              "remove": null,
+              "create": 5071,
+              "passable": false
+            }
+          ],
+          "close": [
+            {
+              "position": {
+                "x": 33266,
+                "y": 31843,
+                "floor": -12
+              },
+              "remove": 5071,
+              "create": null,
+              "passable": null
+            },
+            {
+              "position": {
+                "x": 33267,
+                "y": 31843,
+                "floor": -12
+              },
+              "remove": 5071,
+              "create": null,
+              "passable": null
+            },
+            {
+              "position": {
+                "x": 33268,
+                "y": 31843,
+                "floor": -12
+              },
+              "remove": 5071,
+              "create": null,
+              "passable": null
+            },
+            {
+              "position": {
+                "x": 33269,
+                "y": 31843,
+                "floor": -12
+              },
+              "remove": 5071,
+              "create": null,
+              "passable": null
+            },
+            {
+              "position": {
+                "x": 33270,
+                "y": 31843,
+                "floor": -12
+              },
+              "remove": 5071,
+              "create": null,
+              "passable": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/lord-switch-3",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33262,
+          "y": 31831,
+          "floor": -12
+        },
+        "appearance": 2772,
+        "native": {
+          "position": {
+            "x": 33262,
+            "y": 31831,
+            "floor": -12
+          },
+          "appearance": 2772,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua:1-189"
+      ],
+      "effects": {
+        "shared_latch": {
+          "switches": [
+            {
+              "x": 33273,
+              "y": 31840,
+              "floor": -12
+            },
+            {
+              "x": 33262,
+              "y": 31840,
+              "floor": -12
+            },
+            {
+              "x": 33262,
+              "y": 31831,
+              "floor": -12
+            },
+            {
+              "x": 33273,
+              "y": 31831,
+              "floor": -12
+            }
+          ],
+          "stations": [
+            {
+              "x": 33272,
+              "y": 31840,
+              "floor": -12
+            },
+            {
+              "x": 33263,
+              "y": 31840,
+              "floor": -12
+            },
+            {
+              "x": 33263,
+              "y": 31831,
+              "floor": -12
+            },
+            {
+              "x": 33272,
+              "y": 31831,
+              "floor": -12
+            }
+          ],
+          "room_min": {
+            "x": 33238,
+            "y": 31806,
+            "floor": -12
+          },
+          "room_max": {
+            "x": 33297,
+            "y": 31865,
+            "floor": -12
+          },
+          "exit": {
+            "x": 33265,
+            "y": 31838,
+            "floor": -10
+          },
+          "monster": {
+            "position": {
+              "x": 33267,
+              "y": 31836,
+              "floor": -12
+            },
+            "creature": "oteryn:creature.lord_of_the_elements"
+          },
+          "warning_after_ms": 300000,
+          "reset_after_ms": 600000
+        },
+        "scene": {
+          "open": [
+            {
+              "position": {
+                "x": 33260,
+                "y": 31834,
+                "floor": -12
+              },
+              "remove": null,
+              "create": 5072,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 33260,
+                "y": 31835,
+                "floor": -12
+              },
+              "remove": null,
+              "create": 5072,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 33260,
+                "y": 31836,
+                "floor": -12
+              },
+              "remove": null,
+              "create": 5072,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 33260,
+                "y": 31837,
+                "floor": -12
+              },
+              "remove": null,
+              "create": 5072,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 33260,
+                "y": 31838,
+                "floor": -12
+              },
+              "remove": null,
+              "create": 5072,
+              "passable": false
+            }
+          ],
+          "close": [
+            {
+              "position": {
+                "x": 33260,
+                "y": 31834,
+                "floor": -12
+              },
+              "remove": 5072,
+              "create": null,
+              "passable": null
+            },
+            {
+              "position": {
+                "x": 33260,
+                "y": 31835,
+                "floor": -12
+              },
+              "remove": 5072,
+              "create": null,
+              "passable": null
+            },
+            {
+              "position": {
+                "x": 33260,
+                "y": 31836,
+                "floor": -12
+              },
+              "remove": 5072,
+              "create": null,
+              "passable": null
+            },
+            {
+              "position": {
+                "x": 33260,
+                "y": 31837,
+                "floor": -12
+              },
+              "remove": 5072,
+              "create": null,
+              "passable": null
+            },
+            {
+              "position": {
+                "x": 33260,
+                "y": 31838,
+                "floor": -12
+              },
+              "remove": 5072,
+              "create": null,
+              "passable": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/lord-switch-4",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33273,
+          "y": 31831,
+          "floor": -12
+        },
+        "appearance": 2772,
+        "native": {
+          "position": {
+            "x": 33273,
+            "y": 31831,
+            "floor": -12
+          },
+          "appearance": 2772,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua:1-189"
+      ],
+      "effects": {
+        "shared_latch": {
+          "switches": [
+            {
+              "x": 33273,
+              "y": 31840,
+              "floor": -12
+            },
+            {
+              "x": 33262,
+              "y": 31840,
+              "floor": -12
+            },
+            {
+              "x": 33262,
+              "y": 31831,
+              "floor": -12
+            },
+            {
+              "x": 33273,
+              "y": 31831,
+              "floor": -12
+            }
+          ],
+          "stations": [
+            {
+              "x": 33272,
+              "y": 31840,
+              "floor": -12
+            },
+            {
+              "x": 33263,
+              "y": 31840,
+              "floor": -12
+            },
+            {
+              "x": 33263,
+              "y": 31831,
+              "floor": -12
+            },
+            {
+              "x": 33272,
+              "y": 31831,
+              "floor": -12
+            }
+          ],
+          "room_min": {
+            "x": 33238,
+            "y": 31806,
+            "floor": -12
+          },
+          "room_max": {
+            "x": 33297,
+            "y": 31865,
+            "floor": -12
+          },
+          "exit": {
+            "x": 33265,
+            "y": 31838,
+            "floor": -10
+          },
+          "monster": {
+            "position": {
+              "x": 33267,
+              "y": 31836,
+              "floor": -12
+            },
+            "creature": "oteryn:creature.lord_of_the_elements"
+          },
+          "warning_after_ms": 300000,
+          "reset_after_ms": 600000
+        },
+        "scene": {
+          "open": [
+            {
+              "position": {
+                "x": 33266,
+                "y": 31828,
+                "floor": -12
+              },
+              "remove": null,
+              "create": 5071,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 33267,
+                "y": 31828,
+                "floor": -12
+              },
+              "remove": null,
+              "create": 5071,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 33268,
+                "y": 31828,
+                "floor": -12
+              },
+              "remove": null,
+              "create": 5071,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 33269,
+                "y": 31828,
+                "floor": -12
+              },
+              "remove": null,
+              "create": 5071,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 33270,
+                "y": 31828,
+                "floor": -12
+              },
+              "remove": null,
+              "create": 5071,
+              "passable": false
+            }
+          ],
+          "close": [
+            {
+              "position": {
+                "x": 33266,
+                "y": 31828,
+                "floor": -12
+              },
+              "remove": 5071,
+              "create": null,
+              "passable": null
+            },
+            {
+              "position": {
+                "x": 33267,
+                "y": 31828,
+                "floor": -12
+              },
+              "remove": 5071,
+              "create": null,
+              "passable": null
+            },
+            {
+              "position": {
+                "x": 33268,
+                "y": 31828,
+                "floor": -12
+              },
+              "remove": 5071,
+              "create": null,
+              "passable": null
+            },
+            {
+              "position": {
+                "x": 33269,
+                "y": 31828,
+                "floor": -12
+              },
+              "remove": 5071,
+              "create": null,
+              "passable": null
+            },
+            {
+              "position": {
+                "x": 33270,
+                "y": 31828,
+                "floor": -12
+              },
+              "remove": 5071,
+              "create": null,
+              "passable": null
+            }
+          ]
+        }
+      }
+    },
+    {
       "key": "oteryn:quest-callback/elemental_spheres/lord_room_exit",
       "quest": "oteryn:quest.elemental_spheres_quest",
       "trigger": "step_in",
@@ -3401,6 +6061,462 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/movements_aoe_teleport_out.lua:3-19"
       ]
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/north-1",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33263,
+          "y": 31810,
+          "floor": -12
+        },
+        "appearance": 844,
+        "native": {
+          "position": {
+            "x": 33263,
+            "y": 31810,
+            "floor": -12
+          },
+          "appearance": 844,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        844,
+        848
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/actions_machine2.lua:1-28"
+      ],
+      "effects": {
+        "paired_transform": {
+          "position": {
+            "x": 33263,
+            "y": 31811,
+            "floor": -12
+          },
+          "appearances": [
+            845,
+            849
+          ]
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/north-2",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33263,
+          "y": 31811,
+          "floor": -12
+        },
+        "appearance": 845,
+        "native": {
+          "position": {
+            "x": 33263,
+            "y": 31811,
+            "floor": -12
+          },
+          "appearance": 845,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        845,
+        849
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/actions_machine2.lua:1-28"
+      ],
+      "effects": {
+        "paired_transform": {
+          "position": {
+            "x": 33263,
+            "y": 31810,
+            "floor": -12
+          },
+          "appearances": [
+            844,
+            848
+          ]
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/south-1",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33263,
+          "y": 31860,
+          "floor": -12
+        },
+        "appearance": 844,
+        "native": {
+          "position": {
+            "x": 33263,
+            "y": 31860,
+            "floor": -12
+          },
+          "appearance": 844,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        844,
+        848
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/actions_machine2.lua:1-28"
+      ],
+      "effects": {
+        "paired_transform": {
+          "position": {
+            "x": 33263,
+            "y": 31861,
+            "floor": -12
+          },
+          "appearances": [
+            845,
+            849
+          ]
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/south-2",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33263,
+          "y": 31861,
+          "floor": -12
+        },
+        "appearance": 845,
+        "native": {
+          "position": {
+            "x": 33263,
+            "y": 31861,
+            "floor": -12
+          },
+          "appearance": 845,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        845,
+        849
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/actions_machine2.lua:1-28"
+      ],
+      "effects": {
+        "paired_transform": {
+          "position": {
+            "x": 33263,
+            "y": 31860,
+            "floor": -12
+          },
+          "appearances": [
+            844,
+            848
+          ]
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/sphere-return-1",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33085,
+          "y": 32094,
+          "floor": -13
+        },
+        "appearance": 1949,
+        "native": {
+          "position": {
+            "x": 33085,
+            "y": 32094,
+            "floor": -13
+          },
+          "appearance": 1949,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/movements_soil_exit.lua:10-33",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:145-153"
+      ],
+      "effects": {
+        "return_home": true,
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/sphere-return-2",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33180,
+          "y": 32197,
+          "floor": -13
+        },
+        "appearance": 1949,
+        "native": {
+          "position": {
+            "x": 33180,
+            "y": 32197,
+            "floor": -13
+          },
+          "appearance": 1949,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/movements_soil_exit.lua:10-33",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:145-153"
+      ],
+      "effects": {
+        "return_home": true,
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/sphere-return-3",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33262,
+          "y": 32202,
+          "floor": -13
+        },
+        "appearance": 1949,
+        "native": {
+          "position": {
+            "x": 33262,
+            "y": 32202,
+            "floor": -13
+          },
+          "appearance": 1949,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/movements_soil_exit.lua:10-33",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:145-153"
+      ],
+      "effects": {
+        "return_home": true,
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/sphere-return-4",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33329,
+          "y": 32074,
+          "floor": -13
+        },
+        "appearance": 1949,
+        "native": {
+          "position": {
+            "x": 33329,
+            "y": 32074,
+            "floor": -13
+          },
+          "appearance": 1949,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/movements_soil_exit.lua:10-33",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:145-153"
+      ],
+      "effects": {
+        "return_home": true,
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/west-1",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33242,
+          "y": 31831,
+          "floor": -12
+        },
+        "appearance": 842,
+        "native": {
+          "position": {
+            "x": 33242,
+            "y": 31831,
+            "floor": -12
+          },
+          "appearance": 842,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        842,
+        846
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/actions_machine1.lua:1-43"
+      ],
+      "effects": {
+        "paired_transform": {
+          "position": {
+            "x": 33243,
+            "y": 31831,
+            "floor": -12
+          },
+          "appearances": [
+            843,
+            847
+          ]
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/elemental_spheres/west-2",
+      "quest": "oteryn:quest.elemental_spheres_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33243,
+          "y": 31831,
+          "floor": -12
+        },
+        "appearance": 843,
+        "native": {
+          "position": {
+            "x": 33243,
+            "y": 31831,
+            "floor": -12
+          },
+          "appearance": 843,
+          "ordinal": 1
+        }
+      },
+      "lever": [
+        843,
+        847
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/elemental_spheres/actions_machine1.lua:1-43"
+      ],
+      "effects": {
+        "paired_transform": {
+          "position": {
+            "x": 33242,
+            "y": 31831,
+            "floor": -12
+          },
+          "appearances": [
+            842,
+            846
+          ]
+        }
+      }
     },
     {
       "key": "oteryn:quest-callback/explorer-society-bonelord-parchment",
@@ -3456,6 +6572,50 @@
         "count": 1,
         "contents": []
       }
+    },
+    {
+      "key": "oteryn:quest-callback/explorer-society-calassa-dive",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "trigger": "step_in",
+      "selector": {
+        "action": 2070,
+        "appearance": 470
+      },
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 31914,
+        "y": 32713,
+        "floor": -12
+      },
+      "storage": [],
+      "offerings": [],
+      "character_requirements": {
+        "equipped_head_any_of": [
+          5460,
+          11585,
+          13995
+        ]
+      },
+      "return_on_failure": true,
+      "failure_message": "You must wear an underwater exploration helmet in order to dive.",
+      "success_message": "You enter the realm of Calassa.",
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 31914,
+            "y": 32713,
+            "floor": -12
+          },
+          "effect": 54
+        },
+        "teleport_effect": 12,
+        "failure_teleport_effect": 11
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/movements_calassa.lua:3-25",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:350-357"
+      ]
     },
     {
       "key": "oteryn:quest-callback/explorer-society-charge-25018-1",
@@ -7753,6 +10913,200 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/lion-drume-entry",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32456,
+          "y": 32508,
+          "floor": -6
+        },
+        "unique": null,
+        "action": 59601,
+        "appearance": 31366,
+        "native": {
+          "position": {
+            "x": 32456,
+            "y": 32508,
+            "floor": -6
+          },
+          "ordinal": 1,
+          "appearance": 31366
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "encounter": {
+          "minimum_level": 0,
+          "players": [
+            {
+              "from": {
+                "x": 32457,
+                "y": 32508,
+                "floor": -6
+              },
+              "to": {
+                "x": 32453,
+                "y": 32510,
+                "floor": -7
+              }
+            },
+            {
+              "from": {
+                "x": 32458,
+                "y": 32508,
+                "floor": -6
+              },
+              "to": {
+                "x": 32453,
+                "y": 32510,
+                "floor": -7
+              }
+            },
+            {
+              "from": {
+                "x": 32459,
+                "y": 32508,
+                "floor": -6
+              },
+              "to": {
+                "x": 32453,
+                "y": 32510,
+                "floor": -7
+              }
+            },
+            {
+              "from": {
+                "x": 32460,
+                "y": 32508,
+                "floor": -6
+              },
+              "to": {
+                "x": 32453,
+                "y": 32510,
+                "floor": -7
+              }
+            },
+            {
+              "from": {
+                "x": 32461,
+                "y": 32508,
+                "floor": -6
+              },
+              "to": {
+                "x": 32453,
+                "y": 32510,
+                "floor": -7
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "creature": "oteryn:creature.lion_commander",
+              "position": {
+                "x": 32444,
+                "y": 32512,
+                "floor": -7
+              }
+            },
+            {
+              "creature": "oteryn:creature.lion_commander",
+              "position": {
+                "x": 32449,
+                "y": 32516,
+                "floor": -7
+              }
+            },
+            {
+              "creature": "oteryn:creature.lion_commander",
+              "position": {
+                "x": 32444,
+                "y": 32520,
+                "floor": -7
+              }
+            },
+            {
+              "creature": "oteryn:creature.usurper_commander",
+              "position": {
+                "x": 32448,
+                "y": 32512,
+                "floor": -7
+              }
+            },
+            {
+              "creature": "oteryn:creature.usurper_commander",
+              "position": {
+                "x": 32444,
+                "y": 32516,
+                "floor": -7
+              }
+            },
+            {
+              "creature": "oteryn:creature.usurper_commander",
+              "position": {
+                "x": 32450,
+                "y": 32520,
+                "floor": -7
+              }
+            }
+          ],
+          "room_min": {
+            "x": 32417,
+            "y": 32507,
+            "floor": -7
+          },
+          "room_max": {
+            "x": 32461,
+            "y": 32539,
+            "floor": -7
+          },
+          "phase": "opposed_forces",
+          "skirmish": {
+            "defenders": 3,
+            "strike_period_ms": 2000,
+            "strike_max_damage": [
+              275,
+              250
+            ],
+            "deadline_ms": 1200000,
+            "exit": {
+              "x": 32453,
+              "y": 32503,
+              "floor": -7
+            },
+            "boss": {
+              "creature": "oteryn:creature.drume",
+              "position": {
+                "x": 32444,
+                "y": 32516,
+                "floor": -7
+              }
+            },
+            "escort": {
+              "creature": "oteryn:creature.kesar",
+              "position": {
+                "x": 32444,
+                "y": 32515,
+                "floor": -7
+              }
+            }
+          }
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_lion_quest/action_drume.lua:1-130",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_lion_quest/creaturescripts_commander_kills.lua:1-53"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/lion-elevator-down",
       "quest": "oteryn:quest.the_order_of_the_lion_quest",
       "trigger": "step_in",
@@ -7817,6 +11171,252 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_lion_quest/moveevent_elevator.lua:7",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_lion_quest/moveevent_elevator.lua:11",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_lion_quest/moveevent_elevator.lua:16"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/lion-fugue-entry-32480",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32375,
+          "y": 32480,
+          "floor": -2
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/fugue_spawned",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/fugue_spawn_time",
+          "effect": {
+            "kind": "set_now"
+          },
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72000
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "requires_world_admission": true,
+      "effects": {
+        "encounter": {
+          "minimum_level": 1,
+          "players": [],
+          "monsters": [
+            {
+              "creature": "oteryn:creature.fugue",
+              "position": {
+                "x": 32371,
+                "y": 32476,
+                "floor": -2
+              }
+            },
+            {
+              "creature": "oteryn:creature.usurper_warlock",
+              "position": {
+                "x": 32372,
+                "y": 32477,
+                "floor": -2
+              }
+            },
+            {
+              "creature": "oteryn:creature.usurper_warlock",
+              "position": {
+                "x": 32373,
+                "y": 32476,
+                "floor": -2
+              }
+            },
+            {
+              "creature": "oteryn:creature.usurper_warlock",
+              "position": {
+                "x": 32371,
+                "y": 32477,
+                "floor": -2
+              }
+            },
+            {
+              "creature": "oteryn:creature.usurper_warlock",
+              "position": {
+                "x": 32370,
+                "y": 32476,
+                "floor": -2
+              }
+            },
+            {
+              "creature": "oteryn:creature.usurper_warlock",
+              "position": {
+                "x": 32372,
+                "y": 32478,
+                "floor": -2
+              }
+            }
+          ],
+          "room_min": {
+            "x": 32358,
+            "y": 32465,
+            "floor": -2
+          },
+          "room_max": {
+            "x": 32398,
+            "y": 32485,
+            "floor": -2
+          },
+          "timing": {
+            "spawn_after_ms": 1,
+            "reset_after_ms": 3600000
+          }
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_lion_quest/moveevent_fugue.lua:1-79"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/lion-fugue-entry-32481",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32378,
+          "y": 32481,
+          "floor": -2
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/fugue_spawned",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/fugue_spawn_time",
+          "effect": {
+            "kind": "set_now"
+          },
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72000
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "requires_world_admission": true,
+      "effects": {
+        "encounter": {
+          "minimum_level": 1,
+          "players": [],
+          "monsters": [
+            {
+              "creature": "oteryn:creature.fugue",
+              "position": {
+                "x": 32371,
+                "y": 32476,
+                "floor": -2
+              }
+            },
+            {
+              "creature": "oteryn:creature.usurper_warlock",
+              "position": {
+                "x": 32372,
+                "y": 32477,
+                "floor": -2
+              }
+            },
+            {
+              "creature": "oteryn:creature.usurper_warlock",
+              "position": {
+                "x": 32373,
+                "y": 32476,
+                "floor": -2
+              }
+            },
+            {
+              "creature": "oteryn:creature.usurper_warlock",
+              "position": {
+                "x": 32371,
+                "y": 32477,
+                "floor": -2
+              }
+            },
+            {
+              "creature": "oteryn:creature.usurper_warlock",
+              "position": {
+                "x": 32370,
+                "y": 32476,
+                "floor": -2
+              }
+            },
+            {
+              "creature": "oteryn:creature.usurper_warlock",
+              "position": {
+                "x": 32372,
+                "y": 32478,
+                "floor": -2
+              }
+            }
+          ],
+          "room_min": {
+            "x": 32358,
+            "y": 32465,
+            "floor": -2
+          },
+          "room_max": {
+            "x": 32398,
+            "y": 32485,
+            "floor": -2
+          },
+          "timing": {
+            "spawn_after_ms": 1,
+            "reset_after_ms": 3600000
+          }
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_lion_quest/moveevent_fugue.lua:1-79"
       ]
     },
     {
@@ -7895,6 +11495,316 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/lions-rock/fountain",
+      "quest": "oteryn:quest.tibia_tales",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33073,
+            "y": 32300,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 1852
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_70/lions_rock/questline",
+          "minimum": 10,
+          "maximum": 11,
+          "set": 11
+        }
+      ],
+      "offerings": [],
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_70/lions_rock/fountain_last_use",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 86401
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "source_appearance": 6389,
+        "transform": 1852,
+        "magic": {
+          "position": {
+            "x": 33073,
+            "y": 32300,
+            "floor": -9
+          },
+          "effect": 50
+        },
+        "item_reward": {
+          "item": "oteryn:item.tibia.i3010",
+          "count": 1,
+          "contents": []
+        },
+        "mount_filtered_rewards": {
+          "mount": "oteryn:content.mount.noble_lion",
+          "alternatives": [
+            {
+              "item": "oteryn:item.tibia.i281"
+            },
+            {
+              "item": "oteryn:item.tibia.i9058"
+            },
+            {
+              "item": "oteryn:item.tibia.i3038"
+            },
+            {
+              "item": "oteryn:item.tibia.i3039"
+            },
+            {
+              "item": "oteryn:item.tibia.i21439",
+              "exclude_if_owned": true
+            },
+            {
+              "item": "oteryn:item.tibia.i3037"
+            }
+          ]
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/lion_s_den_explorer"
+      ],
+      "failure_message": "At the moment there is neither a treasure nor anything else in the fountain. Perhaps you might return later.",
+      "success_message": "Something sparkles in the fountain's water. You draw out a treasure.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/lions_rock/actions_lions_rock.lua:113-145"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/lions-rock/ritual",
+      "quest": "oteryn:quest.tibia_tales",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33073,
+            "y": 32300,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 1852
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_70/lions_rock/questline",
+          "minimum": 9,
+          "maximum": 11,
+          "set": 10,
+          "at_least": true
+        }
+      ],
+      "offerings": [
+        {
+          "position": {
+            "x": 33067,
+            "y": 32297,
+            "floor": -9
+          },
+          "item": "oteryn:item.tibia.i3030",
+          "count": 1
+        },
+        {
+          "position": {
+            "x": 33079,
+            "y": 32297,
+            "floor": -9
+          },
+          "item": "oteryn:item.tibia.i9057",
+          "count": 1
+        },
+        {
+          "position": {
+            "x": 33067,
+            "y": 32303,
+            "floor": -9
+          },
+          "item": "oteryn:item.tibia.i3029",
+          "count": 1
+        },
+        {
+          "position": {
+            "x": 33079,
+            "y": 32303,
+            "floor": -9
+          },
+          "item": "oteryn:item.tibia.i3033",
+          "count": 1
+        }
+      ],
+      "effects": {
+        "source_appearance": 1852,
+        "transform": 6389
+      },
+      "failure_message": "Offer a small ruby, topaz, sapphire and amethyst on the four ritual tiles. The fountain is available once per day.",
+      "success_message": "The four gems flare and a fountain appears.",
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?oldid=417414",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/lions_rock/actions_lions_rock.lua:113-145"
+      ],
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_70/lions_rock/fountain_last_use",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 86401
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/liquid-black-coordinates-notes",
+      "quest": "oteryn:quest.liquid_black_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": 57743,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33519,
+            "y": 31308,
+            "floor": -8
+          },
+          "ordinal": 2,
+          "appearance": 2472
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "The chest is empty.",
+      "item_reward": {
+        "item": "oteryn:item.tibia.i14176",
+        "count": 1,
+        "contents": []
+      },
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Liquid_Black_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/actions_notescoordinates.lua:3-16",
+        "Crystal, Global silent on numeric binding and storage: data-global/startup/tables/chest.lua:3569-3573"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/liquid-black-seashell",
+      "quest": "oteryn:quest.liquid_black_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": 14066
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor",
+          "minimum": 0,
+          "maximum": 5,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i14009",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true
+      },
+      "effects": {
+        "reward_draw": {
+          "outcomes": [
+            {
+              "weight": 85085,
+              "reward": null,
+              "message": "You turn the key in the small lock at the side of the shelf and... the key breaks. Other than that absolutely nothing happens."
+            },
+            {
+              "weight": 5328,
+              "reward": {
+                "item": "oteryn:item.tibia.i14173",
+                "count": 1
+              },
+              "message": "A hidden stash appears the very moment you turn the key. Unfortunately the key breaks as you attempt to remove it from the lock."
+            },
+            {
+              "weight": 5344,
+              "reward": {
+                "item": "oteryn:item.tibia.i14174",
+                "count": 1
+              },
+              "message": "A hidden stash appears the very moment you turn the key. Unfortunately the key breaks as you attempt to remove it from the lock."
+            },
+            {
+              "weight": 5344,
+              "reward": {
+                "item": "oteryn:item.tibia.i14175",
+                "count": 1
+              },
+              "message": "A hidden stash appears the very moment you turn the key. Unfortunately the key breaks as you attempt to remove it from the lock."
+            }
+          ]
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/actions_seashell_key.lua:1-31",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/liquid_black/actions_seashell_key.lua:1-31"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/liquid-black-shortcut",
       "quest": "oteryn:quest.liquid_black_quest",
       "trigger": "step_in",
@@ -7902,7 +11812,16 @@
         "position": null,
         "unique": null,
         "action": 57746,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33439,
+            "y": 31282,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
       },
       "lever": null,
       "reversible": false,
@@ -7925,7 +11844,52 @@
       "failure_message": null,
       "sources": [
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/liquid_black/movements_shortcut.lua:1-23",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/movements_shortcut.lua:1-23"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/movements_shortcut.lua:1-23",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:307-314"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/liquid-black-shortcut-east",
+      "quest": "oteryn:quest.liquid_black_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33453,
+            "y": 31282,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33478,
+        "y": 31314,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor",
+          "minimum": 4,
+          "maximum": 5,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/liquid_black/movements_shortcut.lua:1-23",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/movements_shortcut.lua:1-23",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:307-314"
       ]
     },
     {
@@ -7936,7 +11900,16 @@
         "position": null,
         "unique": 57744,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33517,
+            "y": 31306,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 14237
+        }
       },
       "lever": null,
       "reversible": false,
@@ -7956,9 +11929,152 @@
       ],
       "offerings": [],
       "return_on_failure": false,
+      "failure_message": "Empty.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/actions_chairteleport.lua:1-18",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:5161-5165"
+      ],
+      "success_message": "Teleport."
+    },
+    {
+      "key": "oteryn:quest-callback/liquid-black-stairs-33510",
+      "quest": "oteryn:quest.liquid_black_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33510,
+            "y": 31333,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 14133
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33510,
+        "y": 31334,
+        "floor": -9
+      },
+      "effects": {
+        "teleport_effect": 53
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor",
+          "minimum": 4,
+          "maximum": 5,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/actions_chairteleport.lua:1-18"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3648-3653",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/movements_ladder.lua:1-18"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/liquid-black-stairs-33511",
+      "quest": "oteryn:quest.liquid_black_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33511,
+            "y": 31333,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 14134
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33511,
+        "y": 31334,
+        "floor": -9
+      },
+      "effects": {
+        "teleport_effect": 53
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor",
+          "minimum": 4,
+          "maximum": 5,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3648-3653",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/movements_ladder.lua:1-18"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/liquid-black-stairs-33512",
+      "quest": "oteryn:quest.liquid_black_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33512,
+            "y": 31333,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 14135
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33512,
+        "y": 31334,
+        "floor": -9
+      },
+      "effects": {
+        "teleport_effect": 53
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor",
+          "minimum": 4,
+          "maximum": 5,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3648-3653",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/movements_ladder.lua:1-18"
       ]
     },
     {
@@ -8077,6 +12193,10 @@
         "item_source_id": 50273,
         "learn_spell": null,
         "final_shrine": false
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -8131,6 +12251,10 @@
         "item_source_id": null,
         "learn_spell": "candidate:spell/focus_harmony",
         "final_shrine": true
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -8179,6 +12303,10 @@
         "item_source_id": 50267,
         "learn_spell": null,
         "final_shrine": false
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -8233,6 +12361,10 @@
         "item_source_id": 50274,
         "learn_spell": null,
         "final_shrine": false
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -8287,6 +12419,10 @@
         "item_source_id": null,
         "learn_spell": "candidate:spell/forceful_uppercut",
         "final_shrine": false
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -8341,6 +12477,10 @@
         "item_source_id": 50269,
         "learn_spell": null,
         "final_shrine": false
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -8395,6 +12535,10 @@
         "item_source_id": 50272,
         "learn_spell": null,
         "final_shrine": false
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -8449,6 +12593,10 @@
         "item_source_id": null,
         "learn_spell": "candidate:spell/mystic_repulse",
         "final_shrine": false
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -8503,6 +12651,10 @@
         "item_source_id": 50268,
         "learn_spell": null,
         "final_shrine": false
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -8557,6 +12709,10 @@
         "item_source_id": 50271,
         "learn_spell": null,
         "final_shrine": false
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -8775,6 +12931,199 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_vine.lua:1-21"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/nightmare-isles-entry/ankrahmun-north",
+      "quest": "oteryn:quest.nightmare_isles_mini_world_change",
+      "trigger": "step_in",
+      "actor_kind": "player",
+      "selector": {
+        "position": {
+          "x": 33255,
+          "y": 32676,
+          "floor": -7
+        },
+        "unique": 64003,
+        "action": null,
+        "appearance": 10840
+      },
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33497,
+        "y": 32616,
+        "floor": -8
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/visited",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/s3",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Nightmare_Isles_Mini_World_Change/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/world_changes/nightmare_isles.lua:58-73",
+        "Crystal, Global silent on entrance UIDs: data-global/world/world_changes/nightmare_isle/ankrahmun-north.otbm"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/nightmare-isles-entry/darashia-north",
+      "quest": "oteryn:quest.nightmare_isles_mini_world_change",
+      "trigger": "step_in",
+      "actor_kind": "player",
+      "selector": {
+        "position": {
+          "x": 33215,
+          "y": 32271,
+          "floor": -7
+        },
+        "unique": 64002,
+        "action": null,
+        "appearance": 10840
+      },
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33497,
+        "y": 32616,
+        "floor": -8
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/visited",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/s2",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Nightmare_Isles_Mini_World_Change/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/world_changes/nightmare_isles.lua:58-73",
+        "Crystal, Global silent on entrance UIDs: data-global/world/world_changes/nightmare_isle/darashia-north.otbm"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/nightmare-isles-entry/darashia-west",
+      "quest": "oteryn:quest.nightmare_isles_mini_world_change",
+      "trigger": "step_in",
+      "actor_kind": "player",
+      "selector": {
+        "position": {
+          "x": 33033,
+          "y": 32398,
+          "floor": -7
+        },
+        "unique": 64001,
+        "action": null,
+        "appearance": 10842
+      },
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33497,
+        "y": 32616,
+        "floor": -8
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/visited",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/s1",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Nightmare_Isles_Mini_World_Change/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/world_changes/nightmare_isles.lua:58-73",
+        "Crystal, Global silent on entrance UIDs: data-global/world/world_changes/nightmare_isle/darashia-west.otbm"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/nightmare-isles-hunt-start",
+      "quest": "oteryn:quest.nightmare_isles_mini_world_change",
+      "trigger": "use",
+      "actor_kind": "player",
+      "selector": {
+        "position": {
+          "x": 33495,
+          "y": 32618,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 641
+      },
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/hunt",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/s1",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/s2",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/s3",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "success_message": "Defeat 20 creatures native to the Nightmare Isles.",
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Nightmare_Isles_Mini_World_Change/Spoiler",
+        "owner:chosen-Nightmare-Isles-s4:content/quests/missions/completion-binding-plan.json#/records/145/stages/3",
+        "content/world/placements/region-z08-x130-y127.b3:33495,32618,8:ordinal1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/world_changes/nightmare_isles.lua:58-73"
       ]
     },
     {
@@ -10914,18 +15263,152 @@
       "success_message": "You stumble over some old bones. Something is carved into the stone wall here: 'Tarun, my brother, you were right. She's evil.'"
     },
     {
-      "key": "oteryn:quest-callback/threatened-dreams-kroazur-exit",
+      "key": "oteryn:quest-callback/the-way-of-the-monk-shrine-reset",
+      "quest": "oteryn:quest.the_way_of_the_monk_quest",
+      "trigger": "remove_item",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": 50244
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "effects": {
+        "transform": 50242
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_way_of_the_monk/monk_shrine_reset.lua:3-15"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/threatened-dreams-kroazur-entry",
       "quest": "oteryn:quest.threatened_dreams_quest",
       "trigger": "step_in",
       "selector": {
         "position": {
-          "x": 33591,
-          "y": 32321,
-          "floor": -10
+          "x": 33619,
+          "y": 32304,
+          "floor": -9
         },
-        "unique": null,
-        "action": 25029,
-        "appearance": null
+        "appearance": 10840,
+        "native": {
+          "position": {
+            "x": 33619,
+            "y": 32304,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 10840
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/kroazur_access",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requires_world_admission": true,
+      "return_on_failure": true,
+      "failure_message": "The room is occupied or you cannot challenge Kroazur yet.",
+      "success_message": "You have ten minutes to kill and loot this boss, else you will lose that chance and will be kicked out.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/movement_kroazur_room.lua:3-72",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33619,32304,9",
+        "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 1,
+          "return_after_ms": 600000,
+          "return_position": {
+            "x": 33619,
+            "y": 32306,
+            "floor": -9
+          },
+          "players": [
+            {
+              "from": {
+                "x": 33619,
+                "y": 32304,
+                "floor": -9
+              },
+              "to": {
+                "x": 33591,
+                "y": 32315,
+                "floor": -10
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "position": {
+                "x": 33591,
+                "y": 32305,
+                "floor": -10
+              },
+              "creature": "oteryn:creature.kroazur"
+            }
+          ],
+          "room_min": {
+            "x": 33571,
+            "y": 32285,
+            "floor": -10
+          },
+          "room_max": {
+            "x": 33611,
+            "y": 32325,
+            "floor": -10
+          }
+        },
+        "magic": {
+          "position": {
+            "x": 33591,
+            "y": 32315,
+            "floor": -10
+          },
+          "effect": 11
+        }
+      },
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/threatened-dreams/kroazur-cooldown",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 7200
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/threatened-dreams-kroazur-exit",
+      "quest": "oteryn:quest.threatened_dreams_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33591,
+            "y": 32321,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 10840
+        }
       },
       "lever": null,
       "reversible": false,
@@ -10942,8 +15425,13 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/movement_kroazur_room.lua:3-35",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/movement_kroazur_room.lua:76-78"
-      ]
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/movement_kroazur_room.lua:76-78",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33591,32321,10",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:993-999"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
     },
     {
       "key": "oteryn:quest-callback/threatened-dreams-poacher-discovery-32949",
@@ -11624,6 +16112,16 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/unnatural_selection/actions_mission5_ray_of_light.lua:1-13",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3860-3863"
       ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32982,
+            "y": 31431,
+            "floor": -1
+          },
+          "effect": 50
+        }
+      },
       "success_message": "A ray of sunlight comes down from the heaven and hits the crystal. Wow. That probably means Fasuon is supporting."
     }
   ]

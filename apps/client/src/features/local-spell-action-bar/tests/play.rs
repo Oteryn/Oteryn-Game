@@ -599,7 +599,7 @@ fn t058_rune_amounts_use_live_inventory_stacks() -> Result<(), Box<dyn std::erro
                 learned: true,
                 available: true,
                 cooldown_groups: vec![],
-                rune_item: Some(42),
+                rune_item: Some(3155),
                 needs_direction: None,
                 target_or_direction: None,
             }],
@@ -613,7 +613,7 @@ fn t058_rune_amounts_use_live_inventory_stacks() -> Result<(), Box<dyn std::erro
                 entries: vec![oteryn_session::ItemEntry {
                     appearance_id: 0,
                     handle: 1_u64.try_into()?,
-                    item_definition_ref: 42_u32.try_into()?,
+                    item_definition_ref: 18938_u32.try_into()?,
                     count: 7_u32.try_into()?,
                     sub_type: 0,
                 }],
@@ -728,5 +728,45 @@ fn action_bar_equip_status(
             );
         }
     }
+    Ok(())
+}
+
+#[test]
+fn only_the_insert_press_opens_chat_not_the_presses_after_it()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::CustomAction;
+    use crate::play::feature_local_spell_action_bar::view::BarAction;
+    use std::num::NonZeroU32;
+    let (link, _commands, outbox) = play_channel();
+    outbox.chat_initialize(true);
+    for (slot, text, send_automatically) in [(0, "Insert me", false), (1, "Send me", true)] {
+        assert!(link.assign_bar_action(
+            slot,
+            BarAction::Text {
+                text: text.into(),
+                send_automatically
+            }
+        ));
+    }
+    let close = || crate::play::mailbox::lock(&link.mailbox).chat.open = false;
+    let open = || crate::play::mailbox::lock(&link.mailbox).chat.open;
+    link.cast_spell_slot(NonZeroU32::new(1).ok_or("slot")?);
+    assert!(open(), "the insert action opens chat");
+    close();
+    link.cast_spell_slot(NonZeroU32::new(2).ok_or("slot")?);
+    assert!(!open(), "a later slot press must not reopen chat");
+    // The custom-hotkey insert opens chat itself and must not arm a later slot either.
+    crate::play::mailbox::lock(&link.mailbox).chat.pending = false;
+    let play = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
+    assert!(link.custom_hotkey_action(
+        &play,
+        &CustomAction::Text {
+            text: "draft".into(),
+            send: false
+        }
+    ));
+    close();
+    link.cast_spell_slot(NonZeroU32::new(2).ok_or("slot")?);
+    assert!(!open(), "a slot press must not reopen chat");
     Ok(())
 }

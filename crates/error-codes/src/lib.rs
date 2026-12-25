@@ -15,7 +15,7 @@ mod line;
 pub mod metrics;
 mod span;
 
-pub use emit::{capture, emit, install_observer};
+pub use emit::{capture, emit, install_observer, write_line};
 pub use filter::{Filter, LogSpecError, filter, init_filter};
 pub use flight::{DEFAULT_CAPACITY, FlightRecorder, MAX_CAPACITY};
 pub use hook::{PANIC, PanicKind, install_panic_hook, panic_line};
@@ -119,6 +119,10 @@ impl std::fmt::Display for ErrorCode {
         write!(formatter, "E{:04} {}", self.number, self.name)
     }
 }
+
+/// The release id of the game server built from this workspace
+/// (`RELEASE-VERSIONING-2026-12-23.md` §2). Every audit row records it as `server_build_id`.
+pub const SERVER_BUILD_ID: &str = env!("OTERYN_GAME_SERVER_RELEASE_ID");
 
 /// `<version>+<source>`: the build id of a binary, which passes its own `CARGO_PKG_VERSION`.
 #[must_use]

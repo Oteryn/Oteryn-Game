@@ -1,11 +1,19 @@
 """Global Item admission lowering and existing-owner guards."""
 
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from lower_global_item_admissions import apply_admissions, qualify
+from lower_global_item_admissions import (
+    PREFIX,
+    ROOT,
+    apply_admissions,
+    header_holds,
+    portable_custody_keys,
+    qualify,
+)
 
 
 def known(value):
@@ -112,6 +120,19 @@ class GlobalAdmissionTests(unittest.TestCase):
         self.profile["semantics"]["stack"]["value"]["stack_max"] = known(101)
         self.assertEqual(self.qualify(), (None, "native_stack_unresolved"))
 
+    def test_callback_reference_keeps_the_task_board_admission(self):
+        # Liquid Black takes the Drowned Library key as its item_on_target tool.
+        # The task board pins that key's lowered definition, so it is not held.
+        holds = header_holds(ROOT, set())
+        self.assertNotIn("oteryn:item.tibia.i14009", holds)
+
+    def test_railway_references_keep_their_global_admission(self):
+        # Beregar's railway takes the golem parts and pick it names; each keeps
+        # the Global admission it had before the railway referenced it.
+        holds = header_holds(ROOT, set())
+        for number in (3460, 9114, 9115):
+            self.assertNotIn(f"oteryn:item.tibia.i{number}", holds)
+
     def test_replay_is_idempotent(self):
         source = (
             {self.identity["key"]: self.profile},
@@ -127,6 +148,22 @@ class GlobalAdmissionTests(unittest.TestCase):
             root = Path(directory)
             self.assertEqual(apply_admissions(iter([self.definition]), root), (1, {}))
             self.assertEqual(apply_admissions([self.definition], root), (0, {}))
+
+    def test_authored_callback_seal_leaves_other_owners_headers(self):
+        migration = str(ROOT / "tools/content-migration")
+        if migration not in sys.path:
+            sys.path.append(migration)
+        from quest_callback_profiles import _requested_inputs
+
+        holds = header_holds(ROOT, set())
+        cohort = portable_custody_keys(ROOT)
+        _, authored, _ = _requested_inputs(ROOT)
+        self.assertFalse(cohort & authored)
+        for key in ("12206", "12207", "12226", "12227", "18339", "36836"):
+            self.assertIn(f"{PREFIX}{key}", cohort)
+            self.assertNotIn(f"{PREFIX}{key}", holds)
+        self.assertNotIn(f"{PREFIX}5876", holds)
+        self.assertEqual(holds[f"{PREFIX}10159"], "sealed_owner_header")
 
 
 if __name__ == "__main__":

@@ -1,9 +1,29 @@
 use super::*;
 use crate::foundation::{MessageType, decode_wire_envelope};
+use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+use oteryn_protocol_oteryn::house_transfer as wire;
+use oteryn_protocol_oteryn::{
+    ClientCommandValue, CommandStatus, decode_command_result, encode_client_command,
+};
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
 
 pub(super) const TRANSFER_TEST_HOUSE: &str = "oteryn:content.house.admiral_s_avenue_1";
+
+/// Keep the durability holder busy for `hold`, then give it back.
+pub(super) fn hold_holder(
+    root: &crate::durability::DurabilityRoot,
+    hold: std::time::Duration,
+) -> TestResult<tokio::task::JoinHandle<Result<(), crate::durability::DurabilityError>>> {
+    let pass = crate::gameplay_transport::fixture_checkout(root.checkout_semantic_pass())
+        .map_err(super::fixture::debug)?;
+    Ok(tokio::spawn(pass.run(move |_holder, _deadline| {
+        Box::pin(async move {
+            tokio::time::sleep(hold).await;
+            Ok(())
+        })
+    })))
+}
 
 // Initial authority fixture: the composition owns these two guards before the
 // transfer. The runtime readiness still comes from the native assignment API.
@@ -139,6 +159,9 @@ impl Drop for RecoverySource {
     }
 }
 
+/// Notifies when a source exchange arrives, then waits to answer it.
+type ExchangeGate = Option<(tokio::sync::oneshot::Sender<()>, tokio::sync::oneshot::Receiver<()>)>;
+
 impl RecoverySource {
     pub(super) fn stop_peer(&self) {
         self.task.abort();
@@ -147,7 +170,15 @@ impl RecoverySource {
         Self::start_at(h, None).await
     }
     pub(super) async fn start_at(h: &Harness, fixed_now: Option<u64>) -> TestResult<Self> {
-        Self::start_on(&h.root, &h.node, fixed_now).await
+        Self::start_with_exchange_gate(h, fixed_now, None).await
+    }
+
+    pub(super) async fn start_with_exchange_gate(
+        h: &Harness,
+        fixed_now: Option<u64>,
+        gate: ExchangeGate,
+    ) -> TestResult<Self> {
+        Self::start_on_with_recovery_account_pause(&h.root, &h.node, fixed_now, None, gate).await
     }
 
     pub(super) async fn start_on(
@@ -155,7 +186,7 @@ impl RecoverySource {
         node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
         fixed_now: Option<u64>,
     ) -> TestResult<Self> {
-        Self::start_on_with_recovery_account_pause(root, node, fixed_now, None).await
+        Self::start_on_with_recovery_account_pause(root, node, fixed_now, None, None).await
     }
 
     pub(super) async fn start_with_recovery_account_pause(
@@ -163,7 +194,8 @@ impl RecoverySource {
         fixed_now: Option<u64>,
         pause: Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>,
     ) -> TestResult<Self> {
-        Self::start_on_with_recovery_account_pause(&h.root, &h.node, fixed_now, pause).await
+        Self::start_on_with_recovery_account_pause(&h.root, &h.node, fixed_now, pause, None)
+            .await
     }
 
     async fn start_on_with_recovery_account_pause(
@@ -171,6 +203,7 @@ impl RecoverySource {
         node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
         fixed_now: Option<u64>,
         pause: Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>,
+        gate: ExchangeGate,
     ) -> TestResult<Self> {
         use crate::durability::native_admission_source::{
             DescriptorRegistration, FreshStoreProvenance,
@@ -219,6 +252,7 @@ impl RecoverySource {
         let task = tokio::spawn(async move {
             let mut pause = pause;
             let mut revision = 1_u64;
+            let mut gate = gate;
             loop {
                 let Ok((socket, _)) = listener.accept().await else {
                     return;
@@ -252,6 +286,10 @@ impl RecoverySource {
                 let Ok(input) = serde_json::from_slice::<serde_json::Value>(&body) else {
                     return;
                 };
+                if let Some((entered, proceed)) = gate.take() {
+                    let _ = entered.send(());
+                    let _ = proceed.await;
+                }
                 if input["operation"].as_str() == Some("ReadRecoveryAccountSecurityV2")
                     && let Some(pause) = pause.take()
                 {
@@ -524,6 +562,18 @@ pub(super) async fn prepare_transfer_scene(
     crate::content::NativeEntryMovementCells,
     Dependencies,
 )> {
+    prepare_transfer_scene_starting_at(h, (32309, 32805, 7)).await
+}
+
+/// [`prepare_transfer_scene`] with another Channel entry start than the House entrance.
+pub(super) async fn prepare_transfer_scene_starting_at(
+    h: &Harness,
+    entry_start: (i32, i32, i16),
+) -> TestResult<(
+    crate::content::ContentActivationController,
+    crate::content::NativeEntryMovementCells,
+    Dependencies,
+)> {
     let base = Dependencies::new()?;
     let (controller, native_pin) =
         super::death_ml_loss_composed_fixtures::production_generation_with_pin(
@@ -540,7 +590,7 @@ pub(super) async fn prepare_transfer_scene(
         native_pin.identity().client_artifact_digest(),
         native_pin.frame_binding().digest(),
         [4; 32],
-        (32309, 32805, 7),
+        entry_start,
     );
     // House recovery reads equipment under the same current Content activation
     // as the runtime; publishing only an in-memory pin cannot satisfy that read.
@@ -798,4 +848,127 @@ pub(super) async fn with_contended_house_step<T>(
     }
     drop(runtime);
     Ok(operation.await)
+}
+
+pub(super) async fn drive_frames(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    exit: bool,
+) -> TestResult<(ConnectionEnd, Vec<u8>)> {
+    let mut body = vec![8, if exit { 2 } else { 1 }, 18, TRANSFER_TEST_HOUSE.len() as u8];
+    body.extend_from_slice(TRANSFER_TEST_HOUSE.as_bytes());
+    let frame = encode_client_command(
+        admitted.continuity.connection_generation,
+        &ClientCommandValue {
+            command_id: admitted.continuity.next_command_id,
+            command_type: wire::COMMAND_TYPE_HOUSE_TRANSFER,
+            payload: &body,
+        },
+    )
+    .map_err(debug)?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    client
+        .write_all(&(frame.len() as u32).to_be_bytes())
+        .await?;
+    client.write_all(&frame).await?;
+    client.shutdown().await?;
+    let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+    drop(server);
+    let mut output = Vec::new();
+    client.read_to_end(&mut output).await?;
+    Ok((end, output))
+}
+
+pub(super) async fn drive(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    exit: bool,
+) -> TestResult<(AdmittedSession, CommandStatus, Vec<u8>)> {
+    let (end, output) = drive_frames(owner, admitted, exit).await?;
+    let next = match end {
+        ConnectionEnd::AdmittedThenDisconnected(s) | ConnectionEnd::AdmittedThenClosed(s, _) => s,
+        _ => return Err(format!("transfer end: {end:?}").into()),
+    };
+    let mut at = 0;
+    let mut result = None;
+    let mut destination_snapshot = false;
+    let tracker_selected = !exit && admitted.continuity.selected_capabilities.contains(
+        oteryn_protocol_oteryn::cyclopedia_tracker::CAPABILITY_CYCLOPEDIA_TRACKER_V1,
+    );
+    let mut destination_tracker = false;
+    let mut destination_committed = false;
+    while at < output.len() {
+        let n = u32::from_be_bytes(output[at..at + 4].try_into()?) as usize;
+        let envelope = decode_wire_envelope(&output[at + 4..at + 4 + n]).map_err(debug)?;
+        at += 4 + n;
+        if envelope.message_type() == MessageType::CommandResult {
+            let reply = decode_command_result(envelope.payload()).map_err(debug)?;
+            assert!(result.is_none());
+            result = Some((reply.status, reply.payload.to_vec()));
+        } else if envelope.message_type() == MessageType::SnapshotBegin
+            && result
+                .as_ref()
+                .is_some_and(|(status, _)| *status == CommandStatus::Accepted)
+        {
+            destination_snapshot = true;
+            assert_eq!(
+                envelope.connection_generation(),
+                next.continuity.connection_generation
+            );
+        } else if tracker_selected && destination_snapshot && envelope.message_type() == MessageType::SnapshotChunk {
+            let (_, domains) = oteryn_protocol_oteryn::decode_snapshot_chunk(envelope.payload()).map_err(debug)?;
+            destination_tracker |= domains.iter().any(|domain| {
+                domain.domain_id == oteryn_protocol_oteryn::cyclopedia_tracker::STATE_DOMAIN_CYCLOPEDIA_TRACKER
+            });
+        } else if destination_snapshot && envelope.message_type() == MessageType::SnapshotCommit {
+            destination_committed = true;
+        }
+    }
+    let (status, payload) = result.ok_or_else(|| format!("missing House result: exit={exit}"))?;
+    if status == CommandStatus::Accepted {
+        let receipt = owner
+            .root
+            .house_transfer_recovery(next.game_session_id)
+            .await?
+            .ok_or("missing receipt")?;
+        assert_eq!(receipt.ack.world, *admitted.world_id.as_bytes());
+        assert_eq!(receipt.ack.channel, *admitted.channel_id.as_bytes());
+        assert_eq!(
+            receipt.ack.house.as_deref(),
+            if exit { None } else { Some(TRANSFER_TEST_HOUSE) }
+        );
+        assert_eq!(
+            receipt.ack.selection,
+            admitted.continuity.selected_capabilities.as_slice()
+        );
+        assert_eq!(
+            payload,
+            wire::encode_house_transfer_ack(&receipt.ack).map_err(debug)?
+        );
+        assert!(
+            destination_snapshot,
+            "scope acknowledgement must precede the destination snapshot"
+        );
+        if tracker_selected {
+            assert!(destination_tracker && destination_committed);
+        }
+    }
+    Ok((next, status, payload))
+}
+
+pub(super) async fn seed_house_transfer_imbuement(h: &Harness) -> TestResult {
+    super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id) VALUES(encode($1,'hex')::uuid,0,8,'oteryn:imbuement.featherweight','r1',1,72000000,game_character_uuid_v7(),game_character_uuid_v7())")
+        .bind(id(70).as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub(super) async fn house_transfer_imbuement_remaining(h: &Harness) -> TestResult<i64> {
+    Ok(sqlx::query_scalar("SELECT remaining_ms FROM game_item_imbuements WHERE item_instance_id=encode($1,'hex')::uuid AND slot=0")
+        .bind(id(70).as_slice()).fetch_one(&h.pool).await?)
 }

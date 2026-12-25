@@ -13,7 +13,7 @@ use crate::durability::fresh_admission::{ExpiredLossReleaseV1, FreshAdmissionSto
 use crate::durability::house_scope_handoff::{
     HouseId, HouseScopeAssignmentCommand, HouseScopeAssignmentOutcome, HouseScopeAssignmentRequest,
 };
-use crate::durability::house_transfer::{HouseTransferOutcome, HouseTransferRequest};
+use crate::durability::house_transfer::{HouseTransferOutcome, HouseEntranceDoor, HouseTransferRequest};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::recovery_evidence_composition::RecoveryEvidenceSubject;
 use crate::durability::runtime_scope_assignment::{
@@ -221,6 +221,7 @@ async fn house_transfer(
                 },
                 last_position: position(scope),
             },
+            (!exit).then_some(HouseEntranceDoor::RequiresAcl(-7)),
             Arc::new(|_, _, _| true),
         )
         .await?
@@ -327,8 +328,8 @@ async fn evict_house(h: &Harness, inactivity: bool) -> TestResult {
             .execute(&mut *tx).await?;
         sqlx::query("UPDATE game_house_properties SET rent_gold=100, paid_until=clock_timestamp()-interval '1 day'")
             .execute(&mut *tx).await?;
-        sqlx::query("INSERT INTO game_house_rent_state(world_id,house_key,next_rent_at,warnings)
-                     SELECT world_id, house_key, paid_until, 7 FROM game_house_properties WHERE house_key=$1")
+        sqlx::query("INSERT INTO game_house_rent_state(world_id,house_key,next_rent_at,warnings,grace_until,grace_ownership_generation)
+                     SELECT world_id, house_key, paid_until, 7, paid_until, ownership_generation FROM game_house_properties WHERE house_key=$1")
             .bind(HOUSE_KEY).execute(&mut *tx).await?;
     }
     tx.commit().await?;

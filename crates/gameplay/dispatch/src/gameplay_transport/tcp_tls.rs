@@ -73,14 +73,27 @@ pub(super) async fn accept_tls(
 }
 
 pub(super) async fn read_frame<R: AsyncRead + Unpin>(reader: &mut R) -> io::Result<Vec<u8>> {
+    let length = read_frame_length(reader).await?;
+    read_frame_body(reader, length).await
+}
+
+pub(super) async fn read_frame_length<R: AsyncRead + Unpin>(
+    reader: &mut R,
+) -> io::Result<crate::foundation::FrameLength> {
     let mut prefix = [0u8; 4];
     reader
         .read_exact(&mut prefix)
         .await
         .inspect_err(|error| record_failure("read", error))?;
-    let length = crate::foundation::FrameLength::from_prefix(&prefix)
+    crate::foundation::FrameLength::from_prefix(&prefix)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
-        .inspect_err(|error| record_failure("frame_length", error))?;
+        .inspect_err(|error| record_failure("frame_length", error))
+}
+
+pub(super) async fn read_frame_body<R: AsyncRead + Unpin>(
+    reader: &mut R,
+    length: crate::foundation::FrameLength,
+) -> io::Result<Vec<u8>> {
     let mut body = vec![0; length.get() as usize];
     reader
         .read_exact(&mut body)
@@ -108,6 +121,23 @@ impl FrameReader {
             ..Self::default()
         }
     }
+
+    /// Read progress retained when `next` fails. The byte count includes the length prefix.
+    pub(super) fn partial_frame(&self) -> (usize, Option<&[u8]>) {
+        (
+            self.prefix_filled + self.body_filled,
+            self.body.as_deref().map(|body| &body[..self.body_filled]),
+        )
+    }
+
+    pub(super) fn pending_frame(&self) -> (&[u8], &[u8]) {
+        let body = self.body.as_deref().unwrap_or_default();
+        (
+            &self.prefix[..self.prefix_filled],
+            &body[..self.body_filled],
+        )
+    }
+
     /// Restore a speculative read so ordinary input handling sees it in order.
     pub(super) fn put_back(&mut self, frame: io::Result<Vec<u8>>) {
         debug_assert!(self.unread.is_none());

@@ -60,8 +60,7 @@ pub(super) async fn exercise(
             id(100),
             ItemClock {
                 at_ms: 0,
-                pending: Some((request, 1)),
-            },
+                pending: Some((request, 1)), ..Default::default() },
         );
     let before: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_timed_state_writes")
         .fetch_one(&h.pool)
@@ -87,5 +86,82 @@ pub(super) async fn exercise(
         before,
         "reconciliation never consumes twice"
     );
+    Ok(())
+}
+
+pub(super) async fn exercise_refusal(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    admitted: AdmittedSession,
+    case: TimedRefusalCase,
+) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("current actor")?;
+    let item = id(90);
+    use crate::durability::item_timed_state::TimedWriteError;
+
+    let operation = match case {
+        TimedRefusalCase::NoCharges => None,
+        TimedRefusalCase::PendingReplay => Some(TimedOperation::Advance(1)),
+        TimedRefusalCase::NestedUse => return Err("expected timed refusal fixture".into()),
+    };
+
+    let native = owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .ok_or("native content")?;
+    let (definition, target) = crate::gameplay_transport::timed_item::facts(
+        native,
+        &crate::durability::item_mint::TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: "oteryn:item.tibia.i6529".into(),
+            revision_ref: "definition-r1".into(),
+        },
+    )
+    .ok_or("timed boots")?;
+    assert_eq!(definition.full.charges(), None);
+    let full_ms = definition.full.remaining_ms().ok_or("boots time budget")?;
+    let request = TimedRequest {
+        transaction_id: id(79),
+        event_id: id(89),
+        content_digest: native.source_digest(),
+        binding: [1; 32],
+        item,
+        expected_revision: 0,
+        definition,
+        target,
+        operation: operation.unwrap_or(TimedOperation::Use { elapsed_ms: full_ms }),
+        occurred_at_unix_ms: crate::gameplay_transport::npc_trade_command::unix_ms_now(),
+    };
+    let session = admitted.game_session_id;
+    let fence = owner.current_quest_fence(session).await.map_err(|_| "current fence")?.ok_or("fence")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("clock lane")?;
+    let result = owner.root.commit_timed_action(owner.character, owner.holder, fence, request.clone()).await;
+    match case {
+        TimedRefusalCase::NoCharges => {
+            assert!(matches!(result, Err(TimedWriteError::NotAStoreableChange)), "{result:?}");
+            assert!(owner.root.read_timed_row(owner.character, owner.holder, fence, item)
+                .await.map_err(debug)?.is_none());
+        }
+        TimedRefusalCase::NestedUse => return Err("expected timed refusal fixture".into()),
+        TimedRefusalCase::PendingReplay => {
+            let result = result.map_err(debug)?;
+            assert_eq!(result.disposition, TimedDisposition::Ok);
+            assert_eq!(result.revision, 1);
+            let mut conflicting = request;
+            conflicting.binding = [2; 32];
+            owner.states.timed_items.sessions.lock().await.entry(session).or_default().items.insert(
+                item,
+                ItemClock { at_ms: 0, pending: Some((conflicting, 1)), ..Default::default() },
+            );
+            drop(permit);
+            assert!(owner.stop_timed_actor(actor, session).await);
+            let clocks = owner.states.timed_items.sessions.lock().await;
+            assert!(!clocks.get(&session).and_then(|clock| clock.items.get(&item))
+                .is_some_and(|lane| lane.pending.is_some()));
+        }
+    }
+    let expected_writes = i64::from(matches!(case, TimedRefusalCase::PendingReplay));
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_timed_state_writes")
+        .fetch_one(&h.pool).await?, expected_writes);
     Ok(())
 }

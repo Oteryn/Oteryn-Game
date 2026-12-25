@@ -3,6 +3,22 @@
   "owner": "crates",
   "events": [
     {
+      "event": "creature_death",
+      "level": "info",
+      "span": false,
+      "fields": ["creature_id", "spawn_id", "owner_time_ms"],
+      "codes": [],
+      "note": "Owner-turn death of a spawn-sourced creature: placement identity, spawn source and ordinal, owner clock."
+    },
+    {
+      "event": "creature_respawn",
+      "level": "info",
+      "span": false,
+      "fields": ["creature_id", "spawn_id", "owner_time_ms"],
+      "codes": [],
+      "note": "Owner-turn respawn admission of a spawn-sourced creature: placement identity, spawn source and ordinal, owner clock."
+    },
+    {
       "event": "tick_overrun",
       "level": "warn",
       "span": false,

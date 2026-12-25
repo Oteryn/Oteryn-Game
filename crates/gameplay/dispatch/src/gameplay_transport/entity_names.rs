@@ -2,7 +2,10 @@
 use super::ComposedFreshAdmission;
 use super::capabilities::SelectedCapabilities;
 use super::connection::{AdmissionRefusal, FreshAdmissionAuthority};
-use super::world_spatial::{ChannelEntities, EntityKind, EntityRef, SessionVisibility};
+use super::world_spatial::{
+    ChannelEntities, EntityKind, EntityRef, SessionVisibility, VisibleKind,
+};
+use crate::durability::character_authority::CharacterAuthorityError;
 use crate::foundation::{ExactActorRef, GameSessionId};
 use oteryn_protocol_oteryn::entity_names::EntityDisplayName;
 
@@ -56,14 +59,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let name = match self.states.chat.speaker_name(session) {
                         Some(name) => name,
                         None => {
-                            let read = self.chat_speaker_name_with_budget(
-                                session,
-                                if joining && !own { &optional } else { &retry },
-                            );
+                            let retry = if joining && !own { &optional } else { &retry };
+                            let read = retry.retry_unavailable(async || {
+                                self.root
+                                    .observe_session_character_name(self.character, session)
+                                    .await
+                                    .map_err(|error| match error {
+                                        CharacterAuthorityError::Unavailable(error)
+                                            if super::transient_preparation(&error) =>
+                                        {
+                                            AdmissionRefusal::Unavailable
+                                        }
+                                        _ => AdmissionRefusal::Rejected,
+                                    })?
+                                    .ok_or(AdmissionRefusal::Rejected)
+                            });
                             let (result, contended) =
                                 Box::pin(crate::durability::with_holder_contention(read)).await;
                             match result {
-                                Ok((name, _, _)) => name,
+                                Ok(name) => name.as_str().to_owned(),
                                 Err(AdmissionRefusal::Unavailable)
                                     if joining && !own && contended =>
                                 {
@@ -99,9 +113,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         observer: ExactActorRef,
         forecasts: bool,
     ) -> Option<(ChannelEntities, Vec<(EntityRef, Source)>)> {
-        let channel = self
+        let mut channel = self
             .observe_channel_entities_projected(observer, forecasts)
             .await?;
+        // The spatial read already captured each creature's name with its exact generation.
+        // A creature without a qualified name cannot be encoded in V2. Omit that one actor
+        // before selection so it cannot suppress the other entries in the frame.
+        channel
+            .entities
+            .retain(|entity| entity.kind != VisibleKind::Creature || entity.display_name.is_some());
         // Use the same interest owner as the session: at most 256 name reads, and none for
         // actors outside this view. Objects have no display name.
         let selected = SessionVisibility::default()
@@ -110,6 +130,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let sources = {
             let runtime = self.runtime.lock().await;
             let house = runtime.house_observer(observer).ok()?;
+            // The entity read looks around the observer. An NPC that left this area since the
+            // spatial read above is looked up in the whole Channel.
+            let around = runtime
+                .read_actor_position(observer)
+                .ok()
+                .map(|at| at.position());
+            let reach =
+                u16::try_from(crate::movement::interest::VisibilitySettings::REFERENCE.reach())
+                    .unwrap_or(u16::MAX);
             let mut players = Vec::new();
             let mut hirelings = Vec::new();
             if let Some((session, _)) = house {
@@ -121,13 +150,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 players.extend(
                     runtime
-                        .positioned_melee_census()
+                        .positioned_melee_player_census()
                         .ok()?
                         .into_iter()
-                        .filter_map(|(actor, _, session)| session.map(|session| (actor, session))),
+                        .map(|(actor, _, session)| (actor, session)),
                 );
             }
-            let visible = runtime.visible_entities();
+            let visible = around.map_or_else(
+                || runtime.visible_entities(),
+                |at| runtime.visible_entities_near(at, reach),
+            );
             let mut sources = Vec::new();
             for entity in &selected.entities {
                 let same = |actor: ExactActorRef| {
@@ -138,35 +170,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     EntityKind::Player => {
                         Source::Player(players.iter().find(|(actor, _)| same(*actor))?.1)
                     }
-                    EntityKind::Creature => {
-                        let actor = visible
-                            .creatures
-                            .iter()
-                            .find(|entry| same(entry.actor))?
-                            .actor;
-                        let creature = runtime.companion_snapshot(actor).ok()?;
-                        let name = if runtime.echo_variant(actor)
-                            == Some(crate::domain::echo_warden::EchoVariant::Warden)
-                        {
-                            "Echo Warden"
-                        } else {
-                            &creature.state.policy.display_name
-                        };
-                        Source::Name(EntityDisplayName::new(name).ok()?)
-                    }
                     EntityKind::Npc => {
-                        let name = if let Some(entry) =
-                            hirelings.iter().find(|entry| same(entry.actor))
-                        {
-                            entry.name.as_str()
-                        } else {
-                            let actor = visible.npcs.iter().find(|entry| same(entry.actor))?.actor;
-                            let key = runtime.npc_key(actor)?;
-                            self.states.chat.npc_talk()?.display_name(key)?
-                        };
+                        let name =
+                            if let Some(entry) = hirelings.iter().find(|entry| same(entry.actor)) {
+                                entry.name.as_str()
+                            } else {
+                                let near = visible.npcs.iter().find(|entry| same(entry.actor));
+                                let actor = match near {
+                                    Some(entry) => entry.actor,
+                                    None => {
+                                        let all = runtime.visible_players_and_npcs().npcs;
+                                        all.iter().find(|entry| same(entry.actor))?.actor
+                                    }
+                                };
+                                let key = runtime.npc_key(actor)?;
+                                self.states.chat.npc_talk()?.display_name(key)?
+                            };
                         Source::Name(EntityDisplayName::new(name).ok()?)
                     }
-                    EntityKind::Corpse | EntityKind::GroundItem => continue,
+                    EntityKind::Creature | EntityKind::Corpse | EntityKind::GroundItem => continue,
                 };
                 sources.push((entity.entity, source));
             }

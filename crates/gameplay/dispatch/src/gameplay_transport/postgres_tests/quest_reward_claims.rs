@@ -589,6 +589,19 @@ fn quest_reward_claims_naginata_pick_six_shared_hits_and_replay() -> TestResult 
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
+    run_naginata_pick()
+}
+
+#[test]
+fn naginata_gate_pick_and_reward_reload() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    execute_gate(&NAGINATA_GATE)?;
+    run_naginata_pick()
+}
+
+fn run_naginata_pick() -> TestResult {
     let started = std::time::Instant::now();
     std::thread::Builder::new()
         .stack_size(256 << 20)
@@ -1411,6 +1424,19 @@ async fn naginata_journey(
     Ok(())
 }
 
+/// A claim that completes its quest needs the quest catalogue that production always
+/// mounts. The other source claims stay independent of quest state.
+fn completion_catalogue(
+    claim: &str,
+) -> TestResult<Option<std::sync::Arc<oteryn_gameplay_quests::quest::QuestStateCatalogue>>> {
+    use oteryn_gameplay_quests::quest::{completion_sets, loader};
+    if completion_sets::mint_transition_for_claim(claim)?.is_none() {
+        return Ok(None);
+    }
+    let state = loader::load_embedded_quest_state("content-1").map_err(debug)?;
+    Ok(Some(std::sync::Arc::new(state.catalogue().clone())))
+}
+
 fn scenario(
     chest: &Chest,
     gate: Option<&Gate>,
@@ -1582,7 +1608,11 @@ fn scenario(
             let mut owner = deps.owner(&harness, &authority);
             owner.active_generation = Some(generation);
             owner.movement_cells = (&cells).into();
+            owner.quest_catalogue = completion_catalogue(chest.claim)?;
             owner.admit_progression_session(&mut admitted).await;
+            if owner.quest_catalogue.is_some() {
+                owner.admit_quest_session(&admitted).await;
+            }
             deps.initialize(&owner).await;
             admitted.continuity.selected_capabilities =
                 crate::gameplay_transport::capabilities::SelectedCapabilities::select(
@@ -1788,6 +1818,14 @@ fn scenario(
             restarted.active_generation = Some(generation);
             restarted.movement_cells = (&cells).into();
             deps.initialize(&restarted).await;
+            super::classic_quest_native_fixtures::reload_reward(
+                &restarted,
+                &admitted,
+                &harness,
+                NAGINATA.claim,
+                NAGINATA.reward,
+            )
+            .await?;
             let (_, replay, _) =
                 super::item_craft_fixtures::exchange(&restarted, original, 1, &payload, None).await?;
             assert_eq!(replay, UseDisposition::Committed);
@@ -2004,7 +2042,11 @@ fn scenario(
             let mut owner = deps.owner(&harness, &authority);
             owner.active_generation = Some(generation);
             owner.movement_cells = (&cells).into();
+            owner.quest_catalogue = completion_catalogue(chest.claim)?;
             owner.admit_progression_session(&mut admitted).await;
+            if owner.quest_catalogue.is_some() {
+                owner.admit_quest_session(&admitted).await;
+            }
             deps.initialize(&owner).await;
             let mut stale = admitted;
             let mut stale_fence = fence;
@@ -2025,7 +2067,11 @@ fn scenario(
             let mut owner = deps.owner(&harness, &authority);
             owner.active_generation = Some(generation);
             owner.movement_cells = (&cells).into();
+            owner.quest_catalogue = completion_catalogue(chest.claim)?;
             owner.admit_progression_session(&mut admitted).await;
+            if owner.quest_catalogue.is_some() {
+                owner.admit_quest_session(&admitted).await;
+            }
             deps.initialize(&owner).await;
             let commands = if cold_replay {
                 vec![(1, &target)]

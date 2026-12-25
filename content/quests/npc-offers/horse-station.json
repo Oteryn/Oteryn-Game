@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.appaloosa",
+      "keywords": [
+        "rent",
+        "horses"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [],
+      "reply": [
+        "Would you like to rent a horse for one day for 500 gold?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.appaloosa",
+      "keywords": [
+        "no"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Then not."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.palomino",
+      "keywords": [
+        "rent",
+        "horses"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [],
+      "reply": [
+        "Would you like to rent a horse for one day for 500 gold?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.palomino",
+      "keywords": [
+        "no"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Then not."
+      ]
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 //! The forge dust balance and its immutable ledger (FORGE-1a, migration 0059; IMBUE-FORGE-0 §9,
 //! stored as BANK-0 §3).
 //!
-//! Dust is a Character balance (0 to the exact D1230 `dust_limit`, 100+20*n). A
+//! Dust is a Character balance (0 to its unlocked `dust_limit`). A
 //! source calls [`spend_forge_dust_in_transaction`] or [`gain_forge_dust_in_transaction`] inside
 //! its own fenced Character transaction, under its own cause occurrence, TransactionId, receipt
 //! and DUR-03 admission: an entry is not a receipt and not a forge operation. The composition
@@ -80,7 +80,7 @@ pub enum ForgeDustEntryKind {
     Spend,
     /// Native Forge dust-to-sliver conversion, composed with its item outputs.
     Convert,
-    /// D1230: one debit and one +20 transition; only the native Forge receipt owner writes it.
+    /// One debit and one +20 transition; only the native Forge receipt owner writes it.
     LimitRaise,
 }
 
@@ -422,7 +422,7 @@ fn kind_text(kind: ForgeDustEntryKind) -> &'static str {
 }
 
 fn limit_i16(limit: DustLimit) -> i16 {
-    // The exact D1230 stages, 100 through 4600, always fit.
+    // Global and persisted legacy dust limits always fit.
     i16::try_from(limit.get()).unwrap_or(i16::MAX)
 }
 
@@ -487,8 +487,8 @@ use super::character_forge_dust_audit::{
     self as dust_audit, DUST_LIMIT_RULESET_REVISION, OneForgeDustBalanceV1, OneItemForgeDustLimitV1,
 };
 use super::db::{
-    begin_semantic_transaction, begin_type2_transaction, commit_semantic_transaction,
-    lock_admission_relations,
+    FinalSemanticPass, begin_semantic_transaction, begin_type2_transaction,
+    commit_semantic_transaction, lock_admission_relations,
 };
 use super::item_mint_audit::{self as mint_audit, SelectedType2Tuple};
 use super::item_transfer::{CurrentCharacterItemFence, character_item_fence_is_current, scope_of};
@@ -724,7 +724,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| ForgeDustLimitError::AuthorityRejected)?;
         let node = node.clone();
-        let frozen = self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+        let frozen = self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
@@ -777,15 +777,17 @@ impl DurabilityRoot {
     /// Charge bounded retry work before a mutation attempt. Known terminal receipts cost no
     /// further work and remain replayable after the budget is exhausted. Reconciliation is a
     /// bounded read, so an ambiguous final attempt can always be resolved.
+    /// The holder stays checked out for the one pass the unit pays for, so a queued
+    /// waiter cannot take it in between and leave the unit spent on nothing.
     async fn charge_forge_dust_limit_attempt(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         frozen: FrozenDustLimit,
-    ) -> LimitResult<()> {
+    ) -> LimitResult<FinalSemanticPass> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ForgeDustLimitError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+        self.issue_semantic_pass_in_turn().await?.run_then_keep(&mut (), move |holder, deadline, _| {
             Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
@@ -802,7 +804,7 @@ impl DurabilityRoot {
                 commit_semantic_transaction(tx, deadline).await?;
                 Ok(Ok(()))
             })
-        }).await?
+        }).await?.map(|((), pass)| pass)
     }
 
     pub async fn commit_forge_dust_limit(
@@ -816,11 +818,12 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ForgeDustLimitError::AuthorityRejected)?;
-        self.charge_forge_dust_limit_attempt(authority, candidate.frozen.clone())
+        let pass = self
+            .charge_forge_dust_limit_attempt(authority, candidate.frozen.clone())
             .await?;
         let frozen = candidate.frozen.clone();
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+        pass.run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = begin_type2_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
@@ -892,7 +895,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| ForgeDustLimitError::AuthorityRejected)?;
         let frozen = candidate.frozen.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -925,6 +929,7 @@ fn plan_dust_limit(
     before.raise_limit().map_err(|error| match error {
         ForgeDustError::InsufficientDust => ForgeDustLimitError::InsufficientDust,
         ForgeDustError::MaximumLimitReached => ForgeDustLimitError::MaximumLimitReached,
+        ForgeDustError::InvalidLimit => ForgeDustLimitError::InvalidInput,
         _ => ForgeDustLimitError::Unavailable(DurabilityError::InvalidStoredState),
     })
 }
@@ -1094,11 +1099,13 @@ fn dust_limit_receipt_from_row(
             before: balance(row, "balance_before", "dust_limit_before")?,
             after: balance(row, "balance_after", "dust_limit_after")?,
         };
-        let plan = entry
-            .before
-            .raise_limit()
-            .map_err(|_| DurabilityError::InvalidStoredState)?;
-        if plan.after != entry.after || plan.amount != entry.amount || envelope_sha256.is_none() {
+        if !dust_audit::matches_limit_raise(
+            &frozen.ruleset_revision,
+            entry.before,
+            entry.after,
+            entry.amount,
+        ) || envelope_sha256.is_none()
+        {
             return Err(DurabilityError::InvalidStoredState);
         }
         Some(entry)

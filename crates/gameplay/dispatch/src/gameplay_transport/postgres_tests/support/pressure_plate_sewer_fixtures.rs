@@ -145,6 +145,32 @@ pub(super) async fn exercise(
             StepDisposition::Moved
         );
         assert_eq!(sewers(owner, position)?, 1);
+        if name.ends_with("use-existing") {
+            // Crystal's teleport ignores a creature that already stands on the landing.
+            use crate::foundation::{
+                MovementFacing, NpcPlacement, NpcPlacementTable, NpcPlacements,
+            };
+            owner
+                .runtime
+                .lock()
+                .await
+                .place_npcs(
+                    &NpcPlacementTable {
+                        npcs: vec![NpcPlacements {
+                            key: "oteryn:npc.eva".into(),
+                            placements: vec![NpcPlacement {
+                                x: position.x,
+                                y: position.y,
+                                floor: -15,
+                                direction: MovementFacing::South,
+                            }],
+                        }],
+                    },
+                    |_| true,
+                    true,
+                )
+                .map_err(debug)?;
+        }
         let drop_down = use_sewer(owner, admitted, step_id + 1, position);
         let (reply, payload) = if name.ends_with("-busy") {
             super::vertical_move_fixtures::queue_movement_policy(owner, drop_down).await?
@@ -233,16 +259,115 @@ pub(super) async fn use_sewer(
     command_id: u64,
     position: TilePos,
 ) -> TestResult<(Vec<u8>, Vec<u8>)> {
+    use_visible_map_item(owner, admitted, command_id, position, 435, false).await
+}
+
+pub(super) async fn use_visible_map_item(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    command_id: u64,
+    position: TilePos,
+    appearance: u16,
+    require_handle: bool,
+) -> TestResult<(Vec<u8>, Vec<u8>)> {
+    use_visible_map_target(
+        owner, admitted, command_id,
+        VisibleMapUse { position, appearance, require_handle, tool: None },
+    ).await
+}
+
+pub(super) struct VisibleMapUse {
+    pub position: TilePos,
+    pub appearance: u16,
+    pub require_handle: bool,
+    pub tool: Option<std::num::NonZeroU32>,
+}
+
+pub(super) async fn use_visible_map_target(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    command_id: u64,
+    request: VisibleMapUse,
+) -> TestResult<(Vec<u8>, Vec<u8>)> {
+    use oteryn_protocol_oteryn::world_object::{
+        COMMAND_TYPE_USE_INTENT, MapUseTarget, UseIntent, UseTarget, encode_item_use_intent,
+    };
+    exchange_visible_map_target(owner, admitted, command_id, request, COMMAND_TYPE_USE_INTENT, |target, tool| {
+        let (target, use_with_map_item) = if let Some(tool) = tool {
+            let target = match target {
+                UseTarget::Item(handle) => MapUseTarget::Item(handle),
+                UseTarget::WorldObject(object) => MapUseTarget::Object(object),
+                _ => return Err("expected an interactive item".into()),
+            };
+            (UseTarget::ItemByDefinition(tool), Some(target))
+        } else {
+            (target, None)
+        };
+        encode_item_use_intent(&UseIntent {
+            target,
+            use_with: None,
+            use_with_map_item,
+            use_with_position: None,
+        })
+        .map_err(debug)
+    }).await
+}
+
+pub(super) async fn pick_up_visible_map_item(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    command_id: u64,
+    position: TilePos,
+    appearance: u16,
+) -> TestResult<oteryn_protocol_oteryn::item_view::ItemMoveOutcome> {
+    use oteryn_protocol_oteryn::item_view::{
+        COMMAND_TYPE_ITEM_MOVE_INTENT, ItemHandle, ItemMoveDestination, ItemMoveIntent,
+        decode_item_move_result, encode_item_move_intent,
+    };
+    use oteryn_protocol_oteryn::world_object::UseTarget;
+
+    let (reply, _) = exchange_visible_map_target(
+        owner,
+        admitted,
+        command_id,
+        VisibleMapUse { position, appearance, require_handle: true, tool: None },
+        COMMAND_TYPE_ITEM_MOVE_INTENT,
+        |target, _| {
+            let UseTarget::Item(source) = target else {
+                return Err("expected a physical map item handle".into());
+            };
+            encode_item_move_intent(&ItemMoveIntent {
+                source: ItemHandle::new(source.get()).ok_or("map pickup handle")?,
+                destination: ItemMoveDestination::MainBackpack,
+            })
+            .map_err(debug)
+        },
+    )
+    .await?;
+    decode_item_move_result(&reply).map_err(debug)
+}
+
+async fn exchange_visible_map_target(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    command_id: u64,
+    request: VisibleMapUse,
+    command_type: u32,
+    encode: impl FnOnce(
+        oteryn_protocol_oteryn::world_object::UseTarget,
+        Option<std::num::NonZeroU32>,
+    ) -> TestResult<Vec<u8>> + Send + 'static,
+) -> TestResult<(Vec<u8>, Vec<u8>)> {
+    let VisibleMapUse { position, appearance, require_handle, tool } = request;
     use crate::foundation::{MessageType, decode_wire_envelope};
     use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
     use oteryn_protocol_oteryn::world_map::{
         MapOrigin, STATE_DOMAIN_WORLD_MAP_VIEW, decode_world_map_snapshot,
     };
-    use oteryn_protocol_oteryn::world_object::{
-        UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
-    };
+    use oteryn_protocol_oteryn::world_object::{UseTarget, WorldObjectTarget};
     use tokio::io::AsyncWriteExt;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let generation = admitted.continuity.connection_generation;
     let receiving = async move {
         let mut target = None;
         loop {
@@ -268,7 +393,7 @@ pub(super) async fn use_sewer(
                             continue;
                         }
                         for item in tile.items {
-                            if item.appearance_id != 435 {
+                            if item.appearance_id != appearance {
                                 continue;
                             }
                             target = Some(match item.origin {
@@ -276,7 +401,7 @@ pub(super) async fn use_sewer(
                                 MapOrigin::BaseOrdinal {
                                     ordinal,
                                     object_revision,
-                                } => {
+                                } if !require_handle => {
                                     let mut placement = snapshot.header.bundle_digest.to_vec();
                                     placement.extend_from_slice(
                                         &crate::map::view::placement_key(position, ordinal)
@@ -288,8 +413,10 @@ pub(super) async fn use_sewer(
                                         expected_revision: object_revision,
                                     })
                                 }
-                                MapOrigin::DisplayOnly => {
-                                    return Err("sewer is display-only".into());
+                                _ => {
+                                    return Err(
+                                        "wrong target origin for the visible map item".into()
+                                    );
                                 }
                             });
                         }
@@ -300,18 +427,13 @@ pub(super) async fn use_sewer(
                 break;
             }
         }
-        let payload = encode_item_use_intent(&UseIntent {
-            target: target.ok_or("visible sewer")?,
-            use_with: None,
-            use_with_map_item: None,
-            use_with_position: None,
-        })
-        .map_err(debug)?;
+        let target = target.ok_or("server did not publish the expected map item")?;
+        let payload = encode(target, tool)?;
         let frame = oteryn_protocol_oteryn::encode_client_command(
-            1,
+            generation,
             &oteryn_protocol_oteryn::ClientCommandValue {
                 command_id,
-                command_type: 2,
+                command_type,
                 payload: &payload,
             },
         )

@@ -3,11 +3,16 @@ use super::npc_travel::{FrozenTravel, TravelCapture, TravelHoldSlot};
 use super::*;
 use crate::content::newhaven_travel::NewhavenRoute;
 use crate::durability::character_last_position::FinalLastPosition;
-use crate::durability::npc_travel::{PendingArrival, TravelOccurrence};
+use crate::durability::npc_travel::{PendingArrival, TravelOccurrence, TravelRefusal};
 use oteryn_gameplay_npc::travel_prompt::{TravelConfirmation, TravelPrompt};
 use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::collections::HashMap;
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static PAID_CONFIRMATION_FENCE: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
 
 type Prompt = TravelPrompt<NewhavenRoute, (EntityRef, u64, u64)>;
 
@@ -18,13 +23,18 @@ pub(super) enum Departure {
     Paid(Box<crate::durability::npc_travel::PaidTravelRequest>),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum TravelOutcome {
+    Completed,
+    Refused(TravelRefusal),
+}
+
 pub(super) struct Invocation {
     pub(super) actor: ExactActorRef,
     pub(super) npc: EntityRef,
     pub(super) capture: TravelCapture,
     pub(super) frozen: FrozenTravel,
     pub(super) route: Departure,
-    pub(super) refusal: Option<crate::durability::npc_travel::TravelRefusal>,
     pub(super) slot: TravelHoldSlot,
     pub(super) committed: bool,
     pub(super) placed: Option<FinalLastPosition>,
@@ -106,7 +116,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
                 .unwrap_or(false);
             if quest {
-                return npc_command::catalogue::resume(self, command)
+                return npc_command::catalogue::resume(self, command, None)
                     .await
                     .unwrap_or_else(|| npc_command::NpcTalkOutcome {
                         unknown: true,
@@ -119,12 +129,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .holds
                 .lock()
                 .ok()
-                .and_then(|holds| holds.get(&session).map(|held| held.frozen.fare > 0))
+                .and_then(|holds| {
+                    holds.get(&session).map(|held| {
+                        held.frozen.fare > 0 || matches!(&held.route, Departure::Paid(request) if request.route.accepts_sail_pass())
+                    })
+                })
                 .unwrap_or(false);
             let known = self.reconcile_newhaven_travel(actor, session).await;
             return npc_command::NpcTalkOutcome {
                 unknown: known.is_none(),
-                inventory_changed: paid && known == Some(true),
+                inventory_changed: paid && known == Some(TravelOutcome::Completed),
                 ..npc_command::NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
             };
         }
@@ -142,8 +156,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let tutorial_enabled = self.tutorial_enabled().await;
         let (route, conversation, catalogue, capture, work, npc_key) = {
-            let mut runtime = self.runtime.lock().await;
-            if self.states.spell_states.lock().await.is_dead(actor) {
+            let (mut runtime, spells) = self.runtime_with_spell_states().await;
+            if spells.is_dead(actor) {
                 return ordinary;
             }
             let Some(npc) = self.states.chat.engaged(session) else {
@@ -216,34 +230,61 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             text == "yes" || text == "sure"
         };
-        if anna && (passage || yes) {
-            let Ok(Some(fence)) = self.current_quest_fence(session).await else {
-                return ordinary;
+        let under_level = if anna && (passage || yes) {
+            use npc_command::{NpcReadRefusal, read_npc_progression, read_npc_quest_fence};
+            let budget = AdmissionRetryBudget::for_command(self.root);
+            let fence = match read_npc_quest_fence(self, command, &budget).await {
+                Ok(fence) if fence.item_fence() == capture.session => fence,
+                Ok(_) => return NpcReadRefusal::Stale.reply(&intent, command, "anna_travel_fence"),
+                Err(error) => return error.reply(&intent, command, "anna_travel_fence"),
             };
-            let Ok(Some(progress)) = self
-                .root
-                .read_character_progression(self.character, fence.character_id)
-                .await
-            else {
-                return ordinary;
+            let progress = match read_npc_progression(self, fence.character_id, &budget).await {
+                Ok(progress) => progress,
+                Err(error) => return error.reply(&intent, command, "anna_travel_level"),
             };
-            if progress.level < route.min_level() {
-                if yes
-                    && !passage
-                    && let Ok(mut prompts) = self.states.newhaven_travel.prompts.lock()
-                {
-                    prompts.remove(&session);
-                }
-                return NpcConversations::bank_reply(
-                    &intent,
-                    if passage {
-                        "You need to be at least level 8 to travel to Targuna. Keep training!"
-                    } else {
-                        "You need to be at least level 8 to travel."
-                    }
-                    .into(),
-                );
+            progress.level < route.min_level()
+        } else {
+            false
+        };
+        let (runtime, spells) = self.runtime_with_spell_states().await;
+        if capture.session.game_session_id != session
+            || spells.is_dead(actor)
+            || !super::composed_admission::current_item_actor(
+                &runtime,
+                &spells,
+                actor,
+                capture.session,
+            )
+            || !runtime.read_actor_position(actor).is_ok_and(|position| {
+                position.context() == capture.content
+                    && position.revision() == capture.position_revision
+            })
+            || self
+                .states
+                .npc_conversations
+                .current_npc(&self.states.chat, &runtime, actor, session, &intent)
+                .is_none_or(|context| {
+                    context.0 != catalogue || context.1 != conversation || context.2 != npc_key
+                })
+        {
+            return ordinary;
+        }
+        if under_level {
+            if yes
+                && !passage
+                && let Ok(mut prompts) = self.states.newhaven_travel.prompts.lock()
+            {
+                prompts.remove(&session);
             }
+            return NpcConversations::bank_reply(
+                &intent,
+                if passage {
+                    "You need to be at least level 8 to travel to Targuna. Keep training!"
+                } else {
+                    "You need to be at least level 8 to travel."
+                }
+                .into(),
+            );
         }
         let prompt = {
             let Ok(mut prompts) = self.states.newhaven_travel.prompts.lock() else {
@@ -346,7 +387,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let mut slot = TravelHoldSlot::default();
         {
-            let runtime = self.runtime.lock().await;
             let Ok(owner) = runtime.owner_fence() else {
                 return ordinary;
             };
@@ -373,16 +413,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     capture,
                     frozen,
                     route: Departure::Tutorial(route),
-                    refusal: None,
                     slot,
                     committed: false,
                     placed: None,
                 },
             );
         }
+        drop(spells);
+        drop(runtime);
         let known = self.reconcile_newhaven_travel(actor, session).await;
         match known {
-            Some(true) => {
+            Some(TravelOutcome::Completed) => {
                 let mut reply = NpcConversations::bank_reply(&intent, if anna {
                     "Very well, I'll take you to Targuna then. The locals there could use a helping hand!"
                 } else { "Safe travels." }.into());
@@ -391,7 +432,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 reply
             }
-            Some(false) => {
+            Some(TravelOutcome::Refused(_)) => {
                 NpcConversations::bank_reply(&intent, "You cannot take this passage yet.".into())
             }
             None => npc_command::NpcTalkOutcome {

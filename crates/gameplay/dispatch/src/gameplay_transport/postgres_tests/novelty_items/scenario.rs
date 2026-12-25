@@ -19,9 +19,29 @@ pub(super) fn scenario(case: Case) -> TestResult {
             eprintln!("QN5_FEROXA_TRAP_POSTGRES_READY version={version}");
         }
 
+        let runtime_root;
+        let root = if case == Case::RuntimeRoleTrumpet {
+            use sqlx::{ConnectOptions, Connection};
+            let mut url = harness.pool.connect_options().to_url_lossy();
+            url.query_pairs_mut()
+                .append_pair("options", "-c role=oteryn_game_runtime");
+            let mut probe = sqlx::PgConnection::connect(url.as_str()).await?;
+            let (role, can_update_family): (String, bool) = sqlx::query_as(
+                "SELECT current_user::text, has_column_privilege('game_item_instances', 'definition_family', 'UPDATE')",
+            )
+            .fetch_one(&mut probe)
+            .await?;
+            assert_eq!(role, "oteryn_game_runtime");
+            assert!(!can_update_family);
+            probe.close().await?;
+            runtime_root = crate::durability::DurabilityRoot::connect_test_runtime(url.as_str())?;
+            assert!(runtime_root.maintain_ready_once().await?);
+            &runtime_root
+        } else {
+            &harness.root
+        };
         let seal = harness.recovery.seal_current().map_err(debug)?;
-        let authority = harness
-            .root
+        let authority = root
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
@@ -146,6 +166,7 @@ pub(super) fn scenario(case: Case) -> TestResult {
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let mut owner = deps.owner(&harness, &authority);
+        owner.root = root;
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
         owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&bundle_room));
@@ -170,6 +191,19 @@ pub(super) fn scenario(case: Case) -> TestResult {
             .await?;
         } else {
             super::super::item_look_fixtures::seed_main_backpack(&harness, &[(key, 1)]).await?;
+        }
+        if matches!(case, Case::DefinitionWatchReadFailure | Case::DefinitionLanternBusyWrite) {
+            let mut admitted = deps.admitted;
+            admitted.runtime_actor = Some(deps.actor);
+            admitted.first_entry = FirstEntryOutcome::Positioned;
+            admitted.item_fence = Some(fence);
+            let reference = reference(key).ok_or("watch definition")?;
+            let result = definition_watch_refusal(&owner, admitted, reference, case).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            harness.cleanup().await?;
+            return result;
         }
         let used = crate::gameplay_transport::item_look::typed_definition(
             index,
@@ -493,7 +527,7 @@ pub(super) fn scenario(case: Case) -> TestResult {
             drop(seal);
             return harness.cleanup().await;
         }
-        let expiry = if case == Case::LiveTrumpet {
+        let expiry = if case.live_trumpet() {
             Some((
                 reference("oteryn:item.tibia.i6573").ok_or("played trumpet definition")?,
                 reference(key).ok_or("trumpet definition")?,
@@ -501,30 +535,41 @@ pub(super) fn scenario(case: Case) -> TestResult {
         } else {
             None
         };
-        let (mut end, result, actual, wire_cues) =
-            super::super::rust_lottery_fixtures::exchange_with_visuals(
-                &owner,
-                admitted,
-                command_id,
-                &payload,
-                if by_definition { None } else { reference(key) },
-                expiry,
-            )
-            .await?;
-        if case == Case::LiveTrumpet {
-            assert_eq!(result, UseDisposition::Committed);
-            let receipts: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM game_spell_item_temporal_receipts WHERE custody_kind=2",
+        let exchange = super::super::rust_lottery_fixtures::exchange_with_visuals(
+            &owner,
+            admitted,
+            command_id,
+            &payload,
+            if by_definition { None } else { reference(key) },
+            expiry,
+        )
+        .await;
+        if case.live_trumpet() {
+            let restored: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM game_spell_item_temporal_receipts r \
+                 JOIN game_spell_item_temporal_schedules p USING (item_instance_id) \
+                 JOIN game_item_instances i USING (item_instance_id) \
+                 WHERE r.custody_kind=2 AND p.definition_production_key='oteryn:item.tibia.i6573' \
+                   AND i.definition_production_key='oteryn:item.tibia.i6572' \
+                   AND i.state_revision=r.state_revision_before+1",
             )
             .fetch_one(&harness.pool)
             .await?;
-            assert_eq!(receipts, 1);
+            assert_eq!(
+                restored,
+                1,
+                "source cycle must commit one carried trumpet restoration; wire error: {:?}",
+                exchange.as_ref().err()
+            );
+            let (_, result, _, _) = exchange?;
+            assert_eq!(result, UseDisposition::Committed);
             eprintln!("W19 POSTGRES_CASE_COMPLETED novelty_items case={case:?}");
             drop(owner);
             drop(authority);
             drop(seal);
             return harness.cleanup().await;
         }
+        let (mut end, result, actual, wire_cues) = exchange?;
         let current: (i64, i16) = sqlx::query_as("SELECT quantity,lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid").bind(source.as_slice()).fetch_one(&harness.pool).await?;
         if case.refused() {
             if case == Case::VoodooWithoutTarget {
@@ -655,6 +700,20 @@ pub(super) fn scenario(case: Case) -> TestResult {
                     state.conditions.outfit_at(owner.owner_now().get()),
                     Some(costume.look_type)
                 );
+                if let Some(colours) = costume.colours {
+                    let now = owner.owner_now().get();
+                    let selection = state.conditions.appearance_at(now).ok_or("coloured disguise")?;
+                    assert_eq!(selection.colours, colours);
+                    assert!(crate::gameplay_transport::quest_disguise::qualified_carried_disguise(
+                        native, costume.look_type, selection,
+                    ));
+                    let condition = state.conditions
+                        .active_at(crate::domain::condition::ConflictKey::Outfit, now)
+                        .ok_or("active disguise")?;
+                    let expires = condition.started_at() + u64::from(costume.duration_ms) * 1000;
+                    assert_eq!(state.conditions.appearance_at(expires - 1), Some(selection));
+                    assert!(state.conditions.appearance_at(expires).is_none());
+                }
             }
             let vitals = state.vitals();
             let cues = match states.presentations.as_mut() {

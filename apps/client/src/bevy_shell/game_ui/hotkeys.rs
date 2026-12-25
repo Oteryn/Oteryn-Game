@@ -204,7 +204,7 @@ pub(super) fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
         commands.entity(root).add_child(field);
     }
     let caption = label(commands, root, skins, "");
-    commands.entity(caption).insert(Caption);
+    commands.entity(caption).try_insert(Caption);
     let bar = commands
         .spawn(Node {
             flex_wrap: FlexWrap::Wrap,

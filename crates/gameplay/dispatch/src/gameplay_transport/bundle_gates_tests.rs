@@ -86,9 +86,23 @@ const INVENTORY: &[Entry] = &[
         key: "",
         state: COMBAT_ENABLE,
         calls: &[
-            ("gameplay_transport/composed_admission/combat.rs", 1),
-            ("gameplay_transport/player_trade/observation.rs", 1),
+            ("gameplay_transport/composed_admission/combat.rs", 2),
+            // b46-cmb-069: trade acceptance revalidates the attack-target room.
+            ("gameplay_transport/player_trade/command.rs", 1),
+            // Preparation and the durable sight read use the same attack-target room.
+            ("gameplay_transport/player_trade/observation.rs", 2),
             ("gameplay_transport/player_trade/ports.rs", 1),
+            // SPELL-LOCK-2: a target change while a cast reads its caster rows.
+            ("gameplay_transport/postgres_tests/f_c04_native_cast.rs", 1),
+            // Trade sight fixture reads both participants' current fences.
+            (
+                "gameplay_transport/postgres_tests/support/player_trade_fixtures.rs",
+                1,
+            ),
+            (
+                "gameplay_transport/postgres_tests/f_m01_cases/f_m01_parity.rs",
+                1,
+            ),
             ("gameplay_transport/postgres_tests/f_s01_membership.rs", 1),
         ],
     },
@@ -100,7 +114,7 @@ const INVENTORY: &[Entry] = &[
         state: COMBAT_ENABLE,
         calls: &[
             ("gameplay_transport/attack/drain.rs", 1),
-            ("gameplay_transport/attack/ranged.rs", 1),
+            ("gameplay_transport/attack/ranged/damage.rs", 1),
             // CHARMS: real primary/secondary target regression uses the existing attack gate.
             (
                 "gameplay_transport/postgres_tests/support/all_charms_secondary_fixtures.rs",
@@ -154,6 +168,9 @@ const INVENTORY: &[Entry] = &[
         calls: &[
             ("gameplay_transport/activity_runtime.rs", 1),
             ("gameplay_transport/native_combat_cast.rs", 2),
+            // The casts from the memory of the Channel, with and without a rune, read the room
+            // of the stored cast.
+            ("gameplay_transport/native_combat_cast/from_memory.rs", 2),
             ("gameplay_transport/rune_use_bridge/revision.rs", 1),
             // SRX-3: install the same source-qualified combat room and read Soulpit terrain.
             ("gameplay_transport/serving.rs", 1),
@@ -197,11 +214,15 @@ const INVENTORY: &[Entry] = &[
         calls: &[
             // Composed native callbacks retain the existing open monster gate.
             ("gameplay_transport/primal_callbacks/normal.rs", 1),
+            ("gameplay_transport/postgres_tests/creature_move.rs", 1),
             ("gameplay_transport/kill_reward.rs", 1),
+            // Cave rope qualifies the published map through the existing combat room.
+            ("gameplay_transport/paced_movement/cave_rope.rs", 1),
             ("gameplay_transport/raid_live_world/feroxa_map.rs", 1),
             ("gameplay_transport/primal_callbacks.rs", 3),
             ("gameplay_transport/soul_war_cloak_blood.rs", 1),
             ("gameplay_transport/monster_ai_cycle.rs", 5),
+            ("gameplay_transport/server_save_countdown.rs", 1),
             // LIVEJOIN-1: the composed source cycle wakes for the next monster AI pass
             // only while the same live-world gate is open.
             ("gameplay_transport/source_item_cycle.rs", 1),
@@ -213,6 +234,12 @@ const INVENTORY: &[Entry] = &[
             ),
             ("gameplay_transport/postgres_tests/m26_spite_chain.rs", 2),
             ("gameplay_transport/postgres_tests/nrwicked_doomforge.rs", 1),
+            // q115 train 2: the re-audited arena lifecycle fixture steps its native wave
+            // through the same open monster gate.
+            (
+                "gameplay_transport/postgres_tests/support/reaudit_arena_lifecycle/native_wave.rs",
+                1,
+            ),
             // W43: the Library boss lever PG fixture steps its monsters through the same gate.
             (
                 "gameplay_transport/postgres_tests/library_boss_levers.rs",
@@ -351,10 +378,14 @@ const INVENTORY: &[Entry] = &[
         plan: "world item casts",
         accessor: "gate_world_item_cast",
         key: "",
-        state: Gate::Closed {
-            owners: &["MAGIC-SUMMON-1", "MAGIC-ITEMS-1"],
+        state: Gate::AllocatedOpen {
+            task: "MAGIC-ITEMS-1",
         },
-        calls: &[("gameplay_transport/world_item_cast.rs", 2)],
+        calls: &[
+            ("gameplay_transport/world_item_cast.rs", 2),
+            // The cast from memory holds its guards from the room to the installation.
+            ("gameplay_transport/world_item_cast/from_memory.rs", 1),
+        ],
     },
     // Field ingress is the WORLDINT-ADMIT-1 child of LOOP-WORLD-1 (plan row MAGIC-SUMMON-1).
     Entry {
@@ -401,10 +432,13 @@ const INVENTORY: &[Entry] = &[
         state: Gate::AllocatedOpen { task: "TK-W19" },
         calls: &[
             ("gameplay_transport/cosmetic_item_use.rs", 1),
+            ("gameplay_transport/creature_push.rs", 1),
             // Ground dispensers and map-base cask minting both require the ground owner proof.
             ("gameplay_transport/item_craft/dispenser.rs", 2),
             ("gameplay_transport/item_craft/planting.rs", 1),
             ("gameplay_transport/novelty_ground_use.rs", 1),
+            // Oramond (q115): a ground survey callback needs the ground owner proof.
+            ("gameplay_transport/quest_callbacks/survey.rs", 1),
             // The SP04 deferral check and the Blue Present drop tile both need the ground proof.
             ("gameplay_transport/reward_bag_use.rs", 2),
         ],
@@ -447,6 +481,8 @@ const INVENTORY: &[Entry] = &[
             ("gameplay_transport/creature_push.rs", 1),
             ("gameplay_transport/paced_movement.rs", 1),
             ("gameplay_transport/paced_movement/autowalk.rs", 1),
+            // A plain map object is answered from memory only in a bundle World.
+            ("gameplay_transport/plain_object.rs", 1),
             (
                 "gameplay_transport/postgres_tests/spite_step_instance_activation.rs",
                 1,
@@ -921,6 +957,11 @@ fn every_gate_names_its_opener_or_owner() -> Result<(), Box<dyn std::error::Erro
                     assert_eq!(entry.key, "");
                     continue;
                 }
+                if task == "MAGIC-ITEMS-1" {
+                    assert_eq!(entry.accessor, "gate_world_item_cast");
+                    assert_eq!(entry.key, "");
+                    continue;
+                }
                 assert_eq!(task, "FIELD-RUNES-1");
                 let contract: serde_json::Value = serde_json::from_str(include_str!(
                     "../../../../../docs/contracts/protocol-oteryn/v1/registry/capabilities/0091-field-runes-v1.json"
@@ -971,6 +1012,21 @@ fn every_gate_is_recorded_in_the_plan_row() {
                     "the plan row has no clause recording that {batch} #{pr} opened `{}` ({})",
                     entry.gate,
                     entry.plan
+                );
+            }
+            Gate::AllocatedOpen {
+                task: "MAGIC-ITEMS-1",
+            } => {
+                let owners = ["MAGIC-SUMMON-1", "MAGIC-ITEMS-1"];
+                for owner in owners {
+                    assert!(
+                        plan.lines()
+                            .any(|line| line.starts_with(&format!("| {owner} |")))
+                    );
+                }
+                assert!(
+                    clause(entry, &owners.map(str::to_owned)),
+                    "the plan row must name both world item cast owners"
                 );
             }
             Gate::AllocatedOpen { task } => {
@@ -1052,6 +1108,8 @@ impl<'ast> Visit<'ast> for Constructions<'ast> {
 /// owners in `mod.rs`, its one production construction in `serve.rs`, the shared test
 /// constructor and explicit fixture room overrides.
 const CONSTRUCTIONS: &[(&str, usize)] = &[
+    // The endgame entry Bundle fixture supplies only the combat view, as production does.
+    ("gameplay_transport/postgres_tests/endgame_entry.rs", 1),
     ("gameplay_transport/postgres_tests/cwarlock.rs", 1),
     (
         "gameplay_transport/postgres_tests/support/m25_ahau_exit_fixtures.rs",
@@ -1059,6 +1117,13 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
     ),
     ("gameplay_transport/postgres_tests/engenc2_nomads_use.rs", 1),
     ("gameplay_transport/postgres_tests/engenc2_cults.rs", 1),
+    // Creature push delay fixtures reuse the cohort combat room.
+    (
+        "gameplay_transport/postgres_tests/creature_push_delay.rs",
+        1,
+    ),
+    // The Cradle encounter fixture seats its source room as both seam rooms.
+    ("gameplay_transport/postgres_tests/cradle_encounter.rs", 1),
     // Qualified activity content inherits the origin gate, checked below.
     ("gameplay_transport/activity_content.rs", 3),
     // Scoped activity assets explicitly withhold qualification, checked below.
@@ -1109,6 +1174,11 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
     ("gameplay_transport/postgres_tests/cyclopedia.rs", 3),
     ("gameplay_transport/postgres_tests/dawnport_trial.rs", 1),
     ("gameplay_transport/postgres_tests/depot_dice.rs", 1),
+    // E01's shop/bank relog fixture supplies combat only; its qualified room stays None.
+    (
+        "gameplay_transport/postgres_tests/e01_shop_bank_relog.rs",
+        1,
+    ),
     // Q6's condition-potion fixture supplies only combat; its qualified room stays None.
     ("gameplay_transport/postgres_tests/condition_potions.rs", 1),
     // W05d's native Cake tile fixtures supply combat only, never qualification.
@@ -1127,7 +1197,22 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         "gameplay_transport/postgres_tests/event_reward_full_pack.rs",
         1,
     ),
+    // The equipped-hotkey USE fixture supplies the pinned Bundle combat room only.
+    (
+        "gameplay_transport/postgres_tests/equipped_hotkey_use.rs",
+        1,
+    ),
     ("gameplay_transport/postgres_tests/field_runes.rs", 2),
+    // FSBOOT-1a: the cold bundle-boot Spite case supplies the scene room as both rooms.
+    (
+        "gameplay_transport/postgres_tests/fsboot_spite_global.rs",
+        1,
+    ),
+    // The leftover and full-anchor Spite cases supply the scene room as both rooms.
+    (
+        "gameplay_transport/postgres_tests/spite_global_leftover.rs",
+        1,
+    ),
     (
         "gameplay_transport/postgres_tests/support/item_cosmetics_fixtures.rs",
         1,
@@ -1144,10 +1229,19 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         "gameplay_transport/postgres_tests/m26_static_instance.rs",
         2,
     ),
-    ("gameplay_transport/postgres_tests/magic2_conjure.rs", 2),
+    ("gameplay_transport/postgres_tests/magic2_conjure.rs", 3),
+    // The map-trigger fixture supplies combat only; its qualified room stays None.
+    ("gameplay_transport/postgres_tests/map_item_triggers.rs", 1),
     ("gameplay_transport/postgres_tests/newhaven_corruptor.rs", 1),
+    // q115 Nomads entrance fixture: qualified room is the fixture's own test room.
+    ("gameplay_transport/postgres_tests/nomads_entrance.rs", 1),
     (
         "gameplay_transport/postgres_tests/novelty_items/scenario.rs",
+        1,
+    ),
+    // q115 Poltergeist prepare-death fixture supplies no qualified room.
+    (
+        "gameplay_transport/postgres_tests/poltergeist_prepare_death.rs",
         1,
     ),
     (
@@ -1206,6 +1300,10 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
     // S10 source NPC fixtures supply combat only; qualified room remains None.
     ("gameplay_transport/postgres_tests/s10_travel.rs", 1),
     ("gameplay_transport/postgres_tests/s10_wandering.rs", 1),
+    (
+        "gameplay_transport/postgres_tests/server_save_sweep_projection.rs",
+        3,
+    ),
     // Soul War's Bundle fixture supplies combat only, never qualification.
     ("gameplay_transport/postgres_tests/soul_war.rs", 1),
     // I14 special-potion fixture supplies only combat; its qualified room stays None.
@@ -1227,17 +1325,28 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         "gameplay_transport/postgres_tests/threatened_dreams_journey.rs",
         1,
     ),
+    // The torch lifecycle fixture supplies combat only; its qualified room stays None.
+    ("gameplay_transport/postgres_tests/torch_lifecycle.rs", 1),
     (
         "gameplay_transport/postgres_tests/support/vertical_move_fixtures.rs",
         2,
     ),
-    ("gameplay_transport/postgres_tests/utility_runes.rs", 3),
+    ("gameplay_transport/postgres_tests/utility_runes.rs", 2),
+    (
+        "gameplay_transport/postgres_tests/utility_runes/world_item_cases.rs",
+        1,
+    ),
     // Published Soul War levers use the combat room and keep qualification closed.
     (
         "gameplay_transport/postgres_tests/w11_published_soul_war_lever.rs",
         1,
     ),
     ("gameplay_transport/postgres_tests/w11_world_journeys.rs", 1),
+    // Quest journey readmission fixtures reuse the cohort combat room.
+    (
+        "gameplay_transport/postgres_tests/w15dq_quest_journey_readmission.rs",
+        2,
+    ),
     // Published Soul War levers use the combat room and keep qualification closed.
     (
         "gameplay_transport/postgres_tests/w11_published_soul_war_lever.rs",
@@ -1311,6 +1420,109 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
     ("gameplay_transport/postgres_tests/f_p03_combat.rs", 1),
     ("gameplay_transport/postgres_tests/f_p08_refusals.rs", 1),
     ("gameplay_transport/postgres_tests/f_s01_membership.rs", 1),
+    // q115 secret-library PostgreSQL case binds its test room; it never builds a bundle World.
+    (
+        "gameplay_transport/postgres_tests/q115_secret_library.rs",
+        1,
+    ),
+    // Coverage-train PostgreSQL owners bind their test room; they never build a bundle World.
+    (
+        "gameplay_transport/postgres_tests/f_w05d_cases/f_w05d_cake_windows.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/f_w11_lever_refusals.rs",
+        2,
+    ),
+    (
+        "gameplay_transport/postgres_tests/f_w11_live_fights/f_w11_campaign.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/f_w11_soul_reward_replay.rs",
+        2,
+    ),
+    // Coverage-train PostgreSQL owners bind their test room; they never build a bundle World.
+    ("gameplay_transport/postgres_tests/f_i10_spill.rs", 1),
+    ("gameplay_transport/postgres_tests/f_i13_ground.rs", 1),
+    ("gameplay_transport/postgres_tests/f_i16_refusals.rs", 1),
+    (
+        "gameplay_transport/postgres_tests/f_i18b_browse_pickup.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/f_m07_rope_refusals.rs",
+        2,
+    ),
+    ("gameplay_transport/postgres_tests/f_m11b_magic_rope.rs", 2),
+    // f-s13b, f-s13c and f-s16c coverage owners bind their PostgreSQL test rooms; they never
+    // build a bundle World.
+    ("gameplay_transport/postgres_tests/f_s13b_party_mana.rs", 1),
+    ("gameplay_transport/postgres_tests/f_s13c_dispatch.rs", 1),
+    ("gameplay_transport/postgres_tests/f_s16c_trial.rs", 1),
+    // Coverage-train PostgreSQL owners bind their test room; they never build a bundle World.
+    (
+        "gameplay_transport/postgres_tests/f_p19_dispatch/f_p19_fiendish_connection.rs",
+        2,
+    ),
+    (
+        "gameplay_transport/postgres_tests/f_p19_dispatch/f_p19_stale_generation.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/f_p22d_cases/f_p22d_completion.rs",
+        2,
+    ),
+    (
+        "gameplay_transport/postgres_tests/player_typing_relog.rs",
+        2,
+    ),
+    ("gameplay_transport/postgres_tests/quest_skinning.rs", 1),
+    (
+        "gameplay_transport/postgres_tests/step_personal_encounter.rs",
+        1,
+    ),
+    // q115 integration 2 PostgreSQL cases bind their test room; they never build a bundle World.
+    ("gameplay_transport/postgres_tests/lion_drume.rs", 1),
+    (
+        "gameplay_transport/postgres_tests/new_frontier_mortal_combat.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/q115_dream_courts_encounters.rs",
+        1,
+    ),
+    ("gameplay_transport/postgres_tests/q115_feaster.rs", 1),
+    // Both raid fixtures bind only their published Bundle combat rooms.
+    ("gameplay_transport/postgres_tests/raid_cave_rope.rs", 1),
+    (
+        "gameplay_transport/postgres_tests/raid_pale_count_access.rs",
+        1,
+    ),
+    // q115 train 5 journey cases bind their test room; they never build a bundle World.
+    (
+        "gameplay_transport/postgres_tests/children_of_the_revolution_journey.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/support/explorer_brooch_journey_fixtures.rs",
+        1,
+    ),
+    // The player-trade relog fixture binds its test-only room as both rooms (import + construction).
+    ("gameplay_transport/postgres_tests/player_trade_relog.rs", 2),
+    // The w10 Primal lever and w11 Soul War reward gate cases bind their test-only room as both
+    // rooms (import + construction); they never build a bundle World.
+    ("gameplay_transport/postgres_tests/w10_primal_lever.rs", 2),
+    (
+        "gameplay_transport/postgres_tests/w11_soul_war_reward_gate.rs",
+        2,
+    ),
+    ("gameplay_transport/postgres_tests/wrath_payback.rs", 1),
+    // The two-player world binds only its published combat room; it never builds a bundle World.
+    (
+        "gameplay_transport/postgres_tests/support/two_player_world_fixtures.rs",
+        1,
+    ),
 ];
 
 #[test]

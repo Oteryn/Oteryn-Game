@@ -80,7 +80,7 @@ pub fn build_admin_action_envelope(
         causation: Some(CausationRefV1 {
             cause: Some(CausationV1::OperationId(action.admin_operation_id.clone())),
         }),
-        server_build_id: env!("CARGO_PKG_VERSION").into(),
+        server_build_id: crate::durability::character_authority::SERVER_BUILD_ID.into(),
         payload_sha256: Sha256::digest(&payload).to_vec(),
         payload,
         ..EventEnvelopeV1::default()

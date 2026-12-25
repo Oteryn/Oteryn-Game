@@ -32,6 +32,7 @@ impl crate::play::mailbox::Mailbox {
         self.connection.recovering_hireling_purchase = false;
         // The dialog ACK confirms the choice. The purchase result arrives separately.
         if matches!(answer.button_id, 1 | 3) && answer.choice_id.is_some() {
+            self.store.balance_refresh = true;
             self.connection.notices.confirm(
                 crate::play::mailbox::logout::ExchangeSlot::HirelingCheckout,
                 tr!("Hireling checkout answered. The purchase outcome is unknown."),
@@ -74,6 +75,8 @@ impl Outbox {
         mailbox.store.cosmetic_tokens = None;
         mailbox.store.token_supported = false;
         mailbox.store.token_balance_refresh = false;
+        mailbox.store.balance_refresh = false;
+        mailbox.store.retained_feedback = None;
         mailbox.store.hireling_modal_selected = hireling_modal_selected;
         mailbox.store.hireling_modal_id = None;
         mailbox.store.hireling_modal_unsubmitted = false;
@@ -153,8 +156,11 @@ impl Outbox {
         let coin_history = mailbox.store.coin_history.pending;
         let inbox_claim =
             action == COMMAND_TYPE_STORE_INBOX_CLAIM && mailbox.store.inbox_query_pending.is_none();
+        let retained = mailbox.store.retained_feedback.clone();
+        // An opening abandoned by the Inbox says nothing about another request's reply.
+        let opening_is_current = inbox_opening_is_current(&mut mailbox);
         let mut retired_claim;
-        let panel = if inbox_opening_is_current(&mut mailbox) {
+        let panel = if opening_is_current || action != COMMAND_TYPE_STORE_INBOX_CLAIM {
             #[cfg(bevy_shell)]
             if action == COMMAND_TYPE_STORE_INBOX_CLAIM {
                 mailbox.store_inbox_list_revision =
@@ -187,7 +193,15 @@ impl Outbox {
                 )
             });
         let text = if let Some(feedback) = &panel.feedback {
-            feedback.clone()
+            // A background read keeps the earlier message, which was already announced.
+            match &retained {
+                Some(retained) if feedback == retained => return,
+                Some(retained) => feedback
+                    .strip_prefix(retained.as_str())
+                    .map_or(feedback.as_str(), str::trim_start)
+                    .to_owned(),
+                None => feedback.clone(),
+            }
         } else if matches!(action, 185 | 6188)
             && let Some(purchase) = &panel.purchase
         {

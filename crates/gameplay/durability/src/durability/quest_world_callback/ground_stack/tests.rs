@@ -97,7 +97,7 @@ async fn exercise(harness: &h::Harness) -> h::TestResult {
         ]),
     };
     let before: Vec<(String, i64)> = sqlx::query_as(
-        "SELECT item_instance_id::text,quantity FROM game_item_instances ORDER BY item_instance_id",
+        "SELECT item_instance_id::text,quantity FROM game_item_instances ORDER BY game_item_instances.item_instance_id",
     )
     .fetch_all(&harness.pool)
     .await?;
@@ -115,7 +115,7 @@ async fn exercise(harness: &h::Harness) -> h::TestResult {
     old.map_revision = "stale-map".into();
     assert!(!check(harness, requirement.clone(), old, 1).await?);
     assert!(!check(harness, requirement.clone(), context(), 2).await?);
-    assert_eq!(before, sqlx::query_as::<_,(String,i64)>("SELECT item_instance_id::text,quantity FROM game_item_instances ORDER BY item_instance_id").fetch_all(&harness.pool).await?);
+    assert_eq!(before, sqlx::query_as::<_,(String,i64)>("SELECT item_instance_id::text,quantity FROM game_item_instances ORDER BY game_item_instances.item_instance_id").fetch_all(&harness.pool).await?);
     mint(harness, 1004, CRATE, 1).await?;
     assert!(
         !check(harness, requirement, context(), 1).await?,

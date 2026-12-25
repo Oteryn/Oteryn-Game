@@ -35,7 +35,11 @@ pub enum ItemFluidOutcome {
     AlreadyCommitted,
 }
 
-/// A donor splash (Crystal `fluids.lua:66-81`) placed on the selected map tile.
+/// Pools one Channel tick may move to their next stage or remove (migration 5225).
+const SPLASH_DECAY_BATCH: i64 = 64;
+
+/// A donor splash (Crystal `fluids.lua:66-81`) placed on the selected map tile. It starts as
+/// item 2886 for 45 seconds; `expire_item_fluid_splashes` owns the later stages.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemFluidSplash {
     pub placement: Vec<u8>,
@@ -61,11 +65,11 @@ impl ItemFluidChange {
 }
 
 impl ItemFluidRequest {
-    fn changes(&self) -> impl Iterator<Item = &ItemFluidChange> {
+    pub(super) fn changes(&self) -> impl Iterator<Item = &ItemFluidChange> {
         std::iter::once(&self.change).chain(&self.other)
     }
 
-    fn validate(&self) -> Result<()> {
+    pub(super) fn validate(&self) -> Result<()> {
         // A pour moves the whole fluid: one side empties, the other takes its sub-type.
         let pour = match &self.other {
             None => true,
@@ -136,7 +140,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemUseError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
@@ -160,6 +165,14 @@ impl DurabilityRoot {
 
     /// Periodic Channel tick owner for donor splash expiry. Reads never perform this mutation:
     /// an invalid or out-of-range USE_WITH therefore cannot change durable map state.
+    ///
+    /// The import's `items.xml:6170-6181` decays 2886 (45 s) to 2887 (45 s) to 2888 (600 s) to
+    /// nothing. Each stage starts when the one before it ended, not when this tick runs, so
+    /// after a pause or a restart a pool goes to the stage it would have now, or is removed.
+    /// One tick takes at most `SPLASH_DECAY_BATCH` overdue pools, the oldest first. The custody
+    /// guard raises for a pool whose container a closed account holds, so such a pool waits
+    /// (hidden from reads) and does not stop the others. Returns how many pools changed stage or
+    /// were removed.
     pub async fn expire_item_fluid_splashes(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -169,15 +182,67 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemUseError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    let deleted = sqlx::query("DELETE FROM game_item_fluid_splashes WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid AND expires_at<=clock_timestamp()")
-                        .bind(world.as_slice()).bind(channel.as_slice()).execute(&mut **tx).await?.rows_affected();
+                    let changed: i64 = sqlx::query_scalar(
+                        "WITH due AS (
+                           SELECT transaction_id,splash_item_id,expires_at AS ended,
+                                  statement_timestamp()-expires_at AS overdue
+                             FROM game_item_fluid_splashes AS pool
+                            WHERE world_id=encode($1,'hex')::uuid
+                              AND channel_id=encode($2,'hex')::uuid
+                              AND expires_at<=statement_timestamp()
+                              AND NOT EXISTS(SELECT 1 FROM (
+                                SELECT s.character_id FROM game_item_container_slots s
+                                 WHERE s.item_instance_id=pool.item_instance_id
+                                UNION ALL SELECT e.character_id FROM game_item_container_entries e
+                                 WHERE e.item_instance_id=pool.item_instance_id
+                                UNION ALL SELECT q.character_id FROM game_character_equipment_slots q
+                                 WHERE q.item_instance_id=pool.item_instance_id
+                                UNION ALL SELECT d.character_id FROM game_item_character_depot_locations d
+                                 WHERE d.item_instance_id=pool.item_instance_id
+                                UNION ALL SELECT i.character_id FROM game_item_character_inbox_locations i
+                                 WHERE i.item_instance_id=pool.item_instance_id
+                              ) holder WHERE game_account_closure_detached(holder.character_id))
+                            ORDER BY expires_at,transaction_id LIMIT $3
+                              FOR UPDATE OF pool SKIP LOCKED
+                         ), next AS (
+                           SELECT due.transaction_id,stage.item,due.ended+stage.delay AS starts,
+                                  stage.lasts
+                             FROM due JOIN (VALUES
+                               (2886,2887,interval '0 seconds',interval '45 seconds'),
+                               (2886,2888,interval '45 seconds',interval '600 seconds'),
+                               (2887,2888,interval '0 seconds',interval '600 seconds')
+                             ) AS stage(source,item,delay,lasts)
+                               ON stage.source=due.splash_item_id AND due.overdue>=stage.delay
+                              AND due.overdue<stage.delay+stage.lasts
+                         ), advanced AS (
+                           UPDATE game_item_fluid_splashes AS pool
+                              SET splash_item_id=next.item,created_at=next.starts,
+                                  expires_at=next.starts+next.lasts
+                             FROM next WHERE pool.transaction_id=next.transaction_id
+                           RETURNING 1
+                         ), gone AS (
+                           DELETE FROM game_item_fluid_splashes AS pool USING due
+                            WHERE pool.transaction_id=due.transaction_id AND NOT EXISTS(
+                              SELECT 1 FROM next WHERE next.transaction_id=due.transaction_id)
+                           RETURNING 1
+                         )
+                         SELECT (SELECT count(*) FROM advanced)+(SELECT count(*) FROM gone)",
+                    )
+                    .bind(world.as_slice())
+                    .bind(channel.as_slice())
+                    .bind(SPLASH_DECAY_BATCH)
+                    .fetch_one(&mut **tx)
+                    .await?;
+                    let changed =
+                        u64::try_from(changed).map_err(|_| DurabilityError::InvalidStoredState)?;
                     tx.commit(deadline).await?;
-                    Ok(Ok(deleted))
+                    Ok(Ok(changed))
                 })
             })
             .await?
@@ -223,7 +288,7 @@ impl DurabilityRoot {
             s.placement.is_empty()
                 || s.fluid_subtype == 0
                 || s.splash_item_id != 2886
-                || s.lifetime_millis != 10_000
+                || s.lifetime_millis != 45_000
         }) {
             return Err(ItemUseError::InvalidInput);
         }
@@ -231,7 +296,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| ItemUseError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
@@ -274,7 +340,7 @@ async fn replay(
           WHERE (game_session_id = encode($1,'hex')::uuid \
                  AND command_id = $2::text::numeric(20,0)) \
              OR transaction_id = encode($3,'hex')::uuid \
-          ORDER BY item_instance_id",
+          ORDER BY game_item_fluid_transitions.item_instance_id",
     )
     .bind(fence.game_session_id.as_bytes().as_slice())
     .bind(request.command_id.to_string())
@@ -319,7 +385,7 @@ async fn replay(
     }
 }
 
-async fn write_fluid(
+pub(super) async fn write_fluid(
     connection: &mut PgConnection,
     fence: &CurrentCharacterItemFence,
     request: &ItemFluidRequest,
@@ -386,7 +452,18 @@ async fn write_fluid(
         }
     }
     for change in request.changes() {
-        write_change(connection, fence, request, change, &world, wire).await?;
+        write_change(
+            connection,
+            fence,
+            (request.command_id, request.transaction_id),
+            (
+                change.item_instance_id,
+                change.fluid_before,
+                change.fluid_after,
+            ),
+            Some(wire),
+        )
+        .await?;
     }
     if let Some(splash) = splash {
         sqlx::query(
@@ -410,13 +487,45 @@ async fn write_fluid(
     Ok(ItemFluidOutcome::Written)
 }
 
+/// Empty an exact vessel whose carried custody the enclosing Quest writer has locked.
+pub(in crate::durability) async fn empty_for_quest(
+    connection: &mut PgConnection,
+    fence: &CurrentCharacterItemFence,
+    command_id: u64,
+    transaction_id: [u8; 16],
+    item: [u8; 16],
+    subtype: u8,
+) -> Result<bool> {
+    let current: Option<i16> = sqlx::query_scalar(
+        "SELECT fluid_subtype FROM game_item_fluid_states
+         WHERE item_instance_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
+         FOR UPDATE",
+    )
+    .bind(item.as_slice())
+    .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+    .fetch_optional(&mut *connection)
+    .await?;
+    if current != Some(i16::from(subtype)) {
+        return Ok(false);
+    }
+    write_change(
+        connection,
+        fence,
+        (command_id, transaction_id),
+        (item, subtype, 0),
+        None,
+    )
+    .await?;
+    Ok(true)
+}
+
 async fn write_change(
     connection: &mut PgConnection,
     fence: &CurrentCharacterItemFence,
-    request: &ItemFluidRequest,
-    change: &ItemFluidChange,
-    world: &[u8; 16],
-    wire: &[u8],
+    (command_id, transaction_id): (u64, [u8; 16]),
+    (item, before, after): ([u8; 16], u8, u8),
+    // A quest-owned pour has its own receipt and binds no consumable wire.
+    wire: Option<&[u8]>,
 ) -> Result<()> {
     sqlx::query(
         "INSERT INTO game_item_fluid_transitions(transaction_id, game_session_id, command_id, \
@@ -424,40 +533,40 @@ async fn write_change(
          VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, $3::text::numeric(20,0), \
                  encode($4,'hex')::uuid, encode($5,'hex')::uuid, $6, $7, $8, $9)",
     )
-    .bind(request.transaction_id.as_slice())
+    .bind(transaction_id.as_slice())
     .bind(fence.game_session_id.as_bytes().as_slice())
-    .bind(request.command_id.to_string())
+    .bind(command_id.to_string())
     .bind(fence.character_id.as_bytes().as_slice())
-    .bind(change.item_instance_id.as_slice())
-    .bind(i16::from(change.fluid_before))
-    .bind(i16::from(change.fluid_after))
+    .bind(item.as_slice())
+    .bind(i16::from(before))
+    .bind(i16::from(after))
     .bind(wire)
-    .bind(encode_receipt_fence(*fence))
+    .bind(wire.map(|_| encode_receipt_fence(*fence)))
     .execute(&mut *connection)
     .await?;
-    let write = match (change.fluid_before, change.fluid_after) {
+    let write = match (before, after) {
         (_, 0) => sqlx::query(
             "DELETE FROM game_item_fluid_states WHERE item_instance_id = encode($1,'hex')::uuid",
         )
-        .bind(change.item_instance_id.as_slice()),
+        .bind(item.as_slice()),
         (0, after) => sqlx::query(
             "INSERT INTO game_item_fluid_states(item_instance_id, world_id, fluid_subtype, \
                last_transaction_id) \
              VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, $3, encode($4,'hex')::uuid)",
         )
-        .bind(change.item_instance_id.as_slice())
-        .bind(world.as_slice())
+        .bind(item.as_slice())
+        .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
         .bind(i16::from(after))
-        .bind(request.transaction_id.as_slice()),
+        .bind(transaction_id.as_slice()),
         (_, after) => sqlx::query(
             "UPDATE game_item_fluid_states SET fluid_subtype = $3, \
                last_transaction_id = encode($4,'hex')::uuid \
              WHERE item_instance_id = encode($1,'hex')::uuid AND world_id = encode($2,'hex')::uuid",
         )
-        .bind(change.item_instance_id.as_slice())
-        .bind(world.as_slice())
+        .bind(item.as_slice())
+        .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
         .bind(i16::from(after))
-        .bind(request.transaction_id.as_slice()),
+        .bind(transaction_id.as_slice()),
     };
     if write.execute(&mut *connection).await?.rows_affected() != 1 {
         return Err(ItemUseError::StaleState);

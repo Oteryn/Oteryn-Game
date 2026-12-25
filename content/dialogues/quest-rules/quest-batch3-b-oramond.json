@@ -139,6 +139,17 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/barnabas_dee.lua:66",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/barnabas_dee.lua:58"
       ]
+    },
+    {
+      "key": "oteryn:quest-progress/oramond/survey-equipment-epoch",
+      "quest": "oteryn:quest.oramond_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doubleday.lua:77",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doubleday.lua:100"
+      ]
     }
   ],
   "rules": [
@@ -553,7 +564,14 @@
       "keywords": [
         "yes"
       ],
-      "guards": [],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/probing/mission",
+          "op": "eq",
+          "value": -1
+        }
+      ],
       "reply": [
         "Very nice, there you go! Just bring me the printout from the probe after deploying it! You can request a new probing {device} or a new {detector} if you lose it - but it takes some time for me to get a new one ready so be careful with that stuff."
       ],
@@ -581,6 +599,11 @@
         {
           "kind": "set",
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/quest_line",
+          "value": 1
+        },
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/oramond/survey-equipment-epoch",
           "value": 1
         },
         {
@@ -724,7 +747,14 @@
       "keywords": [
         "yes"
       ],
-      "guards": [],
+      "guards": [
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/probing/mono_detector",
+          "op": "le",
+          "offset_seconds": 0
+        }
+      ],
       "reply": [
         "Alright, there you go - please, try to be more careful with my equipment next time!"
       ],
@@ -743,6 +773,11 @@
           "kind": "set_now_plus",
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/probing/mono_detector",
           "value": 1800
+        },
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/oramond/survey-equipment-epoch",
+          "value": 1
         },
         {
           "kind": "set_topic",
@@ -788,6 +823,40 @@
       "exclude_keywords": [
         "experiment",
         "yes"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/doubleday/probe-report",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.doubleday",
+      "trigger": "say",
+      "keywords": [
+        "probe"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/probing/mission",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "These readings will help me understand what the coloured glooth is doing. We can exchange the data for a vote."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/probing/mission",
+          "value": 3
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/doubleday.lua:117"
       ]
     },
     {

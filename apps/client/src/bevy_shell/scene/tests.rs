@@ -1,6 +1,9 @@
 use super::*;
 use oteryn_renderer::{SpriteBatch, TileCoord, TileView};
 
+#[path = "tests/palette.rs"]
+mod palette;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 pub(super) fn bounds(
@@ -404,17 +407,14 @@ fn floor_fade_reaches_bevy_sprite_alpha() -> TestResult {
     Ok(())
 }
 
-#[test]
-fn walking_projection_keeps_touch_controls_fixed_and_moves_world_quads() -> TestResult {
-    use crate::play::{PlayView, play_channel};
+/// A confirmed own step from (100, 100) that takes `duration_ms` (0: the default duration).
+pub(super) fn stepped_to(x: i32, duration_ms: u32) -> oteryn_session::StepOutcome {
     use oteryn_session::{
         ActorPosition, AppliedDelta, CommandStatus, StepDisposition, StepOutcome,
         WorldSpatialObservation,
     };
-    let mut view = PlayView::new(TileCoord::new(100, 100), 7, &[])?;
-    view.enable_touch_controls();
-    view.apply(&StepOutcome {
-        step_wait_ms: 0,
+    StepOutcome {
+        step_wait_ms: duration_ms,
         command_id: 1,
         status: CommandStatus::Accepted,
         disposition: StepDisposition::Moved,
@@ -426,7 +426,7 @@ fn walking_projection_keeps_touch_controls_fixed_and_moves_world_quads() -> Test
             value: WorldSpatialObservation {
                 content_generation: [0; 32],
                 actor_position: ActorPosition {
-                    x: 101,
+                    x,
                     y: 100,
                     floor: 7,
                 },
@@ -434,7 +434,47 @@ fn walking_projection_keeps_touch_controls_fixed_and_moves_world_quads() -> Test
         }),
         world_object_overlay_delta: None,
         gate_message_id: None,
-    })?;
+    }
+}
+
+fn other_player(x: i32) -> Result<oteryn_session::VisibleAppearance, Box<dyn std::error::Error>> {
+    use oteryn_session::{
+        ActorPosition, EntityDetail, EntityKind, EntityRef, StepDirection, VisibleAppearance,
+        WorldSpatialEntity,
+    };
+    Ok(VisibleAppearance {
+        entity: WorldSpatialEntity {
+            motion: None,
+            display_name: None,
+            kind: EntityKind::Player,
+            entity: EntityRef {
+                identity: [3; 16],
+                generation: 1,
+            },
+            position: ActorPosition {
+                x,
+                y: 100,
+                floor: 7,
+            },
+            detail: EntityDetail::Actor {
+                direction: StepDirection::South,
+                appearance_ref: 1,
+                health_percent: 100,
+            },
+        },
+        look: None,
+        light: None,
+        forge_stacks: None,
+    })
+}
+
+#[test]
+fn walking_projection_keeps_touch_controls_fixed_and_moves_world_quads() -> TestResult {
+    use crate::play::{PlayView, play_channel};
+    let mut view = PlayView::new(TileCoord::new(100, 100), 7, &[])?;
+    view.enable_touch_controls();
+    view.set_presentations(vec![other_player(103)?])?;
+    view.apply(&stepped_to(101, 0))?;
     assert!(view.camera_offset(std::time::Instant::now()).is_some());
     let scene = view.scene();
     let count = scene.tiles().instances().len();
@@ -464,6 +504,33 @@ fn walking_projection_keeps_touch_controls_fixed_and_moves_world_quads() -> Test
     )
     .ok_or("fixed control")?
     .1;
+    let standing = |quad: &QuadInstance, order| {
+        project_quad(
+            quad,
+            [1.; 4],
+            order,
+            &Handle::default(),
+            scene.atlas(),
+            QuadViewport {
+                scale: 1.,
+                size: Vec2::new(w as f32, h as f32),
+                offset: Vec2::ZERO,
+                clip_size: Vec2::new(w as f32, h as f32),
+                scroll: Vec2::ZERO,
+            },
+        )
+        .map(|(_, transform)| transform)
+    };
+    let backdrop = standing(&scene.tiles().instances()[0], 0).ok_or("backdrop")?;
+    let actor_at = scene.view().tile_to_screen(TileCoord::new(103, 100));
+    let (actor, quad) = scene
+        .sprites()
+        .instances()
+        .iter()
+        .enumerate()
+        .find(|(_, quad)| quad.position == actor_at)
+        .ok_or("actor quad")?;
+    let actor = standing(quad, count + actor).ok_or("actor")?;
     let (link, _, _) = play_channel();
     let mut host = HostOwner::new(None)?;
     host.play = Some(super::super::owner::ActivePlay { view, link });
@@ -493,17 +560,24 @@ fn walking_projection_keeps_touch_controls_fixed_and_moves_world_quads() -> Test
         })
         .ok_or("projected control")?;
     assert_eq!(app.world().get::<Transform>(*entity), Some(&expected));
-    let terrain = app
-        .world()
-        .resource::<SceneCache>()
-        .entities
-        .iter()
-        .filter_map(|e| app.world().get::<Transform>(*e))
-        .find(|t| t.translation.z == 0.)
-        .ok_or("terrain")?;
+    let drawn = |z: f32| {
+        app.world()
+            .resource::<SceneCache>()
+            .entities
+            .iter()
+            .filter_map(|e| app.world().get::<Transform>(*e))
+            .find(|t| t.translation.z == z)
+            .copied()
+    };
+    assert_eq!(
+        drawn(0.),
+        Some(backdrop),
+        "the black backdrop covers the view, so it must not leave a strip"
+    );
+    let walked = drawn(actor.translation.z).ok_or("walked actor")?;
     assert!(
-        terrain.translation.x > -(w as f32) / 2. + 24.,
-        "terrain scrolls during walk"
+        walked.translation.x > actor.translation.x,
+        "the world scrolls during a walk"
     );
     Ok(())
 }
@@ -646,300 +720,4 @@ fn constant_uv_preserves_texel_tint_clipping_and_dpi() -> TestResult {
     assert_eq!(sprite.custom_size, Some(Vec2::new(8., 4.)));
     assert_eq!(transform.translation, Vec3::new(-12., 14., 0.003));
     Ok(())
-}
-
-/// Set `OTERYN_BEVY_SCENE_CAPTURE=1` to qualify these sprites through native GPU
-/// readback. The test saves `scene.png` in a fresh temporary directory. Pass
-/// `-- --nocapture` to Cargo to see the saved path.
-#[test]
-fn palette_gauges_health_icons_and_text_reach_bevy_and_native_capture() -> TestResult {
-    use crate::play::{PlayView, play_channel};
-    use oteryn_session::*;
-    let mut view = PlayView::new(TileCoord::new(100, 100), 7, &[])?;
-    let mut preferences = view.preferences().clone();
-    preferences.creature_bars = true;
-    preferences.hud_npc_icons = true;
-    view.set_preferences(preferences)?;
-    let (link, _commands, outbox) = play_channel();
-    outbox.bevy_hud_fixture(
-        &[],
-        Some(ActorVitals {
-            health: 50,
-            max_health: 100,
-            mana: 25,
-            max_mana: 100,
-            harmony: 3,
-            serene: true,
-            ..default()
-        }),
-    );
-    let position = ActorPosition {
-        x: 100,
-        y: 100,
-        floor: 7,
-    };
-    let entity = EntityRef {
-        identity: [7; 16],
-        generation: 1,
-    };
-    let actor = WorldSpatialEntity {
-        motion: None,
-        entity,
-        kind: EntityKind::Npc,
-        position,
-        display_name: None,
-        detail: EntityDetail::Actor {
-            direction: StepDirection::South,
-            appearance_ref: 1,
-            health_percent: 50,
-        },
-    };
-    view = view.with_entities(vec![actor])?;
-    view.set_presentations(vec![VisibleAppearance {
-        entity: actor,
-        look: None,
-        light: None,
-        forge_stacks: None,
-    }])?;
-    outbox.push(vec![SessionEvent::Presentation(AppliedDelta {
-        server_sequence: 1,
-        base_revision: 0,
-        new_revision: 1,
-        value: vec![PresentationEvent {
-            decision_ordinal: 1,
-            emission_ordinal: 1,
-            kind: PresentationEventKind::ValueText {
-                kind: PresentationValueKind::Healed,
-                position,
-                target: entity,
-                attacker: None,
-                primary: PresentationValue {
-                    value: 8,
-                    color: PresentationColor::Orange,
-                },
-                secondary: None,
-            },
-        }],
-    })]);
-    assert!(view.tick(&link).is_ok());
-    let scene = view.scene();
-    let (width, height) = scene.view().viewport_px();
-    let [x, y] = scene.view().tile_to_screen(TileCoord::new(100, 100));
-    let side = scene.view().tile_px() as f32;
-    // Native gauges remain in the packed batch, while Bevy uses its sidebar HUD.
-    let native_samples = [
-        ([12., 60.], [255, 0, 0]),
-        ([100., 60.], [204; 3]),
-        ([12., 74.], [0, 0, 255]),
-        ([100., 74.], [204; 3]),
-        ([12., 89.], [255, 255, 0]),
-        ([108., 89.], [204; 3]),
-        ([12., 103.], [102, 255, 102]),
-    ];
-    for (point, rgb) in native_samples {
-        let (index, quad) = scene
-            .sprites()
-            .instances()
-            .iter()
-            .enumerate()
-            .rfind(|(_, quad)| {
-                Rect::from_corners(
-                    Vec2::from(quad.position),
-                    Vec2::from(quad.position) + Vec2::from(quad.size),
-                )
-                .contains(Vec2::from(point))
-            })
-            .ok_or("native gauge quad")?;
-        assert!(scene.native_hud_quads.contains(&index));
-        let atlas = scene.atlas();
-        let column = (quad.uv[0] * atlas.width() as f32) as usize;
-        let row = (quad.uv[1] * atlas.height() as f32) as usize;
-        let offset = (row * atlas.width() as usize + column) * 4;
-        assert_eq!(
-            &atlas.rgba()[offset..offset + 4],
-            &[rgb[0], rgb[1], rgb[2], 255]
-        );
-    }
-    // Actor health, NPC badge and the first lit pixel of the value glyph remain in Bevy.
-    let samples = vec![
-        ([x + 4., y - 3.], [153, 153, 0]),
-        ([x + side - 7., y + 1.], [0, 204, 255]),
-        ([x + side / 2. - 2., y + 1.], [255, 153, 0]),
-    ];
-    let mut owner = HostOwner::new(None)?;
-    owner.play = Some(super::super::owner::ActivePlay { view, link });
-    let mut app = App::new();
-    app.insert_non_send(owner)
-        .init_resource::<SceneCache>()
-        .init_resource::<Time>()
-        .init_resource::<Assets<Image>>()
-        .init_resource::<Assets<Mesh>>()
-        .init_resource::<Assets<ColorMaterial>>()
-        .insert_resource(WorldViewport {
-            origin: UVec2::ZERO,
-            size: UVec2::new(width, height),
-        })
-        .add_systems(Update, project);
-    app.world_mut().spawn((Window::default(), PrimaryWindow));
-    app.update();
-    if std::env::var_os("OTERYN_BEVY_SCENE_CAPTURE").is_some() {
-        let fixture = crate::play::screenshot::TestDir::new()?;
-        let path = fixture.join("scene.png");
-        let sprites = app
-            .world_mut()
-            .query_filtered::<(&Sprite, &Transform, &RenderLayers), With<WorldQuad>>()
-            .iter(app.world())
-            .map(|(s, t, l)| (s.clone(), *t, l.clone()))
-            .collect();
-        let handle = app
-            .world()
-            .resource::<SceneCache>()
-            .image
-            .as_ref()
-            .ok_or("atlas handle")?;
-        let atlas = app
-            .world()
-            .resource::<Assets<Image>>()
-            .get(handle)
-            .ok_or("atlas image")?
-            .clone();
-        native_palette_capture(
-            UVec2::new(width, height),
-            atlas,
-            sprites,
-            samples.clone(),
-            path.clone(),
-        )?;
-        fixture.keep();
-        println!("Scene capture saved to {}", path.display());
-    }
-    for (point, rgb) in &samples {
-        let sprite = app
-            .world_mut()
-            .query_filtered::<(&Sprite, &Transform), With<WorldQuad>>()
-            .iter(app.world())
-            .filter(|(s, t)| {
-                bounds(
-                    s,
-                    t,
-                    WorldViewport {
-                        origin: UVec2::ZERO,
-                        size: UVec2::new(width, height),
-                    },
-                    1.,
-                )
-                .contains(Vec2::from(*point))
-            })
-            .max_by(|(_, a), (_, b)| a.translation.z.total_cmp(&b.translation.z))
-            .map(|(s, _)| s)
-            .ok_or("sample sprite")?;
-        assert_eq!(sprite.rect, None, "palette sample at {point:?}");
-        assert_eq!(
-            sprite.color.to_srgba().to_u8_array(),
-            [rgb[0], rgb[1], rgb[2], 255]
-        );
-    }
-    Ok(())
-}
-
-fn native_palette_capture(
-    size: UVec2,
-    atlas: Image,
-    sprites: Vec<(Sprite, Transform, RenderLayers)>,
-    samples: Vec<([f32; 2], [u8; 3])>,
-    path: std::path::PathBuf,
-) -> TestResult {
-    use bevy::{
-        camera::RenderTarget,
-        render::view::screenshot::{Screenshot, ScreenshotCaptured},
-    };
-    use std::sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
-    };
-    let mut app = App::new();
-    app.add_plugins(
-        DefaultPlugins
-            .set(bevy::render::RenderPlugin {
-                synchronous_pipeline_compilation: true,
-                ..default()
-            })
-            .set(WindowPlugin {
-                primary_window: None,
-                ..default()
-            })
-            .disable::<bevy::winit::WinitPlugin>(),
-    );
-    let ready = std::time::Instant::now();
-    while app.plugins_state() == bevy::app::PluginsState::Adding {
-        if ready.elapsed() > std::time::Duration::from_secs(45) {
-            return Err("native renderer initialization timed out".into());
-        }
-        bevy::tasks::tick_global_task_pools_on_main_thread();
-    }
-    app.finish();
-    app.cleanup();
-    let mut image = Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None);
-    image.texture_descriptor.usage |= bevy::render::render_resource::TextureUsages::COPY_SRC;
-    let target = app.world_mut().resource_mut::<Assets<Image>>().add(image);
-    app.world_mut().spawn((
-        Camera2d,
-        RenderTarget::Image(target.clone().into()),
-        bevy::render::view::Tonemapping::None,
-        RenderLayers::layer(1),
-    ));
-    let atlas = app.world_mut().resource_mut::<Assets<Image>>().add(atlas);
-    for (mut sprite, transform, layer) in sprites {
-        if sprite.image != Handle::default() {
-            sprite.image = atlas.clone();
-        }
-        app.world_mut().spawn((sprite, transform, layer));
-    }
-    let result = Arc::new(Mutex::new(None));
-    let pending = Arc::new(AtomicBool::new(false));
-    let started = std::time::Instant::now();
-    while started.elapsed() < std::time::Duration::from_secs(45) {
-        if !pending.swap(true, Ordering::Relaxed) {
-            let pending = Arc::clone(&pending);
-            let output = Arc::clone(&result);
-            let samples = samples.clone();
-            let path = path.clone();
-            app.world_mut()
-                .spawn(Screenshot::image(target.clone()))
-                .observe(move |event: On<ScreenshotCaptured>| {
-                    pending.store(false, Ordering::Relaxed);
-                    let Ok(image) = event.image.clone().try_into_dynamic() else {
-                        return;
-                    };
-                    let rgba = image.to_rgba8();
-                    if samples.iter().all(|(point, rgb)| {
-                        rgba.get_pixel_checked(point[0] as u32, point[1] as u32)
-                            .is_some_and(|p| {
-                                p.0[..3].iter().zip(rgb).all(|(a, b)| a.abs_diff(*b) <= 1)
-                            })
-                    }) && let Ok(mut result) = output.lock()
-                    {
-                        *result = Some(image.save(&path).map_err(|e| e.to_string()));
-                    }
-                });
-        }
-        app.update();
-        // Headless updates have no window frame pacing. Complete each GPU
-        // submission before queuing another frame, including on a mismatch.
-        app.world()
-            .resource::<bevy::render::renderer::RenderDevice>()
-            .poll(bevy::render::render_resource::PollType::Wait {
-                submission_index: None,
-                timeout: Some(std::time::Duration::from_secs(10)),
-            })
-            .map_err(|error| format!("native GPU readback: {error}"))?;
-        if let Some(result) = result.lock().map_err(|_| "capture lock")?.take() {
-            drop(app);
-            bevy::tasks::tick_global_task_pools_on_main_thread();
-            return result.map_err(Into::into);
-        }
-    }
-    drop(app);
-    bevy::tasks::tick_global_task_pools_on_main_thread();
-    Err("native palette pixel readback timed out".into())
 }

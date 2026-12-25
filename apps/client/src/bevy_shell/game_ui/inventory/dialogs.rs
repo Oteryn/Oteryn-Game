@@ -16,11 +16,51 @@ pub(super) fn button(
         .spawn((control, source::button(skins.buttons.clone(), width)))
         .observe(activate)
         .id();
+    if matches!(control, Control::Count(..) | Control::All(_)) {
+        commands
+            .entity(entity)
+            .observe(refocus_amount)
+            .observe(refocus_amount_after_drag);
+    }
     let caption = commands
         .spawn(source::button_caption(text, skins.font.clone()))
         .id();
     commands.entity(entity).add_child(caption);
     commands.entity(parent).add_child(entity);
+}
+/// A pointer press focuses an amount button; the field takes the focus back, so Enter and
+/// Escape keep working. Keyboard focus on the button is left alone.
+fn refocus_amount(
+    event: On<bevy::picking::events::PointerRelease>,
+    controls: Query<&Control>,
+    fields: Query<(Entity, &super::amount::Field)>,
+    focus: Option<ResMut<bevy::input_focus::InputFocus>>,
+) {
+    focus_amount_field(event.entity, &controls, &fields, focus);
+}
+/// A drag off the button ends without a release on it.
+fn refocus_amount_after_drag(
+    event: On<bevy::picking::events::PointerDragEnd>,
+    controls: Query<&Control>,
+    fields: Query<(Entity, &super::amount::Field)>,
+    focus: Option<ResMut<bevy::input_focus::InputFocus>>,
+) {
+    focus_amount_field(event.entity, &controls, &fields, focus);
+}
+fn focus_amount_field(
+    button: Entity,
+    controls: &Query<&Control>,
+    fields: &Query<(Entity, &super::amount::Field)>,
+    focus: Option<ResMut<bevy::input_focus::InputFocus>>,
+) {
+    let Ok(Control::Count(prompt, _) | Control::All(prompt)) = controls.get(button) else {
+        return;
+    };
+    if let Some(mut focus) = focus
+        && let Some((field, _)) = fields.iter().find(|(_, field)| field.0 == *prompt)
+    {
+        focus.set(field, bevy::input_focus::FocusCause::Navigated);
+    }
 }
 /// Logical height of the item context menu: five fixed entries plus the admitted `extra`
 /// entries, each 16 pixels high with 3-pixel spacing inside the 4-pixel popup padding.
@@ -134,10 +174,13 @@ pub(super) fn context(
         .add_children(&[opened.scrim, opened.root]);
     commands
         .entity(opened.scrim)
-        .insert(MenuScrim)
+        .try_insert(MenuScrim)
         .observe(dismiss_menu);
     for (entity, (_, control)) in opened.entries.iter().zip(entries) {
-        commands.entity(*entity).insert(control).observe(activate);
+        commands
+            .entity(*entity)
+            .try_insert(control)
+            .observe(activate);
     }
 }
 #[derive(Component)]

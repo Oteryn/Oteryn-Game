@@ -460,6 +460,47 @@ fn highscores_query_uses_selected_session_and_preserves_live_result() -> Result<
 }
 
 #[test]
+fn highscores_terminal_refusal_requires_an_empty_payload() -> Result<(), BoxError> {
+    use oteryn_protocol_oteryn::encode_command_error_result;
+
+    block_on(async {
+        for reason in [FoundationProtocolError::NotSupported, FoundationProtocolError::SnapshotExpired] {
+            for has_payload in [false, true] {
+                let (client, mut server) = tokio::io::duplex(64 * 1024);
+                let peer = tokio::spawn(async move {
+                    join_peer(&mut server, &[9], &[9], &[]).await?;
+                    let frame = read_frame(&mut server).await?;
+                    let command = decode_wire_envelope(&frame)?.client_command(1)?;
+                    let mut reply = encode_command_error_result(1, 41, command.command_id, reason)?;
+                    if has_payload {
+                        let body_len = decode_wire_envelope(&reply)?.payload().len();
+                        let length_index = reply.len() - body_len - 1;
+                        assert_eq!(usize::from(reply[length_index]), body_len);
+                        // Add field 5, the CommandResult payload, to the otherwise valid refusal.
+                        let unexpected_payload = [0x2a, 2, 8, 1];
+                        reply[length_index] += unexpected_payload.len() as u8;
+                        reply.extend(unexpected_payload);
+                    }
+                    write_frame(&mut server, &reply).await?;
+                    Ok::<(), BoxError>(())
+                });
+                let mut session = Session::admit(client, admission_with(&[9])?).await?;
+                let result = session.gated_command(9, 14, &[8, 1, 24, 1]).await;
+                if has_payload {
+                    assert!(matches!(result, Err(SessionError::SessionUnusable)), "{result:?}");
+                    assert!(!session.is_usable());
+                } else {
+                    assert!(matches!(result, Err(SessionError::CommandRefused { code }) if code == reason.code()), "{result:?}");
+                    assert!(session.is_usable());
+                }
+                peer.await??;
+            }
+        }
+        Ok(())
+    })?
+}
+
+#[test]
 fn market_reply_mirrored_into_domain_28_is_applied_not_rejected() -> Result<(), BoxError> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
@@ -691,7 +732,9 @@ fn npc_quote_boundary(count: u32, maximum_quantity: u32, boundary: [u8; 2]) -> R
                     count,
                     unit_price: 12,
                 };
-                200
+                // q115 train 2 raised MAX_OFFERS to 1,382 (30,446-byte plain window), so
+                // 300 detailed offers keep the window above it; 200 before.
+                300
             ],
             details: vec![
                 NpcQuoteDetails {
@@ -699,7 +742,7 @@ fn npc_quote_boundary(count: u32, maximum_quantity: u32, boundary: [u8; 2]) -> R
                     maximum_quantity,
                     packed: None,
                 };
-                200
+                300
             ],
         };
         let mut bytes = npc_service::encode_npc_trade_window_for(&window, true)

@@ -76,6 +76,34 @@ class ProvisionTests(unittest.TestCase):
         self.assertIn("node_answer=b''", str(refused.exception))
 
 
+class GrantItemsTests(unittest.TestCase):
+    def test_request_is_the_canonical_items_profile(self):
+        with patch.object(PROVISION, "_request", return_value=b"qualified\n") as exchange:
+            PROVISION.grant_items("/control.sock", SESSION, [(10009, 1), (25244, 2)])
+            exchange.assert_called_once_with(
+                "/control.sock", f"qualify {SESSION} items:10009x1,25244x2\n", 64
+            )
+
+    def test_refusal_retains_the_exact_node_answer(self):
+        with patch.object(PROVISION, "_request", return_value=b"rejected\n"):
+            with self.assertRaises(RuntimeError) as refused:
+                PROVISION.grant_items("/control.sock", SESSION, [(10009, 1)])
+        self.assertIn("node_answer=b'rejected\\n'", str(refused.exception))
+
+    def test_invalid_requests_never_reach_the_socket(self):
+        for items in (
+            [],
+            [(10009, 0)],
+            [(10009, 101)],
+            [(25244, 1), (10009, 1)],
+            [(10009, 1), (10009, 1)],
+            [(0, 1)],
+            [(index, 1) for index in range(1, 10)],
+        ):
+            with self.assertRaises(ValueError):
+                PROVISION.grant_items("/nonexistent.sock", SESSION, items)
+
+
 class SpawnTests(unittest.TestCase):
     KEY = "oteryn:creature.rat"
     IDENTITY = "0123456789abcdef0123456789abcdef"

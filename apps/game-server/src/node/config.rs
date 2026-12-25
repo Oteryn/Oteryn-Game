@@ -3,8 +3,9 @@
 //!
 //! Unknown or duplicate keys reject, every value is required, no production
 //! default exists, and secrets are given only as file references. Errors name
-//! the failing key, never its value. The one exception is the optional `[boot]`
-//! table: without it the boot steps keep the ordinary semantic-pass deadline.
+//! the failing key, never its value. The exceptions are the optional `[boot]`
+//! table, without which the boot steps keep the ordinary semantic-pass deadline,
+//! and `listener.handshake_deadline_ms`, which is 5000 when it is absent.
 
 use serde::Deserialize;
 use std::net::{IpAddr, SocketAddr};
@@ -57,6 +58,48 @@ pub struct DatabaseConfig {
     pub username: String,
     pub password_file: PathBuf,
     pub root_ca_file: PathBuf,
+    /// Stable logical slot in the database's durability holder namespace. Required: every
+    /// root sharing one database (node, ops, projection ops) needs its own slot.
+    pub holder_slot: i32,
+    /// Connections for reads beside the write holder; zero keeps every read on the holder.
+    #[serde(default = "default_read_connections")]
+    pub read_connections: u32,
+    /// Connections that write at the same time. One, the default, sends every write through the
+    /// holder. More need `slot_member_lock` and `cores`.
+    #[serde(default = "default_write_connections")]
+    pub write_connections: u32,
+    /// The cores of the database server. Required with more than one write connection, because
+    /// more connections than cores only wait for each other.
+    #[serde(default)]
+    pub cores: Option<u32>,
+    /// Every connection holds a shared lock of the slot, so a new owner of the slot starts only
+    /// after all of them have ended. A binary without this lock must not take the slot while a
+    /// node with several write connections runs.
+    #[serde(default)]
+    pub slot_member_lock: bool,
+    /// Whether a background save waits until its commit is on disk.
+    #[serde(default = "default_background_synchronous_commit")]
+    pub background_synchronous_commit: bool,
+    /// Whether item actions and positions are answered from memory and saved in the background,
+    /// some seconds later at most. `false` writes every action before its answer, as it always was.
+    #[serde(default = "default_background_save")]
+    pub background_save: bool,
+}
+
+const fn default_background_save() -> bool {
+    true
+}
+
+const fn default_read_connections() -> u32 {
+    6
+}
+
+const fn default_write_connections() -> u32 {
+    1
+}
+
+const fn default_background_synchronous_commit() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -67,11 +110,19 @@ pub struct CharacterFenceConfig {
     pub issuer_identity: String,
 }
 
+const fn default_handshake_deadline_ms() -> u64 {
+    5_000
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ListenerConfig {
     pub address: SocketAddr,
     pub entry_deadline_ms: u64,
+    /// Longest time a connection keeps one of the `max_handshake_units` for its TLS handshake, or
+    /// for the body of a large entry frame. `entry_deadline_ms` covers the whole entry.
+    #[serde(default = "default_handshake_deadline_ms")]
+    pub handshake_deadline_ms: u64,
     pub max_connections: u32,
     pub max_handshake_units: u32,
     pub certificate_chain_file: PathBuf,
@@ -139,8 +190,9 @@ pub struct PlatformConfig {
     pub recovery_locator: Option<RecoveryLocatorConfig>,
     /// Optional purpose-separated credentials for the existing Character intent read.
     pub bootstrap_intents: Option<BootstrapIntentsConfig>,
-    /// Optional dedicated client identity shared by Store purchase and delivery.
+    /// Dedicated client identity shared by Store purchase and delivery. Omitting this disables Store.
     pub store: Option<StoreConfig>,
+    pub prey_store_v2: Option<PreyStoreConfig>,
     /// `oteryn-game-list-characters-for-account-v1` §3. Absent: the
     /// projection publisher does not run. Endpoint, peer name and trust roots
     /// are those above.
@@ -278,6 +330,22 @@ pub struct BootstrapIntentsConfig {
 pub struct StoreConfig {
     pub client_certificate_file: PathBuf,
     pub client_key_file: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreyStoreConfig {
+    pub client_certificate_file: PathBuf,
+    pub client_key_file: PathBuf,
+    pub capability: String,
+    pub contract_version: u8,
+    pub source_authority: String,
+    pub world_id: String,
+    /// Explicit selection installed by the Game and Platform operators.
+    #[serde(default)]
+    pub peer_selected: bool,
+    #[serde(default)]
+    pub sales_enabled: bool,
 }
 
 /// The Character Authority host's own projection identity (never the evidence
@@ -453,9 +521,23 @@ pub struct JournalConfig {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ChatRelayConfig {
+    pub keys_file: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AdminConfig {
+    #[serde(default)]
+    pub outfit_correction_enabled: bool,
     pub socket_path: PathBuf,
     pub agent_uid: u32,
+    #[serde(default)]
+    pub raid_allowlist: Vec<String>,
+    #[serde(default)]
+    pub raid_schedule_enabled: bool,
+    #[serde(default)]
+    pub creature_spawn_allowlist: Vec<String>,
     pub(crate) value_changes: Option<super::admin_socket::adm_g10::Config>,
 }
 
@@ -466,11 +548,14 @@ pub struct NodeConfig {
     #[serde(default)]
     pub game_journal_items_export_enabled: bool,
     pub journal: Option<JournalConfig>,
+    pub chat_relay: Option<ChatRelayConfig>,
     #[serde(default)]
     pub audit_collector: AuditCollectorConfig,
     /// Explicit disposable node-boot fixture opt-in; never enabled by default.
     #[serde(default)]
     pub qualification_fixture: bool,
+    /// Dedicated node-boot account allowed to request one forced taming draw.
+    pub qualification_taming_account: Option<String>,
     /// Optional message shown once after login in this configured World (NOLOGOUT-RL-01).
     #[serde(default)]
     pub server_motd: String,
@@ -530,6 +615,18 @@ pub struct OpsConfig {
     pub projection: Option<ProjectionOpsConfig>,
     /// `public-projection resync`: absent, the command refuses.
     pub public_projection: Option<ProjectionOpsConfig>,
+    /// `character restore-services`: absent, the command refuses, and so does
+    /// `character restore` of a store that holds Store service decisions.
+    pub store_services: Option<StoreServicesOpsConfig>,
+}
+
+/// Settling the Store services that Platform reopened after a restore. Its
+/// database login is the node's runtime login: only that role may write a service
+/// decision with its effect, never the operator login of `[database]`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StoreServicesOpsConfig {
+    pub database: DatabaseConfig,
 }
 
 /// The operator-only projection resync (`oteryn-game-list-characters-for-account-v1`
@@ -586,6 +683,19 @@ fn check_database(database: &DatabaseConfig) -> Result<(), ConfigError> {
     }
     if !absolute(&database.root_ca_file) {
         return reject("database.root_ca_file");
+    }
+    if database.read_connections > crate::durability::MAX_READ_CONNECTIONS {
+        return reject("database.read_connections");
+    }
+    let writes = database.write_connections;
+    if !(1..=crate::durability::MAX_WRITE_CONNECTIONS).contains(&writes) {
+        return reject("database.write_connections");
+    }
+    if writes > 1 && !database.slot_member_lock {
+        return reject("database.slot_member_lock");
+    }
+    if writes > 1 && database.cores.is_none_or(|cores| cores < writes) {
+        return reject("database.cores");
     }
     Ok(())
 }
@@ -704,6 +814,13 @@ impl NodeConfig {
 
     fn validate(&self) -> Result<(), ConfigError> {
         if self
+            .chat_relay
+            .as_ref()
+            .is_some_and(|relay| !outside(&relay.keys_file, &self.character))
+        {
+            return reject("chat_relay.keys_file");
+        }
+        if self
             .diagnostic_log_file
             .as_ref()
             .is_some_and(|path| !absolute(path) || path.file_name().is_none())
@@ -771,6 +888,15 @@ impl NodeConfig {
         {
             return reject("qualification_fixture");
         }
+        if self
+            .qualification_taming_account
+            .as_ref()
+            .is_some_and(|account| {
+                !self.qualification_fixture || super::uuid_bytes(account).is_none()
+            })
+        {
+            return reject("qualification_taming_account");
+        }
         if self.server_motd.len() > oteryn_protocol_oteryn::zones_nologout::MAX_SERVER_MOTD_BYTES {
             return reject("server_motd");
         }
@@ -782,6 +908,9 @@ impl NodeConfig {
         let listener = &self.listener;
         if !(1..=MAX_ENTRY_DEADLINE_MS).contains(&listener.entry_deadline_ms) {
             return reject("listener.entry_deadline_ms");
+        }
+        if !(1..=MAX_ENTRY_DEADLINE_MS).contains(&listener.handshake_deadline_ms) {
+            return reject("listener.handshake_deadline_ms");
         }
         if !(1..=MAX_CONNECTIONS).contains(&listener.max_connections) {
             return reject("listener.max_connections");
@@ -902,6 +1031,20 @@ impl NodeConfig {
                 if !absolute(path) {
                     return reject(key);
                 }
+            }
+        }
+        if let Some(prey) = &platform.prey_store_v2 {
+            let (_, capability, revision) =
+                crate::native_admission_source::store::prey_v2::CAPABILITY;
+            if prey.capability != capability
+                || prey.contract_version != revision
+                || prey.source_authority != platform.source_authority
+                || prey.world_id != self.scope.world_id
+                || !absolute(&prey.client_certificate_file)
+                || !absolute(&prey.client_key_file)
+                || (prey.sales_enabled && !prey.peer_selected)
+            {
+                return reject("platform.prey_store_v2");
             }
         }
         if let Some(intents) = &platform.bootstrap_intents {
@@ -1421,6 +1564,11 @@ impl OpsConfig {
                 key: "public_projection.database",
             })?;
         }
+        if let Some(services) = &config.store_services {
+            check_database(&services.database).map_err(|_| ConfigError {
+                key: "store_services.database",
+            })?;
+        }
         Ok(config)
     }
 }
@@ -1453,6 +1601,7 @@ database = "oteryn"
 username = "node_login"
 password_file = "/etc/oteryn/node/pg-password"
 root_ca_file = "/etc/oteryn/node/db-ca.pem"
+holder_slot = 0
 
 [character]
 fence_directory = "/var/lib/oteryn/character-fence"
@@ -1487,6 +1636,73 @@ installed_at = 1790000000
 authorization_file = "/var/lib/oteryn-ops/launch-node-a.json"
 s2_authorization_file = "/var/lib/oteryn-ops/s2-fresh-store.json"
 "#;
+
+    #[test]
+    fn read_connections_default_can_be_switched_off_and_are_bounded() {
+        let parse = |line: &str| {
+            let node = NODE.replace("holder_slot = 0", &format!("holder_slot = 0\n{line}"));
+            NodeConfig::parse(node.as_bytes()).map(|config| config.database.read_connections)
+        };
+        assert_eq!(parse(""), Ok(6));
+        assert_eq!(parse("read_connections = 0"), Ok(0));
+        assert_eq!(parse("read_connections = 32"), Ok(32));
+        assert_eq!(
+            parse("read_connections = 33"),
+            Err(ConfigError {
+                key: "database.read_connections"
+            })
+        );
+        assert!(parse("read_connections = -1").is_err());
+    }
+
+    /// No setting means on, and only a boolean turns it off.
+    #[test]
+    fn the_background_save_is_on_unless_it_is_turned_off() {
+        let parse = |line: &str| {
+            let node = NODE.replace("holder_slot = 0", &format!("holder_slot = 0\n{line}"));
+            NodeConfig::parse(node.as_bytes()).map(|config| config.database.background_save)
+        };
+        assert_eq!(parse(""), Ok(true));
+        assert_eq!(parse("background_save = true"), Ok(true));
+        assert_eq!(parse("background_save = false"), Ok(false));
+        for value in ["0", "\"off\"", "\"\""] {
+            assert!(parse(&format!("background_save = {value}")).is_err());
+        }
+    }
+
+    #[test]
+    fn several_write_connections_need_their_guarantees() {
+        let parse = |lines: &str| {
+            let node = NODE.replace("holder_slot = 0", &format!("holder_slot = 0\n{lines}"));
+            NodeConfig::parse(node.as_bytes()).map(|config| config.database)
+        };
+        let refused = |lines: &str| parse(lines).err().map(|error| error.key);
+        let defaults = parse("").expect("defaults");
+        assert_eq!(defaults.write_connections, 1);
+        assert!(!defaults.slot_member_lock);
+        assert!(defaults.background_synchronous_commit);
+
+        let lock = "slot_member_lock = true";
+        assert!(parse(&format!("write_connections = 4\n{lock}\ncores = 4")).is_ok());
+        assert_eq!(
+            refused("write_connections = 2\ncores = 4"),
+            Some("database.slot_member_lock")
+        );
+        assert_eq!(
+            refused(&format!("write_connections = 2\n{lock}")),
+            Some("database.cores")
+        );
+        assert_eq!(
+            refused(&format!("write_connections = 4\n{lock}\ncores = 3")),
+            Some("database.cores")
+        );
+        for count in [0, 9] {
+            assert_eq!(
+                refused(&format!("write_connections = {count}\n{lock}\ncores = 64")),
+                Some("database.write_connections")
+            );
+        }
+    }
 
     #[test]
     fn audit_collector_defaults_and_rejects_bad_values() {
@@ -1741,6 +1957,19 @@ s2_authorization_file = "/var/lib/oteryn-ops/s2-fresh-store.json"
             "database = \"oteryn_node_boot_other\"",
         );
         assert!(NodeConfig::parse(other.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn qualification_taming_account_requires_disposable_fixture_configuration() {
+        let account = "qualification_taming_account = \"01934f10-7c00-7000-8000-000000000002\"";
+        assert!(NodeConfig::parse(format!("{account}\n{NODE}").as_bytes()).is_err());
+        let disposable = format!("qualification_fixture = true\n{account}\n{NODE}")
+            .replace("database = \"oteryn\"", "database = \"oteryn_node_boot\"")
+            .replace(
+                "oteryn:runtime:world-1:channel-1",
+                "oteryn:runtime:node-boot",
+            );
+        assert!(NodeConfig::parse(disposable.as_bytes()).is_ok());
     }
 
     #[test]
@@ -2285,13 +2514,27 @@ start_floor = -7
 
     #[test]
     fn store_section_is_opt_in_and_refuses_production_worlds() {
+        assert!(
+            NodeConfig::parse(NODE.as_bytes())
+                .expect("node config")
+                .platform
+                .store
+                .is_none()
+        );
         let store = r#"
 [platform.store]
 client_certificate_file = "/etc/oteryn/node/store.crt"
 client_key_file = "/etc/oteryn/node/store.key"
 "#;
         let preproduction = format!("{NODE}{WORLD_BUNDLE}{store}");
-        assert!(NodeConfig::parse(preproduction.as_bytes()).is_ok());
+        let parsed = NodeConfig::parse(preproduction.as_bytes()).expect("preproduction config");
+        assert_eq!(
+            parsed.platform.store,
+            Some(StoreConfig {
+                client_certificate_file: "/etc/oteryn/node/store.crt".into(),
+                client_key_file: "/etc/oteryn/node/store.key".into(),
+            })
+        );
         let production = preproduction.replace("production = false", "production = true");
         assert_eq!(
             NodeConfig::parse(production.as_bytes())
@@ -2677,6 +2920,31 @@ source_authority = "oteryn:game:primary"
     }
 
     #[test]
+    fn the_handshake_deadline_is_five_seconds_unless_the_file_says_otherwise() {
+        let parsed = NodeConfig::parse(NODE.as_bytes()).expect("node");
+        assert_eq!(parsed.listener.handshake_deadline_ms, 5_000);
+        let set = |value: &str| {
+            NodeConfig::parse(
+                NODE.replace(
+                    "max_connections = 256",
+                    &format!("max_connections = 256\nhandshake_deadline_ms = {value}"),
+                )
+                .as_bytes(),
+            )
+        };
+        assert_eq!(
+            set("2500").expect("node").listener.handshake_deadline_ms,
+            2_500
+        );
+        for bad in ["0", "60001"] {
+            assert_eq!(
+                set(bad).expect_err("out of range").key,
+                "listener.handshake_deadline_ms"
+            );
+        }
+    }
+
+    #[test]
     fn over_maximum_limits_and_bad_values_name_the_key_only() {
         // The readiness case below uses the compiled Character issuer.
         assert_eq!(
@@ -2752,6 +3020,7 @@ database = "oteryn"
 username = "control_login"
 password_file = "/etc/oteryn/ops/pg-password"
 root_ca_file = "/etc/oteryn/ops/db-ca.pem"
+holder_slot = 1
 
 [character]
 fence_directory = "/var/lib/oteryn/character-fence"
@@ -2778,6 +3047,7 @@ database = "oteryn"
 username = "projection_owner"
 password_file = "/etc/oteryn/ops/projection-pg-password"
 root_ca_file = "/etc/oteryn/ops/db-ca.pem"
+holder_slot = 2
 "#
         );
         assert!(
@@ -2785,6 +3055,23 @@ root_ca_file = "/etc/oteryn/ops/db-ca.pem"
                 .expect("projection")
                 .projection
                 .is_some()
+        );
+        let services = projection.replace("[projection.database]", "[store_services.database]");
+        let services = services.replace(
+            "[projection]\nepoch_fence_file = \"/var/lib/oteryn/projection/epoch-fence\"\n",
+            "",
+        );
+        let parsed = OpsConfig::parse(services.as_bytes()).expect("Store services");
+        assert!(parsed.projection.is_none() && parsed.store_services.is_some());
+        assert_eq!(
+            OpsConfig::parse(
+                services
+                    .replace("username = \"projection_owner\"", "username = \"bad user\"")
+                    .as_bytes()
+            )
+            .err()
+            .map(|e| e.key),
+            Some("store_services.database")
         );
         for (from, to, key) in [
             (
@@ -2823,6 +3110,7 @@ database = "oteryn"
 username = "projection_owner"
 password_file = "/etc/oteryn/ops/projection-pg-password"
 root_ca_file = "/etc/oteryn/ops/db-ca.pem"
+holder_slot = 2
 "#
         );
         assert!(

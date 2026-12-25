@@ -138,6 +138,33 @@
       "sources": [
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/zizzle.lua"
       ]
+    },
+    {
+      "npc": "oteryn:npc.nathaniel",
+      "greet": "Greetings, |PLAYERNAME|. Ask for {colours blue}, {colours yellow} or {colours red}. Fern's followers can ask for {chess}.",
+      "farewell": "Farewell.",
+      "walkaway": "Farewell.",
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?oldid=428851"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.friedolin",
+      "greet": "Greetings, |PLAYERNAME|. Furb's followers can ask me for {chess}.",
+      "farewell": "Farewell.",
+      "walkaway": "Farewell.",
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?oldid=428851"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.paulette",
+      "greet": "Greetings, |PLAYERNAME|. Feiz's followers can ask me for {chess}.",
+      "farewell": "Farewell.",
+      "walkaway": "Farewell.",
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?oldid=428851"
+      ]
     }
   ]
 }

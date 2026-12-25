@@ -26,7 +26,8 @@ impl DurabilityRoot {
     ) -> Result<Option<String>> {
         let recovery = authority.record_for(self)?;
         let after = after.to_owned();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -34,7 +35,7 @@ impl DurabilityRoot {
                     let query = format!(
                         "SELECT world_id::text FROM ({WORLDS}) w \
                 WHERE nullif($1,'') IS NULL OR world_id > nullif($1,'')::uuid \
-                ORDER BY world_id LIMIT $2"
+                ORDER BY w.world_id LIMIT $2"
                     );
                     let worlds: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
                         .bind(after)
@@ -59,7 +60,8 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
     ) -> Result<Vec<TotalsSnapshot>> {
         let recovery = authority.record_for(self)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -95,7 +97,8 @@ impl DurabilityRoot {
         let world = sample.world_id.clone();
         let epoch = wide(sample.projection_epoch)?;
         let revision = wide(sample.projection_revision)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -121,7 +124,7 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
     ) -> Result<Option<TotalsFacts>> {
         let recovery = authority.record_for(self)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             // The aggregate returns one bounded row. A missing current head stalls

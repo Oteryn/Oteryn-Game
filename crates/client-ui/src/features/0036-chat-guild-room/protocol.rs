@@ -24,10 +24,16 @@ pub fn request(panel: &mut ChatPanel) -> Option<ChatIntent> {
 /// Replace the chat snapshot projection; negotiated Guild Own responses in play
 /// override this join-time membership after guild queries and actions.
 pub fn replace_state(panel: &mut ChatPanel, selected: bool, guild: GuildRoomState) {
+    let moved = matches!((&panel.guild, &guild), (
+        GuildRoomState::Member { guild_id: old, .. },
+        GuildRoomState::Member { guild_id: new, .. },
+    ) if old != new);
     panel.guild_selected = selected;
     panel.guild = guild;
-    if !available(panel) {
+    if moved || !available(panel) {
         panel.guild_open = false;
-        panel.console.drop_channel(&crate::chat::ChannelTab::Guild);
+        panel.guild_motd_notice = None;
+        panel.console.end_channel(&crate::chat::ChannelTab::Guild);
+        panel.discard_ended_draft();
     }
 }

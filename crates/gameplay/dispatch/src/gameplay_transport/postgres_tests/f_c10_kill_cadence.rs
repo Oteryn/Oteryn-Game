@@ -112,7 +112,7 @@ async fn exercise(h: &Harness, promoted: bool) -> TestResult {
             "{outcome:?}"
         );
     }
-    owner.admit_promotion(session).await.map_err(debug)?;
+    owner.admit_promotion(session, None).await.map_err(debug)?;
     deps.initialize(&owner).await;
     let initial_soul = if promoted { 198 } else { 97 };
     let _clock = owner.freeze_owner_clock_for_test();

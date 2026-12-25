@@ -17,6 +17,7 @@ impl PlayLink {
         mailbox.quest.open = open;
         if !open {
             mailbox.quest.tracker_selection = None;
+            mailbox.quest.mission_removals.clear();
         }
     }
     /// Mission selection is accepted only against the currently confirmed quest line.
@@ -67,6 +68,23 @@ impl PlayLink {
 }
 
 impl PlayLink {
+    #[cfg(bevy_shell)]
+    pub(crate) fn refresh_quest_allowance(&self) {
+        let refresh = {
+            let mailbox = lock(&self.mailbox);
+            let premium = &mailbox.premium_game;
+            mailbox.quest.state.mission_tracking
+                && (mailbox.quest.open || mailbox.quest.tracker_open)
+                && !premium.pending
+                && premium
+                    .started
+                    .is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(30))
+        };
+        if refresh {
+            self.premium_overview_refresh();
+        }
+    }
+
     pub fn quest_tracker_visible(&self) -> bool {
         lock(&self.mailbox).quest.tracker_open
     }
@@ -133,5 +151,37 @@ impl crate::play::Outbox {
 impl crate::play::Outbox {
     pub(crate) fn bevy_journal_quest_result(&self, result: &oteryn_session::GatedCommandResult) {
         self.quest_result(result);
+    }
+
+    /// Discovers `quest` under mission tracking and returns the automated lookup request.
+    pub(crate) fn bevy_journal_mission_lookup_fixture(
+        &self,
+        known: &[oteryn_client_runtime::quest_log::QuestListEntry],
+        quest: u32,
+    ) -> Option<oteryn_client_ui::quest_log::TrackerRequest> {
+        use oteryn_client_runtime::quest_log::QuestListEntry;
+        let mut mailbox = lock(&self.0);
+        let panel = &mut mailbox.quest;
+        panel.tracker.auto_add = true;
+        panel.tracker.observe(known);
+        let mut list = known.to_vec();
+        list.push(QuestListEntry {
+            quest_index: quest,
+            completed: false,
+        });
+        panel.tracker.observe(&list);
+        panel.state.list = list;
+        let request = oteryn_client_ui::quest_log::tracker_request(panel, std::time::Instant::now());
+        if let Some(oteryn_client_ui::quest_log::TrackerRequest::Query(query)) = &request {
+            oteryn_client_ui::quest_log::request(panel, query).ok()?;
+        }
+        request
+    }
+
+    pub(crate) fn bevy_journal_tracker_request(
+        &self,
+        at: std::time::Instant,
+    ) -> Option<oteryn_client_ui::quest_log::TrackerRequest> {
+        oteryn_client_ui::quest_log::tracker_request(&mut lock(&self.0).quest, at)
     }
 }

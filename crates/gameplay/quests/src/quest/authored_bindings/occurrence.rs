@@ -1,5 +1,7 @@
 //! Explicit save-scoped authored missions; the durable writer supplies current authority.
-use super::{BoundQuest, QuestTransition, RewardCallback};
+use super::{
+    BoundQuest, PersonalEventProfile, QuestTransition, RewardCallback, personal_event_profile,
+};
 use crate::quest::QuestComparison;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -74,129 +76,66 @@ impl Occurrence {
     }
 }
 
-/// Personal mission policy from Crystal 201189f8. Shared event recurrence never
-/// invents a personal requirement or turns an absent donor mission into an offer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PersonalEventProfile {
-    Unavailable { source: &'static str, line: u32 },
-    SharedWorldOnly { source: &'static str, line: u32 },
-    Counter { helper: &'static str },
-}
-const STORAGES: &str =
-    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua";
+const BLOOD_HERB_KEY: &str = "oteryn:quest-reward/r4-d06-bored-wyda-mission";
 
-/// All eighteen M55 event identities. Empty donor entries are typed unavailable;
-/// unrelated Item/taming cooldowns never manufacture personal event missions.
-pub fn personal_event_profile(quest: &str) -> Option<PersonalEventProfile> {
-    use PersonalEventProfile as P;
-    let unavailable = |line| P::Unavailable {
-        source: STORAGES,
-        line,
-    };
-    Some(match quest {
-        "oteryn:quest.awash_world_change" => P::SharedWorldOnly {
-            source: "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dronk.lua",
-            line: 53,
-        },
-        "oteryn:quest.authored.bank_robbery_mini_world_change" => unavailable(1881),
-        // Wyda's separate BloodHerbQuest dialogue is not this empty event mission.
-        "oteryn:quest.bored_mini_world_change" => unavailable(1882),
-        "oteryn:quest.authored.chakoya_iceberg_mini_world_change" => unavailable(2263),
-        // Tinder Box actions_reward.lua:11-16 is a separate Item cooldown.
-        "oteryn:quest.chyllfroest_mini_world_change" => unavailable(2149),
-        "oteryn:quest.deeplings_worldchange" => P::Counter {
-            helper: crate::quest::shared_world_progress::DEEPLING_QUEST,
-        },
-        "oteryn:quest.authored.demon_wars_world_change" => P::SharedWorldOnly {
-            source: STORAGES,
-            line: 1821,
-        },
-        "oteryn:quest.authored.devovorga_s_essence_mini_world_change" => unavailable(1963),
-        "oteryn:quest.authored.down_the_drain_mini_world_change" => unavailable(1884),
-        "oteryn:quest.authored.fire_from_the_earth_mini_world_change" => unavailable(1885),
-        "oteryn:quest.fury_gates_mini_world_change" => P::SharedWorldOnly {
-            source: "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/world_changes/fury_gates.lua",
-            line: 18,
-        },
-        // Orockle's mission dialogue is commented out: npc/orockle.lua:56-70.
-        "oteryn:quest.authored.hive_born_world_change" => unavailable(1886),
-        "oteryn:quest.authored.hive_outpost_mini_world_change" => unavailable(2271),
-        "oteryn:quest.horse_station_world_change" => P::SharedWorldOnly {
-            source: "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/globalevents/spawn/horse_station_world_change.lua",
-            line: 58,
-        },
-        "oteryn:quest.authored.insectoid_invasion_world_change" => P::SharedWorldOnly {
-            source: STORAGES,
-            line: 1880,
-        },
-        "oteryn:quest.authored.jungle_camp_mini_world_change" => unavailable(2272),
-        "oteryn:quest.authored.kingsday_mini_world_change" => unavailable(1888),
-        "oteryn:quest.authored.lumberjack_mini_world_change" => unavailable(1893),
-        _ => return None,
-    })
+pub(super) fn parse_blood_herb_opening(document: &str) -> Option<RewardCallback> {
+    let bindings = super::Bindings::parse(document.as_bytes()).ok()?;
+    bindings
+        .reward_callbacks()
+        .find(|row| row.key == BLOOD_HERB_KEY)
+        .cloned()
 }
 
-/// Helpers retain their durable identity; only their guarded completion can
-/// complete the corresponding canonical quest. This mapping grants no progress.
-pub fn counter_canonical_quest(helper: &str) -> Option<&'static str> {
-    match helper {
-        crate::quest::shared_world_progress::HIVE_QUEST => {
-            Some("oteryn:quest.authored.hive_born_world_change")
-        }
-        crate::quest::shared_world_progress::DEEPLING_QUEST => {
-            Some("oteryn:quest.deeplings_worldchange")
-        }
-        _ => None,
-    }
-}
-
-/// The current source-cycle snapshot backs both helper and canonical observers.
-pub fn counter_helper_quest(quest: &str) -> Option<&'static str> {
-    use crate::quest::shared_world_progress::{DEEPLING_QUEST, HIVE_QUEST};
-    match quest {
-        HIVE_QUEST | "oteryn:quest.authored.hive_born_world_change" => Some(HIVE_QUEST),
-        DEEPLING_QUEST | "oteryn:quest.deeplings_worldchange" => Some(DEEPLING_QUEST),
-        _ => None,
-    }
-}
-
-/// Match Wyda's authored Blood Herb opening while keeping the event mission unavailable.
-pub fn wyda_blood_herb_opening(callback: &RewardCallback) -> bool {
-    const KEY: &str = "oteryn:quest-reward/r4-d06-bored-wyda-mission";
-    if callback.quest != "oteryn:quest.bored_mini_world_change"
-        || callback.npc != "oteryn:npc.wyda"
-        || callback.key != KEY
-    {
-        return false;
-    }
+/// Wyda's authored Blood Herb opening; the boot refuses its absence.
+pub(in crate::quest) fn blood_herb_opening() -> Option<&'static RewardCallback> {
     static OPENING: OnceLock<Option<RewardCallback>> = OnceLock::new();
     OPENING
         .get_or_init(|| {
             let (_, document) = crate::r4_entries::R4_AUTHORED_BINDINGS
                 .iter()
                 .find(|(name, _)| *name == "r4_d06_bored_mini_world_change.json")?;
-            let bindings = super::Bindings::parse(document.as_bytes()).ok()?;
-            bindings
-                .reward_callbacks()
-                .find(|row| row.key == KEY)
-                .cloned()
+            parse_blood_herb_opening(document)
         })
         .as_ref()
-        == Some(callback)
+}
+
+/// Match Wyda's authored Blood Herb opening while keeping the event mission unavailable.
+pub fn wyda_blood_herb_opening(callback: &RewardCallback) -> bool {
+    if callback.quest != "oteryn:quest.bored_mini_world_change"
+        || callback.npc != "oteryn:npc.wyda"
+        || callback.key != BLOOD_HERB_KEY
+    {
+        return false;
+    }
+    blood_herb_opening() == Some(callback)
+}
+
+/// Wyda's Blood Herb prompt, paid turn-in and decline under the Bored event quest.
+pub fn bored_witch_exchange(callback: &RewardCallback) -> bool {
+    callback.quest == "oteryn:quest.bored_mini_world_change"
+        && callback.npc == "oteryn:npc.wyda"
+        && match callback.key.as_str() {
+            "oteryn:quest-reward/r4-d06-bored-wyda-herb-exchange" => {
+                callback
+                    .weighted_exchange
+                    .as_ref()
+                    .and_then(|exchange| exchange.world_change.as_deref())
+                    == Some("bored")
+            }
+            "oteryn:quest-reward/r4-d06-bored-wyda-herb-prompt"
+            | "oteryn:quest-reward/r4-d06-bored-wyda-herb-decline" => {
+                callback.take.is_empty() && callback.give.is_none()
+            }
+            _ => false,
+        }
 }
 
 /// Do not advertise absent donor missions through the native NPC adapter.
 pub fn personal_event_offered(callback: &RewardCallback) -> bool {
     if crate::quest::world_change_journals::lumberjack_dialogue(callback)
         || wyda_blood_herb_opening(callback)
-    {
-        return true;
-    }
-    if callback.quest == "oteryn:quest.authored.demon_wars_world_change"
-        && matches!(
-            callback.key.as_str(),
-            "oteryn:quest-reward/demon-wars/briefing" | "oteryn:quest-reward/demon-wars/report"
-        )
+        || bored_witch_exchange(callback)
+        || super::personal_events::offers(callback)
     {
         return true;
     }
@@ -206,4 +145,59 @@ pub fn personal_event_offered(callback: &RewardCallback) -> bool {
             PersonalEventProfile::Unavailable { .. } | PersonalEventProfile::SharedWorldOnly { .. }
         )
     ) && crate::quest::shared_world_progress::accepted_task(&callback.key).is_none()
+}
+
+/// Shared World phase owns the station. The character track records a paid
+/// rental start only, and never acts as a World transition by itself.
+pub const HORSE_STATION_QUEST: &str = "oteryn:quest.horse_station_world_change";
+pub const HORSE_RENTAL_TRACK: &str = "oteryn:quest-progress/horse-station/rental-start";
+pub const HORSE_RENTAL_MOUNTS: [&str; 3] = [
+    "oteryn:content.mount.rented_horse",
+    "oteryn:content.mount.rented_horse_brown",
+    "oteryn:content.mount.rented_horse_gray",
+];
+pub const HORSE_RENTAL_CALLBACKS: [&str; 2] = [
+    "oteryn:quest-reward/horse-station/appaloosa/rent",
+    "oteryn:quest-reward/horse-station/palomino/rent",
+];
+
+/// The installed landmark journey predates the two rental callbacks. Preserve
+/// its exact definition hash and the new track's canonical zero default.
+pub(in crate::quest) fn retain_horse_station_predecessor(
+    catalogue: &mut super::QuestStateCatalogue,
+) {
+    use crate::quest::{NpcDefinitionPredecessor, definition_hash};
+    if !HORSE_RENTAL_CALLBACKS
+        .iter()
+        .all(|key| catalogue.transition(key).is_some())
+    {
+        return;
+    }
+    let tracks = catalogue
+        .tracks
+        .iter()
+        .filter(|(_, track)| track.quest == HORSE_STATION_QUEST && track.key != HORSE_RENTAL_TRACK)
+        .map(|(key, track)| (key.clone(), track.clone()))
+        .collect();
+    let transitions = catalogue
+        .transitions
+        .iter()
+        .filter(|(_, transition)| {
+            transition.quest == HORSE_STATION_QUEST
+                && !transition
+                    .effects
+                    .iter()
+                    .any(|effect| effect.track == HORSE_RENTAL_TRACK)
+        })
+        .map(|(key, transition)| (key.clone(), transition.clone()))
+        .collect();
+    let hash = definition_hash(HORSE_STATION_QUEST, &tracks, &transitions);
+    catalogue
+        .predecessors
+        .entry(HORSE_STATION_QUEST.into())
+        .or_default()
+        .push(NpcDefinitionPredecessor {
+            hash,
+            defaults: [(HORSE_RENTAL_TRACK.into(), 0)].into(),
+        });
 }

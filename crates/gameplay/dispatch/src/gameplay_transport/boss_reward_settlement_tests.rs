@@ -41,6 +41,7 @@ fn frozen() -> FrozenBossDeath {
             participant(30, 1, 0, 0),
         ],
         died_at_unix_ms: 1_000_000,
+        phosphorus_difficulty: None,
         reward: Arc::new(CreatureRewardRow {
             xp_amount: oteryn_simulation_determinism::ExactI64::new(100),
             corpse_item: Some(LootDefinitionRef::new(
@@ -327,7 +328,7 @@ fn pity_bonus_reaches_the_personal_roll_and_only_adds_drops() {
             |definition| Some(facts(definition, ItemStackClass::NonStackable)),
             &[],
             pity,
-            |_| false,
+            (|_: &str| false, None),
         )
         .expect("plan")
         .chests[0]

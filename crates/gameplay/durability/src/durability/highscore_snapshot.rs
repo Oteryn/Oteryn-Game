@@ -53,11 +53,41 @@ pub const CUT_CHARACTERS_MAX: usize = 50_000;
 pub const CUT_SOURCE_PAGE_ROWS: usize = 1_000;
 /// One keyset page of the cut's eligible Characters in CharacterId order. Its World range and
 /// order are an index range scan of `game_character_roots_highscore_world_character` (0129).
-// Character creation can seed the build at revision one before progression exists.
-pub const CHARACTER_SOURCE_PAGE_SQL: &str = "SELECT uuid_send(r.character_id) AS character_id,r.name,p.level,p.total_experience,b.vocation,b.magic_level,b.mana_spent,b.fist_level,b.fist_tries,b.club_level,b.club_tries,b.sword_level,b.sword_tries,b.axe_level,b.axe_tries,b.distance_level,b.distance_tries,b.shielding_level,b.shielding_tries,b.fishing_level,b.fishing_tries FROM game_character_roots r JOIN game_character_build_state b USING(character_id) LEFT JOIN game_character_progression_state p USING(character_id) WHERE r.world_id=encode($1,'hex')::uuid AND r.lifecycle=1 AND NOT game_account_closure_detached(r.character_id) AND b.vocation<>'none' AND (p.character_id IS NOT NULL OR r.character_revision<>1) AND ($2::text IS NULL OR r.character_id>$2::text::uuid) ORDER BY r.character_id LIMIT $3";
+// Character creation seeds level 1 and no XP at revision one before progression exists.
+pub const CHARACTER_SOURCE_PAGE_SQL: &str = "
+    SELECT uuid_send(r.character_id) AS character_id, r.name,
+           COALESCE(p.level, seed.level) AS level,
+           COALESCE(p.total_experience, seed.total_experience) AS total_experience,
+           b.vocation, b.magic_level, b.mana_spent, b.fist_level, b.fist_tries,
+           b.club_level, b.club_tries, b.sword_level, b.sword_tries, b.axe_level, b.axe_tries,
+           b.distance_level, b.distance_tries, b.shielding_level, b.shielding_tries,
+           b.fishing_level, b.fishing_tries
+    FROM game_character_roots r
+    JOIN game_character_build_state b USING (character_id)
+    LEFT JOIN game_character_progression_state p USING (character_id)
+    LEFT JOIN game_character_creation_progression seed
+        ON seed.character_id = r.character_id AND r.character_revision = 1
+    WHERE r.world_id = encode($1,'hex')::uuid AND r.lifecycle = 1
+      AND NOT game_account_closure_detached(r.character_id) AND b.vocation <> 'none'
+      AND (p.character_id IS NOT NULL OR seed.character_id IS NOT NULL OR r.character_revision <> 1)
+      AND ($2::text IS NULL OR r.character_id > $2::text::uuid)
+    ORDER BY r.character_id LIMIT $3";
 /// One keyset page of the cut's account representatives in AccountId order. Its World range and
 /// order are an index range scan of `game_character_roots_highscore_world_account` (0129).
-pub const ACCOUNT_REPRESENTATIVE_PAGE_SQL: &str = "SELECT DISTINCT ON(r.account_id) r.account_id::text AS account_id,uuid_send(r.character_id) AS character_id,r.name,p.level,COALESCE(b.vocation,'none') AS vocation FROM game_character_roots r JOIN game_character_progression_state p USING(character_id) LEFT JOIN game_character_build_state b USING(character_id) WHERE r.world_id=encode($1,'hex')::uuid AND r.lifecycle=1 AND NOT game_account_closure_detached(r.character_id) AND ($2::text IS NULL OR r.account_id>$2::text::uuid) ORDER BY r.account_id,p.level DESC,r.character_id LIMIT $3";
+pub const ACCOUNT_REPRESENTATIVE_PAGE_SQL: &str = "
+    SELECT DISTINCT ON (r.account_id) r.account_id::text AS account_id,
+           uuid_send(r.character_id) AS character_id, r.name,
+           COALESCE(p.level, seed.level) AS level, COALESCE(b.vocation, 'none') AS vocation
+    FROM game_character_roots r
+    LEFT JOIN game_character_progression_state p USING (character_id)
+    LEFT JOIN game_character_build_state b USING (character_id)
+    LEFT JOIN game_character_creation_progression seed
+        ON seed.character_id = r.character_id AND r.character_revision = 1
+    WHERE r.world_id = encode($1,'hex')::uuid AND r.lifecycle = 1
+      AND NOT game_account_closure_detached(r.character_id)
+      AND COALESCE(p.level, seed.level) IS NOT NULL
+      AND ($2::text IS NULL OR r.account_id > $2::text::uuid)
+    ORDER BY r.account_id, level DESC, r.character_id LIMIT $3";
 
 /// The bounds of one World cut. Production uses [`CutLimits::REGISTERED`]; a fixture may only
 /// tighten them, never pass the registered hard maximums.
@@ -422,7 +452,7 @@ impl DurabilityRoot {
             .iter()
             .position(|f| *f == vocation)
             .ok_or(SnapshotError::InvalidQuery)?;
-        self.try_issue_semantic_pass()?
+        self.issue_ready_semantic_pass().await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_projection(holder, deadline).await?;
@@ -470,7 +500,7 @@ impl DurabilityRoot {
             .iter()
             .position(|candidate| *candidate == vocation)
             .ok_or(SnapshotError::InvalidQuery)? as i32;
-        self.try_issue_semantic_pass()?
+        self.issue_ready_semantic_pass().await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_projection(holder, deadline).await?;
@@ -523,8 +553,8 @@ pub async fn read_source_within(
     let mut after: Option<String> = None;
     loop {
         let wanted = limits.next_page(sources.len())?;
-        // No row means native vocation `none`, excluded. Do not silently drop an eligible
-        // non-none build whose required XP row is missing: fail and retain the prior generation.
+        // An eligible build has saved progression or its committed creation baseline.
+        // An inconsistent eligible row still fails the cut and retains the prior generation.
         let rows = sqlx::query(CHARACTER_SOURCE_PAGE_SQL)
             .bind(world.as_bytes().as_slice())
             .bind(after.as_deref())
@@ -597,9 +627,8 @@ async fn read_extra_sources(
     let mut after: Option<String> = None;
     loop {
         let wanted = limits.next_page(achievements.len())?;
-        // Migration 0009 keeps a bootstrap-only Character (revision one, no progression row)
-        // valid: it has no level to rank, so it never represents its account and never fails
-        // the cut.
+        // Legacy bootstrap-only Characters without a saved level or a creation baseline
+        // have no level to rank and do not represent their account.
         let representatives = sqlx::query(ACCOUNT_REPRESENTATIVE_PAGE_SQL)
             .bind(world.as_bytes().as_slice())
             .bind(after.as_deref())
@@ -1426,35 +1455,63 @@ async fn read_in_transaction(
         .pop()
         .ok_or_else(corrupt)?;
     let id = i64::try_from(snapshot.snapshot_id).map_err(|_| corrupt())?;
-    let start = i64::from(page - 1) * i64::try_from(PAGE_ROWS).map_err(|_| corrupt())?;
-    let end = start + i64::try_from(PAGE_ROWS).map_err(|_| corrupt())?;
+    let width = i64::try_from(PAGE_ROWS).map_err(|_| corrupt())?;
+    let start = i64::from(page - 1) * width;
+    let end = start + width;
     let filter = i16::try_from(filter).map_err(|_| corrupt())?;
-    // docs/reference/tibia-manual/combat.md:263: auctioned Characters leave Drome
-    // leaderboards immediately. Like account detachment, this withdraws captured rows;
-    // it never reranks or fills gaps in a retained snapshot, or changes other categories.
+    // Detachment and Drome withdrawal remove rows from the visible list.
+    // Page positions follow that list, while each row keeps its captured rank.
     let drome = matches!(
         category,
         TIBIADROME_LIFETIME_CATEGORY | PHOSPHORUS_RECORD_CATEGORY | TIBIADROME_ROTATION_CATEGORY
     );
-    let rows = sqlx::query("SELECT uuid_send(character_id) AS character_id,rank,name,vocation,level,value_primary,value_progress FROM game_world_highscore_rows hs WHERE snapshot_id=$1 AND filter=$2 AND NOT game_account_closure_detached(character_id) AND (NOT $5::boolean OR EXISTS(SELECT 1 FROM game_character_roots live WHERE live.character_id=hs.character_id AND live.lifecycle=1)) AND position>$3 AND position<=$4 ORDER BY position LIMIT 50")
-        .bind(id).bind(filter).bind(start).bind(end).bind(drome).fetch_all(&mut **tx).await?
-        .into_iter().map(stored_row).collect::<Result<Vec<_>>>()?;
-    let has_more = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_world_highscore_rows hs WHERE snapshot_id=$1 AND filter=$2 AND NOT game_account_closure_detached(character_id) AND (NOT $4::boolean OR EXISTS(SELECT 1 FROM game_character_roots live WHERE live.character_id=hs.character_id AND live.lifecycle=1)) AND position>$3)")
-        .bind(id).bind(filter).bind(end).bind(drome).fetch_one(&mut **tx).await?;
-    let own = sqlx::query("SELECT position,uuid_send(character_id) AS character_id,rank,name,vocation,level,value_primary,value_progress FROM game_world_highscore_rows hs WHERE snapshot_id=$1 AND filter=$2 AND NOT game_account_closure_detached(character_id) AND (NOT $4::boolean OR EXISTS(SELECT 1 FROM game_character_roots live WHERE live.character_id=hs.character_id AND live.lifecycle=1)) AND character_id=encode($3,'hex')::uuid")
-        .bind(id).bind(filter).bind(character.as_bytes().as_slice()).bind(drome).fetch_optional(&mut **tx).await?
-        ;
-    let own_page = own
-        .as_ref()
-        .map(|row| {
-            let position: i32 = row.try_get("position")?;
-            if !(1..=1000).contains(&position) {
-                return Err(corrupt());
+    let visible = sqlx::query(
+        "WITH visible AS (
+            SELECT character_id,rank,name,vocation,level,value_primary,value_progress,
+                   row_number() OVER (ORDER BY position) AS visible_position
+            FROM game_world_highscore_rows hs
+            WHERE snapshot_id=$1 AND filter=$2
+              AND NOT game_account_closure_detached(character_id)
+              AND (NOT $5::boolean OR EXISTS(
+                  SELECT 1 FROM game_character_roots live
+                  WHERE live.character_id=hs.character_id AND live.lifecycle=1))
+        )
+        SELECT uuid_send(character_id) AS character_id,rank,name,vocation,level,
+               value_primary,value_progress,visible_position,
+               character_id=encode($6,'hex')::uuid AS is_own
+        FROM visible
+        WHERE (visible_position>$3 AND visible_position<=$4+1)
+           OR character_id=encode($6,'hex')::uuid
+        ORDER BY visible_position",
+    )
+    .bind(id)
+    .bind(filter)
+    .bind(start)
+    .bind(end)
+    .bind(drome)
+    .bind(character.as_bytes().as_slice())
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut rows = Vec::new();
+    let mut has_more = false;
+    let mut own_page = None;
+    let mut own_row = None;
+    for row in visible {
+        let position: i64 = row.try_get("visible_position")?;
+        let is_own: bool = row.try_get("is_own")?;
+        let on_page = (start + 1..=end).contains(&position);
+        has_more |= position == end + 1;
+        if is_own || on_page {
+            let row = stored_row(row)?;
+            if is_own {
+                own_page = Some(u32::try_from((position - 1) / width + 1).map_err(|_| corrupt())?);
+                own_row = Some(row.clone());
             }
-            Ok((position as u32 - 1) / PAGE_ROWS as u32 + 1)
-        })
-        .transpose()?;
-    let own_row = own.map(stored_row).transpose()?;
+            if on_page {
+                rows.push(row);
+            }
+        }
+    }
     Ok(SnapshotPage {
         own_page,
         snapshot,

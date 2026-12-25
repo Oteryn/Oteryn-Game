@@ -4,6 +4,8 @@
 //! existing per-creature ledger, so the reward path cannot invent or reroll damage shares.
 
 use super::*;
+use crate::durability::boss_encounter::reward_chest::BOSS_REWARD_CONTRIBUTORS_MAX;
+use oteryn_gameplay_encounter_rules::boss::normalized_contribution_scores;
 use oteryn_gameplay_encounters::bosses::reward_chest::RewardParticipation;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
@@ -23,6 +25,7 @@ pub(in crate::gameplay_transport) struct FrozenBossDeath {
     pub participants: Vec<FrozenBossParticipant>,
     pub reward: Arc<CreatureRewardRow>,
     pub died_at_unix_ms: u64,
+    pub phosphorus_difficulty: Option<([u8; 16], u8)>,
 }
 
 #[derive(Debug, Clone)]
@@ -30,6 +33,8 @@ struct Participant {
     actor: ExactActorRef,
     frozen: FrozenBossParticipant,
     active: bool,
+    // The amount is owned by the damage ledger and is read only at death.
+    dealt_damage: bool,
     received_revision: u64,
 }
 
@@ -37,7 +42,6 @@ struct Participant {
 struct Fight {
     boss: ExactActorRef,
     participants: Vec<Participant>,
-    overflow: bool,
     /// Retained with the real corpse projection after the settlement queue drains.
     frozen: Option<FrozenBossDeath>,
 }
@@ -46,10 +50,6 @@ struct Fight {
 pub(super) struct BossContributions {
     fights: Vec<Fight>,
 }
-
-// The native death owner already bounds a group reward occurrence to fifty principals.
-// Exceeding that boundary refuses the personal settlement, never a prefix of its census.
-const MAX_PARTICIPANTS: usize = 50;
 
 fn reward_boss(runtime: &ChannelRuntimeV1, boss: ExactActorRef) -> bool {
     runtime
@@ -121,7 +121,6 @@ impl BossContributions {
                 self.fights.push(Fight {
                     boss,
                     participants: Vec::new(),
-                    overflow: false,
                     frozen: None,
                 });
                 self.fights.len() - 1
@@ -138,7 +137,7 @@ impl BossContributions {
             .position(|p| p.frozen.character == character)
         {
             Some(index) => index,
-            None if fight.participants.len() < MAX_PARTICIPANTS => {
+            None => {
                 fight.participants.push(Participant {
                     actor,
                     frozen: FrozenBossParticipant {
@@ -152,13 +151,10 @@ impl BossContributions {
                         },
                     },
                     active: true,
+                    dealt_damage: false,
                     received_revision: 0,
                 });
                 fight.participants.len() - 1
-            }
-            None => {
-                fight.overflow = true;
-                return None;
             }
         };
         let participant = &mut fight.participants[index];
@@ -187,9 +183,6 @@ impl BossContributions {
         let fight = self.fights.iter().find(|fight| fight.boss == boss);
         if let Some(death) = fight.and_then(|fight| fight.frozen.as_ref()) {
             return Some(death.participants.clone());
-        }
-        if fight.is_some_and(|fight| fight.overflow) {
-            return None;
         }
         let mut frozen = fight.map_or_else(Vec::new, |fight| {
             fight
@@ -222,10 +215,22 @@ impl BossContributions {
                 });
             }
         }
-        if frozen.len() > MAX_PARTICIPANTS {
-            return None;
-        }
+        frozen.retain(|p| p.contribution.eligible());
         frozen.sort_by_key(|p| p.character);
+        if frozen.len() > BOSS_REWARD_CONTRIBUTORS_MAX {
+            let contributions = frozen.iter().map(|p| p.contribution).collect::<Vec<_>>();
+            let mut ranked = frozen
+                .into_iter()
+                .zip(normalized_contribution_scores(&contributions))
+                .collect::<Vec<_>>();
+            ranked.sort_by_key(|(p, score)| (std::cmp::Reverse(*score), p.character));
+            frozen = ranked
+                .into_iter()
+                .take(BOSS_REWARD_CONTRIBUTORS_MAX)
+                .map(|(p, _)| p)
+                .collect();
+            frozen.sort_by_key(|p| p.character);
+        }
         Some(frozen)
     }
 
@@ -235,6 +240,7 @@ impl BossContributions {
         boss: ExactActorRef,
         shares: &[crate::foundation::RewardDamageShare],
         reward: Arc<CreatureRewardRow>,
+        admit: impl FnMut(&FrozenBossParticipant) -> bool,
     ) -> Option<FrozenBossDeath> {
         if !runtime.retains_corpse_projection(boss) {
             return None;
@@ -251,7 +257,8 @@ impl BossContributions {
         if !reward_boss(runtime, boss) {
             return None;
         }
-        let participants = self.freeze(boss, shares)?;
+        let mut participants = self.freeze(boss, shares)?;
+        participants.retain(admit);
         let died_at_unix_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .ok()
@@ -260,14 +267,15 @@ impl BossContributions {
             participants,
             reward,
             died_at_unix_ms,
+            phosphorus_difficulty: runtime.phosphorus_final_difficulty(boss),
         };
         if let Some(fight) = self.fights.iter_mut().find(|fight| fight.boss == boss) {
+            fight.participants.clear();
             fight.frozen = Some(frozen.clone());
         } else {
             self.fights.push(Fight {
                 boss,
                 participants: Vec::new(),
-                overflow: false,
                 frozen: Some(frozen.clone()),
             });
         }
@@ -282,10 +290,11 @@ impl KillSettlementQueue {
         boss: ExactActorRef,
         shares: &[crate::foundation::RewardDamageShare],
         reward: Arc<CreatureRewardRow>,
+        admit: impl FnMut(&FrozenBossParticipant) -> bool,
     ) -> Option<FrozenBossDeath> {
         self.state()
             .boss_contributions
-            .freeze_death(runtime, boss, shares, reward)
+            .freeze_death(runtime, boss, shares, reward, admit)
     }
 
     /// Called only after the existing owner confirms a new applied outgoing hit.
@@ -296,9 +305,13 @@ impl KillSettlementQueue {
         actor: ExactActorRef,
         session: GameSessionId,
     ) {
-        self.state()
+        if let Some(participant) = self
+            .state()
             .boss_contributions
-            .participant(runtime, boss, actor, session);
+            .participant(runtime, boss, actor, session)
+        {
+            participant.dealt_damage = true;
+        }
     }
 
     /// The AI's current legal target list bounds who is actively in this boss fight.
@@ -321,6 +334,10 @@ impl KillSettlementQueue {
             if fight.frozen.is_some() {
                 return;
             }
+            // Keep scored participants across ticks and refresh visibility for healing.
+            fight.participants.retain(|participant| {
+                participant.dealt_damage || participant.frozen.contribution.eligible()
+            });
             for participant in &mut fight.participants {
                 participant.active = false;
             }

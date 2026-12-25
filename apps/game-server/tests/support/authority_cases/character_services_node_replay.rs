@@ -3,7 +3,7 @@ use super::*;
 use native_admission_source::character_commands::{Decision, Input};
 
 #[path = "../historical_portal_rename.rs"]
-mod historical_portal_rename;
+pub(super) mod historical_portal_rename;
 
 #[test]
 fn character_services_v2_node_replays_receipt_when_security_peer_is_down() -> TestResult {

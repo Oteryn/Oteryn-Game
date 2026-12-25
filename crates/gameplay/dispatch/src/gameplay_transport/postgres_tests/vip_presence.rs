@@ -20,8 +20,12 @@ use std::{future::Future, sync::Arc, time::Duration};
 
 #[path = "vip_presence/wire.rs"]
 mod commands;
+#[path = "vip_presence/login.rs"]
+mod login;
 #[path = "vip_presence/progression.rs"]
 mod progression;
+#[path = "vip_presence/sw2.rs"]
+mod sw2;
 
 #[test]
 fn vip_presence_postgres_cross_node_login_logout_consent_and_privacy() -> TestResult {
@@ -115,24 +119,29 @@ fn vip_presence_postgres_cross_node_login_logout_consent_and_privacy() -> TestRe
                     target.states.chat.install_relay(target_relay.clone());
                     let exercise = async {
                         assert!(!target.states.chat.knows(target_admitted.game_session_id));
-                        // The session-row transition has committed; publication uses the same
-                        // production lifecycle hook even though the target did not select CHAT.
-                        target.vip_presence_publish_target(target_character, true).await;
+                        // Force reconciliation between the admission commit and its relay hint.
+                        owner.states.chat.vip.invalidate();
+                        let reconciled = observe(&owner, admitted, Status::Online).await?;
+                        assert!(!reconciled.entries[0].announce);
+                        // Publish through the production lifecycle hook even without target CHAT.
+                        target.vip_presence_publish_target(target_character, Some(target_admitted.game_session_id)).await;
                         let login = observe(&owner, admitted, Status::Online).await?;
                         assert!(login.entries[0].announce);
                         assert_eq!(login.entries[0].confirmed_for_ms, wire::CONFIRMED_FOR_MS);
+                        target.vip_presence_publish_target(target_character, Some(target_admitted.game_session_id)).await;
+                        assert!(!observe(&owner, admitted, Status::Online).await?.entries[0].announce);
                         let online_rows = h.root.read_current_vip_presence(&authority, &h.node, fence).await?;
                         assert_eq!(online_rows[0].status, Status::Online);
 
                         // Actual target command and committed row: hidden remains offline even
                         // under a matching/adversarial online hint, and cannot announce logout.
                         assert_eq!(commands::fields(&commands::run(&target, &mut target_admitted, 49, &commands::numbered(11, 2)).await?)?["code"], 1);
-                        target.vip_presence_publish_target(target_character, true).await;
+                        target.vip_presence_publish_target(target_character, Some(target_admitted.game_session_id)).await;
                         let hidden = observe(&owner, admitted, Status::Offline).await?;
                         assert!(!hidden.entries[0].announce);
                         assert_eq!(hidden.entries[0].confirmed_for_ms, 0);
                         assert_eq!(commands::fields(&commands::run(&target, &mut target_admitted, 49, &commands::numbered(11, 1)).await?)?["code"], 1);
-                        target.vip_presence_publish_target(target_character, true).await;
+                        target.vip_presence_publish_target(target_character, Some(target_admitted.game_session_id)).await;
                         assert!(!observe(&owner, admitted, Status::Online).await?.entries[0].announce);
 
                         // Stale generations and absent capability cannot read this player's

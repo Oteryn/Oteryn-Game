@@ -6,6 +6,8 @@ use std::time::Duration;
 
 pub(super) struct PendingWalk {
     target: AutoWalkTarget,
+    #[cfg(feature = "qualification-cast-evidence")]
+    command_id: u64,
     // None queues the terminal notice after the command receipt.
     route: Option<AutoWalkRoute>,
     retried: bool,
@@ -122,6 +124,8 @@ pub(super) async fn route<A: FreshAdmissionAuthority>(
                 {
                     session.target_walk = Some(PendingWalk {
                         target,
+                        #[cfg(feature = "qualification-cast-evidence")]
+                        command_id: command.command_id,
                         route,
                         retried: false,
                         due: tokio::time::Instant::now(),
@@ -132,27 +136,31 @@ pub(super) async fn route<A: FreshAdmissionAuthority>(
         }
     })
     .await
-    .map_err(|_| ServeEnd::Disconnected)?;
+    .map_err(|_| command::disconnected("target_move.route.timeout", "elapsed"))?;
     Ok(reply)
 }
 
-pub(super) async fn tick<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
-    stream: &mut S,
-    authority: &A,
-    session: &mut ServeState,
-) -> Result<(), ServeEnd> {
-    let deadline = crate::gameplay_transport::operation_deadline(
-        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
-    );
-    crate::gameplay_transport::within_operation(
-        deadline,
-        tick_with_deadline(stream, authority, session),
-    )
-    .await
-    .map_err(|_| ServeEnd::Disconnected)?
+#[cfg(feature = "qualification-cast-evidence")]
+fn qualification_replan(id: GameSessionId, command_id: u64, sequence: u64, reason: &str) {
+    operator_event(&replan_event(*id.as_bytes(), command_id, sequence, reason));
 }
 
-async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
+#[cfg(any(test, feature = "qualification-cast-evidence"))]
+fn replan_event(session: [u8; 16], command_id: u64, sequence: u64, reason: &str) -> String {
+    format!(
+        "event=qualification_target_replan session={} command_id={command_id} server_sequence={sequence} reason={reason}",
+        super::super::super::format_connection_trace(session)
+    )
+}
+
+#[test]
+fn replan_evidence_keeps_original_command_and_current_sequence() {
+    let line = replan_event([5; 16], 12, 78, "deferred_route");
+    assert!(line.starts_with("event=qualification_target_replan session="));
+    assert!(line.ends_with(" command_id=12 server_sequence=78 reason=deferred_route"));
+}
+
+pub(super) async fn tick<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
     stream: &mut S,
     authority: &A,
     session: &mut ServeState,
@@ -173,12 +181,21 @@ async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
     let actor = session.actor;
     let id = session.admitted.game_session_id;
     let mut stopped = false;
-    let result = tokio::time::timeout(Duration::from_secs(10), async {
+    // The window bounds the holder waits, not the connection: a step that met a busy store is
+    // parked and repeated, so a slow store never ends the session.
+    let deadline = crate::gameplay_transport::operation_deadline(
+        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+    );
+    let walked = tokio::time::timeout(Duration::from_secs(10), async {
         let route = walk.route.as_mut()?;
         if !authority.item_walk_valid(actor, id, route.expected).await {
             return None;
         }
         if matches!(walk.target, AutoWalkTarget::Follow(_)) || route.deferred {
+            #[cfg(feature = "qualification-cast-evidence")]
+            if route.deferred {
+                qualification_replan(id, walk.command_id, session.sequence, "deferred_route");
+            }
             match authority
                 .item_walk_route(actor, id, walk.target.clone())
                 .await
@@ -233,20 +250,59 @@ async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
                 return None;
             }
         };
-        record_actor_step(
-            &mut session.pacer,
-            authority,
-            actor,
-            &session.step_holder,
-            duration,
-        )
-        .await;
+        #[cfg(feature = "qualification-cast-evidence")]
+        if outcome.disposition != StepDisposition::Moved {
+            let target = match walk.target {
+                AutoWalkTarget::Cell(_) => "autowalk",
+                AutoWalkTarget::Follow(_) => "follow",
+                AutoWalkTarget::AdjacentCell(_) => "adjacent_cell",
+                AutoWalkTarget::Item(_) => "item",
+                AutoWalkTarget::Object(_) => "object",
+            };
+            let at = route.expected.position();
+            operator_event(&format!(
+                "event=qualification_target_step_refused session={} command_id={} server_sequence={} target={target} direction={direction:?} from_x={} from_y={} floor={} disposition={:?}",
+                super::super::super::format_connection_trace(*id.as_bytes()),
+                walk.command_id,
+                session.sequence,
+                at.x,
+                at.y,
+                at.floor,
+                outcome.disposition,
+            ));
+        }
+        let pace_from = if matches!(walk.target, AutoWalkTarget::Cell(_))
+            && current.is_some()
+            && !route.steps.is_empty()
+        {
+            // Keep successive cell steps on the deadline that armed this step.
+            walk.due
+        } else {
+            tokio::time::Instant::now()
+        };
+        session.pacer.record(pace_from, duration);
+        authority
+            .record_actor_step_deadline(
+                actor,
+                &session.step_holder,
+                duration.and(session.pacer.next_due()),
+            )
+            .await;
         if let Some(current) = current.filter(|_| outcome.disposition == StepDisposition::Moved) {
             route.expected = current;
             let now = tokio::time::Instant::now();
             walk.schedule(session.pacer.wait_until(now).unwrap_or(now));
             session.target_walk = Some(walk);
         } else if matches!(walk.target, AutoWalkTarget::Follow(_)) {
+            #[cfg(feature = "qualification-cast-evidence")]
+            if outcome.disposition == StepDisposition::Moved {
+                qualification_replan(
+                    id,
+                    walk.command_id,
+                    session.sequence,
+                    "missing_follow_continuation",
+                );
+            }
             // A target can move during equipment/quest reads. Re-path on the next check;
             // the owner snapshot gate prevented this obsolete step from committing.
             walk.due = tokio::time::Instant::now() + Duration::from_millis(100);
@@ -275,11 +331,44 @@ async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
             }
         }
         Some(outcome)
-    })
-    .await
-    .map_err(|_| ServeEnd::Disconnected)?;
+    });
+    let result = crate::durability::with_holder_deadline(deadline, walked)
+        .await
+        .map_err(|_| command::disconnected("target_move.tick.timeout", "elapsed"))?;
     drop(input);
+    // The answer has its own window: the step may have used all of the first one.
+    let deadline = crate::gameplay_transport::operation_deadline(
+        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+    );
+    crate::gameplay_transport::within_operation(
+        deadline,
+        publish_tick(stream, authority, session, result, stopped),
+    )
+    .await
+    .map_err(|_| command::disconnected("target_move.tick.publish_timeout", "elapsed"))?
+}
+
+async fn publish_tick<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+    result: Option<StepOutcome>,
+    stopped: bool,
+) -> Result<(), ServeEnd> {
     if let Some(outcome) = result {
+        if outcome.disposition == StepDisposition::Moved {
+            authority
+                .committed_paced_movement(session.admitted, outcome.moved_to)
+                .await;
+            if authority
+                .pending_activity_switch(session.admitted)
+                .await
+                .map_err(|_| ServeEnd::Disconnected)?
+                .is_some()
+            {
+                return Ok(());
+            }
+        }
         effects::step(stream, authority, session, outcome).await?;
     }
     if stopped {
@@ -301,7 +390,7 @@ async fn no_way<S: AsyncWrite + Unpin>(
         ),
     )
     .await
-    .ok_or(ServeEnd::Disconnected)
+    .ok_or_else(|| command::disconnected("target_move.no_way.emit_notice", "none"))
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

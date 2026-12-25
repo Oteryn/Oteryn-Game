@@ -8,11 +8,15 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
+use tokio::task::JoinSet;
 
 const MIN_ENTROPY_BYTES: usize = 32;
 const MAX_ENTROPY_BYTES: usize = 96;
 const MAX_CALLBACK_QUERY_BYTES: usize = 4096;
 const MAX_CALLBACK_REQUEST_LINE_BYTES: usize = 8192;
+const ACCEPT_ERROR_BACKOFF: Duration = Duration::from_millis(50);
+/// Loopback connections served at once; an accepted connection above the cap is closed unread.
+const MAX_LOOPBACK_CONNECTIONS: usize = 4;
 const CALLBACK_READ_TIMEOUT: Duration = Duration::from_secs(5);
 const CALLBACK_PATH: &str = "/callback";
 
@@ -239,35 +243,55 @@ impl LoopbackRedirect {
         // Raw spawn kept in logging-raw-spawn-baseline.json: client-only crate, and the server is
         // always aborted on return, which the supervisor would report as a cancelled task.
         let server = tokio::spawn(async move {
+            let mut connections = JoinSet::new();
             loop {
+                while connections.try_join_next().is_some() {}
                 let Ok((stream, _peer)) = listener.accept().await else {
+                    tokio::time::sleep(ACCEPT_ERROR_BACKOFF).await;
                     continue;
                 };
-                if let Some(query) = serve_redirect(stream).await {
-                    let _ = sender.send(query).await;
-                    return;
+                // `JoinSet::len` also counts finished tasks that were not joined yet: reap the
+                // connections that ended while this loop waited in `accept`.
+                while connections.try_join_next().is_some() {}
+                if connections.len() >= MAX_LOOPBACK_CONNECTIONS {
+                    drop(stream);
+                    continue;
                 }
+                let sender = sender.clone();
+                connections.spawn(async move {
+                    if let Some(query) = serve_redirect(stream).await {
+                        let _ = sender.try_send(query);
+                    }
+                });
             }
         });
         let result = flow.await_callback(&mut receiver, cancellation).await;
         server.abort();
+        let _ = server.await;
         result
     }
 }
 
 /// Answers one loopback request. Returns the query of a `GET /callback?...` request.
 async fn serve_redirect(mut stream: TcpStream) -> Option<String> {
-    let request_line = tokio::time::timeout(CALLBACK_READ_TIMEOUT, read_request_line(&mut stream))
+    let request = tokio::time::timeout(CALLBACK_READ_TIMEOUT, read_request_line(&mut stream))
         .await
         .ok()
         .flatten();
-    let query = request_line.as_deref().and_then(|line| {
+    let query = request.as_ref().and_then(|(line, _rest)| {
         let target = line.strip_prefix("GET ")?.strip_suffix(" HTTP/1.1")?;
         target
             .strip_prefix(CALLBACK_PATH)?
             .strip_prefix('?')
             .map(str::to_owned)
     });
+    if let Some((_line, rest)) = request {
+        // Answering and closing while the browser is still sending headers resets the
+        // connection: it then sees a broken pipe or a reset instead of the response. The query
+        // is already known, so a head that ends late or never only delays the answer.
+        let _ = tokio::time::timeout(CALLBACK_READ_TIMEOUT, drain_request_head(&mut stream, rest))
+            .await;
+    }
     let (status, body) = if query.is_some() {
         ("200 OK", "Sign-in received. You can return to Oteryn.")
     } else {
@@ -285,7 +309,8 @@ async fn serve_redirect(mut stream: TcpStream) -> Option<String> {
     query
 }
 
-async fn read_request_line(stream: &mut TcpStream) -> Option<String> {
+/// Returns the request line and the bytes read after it.
+async fn read_request_line(stream: &mut TcpStream) -> Option<(String, Vec<u8>)> {
     let mut line = Vec::new();
     let mut chunk = [0_u8; 1024];
     loop {
@@ -295,11 +320,28 @@ async fn read_request_line(stream: &mut TcpStream) -> Option<String> {
         }
         line.extend_from_slice(&chunk[..read]);
         if let Some(end) = line.windows(2).position(|pair| pair == b"\r\n") {
-            line.truncate(end);
-            return String::from_utf8(line).ok();
+            let rest = line.split_off(end);
+            return Some((String::from_utf8(line).ok()?, rest));
         }
         if line.len() > MAX_CALLBACK_REQUEST_LINE_BYTES {
             return None;
+        }
+    }
+}
+
+/// Reads and discards the rest of the request head, starting with `rest` (the bytes from the
+/// request line's CRLF on), until its blank line, the end of the stream or a read error. Only the
+/// last three bytes are kept, so a head of any size is drained.
+async fn drain_request_head(stream: &mut TcpStream, mut rest: Vec<u8>) {
+    let mut chunk = [0_u8; 1024];
+    loop {
+        if rest.windows(4).any(|window| window == b"\r\n\r\n") {
+            return;
+        }
+        rest.drain(..rest.len().saturating_sub(3));
+        match stream.read(&mut chunk).await {
+            Ok(0) | Err(_) => return,
+            Ok(read) => rest.extend_from_slice(&chunk[..read]),
         }
     }
 }
@@ -457,6 +499,210 @@ mod tests {
                 );
             get(&uri, "/callback?code=abc&state=other").await?;
             assert_eq!(waiting.await?, Err(IdentityError::StateMismatch));
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn loopback_redirect_answers_only_after_the_whole_request_head()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()?;
+        runtime.block_on(async {
+            let redirect = LoopbackRedirect::bind().await?;
+            let uri = redirect.redirect_uri();
+            let flow = IdentityFlow::new(StateNonce::new("state-1")?, Duration::from_secs(5));
+            let waiting = tokio::spawn({
+                let flow = flow.clone();
+                async move { redirect.await_code(&flow, CancellationToken::new()).await }
+            });
+            let address = uri
+                .trim_start_matches("http://")
+                .trim_end_matches(CALLBACK_PATH);
+            let mut stream = TcpStream::connect(address).await?;
+            // A browser may send the request line and the headers in separate segments.
+            stream
+                .write_all(b"GET /callback?code=abc&state=state-1 HTTP/1.1\r\n")
+                .await?;
+            let mut early = [0_u8; 1];
+            let early_read =
+                tokio::time::timeout(Duration::from_millis(200), stream.read(&mut early)).await;
+            assert!(
+                early_read.is_err(),
+                "answered before the request head ended"
+            );
+            stream
+                .write_all(format!("host: {address}\r\n\r\n").as_bytes())
+                .await?;
+            let mut response = String::new();
+            stream.read_to_string(&mut response).await?;
+            assert!(response.starts_with("HTTP/1.1 200"));
+            assert_eq!(waiting.await??.expose().expose(), "abc");
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn loopback_redirect_keeps_the_code_for_a_large_or_unfinished_head()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()?;
+        runtime.block_on(async {
+            let cookie = "a".repeat(40 * 1024);
+            for (head_end, code) in [
+                (format!("cookie: {cookie}\r\n\r\n"), "large"),
+                (String::new(), "unfinished"),
+            ] {
+                let redirect = LoopbackRedirect::bind().await?;
+                let uri = redirect.redirect_uri();
+                let flow = IdentityFlow::new(StateNonce::new("state-1")?, Duration::from_secs(5));
+                let waiting = tokio::spawn(async move {
+                    redirect.await_code(&flow, CancellationToken::new()).await
+                });
+                let address = uri
+                    .trim_start_matches("http://")
+                    .trim_end_matches(CALLBACK_PATH);
+                let mut stream = TcpStream::connect(address).await?;
+                stream
+                    .write_all(
+                        format!("GET /callback?code={code}&state=state-1 HTTP/1.1\r\n{head_end}")
+                            .as_bytes(),
+                    )
+                    .await?;
+                // The unfinished head ends with the stream instead of a blank line.
+                stream.shutdown().await?;
+                let mut response = String::new();
+                stream.read_to_string(&mut response).await?;
+                assert!(response.starts_with("HTTP/1.1 200"), "{code}: {response}");
+                assert_eq!(waiting.await??.expose().expose(), code);
+            }
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn loopback_redirect_serves_the_callback_while_a_preconnect_is_idle()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        runtime.block_on(async {
+            let redirect = LoopbackRedirect::bind().await?;
+            let idle = TcpStream::connect(redirect.address).await?;
+            let uri = redirect.redirect_uri();
+            let flow = IdentityFlow::new(StateNonce::new("state-1")?, CALLBACK_READ_TIMEOUT);
+            let waiting =
+                tokio::spawn(
+                    async move { redirect.await_code(&flow, CancellationToken::new()).await },
+                );
+            let response = tokio::time::timeout(
+                Duration::from_secs(2),
+                get(&uri, "/callback?code=abc&state=state-1"),
+            )
+            .await
+            .map_err(|_| "idle preconnect delayed the callback")??;
+            assert!(response.starts_with("HTTP/1.1 200"));
+            assert_eq!(waiting.await??.expose().expose(), "abc");
+            drop(idle);
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn loopback_redirect_closes_connections_above_the_cap_unread()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        runtime.block_on(async {
+            let redirect = LoopbackRedirect::bind().await?;
+            let address = redirect.address;
+            let flow = IdentityFlow::new(StateNonce::new("state-1")?, Duration::from_secs(3600));
+            let waiting =
+                tokio::spawn(
+                    async move { redirect.await_code(&flow, CancellationToken::new()).await },
+                );
+            let mut idle = Vec::new();
+            for _ in 0..MAX_LOOPBACK_CONNECTIONS {
+                idle.push(TcpStream::connect(address).await?);
+                tokio::task::yield_now().await;
+            }
+            let mut over = TcpStream::connect(address).await?;
+            let mut response = Vec::new();
+            over.read_to_end(&mut response).await?;
+            assert!(
+                response.is_empty(),
+                "the connection above the cap was served"
+            );
+            drop(idle);
+            let uri = format!("http://{address}{CALLBACK_PATH}");
+            let response = get(&uri, "/callback?code=abc&state=state-1").await?;
+            assert!(response.starts_with("HTTP/1.1 200"));
+            assert_eq!(waiting.await??.expose().expose(), "abc");
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn loopback_redirect_serves_the_callback_after_capped_preconnects_close()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        runtime.block_on(async {
+            let redirect = LoopbackRedirect::bind().await?;
+            let address = redirect.address;
+            let flow = IdentityFlow::new(StateNonce::new("state-1")?, Duration::from_secs(3600));
+            let waiting =
+                tokio::spawn(
+                    async move { redirect.await_code(&flow, CancellationToken::new()).await },
+                );
+            let mut idle = Vec::new();
+            for _ in 0..MAX_LOOPBACK_CONNECTIONS {
+                idle.push(TcpStream::connect(address).await?);
+                tokio::task::yield_now().await;
+            }
+            // Every preconnect closes and its task finishes while the loop waits in `accept`.
+            drop(idle);
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let uri = format!("http://{address}{CALLBACK_PATH}");
+            let response = get(&uri, "/callback?code=abc&state=state-1").await?;
+            assert!(response.starts_with("HTTP/1.1 200"), "{response:?}");
+            assert_eq!(waiting.await??.expose().expose(), "abc");
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn loopback_redirect_times_out_draining_a_head_when_the_client_stays_open()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .start_paused(true)
+            .build()?;
+        runtime.block_on(async {
+            let redirect = LoopbackRedirect::bind().await?;
+            let mut stream = TcpStream::connect(redirect.address).await?;
+            let flow = IdentityFlow::new(StateNonce::new("state-1")?, CALLBACK_READ_TIMEOUT * 2);
+            let waiting =
+                tokio::spawn(
+                    async move { redirect.await_code(&flow, CancellationToken::new()).await },
+                );
+            let started = tokio::time::Instant::now();
+            stream
+                .write_all(b"GET /callback?code=abc&state=state-1 HTTP/1.1\r\nhost: localhost\r\n")
+                .await?;
+            let mut response = String::new();
+            tokio::time::timeout(
+                CALLBACK_READ_TIMEOUT * 2,
+                stream.read_to_string(&mut response),
+            )
+            .await??;
+            assert!(started.elapsed() >= CALLBACK_READ_TIMEOUT);
+            assert!(response.starts_with("HTTP/1.1 200"));
+            assert_eq!(waiting.await??.expose().expose(), "abc");
             Ok(())
         })
     }

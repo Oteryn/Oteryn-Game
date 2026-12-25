@@ -36,9 +36,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !self.ensure_source_map_initialized().await {
             return Ok(None);
         }
-        // Ground is read without the Channel lock, then all movement/search facts are cut
-        // under that lock. The eventual action independently revalidates the source.
-        let ground = if let Some(map) = self.bundle_map() {
+        // Authored doors are fixed placements with their own live owner. Their route
+        // must not wait for the separate inventory Ground projection.
+        let map = self.bundle_map();
+        let resolve_ground = match &target {
+            AutoWalkTarget::Item(key) => !matches!(key, item_view::ItemKey::Entity(_)),
+            AutoWalkTarget::Object(target) => !map.is_some_and(|map| {
+                world_map::placement_key_for_target(map.overlay.base().digest(), target)
+                    .is_ok_and(|key| map.facts.doors().contains(key))
+            }),
+            _ => false,
+        };
+        let ground = if resolve_ground && let Some(map) = map {
             let index = {
                 let runtime = self.runtime.lock().await;
                 item_ref_admission::pinned_index(&runtime, self.active_generation)
@@ -98,7 +107,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let other = census
                     .players
                     .iter()
-                    .find(|p| named(p.actor, p.generation))
+                    .find(|p| {
+                        named(p.actor, p.generation)
+                            && !states.player_hidden_from(
+                                &runtime,
+                                actor,
+                                p.actor,
+                                self.owner_now(),
+                            )
+                    })
                     .map(|p| p.actor)
                     .or_else(|| {
                         census
@@ -261,7 +278,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             states: &self.states,
             session,
         };
-        let occupancy = PathOccupancy::current(&runtime);
+        let occupancy = PathOccupancy::around(&runtime, expected.position(), CHASE_SEARCH_DISTANCE);
         if explicit
             && (expected.position().floor != position.floor
                 || chebyshev(expected.position(), position) > i64::from(CHASE_SEARCH_DISTANCE))
@@ -371,7 +388,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Option<MovementPositionSnapshot>,
     ) {
         let (outcome, duration) = self
-            .tutorial_paced_step_from(actor, session, direction, Some(expected), follow)
+            .tutorial_paced_step_from(
+                actor,
+                session,
+                direction,
+                Some(expected),
+                follow.map(|(target, at)| MovementWitness::Follow(target, at)),
+            )
             .await;
         let mut runtime = self.runtime.lock().await;
         let current = runtime

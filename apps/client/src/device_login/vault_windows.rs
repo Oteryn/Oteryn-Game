@@ -25,13 +25,15 @@ impl Vault for WindowsVault {
                 Err("OS vault read failed".into())
             };
         }
-        // SAFETY: success guarantees a valid CREDENTIALW allocation until CredFree.
+        if credential.is_null() {
+            return Err("Invalid OS vault credential".into());
+        }
+        // SAFETY: success and a non-null result guarantee a valid CREDENTIALW until CredFree.
         unsafe {
             let c = &*credential;
-            let bytes = if c.CredentialBlobSize == 0
-                || c.CredentialBlobSize > 1024
-                || c.CredentialBlob.is_null()
-            {
+            let bytes = if c.CredentialBlobSize == 0 || c.CredentialBlobSize > 1024 {
+                Err(super::INVALID_BLOB.into())
+            } else if c.CredentialBlob.is_null() {
                 Err("Invalid OS vault credential".into())
             } else {
                 Ok(Some(

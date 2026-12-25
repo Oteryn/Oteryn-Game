@@ -18,7 +18,7 @@ import reward_claim_variant_migration as migration
 PROFILE = 'authored_variant_v1'
 SCHEMA = 'OTERYN_REWARD_CLAIM_VARIANT_SHARD/v1'
 # Refreshed only by tools/content-migration/refresh_reward_stack_weight_proof.py.
-STACK_NORMALIZATION_PROOF_SHA256 = '913a53658ce1bd288d1d24b295b2e8ef6ef3c983ff04f349a823233504cd0954'
+STACK_NORMALIZATION_PROOF_SHA256 = '537bdfe26f2b3b3e6bb608bb7ddbcb5cac9a14252e16695e3e3e2c86d0cbfb1e'
 
 
 def canonical_schema(root):
@@ -49,6 +49,7 @@ def canonical_schema(root):
                     'achievement_grant': {'$ref': 'oteryn:schema/reward-claim-source-migration-packet/v1#/properties/records/items/properties/achievement_grants/items/properties/grant_request'}}}},
         'data_holds': {'type': 'array', 'items': {'type': 'object'}},
         'source_variant': {'$ref': 'oteryn:schema/reward-claim-source-migration-packet/v1#/properties/records/items'}}
+    props['claim']['properties']['requires_premium'] = {'type': 'boolean'}
     props['native_contents'] = {
         'type': 'object', 'additionalProperties': False,
         'required': ['schema', 'revision', 'source_sha256', 'placements'],
@@ -248,6 +249,12 @@ def derive_definitions(packet, items, stack_problem, root=Path(__file__).resolve
                            or container_native.derive(definition, claim_items, stack_problem))
         if native_contents is not None:
             definition['native_contents'] = native_contents
+            if definition['identity']['key'] == 'oteryn:reward-claim.quest.u8_6.an_interest_in_botany.botany_almanach':
+                # The donor projection retains the original once-only recipe.
+                # BR wiki revision 428720 documents a seven-day replacement.
+                definition['claim']['repeat'] = {'kind': 'cooldown', 'hours': 7 * 24}
+        if marker == 'quest.u8_1.strong_potions.reward':
+            definition['claim']['requires_premium'] = True
         key = definition['identity']['key']
         if key in identities:
             raise ValueError('canonical variant identity collision')

@@ -7,6 +7,7 @@ pub struct HouseAclQuery {
     pub house: HouseId,
     pub list: HouseManagementList,
     pub include_guild_selectors: bool,
+    pub acl_rules: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,6 +15,7 @@ pub struct HouseAclView {
     pub revision: u64,
     pub members: Vec<[u8; 16]>,
     pub guild_selectors: Option<Vec<String>>,
+    pub rules: Option<oteryn_protocol_oteryn::house::HouseAclRules>,
 }
 impl DurabilityRoot {
     pub async fn read_house_acl(
@@ -28,6 +30,7 @@ impl DurabilityRoot {
             house,
             list,
             include_guild_selectors,
+            acl_rules,
         } = query;
         if house.world_id() != fence.runtime_scope.world_id() || content_digest == [0; 32] {
             return Err(HouseManagementError::Rejected);
@@ -37,7 +40,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| HouseManagementError::Rejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
@@ -80,7 +83,7 @@ impl DurabilityRoot {
                      JOIN game_guilds g ON g.guild_id=rule.guild AND g.world_id=a.world_id AND g.state IN(1,2)
                      LEFT JOIN game_guild_ranks r ON r.guild_id=g.guild_id AND r.level=rule.rank
                        AND r.house_acl_identity=rule.identity
-                     WHERE a.world_id=encode($1,'hex')::uuid AND a.house_key=$2 AND a.list_key=$3
+                     WHERE NOT a.ordered_rules AND a.world_id=encode($1,'hex')::uuid AND a.house_key=$2 AND a.list_key=$3
                        AND a.ownership_generation=$4::text::numeric
                        AND (rule.rank IS NULL OR r.level IS NOT NULL)",
                 )
@@ -112,7 +115,13 @@ impl DurabilityRoot {
             } else {
                 None
             };
+            let rules = if acl_rules {
+                let (lines,ordered): (Vec<String>,bool) = sqlx::query_as("SELECT lines,ordered FROM game_house_acl_text(encode($1,'hex')::uuid,$2,$3)")
+                    .bind(&world).bind(key).bind(&list_key).fetch_optional(&mut *tx).await?.unwrap_or_default();
+                Some(oteryn_protocol_oteryn::house::HouseAclRules { lines, ordered })
+            } else { None };
             Ok(Ok(HouseAclView {
+                rules,
                 revision: numeric_u64(&property, "acl_revision")?,
                 members,
                 guild_selectors,

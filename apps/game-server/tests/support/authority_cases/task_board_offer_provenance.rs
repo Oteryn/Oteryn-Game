@@ -1,6 +1,9 @@
 //! The fenced Task Board writer keeps offer provenance in the JSON board.
 use crate::bestiary_postgres_harness as f;
 use oteryn_gameplay_durability::durability::{
+    character_build::{
+        BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
+    },
     quest_state::QuestCause,
     task_board::{TaskBoardCatalogue, TaskBoardCommand},
 };
@@ -8,6 +11,7 @@ use oteryn_gameplay_entities::{CommandId, CommandRef};
 use oteryn_gameplay_quests::quest::task_board::full::{
     TaskBoardAction, TaskBoardCreature, TaskBoardData,
 };
+use oteryn_gameplay_spell::spell::mana_training::CompiledTrainingFormula;
 use std::sync::Arc;
 
 #[test]
@@ -61,7 +65,31 @@ async fn exercise(h: &f::Harness) -> f::TestResult {
         .open_character_authority(&seal)
         .await
         .map_err(f::debug)?;
-    let mut revision = 1;
+    // The Daily Bounty is refused without a vocation (Crystal game.cpp:9995-9998).
+    // Choose it through the real build writer so its receipt matches the build state.
+    let formula = CompiledTrainingFormula::from_profile(
+        include_bytes!("../../../../../tools/content-schema/native-gameplay/build-training.json"),
+        "content-1",
+    )
+    .map_err(f::debug)?;
+    let build = DurableBuildState::default();
+    h.root
+        .commit_character_build(
+            &authority,
+            &h.node,
+            f::fence(1)?,
+            BuildChangeRequest {
+                occurrence: BuildOccurrence::from_bytes(f::id(30)).map_err(f::debug)?,
+                cause: BuildCause::VocationChoice,
+                after: convert_vocation(&formula, &build, "knight").map_err(f::debug)?,
+                before: build,
+                pruned_stance: None,
+            },
+            &formula,
+        )
+        .await
+        .map_err(f::debug)?;
+    let mut revision: u64 = h.root_revision().await?.parse()?;
     let mut expected = None;
     for (ordinal, action) in [
         TaskBoardAction::ClaimDailyBountyToken,
@@ -86,7 +114,6 @@ async fn exercise(h: &f::Harness) -> f::TestResult {
                     cause: QuestCause::Command(CommandRef::new(fence.game_session_id, id)),
                     action,
                     payload_binding: vec![ordinal as u8],
-                    fee_change: None,
                 },
                 Arc::clone(&catalogue),
                 None,

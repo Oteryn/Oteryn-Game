@@ -73,6 +73,7 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
     let all = DailyWorldChanges::roll(7, 6, 13, |_| 0);
     let mut ready = 0;
     let mut qualified = 0;
+    let mut contribution_services = 0;
     for entry in entries {
         let key = entry["key"].as_str().ok_or("key")?;
         assert!(keys.insert(key));
@@ -84,6 +85,16 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
         } else if entry["status"] == "QUALIFIED" {
             qualified += 1;
             assert!(entry["binding"].is_object(), "{key}");
+            if entry["trigger"]["kind"] == "shared_item_contribution" {
+                assert!(
+                    oteryn_gameplay_world_change::owner::contribution_bindings()
+                        .iter()
+                        .any(|(change, _)| change == key)
+                );
+                assert!(!is_active(&all, key));
+                contribution_services += 1;
+                continue;
+            }
             let mut active = all;
             if let Some(kind) = oteryn_gameplay_world_change::counter::CounterKind::from_key(key) {
                 use oteryn_gameplay_world_change::counter::CounterKind as K;
@@ -92,9 +103,28 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
                     K::Overhunting => 2,
                     _ => 1,
                 };
+                // Thornfire is projected from its committed reset selection.
+                if kind == K::Thornfire {
+                    active.thornfire_stage = oteryn_gameplay_world_change::phase::BURNING;
+                }
+            }
+            if entry["binding"]["kind"] == "timed_hatch" {
+                let start = &entry["binding"]["timed_hatch"]["start"];
+                let month = u8::try_from(start[0].as_u64().ok_or("start month")?)?;
+                let day = u8::try_from(start[1].as_u64().ok_or("start day")?)?;
+                assert!(!is_active(&active, key), "{key} outside season");
+                active = DailyWorldChanges::roll(7, month, day, |_| 0);
+            }
+            if key == "swamp_fever" {
+                active.swamp_fever =
+                    Some(oteryn_gameplay_world_change::owner::ContributionPhase::BelowThreshold);
             }
             if key == "stampede" {
                 assert_eq!(entry["binding"]["raid_key"], "raid:porthope.stampede");
+            }
+            if key == "twisted_waters" {
+                assert!(!is_active(&active, key));
+                active.lake_state = oteryn_gameplay_world_change::contribution::LakeState::Dirty;
             }
             assert!(is_active(&active, key), "{key}");
         } else {
@@ -106,8 +136,11 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
             }
         }
     }
-    assert_eq!((ready, qualified), (0, 12));
-    assert_eq!(entries.len(), 43);
+    // READY: train 3's world change plus nomads and the mummy's curse. QUALIFIED: the
+    // staging 12, train 3's additions and one each from the q115 wagons poacher_caves,
+    // roshamuul, spirit_grounds, spring_into_life, thornfire and twisted_waters.
+    assert_eq!((ready, qualified, contribution_services), (3, 24, 1));
+    assert_eq!(entries.len(), 45);
     for key in [
         "river_runs_deep",
         "spider_nest",
@@ -159,9 +192,9 @@ fn worldchg_selection_replays_and_snapshot_retains_the_committed_epoch()
     assert_eq!(select(7), select(7));
     let bytes = serde_json::to_vec(&select(7))?;
     let mut immutable = select(7);
-    immutable.counter_stages = [0; 8];
-    immutable.counter_generations = [0; 8];
-    immutable.counter_progress = [[0; 3]; 8];
+    immutable.counter_stages = [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT];
+    immutable.counter_generations = [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT];
+    immutable.counter_progress = [[0; 3]; oteryn_gameplay_world_change::counter::COUNTER_COUNT];
     // The current phase projection is read separately from its durable owner.
     assert_eq!(
         serde_json::from_slice::<DailyWorldChanges>(&bytes)?,
@@ -184,7 +217,12 @@ fn worldchg_authored_candidate_probabilities_control_selection() {
                 voice_percent: percent,
                 trader_percent: percent,
                 fire_earth_permille: 199,
+                fury_gate_permille: 0,
+                river_permille: 0,
+                nomads_permille: 0,
                 stampede_permille: u16::from(percent) * 10,
+                noodles_permille: 92,
+                down_the_drain_permille: 307,
             },
             |_| u64::MAX,
         )
@@ -213,7 +251,12 @@ fn worldchg_stampede_uses_accepted_daily_gate_and_preserves_legacy_snapshots()
                 voice_percent: 0,
                 trader_percent: 0,
                 fire_earth_permille: 199,
+                fury_gate_permille: 0,
+                river_permille: 0,
+                nomads_permille: 0,
                 stampede_permille: 125,
+                noodles_permille: 92,
+                down_the_drain_permille: 307,
             },
             |purpose| {
                 if purpose == "stampede" {

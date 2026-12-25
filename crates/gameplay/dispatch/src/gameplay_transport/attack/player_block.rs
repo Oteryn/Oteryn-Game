@@ -14,7 +14,9 @@ use crate::foundation::owner_timer::SemanticTimeMicros as OwnerTime;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 use crate::spell::mana_training::CompiledTrainingFormula;
 use oteryn_gameplay_combat_rules::attack::formulas::DefenceSource;
-use oteryn_gameplay_combat_rules::resolution::player_defence::player_defence_bounds;
+use oteryn_gameplay_combat_rules::resolution::player_defence::{
+    HandDefence, player_defence_bounds,
+};
 use oteryn_gameplay_progression::hit_training::SkillFamily;
 
 pub(in crate::gameplay_transport) struct IncomingCharm<'a> {
@@ -64,6 +66,112 @@ impl ChannelAttackStates {
                 .swung_within_interval(now, constants.attack_interval_micros()),
         ))
     }
+}
+
+/// Defence is calculated before the harm transaction. Its debit belongs to the committed hit.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::gameplay_transport) struct PvpBlock {
+    pub(super) bounds: Option<(u32, u32)>,
+    session: GameSessionId,
+    before: Option<BlockBudget>,
+    budget: BlockBudget,
+    now: SemanticTimeMicros,
+    shield: Option<bool>,
+}
+
+impl ChannelAttackStates {
+    pub(super) fn preview_pvp_block(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        target: ExactActorRef,
+        session: GameSessionId,
+        now: SemanticTimeMicros,
+    ) -> Option<PvpBlock> {
+        let constants = AttackConstants::checked_in()?;
+        let (hand, skill) = defence_inputs(states, runtime, target, session, now, constants)?;
+        let entry = self.entry(runtime, target, session)?;
+        let before = entry.defence_blocks;
+        let mut budget = before.unwrap_or_else(|| BlockBudget::settled(&constants.block, now));
+        let shield = budget
+            .try_block(&constants.block, now)
+            .then_some(hand.source == DefenceSource::Shield);
+        let bounds = shield.and_then(|_| {
+            player_defence_bounds(
+                constants,
+                hand,
+                skill,
+                FightMode::Offensive,
+                entry
+                    .state
+                    .swung_within_interval(now, constants.attack_interval_micros()),
+            )
+        });
+        Some(PvpBlock {
+            bounds,
+            session,
+            before,
+            budget,
+            now,
+            shield,
+        })
+    }
+
+    #[cfg(test)]
+    pub(in crate::gameplay_transport) fn player_blocks(
+        &self,
+        target: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<u8> {
+        self.entries
+            .get(self.index(target, session)?)?
+            .defence_blocks
+            .map(|budget| budget.blocks())
+    }
+
+    pub(super) fn commit_pvp_block(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        target: ExactActorRef,
+        block: PvpBlock,
+    ) -> Option<(GameSessionId, bool)> {
+        let constants = AttackConstants::checked_in()?;
+        let entry = self.entry(runtime, target, block.session)?;
+        if entry.defence_blocks == block.before {
+            entry.defence_blocks = Some(block.budget);
+        } else if block.shield.is_some()
+            && let Some(budget) = &mut entry.defence_blocks
+        {
+            // A reconciled commit can follow another defence. Preserve that hit's budget.
+            budget.try_block(&constants.block, block.now);
+        }
+        block.shield.map(|shield| (block.session, shield))
+    }
+}
+
+fn defence_inputs(
+    states: &ChannelSpellStates,
+    runtime: &ChannelRuntimeV1,
+    target: ExactActorRef,
+    session: GameSessionId,
+    now: SemanticTimeMicros,
+    constants: &AttackConstants,
+) -> Option<(HandDefence, u32)> {
+    let state = states.get(runtime, target, session)?;
+    let hand = state.equipped_defence()?;
+    let skill = match hand.skill_index {
+        Some(index) => state
+            .swing_skills(index, now.get())?
+            .map_or(constants.starting_skill, |skills| skills.attack),
+        None => 0,
+    };
+    let bonus = state.wheel_battle_instinct(runtime, target, now.get())?;
+    let skill = skill.checked_add(match hand.skill_index {
+        Some(1..=3) => bonus.melee,
+        Some(5) => bonus.shielding,
+        _ => 0,
+    })?;
+    Some((hand, skill))
 }
 
 /// The vitals a monster bite reaches with the player's defence: the spell states' vitals and
@@ -446,20 +554,14 @@ impl CreatureBiteVitals for PlayerBiteVitals<'_> {
         now: OwnerTime,
     ) -> Option<(u32, u32)> {
         let constants = AttackConstants::checked_in()?;
-        let state = self.states.get(runtime, target, target_session)?;
-        let hand = state.equipped_defence()?;
-        let skill = match hand.skill_index {
-            Some(index) => state
-                .swing_skills(index, now.get())?
-                .map_or(constants.starting_skill, |skills| skills.attack),
-            None => 0,
-        };
-        let bonus = state.wheel_battle_instinct(runtime, target, now.get())?;
-        let skill = skill.checked_add(match hand.skill_index {
-            Some(1..=3) => bonus.melee,
-            Some(5) => bonus.shielding,
-            _ => 0,
-        })?;
+        let (hand, skill) = defence_inputs(
+            self.states,
+            runtime,
+            target,
+            target_session,
+            SemanticTimeMicros::from_micros(now.get()),
+            constants,
+        )?;
         let (mode, swung) = self.attack.take_player_block(
             runtime,
             target,
@@ -480,5 +582,168 @@ impl CreatureBiteVitals for PlayerBiteVitals<'_> {
             self.trained,
         );
         player_defence_bounds(constants, hand, skill, mode, swung)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ability::AiAbilityAdapter;
+    use crate::ability::creature_bite::{
+        CreatureBiteDefinition, CreatureBiteLedger, ReentryProtection, commit_ai_bite,
+    };
+    use crate::durability::character_equipment::{EquipmentSnapshot, EquippedItem};
+    use crate::durability::item_mint::TypedDefinitionRef;
+    use crate::gameplay_transport::actor_spell::tests::{FACTS, runtime_with_player};
+    use crate::gameplay_transport::equipment_move::equipment_effects_owner::equipped_offence;
+    use oteryn_simulation_determinism::deterministic_decision_u64;
+    use sha2::{Digest, Sha256};
+
+    #[test]
+    fn global_ruse_amplification_negates_a_bite_before_damage() -> Result<(), String> {
+        bite_cases(&[
+            (6, 3, 378, 410, 0),
+            (6, 0, 378, 410, 10),
+            (0, 3, 378, 410, 10),
+        ])
+    }
+
+    #[test]
+    fn global_ruse_tier_one_and_two_dodge_at_the_documented_thresholds() -> Result<(), String> {
+        // Draws in the last basis point below and the first above each documented rate.
+        bite_cases(&[
+            (1, 0, 49, 50, 0),
+            (1, 0, 50, 51, 10),
+            (2, 0, 102, 103, 0),
+            (2, 0, 103, 104, 10),
+        ])
+    }
+
+    fn bite_cases(cases: &'static [(u8, u8, u128, u128, u32)]) -> Result<(), String> {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(move || bite_scenario(cases))
+            .map_err(|error| error.to_string())?
+            .join()
+            .map_err(|_| "Ruse scenario thread panicked".to_string())?
+    }
+
+    fn bite_scenario(cases: &[(u8, u8, u128, u128, u32)]) -> Result<(), String> {
+        let (mut runtime, target, session) = runtime_with_player(179);
+        let position = |x| MovementLocalPosition { x, y: 10, floor: 7 };
+        runtime
+            .initialize_movement_test_position(target, position(10))
+            .map_err(|error| format!("{error:?}"))?;
+        let creature = runtime
+            .admit_test_creature(position(11))
+            .map_err(|error| format!("{error:?}"))?;
+        let creature_id: String = creature
+            .placement_identity()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let root = GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
+        let (controller, _) =
+            crate::content::native_gameplay::test_support::activated_with_loot_tables(
+                runtime.binding().world_id(),
+                None,
+            );
+        let native = controller
+            .active()
+            .and_then(|active| active.native_gameplay())
+            .ok_or("native gameplay")?;
+        for (index, &(armor_tier, boots_tier, low, high, expected)) in cases.iter().enumerate() {
+            let sequence = (1..200_000)
+                .find(|sequence| {
+                    let occurrence = format!("ai-bite:{creature_id}:{sequence}");
+                    let hash = Sha256::new()
+                        .chain_update(target.placement_identity())
+                        .chain_update(occurrence)
+                        .finalize();
+                    let mut id = [0; 16];
+                    id.copy_from_slice(&hash[..16]);
+                    deterministic_decision_u64(
+                        &root,
+                        DecisionOccurrenceId::from_bytes(id),
+                        "forge.ruse",
+                        0,
+                    )
+                    .is_ok_and(|draw| {
+                        ((low << 64)..(high << 64)).contains(&(u128::from(draw) * 10_000))
+                    })
+                })
+                .ok_or("bite sequence at the documented Ruse threshold")?;
+            let now = SemanticTimeMicros::from_micros(index as u64 * 2_000_000);
+            let mut states = ChannelSpellStates::default();
+            states
+                .initialize(&runtime, target, session, FACTS, (0, 0), now)
+                .ok_or("initialize player")?;
+            states
+                .get_mut(&runtime, target, session)
+                .ok_or("current player")?
+                .install_equipped_offence(
+                    equipped_offence(
+                        &EquipmentSnapshot {
+                            character: *session.as_bytes(),
+                            content_digest: native.source_digest(),
+                            character_revision: 1,
+                            revision: 1,
+                            combat_mode: None,
+                            items: [(2, "i3394", armor_tier), (4, "i3246", boots_tier)]
+                                .into_iter()
+                                .filter(|(_, _, tier)| *tier > 0)
+                                .map(|(slot, key, tier)| EquippedItem {
+                                    wear: None,
+                                    slot,
+                                    tier,
+                                    item_instance_id: [slot; 16],
+                                    quantity: 1,
+                                    state_revision: 1,
+                                    definition: TypedDefinitionRef {
+                                        family: "Item".into(),
+                                        production_key: format!("oteryn:item.tibia.{key}"),
+                                        revision_ref: "definition-r1".into(),
+                                    },
+                                })
+                                .collect(),
+                        },
+                        native,
+                    )
+                    .ok_or("qualified worn gear")?,
+                );
+            let hit = commit_ai_bite(
+                &mut CreatureBiteLedger::default(),
+                &mut runtime,
+                &mut PlayerBiteVitals {
+                    quest_sessions: None,
+                    charm: None,
+                    conditions: None,
+                    states: &mut states,
+                    attack: &mut ChannelAttackStates::default(),
+                    formula: None,
+                    trained: &mut Vec::new(),
+                },
+                AiAbilityAdapter::bite(creature, sequence, target, session, 0, 0),
+                CreatureBiteDefinition::new(2_000_000, 10).ok_or("bite definition")?,
+                RevisionSet::new(
+                    "ruleset:ai-v1",
+                    "content:1",
+                    "world:ai-v1",
+                    "formula:bite-v1",
+                    "simulation:v1",
+                )
+                .map_err(|error| format!("{error:?}"))?,
+                ReentryProtection {
+                    protected_until: None,
+                },
+                OwnerTime::from_micros(now.get()),
+            )
+            .map_err(|error| format!("{error:?}"))?;
+            assert_eq!(
+                hit.damage.applied, expected,
+                "armor tier {armor_tier}, boots tier {boots_tier}"
+            );
+        }
+        Ok(())
     }
 }

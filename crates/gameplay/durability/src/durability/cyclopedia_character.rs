@@ -53,18 +53,20 @@ pub(super) async fn character_visible(
 
 impl DurabilityRoot {
     /// Re-prove the current session and target visibility before releasing a retained reply.
+    /// A profile reply (`profile`) re-proves the profile rule, which also admits friends.
     pub async fn authorize_retained_reply(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
         viewer_fence: CurrentCharacterItemFence,
         target: Option<CharacterId>,
+        profile: bool,
         badges: &[oteryn_protocol_oteryn::cyclopedia_character::Badge],
     ) -> Result<bool, CharacterAuthorityError> {
         let badges: Vec<i16> = badges.iter().map(|badge| i16::from(badge.id())).collect();
         let recovery = authority.record_for(self)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
@@ -73,7 +75,12 @@ impl DurabilityRoot {
             }
             let allowed = match target {
                 Some(target) => {
-                    if !character_visible(&mut tx, viewer_fence.character_id, target).await? {
+                    let visible = if profile {
+                        profile::profile_visible(&mut tx, viewer_fence.character_id, target).await?
+                    } else {
+                        character_visible(&mut tx, viewer_fence.character_id, target).await?
+                    };
+                    if !visible {
                         false
                     } else if badges.is_empty() || target == viewer_fence.character_id {
                         true
@@ -91,19 +98,23 @@ impl DurabilityRoot {
 }
 
 
-const GENERAL_STATS_SQL: &str = "SELECT p.level,p.total_experience,b.magic_level,b.fist_level,b.club_level,b.sword_level,b.axe_level,b.distance_level,b.shielding_level,b.fishing_level,b.stamina_minutes,b.offline_pool_s,b.vocation,l.health,l.mana \
+const GENERAL_STATS_SQL: &str = "SELECT p.level,p.total_experience,b.magic_level,b.fist_level,b.club_level,b.sword_level,b.axe_level,b.distance_level,b.shielding_level,b.fishing_level,b.stamina_minutes,b.offline_pool_s,b.vocation,l.health,l.mana, \
+ EXISTS (SELECT 1 FROM game_character_promotions WHERE character_id=p.character_id) AS promoted \
  FROM game_character_progression_state p JOIN game_character_build_state b ON b.character_id=p.character_id \
  LEFT JOIN game_character_last_positions l ON l.character_id=p.character_id WHERE p.character_id=encode($1,'hex')::uuid";
 
 /// Deaths in the history window, newest first. `killer` is the captured final blow (ordinal 0
 /// when its kind matches the death classification), and `most_damage` is the captured top damage
-/// dealer. Unjustified points and guild war frags supply the name-ordered PvP cause list.
+/// dealer. Unjustified points and guild war frags supply the name-ordered PvP cause list; the
+/// captured final blow and top dealer follow when the list does not hold that source yet.
 const DEATHS_SQL: &str = "SELECT d.committed_at,d.level_before, \
  COALESCE(k.name,'') AS killer, COALESCE(m.name,'') AS most_damage, \
- COALESCE(k.ordinal=m.ordinal,false) AS same_source, \
  EXISTS(SELECT 1 FROM game_character_unjustified_points u WHERE u.death_occurrence_id=d.death_occurrence_id) AS unjustified, \
- ARRAY(SELECT r.name FROM (SELECT u.character_id AS killer FROM game_character_unjustified_points u WHERE u.death_occurrence_id=d.death_occurrence_id \
-   UNION SELECT f.killer_character_id FROM game_guild_war_frags f WHERE f.death_occurrence_id=d.death_occurrence_id) k JOIN game_character_roots r ON r.character_id=k.killer ORDER BY r.name) AS killers \
+ ARRAY(WITH pvp AS MATERIALIZED (SELECT r.character_id,r.name FROM (SELECT u.character_id AS killer FROM game_character_unjustified_points u WHERE u.death_occurrence_id=d.death_occurrence_id \
+   UNION SELECT f.killer_character_id FROM game_guild_war_frags f WHERE f.death_occurrence_id=d.death_occurrence_id) p JOIN game_character_roots r ON r.character_id=p.killer) \
+   SELECT s.name FROM (SELECT 0 AS part,pvp.name FROM pvp \
+     UNION ALL SELECT 1,k.name WHERE k.name IS NOT NULL AND NOT EXISTS(SELECT 1 FROM pvp WHERE pvp.character_id=k.character_id) \
+     UNION ALL SELECT 2,m.name WHERE m.name IS NOT NULL AND m.ordinal IS DISTINCT FROM k.ordinal AND NOT EXISTS(SELECT 1 FROM pvp WHERE pvp.character_id=m.character_id)) s ORDER BY s.part,s.name) AS killers \
  FROM game_character_death_receipts d \
  LEFT JOIN game_public_death_classifications c ON c.death_occurrence_id=d.death_occurrence_id \
  LEFT JOIN game_public_death_killers k ON k.death_occurrence_id=c.death_occurrence_id AND k.ordinal=0 \
@@ -153,7 +164,7 @@ impl DurabilityRoot {
         };
         let recovery = authority.record_for(self)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
@@ -238,7 +249,7 @@ impl DurabilityRoot {
         let recovery = authority.record_for(self)?;
         let node = node.clone();
         let viewer = viewer_fence.character_id;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
@@ -264,7 +275,19 @@ impl DurabilityRoot {
                         _ => None,
                     };
                     let vocation: String = row.try_get("vocation")?;
-                    extension.vocation_id = Some(vocation_id(&vocation)
+                    let vocation = if row.try_get("promoted")? {
+                        match vocation.as_str() {
+                            "druid" => "elder_druid",
+                            "sorcerer" => "master_sorcerer",
+                            "knight" => "elite_knight",
+                            "paladin" => "royal_paladin",
+                            "monk" => "exalted_monk",
+                            stored => stored,
+                        }
+                    } else {
+                        vocation.as_str()
+                    };
+                    extension.vocation_id = Some(vocation_id(vocation)
                         .ok_or_else(|| sqlx::Error::Decode("stored cyclopedia vocation".into()))?);
                     TabView::GeneralStats(GeneralStats {
                         experience: narrow(row.try_get::<i64, _>("total_experience")?)?,
@@ -291,15 +314,7 @@ impl DurabilityRoot {
                             most_damage: bounded_death_name(&most_damage),
                             unjustified: row.try_get("unjustified")?,
                         });
-                        let mut killers: Vec<String> = row.try_get("killers")?;
-                        if killers.is_empty() {
-                            if !killer.is_empty() {
-                                killers.push(killer);
-                            }
-                            if !most_damage.is_empty() && !row.try_get::<bool, _>("same_source")? {
-                                killers.push(most_damage);
-                            }
-                        }
+                        let killers: Vec<String> = row.try_get("killers")?;
                         entries.push((row.try_get("committed_at")?, death_cause(narrow(level)?, &killers)));
                     }
                     extension.deaths = Some(details);

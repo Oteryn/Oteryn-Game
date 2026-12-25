@@ -3,13 +3,14 @@
   {
    "checks": {
     "aggressive": {
-     "ours": true,
+     "ours": false,
      "pass": true,
      "references": {
       "canary": true,
       "crystal": true
      },
-     "verdict": "agree"
+     "resolution": "S27 1e.4: Animate Dead rune use is non-aggressive and works in a protection zone.",
+     "verdict": "native_resolution"
     },
     "aim_at_target": {
      "expected": false,

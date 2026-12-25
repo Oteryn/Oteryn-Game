@@ -1,5 +1,5 @@
 //! Existing admitted-session transport -> PvP rules -> PostgreSQL -> result bytes and reload.
-use super::pvp_live_fixtures::{scenario};
+use super::pvp_live_fixtures::{CHANGE_IMPACT_MODES, SOUL_WAR_PEER, scenario};
 
 use super::TestResult;
 
@@ -79,4 +79,49 @@ fn pvp_poison_arrow_joins_the_reconciled_hit() -> TestResult {
 #[test]
 fn pvp_paid_splash_survives_a_later_unknown_shot() -> TestResult {
     super::item_look_fixtures::large_stack(|| scenario(16))
+}
+
+
+#[test]
+fn pvp_reconciliation_runtime_wait_leaves_the_durability_holder_ready() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::item_look_fixtures::large_stack(|| scenario(26))
+}
+
+#[test]
+fn pvp_expert_party_friendly_fire_requires_a_current_common_enemy() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(27))
+}
+
+#[test]
+fn ordinary_spell_protects_party_summon_but_can_hit_unrelated_summon() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(28))
+}
+
+#[test]
+fn pvp_live_energy_beam_casts_outside_protection_without_a_stance() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::item_look_fixtures::large_stack(|| scenario(super::pvp_live_fixtures::ENERGY_BEAM_WITHOUT_STANCE))
+}
+
+#[test]
+fn pvp_live_selection_allows_unrelated_guild_write() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(60))
+}
+
+#[test]
+fn pvp_queued_impact_rechecks_modes_after_payment() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::item_look_fixtures::large_stack(|| scenario(CHANGE_IMPACT_MODES))
+}
+
+#[test]
+fn retrying_pvp_impact_preserves_unrelated_soul_war_source_read() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(SOUL_WAR_PEER))
 }

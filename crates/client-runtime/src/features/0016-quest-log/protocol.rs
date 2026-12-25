@@ -8,6 +8,12 @@ impl QuestState {
         let known = match query {
             QuestLogQuery::List | QuestLogQuery::ListOnly => true,
             QuestLogQuery::Quest { quest_index } => self.known(*quest_index),
+            QuestLogQuery::FirstUnfinishedMission { quest_index } => {
+                if !self.mission_tracking {
+                    return Err(QuestRefusal::CapabilityNotSelected);
+                }
+                self.known(*quest_index)
+            }
             QuestLogQuery::Track { .. } if self.mission_tracking => {
                 return Err(QuestRefusal::Malformed);
             }
@@ -37,9 +43,24 @@ pub async fn send<S: SessionStream>(
         (CAPABILITY_QUEST_LOG_V1, COMMAND_TYPE_QUEST_LOG_QUERY)
     };
     let result = session.gated_command(capability, command, payload).await?;
-    let list_only = matches!(decode_quest_log_query(payload), Ok(QuestLogQuery::ListOnly));
-    let valid = if list_only && result.status == CommandStatus::Accepted {
+    let query = decode_quest_log_query(payload);
+    let valid = if command == COMMAND_TYPE_QUEST_LOG_QUERY
+        && result.status == CommandStatus::Accepted
+        && let Ok(QuestLogQuery::FirstUnfinishedMission { quest_index }) = query
+    {
+        // At most the first unfinished mission of the named quest, or none.
+        decode_quest_mission_track(&result.payload).is_ok_and(|pairs| {
+            pairs.is_empty() || (pairs.len() == 1 && pairs[0].quest_index == quest_index)
+        })
+    } else if matches!(query, Ok(QuestLogQuery::ListOnly))
+        && result.status == CommandStatus::Accepted
+    {
         valid_list_only(&result.payload)
+    } else if command == COMMAND_TYPE_QUEST_MISSION_TRACK
+        && result.status == CommandStatus::Rejected
+        && !result.payload.is_empty()
+    {
+        QuestMissionTrackRefusal::decode(&result.payload).is_ok()
     } else {
         result.payload.is_empty()
     };

@@ -137,9 +137,10 @@ impl ChannelSpellStates {
             String,
         >| {
             t.provenance.is_unattributed() || t.provenance.is_self_inflicted() || (matches!(t.kind, TickKind::Damage { .. })
-                && crate::gameplay_transport::paced_movement::underwater_drown::is_environment_drown(
+                && (crate::gameplay_transport::paced_movement::underwater_drown::is_environment_drown(
                     &t.provenance,
-                ))
+                ) || crate::gameplay_transport::quest_tool_use::corpse_transform::is_corpse_damage(&t.provenance)
+                    || crate::gameplay_transport::encounter_phases::is_curse(&t.provenance)))
         };
         if !preview.combat_ticks.iter().any(|t| {
             hit(t.kind)
@@ -326,11 +327,65 @@ impl ChannelSpellStates {
         let state = self.get_mut(runtime, actor, session)?;
         let before = std::mem::replace(state, next);
         let state = self.get(runtime, actor, session)?;
-        self.committed_cooldowns(runtime, actor, session, &before, state);
+        self.committed_cooldowns(runtime, actor, session, &before, state, None);
         publish.then(|| (state.revision(), state.vitals()))
     }
 }
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) async fn run_condition_damage_cycle(
+        &self,
+        stop: &oteryn_foundation::CancellationToken,
+    ) {
+        use std::time::Duration;
+        use tokio::time::Instant;
+
+        const DISCOVERY: Duration = Duration::from_millis(20);
+        loop {
+            let mut wake = Instant::now() + DISCOVERY;
+            let mut ready = Vec::new();
+            if let (Ok(runtime), Ok(states)) =
+                (self.runtime.try_lock(), self.states.spell_states.try_lock())
+            {
+                if runtime.owner_fence().is_err() {
+                    return;
+                }
+                let now = self.owner_now().get();
+                let still = self.stands_still();
+                for (actor, session, state) in &states.actors {
+                    let Some(due) = state.owned_conditions().next_damage_tick_at() else {
+                        continue;
+                    };
+                    if still
+                        || states.is_dead(*actor)
+                        || states.has_pending_spell_commit(*actor, *session)
+                        || runtime.house_actor_state(*actor, *session).is_ok()
+                        || !runtime
+                            .player_control_facts(*actor, *session)
+                            .is_ok_and(|facts| facts.control_loss.is_none())
+                    {
+                        continue;
+                    }
+                    if due <= now {
+                        ready.push((due, *actor, *session));
+                    } else {
+                        wake = wake.min(Instant::now() + Duration::from_micros(due - now));
+                    }
+                }
+            }
+            ready.sort_unstable_by_key(|(due, _, _)| *due);
+            for (_, actor, session) in ready {
+                tokio::select! {
+                    () = stop.cancelled() => return,
+                    _ = self.tick_spell_periodic(actor, session) => {}
+                }
+            }
+            tokio::select! {
+                () = stop.cancelled() => return,
+                () = tokio::time::sleep_until(wake.max(Instant::now() + Duration::from_millis(1))) => {}
+            }
+        }
+    }
+
     pub(in crate::gameplay_transport) async fn tick_spell_periodic(
         &self,
         actor: ExactActorRef,
@@ -385,6 +440,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ) => return None,
         }
         let cake_deadline = self.cake_regeneration_deadline();
+        let seasonal_deadline = self.seasonal_regeneration_deadline();
         // Lock order (§1.2): the lane before any Channel guard.
         let permit = self.optional_spell_lane_permit().await?;
         let mut runtime = self.runtime.lock().await;
@@ -399,20 +455,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .get_mut(&runtime, actor, session)?
             .expire_owner_premium(now.get())
             .ok()?;
-        if let Some(deadline) = cake_deadline
+        if (cake_deadline.is_some() || seasonal_deadline.is_some())
             && runtime.owner_fence().is_ok()
             && runtime
                 .player_control_facts(actor, session)
                 .is_ok_and(|facts| facts.control_loss.is_none())
         {
             let state = states.get_mut(&runtime, actor, session)?;
-            let _ = crate::gameplay_transport::cake_event::apply_world_cake_regeneration(
-                state,
-                deadline,
-                now.get(),
-                runtime.content_pin().server_artifact_digest(),
-                session,
-            );
+            let content = runtime.content_pin().server_artifact_digest();
+            if let Some(deadline) = cake_deadline {
+                let _ = crate::gameplay_transport::cake_event::apply_world_cake_regeneration(
+                    state,
+                    deadline,
+                    now.get(),
+                    content,
+                    session,
+                );
+            }
+            if let Some((deadline, percent)) = seasonal_deadline {
+                let _ = crate::gameplay_transport::cake_event::apply_world_regeneration(
+                    state,
+                    deadline,
+                    now.get(),
+                    content,
+                    session,
+                    Some(percent),
+                );
+            }
+        }
+        if let Ok(position) = runtime.read_actor_position(actor) {
+            states
+                .get_mut(&runtime, actor, session)?
+                .poll_divine_empowerment(actor, position.position(), now.get());
         }
         let state = states.get(&runtime, actor, session)?;
         if !crate::spell::actor_conditions::has_periodic_damage(state) {

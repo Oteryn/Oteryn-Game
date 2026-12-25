@@ -1,0 +1,127 @@
+name: Branch cleanup
+
+# Weekly deletion of finished claude/happy-davinci-ijz3wy-* lane branches whose
+# content is already on main (owner 2026-12-13). A branch is deleted only when
+# it is older than MIN_AGE_DAYS, is the head of no open pull request, and its
+# tip is on main, its own diff against main is empty, or it is the head SHA of
+# a merged pull request (squash merge). Branches with unported work are never
+# touched. Every deletion is lease-checked against the SHA it was classified
+# at, and the run artifact lists branch and SHA, so any branch can be restored
+# with `git push origin <sha>:refs/heads/<branch>`.
+
+on:
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: List the branches only, delete nothing
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: branch-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: Branch cleanup / merged lane branches
+    if: github.repository == 'Oteryn/Oteryn-Game'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
+      PREFIX: claude/happy-davinci-ijz3wy-
+      MIN_AGE_DAYS: '14'
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+    steps:
+      - name: Check out main with full commit history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Classify lane branches
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          import time
+
+          prefix = os.environ['PREFIX']
+          repo = os.environ['REPOSITORY']
+          min_age = int(os.environ['MIN_AGE_DAYS']) * 86400
+
+          def git(*args):
+              return subprocess.run(['git', *args], capture_output=True, text=True)
+
+          def pulls(state):
+              page = 1
+              while True:
+                  out = subprocess.run(
+                      ['gh', 'api', f'repos/{repo}/pulls?state={state}&per_page=100&page={page}'],
+                      capture_output=True, text=True, check=True).stdout
+                  items = json.loads(out)
+                  if not items:
+                      return
+                  yield from items
+                  page += 1
+
+          open_heads = {p['head']['ref'] for p in pulls('open')}
+          merged_heads = {
+              p['head']['sha'] for p in pulls('closed')
+              if p.get('merged_at') and (p['head'].get('repo') or {}).get('full_name') == repo
+          }
+          refs = git('for-each-ref', '--format=%(refname:lstrip=3) %(objectname) %(committerdate:unix)',
+                     'refs/remotes/origin/').stdout.splitlines()
+          now = time.time()
+          rows = []
+          for line in refs:
+              name, sha, ct = line.split()
+              if not name.startswith(prefix) or name in open_heads or now - int(ct) < min_age:
+                  continue
+              if git('merge-base', '--is-ancestor', sha, 'origin/main').returncode == 0:
+                  reason = 'tip_on_main'
+              elif sha in merged_heads:
+                  reason = 'merged_pr_head'
+              else:
+                  base = git('merge-base', 'origin/main', sha).stdout.strip()
+                  if not base or git('diff', '--quiet', '--no-renames', base, sha).returncode != 0:
+                      continue
+                  reason = 'empty_diff'
+              rows.append(f'{name}\t{sha}\t{reason}')
+          with open('branch-cleanup.tsv', 'w') as f:
+              f.write(''.join(r + '\n' for r in rows))
+          print(f'{len(rows)} branches to delete')
+          PY
+
+      - name: Upload the restore list
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: branch-cleanup-${{ github.run_id }}
+          path: branch-cleanup.tsv
+          retention-days: 90
+
+      - name: Delete classified branches (lease-checked)
+        if: env.DRY_RUN != 'true'
+        run: |
+          set -euo pipefail
+          failed=0
+          while mapfile -t -n 50 batch && ((${#batch[@]})); do
+            leases=(); refs=()
+            for row in "${batch[@]}"; do
+              IFS=$'\t' read -r name sha _ <<<"$row"
+              leases+=("--force-with-lease=refs/heads/${name}:${sha}")
+              refs+=(":refs/heads/${name}")
+            done
+            git push "${leases[@]}" origin "${refs[@]}" || failed=1
+          done < branch-cleanup.tsv
+          exit "$failed"

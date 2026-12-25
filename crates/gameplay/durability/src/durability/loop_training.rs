@@ -1,13 +1,17 @@
 //! LOOP-TRAIN-1: DB-clock markers and native build participant in one physical transaction.
 use crate::durability::db::commit_semantic_read;
-use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
+use super::character_authority::{
+    CharacterAuthorityError, ReconciledCharacterAuthority, assert_recovery_fence,
+    current_gameplay_fence_in_transaction,
+};
 use super::character_build::{
-    self, BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState,
+    self, BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, load_build_for_update,
 };
 use super::character_progression::{CurrentCharacterGameplayFence, assert_gameplay_fence};
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
+use super::item_transfer::CurrentCharacterItemFence;
 use super::offline_training_state::{self, OfflineChange, OfflineTrainingState};
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
@@ -43,7 +47,7 @@ pub struct TrainingContext {
 #[derive(Clone)]
 pub struct TrainingLogout {
     pub context: TrainingContext,
-    pub fence: CurrentCharacterGameplayFence,
+    item_fence: CurrentCharacterItemFence,
     pub node: NodeIncarnationProof,
     pub selected: Option<usize>,
     recovery: crate::character_recovery_fence::CharacterRecoveryFenceV1,
@@ -115,15 +119,6 @@ async fn replay(
         })
     })
     .transpose()
-}
-
-pub(super) async fn load_build(
-    tx: &mut Transaction<'_, Postgres>,
-    character: CharacterId,
-) -> Result<DurableBuildState, DurabilityError> {
-    sqlx::query("SELECT vocation, magic_level, mana_spent, fist_level, fist_tries, club_level, club_tries, sword_level, sword_tries, axe_level, axe_tries, distance_level, distance_tries, shielding_level, shielding_tries, fishing_level, fishing_tries FROM game_character_build_state WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
-        .bind(character.as_bytes().as_slice()).fetch_optional(&mut **tx).await?
-        .map(|row| DurableBuildState::stored(&row,"vocation", "")).transpose().map(|state| state.unwrap_or_default())
 }
 
 async fn insert_marker(
@@ -216,7 +211,8 @@ impl DurabilityRoot {
         fence: CurrentCharacterGameplayFence,
     ) -> Result<Option<TrainingSettlement>, DurabilityError> {
         let recovery = authority.record_for(self).map_err(unavailable)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -238,7 +234,7 @@ impl DurabilityRoot {
     ) -> Result<TrainingSettlement, DurabilityError> {
         let recovery = authority.record_for(self).map_err(unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder,deadline| { Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline| { Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             lock_admission_relations(&mut tx).await?;
@@ -258,7 +254,7 @@ impl DurabilityRoot {
                 let request=super::character_progression::ProgressionInitializationRequest {context:policy.context.clone(),policy_revision:policy.policy_revision.clone(),reward_revision:policy.reward_revision.clone(),policy};
                 super::character_progression::initialize_in_transaction(&mut tx,&node,fence,&request).await?.map_err(unavailable)?;
             }
-            let before=load_build(&mut tx,fence.character_id).await?;
+            let before=load_build_for_update(&mut tx,fence.character_id).await?;
             let offline=offline_training_state::load(&mut tx,fence.character_id.as_bytes()).await?;
             // The immediate predecessor is an explicit immutable DB-stamped session relation.
             // The latest build-carrying receipt must be that predecessor's logout marker.
@@ -319,17 +315,19 @@ fn settle_offline_gain(
     };
     let old = skill(before);
     let new = skill(&after);
-    let percent = |pair: (u16, u64)| -> Result<u64, DurabilityError> {
+    let percent = |pair: (u16, u64), legacy| -> Result<u64, DurabilityError> {
         let required = context
             .formula
-            .required(before.vocation(), family, pair.0 + 1)
+            .stored_required(legacy, before.vocation(), family, pair.0 + 1)
             .ok_or(DurabilityError::Unavailable)?;
         u64::try_from(
             u128::from(pair.1) * u128::from(context.rates.percent_scale) / u128::from(required.max(1)),
         )
         .map_err(unavailable)
     };
-    if old.0 != new.0 || percent(old)? != percent(new)? {
+    if old.0 != new.0
+        || percent(old, before.legacy_mana())? != percent(new, after.legacy_mana())?
+    {
         let shield = scale_gain(u64::from(training_seconds / context.rates.offline_divisors[6]), rate);
         after = add_gain(&after, &context.formula, 6, shield).map_err(unavailable)?;
     }
@@ -341,13 +339,13 @@ impl TrainingLogout {
         root: &DurabilityRoot,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
-        fence: CurrentCharacterGameplayFence,
+        item_fence: CurrentCharacterItemFence,
         context: TrainingContext,
         selected: Option<usize>,
     ) -> Result<Self, DurabilityError> {
         Ok(Self {
             context,
-            fence,
+            item_fence,
             node: node.clone(),
             selected,
             recovery: authority.record_for(root).map_err(unavailable)?,
@@ -360,13 +358,26 @@ impl TrainingLogout {
         tx: &mut Transaction<'_, Postgres>,
     ) -> Result<(), DurabilityError> {
         assert_recovery_fence(tx, &self.recovery).await?;
-        if replay(tx, self.fence, "logout").await?.is_some() {
+        let fence = current_gameplay_fence_in_transaction(
+            &self.admission,
+            tx,
+            self.item_fence.game_session_id,
+            true,
+        )
+        .await
+        .map_err(|error| match error {
+            CharacterAuthorityError::Unavailable(error) => error,
+            _ => DurabilityError::Unavailable,
+        })?
+        .filter(|fence| fence.item_fence() == self.item_fence)
+        .ok_or(DurabilityError::Unavailable)?;
+        if replay(tx, fence, "logout").await?.is_some() {
             return Ok(());
         }
         if !self.context.rates.enabled || self.selected.is_some_and(|family| family > 5) {
             return Err(DurabilityError::Unavailable);
         }
-        let house = self.origin_channel.map(|_| HouseLogout::of(self));
+        let house = self.origin_channel.map(|_| HouseLogout::of(self, fence));
         match house {
             Some(house) => match house.fenced_root(tx).await? {
                 Ok(_) => {}
@@ -379,29 +390,41 @@ impl TrainingLogout {
                 Err(error) => return Err(unavailable(error)),
             },
             None => {
-                assert_gameplay_fence(tx, &self.fence, &self.node)
+                assert_gameplay_fence(tx, &fence, &self.node)
                     .await?
                     .map_err(unavailable)?;
             }
         }
+        // A player who logs out dead keeps the pending respawn until the next admission, and it
+        // refuses every build write. The terminal release must not wait for that, as it does not
+        // for a client that closed while dead: no marker or gain is written.
+        let respawn_pending: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM game_character_pending_respawns WHERE character_id=encode($1,'hex')::uuid)",
+        )
+        .bind(fence.character_id.as_bytes().as_slice())
+        .fetch_one(&mut **tx)
+        .await?;
+        if respawn_pending {
+            return Ok(());
+        }
         if self.selected.is_some()
-            && super::pvp_state::load_pvp_state(tx, self.fence.character_id)
+            && super::pvp_state::load_pvp_state(tx, fence.character_id)
                 .await?
                 .is_some_and(|state| state.readmission_clock.has_running_lock())
         {
             return Err(DurabilityError::Unavailable);
         }
-        let before = load_build(tx, self.fence.character_id).await?;
-        let offline = offline_training_state::load(tx, self.fence.character_id.as_bytes()).await?;
+        let before = load_build_for_update(tx, fence.character_id).await?;
+        let offline = offline_training_state::load(tx, fence.character_id.as_bytes()).await?;
         let occurrence = occurrence(
-            self.fence.character_id,
-            self.fence.character_lease_generation,
+            fence.character_id,
+            fence.character_lease_generation,
             "logout",
         )?;
-        let now = insert_marker(tx, self.fence, "logout", self.selected, occurrence).await?;
+        let now = insert_marker(tx, fence, "logout", self.selected, occurrence).await?;
         let created = self
             .admission
-            .training_login_clock_locked(tx, self.fence)
+            .training_login_clock_locked(tx, fence)
             .await?;
         let online = created.map_or(0, |created| now.saturating_sub(created).max(0) / 1_000_000);
         let after = OfflineTrainingState {
@@ -413,7 +436,7 @@ impl TrainingLogout {
         write_build(
             tx,
             &self.node,
-            self.fence,
+            fence,
             &self.context,
             BuildChangeRequest {
                 occurrence,

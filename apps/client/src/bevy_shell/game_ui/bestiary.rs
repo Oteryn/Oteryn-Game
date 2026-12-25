@@ -36,6 +36,7 @@ enum Kind {
         remove: bool,
     },
     Progress,
+    TrackKills,
     /// Choose the charm (by its 1-based index) the charm actions apply to.
     Charm(u32),
     /// Unlock, assign to the selected creature, remove, or reset all charms.
@@ -54,8 +55,10 @@ struct State {
     generation: u64,
     serial: u64,
     snapshot: Option<Panel>,
+    tracking: Option<Tracking>,
     loot_snapshot: Option<quick_loot::Panel>,
     root: Option<Entity>,
+    load_progress: bool,
     load_catalogue: bool,
     /// Every charm catalogue page is still to be loaded for this opening.
     load_charms: bool,
@@ -95,6 +98,40 @@ fn current_fee(
     let level = play.link.skill_progress_panel().complete?.level;
     fee(intent, level, expansion)
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Tracking {
+    checked: bool,
+    busy: bool,
+}
+
+fn tracking_key(panel: &Panel) -> Option<&str> {
+    let detail = panel.catalogue.detail_card.as_ref()?;
+    let selected = panel.catalogue.selected_card(&panel.fields[1])?;
+    if selected.race != detail.race
+        || !panel.reply.as_ref()?.bestiary.iter().any(|progress| {
+            progress.race.get() == u32::from(detail.race)
+                && progress.kill_count > 0
+                && !progress.is_complete()
+        })
+    {
+        return None;
+    }
+    detail.tracker_key.as_deref()
+}
+
+fn tracking(play: &super::super::owner::ActivePlay, panel: &Panel) -> Option<Tracking> {
+    let key = tracking_key(panel)?;
+    let tracker = play.link.cyclopedia_tracker_panel();
+    let snapshot = tracker.bestiary_snapshot.as_ref()?;
+    tracker.selected.then(|| Tracking {
+        checked: snapshot
+            .entries
+            .iter()
+            .any(|entry| entry.creature_key == key),
+        busy: tracker.tracker_busy(false),
+    })
+}
+
 pub(super) fn install(app: &mut App) {
     app.init_resource::<State>()
         .add_message::<bevy::input::keyboard::KeyboardInput>()
@@ -107,6 +144,7 @@ fn project(
     mut state: ResMut<State>,
     mut focus: ResMut<InputFocus>,
     parents: Query<&ChildOf>,
+    editors: Query<(Entity, &bevy::text::EditableText), With<CreatureSearch>>,
 ) {
     let panel = owner
         .play
@@ -121,7 +159,9 @@ fn project(
             commands.entity(root).despawn();
         }
         state.snapshot = None;
+        state.tracking = None;
         state.loot_snapshot = None;
+        state.load_progress = false;
         state.load_catalogue = false;
         state.load_charms = false;
         state.charm_cursor = None;
@@ -136,12 +176,15 @@ fn project(
         return;
     };
     if state.root.is_none() && state.snapshot.is_none() {
+        state.load_progress = true;
         state.load_catalogue = true;
         state.load_charms = true;
         state.charm_cursor = None;
-        if panel.selected && !panel.pending {
-            play.link.charm_progression_request(Intent::Query);
-        }
+    }
+    // A busy owner delays the progress query; it is not dropped.
+    if state.load_progress && panel.selected && !panel.pending {
+        play.link.charm_progression_request(Intent::Query);
+        state.load_progress = false;
         panel = play.link.charm_progression_panel();
     }
     if state.load_catalogue && panel.selected && !panel.pending {
@@ -172,7 +215,7 @@ fn project(
         .catalogue
         .search
         .as_ref()
-        .is_some_and(|search| search.next.is_some())
+        .is_some_and(|search| search.next.is_some() && search.refusals < 2)
         && !panel.pending
     {
         play.link.bestiary_catalogue_request(10);
@@ -194,12 +237,23 @@ fn project(
         }
     }
     let loot = (!panel.catalogue.drops.is_empty()).then(|| play.link.discovery_panel().loot);
+    let tracking = tracking(play, &panel);
     if state.snapshot.as_ref() == Some(&panel)
         && state.loot_snapshot == loot
         && state.shown == state.confirm
+        && state.tracking == tracking
     {
         return;
     }
+    // An unsubmitted search and its focus outlive the rebuild.
+    let searched = (state.snapshot.as_ref())
+        .and_then(|previous| previous.catalogue.search.as_ref())
+        .map_or("", |search| search.name.as_str());
+    let editor = state.root.and_then(|_| editors.single().ok());
+    let focused = editor.is_some_and(|(entity, _)| focus.get() == Some(entity));
+    let draft = editor
+        .map(|(_, editor)| editor.value().to_string())
+        .filter(|value| value.trim().to_lowercase() != searched);
     if let Some(root) = state.root.take() {
         clear_focus(&mut focus, root, &parents);
         commands.entity(root).despawn();
@@ -210,14 +264,20 @@ fn project(
         serial: state.serial,
         kind: Kind::Close,
     };
-    state.root = Some(widgets::build(
+    let (root, editor) = widgets::build(
         &mut commands,
         &skins,
         control,
-        &panel,
+        (&panel, draft.as_deref()),
         loot.as_ref(),
         state.confirm,
-    ));
+        tracking,
+    );
+    if focused {
+        focus.set(editor, bevy::input_focus::FocusCause::Navigated);
+    }
+    state.root = Some(root);
+    state.tracking = tracking;
     state.snapshot = Some(panel);
     state.loot_snapshot = loot;
     state.shown = state.confirm;
@@ -252,6 +312,20 @@ fn perform(owner: &HostOwner, state: &mut State, control: Control, search: Optio
         }
         Kind::EndSearch => play.link.bestiary_catalogue_request(11),
         Kind::Catalogue(action) => play.link.bestiary_catalogue_request(action),
+        Kind::TrackKills => {
+            if let (Some(key), Some(tracking)) = (tracking_key(&panel), tracking(play, &panel))
+                && state.tracking == Some(tracking)
+                && !tracking.busy
+            {
+                use oteryn_client_ui::cyclopedia_tracker::Intent;
+                let intent = if tracking.checked {
+                    Intent::Remove
+                } else {
+                    Intent::Add
+                };
+                play.link.cyclopedia_tracker_change(false, intent, key);
+            }
+        }
         Kind::Progress => play.link.charm_progression_request(Intent::Query),
         Kind::Select(race)
             if panel
@@ -357,6 +431,20 @@ fn activate(
         );
     }
 }
+fn toggle_tracking(
+    event: On<bevy::ui_widgets::ValueChange<bool>>,
+    controls: Query<&Control>,
+    guard: ModalGuard,
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<State>,
+) {
+    if guard.allows(event.source)
+        && let Ok(control) = controls.get(event.source)
+    {
+        perform(&owner, &mut state, *control, None);
+    }
+}
+
 fn keyboard(
     mut events: MessageReader<bevy::input::keyboard::KeyboardInput>,
     guard: ModalGuard,

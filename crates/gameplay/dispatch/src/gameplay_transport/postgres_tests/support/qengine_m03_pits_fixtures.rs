@@ -4,6 +4,7 @@ use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 
+use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position};
 use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 
 pub(super) const NAME: &str = "qengine-rewards-m03-pits";
@@ -172,4 +173,111 @@ async fn step(
         StepDisposition::Moved
     );
     Ok(reply)
+}
+
+pub(super) const TRAP: &str = "q115/pits-second-trap";
+
+pub(super) fn trap_world(
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    callback: &Callback,
+    start: Position,
+) -> TestResult<crate::map::boot::BundleWorld> {
+    use super::l6_world_pickups_fixtures::{NativeCrop, native_scene_with_appearances};
+    let item = callback.effects.timed_obstruction.ok_or("trap stone")?;
+    let source = callback
+        .selector
+        .native
+        .as_ref()
+        .ok_or("trap source")?
+        .position;
+    let landing = callback.teleport.ok_or("trap landing")?;
+    let crop = |at: Position, bytes| NativeCrop {
+        bytes,
+        region: (at.floor.unsigned_abs(), at.x / 256, at.y / 256),
+        bounds: (source.x - 2, source.y - 2, source.x + 2, source.y + 2),
+        start: (start.x, start.y),
+        expected: Vec::new(),
+    };
+    native_scene_with_appearances(
+        native,
+        vec![
+            crop(
+                source,
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../../content/world/placements/region-z11-x128-y126.b3"
+                ))
+                .as_slice(),
+            ),
+            crop(
+                landing,
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../../content/world/placements/region-z12-x128-y126.b3"
+                ))
+                .as_slice(),
+            ),
+        ],
+        &[],
+        &[item.appearance],
+    )
+}
+
+pub(super) async fn exercise_trap(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    callback: &Callback,
+) -> TestResult {
+    let item = callback.effects.timed_obstruction.ok_or("Pits stone")?;
+    let at = crate::map::overlay::TilePos {
+        x: item.position.x,
+        y: item.position.y,
+        floor: item.position.floor,
+    };
+    let origin = position(owner, admitted).await?;
+    assert!(
+        owner
+            .bundle_map()
+            .ok_or("Pits trap map")?
+            .facts
+            .create_movement_obstruction(at, item.appearance, u64::MAX)
+    );
+    // The existing obstruction refuses the final projection, so even the
+    // prepared cross-floor transfer must roll back.
+    step(owner, admitted, 1, StepDirection::South).await?;
+    assert_eq!(position(owner, admitted).await?, origin);
+    let map = owner.bundle_map().ok_or("Pits trap map")?;
+    assert_eq!(map.facts.movement_item_entries().len(), 1);
+    assert_eq!(map.facts.expire_movement_items(u64::MAX), 1);
+
+    step(owner, admitted, 2, StepDirection::South).await?;
+    let landing = callback.teleport.ok_or("Pits trap landing")?;
+    assert_eq!(
+        position(owner, admitted).await?,
+        (
+            i32::from(landing.x),
+            i32::from(landing.y),
+            -i16::from(landing.floor)
+        )
+    );
+    let map = owner.bundle_map().ok_or("Pits trap map")?;
+    let entries = map.facts.movement_item_entries();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].0, at);
+    assert_eq!(entries[0].1.facts.appearance_id, item.appearance);
+    assert!(
+        map.facts
+            .quest_callback_blocked(map.overlay.base(), at, false)
+    );
+    let due = map
+        .facts
+        .next_movement_decay_time()
+        .ok_or("stone deadline")?;
+    assert_eq!(map.facts.expire_movement_items(due - 1), 0);
+    assert_eq!(map.facts.expire_movement_items(due), 1);
+    assert!(
+        !map.facts
+            .quest_callback_blocked(map.overlay.base(), at, false)
+    );
+    Ok(())
 }

@@ -321,7 +321,11 @@ fn tile(origin: TilePosition, dx: i32, dy: i32) -> Result<TilePosition, Error> {
         floor: origin.floor,
     })
 }
-fn area(a: &Value, f: &NativeCombatFacts) -> Result<AreaPlan, Error> {
+fn area_geometry(
+    a: &Value,
+    area_origin: TilePosition,
+    direction: Direction,
+) -> Result<BTreeSet<TilePosition>, Error> {
     let directional = field(a, "directional")?
         .as_bool()
         .ok_or_else(|| Error("invalid direction flag".into()))?;
@@ -329,7 +333,7 @@ fn area(a: &Value, f: &NativeCombatFacts) -> Result<AreaPlan, Error> {
     let (matrix, turn) = if !directional {
         (field(a, "orthogonal")?, 0)
     } else {
-        match (f.direction, diagonal) {
+        match (direction, diagonal) {
             (Direction::NorthWest, Some(m)) => (m, 0),
             (Direction::NorthEast, Some(m)) => (m, 1),
             (Direction::SouthEast, Some(m)) => (m, 2),
@@ -375,19 +379,27 @@ fn area(a: &Value, f: &NativeCombatFacts) -> Result<AreaPlan, Error> {
         }
     }
     let (cx, cy) = origin.ok_or_else(|| Error("missing area origin".into()))?;
-    let mut central = BTreeSet::new();
-    let mut geometry = BTreeSet::new();
-    for (x, y) in active {
-        let (dx, dy) = rotate(x - cx, y - cy, turn);
-        let position = tile(f.area_origin, dx, dy)?;
-        geometry.insert(position);
-        if !f.floor_change_tiles.contains(&position) && sight(f, f.area_sight_origin, position) {
-            central.insert(position);
-        }
-    }
+    active
+        .into_iter()
+        .map(|(x, y)| {
+            let (dx, dy) = rotate(x - cx, y - cy, turn);
+            tile(area_origin, dx, dy)
+        })
+        .collect()
+}
+
+fn area(a: &Value, f: &NativeCombatFacts) -> Result<AreaPlan, Error> {
+    let geometry = area_geometry(a, f.area_origin, f.direction)?;
+    let central_tiles = geometry
+        .iter()
+        .copied()
+        .filter(|position| {
+            !f.floor_change_tiles.contains(position) && sight(f, f.area_sight_origin, *position)
+        })
+        .collect();
     Ok(AreaPlan {
         origin: f.area_origin,
-        central_tiles: central,
+        central_tiles,
         central_geometry_tiles: geometry,
         side_tiles: BTreeSet::new(),
     })
@@ -410,6 +422,80 @@ fn boss_allowed(p: &Value, target: &NativeTargetFact) -> Result<bool, Error> {
             .is_some_and(|name| name == target.name.to_lowercase())
     }))
 }
+fn override_target_eligible(filter: &str, target: &NativeTargetFact) -> bool {
+    matches!(target.kind, TargetKind::MasterlessMonster)
+        && (filter == "masterless_monsters" || !target.reward_boss)
+        && (filter != "masterless_ranged_non_reward_monsters" || target.preferred_distance > 1)
+}
+
+/// Qualify only sight between candidates reachable within the authored chain length.
+/// Crystal 201189f8 combat.cpp:1881 searches from each current target within jump range.
+pub fn override_chain_sight_pairs(
+    parameters: &Value,
+    stage: u8,
+    caster: u64,
+    origin: TilePosition,
+    targets: &[NativeTargetFact],
+) -> Result<BTreeSet<(TilePosition, TilePosition)>, Error> {
+    let spec = field(parameters, "chain")?;
+    let radius = n(spec, "jump_radius", stage)?;
+    let first_range = chain_first_range(parameters, stage, radius)?;
+    let further_targets = chain_further_targets(spec, stage)?;
+    let filter = text(parameters, "target_filter")?;
+    let candidates = targets
+        .iter()
+        .filter(|target| target.id != caster && override_target_eligible(filter, target))
+        .map(|target| target.position)
+        .collect::<BTreeSet<_>>();
+    let mut frontier = candidates
+        .iter()
+        .copied()
+        .filter(|&target| within(origin, target, first_range))
+        .collect::<BTreeSet<_>>();
+    let mut pairs = frontier
+        .iter()
+        .map(|&target| (origin, target))
+        .collect::<BTreeSet<_>>();
+    let mut expanded = BTreeSet::new();
+    for _ in 0..further_targets {
+        if frontier.is_empty() {
+            break;
+        }
+        let mut next = BTreeSet::new();
+        for from in frontier {
+            if !expanded.insert(from) {
+                continue;
+            }
+            for &to in &candidates {
+                if from != to && within(from, to, radius) {
+                    pairs.insert((from, to));
+                    if !expanded.contains(&to) {
+                        next.insert(to);
+                    }
+                }
+            }
+        }
+        frontier = next;
+    }
+    Ok(pairs)
+}
+
+fn chain_first_range(parameters: &Value, stage: u8, jump_radius: u64) -> Result<u64, Error> {
+    Ok(parameters
+        .get("first_target_range")
+        .map(|value| number(value, stage))
+        .transpose()?
+        .unwrap_or(jump_radius))
+}
+
+fn chain_further_targets(spec: &Value, stage: u8) -> Result<u64, Error> {
+    let count = n(spec, "further_targets", stage)?;
+    if count > 16 {
+        return fail("chain length outside bound");
+    }
+    Ok(count)
+}
+
 fn chain<'a>(
     spec: &Value,
     p: &Value,
@@ -417,11 +503,7 @@ fn chain<'a>(
     eligible: impl Fn(&NativeTargetFact) -> bool,
 ) -> Result<Vec<&'a NativeTargetFact>, Error> {
     let r = n(spec, "jump_radius", f.stage)?;
-    let first_range = p
-        .get("first_target_range")
-        .map(|v| number(v, f.stage))
-        .transpose()?
-        .unwrap_or(r);
+    let first_range = chain_first_range(p, f.stage, r)?;
     let valid = |t: &&NativeTargetFact| {
         t.id != f.caster
             && t.legal
@@ -451,10 +533,7 @@ fn chain<'a>(
     let Some(first) = first else {
         return fail("no first chain target");
     };
-    let count = n(spec, "further_targets", f.stage)?;
-    if count > 16 {
-        return fail("chain length outside bound");
-    }
+    let count = chain_further_targets(spec, f.stage)?;
     let mut selected = vec![first];
     let mut ids = BTreeSet::from([f.caster, first.id]);
     for _ in 0..count {
@@ -642,12 +721,7 @@ pub fn plan(
                 }
             }
             let filter = text(p, "target_filter")?;
-            let eligible = |t: &NativeTargetFact| {
-                matches!(t.kind, TargetKind::MasterlessMonster)
-                    && (filter == "masterless_monsters" || !t.reward_boss)
-                    && (filter != "masterless_ranged_non_reward_monsters"
-                        || t.preferred_distance > 1)
-            };
+            let eligible = |t: &NativeTargetFact| override_target_eligible(filter, t);
             let selected = if let Some(spec) = p.get("chain") {
                 chain(spec, p, f, eligible)?
             } else {
@@ -709,6 +783,88 @@ pub fn plan(
     }
 }
 
+fn wheel_area(parameters: &Value, stage: u8) -> Result<&Value, Error> {
+    let enhanced = u64::from(stage) >= n(parameters, "enhanced_area_from_stage", stage)?;
+    field(
+        parameters,
+        if enhanced {
+            "enhanced_area"
+        } else {
+            "base_area"
+        },
+    )
+}
+
+fn beam_side_tiles(
+    parameters: &Value,
+    area: &Value,
+    stage: u8,
+    caster_position: TilePosition,
+    direction: Direction,
+    central: &BTreeSet<TilePosition>,
+) -> Result<BTreeSet<TilePosition>, Error> {
+    let Some(beam) = parameters.get("beam_mastery").filter(|_| stage > 0) else {
+        return Ok(BTreeSet::new());
+    };
+    let direction = if area.get("diagonal").is_some_and(Value::is_array) {
+        direction
+    } else {
+        match direction {
+            Direction::NorthWest | Direction::SouthWest => Direction::West,
+            Direction::NorthEast | Direction::SouthEast => Direction::East,
+            d => d,
+        }
+    };
+    let offsets = field(field(beam, "side_offsets_by_direction")?, direction.key())?
+        .as_array()
+        .ok_or_else(|| Error("invalid beam offsets".into()))?;
+    let mut sides = BTreeSet::new();
+    for position in central {
+        for offset in offsets {
+            let pair = offset
+                .as_array()
+                .filter(|a| a.len() == 2)
+                .ok_or_else(|| Error("invalid side offset".into()))?;
+            let dx = pair[0]
+                .as_i64()
+                .and_then(|v| i32::try_from(v).ok())
+                .ok_or_else(|| Error("invalid side dx".into()))?;
+            let dy = pair[1]
+                .as_i64()
+                .and_then(|v| i32::try_from(v).ok())
+                .ok_or_else(|| Error("invalid side dy".into()))?;
+            let side = tile(*position, dx, dy)?;
+            if side != caster_position && !central.contains(&side) {
+                sides.insert(side);
+            }
+        }
+    }
+    Ok(sides)
+}
+
+/// The tiles a non-chain Wheel combat recipe can affect at this cast stage.
+/// The dispatch owner still proves floor changes, line of sight and target legality.
+pub fn wheel_area_footprint(
+    parameters: &Value,
+    stage: u8,
+    caster_position: TilePosition,
+    origin: TilePosition,
+    direction: Direction,
+) -> Result<BTreeSet<TilePosition>, Error> {
+    let area = wheel_area(parameters, stage)?;
+    let mut central = area_geometry(area, origin, direction)?;
+    let sides = beam_side_tiles(
+        parameters,
+        area,
+        stage,
+        caster_position,
+        direction,
+        &central,
+    )?;
+    central.extend(sides);
+    Ok(central)
+}
+
 fn combat(
     p: &Value,
     f: &NativeCombatFacts,
@@ -720,66 +876,19 @@ fn combat(
     if let Some(spec) = p.get("chain") {
         selected = chain(spec, p, f, |_| true)?;
     } else {
-        let enhanced = u64::from(f.stage) >= n(p, "enhanced_area_from_stage", f.stage)?;
-        let mut a = area(
-            field(
-                p,
-                if enhanced {
-                    "enhanced_area"
-                } else {
-                    "base_area"
-                },
-            )?,
-            f,
-        )?;
-        if let Some(beam) = p.get("beam_mastery").filter(|_| f.stage > 0) {
-            let direction = if field(
-                p,
-                if enhanced {
-                    "enhanced_area"
-                } else {
-                    "base_area"
-                },
-            )?
-            .get("diagonal")
-            .is_some_and(Value::is_array)
-            {
-                f.direction
-            } else {
-                match f.direction {
-                    Direction::NorthWest | Direction::SouthWest => Direction::West,
-                    Direction::NorthEast | Direction::SouthEast => Direction::East,
-                    d => d,
-                }
-            };
-            let offsets = field(field(beam, "side_offsets_by_direction")?, direction.key())?
-                .as_array()
-                .ok_or_else(|| Error("invalid beam offsets".into()))?;
-            for position in &a.central_geometry_tiles {
-                for offset in offsets {
-                    let pair = offset
-                        .as_array()
-                        .filter(|a| a.len() == 2)
-                        .ok_or_else(|| Error("invalid side offset".into()))?;
-                    let dx = pair[0]
-                        .as_i64()
-                        .and_then(|v| i32::try_from(v).ok())
-                        .ok_or_else(|| Error("invalid side dx".into()))?;
-                    let dy = pair[1]
-                        .as_i64()
-                        .and_then(|v| i32::try_from(v).ok())
-                        .ok_or_else(|| Error("invalid side dy".into()))?;
-                    let side = tile(*position, dx, dy)?;
-                    if side != f.caster_position
-                        && !a.central_geometry_tiles.contains(&side)
-                        && !f.floor_change_tiles.contains(&side)
-                        && sight(f, f.area_sight_origin, side)
-                    {
-                        a.side_tiles.insert(side);
-                    }
-                }
-            }
-        }
+        let area_spec = wheel_area(p, f.stage)?;
+        let mut a = area(area_spec, f)?;
+        a.side_tiles = beam_side_tiles(
+            p,
+            area_spec,
+            f.stage,
+            f.caster_position,
+            f.direction,
+            &a.central_geometry_tiles,
+        )?
+        .into_iter()
+        .filter(|side| !f.floor_change_tiles.contains(side) && sight(f, f.area_sight_origin, *side))
+        .collect();
         selected = f
             .targets
             .iter()
@@ -1244,6 +1353,37 @@ mod tests {
         }
     }
     #[test]
+    fn canonical_beam_footprint_matches_the_resolved_area() -> Result<(), Error> {
+        let (key, parameters) = profile("energy beam");
+        let mut facts = visible_facts();
+        for stage in 0..=3 {
+            facts.stage = stage;
+            let NativeCombatPlan::Combat(combat) =
+                plan(&key, &parameters, &facts, &mut |low, _| low)?
+            else {
+                return Err(Error("expected canonical beam combat".into()));
+            };
+            let area = combat
+                .area
+                .ok_or_else(|| Error("expected beam area".into()))?;
+            let expected = area
+                .central_tiles
+                .union(&area.side_tiles)
+                .copied()
+                .collect();
+            let footprint = wheel_area_footprint(
+                &parameters,
+                stage,
+                facts.caster_position,
+                facts.area_origin,
+                facts.direction,
+            )?;
+            assert_eq!(footprint, expected);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn avatar_ceil_reduction_and_deadline_no_mutation() {
         let f = facts();
         let p = json!({"duration_ms":15000,"outfit_look_type":1593,
@@ -1257,6 +1397,39 @@ mod tests {
         assert_eq!(p.incoming_after_reduction, Some(95));
         assert_eq!(f.incoming_hit, Some(101));
     }
+    #[test]
+    fn override_chain_sight_is_limited_to_reachable_chain_candidates() -> Result<(), Error> {
+        let f = facts();
+        let first = target(2, 17, 10);
+        let second = target(3, 24, 10);
+        let too_many_hops = target(4, 31, 10);
+        let mut bystander = target(5, 11, 10);
+        bystander.kind = TargetKind::Player;
+        let mut boss = target(6, 12, 10);
+        boss.reward_boss = true;
+        let mut melee = target(7, 13, 10);
+        melee.preferred_distance = 1;
+        let required = BTreeSet::from([
+            (f.caster_position, first.position),
+            (first.position, second.position),
+        ]);
+        let params = json!({
+            "target_filter":"masterless_ranged_non_reward_monsters",
+            "chain":{"jump_radius":7,"further_targets":{"0":1,"1":2}}
+        });
+        assert_eq!(
+            override_chain_sight_pairs(
+                &params,
+                0,
+                f.caster,
+                f.caster_position,
+                &[first, second, too_many_hops, bystander, boss, melee],
+            )?,
+            required
+        );
+        Ok(())
+    }
+
     #[test]
     fn chain_attack_priority_source_ties_and_no_repeats() {
         let mut f = facts();

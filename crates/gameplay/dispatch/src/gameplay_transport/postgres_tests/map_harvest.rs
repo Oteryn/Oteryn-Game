@@ -278,13 +278,18 @@ fn scenario(
             let checked =
                 crate::map::boot::check(bytes.clone(), boot_pins.clone()).map_err(debug)?;
             let checked = if projected_flower {
-                checked.with_daily_map(crate::map::daily::DailyMap {
+                checked.with_daily_map(crate::map::daily::DailyMap {recipes:Default::default(), unavailable_variants:Vec::new(),
                     seed: [0; 32],
                     lumberjack: false,
                     fungus: false,
+                thornfire_stage: 0,
                     grimvale_full_moon: false,
                     items: vec![(13842, (target_pos.x, target_pos.y, -target_pos.floor))],
+                    seasonal_items: Vec::new(),
                     trader: None,
+                    rotating_spawns: None,
+                    variants: None,
+                    lake_state: None,
                 })
             } else {
                 checked
@@ -365,6 +370,26 @@ fn scenario(
                 .ok_or("craft offer selectable")?;
         let initial_admitted = admitted;
         assert_eq!(initial_admitted.continuity.next_command_id, 1);
+        if before == 3699 {
+            let ground_key = crate::map::view::placement_key(target_pos, 0).ok_or("ground")?;
+            let mut placement = map.base().digest().to_vec();
+            placement.extend_from_slice(&ground_key.to_be_bytes());
+            let mut stale_actor = deps.actor;
+            stale_actor.0.actor_local_id.0 = u32::MAX;
+            let outcome = owner
+                .use_map_harvest_object(
+                    stale_actor,
+                    crate::gameplay_transport::connection::UseCommand {
+                        game_session_id: admitted.game_session_id,
+                        command_id: 100,
+                        item_fence: Some(fence),
+                    },
+                    &WorldObjectTarget { placement, expected_revision: 0 },
+                )
+                .await
+                .map_err(|_| "harvest lookup")?;
+            assert!(outcome.is_none(), "a non-harvestable object belongs to its own USE owner");
+        }
         let mut placement = map.base().digest().to_vec();
         if matches!(source, Some(ThawingSource::Daily { .. })) {
             assert!(map.facts().create_world_change_item(target_pos, 13842));
@@ -567,7 +592,7 @@ fn scenario(
             owner.reset_epoch = u64::try_from(epoch)?;
             deps.initialize(&owner).await;
         }
-        let (_, result, actual) = if matches!(source, Some(ThawingSource::Daily { .. })) {
+        let (served, result, actual) = if matches!(source, Some(ThawingSource::Daily { .. })) {
             exchange_daily_flower(&owner, initial_admitted, 1, &payload).await?
         } else {
             exchange(&owner, initial_admitted, 1, &payload, None).await?
@@ -706,7 +731,11 @@ fn scenario(
         deps.initialize(&restored).await;
         restored.refresh_terrain_tools().await;
         assert_eq!(restored_map.facts().pinned().object_revision(key), 1);
-        let (next, replayed, _) = exchange(&restored, initial_admitted, 1, &actual, None).await?;
+        // A GameSession never issues a handle number twice, so its counter outlives the reboot:
+        // the handle of the original bytes names nothing now, never another object of the tile.
+        let mut repeated = initial_admitted;
+        repeated.continuity.item_view = served.continuity.item_view;
+        let (next, replayed, _) = exchange(&restored, repeated, 1, &actual, None).await?;
         assert_eq!(replayed, UseDisposition::Committed);
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_terrain_tool_receipts")

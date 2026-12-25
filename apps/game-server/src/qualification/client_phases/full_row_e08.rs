@@ -17,7 +17,7 @@
 
 use super::*;
 use oteryn_dev_client::DevClientSession;
-use oteryn_protocol_oteryn::item_view::ItemHandle;
+use oteryn_protocol_oteryn::item_view::{ItemEntry, ItemHandle};
 use oteryn_protocol_oteryn::{CommandStatus, depot, depot_search as wire};
 
 struct Journey {
@@ -109,7 +109,7 @@ fn carried(client: &DevClientSession, handle: ItemHandle) -> bool {
     })
 }
 
-fn carried_count(client: &DevClientSession, definition: std::num::NonZeroU32) -> u64 {
+pub(super) fn carried_count(client: &DevClientSession, definition: std::num::NonZeroU32) -> u64 {
     client.inventory().map_or(0, |inventory| {
         inventory
             .main_backpack
@@ -124,11 +124,10 @@ fn carried_count(client: &DevClientSession, definition: std::num::NonZeroU32) ->
 
 async fn wait_carried(
     client: &mut DevClientSession,
-    handle: ItemHandle,
-    expected: bool,
+    expected: impl Fn(&DevClientSession) -> bool,
 ) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    while carried(client, handle) != expected {
+    while !expected(client) {
         if tokio::time::Instant::now() >= deadline {
             return Err("inventory-delta-timeout".into());
         }
@@ -138,20 +137,65 @@ async fn wait_carried(
     Ok(())
 }
 
+pub(super) fn restored(client: &DevClientSession, deposited: ItemEntry) -> bool {
+    // The deposit took the item out of the item views. Its old session handle is stale.
+    !carried(client, deposited.handle)
+        && client.inventory().is_some_and(|inventory| {
+            inventory.entries.iter().any(|entry| {
+                entry.handle > deposited.handle
+                    && *entry
+                        == ItemEntry {
+                            handle: entry.handle,
+                            ..deposited
+                        }
+            })
+        })
+}
+
+/// One depot command as a player gives it. The server names a committed move without a page when
+/// the page read after it met a busy durable holder, so the player opens the box again.
 pub(super) async fn depot_intent(
+    client: &mut DevClientSession,
+    intent: depot::DepotIntent,
+) -> TestResult<depot::DepotReply> {
+    let mut reply = depot_command(client, intent).await?;
+    let until = tokio::time::Instant::now() + Duration::from_secs(10);
+    while reply.outcome == depot::DepotOutcome::Moved
+        && reply.town.is_none()
+        && tokio::time::Instant::now() < until
+    {
+        client.service_liveness(Duration::from_millis(250)).await?;
+        let page = depot_command(
+            client,
+            depot::DepotIntent {
+                action: depot::DepotAction::Browse,
+                ..intent
+            },
+        )
+        .await?;
+        if page.outcome == depot::DepotOutcome::Opened {
+            reply = depot::DepotReply {
+                outcome: depot::DepotOutcome::Moved,
+                ..page
+            };
+        }
+    }
+    Ok(reply)
+}
+
+async fn depot_command(
     client: &mut DevClientSession,
     intent: depot::DepotIntent,
 ) -> TestResult<depot::DepotReply> {
     let payload =
         depot::encode_depot_intent(intent).map_err(|error| format!("depot-encode:{error:?}"))?;
-    let response = client
-        .session_mut()
-        .gated_command(
-            depot::CAPABILITY_DEPOT_V1,
-            depot::COMMAND_TYPE_DEPOT_INTENT,
-            &payload,
-        )
-        .await?;
+    let response = super::character_prep::command_unless_busy(
+        client,
+        depot::CAPABILITY_DEPOT_V1,
+        depot::COMMAND_TYPE_DEPOT_INTENT,
+        &payload,
+    )
+    .await?;
     if response.status != CommandStatus::Accepted {
         return Err(format!("depot-status:{:?}", response.status).into());
     }
@@ -235,7 +279,8 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
     if moved.outcome != depot::DepotOutcome::Moved {
         return Err("deposit-not-moved".into());
     }
-    wait_carried(&mut client, item.handle, false).await?;
+    wait_carried(&mut client, |client| !carried(client, item.handle)).await?;
+    let deposited_count = carried_count(&client, item.item_definition_ref);
 
     journey.at("2-search");
     let found = command(&mut client, wire::Request::Search { client_id }).await?;
@@ -281,8 +326,11 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
     if retrieved.outcome != wire::Outcome::Retrieved || retrieved.retrieved != expected {
         return Err("retrieve-all-count-mismatch".into());
     }
-    wait_carried(&mut client, item.handle, true).await?;
-    let durable_count = carried_count(&client, item.item_definition_ref);
+    let durable_count = deposited_count + u64::from(retrieved.retrieved);
+    wait_carried(&mut client, |client| {
+        restored(client, item) && carried_count(client, item.item_definition_ref) == durable_count
+    })
+    .await?;
 
     journey.at("5-empty-retrieve-refusal");
     let refused = command(

@@ -6,7 +6,6 @@ use super::{
     capabilities::SelectedCapabilities,
     connection::{AdmittedSession, FreshAdmissionAuthority},
 };
-use crate::durability::DurabilityError;
 use crate::durability::raid_runner::{CommittedRaidAction, CommittedRaidStep, RaidStepIdentity};
 use crate::foundation::{
     ChannelRuntimeV1, GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration,
@@ -15,8 +14,8 @@ use crate::map::boot::BundleCollisionIndexExt;
 use oteryn_gameplay_encounter_rules::raid::{MAX_ANNOUNCEMENTS, MAX_CANDIDATES};
 use oteryn_protocol_oteryn::zones_nologout::{
     CAPABILITY_BOSS_DEFEATED_V1, CAPABILITY_LEADER_MONSTER_KILLED_V1,
-    CAPABILITY_SERVER_MESSAGE_CATEGORY_V1, CAPABILITY_ZONES_NOLOGOUT_V1, ServerMessage,
-    ServerMessageCategory, ServerNotification, encode_server_message,
+    CAPABILITY_SERVER_MESSAGE_CATEGORY_V1, CAPABILITY_ZONES_NOLOGOUT_V1, PartyLootNotice,
+    ServerMessage, ServerMessageCategory, ServerNotification, encode_server_message,
 };
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -24,6 +23,9 @@ use std::sync::{Arc, Mutex};
 // Existing GameplayListenerConfig / ListenerLimits registration. A recipient
 // is a currently serving connection, never an unbounded historical session.
 const MAX_RECIPIENTS: usize = 256;
+// Ordinary kill traffic has its own bounded queue so it does not consume the
+// reserved raid notification capacity. Each entry is one complete report.
+const MAX_LOOT_REPORTS: usize = 64;
 const MAX_RECEIPTS: usize = MAX_CANDIDATES * MAX_ANNOUNCEMENTS;
 type NoticeKey = ([u8; 16], u64, u32);
 type ConnectionRoot = (GameSessionId, u64);
@@ -33,11 +35,20 @@ struct Recipient {
     connection_root: ConnectionRoot,
     boss_defeats: bool,
     categorized: bool,
+    party_loot: bool,
     raid_subscribed: bool,
     delivered_raid_revisions: VecDeque<u64>,
     leader_monster_killed: bool,
     soulpit_completion: Option<[u8; 16]>,
     queue: VecDeque<Arc<ServerNotification>>,
+    loot_queue: VecDeque<QueuedLoot>,
+    loot_reports: VecDeque<VecDeque<String>>,
+}
+
+struct QueuedLoot {
+    message: ServerMessage,
+    // Legacy loot is a status delta in the original announcement order.
+    announcements_ahead: usize,
 }
 
 #[derive(Default)]
@@ -120,8 +131,13 @@ impl ServerMessageHub {
                 raid_subscribed: true,
                 delivered_raid_revisions: VecDeque::new(),
                 leader_monster_killed: selected.contains(CAPABILITY_LEADER_MONSTER_KILLED_V1),
+                party_loot: selected.contains(
+                    oteryn_protocol_oteryn::zones_nologout::CAPABILITY_PARTY_LOOT_NOTICE_V1,
+                ),
                 soulpit_completion: None,
                 queue: VecDeque::new(),
+                loot_queue: VecDeque::new(),
+                loot_reports: VecDeque::new(),
             },
         );
         true
@@ -231,7 +247,13 @@ impl ServerMessageHub {
             }
             _ => true,
         };
-        if !selected || recipient.queue.len() >= MAX_ANNOUNCEMENTS {
+        // Keep bounded headroom for boss captures when ordinary notices fill the FIFO.
+        let capacity = if matches!(message, ServerMessage::BossDefeated(_)) {
+            2 * MAX_ANNOUNCEMENTS
+        } else {
+            MAX_ANNOUNCEMENTS
+        };
+        if !selected || recipient.queue.len() >= capacity {
             return false;
         }
         recipient.queue.push_back(Arc::new(message.into()));
@@ -239,6 +261,103 @@ impl ServerMessageHub {
         self.changed.notify_waiters();
         true
     }
+    pub(super) fn loot_generation(&self, session: GameSessionId) -> Option<u64> {
+        let state = self.state.lock().ok()?;
+        Some(state.recipients.get(&session)?.connection_generation)
+    }
+
+    pub(super) fn loot_generations(&self) -> Option<HashMap<GameSessionId, u64>> {
+        let state = self.state.lock().ok()?;
+        Some(
+            state
+                .recipients
+                .iter()
+                .map(|(session, recipient)| (*session, recipient.connection_generation))
+                .collect(),
+        )
+    }
+
+    /// Keep the roster read bound to the connections that were present when it started.
+    pub(super) fn send_party_loot(
+        &self,
+        source: (GameSessionId, Option<u64>),
+        recipients: &[(GameSessionId, u64, bool)],
+        legacy: &str,
+        notices: &[PartyLootNotice],
+    ) {
+        let Ok(mut state) = self.state.lock() else {
+            return;
+        };
+        if state
+            .recipients
+            .get(&source.0)
+            .map(|r| r.connection_generation)
+            != source.1
+        {
+            return;
+        }
+        let mut queued = false;
+        for &(session, generation, shares_loot) in recipients {
+            let Some(recipient) = state.recipients.get_mut(&session) else {
+                continue;
+            };
+            if recipient.connection_generation != generation {
+                continue;
+            }
+            if recipient.party_loot {
+                for notice in notices {
+                    let mut notice = notice.clone();
+                    if session == source.0 || !shares_loot {
+                        notice.tracker = None;
+                    }
+                    if recipient.loot_queue.len() == MAX_ANNOUNCEMENTS
+                        && let Some(QueuedLoot {
+                            message: ServerMessage::PartyLoot(evicted),
+                            ..
+                        }) = recipient.loot_queue.pop_front()
+                    {
+                        notice.carry_evicted_tracker_loss(&evicted);
+                    }
+                    recipient.loot_queue.push_back(QueuedLoot {
+                        message: ServerMessage::PartyLoot(notice),
+                        announcements_ahead: 0,
+                    });
+                    queued = true;
+                }
+            } else if recipient.loot_queue.len() < MAX_ANNOUNCEMENTS {
+                recipient.loot_queue.push_back(QueuedLoot {
+                    message: ServerMessage::StatusText(legacy.into()),
+                    announcements_ahead: recipient.queue.len(),
+                });
+                queued = true;
+            }
+        }
+        drop(state);
+        if queued {
+            self.changed.notify_waiters();
+        }
+    }
+
+    /// An ordinary loot report can span existing status-text frames. Enqueue
+    /// the whole report together so a busy recipient never sees half of it.
+    pub(super) fn send_loot_report(&self, session: GameSessionId, lines: &[String]) -> bool {
+        let Ok(mut state) = self.state.lock() else {
+            return false;
+        };
+        let Some(recipient) = state.recipients.get_mut(&session) else {
+            return false;
+        };
+        if lines.is_empty() || recipient.loot_reports.len() >= MAX_LOOT_REPORTS {
+            return false;
+        }
+        recipient
+            .loot_reports
+            .push_back(lines.iter().cloned().collect());
+        drop(state);
+        self.changed.notify_waiters();
+        true
+    }
+
     /// A selected peer uses the categorized surface even if its bounded queue is full.
     pub(super) fn send_team_finder(
         &self,
@@ -274,26 +393,25 @@ impl ServerMessageHub {
         generation: u64,
         occurrence: [u8; 16],
         message: &ServerMessage,
-    ) {
-        if encode_server_message(message).is_err() {
-            return;
-        }
-        let Ok(mut state) = self.state.lock() else {
-            return;
-        };
+    ) -> Result<(), ()> {
+        encode_server_message(message).map_err(|_| ())?;
+        let mut state = self.state.lock().map_err(|_| ())?;
         let Some(recipient) = state.recipients.get_mut(&session) else {
-            return;
+            return Ok(());
         };
         if recipient.connection_generation != generation
             || recipient.soulpit_completion == Some(occurrence)
-            || recipient.queue.len() >= MAX_ANNOUNCEMENTS
         {
-            return;
+            return Ok(());
+        }
+        if recipient.queue.len() >= MAX_ANNOUNCEMENTS {
+            return Err(());
         }
         recipient.soulpit_completion = Some(occurrence);
         recipient.queue.push_back(Arc::new(message.clone().into()));
         drop(state);
         self.changed.notify_waiters();
+        Ok(())
     }
 
     pub(super) fn forget(&self, session: GameSessionId) {
@@ -340,6 +458,7 @@ impl ServerMessageHub {
             return Err(());
         };
         recipient.connection_generation = next_generation;
+        recipient.loot_queue.clear();
         state
             .recipients
             .insert(destination.game_session_id, recipient);
@@ -476,6 +595,16 @@ impl ServerMessageHub {
             .map(|notice| notice.message)
     }
 
+    pub(super) fn take_for_connection(
+        &self,
+        admitted: AdmittedSession,
+    ) -> Option<ServerNotification> {
+        self.take_notification(
+            admitted.game_session_id,
+            admitted.continuity.connection_generation,
+        )
+    }
+
     pub(super) fn take_notification(
         &self,
         session: GameSessionId,
@@ -486,10 +615,26 @@ impl ServerMessageHub {
         if recipient.connection_generation != connection_generation {
             return None;
         }
-        recipient
-            .queue
-            .pop_front()
-            .map(|notice| notice.as_ref().clone())
+        let legacy_is_next = !recipient.party_loot
+            && recipient
+                .loot_queue
+                .front()
+                .is_some_and(|loot| loot.announcements_ahead == 0);
+        if !legacy_is_next && let Some(notice) = recipient.queue.pop_front() {
+            for loot in &mut recipient.loot_queue {
+                loot.announcements_ahead = loot.announcements_ahead.saturating_sub(1);
+            }
+            return Some(notice.as_ref().clone());
+        }
+        if let Some(loot) = recipient.loot_queue.pop_front() {
+            return Some(loot.message.into());
+        }
+        let front = recipient.loot_reports.front_mut()?;
+        let text = front.pop_front()?;
+        if front.is_empty() {
+            recipient.loot_reports.pop_front();
+        }
+        Some(ServerMessage::StatusText(text).into())
     }
 
     pub(super) async fn wait(&self, session: GameSessionId, connection_generation: u64) {
@@ -502,7 +647,9 @@ impl ServerMessageHub {
             if self.state.lock().is_ok_and(|state| {
                 state.recipients.get(&session).is_some_and(|recipient| {
                     recipient.connection_generation == connection_generation
-                        && !recipient.queue.is_empty()
+                        && (!recipient.queue.is_empty()
+                            || !recipient.loot_reports.is_empty()
+                            || !recipient.loot_queue.is_empty())
                 })
             }) {
                 return;
@@ -589,7 +736,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let CommittedRaidAction::Announcement { text, advance } = &step.action else {
             return Err(());
         };
-        let permit = self.optional_spell_lane_permit().await.ok_or(())?;
+        let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
+            self.movement_cells().index()
+        else {
+            return Err(());
+        };
+        let message = if *advance {
+            ServerMessage::Advance(text.clone())
+        } else {
+            ServerMessage::Warning(text.clone())
+        };
+        // The effect is proven with no guard held. Its publication is idempotent
+        // by step, and the acknowledgement that follows proves the owner again.
+        let pending = self
+            .root
+            .prove_raid_effect(
+                self.holder,
+                step,
+                self.world_id,
+                self.reset_epoch,
+                index.map().overlay.base().digest(),
+            )
+            .await
+            .map_err(|_| ())?
+            .is_some();
         let runtime = self.runtime.lock().await;
         runtime.owner_fence().map_err(|_| ())?;
         let binding = runtime.binding();
@@ -600,76 +770,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(());
         }
-        let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
-            self.movement_cells().index()
-        else {
-            return Err(());
-        };
-        let bundle = index.map().overlay.base().digest();
-        let message = if *advance {
-            ServerMessage::Advance(text.clone())
-        } else {
-            ServerMessage::Warning(text.clone())
-        };
-        let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
-            crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
-            crate::durability::CheckoutOutcome::Busy(busy) => {
-                crate::gameplay_transport::flag_busy(busy);
-                Err(())
-            }
-            crate::durability::CheckoutOutcome::Failed(error) => {
-                crate::gameplay_transport::report_checkout_failure(&error);
-                Err(())
-            }
-        })?;
-        let mut context = (self, &*runtime, &permit, step, &message);
-        pass.run_with_context(&mut context, move |holder, deadline, context| {
-            Box::pin(async move {
-                use crate::durability::raid_runner::raid_effect_pending_in_transaction;
-                use crate::durability::spell_item_transaction::{
-                    assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
-                };
-                let (owner, runtime, permit, step, message) = context;
-                let binding = runtime.binding();
-                let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
-                let _authority = assert_spell_item_scope_in_transaction(
-                    &mut tx,
-                    permit,
-                    owner.root,
-                    owner.character,
-                    owner.holder,
-                    binding.runtime_scope(),
-                    binding.scope_generation().get(),
-                )
-                .await
-                .map_err(|_| DurabilityError::Unavailable)?;
-                let pending = raid_effect_pending_in_transaction(
-                    &mut tx,
-                    owner.holder,
-                    step,
-                    owner.world_id,
-                    owner.reset_epoch,
-                    bundle,
-                )
-                .await?;
-                if pending {
-                    owner
-                        .states
-                        .server_messages
-                        .publish(step.identity, (**message).clone())
-                        .map_err(|_| DurabilityError::Unavailable)?;
-                }
-                // Publication and its receipt are installed while assignment,
-                // reset and exact effect locks remain held. An uncertain read
-                // transaction rollback cannot duplicate the retained notice.
-                tx.rollback()
-                    .await
-                    .map_err(|_| DurabilityError::Unavailable)?;
-                Ok(())
-            })
-        })
-        .await
-        .map_err(|_| ())
+        if pending {
+            self.states
+                .server_messages
+                .publish(step.identity, message)
+                .map_err(|_| ())?;
+        }
+        Ok(())
     }
 }
 

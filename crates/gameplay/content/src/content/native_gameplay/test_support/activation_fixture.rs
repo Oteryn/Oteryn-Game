@@ -72,6 +72,32 @@ pub fn activated_with_loot_tables(
     activated_with_custom_loot_tables(world, source_world, None)
 }
 
+/// Keep the source rat's combat, XP, Bestiary and Loot facts while omitting its corpse.
+pub fn activated_corpse_free_rat_fixture(
+    world: oteryn_protocol_oteryn::WorldId,
+    source_world: &[u8],
+) -> (
+    ContentActivationController,
+    crate::content::NativeEntryContentPin,
+) {
+    let mut supplied = manifest_input();
+    let mut creatures: CreatureProfilesDocument =
+        serde_json::from_slice(&supplied.creature_profiles.bytes).unwrap();
+    let rat = creatures
+        .records
+        .iter_mut()
+        .find(|record| record.profile.target.key == "oteryn:creature.rat")
+        .expect("source rat");
+    let ProjectV2AuthoringProfileData::Creature(profile) = &mut rat.profile.data else {
+        panic!("rat Creature profile");
+    };
+    profile.details.as_mut().expect("rat details").corpse_item = None;
+    refresh_fixture_attack_roots(rat);
+    supplied.creature_profiles = pinned(&serde_json::to_vec(&creatures).unwrap());
+    supplied.source_world = Some(pinned(source_world));
+    activate(world, &supplied)
+}
+
 /// Explicit native reward fixture, compiled and pinned before runtime creation.
 /// Reclassify the already admitted rat only in this test input; retain its source HP, XP, corpse,
 /// loot probabilities, quantities and all Item definitions without modification.
@@ -413,6 +439,7 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
         ("oteryn:creature.the_bloodweb", "oteryn:item.tibia.i7344"),
     ]);
     let mut verified_shared_ordinary_bodies = 0;
+    let mut custody_bodies = 0;
     for policy in &bosses {
         let record = source
             .creature_profiles()
@@ -542,16 +569,19 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
                 }
             }
         }
-        // Glitterscale's body is plain Ground custody. Its loot goes to the
-        // personal chest and does not need a container on the corpse.
+        // These bodies have plain Ground custody and personal-chest loot.
         let plain_body = corpse.filter(|corpse| {
-            policy.definition_key == "oteryn:creature.glitterscale"
-                && corpse.key == "oteryn:item.tibia.i11589"
+            matches!(
+                (policy.definition_key.as_str(), corpse.key.as_str()),
+                ("oteryn:creature.glitterscale", "oteryn:item.tibia.i11589")
+                    | ("oteryn:creature.heoni", "oteryn:item.tibia.i11590")
+            ) || crate::content::creature_reward::ISLE_PLAIN_CORPSES
+                .contains(&(policy.definition_key.as_str(), corpse.key.as_str()))
         });
         if let Some(corpse) = plain_body {
             let body = source
                 .item_policy(&corpse.key, &corpse.revision)
-                .ok_or("Glitterscale plain corpse policy")?
+                .ok_or("source plain corpse policy")?
                 .record();
             assert!(body.admission.materializable);
             assert_eq!(
@@ -686,6 +716,23 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
                 LootSelectionAlgorithm::IndependentBernoulliPpm
             );
             None
+        } else if policy.definition_key == "oteryn:creature.the_collector" {
+            // Sea of Light: ITEMCAP portable custody admits the Collector body
+            // (i9695, quest_corpse_profiles COLLECTOR_BODY), so its row settles into it.
+            let row = source
+                .reward_table()
+                .row(&policy.definition_key)
+                .map_err(|reason| format!("{}: {reason:?}", policy.definition_key))?;
+            assert_eq!(
+                row.corpse_item,
+                Some(LootDefinitionRef::new(
+                    "Item",
+                    "oteryn:item.tibia.i9695",
+                    "definition-r1"
+                ))
+            );
+            custody_bodies += 1;
+            None
         } else if corpse.is_none() {
             missing += 1;
             Some(NoSettlementReason::CorpseItemMissing)
@@ -718,9 +765,10 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
         shared_ordinary_bodies.len()
     );
     assert_eq!(
-        missing + inadmissible + inadmissible_loot + admitted.len(),
+        missing + inadmissible + inadmissible_loot + custody_bodies + admitted.len(),
         bosses.len()
     );
+    assert_eq!(custody_bodies, 1, "the Collector body row");
     let registered = bosses
         .iter()
         .map(|row| row.definition_key.as_str())
@@ -1200,6 +1248,45 @@ fn market_crown_polisher_resolves_to_active_inventory_profile() -> Result<(), St
     assert!(
         matches!(&record.semantics.stack, F::Known(stack) if stack.stackable == F::Known(false))
     );
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn rootthing_and_cradle_items_activate_with_ground_custody() -> Result<(), String> {
+    use crate::content::native_gameplay::NativeItemDestination;
+
+    let world = test_source(1)
+        .map_err(|error| format!("source world: {error:?}"))?
+        .world_id;
+    let (controller, _) =
+        try_activate_input(world, &manifest_input()).map_err(|error| format!("{error:?}"))?;
+    let native = controller
+        .active()
+        .and_then(|generation| generation.native_gameplay())
+        .ok_or("native gameplay")?;
+    for (id, donor) in [
+        (48397, "canary"),
+        (48402, "canary"),
+        (2184, "crystalserver"),
+        (42075, "crystalserver"),
+    ] {
+        let key = format!("oteryn:item.tibia.i{id}");
+        let item = native
+            .item_policy(&key, "definition-r1")
+            .ok_or_else(|| key.clone())?
+            .record();
+        assert_eq!(
+            item.production_binding.source_key,
+            format!("oteryn:source.{donor}"),
+            "{key}"
+        );
+        assert_eq!(
+            item.admission.legal_destinations,
+            [NativeItemDestination::Ground],
+            "{key}"
+        );
+    }
     Ok(())
 }
 

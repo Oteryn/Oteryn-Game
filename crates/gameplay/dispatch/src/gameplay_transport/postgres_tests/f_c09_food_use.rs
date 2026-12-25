@@ -21,6 +21,7 @@ enum Case {
     Refusals,
     EatAndReadmit,
     StaleGeneration,
+    FullZeroUnit,
 }
 
 #[test]
@@ -45,6 +46,11 @@ fn f_c09_old_generation_cannot_consume_food() -> TestResult {
         Case::StaleGeneration,
         "f_c09_old_generation_cannot_consume_food",
     )
+}
+
+#[test]
+fn f_c09_zero_unit_food_is_refused_when_full() -> TestResult {
+    run_case(Case::FullZeroUnit, "f_c09_zero_unit_food_is_refused_when_full")
 }
 
 fn run_case(case: Case, name: &'static str) -> TestResult {
@@ -75,6 +81,7 @@ fn run_case(case: Case, name: &'static str) -> TestResult {
 
 async fn exercise(h: &Harness, case: Case) -> TestResult {
     const FISH: &str = "oteryn:item.tibia.i3578";
+    const ZERO_UNIT: &str = "oteryn:item.tibia.i15795";
     const PEAR: &str = "oteryn:item.tibia.i3584";
     const SWORD: &str = "oteryn:item.tibia.i3264";
 
@@ -146,7 +153,12 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
         .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(generation.identity().server_artifact_digest().as_slice()).bind(generation.identity().client_artifact_digest().as_slice()).bind(frame.as_slice()).execute(&h.pool).await?;
-    super::item_look_fixtures::seed_main_backpack(h, &[(FISH, 2), (SWORD, 1)]).await?;
+    let stock = if matches!(case, Case::FullZeroUnit) {
+        [(ZERO_UNIT, 2), (SWORD, 1)]
+    } else {
+        [(FISH, 2), (SWORD, 1)]
+    };
+    super::item_look_fixtures::seed_main_backpack(h, &stock).await?;
 
     let fish = index
         .definition_ref("Item", FISH, index.revision(FISH).ok_or("revision")?)
@@ -405,6 +417,22 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             );
             return Ok(());
         }
+        Case::FullZeroUnit => {
+            {
+                let runtime = deps.runtime.lock().await;
+                let mut states = owner.states.spell_states.lock().await;
+                let state = states.get_mut(&runtime, deps.actor, session).ok_or("state")?;
+                *state = state.after_food(1_201, owner.owner_now().get() / 1000).ok_or("full food")?;
+            }
+            let wanted = index.definition_ref("Item", ZERO_UNIT, index.revision(ZERO_UNIT).ok_or("revision")?)
+                .ok_or("zero-unit food definition")?;
+            let command_id = admitted.continuity.next_command_id;
+            let payload = hotkey(wanted)?;
+            let (_, output) =
+                wire_dispatch::exchange_retained(&owner, admitted, [(command_id, &payload)]).await?;
+            assert_eq!(use_replies(&output)?, [(command_id, CommandStatus::Accepted, UseDisposition::Full)]);
+            return assert_inventory(h, 2, 0).await;
+        }
         Case::Refusals => {}
     }
 
@@ -577,7 +605,7 @@ mod regeneration_vectors {
         // REGEN-PCT-4 and FOOD-REGEN-1. These goldens use 1,000 max HP and 500 max MP.
         use Vocation::*;
         for (vocation, active, lapsed) in [
-            (None, (1000, 2000), (1000, 2000)),
+            (None, (1000_u32, 2000_u32), (1000_u32, 2000_u32)),
             (Druid, (800, 2000), (800, 2000)),
             (ElderDruid, (1000, 3000), (800, 2000)),
             (Sorcerer, (800, 2000), (800, 2000)),
@@ -623,9 +651,13 @@ mod regeneration_vectors {
                     let second = second as u64 + 1;
                     tick(&mut state, second * 1000, TickFacts::default()).map_err(super::debug)?;
                     let vitals = state.vitals();
+                    // The two fed pulses each have a one-point floor. Hungry
+                    // pulses keep the vocation floor and the fractional carry.
+                    let fed_pulses = hp_pulses.min(2);
+                    let health = fed_pulses * hp.max(1000) + (hp_pulses - fed_pulses) * hp;
                     assert_eq!(
                         (vitals.health, vitals.mana),
-                        (100 + hp_pulses * hp / 1000, 100 + mp_pulses * mp / 1000),
+                        (100 + health / 1000, 100 + mp_pulses * mp / 1000),
                         "{vocation:?} premium={premium}, second {second}",
                     );
                     assert_eq!(

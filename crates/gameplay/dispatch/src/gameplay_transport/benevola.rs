@@ -18,6 +18,7 @@ pub(super) struct Pending {
 pub(super) enum Step {
     Reply(&'static str),
     Commit(Box<Pending>),
+    Mission(Box<Pending>),
 }
 fn encoded(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -99,13 +100,18 @@ pub(super) fn prepare(
         ));
     }
     if ["trap", "hunger", "mission"].iter().any(|w| says(w)) {
-        state.benevola = Some(Pending {
+        let pending = Pending {
             source,
             fence,
             opened: now,
             retained: None,
+        };
+        state.benevola = Some(pending.clone());
+        return Some(if says("mission") {
+            Step::Mission(Box::new(pending))
+        } else {
+            Step::Reply("Have you captured any wolves?")
         });
-        return Some(Step::Reply("Have you captured any wolves?"));
     }
     let mut pending = state.benevola.take()?;
     if pending.fence != fence
@@ -145,13 +151,25 @@ pub(super) async fn apply(
     intent: NpcTalkIntent,
     step: Step,
 ) -> NpcTalkOutcome {
-    let rejected = || NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
-    let pending = match step {
+    let (pending, mission) = match step {
         Step::Reply(line) => return NpcConversations::bank_reply(&intent, line.into()),
-        Step::Commit(pending) => pending,
+        Step::Commit(pending) => (pending, false),
+        Step::Mission(pending) => (pending, true),
     };
-    let Some(handover) = pending.retained.clone() else {
-        return rejected();
+    let attempted = pending.retained.as_ref().map(|handover| handover.command);
+    let rejected = || {
+        if let Some(attempted) = attempted
+            && let Ok(mut sessions) = admission.states.npc_conversations.sessions.lock()
+            && let Some(state) = sessions.get_mut(&command.game_session_id)
+            && state
+                .benevola
+                .as_ref()
+                .and_then(|p| p.retained.as_ref())
+                .is_some_and(|current| current.command == attempted)
+        {
+            state.benevola = None;
+        }
+        NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
     };
     let Some(permit) = admission.optional_spell_lane_permit().await else {
         return rejected();
@@ -167,13 +185,15 @@ pub(super) async fn apply(
         .revision_sequencer
         .acquire(pending.fence.character_id)
         .await;
-    let Ok(Some(fence)) = admission.current_quest_fence(command.game_session_id).await else {
-        return rejected();
+    let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let fence = match super::read_npc_quest_fence(admission, command, &budget).await {
+        Ok(fence) => fence,
+        Err(error) => return error.reply(&intent, command, "benevola_fence"),
     };
     if fence.item_fence() != pending.fence {
         return rejected();
     }
-    {
+    let content_digest = {
         let runtime = admission.runtime.lock().await;
         let Ok(states) = admission.states.spell_states.try_lock() else {
             return rejected();
@@ -199,8 +219,55 @@ pub(super) async fn apply(
         {
             return rejected();
         }
-    }
+        runtime.content_pin().server_artifact_digest()
+    };
     let Some(content) = admission.quest_catalogue.as_ref() else {
+        return rejected();
+    };
+    if mission {
+        use oteryn_gameplay_quests::quest::capture_pickup::CaptureProgress;
+        let Ok(command_id) = CommandId::new(command.command_id) else {
+            return rejected();
+        };
+        let result = admission
+            .root
+            .commit_capture_dialogue(
+                &permit,
+                admission.character,
+                admission.holder,
+                pending.fence,
+                CommandRef::new(command.game_session_id, command_id),
+                pending.source.world,
+                content_digest,
+                content.content_revision(),
+            )
+            .await;
+        if !matches!(result, Ok(None)) {
+            slot.observe_capture_progress();
+        }
+        drop(slot);
+        drop(permit);
+        let message = match result {
+            Ok(Some(CaptureProgress::Start)) => {
+                "Lure five starving wolves into the magic traps and pick them up. Have you captured any wolves?"
+            }
+            Ok(Some(CaptureProgress::Report)) => {
+                "You completed today's conservation task. Have you captured any wolves to hand in?"
+            }
+            Ok(_) => "Have you captured any wolves?",
+            Err(_) => {
+                return NpcTalkOutcome {
+                    unknown: true,
+                    ..rejected()
+                };
+            }
+        };
+        admission
+            .refresh_quest_session(command.game_session_id, false)
+            .await;
+        return NpcConversations::bank_reply(&intent, message.into());
+    }
+    let Some(handover) = pending.retained else {
         return rejected();
     };
     let Ok(catalogue) = BenevolaHandover::catalogue(content.content_revision()) else {
@@ -250,7 +317,7 @@ pub(super) async fn apply(
         Ok(_) => rejected(),
         Err(_) => NpcTalkOutcome {
             unknown: true,
-            ..rejected()
+            ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
         },
     }
 }

@@ -82,7 +82,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             character
         };
-        if !self.states.level_refresh.is_marked(character) {
+        if !self.states.level_refresh.is_marked(character) || self.states.owes_level(session) {
             return;
         }
         let Ok(Some(binding)) = self.current_quest_fence(session).await else {
@@ -136,9 +136,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || runtime.binding().runtime_scope() != current.runtime_scope
             || runtime.binding().scope_generation() != current.scope_ownership_generation
             || states.has_pending_spell_commit(actor, session)
+            || runtime.actor_spell_reserved(actor)
         {
             return;
         }
+        // Damage parked by a lost field receipt installs over exactly the state it captured.
+        // Replacing that state first would leave the receipt, and the lane, unresolvable.
+        let Some(_lane) = self.spell_lane.try_acquire_unparked() else {
+            return;
+        };
         let Some(state) = states.get(&runtime, actor, session) else {
             return;
         };

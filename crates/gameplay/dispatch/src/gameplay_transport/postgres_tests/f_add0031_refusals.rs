@@ -292,7 +292,6 @@ async fn hold_departure(
                 capture,
                 frozen,
                 route: Departure::Tutorial(route),
-                refusal: None,
                 slot,
                 committed: false,
                 placed: None,

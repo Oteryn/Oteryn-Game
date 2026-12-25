@@ -1,11 +1,11 @@
-//! The checked map determines active physical houses and their public metadata.
+//! Checked map metadata for public house listings and ordinary auction qualification.
 use super::*;
 use crate::durability::public_projections::house_catalogue::{
     PublicHouseCatalogue, PublicHouseMetadata,
 };
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const SHARDS: [&str; 2] = [
     include_str!(concat!(
@@ -53,16 +53,75 @@ struct House {
     #[serde(default)]
     retired: bool,
 }
-fn metadata(map: &crate::map::boot::BundleWorld) -> Result<Vec<PublicHouseMetadata>, ()> {
+/// The checked House records of one bundle World, built once before the node serves.
+///
+/// Parsing and hashing the committed records takes over a second in an unoptimised build. The
+/// workers below share one task with the gameplay supervisor, so doing it there stops every
+/// database pass that task has open.
+pub(super) struct HouseCatalogue {
+    map_revision: String,
+    records: Result<HouseRecords, ()>,
+}
+
+struct HouseRecords {
+    metadata: Vec<PublicHouseMetadata>,
+    auctions: Vec<AuctionProperty>,
+}
+
+impl HouseCatalogue {
+    pub(super) fn build(map: &crate::map::boot::BundleWorld) -> Self {
+        Self {
+            map_revision: map.map_revision().to_owned(),
+            records: metadata_over(map.map_revision(), map.facts().house_ids(), |pos| {
+                map.facts().house_id(pos)
+            })
+            .map(|(rows, _)| HouseRecords {
+                auctions: auction_properties(&rows, map.facts().tiles_by_house()),
+                metadata: rows.into_iter().map(|(_, row)| row).collect(),
+            }),
+        }
+    }
+
+    pub(super) fn map_revision(&self) -> &str {
+        &self.map_revision
+    }
+
+    /// `Err` when the committed records do not fit the map.
+    pub(super) fn auctions(&self) -> Result<Vec<AuctionProperty>, ()> {
+        match &self.records {
+            Ok(records) => Ok(records.auctions.clone()),
+            Err(()) => Err(()),
+        }
+    }
+
+    fn metadata(&self) -> Result<Vec<PublicHouseMetadata>, ()> {
+        match &self.records {
+            Ok(records) => Ok(records.metadata.clone()),
+            Err(()) => Err(()),
+        }
+    }
+}
+
+/// The served records of a map by source House id, sorted by House key.
+type ServedHouses = Vec<(u32, PublicHouseMetadata)>;
+
+/// The catalogue over the House ids of a checked map: every id it carries, and the id of a tile.
+/// The second value is the House key of every id of the map, retired Houses included.
+pub(super) fn metadata_over(
+    map_revision: &str,
+    house_ids: impl Iterator<Item = u32>,
+    house_id: impl Fn(crate::map::overlay::TilePos) -> Option<u32>,
+) -> Result<(ServedHouses, BTreeMap<u32, String>), ()> {
     // House catalogue owner contract §3: names/town/size/beds/rent are committed
     // client facts; engine house ids are a source join only, never public identity.
-    let mut expected = map.facts().house_ids().collect::<BTreeSet<_>>();
+    let mut expected = house_ids.collect::<BTreeSet<_>>();
     let mut keys = BTreeSet::new();
     let mut source_ids = BTreeSet::new();
     let mut records = Vec::new();
+    let mut identities = BTreeMap::new();
     let mut digest = Sha256::new();
     digest.update(b"oteryn:public-house-catalogue:v2\0");
-    digest.update(map.map_revision().as_bytes());
+    digest.update(map_revision.as_bytes());
     for shard in SHARDS {
         digest.update(shard.as_bytes());
     }
@@ -89,7 +148,7 @@ fn metadata(map: &crate::map::boot::BundleWorld) -> Result<Vec<PublicHouseMetada
             // A donor numeric id alone cannot select metadata for another physical address.
             if !h.tiles.iter().any(|[x, y, z]| {
                 i8::try_from(*z).ok().filter(|z| *z <= 15).is_some_and(|z| {
-                    map.facts().house_id(crate::map::overlay::TilePos {
+                    house_id(crate::map::overlay::TilePos {
                         x: *x,
                         y: *y,
                         floor: -z,
@@ -98,6 +157,7 @@ fn metadata(map: &crate::map::boot::BundleWorld) -> Result<Vec<PublicHouseMetada
             }) {
                 return Err(());
             }
+            identities.insert(source.house_id, h.identity.key.clone());
             if h.retired {
                 continue;
             }
@@ -108,23 +168,49 @@ fn metadata(map: &crate::map::boot::BundleWorld) -> Result<Vec<PublicHouseMetada
             {
                 return Err(());
             }
-            records.push(PublicHouseMetadata {
-                house_key: h.identity.key,
-                name: h.name,
-                kind: h.kind,
-                town: h.town.key,
-                size_sqm: h.size_sqm,
-                beds: h.beds,
-                rent_gold: h.rent_gold,
-                content_digest: digest.clone(),
-            });
+            records.push((
+                source.house_id,
+                PublicHouseMetadata {
+                    house_key: h.identity.key,
+                    name: h.name,
+                    kind: h.kind,
+                    town: h.town.key,
+                    size_sqm: h.size_sqm,
+                    beds: h.beds,
+                    rent_gold: h.rent_gold,
+                    content_digest: digest.clone(),
+                },
+            ));
         }
     }
     if !expected.is_empty() {
         return Err(());
     }
-    records.sort_unstable_by(|a, b| a.house_key.cmp(&b.house_key));
-    Ok(records)
+    records.sort_unstable_by(|(_, a), (_, b)| a.house_key.cmp(&b.house_key));
+    Ok((records, identities))
+}
+
+pub(super) type AuctionProperty = (String, &'static str, u64, Vec<[i32; 3]>);
+
+fn auction_properties(
+    rows: &[(u32, PublicHouseMetadata)],
+    mut tiles_by_house: BTreeMap<u32, Vec<crate::map::overlay::TilePos>>,
+) -> Vec<AuctionProperty> {
+    rows.iter()
+        .filter_map(|(source, row)| {
+            let kind = match row.kind.as_str() {
+                "private_house" => "private_house",
+                "shop" => "shop",
+                _ => return None,
+            };
+            let tiles: Vec<_> = tiles_by_house
+                .remove(source)?
+                .into_iter()
+                .map(|tile| [i32::from(tile.x), i32::from(tile.y), i32::from(tile.floor)])
+                .collect();
+            Some((row.house_key.clone(), kind, row.rent_gold, tiles))
+        })
+        .collect()
 }
 
 /// Source failure holds the house watermark; publication never gates gameplay.
@@ -135,9 +221,9 @@ pub(super) async fn capture(
     material: &Material,
     assignment: &RuntimeScopeAssignment,
     reset_epoch: u64,
-    bundle: Option<&crate::map::boot::BundleWorld>,
+    catalogue: Option<&HouseCatalogue>,
 ) {
-    if bundle.is_none() && !public_enabled(material) {
+    if catalogue.is_none() && !public_enabled(material) {
         return;
     }
     let mut ticks = tokio::time::interval(Duration::from_secs(5));
@@ -151,10 +237,10 @@ pub(super) async fn capture(
             material,
             assignment,
             reset_epoch,
-            bundle.map_or("", |world| world.map_revision()),
+            catalogue.map_or("", HouseCatalogue::map_revision),
             || {
-                bundle
-                    .map(metadata)
+                catalogue
+                    .map(HouseCatalogue::metadata)
                     .transpose()
                     .map(Option::unwrap_or_default)
             },
@@ -287,8 +373,9 @@ epoch_fence_file = "/missing/public.fence"
             gameplay_chain: chain,
             gameplay_key: key,
             evidence: FreshEvidenceSource::new(producer.clone()),
-            intents: producer.clone(),
-            store: producer,
+            intents: producer,
+            store: None,
+            prey_store_v2: None,
             coins: std::sync::Mutex::new(None),
             runtime_status: None,
             account_characters: std::sync::Mutex::new(None),
@@ -442,6 +529,63 @@ epoch_fence_file = "/missing/public.fence"
     fn catalogue_retries_capture_after_pending_publication()
     -> crate::bestiary_postgres_harness::TestResult {
         catalogue_recovery_case(true)
+    }
+
+    /// HOUSE-1: every record of the committed catalogue stands on its engine House in the
+    /// committed base map (the B3 regions the World bundle is compiled from), so the boot
+    /// metadata admits all 995 Houses instead of refusing the whole set.
+    #[test]
+    fn public_house_catalogue_admits_every_house_over_the_committed_map() -> Result<(), String> {
+        use oteryn_world_bundle::bundle::{BUNDLE_BUDGET, TILE_LIMITS};
+        let placements =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/world/placements");
+        let mut regions = std::fs::read_dir(&placements)
+            .map_err(|e| e.to_string())?
+            .map(|entry| entry.map(|entry| entry.path()).map_err(|e| e.to_string()))
+            .collect::<Result<Vec<_>, _>>()?;
+        regions.retain(|path| path.extension().is_some_and(|ext| ext == "b3"));
+        regions.sort();
+        let mut budget = BUNDLE_BUDGET;
+        let mut houses = std::collections::BTreeMap::new();
+        for path in &regions {
+            let data = std::fs::read(path).map_err(|e| e.to_string())?;
+            let region =
+                oteryn_world_bundle_compiler::b3::decode_region(&data, TILE_LIMITS, &mut budget)
+                    .map_err(|e| format!("{}: {e:?}", path.display()))?;
+            let floor = -i8::try_from(region.z).map_err(|e| e.to_string())?;
+            for (_, _, tiles) in region.sectors {
+                for tile in tiles.into_iter().filter(|tile| tile.house != 0) {
+                    let pos = crate::map::overlay::TilePos {
+                        x: tile.x,
+                        y: tile.y,
+                        floor,
+                    };
+                    houses.insert(pos, tile.house);
+                }
+            }
+        }
+        assert!(!regions.is_empty() && !houses.is_empty());
+        let (rows, identities) = metadata_over("committed-map", houses.values().copied(), |pos| {
+            houses.get(&pos).copied()
+        })
+        .map_err(|()| "the catalogue refused the committed map".to_owned())?;
+        assert_eq!(
+            identities.keys().copied().collect::<BTreeSet<_>>(),
+            houses.values().copied().collect::<BTreeSet<_>>(),
+            "every House id of the map has its key"
+        );
+        assert!(
+            rows.iter()
+                .all(|(source, row)| identities.get(source) == Some(&row.house_key))
+        );
+        let mut expected = 0;
+        for raw in SHARDS {
+            let shard: Shard = serde_json::from_str(raw).map_err(|e| e.to_string())?;
+            expected += shard.houses.iter().filter(|house| !house.retired).count();
+        }
+        assert_eq!(rows.len(), expected);
+        assert_eq!(rows.len(), 995);
+        Ok(())
     }
 
     #[test]

@@ -3,8 +3,10 @@
 //! 2. Re-query with vocation and premium/level filters; every returned entry must satisfy the
 //!    filter and the filtered total must equal the matching count of the unfiltered catalogue.
 //! 3. Open the Cyclopedia offence augment page (command 388) and require at least one augment
-//!    row from an equipped source; the node-boot character carries none, so the row then fails
-//!    naming that precondition. It never equips or grants anything.
+//!    row from an equipped source.
+//!
+//! The fixture gives the row's own Character the C12 monk build and grants the Fists of Enlightenment (50271); the row
+//! equips them over the ordinary hotkey command, so the augment rows come from the worn item.
 
 use super::*;
 use oteryn_dev_client::DevClientSession;
@@ -184,9 +186,70 @@ async fn body(client: &mut DevClientSession, _clients: &SeamClients<'_>) -> Test
     Ok(())
 }
 
+/// The Fists of Enlightenment: a monk weapon (level 20) with spell augments.
+const AUGMENT_WEAPON: u32 = 50271;
+
+fn worn(client: &DevClientSession, definition: std::num::NonZeroU32) -> bool {
+    client.inventory().is_some_and(|inventory| {
+        inventory
+            .equipment
+            .iter()
+            .any(|entry| entry.item.item_definition_ref == definition)
+    })
+}
+
+async fn equip(client: &mut DevClientSession) -> TestResult {
+    let weapon = provisioning::item_reference(&provisioning::item_index()?, AUGMENT_WEAPON)?;
+    // An earlier row of the same stack may leave it worn, and the hotkey would take it off.
+    if worn(client, weapon) {
+        return Ok(());
+    }
+    let outcome = oteryn_dev_client::client_runtime::hotkey_equip::equip_definition(
+        client.session_mut(),
+        weapon,
+    )
+    .await?;
+    if outcome != oteryn_dev_client::ItemMoveOutcome::Moved {
+        return Err(format!("step=equip observed={outcome:?} needed=Moved").into());
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+    loop {
+        client.take_events();
+        if worn(client, weapon) {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("step=equip observed=weapon-not-worn-after-Moved".into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    }
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    let mut client = connect_world(clients, 0x74).await?;
-    let outcome = verdict::observe(body(&mut client, clients)).await;
+    let identity =
+        character_prep::dedicated_character(clients, "NODE_BOOT_G13_MONK_ACCOUNT").await?;
+    let clients = &identity.clients(clients);
+    character_prep::declare_seeded(
+        "G13.full",
+        "level 80 monk build with items 3276, 3003 and 3457, and one carried item 50271",
+        "spell augments need a worn augment source",
+    );
+    let mut seed = connect_character(clients, 0x74, 0).await?;
+    request_fixture_control(
+        uuid_text(seed.join_snapshot().game_session_id.as_bytes()),
+        "--profile",
+        "c12-monk-augment".to_owned(),
+    )
+    .await?;
+    character_prep::grant_item(&seed, AUGMENT_WEAPON, 1).await?;
+    harness_support::seed_logout(&mut seed).await?;
+    drop(seed);
+    let mut client = connect_character(clients, 0x74, 0).await?;
+    let outcome = verdict::observe(async {
+        equip(&mut client).await?;
+        body(&mut client, clients).await
+    })
+    .await;
     let closed = verdict::observe(finish(&mut client)).await;
     outcome?;
     closed

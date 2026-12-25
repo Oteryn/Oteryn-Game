@@ -35,7 +35,8 @@ impl DurabilityRoot {
         let discovery_p = p.clone();
         let mut context = permit;
         let candidates = self
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, permit| {
                 Box::pin(async move {
                     let mut tx =
@@ -64,6 +65,7 @@ impl DurabilityRoot {
                                 .ok_or(DurabilityError::InvalidStoredState)
                         })
                         .collect::<std::result::Result<Vec<_>, _>>()?;
+                    let candidates = adm_g12::candidates(&mut tx, &discovery_p, candidates).await?;
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(candidates)
                 })
@@ -86,21 +88,11 @@ impl DurabilityRoot {
             let node = node.clone();
             let mut p = p.clone();
             p["operation"] = operation.clone().into();
-            let result=self.try_issue_semantic_pass()?.run_with_context(&mut context,move |holder,deadline,permit|Box::pin(async move {
+            let result=self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context,move |holder,deadline,permit|Box::pin(async move {
                 let mut tx=super::super::spell_item_transaction::begin_spell_owner_transaction(holder,deadline).await?;
                 super::super::spell_item_transaction::assert_spell_item_scope_with_recovery(&mut tx,permit,&record,&node,scope,generation)
                     .await.map_err(|_|DurabilityError::Unavailable)?;
-                let changed=port(&mut tx,&node,"advance",&p).await?;
-                if changed.as_bool()==Some(true) {
-                    audit::write(&mut tx,&node,&p,&operation).await?;
-                    // Classify the locked disposition, never caller input. Guild and
-                    // other causes keep their own release path. Personal release stays
-                    // atomic with custody and audit; any SQL error rolls back all three.
-                    let release=port(&mut tx,&node,"release",&p).await?;
-                    if let Some(event)=release.get("event").and_then(Value::as_str) {
-                        super::super::house_sale::audit::write(&mut tx,&node,&p,event).await?;
-                    }
-                }
+                adm_g12::advance(&mut tx,&node,&p,&operation).await?;
                 commit_semantic_transaction(tx,deadline).await?;
                 Ok(())
             })).await;

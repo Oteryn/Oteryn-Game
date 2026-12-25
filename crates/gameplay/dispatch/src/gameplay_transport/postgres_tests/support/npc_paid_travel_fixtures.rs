@@ -84,12 +84,179 @@ pub(super) fn line(outcome: &crate::gameplay_transport::npc_command::NpcTalkOutc
         .unwrap_or_default()
 }
 
+// Poll the real command until its departure is frozen, then drop the future
+// as a disconnected stream would. The Character slot keeps the command
+// pending after the hold is visible.
+async fn drop_held_travel(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    command: UseCommand,
+    intent: NpcTalkIntent,
+) -> TestResult {
+    use std::future::{Future, poll_fn};
+    use std::task::Poll;
+    let mut departure = std::pin::pin!(owner.npc_talk(actor, command, intent));
+    tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        poll_fn(|cx| match departure.as_mut().poll(cx) {
+            Poll::Ready(_) => Poll::Ready(Err("departure completed before disconnect")),
+            Poll::Pending if owner.states.newhaven_travel.held(command.game_session_id) => {
+                Poll::Ready(Ok(()))
+            }
+            Poll::Pending => Poll::Pending,
+        }),
+    )
+    .await??;
+    Ok(())
+}
+
+// A fare refused while the stream was lost still releases the travel hold,
+// and the resumed stream replays the original NPC result.
+async fn reconcile_unaffordable_fare(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    deps: &Dependencies,
+    npc: EntityRef,
+    original_disposition: NpcIntentDisposition,
+) -> TestResult {
+    use crate::gameplay_transport::session_ingress::{CommandAction, SessionCommandStream};
+    use oteryn_protocol_oteryn::{
+        decode_command_result, decode_wire_envelope, npc_service::decode_npc_intent_result,
+    };
+
+    let mut admitted = deps.admitted;
+    let session = admitted.game_session_id;
+    let fence = owner
+        .current_quest_fence(session)
+        .await
+        .map_err(|_| "fare fence")?
+        .ok_or("fare session")?;
+    let ingress = &owner.states.command_ingress;
+    ingress.admit(session);
+    let mut stream = SessionCommandStream::open(Some(ingress), &admitted).ok_or("fare stream")?;
+    let original = admitted.continuity.next_command_id;
+    assert!(matches!(
+        stream
+            .begin(
+                original,
+                admitted.continuity.connection_generation,
+                admitted.continuity.server_sequence,
+                false
+            )
+            .map_err(debug)?,
+        CommandAction::Execute
+    ));
+    let blocked = owner.revision_sequencer.acquire(fence.character_id).await;
+    drop_held_travel(
+        owner,
+        deps.actor,
+        UseCommand {
+            game_session_id: session,
+            command_id: original,
+            item_fence: Some(fence.item_fence()),
+        },
+        NpcTalkIntent {
+            npc_actor: npc,
+            text: "yes".into(),
+        },
+    )
+    .await?;
+    drop(blocked);
+    admitted.continuity.next_command_id = stream.next_command_id();
+    drop(stream);
+
+    assert!(
+        owner
+            .reconcile_spells_before_control_loss(deps.actor, session)
+            .await
+    );
+    ingress
+        .recover_trade_continuity(&mut admitted)
+        .ok_or("refusal continuity")?;
+    assert!(ingress.resumable(&admitted));
+    admitted.continuity.connection_generation += 1;
+    let mut resumed = SessionCommandStream::open(Some(ingress), &admitted).ok_or("resumed fare")?;
+    let CommandAction::Replay(frame, _) = resumed
+        .begin(
+            original,
+            admitted.continuity.connection_generation,
+            admitted.continuity.server_sequence,
+            false,
+        )
+        .map_err(debug)?
+    else {
+        return Err("refused fare did not replay its original result".into());
+    };
+    let envelope = decode_wire_envelope(&frame)?;
+    let result = decode_command_result(envelope.payload())?;
+    assert_eq!(
+        decode_npc_intent_result(result.payload).map_err(debug)?,
+        original_disposition
+    );
+    assert!(
+        !owner
+            .states
+            .newhaven_travel
+            .holds
+            .lock()
+            .map_err(|_| "travel holds")?
+            .contains_key(&session),
+        "refused fare must release the travel slot"
+    );
+    eprintln!("POSTGRES_CASE_COMPLETED lost_unaffordable_fare");
+    Ok(())
+}
+
 pub(super) fn scenario_with_reward_callback() -> TestResult {
     scenario(true)
 }
 
 pub(super) fn scenario(reward_fixture: bool) -> TestResult {
     scenario_with_tour_pin(reward_fixture, false)
+}
+
+/// Characters 41 and 60 celebrated their wedding one minute ago.
+pub(super) async fn seed_wedding(h: &Harness) -> TestResult {
+    let actor = sqlx::types::Uuid::from_bytes(id(41));
+    let partner = sqlx::types::Uuid::from_bytes(id(60));
+    let receipt = sqlx::types::Uuid::from_bytes(id(140));
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO game_character_marriage_receipts(
+        purchase_occurrence_id, character_id, account_id, command_session_id, command_id, request_binding,
+        npc_key, npc_identity, npc_generation, original_character_revision, committed_character_revision,
+        level_before, level_after, experience_before, experience_after, profile_revision, ruleset_revision,
+        content_revision, simulation_revision, evidence_revision, declaration_revision, policy_revision,
+        reward_revision, committed_at, partner_id, operation, wire_binding, actor_before,
+        actor_after, partner_before, partner_after, reply, world_id)
+        SELECT $3, s.character_id, r.account_id, $4, 1, sha256(uuid_send($3)),
+        'oteryn:npc.lynda', uuid_send($3), 1, s.character_revision, s.character_revision + 1,
+        s.level, s.level, s.total_experience, s.total_experience, s.profile_revision, s.ruleset_revision,
+        s.content_revision, s.simulation_revision, s.evidence_revision, s.declaration_revision, s.policy_revision,
+        s.reward_revision, floor(extract(epoch FROM statement_timestamp()) * 1000)::bigint - 60000, $2,
+        4, sha256(uuid_send($3)), game_marriage_after('null', $1, $2, 3, $3),
+        game_marriage_after(game_marriage_after('null', $1, $2, 3, $3), $1, $2, 2, $3),
+        game_marriage_after('null', $2, $1, 3, $3),
+        game_marriage_after(game_marriage_after('null', $2, $1, 3, $3), $2, $1, 2, $3),
+        'You are now married. Take your engraved wedding ring.', r.world_id
+        FROM game_character_progression_state s JOIN game_character_roots r USING(character_id)
+        WHERE s.character_id=$1")
+        .bind(actor).bind(partner).bind(receipt).bind(sqlx::types::Uuid::from_bytes(id(50)))
+        .execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_character_marriages
+        SELECT character_id, partner_id, 2, 2, $3 FROM (VALUES ($1::uuid,$2::uuid),($2,$1)) AS pair(character_id,partner_id)")
+        .bind(actor).bind(partner).bind(receipt).execute(&mut *tx).await?;
+    // The receipt is a link of the Character revision chain, so the root moves with it
+    // (npc_marriage.rs). Otherwise the next real writer reuses its revision and is refused.
+    for root in [
+        "UPDATE game_character_roots SET character_revision=character_revision+1 WHERE character_id=$1",
+        "UPDATE game_character_progression_state SET character_revision=character_revision+1 WHERE character_id=$1",
+    ] {
+        sqlx::query(root).bind(actor).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    Ok(())
 }
 
 pub(super) fn scenario_with_tour_pin(reward_fixture: bool, foreign_pin: bool) -> TestResult {
@@ -384,6 +551,21 @@ pub(super) fn scenario_with_client(
             line(&refused)
         );
         assert!(!refused.inventory_changed);
+        if !reward_fixture && !foreign_pin {
+            owner.clock_origin -= std::time::Duration::from_secs(1);
+            assert!(
+                line(&talk(&owner, &dependencies, npc, 53, "venore").await?).contains("170 gold")
+            );
+            owner.clock_origin -= std::time::Duration::from_secs(1);
+            Box::pin(reconcile_unaffordable_fare(
+                &owner,
+                &dependencies,
+                npc,
+                refused.disposition,
+            ))
+            .await?;
+            owner.states.command_ingress.forget(session);
+        }
         let empty: i64 = sqlx::query_scalar("SELECT count(*) FROM game_newhaven_travel_receipts")
             .fetch_one(&h.pool)
             .await?;
@@ -429,7 +611,7 @@ pub(super) fn scenario_with_client(
         .await?;
         sqlx::query("INSERT INTO game_item_container_slots(character_id,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid)").bind(id(41).as_slice()).bind(id(70).as_slice()).bind(id(42).as_slice()).bind(id(74).as_slice()).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_item_container_entries(character_id,parent_item_instance_id,item_instance_id,world_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,1,encode($5,'hex')::uuid)").bind(id(41).as_slice()).bind(id(70).as_slice()).bind(id(72).as_slice()).bind(id(42).as_slice()).bind(id(75).as_slice()).execute(&mut *tx).await?;
-        sqlx::raw_sql("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+        sqlx::raw_sql("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
             .execute(&mut *tx)
             .await?;
         // A well-shaped migration-owner seed retains a ledger head for the bank balance.
@@ -445,7 +627,8 @@ pub(super) fn scenario_with_client(
             .ok_or("session")?;
         // A confirmation must wait for the Character slot without holding the runtime lock.
         let held_slot = owner.revision_sequencer.acquire(current.character_id).await;
-        let mut confirmation = Box::pin(owner.npc_talk(
+        let barrier = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+        let confirm_talk = owner.npc_talk(
             dependencies.actor,
             UseCommand {
                 game_session_id: session,
@@ -456,7 +639,24 @@ pub(super) fn scenario_with_client(
                 npc_actor: npc,
                 text: "yes".into(),
             },
+        );
+        let mut confirmation = Box::pin(crate::gameplay_transport::newhaven_travel::PAID_CONFIRMATION_FENCE.scope(
+            barrier.clone(), crate::durability::DurabilityRoot::with_holder_owner(confirm_talk),
         ));
+        {
+            use std::future::Future;
+            tokio::select! {
+                _ = &mut confirmation => return Err("confirmation ended before its fence read".into()),
+                reached = tokio::time::timeout(std::time::Duration::from_secs(5), barrier.0.notified()) => reached?,
+            }
+            // A busy gameplay fence holder makes the confirmation wait, not refuse.
+            let held_pass = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
+            barrier.1.notify_one();
+            let first = std::future::poll_fn(|cx| std::task::Poll::Ready(confirmation.as_mut().poll(cx))).await;
+            assert!(first.is_pending(), "travel confirmation refused a busy gameplay fence");
+            assert!(dependencies.runtime.try_lock().is_ok());
+            held_pass.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        }
         assert!(
             tokio::time::timeout(std::time::Duration::from_millis(100), &mut confirmation)
                 .await
@@ -1028,6 +1228,26 @@ pub(super) fn scenario_with_client(
                     .fetch_one(&h.pool)
                     .await?;
             let request = if *captain == "eremo" { "pemaret" } else { destination };
+            if *captain == "ferryman_kamil" {
+                // Meluna admits newlyweds only (npc_marriage::eligible_for_honeymoon).
+                let refused = talk(&owner, &dependencies, npc, 5_000, request).await?;
+                assert_eq!(line(&refused), "Sorry, not possible.");
+                assert_eq!(gold(&h).await?, before);
+                seed_wedding(&h).await?;
+                // The wedding moved the root outside the slot; the next writer reloads it.
+                let character = owner
+                    .current_quest_fence(session)
+                    .await
+                    .map_err(|_| "S10T wedding fence")?
+                    .ok_or("S10T wedding session")?
+                    .character_id;
+                owner
+                    .revision_sequencer
+                    .acquire(character)
+                    .await
+                    .observe_home_town();
+                owner.clock_origin -= std::time::Duration::from_secs(1);
+            }
             let decline_text = match *captain {
                 "brodrosch" | "kendra" => Some("No thanks"),
                 "eremo" => Some("maybe later"),

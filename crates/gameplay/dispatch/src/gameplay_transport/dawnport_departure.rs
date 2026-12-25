@@ -3,6 +3,7 @@
 use super::{
     ComposedFreshAdmission,
     connection::{UseCommand, UseOutcome},
+    owner_copy::Part,
 };
 use crate::durability::character_last_position::FinalLastPosition;
 use crate::durability::dawnport_departure::DepartureOutcome;
@@ -66,7 +67,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Some(UseOutcome::rejected());
         }
-        let _permit = self.optional_spell_lane_permit().await?;
         // Resolve only the immutable authored identity before the historical receipt check.
         let (unique, digest) = {
             let runtime = self.runtime.lock().await;
@@ -84,6 +84,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })?;
             (unique, runtime.content_pin().server_artifact_digest())
         };
+        let _permit = self.optional_spell_lane_permit().await?;
         let Some(fence) = command.item_fence else {
             return Some(UseOutcome::rejected());
         };
@@ -229,6 +230,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> bool {
+        // A Guild Stone travel with an unknown outcome settles at the same points.
+        if !self.resume_guild_stone_move(actor, session).await {
+            return false;
+        }
         let pending = match self.states.dawnport_departures.records.lock() {
             Ok(records) => records.get(&session).cloned(),
             Err(_) => return false,
@@ -288,6 +293,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         let Ok(id) = CommandId::new(pending.command.command_id) else {
+            return UseOutcome::rejected();
+        };
+        // The departure replaces the carried items.
+        let Some(_writing) = self.states.server_item_write(
+            session,
+            Part::All,
+            super::channel_journal::Unsaved::RefuseAny,
+        ) else {
             return UseOutcome::rejected();
         };
         let result = self

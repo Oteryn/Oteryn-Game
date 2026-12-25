@@ -2,14 +2,18 @@
 use super::capabilities::SelectedCapabilities;
 use super::connection::{
     AdmittedSession, ConnectionIdentifiers, FirstEntryOutcome, SessionContinuity,
+    retained_fresh_capability_selection,
 };
-use super::{ComposedFreshAdmission, SecureIdentifiers};
+use super::timed_item_clock::ClockCheckpointError;
+use super::{CheckoutOutcome, ComposedFreshAdmission, SecureIdentifiers};
 use crate::durability::character_last_position::{
     LastPositionCell, LastPositionRecord, LastVitals,
 };
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::house_scope_handoff::{HouseEntryRefusal, HouseId};
-use crate::durability::house_transfer::{HouseTransferOutcome, HouseTransferRequest};
+use crate::durability::house_transfer::{
+    HouseEntranceDoor, HouseTransferOutcome, HouseTransferRequest,
+};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{
     CharacterLease, CommandId, CommandRef, LocalPosition, RuntimeScopeRefV1,
@@ -25,9 +29,9 @@ pub(super) use admission::{SAVED_HOUSE_JOIN_BARRIER, SavedHouseJoinBarrier, Save
 #[path = "house_transfer/movement.rs"]
 mod movement;
 #[cfg(test)]
-pub(super) use movement::HOUSE_STEP_BUSY;
-#[cfg(test)]
 pub(super) use movement::HOUSE_STEP_PREPARED_LANE;
+#[cfg(test)]
+pub(super) use movement::{HOUSE_RESUME_COLLISION_BUSY, HOUSE_STEP_BUSY};
 #[path = "house_transfer/session_views.rs"]
 mod session_views;
 
@@ -41,6 +45,7 @@ pub(super) struct RecoveredHouseTestBarrier {
     pub(super) read_current: tokio::sync::Notify,
     pub(super) installing: tokio::sync::Notify,
     pub(super) install: tokio::sync::Notify,
+    pub(super) collision_busy: tokio::sync::Notify,
 }
 
 #[cfg(test)]
@@ -91,6 +96,7 @@ pub(super) struct HouseTransferLostResponses {
 tokio::task_local! {
     pub(super) static HOUSE_TRANSFER_LOST_RESPONSES: HouseTransferLostResponses;
     pub(super) static HOUSE_CHECKOUT_BARRIER: std::sync::Arc<HouseCheckoutBarrier>;
+    pub(super) static HOUSE_CLOCK_BARRIER: std::sync::Arc<HouseCheckoutBarrier>;
     pub(super) static HOUSE_TRANSFER_COMMIT_UNKNOWN: std::cell::Cell<bool>;
 }
 
@@ -119,8 +125,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: u64,
         body: &[u8],
     ) -> Option<(Option<AdmittedSession>, Vec<u8>)> {
-        let refusal = |reason: Refusal| Some((None, reason.encode().to_vec()));
-        let refuse = || refusal(Refusal::Unavailable);
+        // One typed refusal covers several checks, so the line names the one that refused.
+        #[track_caller]
+        fn refusal(reason: Refusal) -> Option<(Option<AdmittedSession>, Vec<u8>)> {
+            let source = std::panic::Location::caller();
+            super::operator_event(&format!(
+                "event=house_transfer_refused reason={reason:?} source={}:{}",
+                source.file(),
+                source.line()
+            ));
+            Some((None, reason.encode().to_vec()))
+        }
+        #[track_caller]
+        fn refuse() -> Option<(Option<AdmittedSession>, Vec<u8>)> {
+            refusal(Refusal::Unavailable)
+        }
         let Ok(intent) = wire::decode_house_transfer_intent(body) else {
             return refusal(Refusal::InvalidIntent);
         };
@@ -152,43 +171,49 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // A busy publication holder is retryable. A failed preflight leaves
         // the source in place, so the client can retry on the same route.
+        // Only the acceptance waits for the holder: Platform is asked once.
         let account = super::canonical_uuid(&controller.account_id);
         let budget = super::AdmissionRetryBudget::for_command(self.root);
-        if budget
-            .retry_unavailable(async || {
-                self.evidence
-                    .refresh_account(self.root, self.holder, &account)
-                    .await
-                    .map_err(|error| {
-                        if error.holder_busy() {
-                            super::connection::AdmissionRefusal::Unavailable
-                        } else {
-                            super::connection::AdmissionRefusal::Rejected
-                        }
-                    })
-            })
+        if self
+            .evidence
+            .refresh_account_until(self.root, self.holder, &account, budget.deadline)
             .await
             .is_err()
         {
             return refuse();
         }
         drop(budget);
-        // The Channel selection is retained in the House, so exit cannot widen it.
-        let Ok(capabilities) = self.required_capabilities.authenticate_resume_support(
-            admitted.continuity.selected_capabilities.as_slice(),
-            admitted.continuity.selected_capabilities,
-        ) else {
+        // The boot policy proves required support. The live Channel offer also
+        // includes optional producers that were composed during fresh admission.
+        let retained = admitted.continuity.selected_capabilities;
+        let Ok(capabilities) = self
+            .required_capabilities
+            .authenticate_support(&retained.to_vec())
+        else {
             return refuse();
         };
-        if capabilities.selected() != admitted.continuity.selected_capabilities {
+        let Some(selected) = retained_fresh_capability_selection(self, &retained.to_vec()).await
+        else {
             return refuse();
-        }
-        if !self
+        };
+        let checkpoints_ready = match self
             .prepare_house_transfer_checkpoints(actor, admitted.game_session_id)
             .await
         {
+            Ok(ready) => ready,
+            Err(error) if error.is_holder_unavailable() => return refusal(Refusal::Busy),
+            Err(_) => return refuse(),
+        };
+        if !checkpoints_ready {
             return refuse();
         }
+        // Before the clock: it writes the items that are saved here. An exit has no list.
+        let Some(leaving) = self
+            .leave_list([fence], super::item_use::from_memory::SAVED_BEFORE_COMMAND)
+            .await
+        else {
+            return refusal(Refusal::Busy);
+        };
         let tracked_equipment = self
             .states
             .timed_items
@@ -202,12 +227,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .timed_items
             .imbuement_clocks()
             .contains_key(&admitted.game_session_id);
-        if (tracked_equipment || tracked_imbuements)
-            && !self
-                .checkpoint_timed_equipment(actor, admitted.game_session_id, true)
-                .await
-        {
-            return refuse();
+        if tracked_equipment || tracked_imbuements {
+            // The spell lane is not held yet, so a busy holder is waited for here. Nothing
+            // has moved: after the window the client gets the retryable refusal.
+            #[cfg(test)]
+            let clock_barrier = HOUSE_CLOCK_BARRIER.try_with(Clone::clone).ok();
+            #[cfg(test)]
+            if let Some(barrier) = &clock_barrier {
+                barrier.ready.notify_one();
+                barrier.attempt.notified().await;
+            }
+            let budget = super::AdmissionRetryBudget::for_command(self.root);
+            loop {
+                match ClockCheckpointError::classify(
+                    self.checkpoint_equipment_clock(actor, admitted.game_session_id, true)
+                        .await,
+                ) {
+                    CheckoutOutcome::Acquired(()) => break,
+                    CheckoutOutcome::Busy(_) => {
+                        #[cfg(test)]
+                        if let Some(barrier) = &clock_barrier {
+                            barrier.busy.notify_one();
+                        }
+                        if !budget
+                            .retries_unavailable(super::connection::AdmissionRefusal::Unavailable)
+                            .await
+                        {
+                            return refusal(Refusal::Busy);
+                        }
+                    }
+                    CheckoutOutcome::Failed(error) => {
+                        error.report();
+                        return refuse();
+                    }
+                }
+            }
         }
         let fallback_vitals = if intent.exit
             && !self
@@ -253,7 +307,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return refusal(Refusal::InCombat);
         }
-        let (lease, position, origin) = if intent.exit {
+        let (lease, position, origin, entrance_door) = if intent.exit {
             let Ok(state) = runtime.house_actor_state(actor, admitted.game_session_id) else {
                 return refuse();
             };
@@ -302,7 +356,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .find(|p| clear(*p)) else {
                 return refuse();
             };
-            (state.lease, position, position)
+            (state.lease, position, position, None)
         } else {
             if fence.runtime_scope != RuntimeScopeRefV1::channel(self.world_id, self.channel_id)
                 || fence.scope_ownership_generation != runtime.binding().scope_generation()
@@ -316,7 +370,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return refuse();
             };
             let origin = current.position();
-            let Some(position) = self.house_door_destination(&intent.house, origin) else {
+            let Some((position, entrance_door)) =
+                self.house_door_destination(&intent.house, origin)
+            else {
                 return refusal(Refusal::NotAtEntrance);
             };
             (
@@ -327,6 +383,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     y: origin.y,
                     floor: origin.floor,
                 },
+                Some(entrance_door),
             )
         };
         if lease.character_id().as_bytes() != fence.character_id.as_bytes()
@@ -389,7 +446,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 scope_generation: runtime.binding().scope_generation().get(),
                 connection_generation: 1,
                 lease_generation: next_lease.generation(),
-                selection: capabilities.selected().as_slice().to_vec(),
+                selection: selected.to_vec(),
                 position: [position.x, position.y, i32::from(position.floor)],
             },
             last_position: LastPositionRecord {
@@ -471,6 +528,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     self.character,
                     self.holder,
                     request.clone(),
+                    entrance_door,
                     capabilities.current_check(),
                 );
                 #[cfg(test)]
@@ -501,6 +559,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // Until custody publication has the successor session, keep the
                 // reservation recoverable if the authority cannot finish the handoff.
                 super::record_unresolved();
+                leaving.released();
                 (ack, payload)
             }
             result => {
@@ -574,7 +633,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // The native handoff retains the authenticated source selection. A new
         // global offer calculation must not silently remove a committed grant.
-        if ack.selection.as_slice() != capabilities.selected().as_slice() {
+        if !selected.is_exactly(&ack.selection) {
             return None;
         }
         #[cfg(test)]
@@ -636,14 +695,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 intent.exit,
             )
             .ok()?;
+        if intent.exit {
+            self.states
+                .server_modals
+                .release_unreachable_beds(&runtime, fence.runtime_scope);
+        }
         timed.transfer_house_clocks(&mut clocks, session, destination);
         // Publish the existing actor data only after its native custody commit.
         // The prepared token verifies the real successor lease and new scope;
         // remaining clocks and pending authority are never reset or retargeted.
         spells.commit_house_transfer_views(&runtime, &mut attack, views)?;
         drop((clocks, attack, spells, runtime, lane));
-        let (current, _) = FreshAdmissionStore::from_root(self.root.clone())
-            .current_session_at(destination)
+        // The transfer is durable from here: a busy holder is waited for, because an unknown
+        // outcome would end the connection of a character that already moved.
+        let settle = super::AdmissionRetryBudget::for_root(&destination, self.root);
+        let store = FreshAdmissionStore::from_root(self.root.clone());
+        let (current, _) = settle
+            .retry_command_guard(async || store.current_session_at(destination).await)
             .await
             .ok()?;
         let mut checkpoint = saved_position;
@@ -666,11 +734,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         next.game_session_id = destination;
         next.first_entry = FirstEntryOutcome::Positioned;
         next.item_fence = super::item_fence_of(current);
-        next.continuity = handoff_continuity(
-            admitted.continuity,
-            capabilities.selected(),
-            ack.connection_generation,
-        );
+        next.continuity =
+            handoff_continuity(admitted.continuity, selected, ack.connection_generation);
         // Actor rate observations survive the destination's new command namespace.
         next.continuity.combat.target_intents = admitted.continuity.combat.target_intents;
         next.continuity.combat.mode_intents = admitted.continuity.combat.mode_intents;
@@ -678,11 +743,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .ok()?;
         if intent.exit {
-            self.initialize_transferred_channel(&next, &saved_position)
+            // The commit budget was released with its foreground demand; the
+            // destination's post-placement owners get their own recovery window.
+            let budget = super::AdmissionRetryBudget::for_root(&next.game_session_id, self.root);
+            self.initialize_transferred_channel(&budget, &next, &saved_position)
                 .await?;
+            if let Some(fence) = next.item_fence
+                && let Ok(permit) = self.spell_lane_permit().await
+            {
+                let _ = budget
+                    .retry_unavailable(async || {
+                        Box::pin(self.refresh_combat_loyalty(
+                            &permit,
+                            actor,
+                            next.game_session_id,
+                            Some(fence),
+                        ))
+                        .await
+                    })
+                    .await;
+            }
         }
         if !intent.exit {
-            super::hireling::recall_lost_houses(self).await?;
+            super::hireling::recall_lost_houses(self, &settle).await?;
             super::hireling::refresh(
                 self,
                 actor,
@@ -711,7 +794,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         house: &str,
         origin: crate::foundation::MovementLocalPosition,
-    ) -> Option<LocalPosition> {
+    ) -> Option<(LocalPosition, HouseEntranceDoor)> {
         if self.bundle_map().is_some() {
             let entry = super::house_query::entrance(house)?;
             if (origin.x, origin.y, origin.floor) != (entry.x, entry.y, entry.floor) {
@@ -737,12 +820,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     y,
                     floor: floor.checked_neg()?,
                 };
+                let house = super::house_query::source_house_id(house)?;
                 if map
                     .facts
-                    .house_door(tile, super::house_query::source_house_id(house)?)
-                    .is_some()
+                    .house_threshold_walkable(map.overlay.base(), tile, house)
                 {
-                    return Some(position);
+                    let entrance = if map.facts.house_door_is_authored_open(tile, house) {
+                        HouseEntranceDoor::AuthoredOpen
+                    } else {
+                        HouseEntranceDoor::RequiresAcl(tile.floor)
+                    };
+                    return Some((position, entrance));
                 }
             } else {
                 let cell = crate::content::LogicalCell {
@@ -763,7 +851,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     && placement.door_at(cell).is_some()
                     && (entry.x, entry.y, entry.z) == (origin.x, origin.y, i32::from(origin.floor))
                 {
-                    return Some(position);
+                    return Some((
+                        position,
+                        HouseEntranceDoor::RequiresAcl(i8::try_from(position.floor).ok()?),
+                    ));
                 }
             }
         }
@@ -826,7 +917,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || receipt.ack.channel != *admitted.channel_id.as_bytes()
             || receipt.ack.scope_generation != fence.scope_ownership_generation.get()
             || receipt.ack.lease_generation != fence.character_lease_generation
-            || receipt.ack.selection != admitted.continuity.selected_capabilities.as_slice()
+            || !admitted
+                .continuity
+                .selected_capabilities
+                .is_exactly(&receipt.ack.selection)
             || (receipt.command == 0) != receipt.admission_restore
             || (receipt.admission_restore && receipt.ack.house.is_none())
         {
@@ -899,18 +993,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .map_err(|_| Unavailable)?
             .map_err(|_| Rejected)?;
-        // The authenticated receipt retains the source's actual scope-bound
-        // selection, including privately composed producers. Revalidate it
-        // against that boot policy, not the global fresh advertisement, and
-        // reject any filtering instead of silently changing the grant.
-        let selected = self
-            .required_capabilities
-            .authenticate_support(&candidate.ack.selection)
-            .map_err(|_| RecoveryCapabilityRequired)?
-            .selected();
-        if selected.as_slice() != candidate.ack.selection.as_slice() {
-            return Err(RecoveryCapabilityRequired);
-        }
+        // Qualify the exact receipt against the live scope offer and verify
+        // the successor's support against the independent boot policy below.
+        let selected = retained_fresh_capability_selection(self, &candidate.ack.selection)
+            .await
+            .ok_or(RecoveryCapabilityRequired)?;
+        self.required_capabilities
+            .authenticate_support(&selected.to_vec())
+            .map_err(|_| RecoveryCapabilityRequired)?;
         if !selected.resumable_with(attempt.supported_capabilities) {
             return Err(RecoveryCapabilityRequired);
         }
@@ -918,9 +1008,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .required_capabilities
             .authenticate_resume_support(attempt.supported_capabilities, selected)
             .map_err(|_| RecoveryCapabilityRequired)?;
-        if capabilities.selected() != selected {
-            return Err(RecoveryCapabilityRequired);
-        }
         self.reserve_precondition().await?;
         let lane = self.optional_spell_lane_permit().await.ok_or(Unavailable)?;
         let (runtime, mut states) = self.runtime_with_spell_states().await;
@@ -1128,7 +1215,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .try_into()
                 .map_err(|_| Unavailable)?,
         };
-        let stored = recovered.placement;
+        let mut stored = recovered.placement;
         let mut origin = LocalPosition {
             x: stored.record.cell.x,
             y: stored.record.cell.y,
@@ -1155,6 +1242,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Legacy entry-only checkpoint encoded the Channel origin; no other
             // unscoped row can stand in for a current named-House position.
             return Err(Rejected);
+        }
+        // The handoff may have committed under earlier content. A tile this House no longer
+        // has keeps its old record, which the placement below refuses.
+        if let Some(key) = &recovered.ack.house
+            && let Some(record) = self.repinned_house_record(
+                &*self.runtime.lock().await,
+                key,
+                position,
+                stored.record,
+            )
+        {
+            stored.record = record;
         }
         let house = recovered
             .ack
@@ -1199,6 +1298,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.states.attack.try_lock(),
             ) else {
                 *busy = true;
+                #[cfg(test)]
+                let _ = RECOVERED_HOUSE_TEST_BARRIER
+                    .try_with(|barrier| barrier.collision_busy.notify_one());
                 return Err(Unavailable);
             };
             let timed = &self.states.timed_items;
@@ -1289,9 +1391,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .is_some_and(|(_, held)| held.position == position),
                 })
                 .validates(
-                    crate::durability::house_transfer::HouseAdmissionRead {
+                    &crate::durability::house_transfer::HouseAdmissionRead {
                         interior: read.interior,
                         hirelings: read.hirelings,
+                        door_access: read.door_access,
+                        released_solids: read.released_solids,
                     },
                 ) {
                     return Err(Rejected);
@@ -1357,6 +1461,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 origin_channel: *self.channel_id.as_bytes(),
                 house: HouseId::new(self.world_id, &state.house).ok_or(Rejected)?,
                 content_digest: stored.record.server_artifact_digest,
+                bundle: self.bundle_map().map(|map| map.overlay.base().digest()),
             })
         } else {
             None
@@ -1444,7 +1549,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if recovered.ack.house.is_none() {
             self.carry_recovered_house_session_views(recovered.source, &admitted)
                 .await?;
-            self.initialize_transferred_channel(&admitted, &recovered.placement.record)
+            self.initialize_transferred_channel(&retry, &admitted, &recovered.placement.record)
                 .await
                 .ok_or(Unavailable)?;
             let has_progression = self
@@ -1468,12 +1573,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if recovered.ack.house.is_some() {
             self.admit_premium(account, admitted.game_session_id);
-            super::item_use::gourmet::restore_house(self, &admitted, &stored.record, false)
+            super::item_use::gourmet::restore_house(self, &retry, &admitted, &stored.record, false)
                 .await
                 .ok_or(Unavailable)?;
             self.restore_house_admission_views(&admitted, Some(recovered.source))
                 .await?;
-            super::hireling::recall_lost_houses(self)
+            super::hireling::recall_lost_houses(self, &retry)
                 .await
                 .ok_or(Unavailable)?;
             super::hireling::refresh(
@@ -1513,6 +1618,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 impl ComposedFreshAdmission<'_, '_, '_> {
     async fn initialize_transferred_channel(
         &self,
+        budget: &super::AdmissionRetryBudget<'_>,
         admitted: &AdmittedSession,
         saved: &LastPositionRecord,
     ) -> Option<()> {
@@ -1530,7 +1636,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Some(());
             }
         }
-        let character = admitted.item_fence?.character_id;
+        let fence = admitted.item_fence?;
+        let character = fence.character_id;
         let (facts, revision) = match super::spell_character_facts::load_character_cast_facts(
             self.root,
             self.character,
@@ -1548,10 +1655,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } => (facts, character_revision),
             super::spell_character_facts::CastFactsLoad::Unavailable => return None,
         };
-        let monk = self.load_monk_state(character).await?;
-        let build = self
-            .root
-            .read_character_build_state(self.character, character)
+        let monk = super::monk_save::monk_values_of(
+            facts.vocation,
+            self.load_monk_state(character).await?,
+        );
+        let combat_build = self
+            .load_admission_combat_build(budget, fence, None)
             .await
             .ok()?;
         let stamina = self
@@ -1573,6 +1682,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .read_admission_effects(admitted.game_session_id)
             .await
             .ok()?;
+        let wheel_bonus = self
+            .admission_wheel_vital_bonuses(
+                character,
+                Some(admitted.controller?.account_id),
+                combat_build.build.vocation(),
+                facts.level,
+            )
+            .await;
         let latest = self
             .root
             .read_current_character(self.character, character)
@@ -1604,6 +1721,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.owner_now(),
             saved.vitals.map(|v| (v.health(), v.mana())),
             saved.rest,
+            wheel_bonus,
         )?;
         if gourmet_created {
             let state = states.get_mut(&runtime, actor, admitted.game_session_id)?;
@@ -1627,20 +1745,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             admitted.game_session_id,
             &stance,
             self.spells,
-        ) || !states.load_owned_build(&runtime, actor, admitted.game_session_id, &build)
-        {
+        ) {
             return None;
         }
-        if let Some(formula) = self
-            .active_generation
-            .and_then(|a| a.native_gameplay())
-            .and_then(|n| n.training_formula())
-        {
-            states
-                .get_mut(&runtime, actor, admitted.game_session_id)?
-                .enable_owned_training(&build, formula)
-                .ok()?;
-        }
+        combat_build.install(states.get_mut(&runtime, actor, admitted.game_session_id)?)?;
         states.load_stamina(&runtime, actor, admitted.game_session_id, stamina);
         drop(states);
         self.install_admission_suppressions(&runtime, actor, admitted.game_session_id, effects)

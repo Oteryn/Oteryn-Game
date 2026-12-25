@@ -49,6 +49,7 @@ enum Failure {
     CubeWriteUnknown,
     WorldMachine,
     FluidFallback,
+    EventObjectTimeout,
 }
 
 struct Authority {
@@ -140,6 +141,19 @@ impl FreshAdmissionAuthority for Authority {
             return None;
         }
         Some(true)
+    }
+
+    async fn use_event_world_object(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+        _: WorldObjectTarget,
+    ) -> Result<Option<UseOutcome>, ()> {
+        if self.failure == Failure::EventObjectTimeout {
+            self.hits.set(self.hits.get() + 1);
+            return std::future::pending().await;
+        }
+        Ok(None)
     }
 
     async fn use_drome_cube(
@@ -300,6 +314,76 @@ pub(super) fn run_fluid_fallback_case() -> Result<(), String> {
             expected_revision: 0,
         }),
     )
+}
+
+/// An owner that waited until its time ended and had no pass issued nothing. The route still
+/// reports an unknown write, and the proof of the attempt lets the serve loop repeat it.
+#[tokio::test(start_paused = true)]
+async fn an_owner_that_only_waited_until_its_deadline_is_proven_unissued()
+-> Result<(), Box<dyn Error>> {
+    let authority = Authority {
+        failure: Failure::EventObjectTimeout,
+        hits: Cell::new(0),
+        machine: None,
+        imbuement_checked: Cell::default(),
+        key_checked: Cell::default(),
+    };
+    let world_id = WorldId::decode(&id(1))?;
+    let channel_id = ChannelId::decode(&id(2))?;
+    let actor = ExactActorRef::transport_fixture(world_id, channel_id);
+    let selected = SelectedCapabilities::select(
+        BUNDLE_WORLD_OFFERED_CAPABILITIES,
+        &[CAPABILITY_WORLD_INTERACTION_V1],
+    )
+    .ok_or("capability selection")?;
+    let mut admitted = AdmittedSession {
+        game_session_id: GameSessionId::decode(&id(3))?,
+        world_id,
+        channel_id,
+        runtime_actor: Some(actor),
+        first_entry: FirstEntryOutcome::Positioned,
+        controller: None,
+        continuity: SessionContinuity {
+            selected_capabilities: selected,
+            ..SessionContinuity::FRESH
+        },
+        item_fence: None,
+    };
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::WorldObject(WorldObjectTarget {
+            placement: b"harvest-target".to_vec(),
+            expected_revision: 0,
+        }),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    })
+    .map_err(|error| format!("{error:?}"))?;
+    let (dispatch, proof) = crate::durability::track_holder_use(async {
+        let dispatch = Box::pin(route(
+            &authority,
+            actor,
+            &mut admitted,
+            ClientCommandView {
+                command_id: 1,
+                command_type: COMMAND_TYPE_USE_INTENT,
+                payload: &payload,
+            },
+            &mut None,
+            &mut None,
+            &None,
+        ))
+        .await;
+        (
+            dispatch,
+            crate::durability::checkout_refusal_ended_attempt(false),
+        )
+    })
+    .await;
+    assert_eq!(authority.hits.get(), 1);
+    assert!(matches!(dispatch, Err(WriteState::IssuedUnknown(_))));
+    assert!(proof.is_some(), "an attempt without a pass issued nothing");
+    Ok(())
 }
 
 #[test]
@@ -800,6 +884,204 @@ async fn drive_world_machine_taming() -> Result<(), Box<dyn Error>> {
             return Err("missing USE outcome".into());
         };
         assert_eq!(use_outcome.disposition, expected, "{source} at {pos:?}");
+    }
+    Ok(())
+}
+
+struct CarriedUseRoutes {
+    used: Cell<[Option<ItemKey>; 2]>,
+    container_busy: Cell<bool>,
+    fallback_reads: Cell<u32>,
+}
+
+impl FreshAdmissionAuthority for CarriedUseRoutes {
+    async fn admit(
+        &self,
+        _: FreshAdmissionAttempt<'_>,
+    ) -> Result<AdmittedSession, AdmissionRefusal> {
+        Err(AdmissionRefusal::Rejected)
+    }
+
+    async fn drome_use_candidate(&self, _: NonZeroU32) -> bool {
+        false
+    }
+
+    async fn use_drome_cube(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+        _: UseIntent,
+        _: Option<ItemKey>,
+    ) -> Result<Option<UseOutcome>, ()> {
+        // An unavailable Drome holder would interrupt these ordinary uses.
+        Err(())
+    }
+
+    async fn observe_item_target(
+        &self,
+        _: ExactActorRef,
+        _: ItemKey,
+    ) -> Option<ItemTargetObservation> {
+        self.fallback_reads.set(self.fallback_reads.get() + 1);
+        None
+    }
+
+    async fn observe_container(
+        &self,
+        _: ExactActorRef,
+        _: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
+        target: ItemKey,
+    ) -> Option<ContainerObservation> {
+        if self.container_busy.get() {
+            transport::park_command(transport::HolderBusy::deadline());
+            return None;
+        }
+        Some(if target == ItemKey::Instance(id(60)) {
+            ContainerObservation::Container {
+                carried: true,
+                parent: None,
+                capacity: 20,
+                entries: vec![carried_route_item(61)],
+            }
+        } else if target == ItemKey::Instance(id(61)) {
+            ContainerObservation::Container {
+                carried: true,
+                parent: Some(ItemKey::Instance(id(60))),
+                capacity: 20,
+                entries: vec![carried_route_item(62), carried_route_item(63)],
+            }
+        } else {
+            ContainerObservation::NotAContainer
+        })
+    }
+
+    async fn use_item_completion(
+        &self,
+        _: ExactActorRef,
+        command: UseCommand,
+        item: ItemKey,
+    ) -> Option<UseOutcome> {
+        let mut used = self.used.get();
+        let index = usize::try_from(command.command_id.checked_sub(3)?).ok()?;
+        *used.get_mut(index)? = Some(item);
+        self.used.set(used);
+        Some(UseOutcome {
+            disposition: UseDisposition::Committed,
+            ..UseOutcome::rejected()
+        })
+    }
+}
+
+fn carried_route_item(tag: u8) -> ViewItem {
+    ViewItem {
+        key: ItemKey::Instance(id(tag)),
+        item_definition_ref: NonZeroU32::new(u32::from(tag)).unwrap_or(NonZeroU32::MIN),
+        appearance_id: 0,
+        count: NonZeroU32::MIN,
+        sub_type: 0,
+    }
+}
+
+#[test]
+fn rune_capability_preserves_backpack_bag_food_and_timed_use_routes() -> Result<(), String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())?
+                .block_on(carried_use_routes())
+                .map_err(|error| error.to_string())
+        })
+        .map_err(|error| error.to_string())?
+        .join()
+        .unwrap_or_else(|error| std::panic::resume_unwind(error))
+}
+
+async fn carried_use_routes() -> Result<(), Box<dyn Error>> {
+    let world_id = WorldId::decode(&id(1))?;
+    let channel_id = ChannelId::decode(&id(2))?;
+    let actor = ExactActorRef::transport_fixture(world_id, channel_id);
+    // Capability 4 requires 6 and 14 also requires 12. Without them the production
+    // selector drops the dependants.
+    for supported in [&[4, 6, 12, 14, 15][..], &[4, 6, 12, 14, 15, 22][..]] {
+        let selected = SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, supported)
+            .ok_or("capability selection")?;
+        assert_eq!(selected.as_slice(), supported);
+        let mut admitted = AdmittedSession {
+            game_session_id: GameSessionId::decode(&id(3))?,
+            world_id,
+            channel_id,
+            runtime_actor: Some(actor),
+            first_entry: FirstEntryOutcome::Positioned,
+            controller: None,
+            continuity: SessionContinuity {
+                selected_capabilities: selected,
+                ..SessionContinuity::FRESH
+            },
+            item_fence: None,
+        };
+        let mut view = SessionItemView::resume(Default::default());
+        view.snapshot(
+            InventoryItems {
+                main_backpack: Some(carried_route_item(60)),
+                ..InventoryItems::default()
+            },
+            None,
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        let mut item_view = Some(view);
+        let mut containers = Some(ContainerViewState::default());
+        let authority = CarriedUseRoutes {
+            used: Cell::new([None, None]),
+            container_busy: Cell::new(false),
+            fallback_reads: Cell::new(0),
+        };
+        for (command_id, tag) in [(1, 60), (2, 61), (3, 62), (4, 63)] {
+            let key = ItemKey::Instance(id(tag));
+            let handle = (1..=4)
+                .filter_map(NonZeroU64::new)
+                .find(|handle| item_view.as_ref().and_then(|view| view.resolve(*handle)) == Some(key))
+                .ok_or("visible carried handle")?;
+            let payload = encode_item_use_intent(&UseIntent {
+                target: UseTarget::Item(handle),
+                use_with: None,
+                use_with_map_item: None,
+                use_with_position: None,
+            })
+            .map_err(|error| format!("{error:?}"))?;
+            let command = ClientCommandView {
+                command_id,
+                command_type: COMMAND_TYPE_USE_INTENT,
+                payload: &payload,
+            };
+            if command_id == 1 {
+                authority.container_busy.set(true);
+                let parked = transport::detect_parked_command(route(
+                    &authority, actor, &mut admitted, command, &mut item_view, &mut containers, &None,
+                ))
+                .await;
+                assert!(parked.is_err());
+                assert_eq!(authority.fallback_reads.get(), 0);
+                authority.container_busy.set(false);
+            }
+            let dispatch = route(
+                &authority, actor, &mut admitted, command, &mut item_view, &mut containers, &None,
+            ).await;
+            if command_id <= 2 {
+                assert!(matches!(
+                    dispatch,
+                    Ok(Dispatch::UseItem(OpenDecision::Open, Some(_)))
+                ), "container {tag} must open with {supported:?}");
+            } else {
+                assert!(matches!(
+                    dispatch,
+                    Ok(Dispatch::Use(UseOutcome { disposition: UseDisposition::Committed, .. }))
+                ), "nested item {tag} must reach carried USE with {supported:?}");
+            }
+        }
+        assert_eq!(authority.used.get(), [Some(ItemKey::Instance(id(62))), Some(ItemKey::Instance(id(63)))]);
     }
     Ok(())
 }

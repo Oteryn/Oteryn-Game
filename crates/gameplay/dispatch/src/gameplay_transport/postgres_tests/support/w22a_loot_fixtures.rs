@@ -11,6 +11,8 @@ use serde_json::{Value, json};
 
 #[derive(Clone, Copy)]
 pub(super) enum Case {
+    BusyDeath,
+    BusyOpen,
     Large,
     Nested,
     Outside,
@@ -22,6 +24,9 @@ pub(super) enum Case {
     DuplexOfflineIgnored,
     DuplexOnlineSpent,
     BoostedBossUnique,
+    FlatAtomic,
+    FlatExhausted,
+    DuplexRetry,
 }
 
 /// W13: the next scenario kills a boosted boss whose table holds a unique amulet, a ring and
@@ -48,8 +53,9 @@ pub(super) fn table_override() -> TestResult<Option<Vec<u8>>> {
         .find(|row| row["identity"]["key"] == "oteryn:loot.creature.rat")
         .ok_or("rat table")?;
     match case {
+        Case::BusyDeath | Case::BusyOpen => return Ok(None),
         Case::Large => table["entries"] = Value::Array(vec![entry(3031); 20]),
-        Case::DuplexOn | Case::DuplexOff | Case::DuplexOfflineIgnored | Case::DuplexOnlineSpent => {
+        Case::DuplexOn | Case::DuplexOff | Case::DuplexOfflineIgnored | Case::DuplexOnlineSpent | Case::FlatAtomic | Case::FlatExhausted | Case::DuplexRetry => {
             table["entries"] = Value::Array(vec![entry(3031); DUPLEX_BASE_ENTRIES]);
         }
         Case::ChargedSubtype => {
@@ -105,6 +111,78 @@ pub(super) fn table_override() -> TestResult<Option<Vec<u8>>> {
     Ok(Some(serde_json::to_vec(&section)?))
 }
 
+/// The first drain must preserve the pending kill when it cannot read its fence.
+pub(super) async fn prepare_first_reward_drain(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    session: crate::foundation::GameSessionId,
+    rat: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+) -> TestResult {
+    use crate::gameplay_transport::kill_reward::DrainOutcome;
+
+    if !matches!(CASE.get(), Some(Case::BusyDeath)) {
+        return fail_flat_mint_once(owner, harness, session).await;
+    }
+    let held = owner.root.issue_ready_semantic_pass().await.map_err(debug)?;
+    assert_eq!(owner.drain_kill_rewards(session).await, DrainOutcome::Deferred);
+    assert!(owner.states.attack.lock().await.kills().has_session(session));
+    held.run(|_, _| Box::pin(async { Ok(()) })).await.map_err(debug)?;
+    owner.root.maintain_ready_once().await.map_err(debug)?;
+    assert_eq!(owner.drain_kill_rewards(session).await, DrainOutcome::Drained);
+    let runtime = owner.runtime.lock().await;
+    assert!(runtime.visible_entities().creatures.iter().all(|creature| {
+        creature.actor.placement_identity() != rat.identity
+    }));
+    assert_eq!(runtime.visible_corpses().len(), 1);
+    Ok(())
+}
+
+/// The first spatial USE of a fresh Rat corpse is polled once while a semantic pass
+/// holds the root. It waits for the holder and opens the corpse instead of refusing.
+pub(super) async fn open_with_busy_holder(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+) -> TestResult {
+    use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+    use crate::gameplay_transport::item_view::{
+        InventoryItems, ItemKey, OpenDecision, SessionItemView,
+    };
+    use std::future::poll_fn;
+    use std::task::Poll;
+
+    if !matches!(CASE.get(), Some(Case::BusyOpen)) {
+        return Ok(());
+    }
+    let corpse = owner
+        .runtime
+        .lock()
+        .await
+        .visible_corpses()
+        .into_iter()
+        .next()
+        .ok_or("Rat corpse must be bound before its first USE")?;
+    let key = ItemKey::Entity(corpse.identity);
+    let held = owner.root.issue_ready_semantic_pass().await.map_err(debug)?;
+    let mut observing = std::pin::pin!(owner.observe_item_target(actor, key));
+    let first = poll_fn(|cx| Poll::Ready(observing.as_mut().poll(cx))).await;
+    held.run(|_, _| Box::pin(async { Ok(()) }))
+        .await
+        .map_err(debug)?;
+    let observed = match first {
+        Poll::Ready(observed) => observed,
+        Poll::Pending => observing.await,
+    }
+    .ok_or("bound corpse observation")?;
+    let mut view = SessionItemView::resume(Default::default());
+    view.snapshot(InventoryItems::default(), None)
+        .map_err(debug)?;
+    let (decision, delta) = view.open(key, observed).map_err(debug)?;
+    assert_eq!(decision, OpenDecision::Open);
+    assert!(delta.is_some());
+    eprintln!("W22A_BUSY_OPEN_CHECKED");
+    Ok(())
+}
+
 const GUT_PROBABILITY_PPM: u32 = 800_000;
 
 const DUPLEX_BASE_ENTRIES: usize = 5;
@@ -118,6 +196,21 @@ pub(super) async fn before_kill(
     actor: crate::foundation::ExactActorRef,
     session: crate::foundation::GameSessionId,
 ) -> TestResult {
+    if matches!(CASE.get(), Some(Case::DuplexRetry)) {
+        // Start with the active effect. This case expires it between two
+        // settlement attempts for the same death.
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role = replica")
+            .execute(&mut *tx).await?;
+        sqlx::query("WITH instant AS (SELECT game_daily_effect_now() AS at)
+            INSERT INTO game_character_concoction_effects(transaction_id,character_id,concoction,started_at,expires_at)
+            SELECT encode($1,'hex')::uuid,encode($2,'hex')::uuid,'wealth_duplex',at,at+interval '1 hour' FROM instant")
+            .bind(id(90).as_slice()).bind(id(41).as_slice()).execute(&mut *tx).await?;
+        tx.commit().await?;
+        return super::cl6_status_fixtures::check_timer(
+            owner, actor, session, "wealth_duplex", true, 3_600_000,
+        ).await;
+    }
     if matches!(CASE.get(), Some(Case::DuplexOn)) {
         return use_wealth_duplex(owner, h, actor, session).await;
     }
@@ -367,6 +460,73 @@ async fn gut_widened_the_roll(
     Ok(())
 }
 
+pub(super) async fn fail_flat_mint_once(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    session: crate::foundation::GameSessionId,
+) -> TestResult {
+    use crate::gameplay_transport::kill_reward::DrainOutcome;
+    let (ordinal, atomic, faults) = match CASE.get() {
+        Some(Case::FlatAtomic) => (2, true, 1),
+        Some(Case::FlatExhausted) => (2, true, 3),
+        Some(Case::DuplexRetry) => (6, false, 1),
+        _ => return Ok(()),
+    };
+    sqlx::raw_sql("CREATE SEQUENCE creatures_mint_fault_hits;
+        GRANT USAGE ON SEQUENCE creatures_mint_fault_hits TO oteryn_game_runtime;
+        CREATE FUNCTION creatures_mint_fault() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            IF NEW.placement_ordinal = TG_ARGV[0]::integer THEN
+                PERFORM nextval('creatures_mint_fault_hits');
+                RAISE EXCEPTION 'creatures loot fault';
+            END IF;
+            RETURN NEW;
+        END $$;")
+        .execute(&h.pool).await?;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "CREATE TRIGGER creatures_mint_fault BEFORE INSERT ON game_item_corpse_container_entries
+        FOR EACH ROW EXECUTE FUNCTION creatures_mint_fault('{ordinal}')"
+    )))
+    .execute(&h.pool).await?;
+    for fault in 1..=faults {
+        for attempt in 0..8 {
+            assert_eq!(owner.drain_kill_rewards(session).await, DrainOutcome::Deferred);
+            let hits: i64 = sqlx::query_scalar(
+                "SELECT CASE WHEN is_called THEN last_value ELSE 0 END FROM creatures_mint_fault_hits",
+            )
+            .fetch_one(&h.pool).await?;
+            if hits == fault {
+                break;
+            }
+            assert!(attempt < 7, "the real MINT reached the injected child failure");
+            owner.root.maintain_ready_once().await.map_err(debug)?;
+        }
+    }
+    let counts: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_item_mint_receipts),
+                (SELECT count(*) FROM game_item_corpse_container_entries)",
+    )
+    .fetch_one(&h.pool).await?;
+    eprintln!("CREATURES_FLAT_MINT_POSTGRES_CASE_EXECUTED fault_ordinal={ordinal}");
+    if atomic {
+        assert_eq!(counts, (0, 0), "no corpse or child survives a child MINT failure");
+    } else {
+        assert_eq!(counts, (0, 0), "the extra roll belongs to the atomic batch");
+        age_wealth_duplex(h, session, true).await?;
+    }
+    sqlx::query("DROP TRIGGER creatures_mint_fault ON game_item_corpse_container_entries")
+        .execute(&h.pool).await?;
+    owner.root.maintain_ready_once().await.map_err(debug)?;
+    if matches!(CASE.get(), Some(Case::FlatExhausted)) {
+        assert_eq!(
+            owner.drain_kill_rewards(session).await,
+            DrainOutcome::Drained,
+            "permanent MINT exhaustion releases the ordered kill head"
+        );
+    }
+    Ok(())
+}
+
 pub(super) async fn qualify(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     h: &Harness,
@@ -381,11 +541,13 @@ pub(super) async fn qualify(
         .fetch_one(&h.pool)
         .await?;
     match case {
+        Case::BusyDeath | Case::BusyOpen => {}
         Case::Gut => assert_eq!(nested, 0),
-        Case::DuplexOn | Case::DuplexOff | Case::DuplexOfflineIgnored | Case::DuplexOnlineSpent => {
+        Case::FlatExhausted => assert_eq!((direct, nested), (0, 0)),
+        Case::DuplexOn | Case::DuplexOff | Case::DuplexOfflineIgnored | Case::DuplexOnlineSpent | Case::FlatAtomic | Case::DuplexRetry => {
             // W22b: two wall-clock hours spent offline leave the online hour live; spent
             // online, they end it.
-            let rolls = if matches!(case, Case::DuplexOn | Case::DuplexOfflineIgnored) {
+            let rolls = if matches!(case, Case::DuplexOn | Case::DuplexOfflineIgnored | Case::DuplexRetry) {
                 2
             } else {
                 1

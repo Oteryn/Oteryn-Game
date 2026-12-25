@@ -46,7 +46,17 @@ const PASS: Duration = Duration::from_secs(3);
 #[path = "../../kill_reward_postgres_fixture/scenario_thread.rs"]
 pub(super) mod scenario_thread;
 
+#[path = "kill_reward_e2e/melee.rs"]
+mod melee;
 use summer_settlement::qualify_summer_settlement;
+
+pub(super) fn melee_scenario(lethal: bool) -> TestResult {
+    scenario_with_creature_observed(
+        None, false, None, false, false, false, (None, None, None), false, None,
+        false,
+        Some(lethal),
+    )
+}
 
 pub(super) fn scenario() -> TestResult {
     scenario_with_decay(None)
@@ -130,6 +140,8 @@ pub(super) fn scenario_with_creature_charmed(
         settings,
         false,
         None,
+        false,
+        None,
     )
 }
 
@@ -143,6 +155,8 @@ pub(super) fn analyser_scenario() -> TestResult {
         false,
         (None, None, None),
         true,
+        None,
+        false,
         None,
     )
 }
@@ -158,6 +172,25 @@ pub(super) fn dwarf_letter_scenario(creature: &str) -> TestResult {
         (None, None, None),
         false,
         Some(creature),
+        false,
+        None,
+    )
+}
+
+#[path = "kill_reward_e2e_fixtures/corpse_delta.rs"]
+mod corpse_delta;
+
+pub(super) fn goblin_corpse_scenario() -> TestResult {
+    scenario_with_creature_observed(
+        None, false, None, false, false, false, (None, None, None), false,
+        Some("oteryn:creature.goblin"), false, None,
+    )
+}
+
+pub(super) fn scenario_with_blocked_bounty_read() -> TestResult {
+    scenario_with_creature_observed(
+        None, false, None, false, false, false, (None, None, None), false, None, true,
+        None,
     )
 }
 
@@ -171,16 +204,63 @@ type CorpseClientDriver = for<'a> fn(
 pub(super) fn scenario_with_client_decay(drive: CorpseClientDriver) -> TestResult {
     scenario_with_creature_observed(
         Some(CorpseDecayCheck::Client(drive)), false, None, false, false, false,
-        (None, None, None), false, None,
+        (None, None, None), false, None, false,
+        None,
     )
 }
 
 #[derive(Clone, Copy)]
 enum CorpseDecayCheck {
-    RatTransform { drag: bool, successor: bool },
+    /// The background save is on. The experience and the corpse are in memory first.
+    Listed(listed::End),
+    LiveConditionTick,
+    LogoutBlock {
+        loot_corpse: bool,
+    },
+    RatTiming {
+        held_at_due: bool,
+    },
+    RatTransform {
+        drag: bool,
+        successor: bool,
+    },
     Retirement(bool),
     Client(CorpseClientDriver),
 }
+
+pub(super) fn scenario_with_logout_block(loot_corpse: bool) -> TestResult {
+    scenario_with_creature_observed(
+        Some(CorpseDecayCheck::LogoutBlock { loot_corpse }),
+        false,
+        None,
+        false,
+        false,
+        false,
+        (None, None, None),
+        false,
+        None,
+        false,
+        None,
+    )
+}
+
+pub(super) fn scenario_with_listed_kill() -> TestResult {
+    scenario_with_rat_check(CorpseDecayCheck::Listed(listed::End::Saved))
+}
+
+pub(super) fn scenario_with_lost_kill() -> TestResult {
+    scenario_with_rat_check(CorpseDecayCheck::Listed(listed::End::Crashed))
+}
+
+pub(super) fn scenario_with_kill_before_logout() -> TestResult {
+    scenario_with_rat_check(CorpseDecayCheck::Listed(listed::End::Left))
+}
+
+#[path = "kill_reward_e2e/listed.rs"]
+mod listed;
+
+#[path = "kill_reward_e2e/logout_block.rs"]
+mod logout_block;
 
 pub(super) fn scenario_with_rat_transform() -> TestResult {
     scenario_with_rat_decay(false, false)
@@ -194,15 +274,29 @@ pub(super) fn scenario_with_rat_successor() -> TestResult {
     scenario_with_rat_decay(true, true)
 }
 
+pub(super) fn scenario_with_rat_decay_timing(held_at_due: bool) -> TestResult {
+    scenario_with_rat_check(CorpseDecayCheck::RatTiming { held_at_due })
+}
+
 fn scenario_with_rat_decay(drag: bool, successor: bool) -> TestResult {
+    scenario_with_rat_check(CorpseDecayCheck::RatTransform { drag, successor })
+}
+
+pub(super) fn scenario_with_live_condition_tick() -> TestResult {
+    scenario_with_rat_check(CorpseDecayCheck::LiveConditionTick)
+}
+
+fn scenario_with_rat_check(check: CorpseDecayCheck) -> TestResult {
     scenario_with_creature_observed(
-        Some(CorpseDecayCheck::RatTransform { drag, successor }),
+        Some(check),
         false,
         None,
         false,
         false,
         false,
         (None, None, None),
+        false,
+        None,
         false,
         None,
     )
@@ -222,17 +316,25 @@ fn scenario_with_creature_observed(
     settings: KillScenarioSettings<'_>,
     analyser: bool,
     letter_creature: Option<&str>,
+    blocked_bounty_read: bool,
+    melee_lethal: Option<bool>,
 ) -> TestResult {
     let client_loot = super::w22a_loot_fixtures::CLIENT_LOOT.get();
-    let rat_bundle = client_loot.is_some()
-        || matches!(decay_check, Some(CorpseDecayCheck::RatTransform { .. }));
+    let bundle = client_loot.is_some()
+        || melee_lethal.is_some()
+        || matches!(
+            decay_check,
+            Some(CorpseDecayCheck::RatTransform { .. } | CorpseDecayCheck::RatTiming { .. } | CorpseDecayCheck::LiveConditionTick)
+        );
     let in_fixture_frame = |position: MovementLocalPosition| MovementLocalPosition {
-        floor: if rat_bundle { -position.floor } else { position.floor },
+        floor: if bundle { -position.floor } else { position.floor },
         ..position
     };
     let open_player = in_fixture_frame(OPEN_PLAYER);
     let open_rat = in_fixture_frame(OPEN_RAT);
     let (charm, boss_policy, daily_target) = settings;
+    let observe_goblin = letter_creature == Some("oteryn:creature.goblin");
+    let letter_creature = letter_creature.filter(|_| !observe_goblin);
     let holy_target =
         matches!(radiant, Some("paragon" | "templar")) && ranged_spell && !elemental_area;
     run(async |admin| {
@@ -267,7 +369,7 @@ fn scenario_with_creature_observed(
         let active = controller.active().expect("activated generation");
         let native = active.native_gameplay().expect("native gameplay state");
         let entry_room = pin.qualified_room();
-        let room = if rat_bundle {
+        let room = if bundle {
             // ITEM_MOVE needs the same bundle-backed coordinates as the corpse mint.
             let map = crate::map::spell_tiles::tests::movement_arena::world();
             entry_room
@@ -281,7 +383,7 @@ fn scenario_with_creature_observed(
                         floor: open_player.floor,
                     },
                 )
-                .ok_or("Rat floor move bundle room")?
+                .ok_or("combat bundle room")?
         } else {
             entry_room.clone()
         };
@@ -322,7 +424,7 @@ fn scenario_with_creature_observed(
             1,
             1,
             "runtime-scope-assignment:1",
-            if ranged_spell { 66 } else { 2 },
+            if ranged_spell { 66 } else if melee_lethal.is_some() || observe_goblin { 3 } else { 2 },
             channel_pin.clone(),
         )
         .map_err(debug)?;
@@ -359,10 +461,15 @@ fn scenario_with_creature_observed(
             },
             |name| format!("oteryn:creature.radiant_{name}"),
         );
-        let creature_key = letter_creature.map_or(creature_key, str::to_owned);
+        let creature_key = match melee_lethal {
+            Some(true) => "oteryn:creature.cockroach".to_owned(),
+            Some(false) => "oteryn:creature.cyclops".to_owned(),
+            None if observe_goblin => "oteryn:creature.goblin".to_owned(),
+            None => letter_creature.map_or(creature_key, str::to_owned),
+        };
         let expected_xp = if daily_target == Some("creature") {
             10
-        } else if settle_radiant {
+        } else if settle_radiant || observe_goblin {
             native
                 .reward_table()
                 .row(&creature_key)
@@ -433,7 +540,7 @@ fn scenario_with_creature_observed(
                 policy,
                 oteryn_gameplay_content::content::BossPolicy::AtReset { .. }
             ) {
-                sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,0,$2,'map-1',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char((statement_timestamp() AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM'))")
+                sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,0,$2,'map-1',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char(game_server_save_day(statement_timestamp()),'YYYY-MM'))")
                     .bind(id(42).as_slice()).bind([1u8;32].as_slice()).execute(&harness.pool).await?;
                 sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,0)")
                     .bind(id(42).as_slice())
@@ -653,7 +760,7 @@ fn scenario_with_creature_observed(
             // Bootstrap the actual durable reset identity for this isolated source-world
             // reward scenario. Production's bundle boot already owns this row.
             let digest = room.map_revision_digest();
-            sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,0,$2,'daily-boost-rewards',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char((statement_timestamp() AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM'))")
+            sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,0,$2,'daily-boost-rewards',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char(game_server_save_day(statement_timestamp()),'YYYY-MM'))")
                 .bind(world.as_bytes().as_slice()).bind(digest.as_slice()).execute(&harness.pool).await?;
             sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,0)")
                 .bind(world.as_bytes().as_slice())
@@ -693,7 +800,11 @@ fn scenario_with_creature_observed(
                 .map_err(debug)?;
         }
 
-        owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
+        let check_logout_block = matches!(decay_check, Some(CorpseDecayCheck::LogoutBlock { .. }));
+        owner.rooms = crate::gameplay_transport::SeamRooms::new(
+            check_logout_block.then_some(&room),
+            Some(&room),
+        );
         // In the past, so the owner clock already stands well after the swing clock's origin.
         owner.clock_origin = std::time::Instant::now()
             .checked_sub(Duration::from_secs(60))
@@ -715,8 +826,10 @@ fn scenario_with_creature_observed(
                             // Level 50 overcomes the rat's defence and armor. A high-level
                             // attacker kills the real Radiant in bounded swings;
                             // its native HP, defence, loot and corpse facts stay unchanged.
-                            level: if settle_radiant || letter_creature.is_some() {
+                            level: if settle_radiant || letter_creature.is_some() || check_logout_block {
                                 1_000_000
+                            } else if melee_lethal.is_some() {
+                                200
                             } else if charm.is_some() {
                                 30
                             } else if radiant == Some("templar") {
@@ -1192,7 +1305,7 @@ fn scenario_with_creature_observed(
         // ARCH-PROGRESSION-SOURCE-0 §1.5: the session's progression binding, formed by the
         // production admission step from the Character root's stored revisions.
         owner.admit_progression_session(&mut admitted).await;
-        if letter_creature.is_some() || matches!(decay_check, Some(CorpseDecayCheck::Client(_) | CorpseDecayCheck::RatTransform { successor: true, .. })) {
+        if letter_creature.is_some() || matches!(decay_check, Some(CorpseDecayCheck::Client(_) | CorpseDecayCheck::RatTransform { successor: true, .. } | CorpseDecayCheck::LogoutBlock { loot_corpse: true })) {
             super::item_look_fixtures::seed_main_backpack(&harness, &[]).await?;
         }
         if analyser {
@@ -1216,6 +1329,66 @@ fn scenario_with_creature_observed(
                 .boss_spawn_pass(&mut std::collections::BTreeMap::new())
                 .await
                 .map_err(debug)?;
+        }
+        if let Some(lethal) = melee_lethal {
+            let result = melee::qualify(&owner, &harness, admitted, rat, lethal).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            harness.cleanup().await?;
+            return result;
+        }
+        if blocked_bounty_read {
+            use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+
+            let (target_actor, initial_health) = {
+                let runtime = owner.runtime.lock().await;
+                let creature = runtime.visible_entities().creatures.first().ok_or("rat actor missing")?.actor;
+                (creature, runtime.live_creature_health(creature))
+            };
+            assert!(initial_health.is_some());
+            assert_eq!(corpse_receipts(&harness).await?, 0);
+            assert_eq!(
+                owner.attack_target(actor, session, 1, Some(rat)).await,
+                AttackIntentDisposition::Ok
+            );
+
+            // Keep the independent bonus reader blocked while physical swings are due.
+            let mut blocker = harness.pool.begin().await?;
+            sqlx::query("LOCK TABLE game_character_task_boards IN ACCESS EXCLUSIVE MODE")
+                .execute(&mut *blocker)
+                .await?;
+            assert!(owner.bounty_talisman_for_session(session).await.is_err());
+            let mut damaged = false;
+            let mut dead = false;
+            for _ in 0..30 {
+                assert!(owner.tick_combat(actor, session).await.is_some());
+                let health = owner.runtime.lock().await.live_creature_health(target_actor);
+                // The swing draws follow the content digest: one hit can take the whole health.
+                damaged |= health.is_none_or(|hp| Some(hp) < initial_health);
+                dead = health.is_none();
+                if dead {
+                    break;
+                }
+                owner.clock_origin = owner.clock_origin.checked_sub(PASS).ok_or("clock origin")?;
+            }
+            blocker.rollback().await?;
+            assert!(damaged, "accepted attack dealt no damage during 90 seconds of owner time");
+            assert!(dead, "target remained alive after 90 seconds of owner time");
+            // Settlement also uses this table. Recover any holder retired by its
+            // own timeout before testing that the queued death mints a corpse.
+            let mut drains = 0;
+            while corpse_receipts(&harness).await? == 0 {
+                drains += 1;
+                assert!(drains < 8, "the queued death mints a corpse");
+                owner.root.maintain_ready_once().await.map_err(debug)?;
+                assert!(owner.tick_combat(actor, session).await.is_some());
+            }
+            assert_eq!(corpse_receipts(&harness).await?, 1);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
         }
         // The target is held (attacking state), then the real owner pass swings until the rat
         // dies; each pass is one swing interval later on the owner clock.
@@ -1305,6 +1478,31 @@ fn scenario_with_creature_observed(
                         .get_mut(&runtime, actor, session)
                         .ok_or("player state")?;
                     state.restore_saved_vitals(state.facts.max_health, state.facts.max_mana);
+                    // A stronger hit may drop the rat to its flee health. Hold it in every
+                    // arm, so that each arm attacks the same adjacent target on each turn.
+                    if states.monster_melee.creature_ai.state(rat_actor).is_none() {
+                        let policy = runtime
+                            .companion_snapshot(rat_actor)
+                            .map_err(debug)?
+                            .state
+                            .policy;
+                        let creature = crate::content::ProjectV2DefinitionRef {
+                            family: crate::content::ProjectV2Family::Creature,
+                            key: policy.definition_key.clone(),
+                            revision: policy.definition_revision.clone(),
+                        };
+                        states
+                            .monster_melee
+                            .creature_ai
+                            .admit_native_creature(&runtime, native, rat_actor, &creature, now.get())
+                            .map_err(debug)?;
+                    }
+                    assert!(
+                        states
+                            .monster_melee
+                            .creature_ai
+                            .apply_fatal_hold(rat_actor, now.get() + 3_000_000)
+                    );
                 }
                 owner.refresh_attack_weapon_at(actor, session, now).await;
                 owner.drain_auto_attacks_at(now).await;
@@ -1324,11 +1522,29 @@ fn scenario_with_creature_observed(
             return harness.cleanup().await;
         }
         super::w22a_loot_fixtures::before_kill(&owner, &harness, actor, session).await?;
+        let mut corpse_observer = if observe_goblin {
+            let observer = {
+                let mut runtime = owner.runtime.lock().await;
+                let observer_session = GameSessionId::decode(&id(100)).map_err(debug)?;
+                let reservation = runtime.reserve_fresh_session(observer_session).map_err(debug)?;
+                let observer = runtime.commit_fresh_session(reservation).map_err(debug)?;
+                runtime.initialize_first_entry_position(observer).map_err(debug)?;
+                observer
+            };
+            Some(corpse_delta::Observer::new(&owner, observer).await?)
+        } else {
+            None
+        };
         let mut swings = 0;
-        loop {
+        let lethal_swing_at = loop {
             // ATTACK-2: the swing weapon (here fists) is read from the equipment owner first.
             owner.refresh_attack_weapon(actor, session).await;
-            owner.drain_auto_attacks().await;
+            let now = owner.owner_now();
+            if check_logout_block {
+                owner.drain_auto_attacks_at(now).await;
+            } else {
+                owner.drain_auto_attacks().await;
+            }
             let queued = owner
                 .states
                 .attack
@@ -1337,7 +1553,10 @@ fn scenario_with_creature_observed(
                 .kills()
                 .has_session(session);
             if queued {
-                break;
+                if check_logout_block {
+                    assert_eq!(swings, 0, "the logout block case uses one aggression");
+                }
+                break now;
             }
             if let Some(creature) = letter_creature {
                 let runtime = owner.runtime.lock().await;
@@ -1351,7 +1570,7 @@ fn scenario_with_creature_observed(
                 .clock_origin
                 .checked_sub(PASS)
                 .expect("a monotonic clock older than the passes");
-        }
+        };
         let mut daily_expected_loot = None;
         if let Some(target) = daily_target {
             let attack = owner.states.attack.lock().await;
@@ -1464,6 +1683,9 @@ fn scenario_with_creature_observed(
             daily_expected_loot = Some(scaled);
             drop(taken);
         }
+        if let Some(observer) = &mut corpse_observer {
+            observer.assert_pending(&owner).await?;
+        }
         // No durable rewards exist before the reward drain.
         assert_eq!(xp_receipts(&harness).await?, 0);
         assert_eq!(corpse_receipts(&harness).await?, 0);
@@ -1510,6 +1732,26 @@ fn scenario_with_creature_observed(
         } else {
             None
         };
+        let listed = match decay_check {
+            Some(CorpseDecayCheck::Listed(end)) => Some(end),
+            _ => None,
+        };
+        let mut bodies = Vec::new();
+        if listed.is_some() {
+            let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+                harness.root.clone(),
+            )
+            .current_session_at(session)
+            .await?
+            .0;
+            admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+            owner
+                .open_list(true)
+                .await
+                .ok_or("one list for one Channel")?;
+            bodies = listed::bodies(&owner, actor).await?;
+        }
+        super::w22a_loot_fixtures::prepare_first_reward_drain(&owner, &harness, session, rat).await?;
         let mut drains = 0;
         while owner.drain_kill_rewards(session).await != DrainOutcome::Drained {
             drains += 1;
@@ -1538,6 +1780,14 @@ fn scenario_with_creature_observed(
             return harness.cleanup().await;
         }
 
+        if let Some(end) = listed {
+            let body = (actor, bodies);
+            listed::qualify(&owner, &harness, body, expected_xp, admitted, end).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         // XP: exactly one committed receipt for the native amount on the fenced Character.
         assert_eq!(xp_receipts(&harness).await?, 1);
         let experience: i64 =
@@ -1545,9 +1795,29 @@ fn scenario_with_creature_observed(
                 .fetch_one(&harness.pool)
                 .await?;
         assert_eq!(experience, expected_xp);
+        if matches!(
+            super::w22a_loot_fixtures::CASE.get(),
+            Some(super::w22a_loot_fixtures::Case::FlatExhausted)
+        ) {
+            assert_eq!(corpse_receipts(&harness).await?, 0);
+            super::w22a_loot_fixtures::qualify(&mut owner, &harness).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         // Corpse: one materialized corpse minted for this Character's kill, and its loot rows
         // are children of that very corpse.
         assert_eq!(corpse_receipts(&harness).await?, 1);
+        if let Some(observer) = &mut corpse_observer {
+            let reward = native.reward_table().row(&creature_key).map_err(debug)?;
+            let body = reward.corpse_item.as_ref().ok_or("native Goblin corpse definition")?;
+            observer.assert_committed(&owner, &harness, body).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         let children: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM game_item_corpse_container_entries e \
              JOIN game_item_mint_receipts r ON r.item_instance_id = e.parent_item_instance_id",
@@ -1558,6 +1828,7 @@ fn scenario_with_creature_observed(
             children >= 1,
             "{creature_key} commits a positive native loot plan"
         );
+        super::w22a_loot_fixtures::open_with_busy_holder(&owner, actor).await?;
 
         let mut analyser_facts = Vec::new();
         if analyser {
@@ -1740,6 +2011,18 @@ fn scenario_with_creature_observed(
             children
         };
         let decay = match decay_check.filter(|_| !settle_radiant) {
+            Some(CorpseDecayCheck::LiveConditionTick) => {
+                super::corpse_decay_fixtures::qualify_live_condition_tick(
+                    &owner, &harness, actor, session,
+                ).await
+            }
+            Some(CorpseDecayCheck::RatTiming { held_at_due }) => {
+                super::corpse_decay_fixtures::qualify_transform_timing(&owner, &harness, held_at_due)
+                    .await
+            }
+            Some(CorpseDecayCheck::LogoutBlock { loot_corpse }) => {
+                logout_block::qualify(&owner, admitted, lethal_swing_at.get(), loot_corpse).await
+            }
             Some(CorpseDecayCheck::RatTransform { drag, successor }) => {
                 let (current, _) = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
                     harness.root.clone(),
@@ -1775,11 +2058,21 @@ fn scenario_with_creature_observed(
                 drive(&harness, &owner, admitted, children).await
             }
             Some(CorpseDecayCheck::Retirement(reconcile)) => {
+                if !reconcile && !capacity && creature_key == "oteryn:creature.rat" {
+                    let (current, _) = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+                        harness.root.clone(),
+                    ).current_session_at(session).await?;
+                    admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+                    super::corpse_decay_fixtures::open_fresh_rat_while_holder_returns(
+                        &owner, admitted, children,
+                    ).await?;
+                }
                 super::corpse_decay_fixtures::qualify(&mut owner, &harness, children, reconcile)
                     .await
                     .map_err(|error| format!("corpse decay qualification: {error}").into())
             }
-            None => Ok(()),
+            // It ended above.
+            Some(CorpseDecayCheck::Listed(_)) | None => Ok(()),
         };
 
         drop(owner);

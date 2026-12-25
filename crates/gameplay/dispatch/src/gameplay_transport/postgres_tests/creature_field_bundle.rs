@@ -1,58 +1,86 @@
 //! A mutable bundle stack does not hide the retained zone from the real creature field owner.
+use super::creature_field_bundle_fixture::bundle_creature_dependencies;
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
-use crate::content::channel_content_pin::ChannelContentPin;
 use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
 use crate::durability::DurabilityError;
 use crate::foundation::{ExactActorRef, MovementLocalPosition};
 use crate::movement::monster_map::CurrentMonsterMap;
 use oteryn_gameplay_domain::domain::condition::{ConditionValues, DotElement};
 use oteryn_gameplay_entities::carrier::runtime_actor_periodic::CreatureFieldEntry;
-use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_foundation::foundation::condition::ConditionDefinition;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum FieldCase {
+    BundleZones,
+    StepOff,
+    NoField,
+    Ordinals,
+    FreshField,
+}
 
 #[test]
 fn creature_field_bundle_pickupable_stack_keeps_current_zone_and_residual_ticks_postgres()
 -> TestResult {
-    scenario(false)
+    run_case(FieldCase::BundleZones, false)
+}
+
+#[test]
+fn creature_field_step_off_keeps_due_ticks_and_cleans_entry_postgres() -> TestResult {
+    run_case(FieldCase::StepOff, false)
+}
+
+#[test]
+fn creature_without_field_or_conditions_skips_tile_and_zone_reads_postgres() -> TestResult {
+    run_case(FieldCase::NoField, false)
+}
+
+#[test]
+fn creature_field_gate_preserves_owner_work_ordinals() -> TestResult {
+    run_case(FieldCase::Ordinals, false)
+}
+
+#[test]
+fn creature_field_fresh_entry_on_live_ground_field_stays_candidate_postgres() -> TestResult {
+    run_case(FieldCase::FreshField, false)
 }
 
 #[test]
 fn creature_field_bundle_installs_fresh_ground_field_condition_postgres() -> TestResult {
-    scenario(true)
+    run_case(FieldCase::BundleZones, true)
 }
 
-fn scenario(live_field: bool) -> TestResult {
+fn run_case(case: FieldCase, live_field: bool) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || routed_scenario(live_field).map_err(|error| error.to_string()))?
+        .spawn(move || routed_scenario(case, live_field).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "creature bundle field scenario panicked")?
         .map_err(Into::into)
 }
 
-fn routed_scenario(live_field: bool) -> TestResult {
+fn routed_scenario(case: FieldCase, live_field: bool) -> TestResult {
     let started = std::time::Instant::now();
     run(async |admin| {
         let harness =
             Harness::create_with_admission_seed(admin, "creature_bundle_field", false, false)
                 .await?;
-        let result = exercise(&harness, live_field).await;
+        let result = exercise(&harness, case, live_field).await;
         let cleanup = harness.cleanup().await;
         result?;
         cleanup?;
         eprintln!(
-            "POSTGRES_CASE_COMPLETED creature_bundle_field live_field={live_field} elapsed={:?}",
+            "POSTGRES_CASE_COMPLETED creature_bundle_field case={case:?} elapsed={:?}",
             started.elapsed()
         );
         Ok(())
     })
 }
 
-async fn exercise(harness: &Harness, live_field: bool) -> TestResult {
+async fn exercise(harness: &Harness, case: FieldCase, live_field: bool) -> TestResult {
     prepare_current_session(harness).await?;
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
@@ -76,10 +104,10 @@ async fn exercise(harness: &Harness, live_field: bool) -> TestResult {
     let mut runtime = deps.runtime.lock().await;
     let native_health_names = owner.seal_native_health_names(&runtime, health_names).map_err(debug)?;
     let objects = deps.door.lock().await;
-    let states = owner.states.spell_states.lock().await;
+    let mut states = owner.states.spell_states.lock().await;
     // TEST_PARAMETERS: an existing residual Drown condition distinguishes PZ suppression
     // from ordinary damage. Its native store and due cursor remain the production owners.
-    if live_field {
+    if live_field || case == FieldCase::FreshField {
         let target =
             crate::durability::native_world_items::SpellGroundTarget::for_native_tile_read(
                 &deps.room,
@@ -118,18 +146,35 @@ async fn exercise(harness: &Harness, live_field: bool) -> TestResult {
             .execute(&mut *tx).await?;
         tx.commit().await?;
     }
-    for (ordinal, actor) in actors.iter().enumerate().filter(|_| !live_field) {
+    let entered = match case {
+        FieldCase::BundleZones => if live_field { &actors[..0] } else { &actors[..] },
+        FieldCase::StepOff => &actors[..1],
+        FieldCase::Ordinals => &actors[1..],
+        FieldCase::NoField | FieldCase::FreshField => &actors[..0],
+    };
+    for (ordinal, actor) in entered.iter().enumerate() {
         let field = CreatureFieldEntry {
             definition: ConditionDefinition::new(
                 "test.bundle.creature.residual",
                 1,
-                ConditionValues::DamageOverTime {
-                    element: DotElement::Drown,
-                    total_min: 10,
-                    total_max: 10,
-                    per_tick: 5,
-                    interval_ms: 1000,
-                    delayed: true,
+                if case == FieldCase::Ordinals {
+                    // Synthetic lethal Agony is independent of the second tile's PZ.
+                    ConditionValues::Agony {
+                        total_min: 1_000,
+                        total_max: 1_000,
+                        per_tick: 1_000,
+                        interval_ms: 1_000,
+                        delayed: true,
+                    }
+                } else {
+                    ConditionValues::DamageOverTime {
+                        element: DotElement::Drown,
+                        total_min: 10,
+                        total_max: 10,
+                        per_tick: 5,
+                        interval_ms: 1000,
+                        delayed: true,
+                    }
                 },
             )
             .ok_or("residual condition")?,
@@ -153,6 +198,14 @@ async fn exercise(harness: &Harness, live_field: bool) -> TestResult {
             1
         );
     }
+    if case == FieldCase::StepOff {
+        let on_field = runtime.read_actor_position(actors[0]).map_err(debug)?;
+        let stepped = runtime
+            .borrow_movement_position()
+            .commit_cardinal(on_field, at(1))
+            .map_err(debug)?;
+        assert_eq!(stepped.position(), at(1));
+    }
     let mut wrong_map = deps.room.map_revision_digest();
     wrong_map[0] ^= 1;
     let mismatch = pin
@@ -173,7 +226,7 @@ async fn exercise(harness: &Harness, live_field: bool) -> TestResult {
     let mut context = (
         &owner,
         &mut *runtime,
-        &*states,
+        &mut *states,
         &deps.room,
         &*objects,
         native,
@@ -184,7 +237,7 @@ async fn exercise(harness: &Harness, live_field: bool) -> TestResult {
         &native_health_names,
     );
     let pass = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()).map_err(debug)?;
-    pass.run_with_context(&mut context, |holder, deadline, context| {
+    pass.run_with_context(&mut context, move |holder, deadline, context| {
         Box::pin(async move {
             let (
                 owner,
@@ -223,6 +276,85 @@ async fn exercise(harness: &Harness, live_field: bool) -> TestResult {
                 .map_err(|_| DurabilityError::Unavailable)?;
             let mut map =
                 CurrentMonsterMap::new(&mut tx, &authority, runtime, room, objects, native);
+            if case != FieldCase::BundleZones {
+                assert_eq!(runtime.visible_entities().creatures.len(), 2);
+                if case == FieldCase::FreshField {
+                    assert!(actors.iter().all(|actor| !runtime.has_creature_periodic_state(*actor)));
+                }
+                let before_stamp = if matches!(case, FieldCase::Ordinals | FieldCase::NoField) {
+                    Some(runtime.issue_owner_work().map_err(|_| DurabilityError::Unavailable)?)
+                } else {
+                    None
+                };
+                owner
+                    .tick_creature_fields(
+                        &mut map, runtime, states, &mut *owner.states.attack.lock().await, native, 1_000_000, native_health_names,
+                    )
+                    .await?;
+                match case {
+                    FieldCase::StepOff => {
+                        assert_eq!(map.field_read_counts_for_test(), [1, 1, 1]);
+                        let after = runtime
+                            .companion_snapshot(actors[0])
+                            .map_err(|_| DurabilityError::Unavailable)?;
+                        assert!(after.health < before[0], "the first residual was due");
+                        let after_first_tick = after.health;
+                        assert_eq!(after.state.conditions.instances()[0].remaining_total(), 5);
+                        owner
+                            .tick_creature_fields(
+                                &mut map, runtime, states, &mut *owner.states.attack.lock().await, native, 2_000_000, native_health_names,
+                            )
+                            .await?;
+                        let after = runtime
+                            .companion_snapshot(actors[0])
+                            .map_err(|_| DurabilityError::Unavailable)?;
+                        assert!(after.health < after_first_tick, "the last residual was due");
+                        assert!(!runtime.has_creature_periodic_state(actors[0]));
+                    }
+                    FieldCase::NoField => {
+                        assert_eq!(map.field_read_counts_for_test(), [0, 0, 0]);
+                        let stamp = before_stamp.ok_or(DurabilityError::Unavailable)?;
+                        let next = runtime.issue_owner_work().map_err(|_| DurabilityError::Unavailable)?;
+                        assert_eq!(next.ordinal().get(), stamp.ordinal().get() + 3);
+                    }
+                    FieldCase::Ordinals => {
+                        assert_eq!(map.field_read_counts_for_test(), [1, 1, 1]);
+                        let before_stamp = before_stamp.ok_or(DurabilityError::Unavailable)?;
+                        let next = runtime.issue_owner_work().map_err(|_| DurabilityError::Unavailable)?;
+                        assert_eq!(next.ordinal().get(), before_stamp.ordinal().get() + 3);
+                        let later = actors[1];
+                        let mut death = runtime.borrow_combat_death();
+                        let receipt = death.committed_lethal_receipt(later)
+                            .map_err(|_| DurabilityError::Unavailable)?;
+                        let corpse = death.project_committed_lethal(receipt)
+                            .map_err(|_| DurabilityError::Unavailable)?;
+                        // On the ungated path the first rat's empty turn takes +1.
+                        let expected = format!("owner-tick/{}/{}/{}/{}",
+                            later.actor_local_id(), later.actor_local_generation(),
+                            before_stamp.generation().get(), before_stamp.ordinal().get() + 2);
+                        assert_eq!(
+                            corpse.occurrence().commit_binding().split(|byte| *byte == 0).next(),
+                            Some(expected.as_bytes()),
+                        );
+                    }
+                    FieldCase::FreshField => {
+                        assert_eq!(map.field_read_counts_for_test(), [1, 1, 1]);
+                        let after = runtime.companion_snapshot(actors[0])
+                            .map_err(|_| DurabilityError::Unavailable)?;
+                        assert!(after.health < before[0]);
+                        assert!(after.state.conditions.instances().iter().any(|condition|
+                            condition.provenance().source_kind ==
+                                oteryn_gameplay_foundation::foundation::condition::ConditionSourceKind::Field
+                        ));
+                        assert_scope_read_matches_cell_read(&mut map, native).await?;
+                    }
+                    FieldCase::BundleZones => {}
+                }
+                assert!(map.validate_transaction(runtime).await);
+                drop(map);
+                tx.rollback().await?;
+                return Ok(());
+            }
             if live_field {
                 let actor = actors[0];
                 assert!(
@@ -239,11 +371,13 @@ async fn exercise(harness: &Harness, live_field: bool) -> TestResult {
                         &mut map,
                         runtime,
                         states,
+                        &mut *owner.states.attack.lock().await,
                         native,
                         1_000_000,
                         native_health_names,
                     )
                     .await?;
+                assert_eq!(map.field_read_counts_for_test(), [1, 1, 1]);
                 let after = runtime
                     .companion_snapshot(actor)
                     .map_err(|_| DurabilityError::Unavailable)?;
@@ -283,7 +417,7 @@ async fn exercise(harness: &Harness, live_field: bool) -> TestResult {
             );
             for now in [1_000_000, 2_000_000] {
                 owner
-                    .tick_creature_fields(&mut map, runtime, states, native, now, native_health_names)
+                    .tick_creature_fields(&mut map, runtime, states, &mut *owner.states.attack.lock().await, native, now, native_health_names)
                     .await?;
                 assert!(map.validate_transaction(runtime).await);
                 for (ordinal, actor) in actors.iter().enumerate() {
@@ -464,7 +598,7 @@ async fn exercise_hooked(harness: &Harness) -> TestResult {
     let mut runtime = deps.runtime.lock().await;
     let native_health_names = owner.seal_native_health_names(&runtime, health_names).map_err(debug)?;
     let objects = deps.door.lock().await;
-    let states = owner.states.spell_states.lock().await;
+    let mut states = owner.states.spell_states.lock().await;
     let field = CreatureFieldEntry {
         definition: ConditionDefinition::new(
             "test.bundle.creature.residual",
@@ -496,7 +630,7 @@ async fn exercise_hooked(harness: &Harness) -> TestResult {
     let mut context = (
         &owner,
         &mut *runtime,
-        &*states,
+        &mut *states,
         &deps.room,
         &*objects,
         native,
@@ -537,7 +671,7 @@ async fn exercise_hooked(harness: &Harness) -> TestResult {
             let mut map =
                 CurrentMonsterMap::new(&mut tx, &authority, runtime, room, objects, native);
             let pass = owner
-                .tick_creature_fields(&mut map, runtime, states, native, 1_000_000, native_health_names)
+                .tick_creature_fields(&mut map, runtime, states, &mut *owner.states.attack.lock().await, native, 1_000_000, native_health_names)
                 .await;
             assert!(pass.is_ok(), "a hooked guardian aborted the field pass: {pass:?}");
             assert!(map.validate_transaction(runtime).await);
@@ -690,7 +824,7 @@ async fn exercise_reserved_source(harness: &Harness) -> TestResult {
     let mut context = (
         &owner,
         &mut *runtime,
-        &*states,
+        &mut *states,
         &deps.room,
         &*objects,
         native,
@@ -754,7 +888,7 @@ async fn exercise_reserved_source(harness: &Harness) -> TestResult {
             let mut map =
                 CurrentMonsterMap::new(&mut tx, &authority, runtime, room, objects, native);
             let pass = owner
-                .tick_creature_fields(&mut map, runtime, states, native, 1_000_000, native_health_names)
+                .tick_creature_fields(&mut map, runtime, states, &mut *owner.states.attack.lock().await, native, 1_000_000, native_health_names)
                 .await;
             assert!(pass.is_ok(), "a reserved DOT source aborted the field pass: {pass:?}");
             assert!(map.validate_transaction(runtime).await);
@@ -763,6 +897,7 @@ async fn exercise_reserved_source(harness: &Harness) -> TestResult {
                 health(runtime, plain)? < plain_before,
                 "the creature after the deferred one still ticks"
             );
+            assert!(owner.states.attack.lock().await.in_fight_until(player, session, oteryn_simulation_determinism::SemanticTimeMicros::from_micros(1_000_000)).is_none());
             assert_eq!(health(runtime, sourced)?, sourced_before, "the reserved source's DOT waits");
             assert_eq!(remaining(runtime, sourced)?, Some(10), "no due tick is consumed while reserved");
             runtime
@@ -772,7 +907,7 @@ async fn exercise_reserved_source(harness: &Harness) -> TestResult {
             let mut map =
                 CurrentMonsterMap::new(&mut tx, &authority, runtime, room, objects, native);
             let pass = owner
-                .tick_creature_fields(&mut map, runtime, states, native, 2_000_000, native_health_names)
+                .tick_creature_fields(&mut map, runtime, states, &mut *owner.states.attack.lock().await, native, 2_000_000, native_health_names)
                 .await;
             assert!(pass.is_ok(), "the released source's DOT pass failed: {pass:?}");
             assert!(map.validate_transaction(runtime).await);
@@ -781,6 +916,7 @@ async fn exercise_reserved_source(harness: &Harness) -> TestResult {
                 health(runtime, sourced)? < sourced_before,
                 "the deferred DOT ticks once the source is released"
             );
+            assert!(owner.states.attack.lock().await.in_fight_until(player, session, oteryn_simulation_determinism::SemanticTimeMicros::from_micros(2_000_000)).is_some());
             assert!(remaining(runtime, sourced)?.is_none_or(|left| left < 10));
             tx.rollback().await?;
             Ok(())
@@ -801,171 +937,43 @@ fn dependencies(
     pin: &crate::content::NativeEntryContentPin,
     second_tile_pz: bool,
 ) -> TestResult<(Dependencies, [ExactActorRef; 2])> {
-    let native = active.native_gameplay().ok_or("native gameplay")?;
-    let coin_key = "oteryn:item.tibia.i3031";
-    let item_index = native.item_index().ok_or("native Item index")?;
-    let coin_revision = item_index
-        .revision(coin_key)
-        .ok_or("native coin revision")?;
-    let coin_reference = item_index
-        .definition_ref("Item", coin_key, coin_revision)
-        .ok_or("native coin reference")?;
-    let (bytes, mut bundle_pin) = crate::map::boot::tests::bundle();
-    let mut data = oteryn_world_bundle::bundle::read(&bytes).map_err(debug)?;
-    data.manifest.palette[0].key = "oteryn:terrain.tibia.i100".into();
-    data.manifest.palette[4].key = coin_key.into();
-    data.manifest.palette[4].id = coin_reference.get() - 1;
-    // Existing bundle fixture, with one loose coin on each independently flagged tile.
-    // The second creature's tile is a protection zone only when the case asks for one.
-    for (index, flags) in [(1, 0), (2, u32::from(second_tile_pz))] {
-        data.sectors[0].tiles[index].flags = flags;
-        data.sectors[0].tiles[index]
-            .items
-            .push(oteryn_world_bundle::sector::Item {
-                palette: 4,
-                depth: 0,
-                attrs: Default::default(),
-            });
-    }
-    let bytes = oteryn_world_bundle::writer::write(&data.manifest, &data.sectors, &data.spawns)
-        .map_err(debug)?;
-    bundle_pin.digest = oteryn_world_bundle::bundle::read(&bytes)
-        .map_err(debug)?
-        .digest;
-    let base = crate::map::load(&bytes, &bundle_pin).map_err(debug)?;
-    let world = crate::map::boot::boot(
-        &bytes,
-        &crate::map::boot::BootPins {
-            map_revision: crate::map::overlay::map_revision(&base),
-            bundle: bundle_pin,
-            start: crate::map::overlay::TilePos {
-                x: 1,
-                y: 0,
-                floor: -7,
-            },
-        },
-        original.admitted.world_id,
-        original.admitted.channel_id,
-        |key| match key {
-            "item:box" => Some(crate::map::facts::ItemDefinition {
-                reference: std::num::NonZeroU32::new(1)?,
-                solid: Some(true),
-                pickupable: false,
-                blocks_projectile: true,
-                door: false,
-            }),
-            "oteryn:item.tibia.i3031" => {
-                let index = native.item_index()?;
-                let revision = index.revision(key)?;
-                let policy = native.item_policy(key, revision)?;
-                let crate::content::ReferenceItemField::Known(physical) =
-                    &policy.record().semantics.physical
-                else {
-                    return None;
-                };
-                Some(crate::map::facts::ItemDefinition {
-                    reference: index.definition_ref("Item", key, revision)?,
-                    solid: Some(false),
-                    pickupable: physical.pickupable
-                        == crate::content::ReferenceItemField::Known(true),
-                    blocks_projectile: false,
-                    door: false,
-                })
-            }
-            _ => None,
-        },
-    )
-    .map_err(debug)?;
-    let entry = pin.qualified_room();
-    let room = entry
-        .bundle_view(
-            world
-                .movement_cells(entry.movement_cells())
-                .map_err(debug)?,
-            world.frame_binding_digest(original.admitted.world_id),
-            world.map_revision_digest(),
-            crate::content::NativeEntryStart {
-                x: 1,
-                y: 0,
-                floor: 7,
-            },
-        )
-        .ok_or("bundle combat view")?;
-    let channel_pin = ChannelContentPin::from_activation(
-        original.admitted.world_id,
-        pin.activation_sequence(),
-        active.identity().server_artifact_digest(),
-        active.identity().client_artifact_digest(),
-        room.frame_binding().digest(),
-        room.map_revision_digest(),
-        (1, 0, 7),
-    );
-    let mut deps = Dependencies::with_content_and_capacity(channel_pin, room, original.spells, 8)?;
-    deps.combat_room = Some(deps.room.clone());
-    let runtime = deps.runtime.get_mut();
-    native.install_companion_policies(runtime).map_err(debug)?;
-    runtime
-        .initialize_first_entry_position(deps.actor)
-        .map_err(debug)?;
-    use oteryn_world_bundle::spawn::{Creature, Direction, Period, Point, Source, Table};
-    let source = Table {
-        creatures: vec![Creature {
-            key: "oteryn:creature.rat".into(),
-            period: Period::All,
-        }],
-        sources: vec![Source {
-            key: "oteryn:spawn/bundle-field-zones".into(),
-            floor: -7,
-            x: 2,
-            y: 0,
-            points: [2, 3]
-                .into_iter()
-                .map(|x| Point {
-                    weight: None,
-                    creature: 0,
-                    x,
-                    y: 0,
-                    direction: Direction::West,
-                    respawn_ms: 60_000,
-                    boss_policy: None,
-                })
-                .collect(),
-        }],
+    bundle_creature_dependencies(original, active, pin, second_tile_pz, None)
+}
+
+/// The one read of the whole scope names the field cells the exact-cell read names,
+/// and hands back to it when the scope holds more ground than it may visit.
+async fn assert_scope_read_matches_cell_read(
+    map: &mut CurrentMonsterMap<'_, '_>,
+    native: &crate::content::native_gameplay::NativeGameplayState,
+) -> Result<(), DurabilityError> {
+    use crate::durability::spell_item_transaction::{
+        read_creature_field_positions_in_transaction as cells,
+        read_creature_field_scope_positions_in_transaction as scope,
     };
-    let facts = crate::map::boot::table_activation_spawns(&source, |key| {
-        let policy = runtime.companion_policy(key).ok()?;
-        Some((
-            u64::try_from(policy.maximum_health).ok()?,
-            policy.blocked_by_nearby_players,
-        ))
-    })
-    .ok_or("native source spawn policies")?;
-    runtime
-        .begin_activation_spawn_sources(facts)
-        .map_err(debug)?;
-    assert_eq!(
-        runtime
-            .realize_activation_spawn_window(0)
-            .map_err(debug)?
-            .realized,
-        2
-    );
-    let actors: [ExactActorRef; 2] = runtime
-        .visible_entities()
-        .creatures
-        .into_iter()
-        .map(|visible| visible.actor)
-        .collect::<Vec<_>>()
-        .try_into()
-        .map_err(|_| "two source-spawned creatures")?;
-    for (ordinal, actor) in actors.iter().enumerate() {
-        assert_eq!(
-            runtime
-                .read_actor_position(*actor)
-                .map_err(debug)?
-                .position(),
-            at(i32::try_from(ordinal + 2)?)
-        );
-    }
-    Ok((deps, actors))
+    let keys = native
+        .item_profiles()
+        .filter(|record| record.attributes.field_condition.is_some())
+        .flat_map(|record| {
+            [
+                record.authoring.item.key.as_str(),
+                record.production_definition.production_key.as_str(),
+            ]
+        })
+        .collect::<Vec<_>>();
+    let refused = |_| DurabilityError::Unavailable;
+    let (tx, authority) = map
+        .scope_transaction()
+        .ok_or(DurabilityError::Unavailable)?;
+    let whole = scope(tx, authority, &keys, 4096).await.map_err(refused)?;
+    let whole = whole.ok_or(DurabilityError::Unavailable)?;
+    assert!(!whole.is_empty(), "the live Ground field must be found");
+    let named = cells(tx, authority, &whole, &keys).await.map_err(refused)?;
+    assert_eq!(named.len(), whole.len());
+    let none = scope(tx, authority, &["no field"], 4096)
+        .await
+        .map_err(refused)?;
+    assert_eq!(none, Some(Vec::new()));
+    let over = scope(tx, authority, &keys, 0).await.map_err(refused)?;
+    assert_eq!(over, None);
+    Ok(())
 }

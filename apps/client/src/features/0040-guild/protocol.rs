@@ -8,8 +8,31 @@ impl Outbox {
             channel_names: std::mem::take(&mut mailbox.guild.channel_names),
             ..Default::default()
         };
-        mailbox.chat.guild_selected = false;
-        mailbox.chat.guild = oteryn_session::GuildRoomState::Unavailable;
+        oteryn_client_ui::chat_guild_room::replace_state(
+            &mut mailbox.chat,
+            false,
+            oteryn_session::GuildRoomState::Unavailable,
+        );
+    }
+
+    /// The capabilities on top of the guild panel: guest chats (656), member activity (657) and
+    /// actions by character name (801).
+    pub(in crate::play) fn guild_extensions_initialize(
+        &self,
+        guests: bool,
+        activity: bool,
+        by_name: bool,
+    ) {
+        let mut mailbox = lock(&self.0);
+        mailbox.guild.by_name = by_name;
+        mailbox.guild.activity.selected = activity;
+        let chats = &mut mailbox.chat.console;
+        chats.guests.selected = guests;
+        chats.guests.refresh();
+        if !guests {
+            oteryn_client_ui::chat_guild_guest::replace_rooms(chats, Vec::new());
+            mailbox.chat.discard_ended_draft();
+        }
     }
 
     /// Refresh membership views after opening or an accepted membership change.
@@ -19,49 +42,49 @@ impl Outbox {
         command: &oteryn_client_runtime::guild::GuildCommand,
     ) -> Result<(), oteryn_session::SessionError> {
         use oteryn_client_runtime::guild::{GuildCommand, GuildReply, guild};
+        if matches!(command, GuildCommand::ChatOwn | GuildCommand::SetMessage(_)) {
+            return self.guild_motd_run(session, command).await;
+        }
         let reply = session.guild(command).await?;
+        if let GuildReply::GuestRooms { result } = reply {
+            let chat = &mut lock(&self.0).chat;
+            let now = std::time::Instant::now();
+            oteryn_client_ui::chat_guild_guest::rooms_result(&mut chat.console, result, now);
+            chat.discard_ended_draft();
+            return Ok(());
+        }
         let refresh =
             matches!(&reply, GuildReply::Intent { result: Some(result), .. } if result.code == 1);
         let own = matches!(command, GuildCommand::Query(guild::GuildQuery::Own));
         let mut replies = vec![reply];
-        if refresh {
-            if matches!(command, GuildCommand::Intent(guild::GuildIntent::Join { .. } | guild::GuildIntent::Leave { .. })) {
-                lock(&self.0).connection.notices.confirm(
-                    crate::play::mailbox::logout::ExchangeSlot::Guild,
-                    tr!("Guild action accepted"),
-                );
-            }
-            replies.push(
-                session
-                    .guild(&GuildCommand::Query(guild::GuildQuery::Own))
-                    .await?,
+        if refresh
+            && matches!(
+                command,
+                GuildCommand::Intent(
+                    guild::GuildIntent::Join { .. } | guild::GuildIntent::Leave { .. }
+                )
+            )
+        {
+            lock(&self.0).connection.notices.confirm(
+                crate::play::mailbox::logout::ExchangeSlot::Guild,
+                tr!("Guild action accepted"),
             );
         }
-        if refresh || own {
-            let guild_id = replies.iter().find_map(|reply| match reply {
-                GuildReply::Query {
-                    result: Some(guild::GuildQueryResult::Own(Some(summary))),
-                    ..
-                } => Some(summary.guild),
-                _ => None,
-            });
-            replies.push(
-                session
-                    .guild(&GuildCommand::Query(guild::GuildQuery::Invitations))
-                    .await?,
-            );
-            if let Some(guild) = guild_id {
-                replies.push(
-                    session
-                        .guild(&GuildCommand::Query(guild::GuildQuery::Roster {
-                            guild,
-                            after: None,
-                        }))
-                        .await?,
-                );
-            }
+        let read = if refresh || own {
+            read_membership(session, refresh, &mut replies).await
+        } else {
+            Ok(())
+        };
+        // A stopped read cannot undo an accepted change.
+        let interrupted = refresh
+            && matches!(&read, Err(oteryn_session::SessionError::LogoutInterrupted { .. }));
+        if read.is_err() && !interrupted {
+            return read;
         }
         let mut mailbox = lock(&self.0);
+        if refresh {
+            mailbox.chat.console.guests.refresh();
+        }
         let mut refusal = None;
         for reply in &replies {
             oteryn_client_ui::guild::apply_result(&mut mailbox.guild, reply);
@@ -76,11 +99,53 @@ impl Outbox {
         crate::play::feature_0036_chat_guild_room::protocol::refresh_membership(&mut mailbox);
         if refusal.is_some() {
             mailbox.guild.feedback = refusal;
+        } else if interrupted {
+            mailbox.guild.feedback =
+                Some(tr!("Decision confirmed; refresh to see current membership").into());
         } else if refresh && mailbox.guild.feedback.is_none() {
             mailbox.guild.feedback = Some(tr!("Guild action accepted").into());
         }
-        Ok(())
+        read
     }
+}
+
+/// Reads the own guild after a change, then its invitations and roster.
+async fn read_membership(
+    session: &mut impl crate::play::Stepper,
+    changed: bool,
+    replies: &mut Vec<oteryn_client_runtime::guild::GuildReply>,
+) -> Result<(), oteryn_session::SessionError> {
+    use oteryn_client_runtime::guild::{GuildCommand, GuildReply, guild};
+    if changed {
+        replies.push(
+            session
+                .guild(&GuildCommand::Query(guild::GuildQuery::Own))
+                .await?,
+        );
+    }
+    let guild_id = replies.iter().find_map(|reply| match reply {
+        GuildReply::Query {
+            result: Some(guild::GuildQueryResult::Own(Some(summary))),
+            ..
+        } => Some(summary.guild),
+        _ => None,
+    });
+    replies.push(
+        session
+            .guild(&GuildCommand::Query(guild::GuildQuery::Invitations))
+            .await?,
+    );
+    if let Some(guild) = guild_id {
+        replies.push(
+            session
+                .guild(&GuildCommand::Query(guild::GuildQuery::Roster {
+                    guild,
+                    after: None,
+                }))
+                .await?,
+        );
+    }
+    Ok(())
 }
 
 #[cfg(test)]

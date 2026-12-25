@@ -1,0 +1,6 @@
+oteryn:npc.neris_vale greet "Hello! I am keeping a drift watch. Ask me about the survey if you can spare a moment."
+oteryn:npc.neris_vale farewell "Keep an eye on the snow."
+oteryn:npc.neris_vale walkaway "Keep an eye on the snow."
+oteryn:npc.onfroi_day greet "Oh, a customer! Welcome to my magic shop. What can I do for you?"
+oteryn:npc.onfroi_day farewell "Farewell."
+oteryn:npc.onfroi_day walkaway "Farewell."

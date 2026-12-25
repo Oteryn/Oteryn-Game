@@ -155,7 +155,8 @@ class SelectionTests(unittest.TestCase):
     def test_workflow_commands_with_subset_workspace_and_empty_selection(self):
         workflow = Path('.github/workflows/merge-gate.yml').read_text()
         steps = []
-        for block in workflow.split('      - name: ')[1:]:
+        archive_workflow = Path('.github/workflows/rust-fast-archive.yml').read_text()
+        for block in (workflow + archive_workflow).split('      - name: ')[1:]:
             match = re.search(r'^        run: \|\n((?:          .*\n|\n)+)', block, re.M)
             if match:
                 ident = re.search(r'^        id: (.*)$', block, re.M)
@@ -165,7 +166,8 @@ class SelectionTests(unittest.TestCase):
         route = route[route.index('python - "'):]
         plan = next(s['run'] for s in steps if s['name'] == 'Plan selected workspace crates')
         clippy = next(s['run'] for s in steps if s.get('id') == 'clippy')
-        nextest = next(s['run'] for s in steps if s.get('id') == 'nextest')
+        nextest = next(s['run'] for s in steps if s['name'] == 'Run this archive and record its current result')
+        worker_plan = next(s['run'] for s in steps if s['id'] == 'selection' and 'FAST_ARCHIVE_HELPER' in s['run'])
         hit = next(s['run'] for s in steps if s['name'] == 'Select crates without a passed result')
         data = fixture()
         for package in data['packages']:
@@ -202,6 +204,18 @@ class SelectionTests(unittest.TestCase):
                     self.assertIn('hit=true', (root / 'output').read_text())
                     self.assertFalse((root / 'rust-fast-run.tsv').read_text())
                 else:
+                    head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+                    selected = json.loads(outputs['selection'])['packages']
+                    env.update(EXPECTED_SHA=head, BASE_SHA=head, ARCHIVE='all', SLUG='tests-1-5',
+                               PLAN_IMAGE='image', BUILD_IMAGE='image', ImageVersion='image',
+                               PLAN_PLATFORM='Linux-X64', BUILD_PLATFORM='Linux-X64',
+                               RUNNER_OS='Linux', RUNNER_ARCH='X64', GITHUB_RUN_ID='1', GITHUB_RUN_ATTEMPT='1',
+                               TEST_SHARDS=json.dumps({'tests-1-5': selected}),
+                               FAST_ARCHIVE_HELPER='tools/repository/run_rust_fast_archive.py')
+                    (archive / 'runner-image').write_text('image')
+                    (archive / 'runner-platform').write_text('Linux-X64')
+                    (archive / 'unit-tests.tar.zst').touch()
+                    run(worker_plan)
                     run(nextest)
                     clippy_cmd, nextest_cmd = (root / 'commands').read_text().splitlines()
                     expected = '--workspace' if mode == 'workspace' else '-p oteryn-client'
@@ -214,9 +228,9 @@ class SelectionTests(unittest.TestCase):
     def test_workflow_keeps_shards_and_empty_selection_guard(self):
         workflow = Path(".github/workflows/merge-gate.yml").read_text()
         self.assertIn('"${package_args[@]}" --all-targets', workflow)
-        self.assertIn('all) target_args=(--lib --bins)', workflow)
-        self.assertIn('--partition "hash:${SHARD}" --no-tests=pass', workflow)
-        self.assertIn('if [[ "${#filters[@]}" -eq 0 ]]', workflow)
+        archive = Path(".github/workflows/rust-fast-archive.yml").read_text()
+        self.assertIn('all) target_args=(--lib --bins)', archive)
+        self.assertIn("if: steps.selection.outputs.hit != 'true'", archive)
         self.assertIn('if [[ ! -s "$RUNNER_TEMP/rust-fast-packages.tsv" ]]', workflow)
 
 

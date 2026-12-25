@@ -11,6 +11,8 @@ use oteryn_protocol_oteryn::world_spatial_entities::{
 };
 
 pub(super) const LIGHT_CHARACTER: usize = 2;
+/// The level of `utevo vis lux`, the highest personal light.
+const SEEDED_LEVEL: u32 = 26;
 const WORDS: &str = "utevo lux";
 
 fn capture(name: &str, bytes: &[u8]) {
@@ -34,22 +36,38 @@ pub(super) async fn connect_player_caster(
     clients: &SeamClients<'_>,
     required_level: u32,
     premium_required: bool,
-    hunt_budget: Duration,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
     let mut client = connect_character(clients, 0x97, LIGHT_CHARACTER).await?;
     if premium_required
         && let Err(error) = full_e2ef7::require_current_light_premium(&mut client).await
     {
         // The packet capture reuses this Character after the full journey.
-        let cleanup = logout_retrying_busy(&mut client).await;
+        let cleanup = fixture_logout_retrying_busy(&mut client).await;
         if !matches!(cleanup, Ok((Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted), ..))) {
             return Err(format!("{error}; personal-light preflight logout: {cleanup:?}").into());
         }
         return Err(error);
     }
     if full_e2ef7::player_level(&mut client).await? < required_level {
-        let world = full_e2ef7::qualification_world(clients)?;
-        full_e2ef7::earn_player_level(&mut client, world, required_level, hunt_budget).await?;
+        if required_level > SEEDED_LEVEL {
+            return Err(format!(
+                "W20b spells need level {required_level}, the seed gives {SEEDED_LEVEL}"
+            )
+            .into());
+        }
+        character_prep::declare_seeded(
+            "W20b",
+            "level-26-sorcerer",
+            "the rat hunt in the town window cannot reach the level of utevo vis lux",
+        );
+        client = provisioning::provision_profile(
+            client,
+            clients,
+            LIGHT_CHARACTER,
+            SEEDED_LEVEL,
+            "w20b-sorcerer",
+        )
+        .await?;
     }
     Ok(client)
 }
@@ -60,7 +78,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .ok_or("missing authored Light spell")?
         .spell;
     let mut client = connect_player_caster(
-        clients, spell.level, spell.premium, Duration::from_secs(60),
+        clients, spell.level, spell.premium,
     ).await?;
     let own = *client.world_entities().ok_or("step=entities absent")?.own_identity();
     let before = client
@@ -139,17 +157,18 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 }
 
 #[test]
-fn qualification_review_w20b_never_uses_privileged_profile() -> TestResult {
+fn qualification_review_w20b_seeds_only_its_declared_level() -> TestResult {
     let capture = include_str!("client_row_w20b.rs");
     let (_, journey) = include_str!("full_e2ef7.rs")
         .split_once("async fn light_journey(")
         .ok_or("missing W20b full journey")?;
     let (journey, _) = journey.split_once("\nasync fn ").ok_or("missing W20b journey boundary")?;
-    assert!(!capture.contains(concat!("provisioning::", "provision_profile")));
     assert!(!journey.contains(concat!("client_row_w20b::", "connect_caster")));
     assert!(journey.contains(concat!("client_row_w20b::", "connect_player_caster")));
     let (setup, packet) = capture.split_once("async fn journey(").ok_or("missing W20b packet journey")?;
-    assert!(setup.contains(concat!("full_e2ef7::", "earn_player_level")));
+    assert!(setup.contains(concat!("character_prep::", "declare_seeded(")));
+    assert_eq!(setup.matches(concat!("provisioning::", "provision_profile(")).count(), 1);
+    assert!(!packet.contains(concat!("provisioning::", "provision_profile(")));
     let (packet, _) = packet.split_once("pub(super) async fn run_packet(").ok_or("missing W20b runner")?;
     assert!(packet.contains(concat!("connect_player_", "caster(")));
     Ok(())

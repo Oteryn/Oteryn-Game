@@ -55,6 +55,43 @@ pub(super) async fn restore_spike_visits(
 }
 
 impl DurabilityRoot {
+    /// A memorial reads durable quest completions in its own world.
+    pub async fn quest_memorial_names(
+        &self,
+        node: &NodeIncarnationProof,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        quest: String,
+    ) -> std::result::Result<Vec<String>, DurabilityError> {
+        let node = node.clone();
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    crate::durability::db::lock_admission_relations(&mut tx).await?;
+                    if super::super::character_progression::assert_item_only_fence(
+                        &mut tx, &fence, &node,
+                    ).await?.is_err() {
+                        return Err(DurabilityError::Unavailable);
+                    }
+                    let world = fence.runtime_scope.world_id();
+                    let names = sqlx::query_scalar(
+                        "SELECT c.name FROM game_character_quest_states q
+                         JOIN game_character_roots c USING (character_id)
+                         WHERE c.world_id=encode($1,'hex')::uuid AND c.lifecycle=1
+                           AND q.quest_key=$2 AND q.completed_character_revision IS NOT NULL
+                         ORDER BY q.character_id LIMIT 21",
+                    )
+                    .bind(world.as_bytes().as_slice())
+                    .bind(quest)
+                    .fetch_all(&mut *tx)
+                    .await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(names)
+                })
+            })
+            .await
+    }
+
     /// Time used by quest SET_NOW and elapsed predicates, including the fixture override.
     pub async fn quest_clock_seconds(&self) -> std::result::Result<i64, DurabilityError> {
         #[cfg(any(test, feature = "test-support"))]
@@ -64,7 +101,8 @@ impl DurabilityRoot {
                 return Ok(now);
             }
         }
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(|holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -78,8 +116,8 @@ impl DurabilityRoot {
             .await
     }
 
-    /// Historical carried USE is answered only by the immutable consumed-instance
-    /// proof and its exact ingress; this never reacquires gameplay authority.
+    /// Historical selected item USE is answered by an immutable custody proof
+    /// and its exact ingress without reacquiring gameplay authority.
     pub async fn reconcile_quest_carried_use(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -117,19 +155,60 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             if let Some(request) = &request {
                 lock_receipt_key(&mut tx, character, request).await?;
             }
-            let rows=sqlx::query("SELECT proof,item_instance_id FROM (SELECT c.proof,c.item_instance_id FROM game_quest_callback_consumptions c LEFT JOIN game_quest_reward_sources s USING(character_id,cause_id,cause_ordinal,transition_key) WHERE c.character_id=encode($1,'hex')::uuid AND c.cause_id=encode($2,'hex')::uuid AND c.cause_ordinal=$3::text::numeric AND (((s.plan ? 'carried_item' OR s.plan ? 'recipe_source') AND c.before_item->>'definition_production_key'=coalesce(s.plan->>'carried_item',s.plan->>'recipe_source')) OR (convert_from(c.proof,'UTF8')::jsonb #>> '{callback,item_on_target,selected_instance}'='true' AND c.location_kind<>'ground')) UNION ALL SELECT r.proof,r.item_instance_id FROM game_quest_world_tool_reads r WHERE r.character_id=encode($1,'hex')::uuid AND r.cause_id=encode($2,'hex')::uuid AND r.cause_ordinal=$3::text::numeric) bound_tool_proofs LIMIT 2")
+            let rows = sqlx::query(
+                "SELECT proof,item_instance_id,ingress FROM (
+                    SELECT c.proof,c.item_instance_id,NULL::bytea AS ingress
+                    FROM game_quest_callback_consumptions c
+                    LEFT JOIN game_quest_reward_sources s USING(character_id,cause_id,cause_ordinal,transition_key)
+                    CROSS JOIN LATERAL (SELECT convert_from(c.proof,'UTF8')::jsonb AS body) p
+                    WHERE c.character_id=encode($1,'hex')::uuid AND c.cause_id=encode($2,'hex')::uuid
+                      AND c.cause_ordinal=$3::text::numeric
+                      AND (
+                        ((s.plan ? 'carried_item' OR s.plan ? 'recipe_source')
+                          AND c.before_item->>'definition_production_key'=coalesce(s.plan->>'carried_item',s.plan->>'recipe_source'))
+                        OR (p.body #>> '{callback,item_on_target,selected_instance}'='true' AND c.location_kind<>'ground'
+                          AND (p.body #> '{context,selected_tool,recipe_target}' IS NULL
+                            OR p.body #> '{context,selected_tool,source}'=to_jsonb(ARRAY(
+                              SELECT get_byte(uuid_send(c.item_instance_id),n)
+                              FROM generate_series(0,15) bytes(n) ORDER BY n
+                            ))))
+                        OR (c.location_kind='ground'
+                          AND p.body #>> '{callback,effects,survey,role}'='probe')
+                      )
+                    UNION ALL
+                   SELECT NULL::bytea,p.item_instance_id,p.ingress FROM game_quest_carried_presence p
+                    WHERE p.character_id=encode($1,'hex')::uuid AND p.cause_id=encode($2,'hex')::uuid
+                      AND p.cause_ordinal=$3::text::numeric
+                   UNION ALL
+                    SELECT r.proof,r.item_instance_id,NULL::bytea FROM game_quest_world_tool_reads r
+                    WHERE r.character_id=encode($1,'hex')::uuid AND r.cause_id=encode($2,'hex')::uuid
+                      AND r.cause_ordinal=$3::text::numeric
+                    UNION ALL
+                    SELECT e.proof,e.item_instance_id,NULL::bytea FROM game_world_change_escort_actions e
+                    WHERE e.character_id=encode($1,'hex')::uuid AND e.cause_id=encode($2,'hex')::uuid
+                      AND e.cause_ordinal=$3::text::numeric AND NOT e.returned
+                    UNION ALL
+                    SELECT t.proof,t.item_instance_id,NULL::bytea FROM game_quest_corpse_transforms t
+                    WHERE t.character_id=encode($1,'hex')::uuid AND t.cause_id=encode($2,'hex')::uuid
+                      AND t.cause_ordinal=$3::text::numeric
+                ) bound_tool_proofs LIMIT 2",
+            )
                 .bind(character.as_bytes().as_slice()).bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).fetch_all(&mut *tx).await?;
             let answer=match rows.as_slice() {
                 [] => sqlx::query_scalar(
-                    "SELECT detector_intent = $4 FROM game_quest_reward_sources
-                      WHERE character_id=encode($1,'hex')::uuid AND cause_id=encode($2,'hex')::uuid
-                        AND cause_ordinal=$3::text::numeric AND retained_detector IS NOT NULL",
+                    "SELECT CASE WHEN retained_detector IS NOT NULL THEN detector_intent = $4
+                                 ELSE plan #>> '{temporary_creature_use,intent_sha256}' =
+                                      encode(sha256($4),'hex') END
+                     FROM game_quest_reward_sources
+                     WHERE character_id=encode($1,'hex')::uuid AND cause_id=encode($2,'hex')::uuid
+                       AND cause_ordinal=$3::text::numeric
+                       AND (retained_detector IS NOT NULL OR plan ? 'temporary_creature_use')",
                 )
                 .bind(character.as_bytes().as_slice())
                 .bind(command.game_session_id().as_bytes().as_slice())
@@ -138,17 +217,28 @@ impl DurabilityRoot {
                 .fetch_optional(&mut *tx)
                 .await?,
                 [row]=>{
-                    let proof:serde_json::Value=serde_json::from_slice(&row.try_get::<Vec<u8>,_>("proof")?).map_err(|_|DurabilityError::InvalidStoredState)?;
-                    let selected=proof.get("carried_use").or_else(||proof.get("context").and_then(|context|context.get("selected_tool"))).ok_or(DurabilityError::InvalidStoredState)?;
-                    let use_:super::super::reward_claim_mint::QuestCarriedUse=if proof.get("carried_use").is_some() {
-                        serde_json::from_value(selected.clone()).map_err(|_|DurabilityError::InvalidStoredState)?
+                    if let Some(stored) = row.try_get::<Option<Vec<u8>>, _>("ingress")? {
+                        Some(stored == intent)
                     } else {
-                        let tool:super::super::quest_world_callback::SelectedQuestTool=serde_json::from_value(selected.clone()).map_err(|_|DurabilityError::InvalidStoredState)?;
-                        super::super::reward_claim_mint::QuestCarriedUse { source:tool.source,intent:tool.intent,recipe_target:None }
-                    };
-                    let source:sqlx::types::Uuid=row.try_get("item_instance_id")?;
-                    if use_.source!=*source.as_bytes() {return Err(DurabilityError::InvalidStoredState);}
-                    Some(use_.intent==intent)
+                        let proof:serde_json::Value=serde_json::from_slice(&row.try_get::<Vec<u8>,_>("proof")?).map_err(|_|DurabilityError::InvalidStoredState)?;
+                        let (selected_source, selected_intent) = if let Some(survey) = proof.pointer("/context/survey") {
+                            let use_: super::super::quest_world_callback::SurveyUse = serde_json::from_value(survey.clone())
+                                .map_err(|_| DurabilityError::InvalidStoredState)?;
+                            (use_.source, use_.intent)
+                        } else if let Some(carried) = proof.get("carried_use") {
+                            let use_: super::super::reward_claim_mint::QuestCarriedUse = serde_json::from_value(carried.clone())
+                                .map_err(|_| DurabilityError::InvalidStoredState)?;
+                            (use_.source, use_.intent)
+                        } else {
+                            let selected = proof.pointer("/context/selected_tool").ok_or(DurabilityError::InvalidStoredState)?;
+                            let tool: super::super::quest_world_callback::SelectedQuestTool = serde_json::from_value(selected.clone())
+                                .map_err(|_| DurabilityError::InvalidStoredState)?;
+                            (tool.source, tool.intent)
+                        };
+                        let source:sqlx::types::Uuid=row.try_get("item_instance_id")?;
+                        if selected_source!=*source.as_bytes() {return Err(DurabilityError::InvalidStoredState);}
+                        Some(selected_intent==intent)
+                    }
                 },
                 _=>return Err(DurabilityError::InvalidStoredState),
             };
@@ -174,6 +264,18 @@ impl DurabilityRoot {
         if callback.key != oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY {
             return Err(CharacterProgressionError::InvalidInput);
         }
+        self.reconcile_world_callback_use(authority, character, command, callback, context).await
+    }
+
+    /// Recover only a receipt with the exact original World use proof.
+    pub async fn reconcile_world_callback_use(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character: CharacterId,
+        command: CommandRef,
+        callback: &oteryn_gameplay_quests::quest::world_callbacks::Callback,
+        context: &super::super::quest_world_callback::QuestWorldToolContext,
+    ) -> Result<Option<CommittedQuestTransition>> {
         let request = QuestTransitionRequest {
             transition_key: callback.key.clone(),
             cause: QuestCause::Use(command),
@@ -195,6 +297,23 @@ impl DurabilityRoot {
         let binding = request_binding(character, &request);
         self.reconcile_quest_binding(authority, character, request, binding)
             .await
+    }
+
+    /// Recover the selected branch from the original NPC exchange's immutable
+    /// source receipt, under the same recovery fence as the quest receipt.
+    pub async fn reconcile_weighted_npc_exchange(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character: CharacterId,
+        request: QuestTransitionRequest,
+    ) -> Result<Option<Vec<String>>> {
+        if !matches!(request.cause, QuestCause::Command(_)) {
+            return Err(CharacterProgressionError::InvalidInput);
+        }
+        let binding = request_binding(character, &request);
+        self.reconcile_quest_binding_with_reply(authority, character, request, binding, true)
+            .await
+            .map(|receipt| receipt.map(|(_, reply)| reply))
     }
 
     /// A retained native handover freezes its original source fingerprint. This reads
@@ -255,10 +374,24 @@ impl DurabilityRoot {
         request: QuestTransitionRequest,
         binding: [u8; 33],
     ) -> Result<Option<CommittedQuestTransition>> {
+        self.reconcile_quest_binding_with_reply(authority, character, request, binding, false)
+            .await
+            .map(|receipt| receipt.map(|(transition, _)| transition))
+    }
+
+    async fn reconcile_quest_binding_with_reply(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character: CharacterId,
+        request: QuestTransitionRequest,
+        binding: [u8; 33],
+        weighted: bool,
+    ) -> Result<Option<(CommittedQuestTransition, Vec<String>)>> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -272,11 +405,77 @@ impl DurabilityRoot {
                         return Ok(Err(CharacterProgressionError::ConflictingOccurrence));
                     }
                     let committed = decode_receipt(&row)?;
+                    let reply = if weighted {
+                        let (cause, ordinal) = request.cause.key();
+                        let reply: Option<sqlx::types::Json<Vec<String>>> = sqlx::query_scalar(
+                            "SELECT plan #> '{weighted_outcome,reply}' FROM game_quest_reward_sources
+                             WHERE character_id=encode($1,'hex')::uuid AND cause_id=encode($2,'hex')::uuid
+                               AND cause_ordinal=$3::text::numeric AND transition_key=$4",
+                        )
+                        .bind(character.as_bytes().as_slice()).bind(cause.as_slice())
+                        .bind(ordinal.to_string()).bind(&request.transition_key)
+                        .fetch_one(&mut *tx).await?;
+                        reply.ok_or(DurabilityError::InvalidStoredState)?.0
+                    } else {
+                        Vec::new()
+                    };
                     commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(Some(committed)))
+                    Ok(Ok(Some((committed, reply))))
                 })
             })
             .await?
+    }
+
+    /// The first proven Makeshift consume command for each of `transitions`, read in one
+    /// semantic pass.
+    pub(super) async fn read_makeshift_consumes(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character: CharacterId,
+        transitions: [&'static str; 2],
+    ) -> Result<[Option<CommandRef>; 2]> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
+        self.issue_semantic_pass_in_turn()
+            .await?
+            .run(move |holder, deadline| Box::pin(async move {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                assert_recovery_fence(&mut tx, &recovery).await?;
+                let mut commands = [None, None];
+                for (slot, transition) in commands.iter_mut().zip(transitions) {
+                    let row = sqlx::query(
+                        "SELECT i.game_session_id::text AS session_id, i.command_id::text AS command_id
+                           FROM game_item_consume_transform_records i
+                          WHERE i.character_id = encode($1,'hex')::uuid
+                            AND i.consume_source AND i.effects->>'kind' = 'cosmetic'
+                            AND i.recipe IN ('oteryn:item-cosmetic.i27655.v1',
+                                             'oteryn:item-cosmetic.i27656.v1', 'oteryn:item-cosmetic.i27657.v1')
+                            AND game_makeshift_item_quest_proven(i.character_id, i.game_session_id, i.command_id, $2)
+                          ORDER BY i.occurred_at, i.game_session_id, i.command_id LIMIT 1",
+                    )
+                    .bind(character.as_bytes().as_slice())
+                    .bind(transition)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    let cause = row.map(|row| {
+                        QuestCause::stored(
+                            "use",
+                            uuid_text(row.try_get("session_id")?)?,
+                            numeric_u64(&row, "command_id")?,
+                        )
+                    }).transpose()?;
+                    *slot = match cause {
+                        Some(QuestCause::Use(command)) => Some(command),
+                        None => None,
+                        _ => return Err(DurabilityError::InvalidStoredState),
+                    };
+                }
+                commit_semantic_read(tx, deadline).await?;
+                Ok(commands)
+            }))
+            .await
+            .map_err(Into::into)
     }
 
     /// The admission load (§7, §12.3): tracks, quest states and open obligations of one
@@ -290,7 +489,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -398,7 +598,7 @@ impl DurabilityRoot {
                            FROM game_character_quest_obligations \
                           WHERE character_id = encode($1,'hex')::uuid \
                             AND state IN ('PENDING', 'WAITING_MIGRATION') \
-                          ORDER BY created_at, claim_game_session_id, claim_command_id \
+                          ORDER BY created_at, game_character_quest_obligations.claim_game_session_id, game_character_quest_obligations.claim_command_id \
                           LIMIT $2",
                     )
                     .bind(id)
@@ -409,7 +609,7 @@ impl DurabilityRoot {
                         "SELECT reward_occurrence_id::text, amount \
                            FROM game_character_quest_xp_obligations \
                           WHERE character_id = encode($1,'hex')::uuid \
-                          ORDER BY created_at, reward_occurrence_id LIMIT $2",
+                          ORDER BY created_at, game_character_quest_xp_obligations.reward_occurrence_id LIMIT $2",
                     )
                     .bind(id)
                     .bind(bound(QUESTGATE0_RL_10))
@@ -436,6 +636,11 @@ impl DurabilityRoot {
                     .bind(id)
                     .fetch_one(&mut *tx)
                     .await?;
+                    let progress: Option<(i16, bool)> = sqlx::query_as(
+                        "SELECT satisfied,returned_at IS NOT NULL FROM game_carried_quest_demands
+                         WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2 ORDER BY season DESC LIMIT 1",
+                    ).bind(id).bind(oteryn_gameplay_quests::quest::carried_demand::DEMONS_LULLABY.quest)
+                        .fetch_optional(&mut *tx).await?;
                     if over(&tracks, QUESTSTATE0_RL_01.min(QUESTSTATE0_RL_08_TRACKS))
                         || over(&states, QUESTSTATE0_RL_05.min(QUESTSTATE0_RL_08_STATES))
                         || over(&counter_progress, counter_progress_limit)
@@ -481,11 +686,32 @@ impl DurabilityRoot {
                         };
                         copy.observe_arena_journal(rank(paid)?, rank(completed)?);
                     }
+                    use oteryn_gameplay_quests::quest::crystal_warlord;
+                    let grants: Vec<String> = sqlx::query_scalar(
+                        "SELECT u.unlock_key FROM game_character_roots c
+                         JOIN game_account_appearance_unlocks u USING (account_id)
+                         JOIN game_account_appearance_unlock_receipts r
+                           USING (account_id, unlock_key, grant_occurrence_id)
+                         WHERE c.character_id = encode($1,'hex')::uuid
+                           AND u.unlock_key = ANY($2::text[]) AND r.source_kind = 'item_action'",
+                    )
+                    .bind(id)
+                    .bind(crystal_warlord::GRANTS.as_slice())
+                    .fetch_all(&mut *tx)
+                    .await?;
+                    copy.crystal_warlord_grants =
+                        crystal_warlord::GRANTS.map(|grant| grants.iter().any(|earned| earned == grant));
                     for row in &tracks {
                         copy.tracks
                             .insert(row.try_get("track_key")?, row.try_get("value")?);
                     }
                     restore_spike_visits(&mut tx, character, &mut copy.tracks).await?;
+                    if let Some((count, returned)) = progress {
+                        copy.tracks.insert(
+                            oteryn_gameplay_quests::quest::carried_demand::LULLABY_TRACK.into(),
+                            i64::from(count) + 1 + i64::from(returned),
+                        );
+                    }
                     commit_semantic_read(tx, deadline).await?;
                     if primal_killed {
                         let first_kill = copy
@@ -665,7 +891,7 @@ pub(super) async fn insert_xp_obligation(
 /// Version byte plus SHA-256 over the request only (§5.1): the Character, the cause (kind, id,
 /// ordinal) and the transition key. The fence, the revision and the definition are not inputs,
 /// so a retry after a reconnect, a revision move or a content change replays.
-pub(super) fn request_binding(
+pub(in super::super) fn request_binding(
     character: CharacterId,
     request: &QuestTransitionRequest,
 ) -> [u8; 33] {
@@ -724,7 +950,12 @@ pub(super) async fn load_receipt(
                     JOIN game_item_instances i USING (item_instance_id) \
                     WHERE m.character_id = r.character_id AND m.game_session_id = r.cause_id \
                       AND m.command_id = r.cause_ordinal AND m.created_xact_id = r.created_xact_id) END AS hoard_reward, \
-                x.reward_occurrence_id::text AS xp_occurrence, x.amount AS xp_amount \
+                x.reward_occurrence_id::text AS xp_occurrence, x.amount AS xp_amount, \
+                (SELECT (convert_from(c.proof,'UTF8')::jsonb->>'reward_roll')::integer \
+                   FROM game_quest_callback_consumptions c \
+                  WHERE c.character_id=r.character_id AND c.cause_id=r.cause_id \
+                    AND c.cause_ordinal=r.cause_ordinal AND c.transition_key=r.transition_key \
+                    AND convert_from(c.proof,'UTF8')::jsonb ? 'reward_roll' LIMIT 1) AS reward_roll \
            FROM game_character_quest_receipts r \
            LEFT JOIN game_character_quest_xp_obligations x \
              ON x.character_id = r.character_id AND x.cause_id = r.cause_id \
@@ -772,6 +1003,7 @@ pub(super) fn decode_receipt(
     };
     Ok(CommittedQuestTransition {
         hoard_reward: row.try_get("hoard_reward")?,
+        reward_roll: row.try_get("reward_roll")?,
         character_id: CharacterId::from_bytes(uuid_text(row.try_get("character_id")?)?)
             .map_err(invalid)?,
         cause: QuestCause::stored(
@@ -810,7 +1042,11 @@ impl oteryn_gameplay_quests::quest::log::QuestLogFacts for QuestStateCopy {
     }
 
     fn track_value(&self, track: &str) -> Option<i64> {
-        use oteryn_gameplay_quests::quest::arena_completion::JOURNAL_TRACKS;
+        use oteryn_gameplay_quests::quest::{arena_completion::JOURNAL_TRACKS, crystal_warlord};
+
+        if let Some(index) = crystal_warlord::TRACKS.iter().position(|key| *key == track) {
+            return Some(i64::from(self.crystal_warlord_grants[index]));
+        }
 
         if let Some(index) = JOURNAL_TRACKS.iter().position(|key| *key == track) {
             // Crystal 201189f8 halvar.lua:100–107 and movements_arena_pit.lua:44–47.
@@ -856,6 +1092,14 @@ impl oteryn_gameplay_quests::quest::log::QuestLogFacts for QuestStateCopy {
         &self,
         quest: &str,
     ) -> Option<oteryn_gameplay_quests::quest::log::QuestLogState<'_>> {
+        use oteryn_gameplay_quests::quest::carried_demand::{DEMONS_LULLABY, LULLABY_TRACK};
+        if quest == DEMONS_LULLABY.quest {
+            return (self.tracks.get(LULLABY_TRACK).copied()? == i64::from(DEMONS_LULLABY.rules.goal) + 2)
+                .then_some(oteryn_gameplay_quests::quest::log::QuestLogState {
+                    pinned_content_revision: "",
+                    completed: true,
+                });
+        }
         let state = self.states().get(quest)?;
         if let Some(helper) =
             oteryn_gameplay_quests::quest::authored_bindings::counter_helper_quest(quest)

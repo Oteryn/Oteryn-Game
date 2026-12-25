@@ -1,5 +1,7 @@
 use super::super::capabilities::SelectedCapabilities;
 use super::*;
+use crate::durability::fresh_admission_composition::ObservedFreshAdmission;
+use crate::gameplay_transport::connection::{refuse_permanently, settle_admission_step};
 use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
 use oteryn_protocol_oteryn::channel_switch::{SwitchLock, SwitchStatus};
 
@@ -14,10 +16,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(_permit) = self.states.input_gate.enter().await else {
             return Err(Unavailable);
         };
+        // Not while the saves are late, nor after three of them lost play in a short time.
+        if !self.accepts_sessions() {
+            return Err(Unavailable);
+        }
         let malformed = Classified(N8::AdmissionGrantMalformed);
         let token = std::str::from_utf8(attempt.admission_material).map_err(|_| malformed)?;
         // Untrusted selector only; verification below checks the same token.
         let signing_key_id = fresh_grant_signing_key_id(token).ok_or(malformed)?;
+        // A forged grant costs no database read while this node knows the key. Without a young
+        // answer the reads below come first: the key id is not authenticated, and asking
+        // Platform about it would let anyone spend evidence slots without a known character.
+        if let Some(public_key) = self.evidence.young_trust_key(&signing_key_id) {
+            let now = unix_seconds().ok_or(Unavailable)?;
+            check_fresh_grant_alone_v1(token, now, public_key).map_err(fresh_grant_refusal)?;
+        }
         let character_id = domain::CharacterId::from_bytes(*attempt.character_id.as_bytes())
             .map_err(|_| malformed)?;
         // Every durable pass shares the single, non-blocking durability holder, so a
@@ -26,39 +39,73 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // root recovery window, with a per-attempt backoff so concurrent attempts do not
         // stay in lockstep.
         let foreground = self.root.foreground_demand().map_err(|_| Unavailable)?;
+        // The boot or maintenance pass can still have the single holder. Wait for the
+        // actual Character pass before starting the evidence/commit retry budget.
+        let character_read_started = tokio::time::Instant::now();
+        let mut read = self
+            .root
+            .read_current_character_when_ready(self.character, character_id)
+            .await;
+        if let Err(CharacterAuthorityError::Unavailable(error)) = &read
+            && error.is_holder_unavailable()
+        {
+            return Err(AdmissionRefusal::PostgresHolderUnavailable {
+                waited: character_read_started.elapsed(),
+            });
+        }
         let mut budget = AdmissionRetryBudget::for_root(&attempt.game_session_id, self.root);
+        #[cfg(test)]
+        let _ = super::super::FIRST_ADMISSION_DEADLINE.try_with(|deadline| {
+            if let Some(deadline) = deadline.take() {
+                let _ = deadline.send(budget.deadline);
+            }
+        });
         let record = loop {
-            match self
-                .root
-                .read_current_character(self.character, character_id)
-                .await
-            {
+            match read {
                 Ok(record) => break record,
-                Err(CharacterAuthorityError::Unavailable(_)) => {
+                Err(CharacterAuthorityError::Unavailable(error)) => {
+                    if let Some(reason) = error.permanent_reason() {
+                        return Err(refuse_permanently("character_read", reason));
+                    }
                     if !budget.retries_unavailable(Unavailable).await {
                         return Err(Unavailable);
                     }
                 }
                 Err(_) => return Err(Rejected),
             }
+            read = self
+                .root
+                .read_current_character(self.character, character_id)
+                .await;
         };
-        // The grant is not authenticated yet: a classified answer here would reveal another
-        // world's character, so only 1100/1101 may precede authentication (N8 precedence).
+        // The grant is unauthenticated here. A wrong-world character gets the same
+        // silent rejection as a missing character.
         if record.world_id.as_bytes() != self.world_id.as_bytes() {
             return Err(Rejected);
         }
         // This read follows another durable pass, which may retire the holder.
         // Resolve the ban from current truth within the same admission budget;
         // transient holder absence is not an authenticated grant verdict.
+        // A character that is only namelocked goes on: the check behind the
+        // verified grant refuses it with its own authenticated answer, and the
+        // commit refuses it again.
         if budget
             .retry_unavailable(async || {
-                self.root.await_ready().await.map_err(|_| Unavailable)?;
-                self.root
-                    .staff_account_banned(self.character, record.account_id)
-                    .await
-                    .map_err(|_| Unavailable)
+                if let Err(error) = self.root.await_ready().await {
+                    return settle_admission_step(Err(error));
+                }
+                settle_admission_step(
+                    self.root
+                        .staff_admission_banned_beyond_namelock(
+                            self.character,
+                            record.account_id,
+                            character_id,
+                        )
+                        .await,
+                )
             })
             .await?
+            .map_err(|reason| refuse_permanently("staff_ban", reason))?
         {
             return Err(Rejected);
         }
@@ -75,57 +122,44 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // evidence, bounded; the grant replay key still admits at most one GameSession.
         let mut premium_entry = None;
         let mut name = None;
+        let mut evidence_holder_wait = None;
+        let mut place = None;
         let (request, reservation, mut source) = loop {
             // D4: the five-second source-age bound requires evidence fetched for
             // this attempt; S2 custody retains it and the composition decides.
-            if self
+            let composed = match self
                 .evidence
-                .refresh_fresh_admission(
-                    self.root,
-                    self.holder,
-                    &subject.account_id,
-                    &subject.signing_key_id,
-                )
-                .await
-                .is_err()
-            {
-                if !budget.retries_unavailable(Unavailable).await {
-                    return Err(Unavailable);
-                }
-                continue;
-            }
-            let now = unix_seconds().ok_or(Unavailable)?;
-            match self
-                .root
-                .publish_fresh_admission_sources(self.character, self.holder, &subject, now)
+                .compose_fresh_admission(self.root, self.character, self.holder, &subject)
                 .await
             {
-                Ok(
-                    GuardPublicationDisposition::Applied | GuardPublicationDisposition::Existing,
-                ) => {}
-                Ok(GuardPublicationDisposition::Stale | GuardPublicationDisposition::Conflict) => {
-                    if !budget.retries_stale().await {
-                        return Err(Unavailable);
+                Ok(composed) => composed,
+                Err(error) if error.holder_busy() => {
+                    let started =
+                        evidence_holder_wait.get_or_insert_with(tokio::time::Instant::now);
+                    if !budget.retries_holder_until_deadline().await {
+                        return Err(AdmissionRefusal::PostgresHolderUnavailable {
+                            waited: started.elapsed(),
+                        });
                     }
                     continue;
                 }
                 Err(_) => {
+                    evidence_holder_wait = None;
                     if !budget.retries_unavailable(Unavailable).await {
                         return Err(Unavailable);
                     }
                     continue;
                 }
-            }
-            let Ok(composition) = self
-                .root
-                .compose_fresh_admission(self.character, self.holder, &subject)
-                .await
-            else {
-                if !budget.retries_unavailable(Unavailable).await {
+            };
+            evidence_holder_wait = None;
+            let ObservedFreshAdmission::Composed(composition) = composed else {
+                if !budget.retries_stale().await {
                     return Err(Unavailable);
                 }
                 continue;
             };
+            let composition = *composition;
+            let now = unix_seconds().ok_or(Unavailable)?;
             let facts = verify_fresh_grant_durability_v1(
                 token,
                 now,
@@ -133,6 +167,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &FreshDurabilityCurrentAuthorityV1::from_owning_source(&composition),
             )
             .map_err(fresh_grant_refusal)?;
+            if budget
+                .retry_unavailable(async || {
+                    settle_admission_step(
+                        self.root
+                            .character_namelocked(self.character, character_id)
+                            .await,
+                    )
+                })
+                .await?
+                .map_err(|reason| refuse_permanently("namelock", reason))?
+            {
+                return Err(Classified(N8::AdmissionGrantSecurityStateRevoked));
+            }
             let authorization = FreshAdmissionCommitAuthorizationV1::new(
                 &facts,
                 attempt.game_session_id,
@@ -177,14 +224,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     _ => Unavailable,
                 })?;
             // LOOP-MAP-1: initialize selection and home-spawn factors before a player is admitted.
-            // Its epoch pass takes the shared holder too, so a busy holder is retried (DEFLAKE-3).
-            budget
-                .retry_unavailable(async || {
-                    self.initialize_cyclopedia_respawn()
-                        .await
-                        .map_err(|()| Unavailable)
-                })
-                .await?;
+            // Its epoch pass takes the shared holder too, so a busy holder is retried (DEFLAKE-3);
+            // stored World pins that this node can never match are refused at once.
+            self.admit_cyclopedia_respawn(&budget).await?;
             let mut flow = FreshAdmissionDurabilityFlowV1::begin(authorization, transition)
                 .map_err(|_| Rejected)?;
             let mut prepared = PreparedRequest(None);
@@ -205,16 +247,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             if budget
                 .retry_unavailable(async || {
-                    self.root
-                        .read_channel_full(
-                            *attempt.character_id.as_bytes(),
-                            *self.world_id.as_bytes(),
-                            *self.channel_id.as_bytes(),
-                        )
-                        .await
-                        .map_err(|_| Unavailable)
+                    settle_admission_step(
+                        self.root
+                            .read_channel_full(
+                                *attempt.character_id.as_bytes(),
+                                *self.world_id.as_bytes(),
+                                *self.channel_id.as_bytes(),
+                            )
+                            .await,
+                    )
                 })
                 .await?
+                .map_err(|reason| refuse_permanently("channel_capacity", reason))?
             {
                 return Err(AdmissionRefusal::ChannelSwitch(SwitchStatus {
                     lock: SwitchLock::ChannelFull,
@@ -239,6 +283,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         oteryn_protocol_oteryn::entity_names::EntityDisplayName::new(name.as_str())
                             .ok()
                     });
+            }
+            // Nothing else brings a result of this player into memory between the commit and
+            // the runtime player below.
+            if place.is_none() {
+                let started = tokio::time::Instant::now();
+                let taken = self.root.player_place(
+                    *record.account_id.as_bytes(),
+                    *attempt.character_id.as_bytes(),
+                    budget.deadline,
+                );
+                place =
+                    Some(
+                        taken
+                            .await
+                            .map_err(|_| AdmissionRefusal::PostgresHolderUnavailable {
+                                waited: started.elapsed(),
+                            })?,
+                    );
             }
             // Capacity is reserved only after every semantic/authentication check,
             // but before the durable GameSession mutation. M+1 therefore rejects
@@ -299,6 +361,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     achievement_notice_revision: selected_capabilities.contains(
                         oteryn_protocol_oteryn::achievement_notices::CAPABILITY_ACHIEVEMENT_NOTICES_V1,
                     ).then_some(0),
+                    // A fresh login has no House destination receipt to acknowledge.
+                    house_input_pending: Some(false),
                     ..SessionContinuity::FRESH
                 },
                 item_fence: source_fence,
@@ -402,6 +466,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         _ => N8::AdmissionGrantRuntimeGenerationStale,
                     }));
                 }
+                Ok(FreshAdmissionDurableOutcomeV1::RejectedNamelock) => {
+                    self.rollback_runtime_player(reservation).await?;
+                    connection::join_recovery::clear_join();
+                    return Err(Classified(N8::AdmissionGrantSecurityStateRevoked));
+                }
                 // The commit may have landed with its acknowledgement lost: keep
                 // the exact operation and reconcile it until the outcome is proven.
                 Ok(FreshAdmissionDurableOutcomeV1::AmbiguousOrUnavailable) | Err(_) => {
@@ -456,6 +525,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let actor = self.commit_runtime_player(reservation).await?;
         source.runtime_actor = Some(actor);
         connection::join_recovery::retain_committed_session(source);
+        drop(place);
         if let Some(name) = name {
             connection::join_recovery::retain_join_name(actor, name);
         }
@@ -468,22 +538,58 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                 {
                     Ok(restored) => Ok(restored),
-                    Err(refusal) => self
-                        .refused_fresh_house_source(attempt, actor, *record.account_id.as_bytes())
-                        .await
-                        .map(Some)
-                        .ok_or(refusal),
+                    Err(refusal) => {
+                        let source = self
+                            .refused_fresh_house_source(
+                                attempt,
+                                actor,
+                                *record.account_id.as_bytes(),
+                            )
+                            .await
+                            .ok_or(refusal)?;
+                        connection::join_recovery::retain_entry_refusal(
+                            "restore_fresh_house",
+                            format_args!("{refusal:?}"),
+                        );
+                        Ok(Some(source))
+                    }
                 }
             };
             let restored_house = match restore.await {
                 Ok(restored) => restored,
-                Err(_) if crate::durability::holder_deadline().is_some() => {
+                Err(refusal) if crate::durability::holder_deadline().is_some() => {
+                    operator_event(&format!(
+                        "event=join_preparation_refused cause=restore_house_{}",
+                        match refusal {
+                            AdmissionRefusal::Unavailable => "unavailable",
+                            AdmissionRefusal::Rejected => "rejected",
+                            _ => "refused",
+                        }
+                    ));
                     connection::join_recovery::require_join_recovery();
                     return Ok(source);
                 }
                 Err(refusal) => return Err(refusal),
             };
             if let Some(admitted) = restored_house {
+                // A fresh admission restored into a House is a login too.
+                if let Ok(target) =
+                    oteryn_protocol_oteryn::CharacterId::decode(character_id.as_bytes())
+                {
+                    self.vip_presence_publish_target(target, Some(admitted.game_session_id))
+                        .await;
+                }
+                // Publish the committed session of a fresh admission restored
+                // into a House; the Channel entry below publishes its own.
+                connection::join_optional_stage(async {
+                    if let Ok(target) =
+                        oteryn_protocol_oteryn::CharacterId::decode(character_id.as_bytes())
+                    {
+                        self.vip_presence_publish_target(target, Some(admitted.game_session_id))
+                            .await;
+                    }
+                })
+                .await;
                 self.admit_premium(*record.account_id.as_bytes(), admitted.game_session_id);
                 if admitted.game_session_id != attempt.game_session_id {
                     self.release_premium(*record.account_id.as_bytes(), attempt.game_session_id);
@@ -492,7 +598,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     entry.retain();
                 }
                 if admitted.game_session_id == attempt.game_session_id {
-                    self.admit_promotion(admitted.game_session_id).await?;
+                    self.admit_promotion(admitted.game_session_id, admitted.item_fence)
+                        .await?;
                     self.refresh_login_titles(character_id, admitted.item_fence)
                         .await;
                 }
@@ -505,14 +612,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             connection::join_recovery::retain_channel_entry_started();
             let admitted = self.finish_channel_entry(source, &request).await?;
             connection::join_recovery::retain_committed_session(admitted);
-            self.admit_promotion(admitted.game_session_id).await?;
+            self.admit_promotion(admitted.game_session_id, admitted.item_fence)
+                .await?;
             tokio::join!(
                 self.refresh_login_titles(character_id, admitted.item_fence),
                 connection::join_optional_stage(async {
                     if let Ok(target) =
                         oteryn_protocol_oteryn::CharacterId::decode(character_id.as_bytes())
                     {
-                        self.vip_presence_publish_target(target, true).await;
+                        self.vip_presence_publish_target(target, Some(admitted.game_session_id))
+                            .await;
                     }
                 })
             );
@@ -553,6 +662,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 actor,
             )
             .await;
+        if first_entry == FirstEntryOutcome::RefusedUnavailable {
+            connection::join_recovery::retain_primary_entry_refusal();
+        }
         #[cfg(test)]
         if std::env::var_os("OTERYN_SEAM_SPELL_MANIFEST").is_some() {
             eprintln!("SEAM_EVIDENCE spell_first_entry outcome={first_entry:?}");
@@ -607,6 +719,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             loop {
                 self.admit_loop_training(&mut admitted).await;
                 if admitted.first_entry != FirstEntryOutcome::RefusedUnavailable
+                    || !retries_training_after(trained)
                     || !budget.retries_unavailable(Unavailable).await
                 {
                     break;
@@ -727,6 +840,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     admitted.first_entry = FirstEntryOutcome::AwaitingSpellRepair;
                 }
             }
+            // The first cast must not wait for the read of its caster.
+            if self.casts_from_memory() {
+                self.states
+                    .owner_copies
+                    .expect_casts(admitted.game_session_id);
+            }
         }
         Ok(admitted)
     }
@@ -790,18 +909,47 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
     ) -> Result<(), AdmissionRefusal> {
         use AdmissionRefusal::{Rejected, Unavailable};
-        let scope = RuntimeScopeRefV1::channel(self.world_id, self.channel_id);
-        let assignment = self
-            .root
-            .read_runtime_scope_assignment(scope)
+        if self
+            .current_assignment_precondition()
             .await
             .map_err(|_| Unavailable)?
-            .ok_or(Rejected)?;
+        {
+            Ok(())
+        } else {
+            Err(Rejected)
+        }
+    }
+
+    pub(super) async fn current_assignment_precondition(
+        &self,
+    ) -> Result<bool, crate::durability::runtime_scope_assignment::AssignmentError> {
+        let scope = RuntimeScopeRefV1::channel(self.world_id, self.channel_id);
+        let assignment = self.root.read_runtime_scope_assignment(scope).await?;
+        Ok(self.assignment_is_current(assignment).await)
+    }
+
+    /// The same comparison for a first entry, from a read connection. The admission commit
+    /// proved the assignment under its locks, and every later write proves it again.
+    pub(super) async fn observed_assignment_precondition(
+        &self,
+    ) -> Result<bool, crate::durability::runtime_scope_assignment::AssignmentError> {
+        let scope = RuntimeScopeRefV1::channel(self.world_id, self.channel_id);
+        let assignment = self.root.observe_runtime_scope_assignment(scope).await?;
+        Ok(self.assignment_is_current(assignment).await)
+    }
+
+    async fn assignment_is_current(
+        &self,
+        assignment: Option<crate::durability::runtime_scope_assignment::RuntimeScopeAssignment>,
+    ) -> bool {
+        let Some(assignment) = assignment else {
+            return false;
+        };
         let fact = self.holder.fact();
         let binding = self.runtime.lock().await.binding();
-        if assignment.state != AssignmentState::Assigned
-            || assignment.holder != Some(fact)
-            || !binding.matches_committed_assignment(
+        assignment.state == AssignmentState::Assigned
+            && assignment.holder == Some(fact)
+            && binding.matches_committed_assignment(
                 self.world_id,
                 self.channel_id,
                 fact.node_id(),
@@ -810,10 +958,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 assignment.source_revision,
                 &assignment.decision_identity,
             )
-        {
-            return Err(Rejected);
-        }
-        Ok(())
     }
 
     /// Commit the reserved actor of a fresh admission. S15a: the commit starts Crystal's login
@@ -823,12 +967,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         reservation: PlayerActorReservation,
     ) -> Result<ExactActorRef, AdmissionRefusal> {
+        let mut runtime = self.runtime.lock().await;
         let now = self.owner_now().get();
-        self.runtime
-            .lock()
-            .await
+        let actor = runtime
             .commit_fresh_session_at(reservation, now)
-            .map_err(|_| AdmissionRefusal::Unavailable)
+            .map_err(|_| AdmissionRefusal::Unavailable)?;
+        drop(runtime);
+        log_monster_target_protection_start("fresh_login", now);
+        Ok(actor)
     }
 
     pub(in crate::gameplay_transport) async fn rollback_runtime_player(

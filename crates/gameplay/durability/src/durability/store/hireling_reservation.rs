@@ -11,7 +11,7 @@ use super::super::runtime_scope_assignment::NodeIncarnationProof;
 use super::super::{DurabilityError, DurabilityRoot};
 use super::codec::PurchaseRequest;
 use super::hireling_model::{HirelingStoreAction, HirelingStorePurchase};
-use super::purchase::{lock_request, lock_request_id, record_request};
+use super::purchase::{lock_request, lock_request_id, record_request_at};
 use super::storage::{
     PurchaseRequestState, StoreDurabilityError, account_matches, assert_store_fence,
 };
@@ -38,7 +38,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn().await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -117,7 +117,7 @@ impl DurabilityRoot {
             .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
         let node = node.clone();
         let mut weights = weights;
-        self.try_issue_semantic_pass()?.run_with_context(&mut weights,move |holder, deadline, weights| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut weights,move |holder, deadline, weights| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
@@ -126,7 +126,8 @@ impl DurabilityRoot {
                 return Ok(Err(StoreDurabilityError::AuthorityRejected));
             }
             lock_character(&mut tx, request.character_id).await?;
-            let state = match record_request(&mut tx, &request).await { Ok(v) => v, Err(e) => return Ok(Err(e)) };
+            let world = sqlx::types::Uuid::from_bytes(*fence.runtime_scope.world_id().as_bytes());
+            let state = match record_request_at(&mut tx, &request, Some(world)).await { Ok(v) => v, Err(e) => return Ok(Err(e)) };
             let bytes = action.bytes().map_err(|_| DurabilityError::InvalidStoredState)?;
             let prior = sqlx::query("SELECT action FROM game_hireling_store_reservations WHERE purchase_request_id=encode($1,'hex')::uuid FOR UPDATE")
                 .bind(request.purchase_request_id.as_slice()).fetch_optional(&mut *tx).await?;

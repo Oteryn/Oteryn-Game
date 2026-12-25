@@ -218,7 +218,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let proof = proof.clone();
         let source = source.to_owned();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             if !prove_current_incarnation(&mut tx,&proof).await?{return Err(DurabilityError::Unavailable);}
@@ -298,7 +298,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let proof = proof.clone();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
             let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
             if !prove_current_incarnation(&mut tx,&proof).await?{return Err(DurabilityError::Unavailable);}
             match key {
@@ -326,7 +326,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let proof = proof.clone();
         let remote = remote.clone();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
             let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
             if !prove_current_incarnation(&mut tx,&proof).await?{return Err(DurabilityError::Unavailable);}
             if let Some(row)=sqlx::query("SELECT command,receipt_digest,recovery_generation::text,convert_from(receipt,'UTF8')::jsonb->>'outcome' AS outcome FROM game_bazaar_decisions WHERE issuer=$1 AND operation_id=$2::uuid FOR SHARE").bind(wire::ISSUER).bind(&remote.operation_id).fetch_optional(&mut *tx).await?{

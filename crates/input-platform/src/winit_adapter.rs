@@ -23,8 +23,8 @@ impl InputPlatformAdapter {
     ///
     /// Physical identity is derived only from `KeyEvent::physical_key`; logical-key data never
     /// becomes a physical binding identity. Unsupported window-event families are ignored.
-    /// Unsupported physical keys and mouse buttons normalize to a merged device reset, preventing
-    /// a missing release from stranding held input without exposing a native identifier.
+    /// Unmapped physical keys are ignored. Unsupported mouse buttons normalize to a device reset
+    /// to prevent a missing release from stranding held input.
     ///
     /// # Errors
     ///

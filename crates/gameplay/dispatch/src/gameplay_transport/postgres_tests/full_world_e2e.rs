@@ -10,6 +10,261 @@ fn full_world_chain_survives_relogin_and_replays_move_no_value_on_postgres() -> 
     super::kill_reward_e2e_fixtures::scenario_thread::run("full-world-e2e", scenario)
 }
 
+#[test]
+fn c18a_named_spawn_projects_exact_rat_alongside_unbound_creature_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    super::kill_reward_e2e_fixtures::scenario_thread::run("c18a-spawn-projection", || {
+        world_scenario!(
+            "c18a_spawn_projection",
+            |h, _request, seal, authority, world_id, _native, _world, _cells, _room, pin,
+             deps, actor, _session, owner, _fence, admitted| {
+                use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
+                use oteryn_protocol_oteryn::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2;
+                use oteryn_protocol_oteryn::world_spatial_entities::{
+                    EntityFields, EntityKind, decode_world_spatial_entities_delta_with_sidecar,
+                };
+                use oteryn_protocol_oteryn::{MessageType, decode_state_delta, decode_wire_envelope};
+
+                admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                    owner.offered_capabilities(), &[6, CAPABILITY_WORLD_SPATIAL_ENTITIES_V2],
+                ).ok_or("named spatial capabilities")?;
+                let selected = admitted.continuity.selected_capabilities;
+                let (mut server, mut client) = tokio::io::duplex(1 << 20);
+                let serving = serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS);
+                let driving = async {
+                    let (rat, unbound) = loop {
+                        let frame = super::item_look_fixtures::read_frame(&mut client).await?;
+                        if decode_wire_envelope(&frame).map_err(debug)?.message_type()
+                            == MessageType::SnapshotCommit
+                        {
+                            let mut runtime = deps.runtime.lock().await;
+                            let rat = runtime.realize_native_qualification_spawn(
+                                pin, "oteryn:creature.rat", RAT_CELL,
+                            ).map_err(debug)?.actor;
+                            let unbound = runtime.admit_pinned_test_creature(MovementLocalPosition {
+                                x: RAT_CELL.x + 1, ..RAT_CELL
+                            }).map_err(debug)?;
+                            assert!(runtime.companion_snapshot(unbound).is_err());
+                            break (rat, unbound);
+                        }
+                    };
+                    let target = EntityRef {
+                        identity: rat.placement_identity(), generation: rat.actor_local_generation(),
+                    };
+                    loop {
+                        let frame = super::item_look_fixtures::read_frame(&mut client).await?;
+                        let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                        if envelope.message_type() != MessageType::StateDelta {
+                            continue;
+                        }
+                        let frame = decode_state_delta(envelope.payload()).map_err(debug)?;
+                        if frame.domain_id != 1 {
+                            continue;
+                        }
+                        let (delta, _, _) = decode_world_spatial_entities_delta_with_sidecar(
+                            frame.payload, EntityFields::selected(selected.as_slice()),
+                        ).map_err(debug)?;
+                        if let Some(entry) = delta.enter.iter().find(|entry| entry.entity == target) {
+                            assert_eq!(entry.kind, EntityKind::Creature);
+                            assert_eq!(entry.display_name.ok_or("Rat display name")?.as_str().map_err(debug)?, "Rat");
+                            assert!(!delta.enter.iter().any(|entry| entry.entity.identity == unbound.placement_identity()));
+                            return Ok::<_, Box<dyn std::error::Error>>(());
+                        }
+                    }
+                };
+                let result = tokio::select! {
+                    result = tokio::time::timeout(Duration::from_secs(3), driving) => result?,
+                    end = serving => Err(format!("the exact Rat spawn must reach the client: {end:?}").into()),
+                };
+                result?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                h.cleanup().await
+            }
+        )
+    })
+}
+
+#[test]
+fn c03_auto_attack_sends_exact_attributed_damage_for_a_lethal_hit_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    super::kill_reward_e2e_fixtures::scenario_thread::run("c03-attributed-hit", || {
+        world_scenario!(
+            "c03_attributed_hit",
+            |h, _request, seal, authority, world_id, _native, _world, _cells, room, pin,
+             deps, actor, session, owner, _fence, admitted| {
+                use crate::gameplay_transport::capabilities::test_command;
+                use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
+                use oteryn_protocol_oteryn::{MessageType, attack, presentation};
+                use tokio::io::AsyncWriteExt as _;
+
+                step_west(&mut owner, actor, session).await?;
+                assert_eq!(step_west(&mut owner, actor, session).await?, TRADE_CELL);
+                let offered = crate::gameplay_transport::world_required_capabilities::with_native_map_presentation_offer(
+                    owner.offered_capabilities(), owner.active_generation, Some(&room), &pin,
+                );
+                admitted.continuity.selected_capabilities =
+                    SelectedCapabilities::select(offered, &[6, 17, presentation::CAPABILITY_PRESENTATION_V1])
+                        .ok_or("attack and presentation capabilities")?;
+                assert!(admitted.continuity.selected_capabilities.contains(presentation::CAPABILITY_PRESENTATION_V1));
+                let (rat, target) = {
+                    let mut runtime = deps.runtime.lock().await;
+                    runtime.realize_native_qualification_spawn(pin, "oteryn:creature.rat", RAT_CELL)
+                        .map_err(debug)?;
+                    let rat = runtime.visible_entities().creatures.first().copied().ok_or("rat")?;
+                    runtime.set_test_creature_health(rat.actor, 1).map_err(debug)?;
+                    (rat.actor, EntityRef { identity: rat.actor.placement_identity(), generation: rat.generation })
+                };
+                let player = EntityRef {
+                    identity: actor.placement_identity(),
+                    generation: actor.actor_local_generation(),
+                };
+                let (mut server, mut client) = tokio::io::duplex(1 << 20);
+                let serving = serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS);
+                let driving = async {
+                    let mut accepted = false;
+                    loop {
+                        let frame = super::item_look_fixtures::read_frame(&mut client).await?;
+                        let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&frame).map_err(debug)?;
+                        match envelope.message_type() {
+                            MessageType::SnapshotCommit => {
+                                let payload = attack::encode_attack_target_intent(Some(&target)).map_err(debug)?;
+                                let request = test_command(1, attack::COMMAND_TYPE_ATTACK_TARGET_INTENT, &payload);
+                                client.write_u32(u32::try_from(request.len())?).await?;
+                                client.write_all(&request).await?;
+                            }
+                            MessageType::LivenessProbe => {
+                                let probe = oteryn_protocol_oteryn::decode_liveness_probe(envelope.payload()).map_err(debug)?;
+                                let ack = oteryn_protocol_oteryn::encode_liveness_ack(1, probe, 0).map_err(debug)?;
+                                client.write_u32(u32::try_from(ack.len())?).await?;
+                                client.write_all(&ack).await?;
+                            }
+                            MessageType::CommandResult => {
+                                let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload()).map_err(debug)?;
+                                assert_eq!(result.command_id, 1);
+                                assert_eq!(attack::decode_attack_intent_result(result.payload).map_err(debug)?,
+                                    AttackIntentDisposition::Ok);
+                                accepted = true;
+                            }
+                            MessageType::StateDelta => {
+                                let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload()).map_err(debug)?;
+                                if delta.domain_id != presentation::STATE_DOMAIN_WORLD_PRESENTATION {
+                                    continue;
+                                }
+                                let events = presentation::decode_presentation_batch(delta.payload).map_err(debug)?;
+                                for event in events {
+                                    if let presentation::PresentationEventKind::ValueText {
+                                        kind: presentation::PresentationValueKind::DamageDealt,
+                                        target: hit_target, attacker, primary, secondary, ..
+                                    } = event.kind {
+                                        assert!(accepted);
+                                        assert_eq!((hit_target, attacker), (target, Some(player)));
+                                        assert_eq!((primary.value, secondary), (1, None),
+                                            "the lethal swing must report only the HP actually removed");
+                                        return Ok::<_, Box<dyn std::error::Error>>(());
+                                    }
+                                }
+                            }
+                            _ => continue,
+                        }
+                    }
+                };
+                let observed = tokio::select! {
+                    result = tokio::time::timeout(Duration::from_secs(15), driving) => match result {
+                        Ok(result) => { result?; true }
+                        Err(_) => false,
+                    },
+                    end = serving => return Err(format!("attack connection ended before hit attribution: {end:?}").into()),
+                };
+                assert!(!deps.runtime.lock().await.contains_live_creature(rat),
+                    "the real attack must kill the fixture Rat");
+                assert!(observed, "the committed swing must send an attributed DamageDealt frame");
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                h.cleanup().await
+            }
+        )
+    })
+}
+
+#[test]
+fn c01_right_hand_club_damages_rat_with_starter_spellbook_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    super::kill_reward_e2e_fixtures::scenario_thread::run("c01-club-spellbook", || {
+        world_scenario!(
+            "c01_club_spellbook",
+            |h, _request, seal, authority, world_id, native, world, cells, room, pin,
+             deps, actor, session, owner, fence, admitted| {
+                use crate::gameplay_transport::attack::{SwingWeapon, swing_weapon};
+                use oteryn_gameplay_combat_rules::resolution::MeleeSkill;
+
+                // Fixture custody only. The equipment read and swing use the production owners.
+                let mut tx = h.pool.begin().await?;
+                sqlx::query("SET LOCAL session_replication_role=replica")
+                    .execute(&mut *tx)
+                    .await?;
+                for (slot, key, instance) in [
+                    (5_i16, "oteryn:item.tibia.i3270", id(112)),
+                    (6_i16, "oteryn:item.tibia.i3059", id(113)),
+                ] {
+                    sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,'definition-r1',1,1,encode($1,'hex')::uuid)")
+                        .bind(instance.as_slice()).bind(world_id.as_bytes().as_slice()).bind(key)
+                        .execute(&mut *tx).await?;
+                    sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid,encode($4,'hex')::uuid)")
+                        .bind(id(41).as_slice()).bind(world_id.as_bytes().as_slice()).bind(slot)
+                        .bind(instance.as_slice()).execute(&mut *tx).await?;
+                }
+                tx.commit().await?;
+                let equipped = crate::gameplay_transport::equipment_move::read_current_equipment(&owner, session)
+                    .await.ok_or("current equipment")?;
+                assert_eq!(
+                    swing_weapon(native, &equipped.items),
+                    Some(SwingWeapon::Melee { skill: MeleeSkill::Club, attack: 7, elemental: None }),
+                    "the starter spellbook must let the right-hand club resolve",
+                );
+
+                step_west(&mut owner, actor, session).await?;
+                assert_eq!(step_west(&mut owner, actor, session).await?, TRADE_CELL);
+                let (rat, before) = {
+                    let mut runtime = deps.runtime.lock().await;
+                    runtime.realize_native_qualification_spawn(pin.clone(), "oteryn:creature.rat", RAT_CELL)
+                        .map_err(debug)?;
+                    let rat = runtime.visible_entities().creatures.first().copied().ok_or("rat")?;
+                    let before = runtime.live_creature_health(rat.actor).ok_or("live rat")?;
+                    let disposition = owner.states.attack.lock().await.set_target(
+                        &runtime, Some(&room), actor, session, owner.owner_now(),
+                        Some(EntityRef { identity: rat.actor.placement_identity(), generation: rat.generation }), 1,
+                    );
+                    assert_eq!(disposition, AttackIntentDisposition::Ok);
+                    (rat.actor, before)
+                };
+                for _ in 0..8 {
+                    owner.refresh_attack_weapon(actor, session).await;
+                    owner.drain_auto_attacks().await;
+                    let health = deps.runtime.lock().await.companion_snapshot_including_dead(rat)
+                        .map_err(debug)?.health;
+                    if u64::try_from(health)? < before {
+                        return Ok(());
+                    }
+                    owner.clock_origin -= Duration::from_secs(3);
+                }
+                Err("the equipped club dealt no damage through the swing owner".into())
+            }
+        )
+    })
+}
+
 fn scenario() -> TestResult {
     world_scenario!(
         "full_world_e2e",
@@ -318,7 +573,8 @@ fn scenario() -> TestResult {
                 input.extend(frame);
             }
             let (end, output) =
-                super::weather_wire_fixtures::fixture_access::serve_input(&owner, admitted, &input).await?;
+                super::weather_wire_fixtures::fixture_access::serve_input(&owner, admitted, &input)
+                    .await?;
             let mut replies = Vec::new();
             let mut cursor = output.as_slice();
             while !cursor.is_empty() {
@@ -456,6 +712,13 @@ fn scenario() -> TestResult {
                 "default training survives logout and relogin"
             );
             assert_eq!(position(&owner, next_actor).await?, LOCKER_CELL);
+            let mut first_corpse_view = successor;
+            first_corpse_view.continuity =
+                crate::gameplay_transport::connection::SessionContinuity::FRESH;
+            first_corpse_view.continuity.selected_capabilities =
+                SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 14])
+                    .ok_or("corpse view capabilities")?;
+            open_corpse_from_relog_snapshot(&owner, first_corpse_view, corpse.identity).await?;
             let relogged = ledger(&h).await?;
             assert_eq!(relogged, deposited, "relogin moves no value");
             let depot_view = owner
@@ -515,4 +778,113 @@ fn scenario() -> TestResult {
             h.cleanup().await
         }
     )
+}
+
+/// Do not predict the handle from the server table. Send the first USE on the
+/// replacement connection using only the corpse entry in its committed snapshot.
+async fn open_corpse_from_relog_snapshot(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    corpse: [u8; 16],
+) -> TestResult {
+    use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
+    use oteryn_protocol_oteryn::{
+        self as wire, CommandStatus, MessageType,
+        item_view::{STATE_DOMAIN_OPEN_CONTAINER, decode_open_container},
+        world_object::{UseDisposition, decode_use_result, encode_use_item_intent},
+        world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+        world_spatial_entities::{
+            EntityDetail, EntityKind, decode_world_spatial_entities_snapshot_with_item_handles,
+        },
+    };
+    use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+
+    async fn read(client: &mut DuplexStream) -> TestResult<Vec<u8>> {
+        let length = usize::try_from(client.read_u32().await?)?;
+        let mut frame = vec![0; length];
+        client.read_exact(&mut frame).await?;
+        Ok(frame)
+    }
+
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serve = async move {
+        serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+    };
+    let open = async move {
+        let mut body = Vec::new();
+        loop {
+            let frame = read(&mut client).await?;
+            let envelope = wire::decode_wire_envelope(&frame).map_err(debug)?;
+            match envelope.message_type() {
+                MessageType::SnapshotBegin => {}
+                MessageType::SnapshotChunk => {
+                    let (_, chunk) =
+                        wire::decode_snapshot_chunk_framing(envelope.payload()).map_err(debug)?;
+                    body.extend_from_slice(chunk);
+                }
+                MessageType::SnapshotCommit => break,
+                other => return Err(format!("unexpected relog frame: {other:?}").into()),
+            }
+        }
+        let domains = wire::decode_snapshot_body(&body).map_err(debug)?;
+        let spatial = domains
+            .iter()
+            .find(|domain| domain.domain_id == STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY)
+            .ok_or("relog spatial snapshot")?;
+        let snapshot = decode_world_spatial_entities_snapshot_with_item_handles(spatial.payload)
+            .map_err(debug)?;
+        let handle = snapshot
+            .entities
+            .iter()
+            .find(|entity| entity.kind == EntityKind::Corpse && entity.entity.identity == corpse)
+            .and_then(|entity| match entity.detail {
+                EntityDetail::Object { item_handle, .. } => item_handle,
+                _ => None,
+            })
+            .ok_or("the same Rat corpse must have a handle in the relog snapshot")?;
+        let command_id = admitted.continuity.next_command_id;
+        let payload = encode_use_item_intent(handle);
+        let command = wire::encode_client_command(
+            admitted.continuity.connection_generation,
+            &wire::ClientCommandValue {
+                command_id,
+                command_type: wire::world_object::COMMAND_TYPE_USE_INTENT,
+                payload: &payload,
+            },
+        )
+        .map_err(debug)?;
+        client.write_u32(u32::try_from(command.len())?).await?;
+        client.write_all(&command).await?;
+        let mut committed = false;
+        loop {
+            let frame = read(&mut client).await?;
+            let envelope = wire::decode_wire_envelope(&frame).map_err(debug)?;
+            match envelope.message_type() {
+                MessageType::CommandResult => {
+                    let result = wire::decode_command_result(envelope.payload()).map_err(debug)?;
+                    assert_eq!(result.command_id, command_id);
+                    assert_eq!(
+                        (
+                            result.status,
+                            decode_use_result(result.payload).map_err(debug)?
+                        ),
+                        (CommandStatus::Accepted, UseDisposition::Committed),
+                    );
+                    committed = true;
+                }
+                MessageType::StateDelta if committed => {
+                    let delta = wire::decode_state_delta(envelope.payload()).map_err(debug)?;
+                    if delta.domain_id == STATE_DOMAIN_OPEN_CONTAINER {
+                        let opened = decode_open_container(delta.payload).map_err(debug)?;
+                        assert_eq!(opened.container_handle, Some(handle));
+                        return Ok(());
+                    }
+                }
+                MessageType::ProtocolError => return Err("relog USE closed the connection".into()),
+                _ => {}
+            }
+        }
+    };
+    let ((), result) = tokio::join!(serve, open);
+    result
 }

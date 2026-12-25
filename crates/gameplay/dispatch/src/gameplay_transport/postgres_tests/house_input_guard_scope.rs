@@ -20,6 +20,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 
 const MARKER_ONCE: &str = "house_input_marker_written_once_for_transfer_destination";
 const OLD_VIEWS: &str = "house_recovery_fences_old_vitals_and_cooldowns";
+const EXIVA_BUSY: &str = "house_input_holder_busy_refuses_add_name_once";
 const LOST_RECOVERY_ACK: &str = "house_recovery_fences_views_until_lost_commit_ack_is_reconciled";
 const INSTALL_BUSY: &str = "house_recovery_retries_a_busy_runtime_installation";
 const OLD_TRANSPORT: &str = "house_input_old_transport_refused_after_replacement";
@@ -37,6 +38,14 @@ fn house_input_old_transport_refused_after_replacement() -> TestResult {
 #[test]
 fn house_recovery_fences_old_vitals_and_cooldowns() -> TestResult {
     scenario(OLD_VIEWS)
+}
+
+#[test]
+fn house_input_holder_busy_refuses_add_name_once() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario(EXIVA_BUSY)
 }
 
 #[test]
@@ -76,18 +85,34 @@ async fn exercise(h: &Harness, name: &str) -> TestResult {
     owner.active_generation = controller.active();
     owner.movement_cells = (&cells).into();
     owner.evidence = &evidence.evidence;
-    let source =
+    let mut source =
         initialize_transfer_source(h, &owner, &deps, cells.scope().generation_digest).await?;
+    if name == EXIVA_BUSY {
+        use crate::gameplay_transport::capabilities::SelectedCapabilities;
+        use oteryn_protocol_oteryn::{
+            exiva::CAPABILITY_EXIVA_SETTINGS_V1, house_transfer::CAPABILITY_HOUSE_TRANSFER_V1,
+        };
+        source.continuity.selected_capabilities = SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[CAPABILITY_HOUSE_TRANSFER_V1, CAPABILITY_EXIVA_SETTINGS_V1],
+        )
+        .ok_or("house and Exiva capabilities")?;
+        check_busy_add_name(h, &owner, source).await?;
+    }
     let mut body = vec![8, 1, 18, HOUSE.len() as u8];
     body.extend_from_slice(HOUSE.as_bytes());
+    let command_id = source.continuity.next_command_id + u64::from(name == EXIVA_BUSY);
     let (destination, _) = owner
-        .house_transfer(source, 1, &body)
+        .house_transfer(source, command_id, &body)
         .await
         .into_result().map_err(|_| "house transfer")?;
     let destination = destination.ok_or("house transfer destination")?;
     assert_ne!(source.game_session_id, destination.game_session_id);
     assert_eq!(marker_count(h, destination.game_session_id).await?, 0);
 
+    if name == EXIVA_BUSY {
+        return check_busy_add_name(h, &owner, destination).await;
+    }
     if matches!(name, OLD_VIEWS | INSTALL_BUSY | LOST_RECOVERY_ACK) {
         return check_replaced_views(h, &owner, destination, name).await;
     }
@@ -96,6 +121,8 @@ async fn exercise(h: &Harness, name: &str) -> TestResult {
         owner: &owner,
         h,
         steps: Cell::new(0),
+        exiva_calls: Cell::new(0),
+        commands: Default::default(),
     };
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
@@ -165,9 +192,16 @@ struct Probe<'a, A> {
     owner: &'a A,
     h: &'a Harness,
     steps: Cell<usize>,
+    exiva_calls: Cell<usize>,
+    commands: crate::gameplay_transport::session_ingress::SessionCommands,
 }
 
 impl<A: FreshAdmissionAuthority> FreshAdmissionAuthority for Probe<'_, A> {
+    fn session_commands(
+        &self,
+    ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
+        Some(&self.commands)
+    }
     async fn admit(
         &self,
         _: FreshAdmissionAttempt<'_>,
@@ -191,6 +225,16 @@ impl<A: FreshAdmissionAuthority> FreshAdmissionAuthority for Probe<'_, A> {
         admitted: AdmittedSession,
     ) -> Result<(), crate::durability::DurabilityError> {
         self.owner.house_transfer_input(admitted).await
+    }
+
+    async fn exiva_settings(
+        &self,
+        admitted: AdmittedSession,
+        command_id: u64,
+        request: oteryn_protocol_oteryn::exiva::Request,
+    ) -> Option<Vec<u8>> {
+        self.exiva_calls.set(self.exiva_calls.get() + 1);
+        self.owner.exiva_settings(admitted, command_id, request).await
     }
 
     async fn paced_step(
@@ -464,5 +508,68 @@ async fn check_replaced_views(
     let (vitals, feed) = owner.observe_join_vitals(actor, replacement, true).await;
     assert!(vitals.is_some());
     assert!(feed.is_some());
+    Ok(())
+}
+
+async fn check_busy_add_name(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    use oteryn_protocol_oteryn::{COMMAND_BUSY_REFUSAL, exiva};
+    let probe = Probe {
+        owner,
+        h,
+        steps: Cell::new(0),
+        exiva_calls: Cell::new(0),
+        commands: Default::default(),
+    };
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async {
+        let end = serve_admitted(&mut server, admitted, &probe, IDLE_LIVENESS).await;
+        drop(server);
+        end
+    };
+    let commands = async {
+        read_message(&mut client, MessageType::SnapshotCommit).await?;
+        let add_name = encode_client_command(
+            admitted.continuity.connection_generation,
+            &ClientCommandValue {
+                command_id: admitted.continuity.next_command_id,
+                command_type: exiva::COMMAND_TYPE_EXIVA_SETTINGS,
+                payload: b"\x06Fixture Watcher",
+            },
+        )?;
+        let crate::durability::CheckoutOutcome::Acquired(pass) =
+            h.root.checkout_semantic_pass().checkout_outcome()
+        else {
+            return Err("semantic pass".into());
+        };
+        let mut held = Some(pass);
+        for status in [CommandStatus::Rejected, CommandStatus::DuplicateReplay] {
+            client.write_u32(add_name.len() as u32).await?;
+            client.write_all(&add_name).await?;
+            let frame = read_message(&mut client, MessageType::CommandResult).await?;
+            let result = decode_command_result(decode_wire_envelope(&frame)?.payload())?;
+            assert_eq!(result.command_id, admitted.continuity.next_command_id);
+            assert_eq!(result.status, status);
+            assert_eq!(result.payload, COMMAND_BUSY_REFUSAL);
+            if let Some(pass) = held.take() {
+                pass.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            }
+        }
+        assert_eq!(probe.exiva_calls.get(), 0);
+        client.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (end, ()) = tokio::time::timeout(Duration::from_secs(15), async {
+        tokio::try_join!(async { Ok(serving.await) }, commands)
+    })
+    .await??;
+    assert!(
+        matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
+        "{end:?}"
+    );
+    assert_eq!(probe.exiva_calls.get(), 0);
     Ok(())
 }

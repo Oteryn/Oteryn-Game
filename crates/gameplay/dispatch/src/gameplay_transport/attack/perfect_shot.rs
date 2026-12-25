@@ -68,7 +68,7 @@ mod tests {
 
                 for (key, max_range) in [
                     ("oteryn:item.tibia.i36668", 4),
-                    ("oteryn:item.tibia.i36669", 6),
+                    ("oteryn:item.tibia.i36669", 4),
                 ] {
                     let equipment = EquipmentSnapshot {
                         character: [1; 16],
@@ -77,6 +77,7 @@ mod tests {
                         revision: 1,
                         combat_mode: None,
                         items: vec![EquippedItem {
+                            wear: None,
                             tier: 0,
                             slot: 5,
                             item_instance_id: [5; 16],

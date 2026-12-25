@@ -78,10 +78,12 @@ pub(super) fn start(
         generation: current.ownership_generation,
         epoch,
     };
-    let pool = PgPoolOptions::new()
-        .max_connections(1)
-        .acquire_timeout(STORE_TIMEOUT)
-        .connect_lazy_with(root.chat_relay_connect_options()?);
+    let pool = root.slot_member().pool(
+        PgPoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(STORE_TIMEOUT),
+        root.chat_relay_connect_options()?,
+    );
     Some(Reporter(
         oteryn_task_supervisor::spawn_lifecycle_supervised(
             "recovery_locator_reporter",

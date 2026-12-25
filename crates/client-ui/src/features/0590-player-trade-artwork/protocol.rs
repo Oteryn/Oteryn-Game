@@ -14,6 +14,13 @@ pub fn apply_projection(panel: &mut PlayerTradePanel, state: &player_trade::Stat
     panel.feedback = None;
     if matches!(state.phase, 1..=3) {
         panel.partner = state.partner;
+        // A choice made for another partner must not be offered into this trade.
+        if panel
+            .offer
+            .is_some_and(|(partner, _)| Some(partner) != state.partner)
+        {
+            panel.offer = None;
+        }
     } else {
         panel.offer = None;
         panel.partner = None;
@@ -61,4 +68,27 @@ fn gap_0590_player_trade_artwork_retains_both_offers_and_contents() {
     apply_projection(&mut panel, &state);
     assert!(panel.show_requested);
     assert_eq!(panel.state.as_ref(), Some(&state));
+}
+
+#[cfg(test)]
+#[test]
+fn an_active_trade_drops_an_offer_chosen_for_another_partner() {
+    let entity = |id| super::EntityRef {
+        identity: [id; 16],
+        generation: 1,
+    };
+    let state = player_trade::State {
+        phase: 1,
+        partner: Some(entity(4)),
+        ..Default::default()
+    };
+    let mut panel = PlayerTradePanel {
+        offer: Some((entity(5), 1)),
+        ..Default::default()
+    };
+    apply_projection(&mut panel, &state);
+    assert_eq!(panel.offer, None);
+    panel.offer = Some((entity(4), 1));
+    apply_projection(&mut panel, &state);
+    assert_eq!(panel.offer, Some((entity(4), 1)));
 }

@@ -106,6 +106,11 @@ impl<S: SessionStream> Session<S> {
                     Some((_, revision)) => *revision = new_revision,
                     None => self.gated_revisions.push((domain_id, new_revision)),
                 }
+                if domain_id == cyclopedia_tracker::STATE_DOMAIN_CYCLOPEDIA_TRACKER {
+                    self.replay.cyclopedia_tracker_delta = Some(
+                        replay_capture::RawReplayDelta::from_wire(server_sequence, &delta),
+                    );
+                }
                 Ok(SessionEvent::GatedSnapshotReplaced(applied(
                     server_sequence,
                     base_revision,
@@ -479,6 +484,10 @@ impl<S: SessionStream> Session<S> {
                 self.inventory_npc_purchase_ids.clear();
                 if let Some(attribution) = delta.npc_purchase_attribution {
                     self.inventory_npc_purchase_ids.extend(attribution.command_ids());
+                    let delivered = &mut self.delivered_npc_purchases;
+                    delivered.extend_from_slice(&self.inventory_npc_purchase_ids);
+                    let excess = delivered.len().saturating_sub(MAX_DELIVERED_NPC_PURCHASES);
+                    delivered.drain(..excess);
                 }
                 self.inventory = Some(value.clone());
                 self.inventory_revision = new_revision;

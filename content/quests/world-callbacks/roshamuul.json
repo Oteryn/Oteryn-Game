@@ -1,0 +1,988 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/roshamuul-cross-traverse",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33536,
+            "y": 32504,
+            "floor": -5
+          },
+          "ordinal": 0,
+          "appearance": 19826
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33537,
+        "y": 32502,
+        "floor": -5
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/traverse",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/traverse": 0
+      },
+      "requires_world_admission": true,
+      "premium_required": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "completes": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/roshamuul_quest/actions_trough.lua:3-17",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/roshamuul-cross-wall",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33665,
+            "y": 32472,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 1866
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33675,
+        "y": 32305,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/wall",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/wall": 0
+      },
+      "requires_world_admission": true,
+      "premium_required": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "completes": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/roshamuul_quest/actions_resonance_chamber.lua:55-108",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/roshamuul-enter-chalk-cave",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33554,
+            "y": 32545,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 20328
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33554,
+        "y": 32537,
+        "floor": -8
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/chalk-cave",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/chalk-cave": 0
+      },
+      "requires_world_admission": true,
+      "premium_required": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "completes": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/roshamuul_quest/movements_lower_roshamuul.lua:17-43",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/roshamuul-gather-bone-1",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33666,
+            "y": 32472,
+            "floor": -7
+          },
+          "ordinal": 3,
+          "appearance": 20179
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/bone-site-1",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/roshamuul/bone",
+          "minimum": 0,
+          "maximum": 999999,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/bone-site-1": 0,
+        "oteryn:quest-progress/roshamuul/bone": 0
+      },
+      "requires_world_admission": true,
+      "premium_required": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "completes": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/roshamuul_quest/actions_bone.lua:9-31",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "item_reward": {
+        "item": "oteryn:item.tibia.i20055",
+        "count": 1,
+        "contents": []
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/roshamuul-gather-bone-2",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33662,
+            "y": 32470,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 20179
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/bone-site-2",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/roshamuul/bone",
+          "minimum": 0,
+          "maximum": 999999,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/bone-site-2": 0,
+        "oteryn:quest-progress/roshamuul/bone": 0
+      },
+      "requires_world_admission": true,
+      "premium_required": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "completes": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/roshamuul_quest/actions_bone.lua:9-31",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "item_reward": {
+        "item": "oteryn:item.tibia.i20055",
+        "count": 1,
+        "contents": []
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/roshamuul-gather-bone-3",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33658,
+            "y": 32481,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 20179
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/bone-site-3",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/roshamuul/bone",
+          "minimum": 0,
+          "maximum": 999999,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/bone-site-3": 0,
+        "oteryn:quest-progress/roshamuul/bone": 0
+      },
+      "requires_world_admission": true,
+      "premium_required": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "completes": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/roshamuul_quest/actions_bone.lua:9-31",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "item_reward": {
+        "item": "oteryn:item.tibia.i20055",
+        "count": 1,
+        "contents": []
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/roshamuul-gather-bone-4",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33677,
+            "y": 32476,
+            "floor": -7
+          },
+          "ordinal": 3,
+          "appearance": 20179
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/bone-site-4",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/roshamuul/bone",
+          "minimum": 0,
+          "maximum": 999999,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/bone-site-4": 0,
+        "oteryn:quest-progress/roshamuul/bone": 0
+      },
+      "requires_world_admission": true,
+      "premium_required": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "completes": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/roshamuul_quest/actions_bone.lua:9-31",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "item_reward": {
+        "item": "oteryn:item.tibia.i20055",
+        "count": 1,
+        "contents": []
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/roshamuul-gather-bone-5",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33658,
+            "y": 32462,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 20179
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/bone-site-5",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/roshamuul/bone",
+          "minimum": 0,
+          "maximum": 999999,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/bone-site-5": 0,
+        "oteryn:quest-progress/roshamuul/bone": 0
+      },
+      "requires_world_admission": true,
+      "premium_required": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "completes": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/roshamuul_quest/actions_bone.lua:9-31",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "item_reward": {
+        "item": "oteryn:item.tibia.i20055",
+        "count": 1,
+        "contents": []
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/roshamuul-gather-chalk",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33554,
+            "y": 32535,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 20125
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/chalk",
+          "minimum": 0,
+          "maximum": 999999,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i2873",
+        "count": 1,
+        "replacement": "oteryn:item.tibia.i20054",
+        "target_replacement": null,
+        "selected_instance": true,
+        "source_fluid_subtype": 0
+      },
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/chalk": 0
+      },
+      "requires_world_admission": true,
+      "premium_required": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "completes": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/roshamuul_quest/actions_chalk.lua:1-33",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "success_message": "You fill a bucket with fine chalk."
+    },
+    {
+      "key": "oteryn:quest-callback/roshamuul-gather-gravel-1",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33509,
+            "y": 32515,
+            "floor": -6
+          },
+          "ordinal": 1,
+          "appearance": 20135
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/gravel",
+          "minimum": 0,
+          "maximum": 999999,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i2873",
+        "count": 1,
+        "replacement": "oteryn:item.tibia.i20053",
+        "target_replacement": null,
+        "selected_instance": true,
+        "source_fluid_subtype": 0
+      },
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/gravel": 0
+      },
+      "requires_world_admission": true,
+      "premium_required": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "completes": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/roshamuul_quest/actions_gravel.lua:3-24",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "success_message": "You fill a bucket with fine gravel."
+    },
+    {
+      "key": "oteryn:quest-callback/roshamuul-gather-gravel-2",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33527,
+            "y": 32525,
+            "floor": -6
+          },
+          "ordinal": 3,
+          "appearance": 20135
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/gravel",
+          "minimum": 0,
+          "maximum": 999999,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i2873",
+        "count": 1,
+        "replacement": "oteryn:item.tibia.i20053",
+        "target_replacement": null,
+        "selected_instance": true,
+        "source_fluid_subtype": 0
+      },
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/gravel": 0
+      },
+      "requires_world_admission": true,
+      "premium_required": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "completes": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/roshamuul_quest/actions_gravel.lua:3-24",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "success_message": "You fill a bucket with fine gravel."
+    },
+    {
+      "key": "oteryn:quest-callback/roshamuul-gather-gravel-3",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33550,
+            "y": 32524,
+            "floor": -6
+          },
+          "ordinal": 2,
+          "appearance": 20135
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/gravel",
+          "minimum": 0,
+          "maximum": 999999,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i2873",
+        "count": 1,
+        "replacement": "oteryn:item.tibia.i20053",
+        "target_replacement": null,
+        "selected_instance": true,
+        "source_fluid_subtype": 0
+      },
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/gravel": 0
+      },
+      "requires_world_admission": true,
+      "premium_required": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "completes": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/roshamuul_quest/actions_gravel.lua:3-24",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "success_message": "You fill a bucket with fine gravel."
+    },
+    {
+      "key": "oteryn:quest-callback/roshamuul-handover-mortar",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33535,
+            "y": 32504,
+            "floor": -5
+          },
+          "ordinal": 0,
+          "appearance": 19531
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/deliveries",
+          "minimum": 0,
+          "maximum": 999999,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i20170",
+        "count": 1,
+        "replacement": "oteryn:item.tibia.i2873",
+        "target_replacement": null,
+        "selected_instance": true
+      },
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/deliveries": 0
+      },
+      "requires_world_admission": true,
+      "premium_required": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "completes": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/roshamuul_quest/actions_trough.lua:3-17",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "success_message": "You contribute a bucket of mortar.",
+      "effects": [
+        {
+          "position": {
+            "x": 33535,
+            "y": 32504,
+            "floor": -5
+          },
+          "effect": 10
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/roshamuul-leave-chalk-cave",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33554,
+            "y": 32537,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 4398
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33554,
+        "y": 32546,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/chalk-cave",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/chalk-cave": 0
+      },
+      "requires_world_admission": true,
+      "premium_required": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "completes": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/roshamuul_quest/movements_lower_roshamuul.lua:1-15",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/roshamuul-mark-plateau",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33650,
+            "y": 32526,
+            "floor": -5
+          },
+          "ordinal": 0,
+          "appearance": 4394
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/plateau-mark",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/roshamuul/deliveries",
+          "minimum": 5,
+          "maximum": 999999,
+          "set": 5,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/roshamuul/gravel",
+          "minimum": 10,
+          "maximum": 999999,
+          "set": 10,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/roshamuul/bone",
+          "minimum": 5,
+          "maximum": 999999,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i20054",
+        "count": 1,
+        "replacement": "oteryn:item.tibia.i2873",
+        "target_replacement": null,
+        "selected_instance": true
+      },
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/plateau-mark": 0
+      },
+      "requires_world_admission": true,
+      "premium_required": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "completes": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/roshamuul_quest/actions_chalk.lua:8-29",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "success_message": "You mark the way onto Silencer Plateau."
+    },
+    {
+      "key": "oteryn:quest-callback/roshamuul-resonance-chamber",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33650,
+            "y": 32527,
+            "floor": -5
+          },
+          "ordinal": 0,
+          "appearance": 4402
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/resonance",
+          "minimum": 0,
+          "maximum": 999999,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/roshamuul/plateau-mark",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i20201",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true
+      },
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/resonance": 0
+      },
+      "requires_world_admission": true,
+      "premium_required": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "completes": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/roshamuul_quest/actions_resonance_chamber.lua:1-24",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "success_message": "You sound the resonance chamber on Silencer Plateau."
+    },
+    {
+      "key": "oteryn:quest-callback/roshamuul-upper-passage",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33675,
+            "y": 32305,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 6375
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/complete",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/roshamuul/resonance",
+          "minimum": 1,
+          "maximum": 999999,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/roshamuul/wall",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/complete": 0
+      },
+      "requires_world_admission": true,
+      "premium_required": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "completes": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/roshamuul_quest/actions_resonance_chamber.lua:55-108",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "item_reward": {
+        "item": "oteryn:item.tibia.i20062",
+        "count": 1,
+        "contents": []
+      }
+    }
+  ]
+}

@@ -23,6 +23,7 @@ const SUDDEN_DEATH: &str = "oteryn:item.tibia.i3155";
 enum Case {
     ClientMint,
     Mint,
+    LocalObjectsLock,
     Heal,
     HealLevel,
     HealMagic,
@@ -97,6 +98,7 @@ impl Case {
         match self {
             Self::ClientMint
             | Self::Mint
+            | Self::LocalObjectsLock
             | Self::Heal
             | Self::HealLevel
             | Self::HealMagic
@@ -120,6 +122,11 @@ impl Case {
             Self::Premium => Some((3158, NotAvailable)),
         }
     }
+}
+
+#[test]
+fn world_item_cast_runtime_wait_leaves_the_durability_holder_ready() -> TestResult {
+    run_cases("world_item_cast_runtime_wait", &[Case::LocalObjectsLock])
 }
 
 #[test]
@@ -522,6 +529,17 @@ async fn run_fixture(h: &Harness, world: crate::foundation::WorldId, controller:
             .await,
         "source-map initialization before conjure"
     );
+    if matches!(case, Case::LocalObjectsLock) {
+        use crate::gameplay_transport::actor_spell::native_combat_cast::check_cast_owner_lock_wait;
+        let guard = owner.door.lock().await;
+        let response = check_cast_owner_lock_wait(
+            owner.root,
+            guard,
+            owner.cast_spell_completion(actor, session, 1, intent),
+        ).await?;
+        assert_eq!(response.ok_or("conjure response")?.disposition, SpellCastDisposition::Cast);
+        return Ok(());
+    }
     if matches!(case, Case::FailedSkullRead) {
         let intent = aggressive_conjure("Lightest Magic Missile")?;
         let before = owner
@@ -927,6 +945,34 @@ async fn verify_rune_use(
             identity: victim.actor.placement_identity(),
             generation: victim.generation,
         };
+        let use_under_held_lane = async || {
+            let lane = super::held_spell_lane_fixtures::HeldSpellLane::take(owner).await?;
+            let used = lane
+                .past_deadline(owner.use_rune(
+                    actor,
+                    command,
+                    UseIntent {
+                        use_with: Some(target),
+                        ..intent.clone()
+                    },
+                    Some(ItemKey::Instance(id(71))),
+                    true,
+                    false,
+                ))
+                .await?;
+            lane.release().await?;
+            TestResult::Ok(used)
+        };
+        // A rune which never reached its writer is answered and spends nothing. Without an
+        // answer the command stayed unknown and the player was disconnected.
+        assert_eq!(
+            use_under_held_lane().await?.map(|used| used.disposition),
+            Some(UseDisposition::Rejected)
+        );
+        assert_eq!(
+            (quantity(h, SUDDEN_DEATH).await?, receipt_count(h).await?),
+            (3, 0)
+        );
         assert_eq!(
             use_rune(command, target).await?.disposition,
             UseDisposition::Committed
@@ -943,13 +989,15 @@ async fn verify_rune_use(
         // Base power 150, level 50 and magic level 18 give 121..=189 death damage.
         assert_eq!(
             i64::try_from(damage)?,
-            reference_draw(owner, actor, session, command.command_id, 121, 189)?
+            reference_damage(owner, actor, session, command.command_id, 121, 189)?
         );
         assert_eq!(
             decoy_health,
             Some(500),
             "the other creature on the tile was untouched"
         );
+        // The paid rune is never refused: its result is still owed to this command.
+        assert!(use_under_held_lane().await?.is_none());
         assert_eq!(
             (quantity(h, SUDDEN_DEATH).await?, receipt_count(h).await?),
             (2, 1)
@@ -1023,7 +1071,7 @@ async fn verify_rune_use(
     // Level 50 and magic level 18 give truncated bounds 87 and 147 without overheal.
     assert_eq!(
         i64::from(healed.1.health - before.1.health),
-        reference_draw(owner, actor, session, command.command_id, 87, 147)?,
+        reference_draw(owner, actor, session, command.command_id, 0, (87, 147))?,
     );
     assert_eq!(
         (healed.1.mana, healed.1.soul),
@@ -1259,7 +1307,7 @@ async fn verify_framed_cast(
             // Crystal 201189f8 data/scripts/runes/sudden_death.lua:6-11,24-33.
             assert_eq!(
                 500 - i64::try_from(health)?,
-                reference_draw(owner, actor, session, first, 121, 189)?
+                reference_damage(owner, actor, session, first, 121, 189)?
             );
             assert_eq!(quantity(h, SUDDEN_DEATH).await?, 2);
             assert_eq!(after.1, before.1);
@@ -1268,7 +1316,7 @@ async fn verify_framed_cast(
             // Crystal 201189f8 data/scripts/runes/intense_healing_rune.lua:8-11,51-56.
             assert_eq!(
                 i64::from(after.1.health - before.1.health),
-                reference_draw(owner, actor, session, first, 87, 147)?,
+                reference_draw(owner, actor, session, first, 0, (87, 147))?,
             );
             assert_eq!((after.1.mana, after.1.soul), (before.1.mana, before.1.soul));
             assert_eq!(quantity(h, HEALING_RUNE).await?, 0);
@@ -1444,8 +1492,8 @@ fn reference_draw(
     actor: crate::foundation::ExactActorRef,
     session: crate::foundation::GameSessionId,
     command: u64,
-    minimum: i64,
-    maximum: i64,
+    ordinal: u64,
+    (minimum, maximum): (i64, i64),
 ) -> TestResult<i64> {
     use crate::gameplay_transport::actor_spell::native_combat_cast::cast_occurrence_bytes;
     use oteryn_simulation_determinism::{
@@ -1461,8 +1509,28 @@ fn reference_draw(
     let occurrence =
         DecisionOccurrenceId::from_bytes(cast_occurrence_bytes(actor, session, command));
     let sample =
-        deterministic_decision_u64(&stream, occurrence, "spell.cast.draw", 0).map_err(debug)?;
+        deterministic_decision_u64(&stream, occurrence, "spell.cast.draw", ordinal)
+            .map_err(debug)?;
     Ok(crate::spell::uniform_draw(sample, minimum, maximum))
+}
+
+/// A damage cast draws its magnitude first and its critical roll second. The caster wears no
+/// offence, so only the intrinsic 5% chance of 10% extra damage applies; which casts reach it
+/// follows the content digest.
+fn reference_damage(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+    command: u64,
+    minimum: i64,
+    maximum: i64,
+) -> TestResult<i64> {
+    let raw = reference_draw(owner, actor, session, command, 0, (minimum, maximum))?;
+    let roll = reference_draw(owner, actor, session, command, 1, (1, 10_000))?;
+    Ok(i64::from(
+        oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence::default()
+            .critical(u32::try_from(raw)?, u64::try_from(roll)?),
+    ))
 }
 
 async fn receipt_count(h: &Harness) -> TestResult<i64> {

@@ -29,9 +29,6 @@ pub(super) async fn pair(
     client: &mut oteryn_dev_client::DevClientSession,
     clients: &SeamClients<'_>,
 ) -> TestResult<()> {
-    use oteryn_dev_client::{
-        client_runtime::player_trade as runtime, client_ui::player_trade as ui,
-    };
     let Some(item) = client
         .inventory()
         .and_then(|inventory| inventory.entries.first())
@@ -49,7 +46,7 @@ pub(super) async fn pair(
         .copied()
     else {
         let (result, logout, attempts, busy_timed_out) =
-            client_world::logout_retrying_busy(&mut partner).await?;
+            client_world::fixture_logout_retrying_busy(&mut partner).await?;
         if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
             return Err(format!("trade partner logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
         }
@@ -57,6 +54,25 @@ pub(super) async fn pair(
             "mechanic=player_trade skipped=second_platform_created_character_has_no_carried_offer_item source=crates/gameplay/dispatch/src/gameplay_transport/item_ref_admission.rs:373",
         );
         return Ok(());
+    };
+    // The partner is logged out whatever the exchange returns.
+    let exchanged = exchange(client, &mut partner, item, counter).await;
+    let (result, logout, attempts, busy_timed_out) =
+        client_world::fixture_logout_retrying_busy(&mut partner).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("trade partner logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}; exchange={exchanged:?}").into());
+    }
+    exchanged
+}
+
+async fn exchange(
+    client: &mut oteryn_dev_client::DevClientSession,
+    partner: &mut oteryn_dev_client::DevClientSession,
+    item: oteryn_protocol_oteryn::item_view::ItemEntry,
+    counter: oteryn_protocol_oteryn::item_view::ItemEntry,
+) -> TestResult<()> {
+    use oteryn_dev_client::{
+        client_runtime::player_trade as runtime, client_ui::player_trade as ui,
     };
     let own = client
         .world_entities()
@@ -103,7 +119,11 @@ pub(super) async fn pair(
     }
     ui::apply_result(&mut panel, &reply);
     // Each peer consumes the other writer's unsolicited state before sending its next command.
-    partner.session_mut().read_gated_delta(26, 1).await?;
+    tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        partner.session_mut().read_gated_delta(26, 1),
+    )
+    .await??;
     let command = ui::request(
         &mut other_panel,
         ui::Intent::Offer {
@@ -117,7 +137,11 @@ pub(super) async fn pair(
         return Err(format!("trade counter: {:?} reply={reply:?}", reply.result).into());
     }
     ui::apply_result(&mut other_panel, &reply);
-    let delta = client.session_mut().read_gated_delta(26, 1).await?;
+    let delta = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        client.session_mut().read_gated_delta(26, 1),
+    )
+    .await??;
     panel.state = Some(
         decode_trade_update(&delta.payload, client.selected_capabilities())
             .map_err(|error| format!("trade update: {error:?}"))?,
@@ -128,7 +152,11 @@ pub(super) async fn pair(
         return Err(format!("trade accept: {:?} reply={reply:?}", reply.result).into());
     }
     ui::apply_result(&mut panel, &reply);
-    let delta = partner.session_mut().read_gated_delta(26, 1).await?;
+    let delta = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        partner.session_mut().read_gated_delta(26, 1),
+    )
+    .await??;
     other_panel.state = Some(
         decode_trade_update(&delta.payload, partner.selected_capabilities())
             .map_err(|error| format!("trade counter update: {error:?}"))?,
@@ -141,36 +169,69 @@ pub(super) async fn pair(
     }
     ui::apply_result(&mut other_panel, &reply);
     // The initiator receives the completion state and both receive inventory deltas.
-    client.session_mut().read_gated_delta(26, 1).await?;
+    tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        client.session_mut().read_gated_delta(26, 1),
+    )
+    .await??;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     while client.inventory() == Some(&before) || partner.inventory() == Some(&counter_before) {
         if tokio::time::Instant::now() >= deadline {
-            return Err("completed trade did not change both inventories".into());
+            let unchanged = [
+                ("own", client.inventory(), &before),
+                ("partner", partner.inventory(), &counter_before),
+            ]
+            .into_iter()
+            .filter(|(_, now, was)| *now == Some(*was))
+            .map(|(side, _, was)| format!("{side}={was:?}"))
+            .collect::<Vec<_>>()
+            .join("; ");
+            return Err(format!(
+                "completed trade did not change both inventories; unchanged: {unchanged}"
+            )
+            .into());
         }
         client.service_liveness(Duration::from_millis(20)).await?;
         partner.service_liveness(Duration::from_millis(20)).await?;
     }
-    if client.inventory().is_none_or(|inventory| {
-        !inventory
+    // Exact units per definition: both offers can name the same one, so presence proves nothing.
+    let units = |inventory: &oteryn_dev_client::CharacterInventory,
+                 of: &oteryn_protocol_oteryn::item_view::ItemEntry|
+     -> u64 {
+        inventory
             .entries
             .iter()
-            .any(|entry| entry.item_definition_ref == counter.item_definition_ref)
-    }) || partner.inventory().is_none_or(|inventory| {
-        !inventory
-            .entries
-            .iter()
-            .any(|entry| entry.item_definition_ref == item.item_definition_ref)
-    }) {
-        return Err("completed trade inventories lack exchanged definitions".into());
+            .filter(|entry| entry.item_definition_ref == of.item_definition_ref)
+            .map(|entry| u64::from(entry.count.get()))
+            .sum()
+    };
+    let after = client.inventory().ok_or("trade own inventory after")?;
+    let counter_after = partner.inventory().ok_or("trade counter inventory after")?;
+    for (side, was, is, given, taken) in [
+        ("own", &before, after, &item, &counter),
+        ("partner", &counter_before, counter_after, &counter, &item),
+    ] {
+        for of in [given, taken] {
+            let mut expected = units(was, of);
+            if of.item_definition_ref == given.item_definition_ref {
+                expected = expected.saturating_sub(u64::from(given.count.get()));
+            }
+            if of.item_definition_ref == taken.item_definition_ref {
+                expected += u64::from(taken.count.get());
+            }
+            if units(is, of) != expected {
+                return Err(format!(
+                    "completed trade {side} units of {} are {}, expected {expected}",
+                    of.item_definition_ref,
+                    units(is, of)
+                )
+                .into());
+            }
+        }
     }
     evidence(
         "mechanic=player_trade completion=committed both_inventories=changed exchanged_definitions=present",
     );
-    let (result, logout, attempts, busy_timed_out) =
-        client_world::logout_retrying_busy(&mut partner).await?;
-    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("trade partner logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
-    }
     Ok(())
 }
 

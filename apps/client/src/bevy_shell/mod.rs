@@ -250,6 +250,7 @@ fn build_app(options: Options, owner: HostOwner, plugins: bevy::app::PluginGroup
     health_circle::install(&mut app);
     hints::install(&mut app);
     login::install(&mut app);
+    scene::smooth::install(&mut app);
     text_messages::install(&mut app);
     updater::install(&mut app, Some(options.ui_assets.clone()));
     window_drag::install(&mut app);

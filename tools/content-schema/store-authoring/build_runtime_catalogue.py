@@ -90,6 +90,13 @@ CHARACTER_SERVICES = (
 )
 
 
+# Crystal 201189f8, gamestore.lua:6536.
+PREY_WILDCARD_PACKS = ((5, 25), (20, 100))
+
+# Crystal gamestore/init.lua ExpBoostValues, with the offer from gamestore.lua:6485.
+XP_BOOST_PRICES = (30, 45, 90, 180, 360)
+
+
 def with_character_services(catalogue: dict) -> dict:
     services = [
         {
@@ -103,6 +110,30 @@ def with_character_services(catalogue: dict) -> dict:
         }
         for key, title, price, order, line in CHARACTER_SERVICES
     ]
+    services.extend(
+        {
+            "key": f"store:prey-wildcards-{count}",
+            "category": "extras.useful-things",
+            "title": f"{count} Prey Wildcards",
+            "price": price,
+            "currency": "TIBIA_COIN",
+            "source_line": 6536,
+            "service": {"kind": "prey_wildcards", "count": count},
+        }
+        for count, price in PREY_WILDCARD_PACKS
+    )
+    services.extend(
+        {
+            "key": f"store:xp-boost-{tier}",
+            "category": "boosts",
+            "title": "XP Boost",
+            "price": price,
+            "currency": "TIBIA_COIN",
+            "source_line": 6485,
+            "service": {"kind": "xp_boost", "tier": tier},
+        }
+        for tier, price in enumerate(XP_BOOST_PRICES, start=1)
+    )
     keys = {row["key"] for row in services}
     offers = [row for row in catalogue["offers"] if row["key"] not in keys]
     return catalogue | {"offers": sorted(offers + services, key=lambda row: row["key"])}
@@ -323,7 +354,7 @@ def platform_catalogue(catalogue: dict, platform_base: dict | None = None) -> by
     )
     offers = []
     for row in current_offers:
-        kind = "COSMETIC"
+        kind = "SERVICE"
         product = "character_service"
         revision = "1"
         grant = row.get("unlock_key", row["key"])
@@ -334,6 +365,7 @@ def platform_catalogue(catalogue: dict, platform_base: dict | None = None) -> by
             revision = item["revision"].removeprefix("definition-r")
         elif preview := row.get("preview"):
             if preview["kind"] in (2, 3):
+                kind = "COSMETIC"
                 product = "outfit_unlock" if preview["kind"] == 2 else "mount_unlock"
         offers.append(
             {
@@ -413,7 +445,9 @@ def check(platform_base: dict | None = None) -> list[str]:
             "value": weights[item_id],
         }:
             errors.append(f"{item_id}: native converter weight differs from Crystal")
-    service_keys = {key for key, *_ in CHARACTER_SERVICES}
+    service_keys = {
+        row["key"] for row in with_character_services({"offers": []})["offers"]
+    }
     for offer in catalogue["offers"]:
         if offer["key"] in service_keys:
             continue  # Exact positive prices and coin class were checked against source above.

@@ -86,7 +86,7 @@ fn project(
     let partner_name = panel
         .as_ref()
         .filter(|p| visible(p))
-        .and_then(|p| p.partner)
+        .and_then(|p| oteryn_client_ui::player_trade::picker::active_partner(p).or(p.partner))
         .and_then(|partner| owner.play.as_ref()?.link.trade_partner_name(partner));
     if partner_name == state.partner_name
         && generation == state.generation

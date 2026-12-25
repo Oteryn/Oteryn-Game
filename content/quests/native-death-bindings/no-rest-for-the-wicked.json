@@ -1,0 +1,244 @@
+{
+  "schema": 1,
+  "runtime_enabled": true,
+  "quest": "oteryn:quest.no_rest_for_the_wicked_quest",
+  "scope": {
+    "note": "The tenth-win transition comes before the increment, so a ninth win cannot advance both. The first-clear changes follow the hard count and use the durable stage of the same death; door progress never regresses."
+  },
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/hard_kills",
+      "initial": 0,
+      "min": 0,
+      "max": 10
+    }
+  ],
+  "rules": [
+    {
+      "creature": "oteryn:creature.arbaziloth",
+      "transition": "oteryn:quest-transition/native/no_rest_for_the_wicked/first_clear",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/kill_arbaziloth/questline",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 2
+          },
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/forgemaster_door/questline",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 1
+          },
+          "set": 1
+        }
+      ],
+      "room": null,
+      "define_transition": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:arbaziloth_death.lua:27-39"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.arbaziloth",
+      "transition": "oteryn:quest-transition/native/no_rest_for_the_wicked/first_clear_with_door_progress",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/kill_arbaziloth/questline",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 2
+          },
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/forgemaster_door/questline",
+          "default": 0,
+          "from": {
+            "kind": "ge",
+            "value": 1
+          },
+          "add": 0
+        }
+      ],
+      "room": null,
+      "define_transition": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:arbaziloth_death.lua:27-39"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.arbaziloth",
+      "transition": "oteryn:quest-transition/native/no_rest_for_the_wicked/start_questlog",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/questlog",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 1
+          },
+          "set": 1
+        }
+      ],
+      "room": null,
+      "define_transition": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:arbaziloth_death.lua:27-39"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.enraged_arbaziloth",
+      "transition": "oteryn:quest-transition/native/no_rest_for_the_wicked/hard_unlock",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/hard_kills",
+          "default": 0,
+          "from": {
+            "kind": "eq",
+            "value": 9
+          },
+          "set": 10
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/forgemaster_door/questline",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 2
+          },
+          "set": 2
+        }
+      ],
+      "room": null,
+      "define_transition": true,
+      "epoch_tracks": [
+        "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/forgemaster_door/questline"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:arbaziloth_death.lua:45-55"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.enraged_arbaziloth",
+      "transition": "oteryn:quest-transition/native/no_rest_for_the_wicked/hard_increment",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/hard_kills",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 9
+          },
+          "add": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/forgemaster_door/questline",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 2
+          },
+          "add": 0
+        }
+      ],
+      "room": null,
+      "define_transition": true,
+      "epoch_tracks": [
+        "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/forgemaster_door/questline"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:arbaziloth_death.lua:45-55"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.enraged_arbaziloth",
+      "transition": "oteryn:quest-transition/native/no_rest_for_the_wicked/hard_first_clear",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/kill_arbaziloth/questline",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 2
+          },
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/forgemaster_door/questline",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 1
+          },
+          "set": 1
+        }
+      ],
+      "room": null,
+      "define_transition": true,
+      "epoch_tracks": [
+        "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/kill_arbaziloth/questline"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:arbaziloth_death.lua:27-39"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.enraged_arbaziloth",
+      "transition": "oteryn:quest-transition/native/no_rest_for_the_wicked/hard_first_clear_with_door_progress",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/kill_arbaziloth/questline",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 2
+          },
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/forgemaster_door/questline",
+          "default": 0,
+          "from": {
+            "kind": "ge",
+            "value": 1
+          },
+          "add": 0
+        }
+      ],
+      "room": null,
+      "define_transition": true,
+      "epoch_tracks": [
+        "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/kill_arbaziloth/questline"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:arbaziloth_death.lua:27-39"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.enraged_arbaziloth",
+      "transition": "oteryn:quest-transition/native/no_rest_for_the_wicked/hard_start_questlog",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/questlog",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 1
+          },
+          "set": 1
+        }
+      ],
+      "room": null,
+      "define_transition": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:arbaziloth_death.lua:27-39"
+      ]
+    }
+  ]
+}

@@ -187,7 +187,7 @@ fn finish(
     for (category, entity) in widgets.categories.iter().enumerate() {
         commands.entity(*entity).remove::<Checked>();
         if usize::from(panel.bug.category) == category {
-            commands.entity(*entity).insert(Checked);
+            commands.entity(*entity).try_insert(Checked);
         }
         disabled(&mut commands, *entity, panel.pending || !panel.selected);
     }
@@ -220,7 +220,7 @@ fn finish(
 }
 fn disabled(commands: &mut Commands, entity: Entity, value: bool) {
     if value {
-        commands.entity(entity).insert(InteractionDisabled);
+        commands.entity(entity).try_insert(InteractionDisabled);
     } else {
         commands.entity(entity).remove::<InteractionDisabled>();
     }
@@ -362,7 +362,7 @@ fn build(commands: &mut Commands, skins: &Skins, generation: u64, model: &Panel)
 fn label(commands: &mut Commands, skins: &Skins, parent: Entity, text: &str) -> Entity {
     let entity = commands
         .spawn(source::text(text, source::font(skins.font.clone(), false)))
-        .insert((
+        .try_insert((
             TextLayout::default(),
             Node {
                 width: percent(100.),

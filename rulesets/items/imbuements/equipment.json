@@ -6898,7 +6898,7 @@
       },
       "evidence_status": "COMMUNITY_CORROBORATED",
       "identity_evidence": {
-        "canonical_definition_sha256": "7c21aaa62973b7bdc53ac05c0a11ad2c0d99d03fc7894308cf621dfbf1c8ace4",
+        "canonical_definition_sha256": "21cda0a4ae9cd498ac924604fc3c3fe43828f4acfb2198f5cac0720990aadeac",
         "canonical_name": "beastslayer axe",
         "canonical_path": "content/items/definitions/items-20000-20499.json",
         "wiki_observations": [
@@ -15074,7 +15074,7 @@
       },
       "evidence_status": "COMMUNITY_CORROBORATED",
       "identity_evidence": {
-        "canonical_definition_sha256": "ba4fffb01d571cb5eb0728addfe0b1f485cd388040ed0d4dc7bd497f9dc5f440",
+        "canonical_definition_sha256": "b85f63f75a2040b52ceaf08fc43babcaf9f9fa6cb00c3535e61d64599f87a233",
         "canonical_name": "haunted blade",
         "canonical_path": "content/items/definitions/items-31000-31499.json",
         "wiki_observations": [
@@ -15437,7 +15437,7 @@
       },
       "evidence_status": "COMMUNITY_CORROBORATED",
       "identity_evidence": {
-        "canonical_definition_sha256": "f90b8001bd911c715a8151db576d27c642200eda1520c730e46a21ff374be640",
+        "canonical_definition_sha256": "4aa08e9eb111867ed83f23d52bafa7bcf4936398732cf6a7639450c793b3027c",
         "canonical_name": "butcher's axe",
         "canonical_path": "content/items/definitions/items-31000-31499.json",
         "wiki_observations": [
@@ -16284,7 +16284,7 @@
       },
       "evidence_status": "COMMUNITY_CORROBORATED",
       "identity_evidence": {
-        "canonical_definition_sha256": "6b7126bab5c3911a4d6d41d2cd46b23dba024d0e7eb17544839110dcafe973f0",
+        "canonical_definition_sha256": "93b2cffca4eb0653246c057e91c2f72d250e75839b07c4e511fd80b4d989f641",
         "canonical_name": "onyx flail",
         "canonical_path": "content/items/definitions/items-31000-31499.json",
         "wiki_observations": [
@@ -17615,7 +17615,7 @@
       },
       "evidence_status": "COMMUNITY_CORROBORATED",
       "identity_evidence": {
-        "canonical_definition_sha256": "9bb7ac0ff332415544ec3e37e8dbd1bef1a03efa5acb8f2e6e9234ab292117fd",
+        "canonical_definition_sha256": "94a19baf3413b8c73ec8d0a47528a48a26a1a08121334d92741554a64c00b4fe",
         "canonical_name": "shadow sceptre",
         "canonical_path": "content/items/definitions/items-31000-31499.json",
         "wiki_observations": [
@@ -17736,7 +17736,7 @@
       },
       "evidence_status": "COMMUNITY_CORROBORATED",
       "identity_evidence": {
-        "canonical_definition_sha256": "8a7b3e3e34d4e288abe56c4cd957b117ae9af0cad007913ea2e47cf7d03f2f4c",
+        "canonical_definition_sha256": "b3f82653ccd65f9d0de1df694484830bda6b704bed6895418ae7c0de027b5eb6",
         "canonical_name": "spiked squelcher",
         "canonical_path": "content/items/definitions/items-31000-31499.json",
         "wiki_observations": [
@@ -20153,7 +20153,7 @@
       },
       "evidence_status": "COMMUNITY_CORROBORATED",
       "identity_evidence": {
-        "canonical_definition_sha256": "6267896bebc9319cbfefb0f847575fd3718dd1455adde6db48068bfe7521d57a",
+        "canonical_definition_sha256": "0ccc5ddf845cfa033be578a18f3bb04fe5ed729e8f27343fa74bf2a758ecb197",
         "canonical_name": "underworld rod",
         "canonical_path": "content/items/definitions/items-32000-32499.json",
         "wiki_observations": [
@@ -20381,7 +20381,7 @@
       },
       "evidence_status": "COMMUNITY_CORROBORATED",
       "identity_evidence": {
-        "canonical_definition_sha256": "f2c8cef64bf2632647285b37e76444dfacdfb6f30c557de7fe7c5d0e27b6b2b0",
+        "canonical_definition_sha256": "cf4189a2a1c15898ee95378ea816109893eee1d3d59167dd83ab380a6287fd24",
         "canonical_name": "wand of starstorm",
         "canonical_path": "content/items/definitions/items-32000-32499.json",
         "wiki_observations": [
@@ -24359,7 +24359,7 @@
       },
       "evidence_status": "COMMUNITY_CORROBORATED",
       "identity_evidence": {
-        "canonical_definition_sha256": "7e065904d6b10bf003bf4354b742497ca0b59b13e3e576bbdd096b4c82cb0627",
+        "canonical_definition_sha256": "cc590d3c06ceb7822fff338aac5c43c5b59b1ead364d1bc861e81a7642ea6352",
         "canonical_name": "traditional sai",
         "canonical_path": "content/items/definitions/items-00000-00499.json",
         "wiki_observations": [
@@ -50598,7 +50598,7 @@
       },
       "evidence_status": "COMMUNITY_SINGLE_SOURCE",
       "identity_evidence": {
-        "canonical_definition_sha256": "7b54887d06b3a8d306bd521166151e882301248ef0256e431a7a09a57ac83588",
+        "canonical_definition_sha256": "381d368039977ed1bd60ac730a05804aeb32c79490e9ad7768da9b91bb84b16d",
         "canonical_name": "lilypad backpack",
         "canonical_path": "content/items/definitions/items-24500-24999.json",
         "wiki_observations": [

@@ -42,8 +42,10 @@ unknown fields, and at most **192 bytes**.
 | 14 | Assign/clear unwanted creature | slot 0..4 | canonical race or empty |
 | 15 | Unlock next preferred/unwanted list slot | 0 | empty |
 | 16 | Buy task-shop offer | offered zero-based index | empty |
-| 17 | Buy Bounty Talisman | 0 | empty |
-| 18 | Upgrade talisman | path 0..3 | empty |
+| 17 | Retired talisman purchase; refused | 0 | empty |
+| 18 | Upgrade talisman using Bounty Points | path 0..3 | empty |
+
+Jewellers sell Bounty Talismans for 5,000 gold through ordinary NPC trade.
 
 A syntactically legal index is not purchase or selection authority. The durable
 owner checks the actual generated board, enabled offers, current resources,
@@ -99,7 +101,7 @@ Refused commands do not spend currency or consume items.
 | 9 | Invalid server random draw |
 | 10 | Insufficient qualified creature or delivery catalogue |
 | 11 | Checked rule arithmetic overflow |
-| 12 | Retired legacy select/claim action |
+| 12 | Retired Task Board action |
 | 13 | Insufficient deliverable items |
 | 14 | Existing gold owner refused insufficient funds |
 | 15 | Item or decoration-kit delivery is unavailable |
@@ -233,8 +235,8 @@ Capability **578** requires 72. Command **6319** takes only full action **20**
 Crystal `201189f8` `src/io/iobountytasks.cpp:353–376` grants one token and
 refuses a claim at the token cap before testing the deadline. Oteryn allows
 one successful claim per Character and World per committed reset day. Its
-calendar follows the World reset owner's 06:00 Europe/Berlin boundary,
-including daylight saving time. The durable board, command receipt, and token
+calendar follows the World reset owner's 10:00 Europe/Berlin Server Save
+boundary (owner decision, 2026-12-15), including daylight saving time. The durable board, command receipt, and token
 ledger update in the same fenced transaction. A capped balance yields refusal 6
 and leaves the day's claim available if the player spends a token. Replaying
 the same command returns its original response. The November 25 release adjustment makes this the sole daily token claim. The Daily Reward wall does not issue tokens or consume board eligibility.

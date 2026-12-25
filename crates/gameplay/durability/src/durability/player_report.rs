@@ -38,7 +38,7 @@ fn canonical(request: &PlayerReportRequest, position: PlayerReportPosition) -> V
     })
 }
 
-fn reply(result: &Value) -> Result<PlayerReportReply> {
+pub(super) fn reply(result: &Value) -> Result<PlayerReportReply> {
     let field = |name| {
         result
             .get(name)
@@ -116,7 +116,8 @@ impl DurabilityRoot {
             "connection":fence.connection_generation.get().to_string(),"lease":fence.character_lease_generation.to_string(),"scope_generation":fence.scope_ownership_generation.get().to_string(),
             "node":uuid(fact.node_id().as_bytes()),"node_revision":fact.registration_revision().to_string()});
         let result = self
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

@@ -152,9 +152,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         content: &DailyRewardContent,
     ) -> bool {
         use crate::map::view::MapFacts;
+        if self.states.spell_states.lock().await.is_dead(actor) {
+            return false;
+        }
         let mut runtime = self.runtime.lock().await;
         if runtime.player_control_facts(actor, session).is_err()
-            || self.states.spell_states.lock().await.is_dead(actor)
             || super::item_ref_admission::pinned_index(&runtime, self.active_generation).is_none()
         {
             return false;
@@ -286,7 +288,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             command.game_session_id,
             CommandId::new(command.command_id).ok()?,
         );
-        let _permit = self.optional_spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         let remote = matches!(
             kind,
             wire::COMMAND_TYPE_DAILY_REWARD_REMOTE_CLAIM
@@ -326,22 +328,50 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .get(&command.game_session_id)
             .map(|(_, generation)| *generation)
             == Some(fence.connection_generation.get());
-        let view = match self
-            .root
-            .read_daily_reward_view(self.character, self.holder, fence, command_ref)
-            .await
-        {
-            Ok(view) => view,
-            Err(_) if remote_query => return None,
-            Err(_) => return refusal(5),
+        let shrine_required = kind == wire::COMMAND_TYPE_DAILY_REWARD_CLAIM
+            && (!opened || !reachable);
+        let query = matches!(
+            kind,
+            wire::COMMAND_TYPE_DAILY_REWARD_QUERY | wire::COMMAND_TYPE_DAILY_REWARD_REMOTE_QUERY
+        );
+        // A wall query writes nothing and has no earlier view to fall back on: it waits for a
+        // busy holder longer than one command window, without the lane other casts need.
+        let permit = (!query).then_some(permit);
+        let budget = if query {
+            super::AdmissionRetryBudget::for_initial_read(self.root)
+        } else {
+            super::AdmissionRetryBudget::for_command(self.root)
+        };
+        let view = loop {
+            match self
+                .root
+                .read_daily_reward_view(self.character, self.holder, fence, command_ref)
+                .await
+            {
+                Ok(view) => break view,
+                Err(error) => {
+                    super::operator_event(&format!(
+                        "event=daily_reward_refused phase=reward_view error={error:?} command_id={}",
+                        command.command_id,
+                    ));
+                    let transient = matches!(&error, DailyRewardClaimError::Durability(error)
+                        if super::transient_preparation(error));
+                    // The unopened shrine cannot grant a reward. Keep typed
+                    // authority/receipt outcomes when the durable view is readable.
+                    if shrine_required && transient {
+                        return refusal(4);
+                    }
+                    if transient && budget.retries_unavailable(super::AdmissionRefusal::Unavailable).await {
+                        continue;
+                    }
+                    return if remote_query { None } else { refusal(5) };
+                }
+            }
         };
         self.states
             .resting_areas
             .install(command.game_session_id, actor, view.streak);
-        if matches!(
-            kind,
-            wire::COMMAND_TYPE_DAILY_REWARD_QUERY | wire::COMMAND_TYPE_DAILY_REWARD_REMOTE_QUERY
-        ) {
+        if query {
             let wall = wire::DailyRewardWall {
                 lane_day: view.lane_day,
                 streak: view.streak,
@@ -394,7 +424,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 6
             });
         }
-        if !remote && (!opened || !reachable) {
+        if shrine_required {
             return refusal(4);
         }
         {
@@ -418,7 +448,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ..fence
             })
             .unwrap_or(fence);
-        match self
+        // The claim may complete a quest step and advance the root revision.
+        let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
+        let claimed = self
             .root
             .commit_daily_reward_claim(
                 self.character,
@@ -428,9 +460,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 plan,
                 &super::spell_premium_coordinator::DailyRewardPremium(self.premium_coordinator),
             )
-            .await
-        {
+            .await;
+        slot.observe_committed_action();
+        drop(slot);
+        match claimed {
             Ok(DailyRewardClaimOutcome::Committed(receipt)) => {
+                drop(permit);
+                Box::pin(self.refresh_quest_session(command.game_session_id, false)).await;
                 self.states.resting_areas.install(
                     command.game_session_id,
                     actor,

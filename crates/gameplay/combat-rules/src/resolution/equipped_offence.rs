@@ -29,6 +29,9 @@ pub struct EquippedOffence {
     pub armor_tier: u8,
     pub legs_tier: u8,
     pub boots_tier: u8,
+    /// Transient schedule and attacker-position decision for the current swing.
+    pub exaltation_overload: bool,
+    pub onslaught_bonus: u16,
     pub reflect_percent: u64,
     /// Physical reflection points; other elements receive only reflectpercentall.
     pub reflect_flat: u32,
@@ -109,17 +112,28 @@ impl EquippedOffence {
     /// Boots amplify the fatal chance, not critical chance or base damage. Roll 0..=9999.
     #[must_use]
     pub fn fatal(&self, damage: u32, roll: u64) -> u32 {
-        if self.weapon_tier == 0 {
+        if roll.saturating_mul(10_000) >= self.fatal_chance(self.onslaught_bonus) {
             return damage;
         }
-        let weapon = u64::from(self.weapon_tier.min(10));
-        let base = 5 * weapon * weapon + 40 * weapon + 5;
-        if roll.saturating_mul(10_000) >= base * (10_000 + self.tier_amplification_bps()) {
-            return damage;
-        }
-        // The signed source uses round; magnitude is positive here.
         damage
             .saturating_add(u32::try_from((u64::from(damage) * 60 + 50) / 100).unwrap_or(u32::MAX))
+    }
+
+    pub fn fatal_chance(&self, bonus: u16) -> u64 {
+        let weapon = u64::from(self.weapon_tier.min(10));
+        let mut base = if weapon == 0 {
+            0
+        } else {
+            5 * weapon * weapon + 40 * weapon + 5
+        };
+        let mut amplification = self.tier_amplification_bps();
+        if self.exaltation_overload {
+            base += 105;
+            if self.boots_tier > 0 {
+                amplification += 525;
+            }
+        }
+        (base * (10_000 + amplification) + u64::from(bonus) * 10_000).min(100_000_000)
     }
 
     /// Crystal player.cpp:10424-10443 adds Wheel thousandths of a percentage point
@@ -133,21 +147,36 @@ impl EquippedOffence {
                 < amplified.saturating_add(wheel_momentum_milli.saturating_mul(1_000))
     }
 
-    /// Crystal player.cpp truncates the fully amplified Ruse chance to permyriad.
+    /// Compare the documented Ruse rate, including worn boots, with a uniform
+    /// decision over the full u64 range. Keep fractional basis points after amplification.
     #[must_use]
-    pub fn ruse_succeeds(&self, roll: u64) -> bool {
-        let t = u64::from(self.armor_tier.min(10));
-        let base = 307_576 * t * t + 4_406_970 * t + 260_000;
-        let chance = base * (10_000 + self.tier_amplification_bps()) / 1_000_000_000;
-        t != 0 && roll < chance
+    pub fn ruse_succeeds(&self, draw: u64) -> bool {
+        self.ruse_with_bonus(draw, 0)
+    }
+    pub fn ruse_with_bonus(&self, draw: u64, bonus: u16) -> bool {
+        const RUSE_BPS: [u64; 11] = [0, 50, 103, 162, 228, 300, 378, 462, 552, 648, 751];
+        let base = RUSE_BPS
+            .get(usize::from(self.armor_tier))
+            .copied()
+            .unwrap_or(0);
+        let amplified = base * (10_000 + self.tier_amplification_bps()) + u64::from(bonus) * 10_000;
+        u128::from(draw) * 100_000_000 < (u128::from(amplified) << 64)
     }
 
     /// Crystal uses the unrounded Transcendence chance for its permyriad draw.
     #[must_use]
     pub fn transcendence_succeeds(&self, roll: u64) -> bool {
+        self.transcendence_with_bonus(roll, 0)
+    }
+    pub fn transcendence_with_bonus(&self, roll: u64, bonus: u16) -> bool {
         let t = u64::from(self.legs_tier.min(10));
-        let base = 127 * t * t + 1070 * t + 73;
-        t != 0 && roll.saturating_mul(1_000_000) < base * (10_000 + self.tier_amplification_bps())
+        let base = if t == 0 {
+            0
+        } else {
+            127 * t * t + 1070 * t + 73
+        };
+        roll.saturating_mul(1_000_000)
+            < base * (10_000 + self.tier_amplification_bps()) + u64::from(bonus) * 1_000_000
     }
 
     fn tier_amplification_bps(&self) -> u64 {
@@ -246,16 +275,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn exaltation_overload_applies_both_additions_before_multiplying_onslaught() {
+        let mut offence = EquippedOffence {
+            weapon_tier: 5,
+            boots_tier: 5,
+            exaltation_overload: true,
+            ..EquippedOffence::default()
+        };
+        // Global: 4.35% * 1.2415 = 5.400525%.
+        assert_eq!(offence.fatal(100, 540), 160);
+        assert_eq!(offence.fatal(100, 541), 100);
+        offence.exaltation_overload = false;
+        assert_eq!(offence.fatal(100, 540), 100);
+    }
+
+    #[test]
+    fn exaltation_overload_uses_documented_tier_zero_chance() {
+        let offence = EquippedOffence {
+            exaltation_overload: true,
+            ..EquippedOffence::default()
+        };
+        // With neither gear bonus, Global lists a tier-zero chance of 1.05%.
+        assert_eq!(offence.fatal(100, 104), 160);
+        assert_eq!(offence.fatal(100, 105), 100);
+    }
+
+    #[test]
     fn ruse_roll_uses_amplified_armor_chance() {
         let mut offence = EquippedOffence {
             armor_tier: 6,
             ..EquippedOffence::default()
         };
-        assert!(offence.ruse_succeeds(376));
-        assert!(!offence.ruse_succeeds(377));
+        let boundary = |scaled_bps: u128| ((scaled_bps << 64).div_ceil(100_000_000)) as u64;
+        let base = boundary(378 * 10_000);
+        assert!(offence.ruse_succeeds(base - 1));
+        assert!(!offence.ruse_succeeds(base));
         offence.boots_tier = 3;
-        assert!(offence.ruse_succeeds(411));
-        assert!(!offence.ruse_succeeds(412));
+        let amplified = boundary(378 * 10_910);
+        assert!(offence.ruse_succeeds(amplified - 1));
+        assert!(!offence.ruse_succeeds(amplified));
         offence.armor_tier = 0;
         assert!(!offence.ruse_succeeds(0));
     }
@@ -515,4 +573,18 @@ mod tests {
         assert_eq!(leech_amount(10, u16::MAX), 10);
         assert_eq!(leech_amount(0, 1800), 0);
     }
+}
+
+#[test]
+fn dated_overload_adds_chances_without_tiered_gear() {
+    let offence = EquippedOffence {
+        onslaught_bonus: 400,
+        ..Default::default()
+    };
+    assert_eq!(offence.fatal(100, 399), 160);
+    assert_eq!(offence.fatal(100, 400), 100);
+    assert!(offence.ruse_with_bonus(0, 400));
+    assert!(!offence.ruse_with_bonus(u64::MAX, 400));
+    assert!(offence.transcendence_with_bonus(149, 150));
+    assert!(!offence.transcendence_with_bonus(150, 150));
 }

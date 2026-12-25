@@ -1,6 +1,7 @@
 //! NX-7 complete read-only skills projection over the existing fenced owners.
 use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
 use crate::durability::character_proficiency::ProficiencyDefinitions;
+use crate::durability::experience_gate::ExperienceGate;
 use crate::foundation::{CommandId, CommandRef};
 use oteryn_protocol_oteryn::skill_display::{CAPABILITY_SKILL_DISPLAY_V1, SkillDisplay};
 use oteryn_protocol_oteryn::skill_progress::SkillProgressSnapshot;
@@ -61,7 +62,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .ok()?;
         let progression_state = progression_state?;
-        let (level, experience) = (progression_state.level, progression_state.experience);
+        // Kills that are not saved yet are shown at once.
+        let unsaved = ExperienceGate::of(self.holder).unsaved_point(fence.character_id);
+        let (level, experience) = match unsaved {
+            Some(point) => (point.level, u64::try_from(point.total).ok()?),
+            None => (progression_state.level, progression_state.experience),
+        };
         let policy = progression
             .policy_for(
                 &progression_state.profile_revision,
@@ -97,7 +103,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 build.skills()[family - 1]
             };
-            super::skill_progress::project_skill(formula, build.vocation(), family, level, progress)
+            super::skill_progress::project_skill(formula, build.vocation(), family, level, progress, build.legacy_mana())
         });
         let loyalty_levels = std::array::from_fn(|family| {
             let skill = skills[family];
@@ -108,10 +114,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 skill.level,
                 skill.progress,
                 points,
+                build.legacy_mana(),
             )
         });
         let equipment = self
-            .read_admission_effects(admitted.game_session_id)
+            .read_displayed_effects(admitted.runtime_actor?, admitted.game_session_id)
             .await
             .ok()
             .flatten();
@@ -128,15 +135,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .and_then(|state| {
                     let now = self.owner_now().get();
                     let (effects, _, _, _, _, equipment, _) = equipment.as_ref()?;
-                    state.owned_effective_skills(&build, now).ok()?;
+                    state
+                        .owned_effective_skills(state.played_build(&build), now)
+                        .ok()?;
                     // The installed adjustment reflects any imbuement checkpoint fallback.
                     let adjustments = state.owned_skill_adjustments(now).ok()?;
                     let mut values = [0; 8];
-                    values[0] = adjustments.adjust_magic_level(u32::from(loyalty_levels[0]))?;
-                    for (index, (value, loyal)) in
-                        values[1..].iter_mut().zip(&loyalty_levels[1..]).enumerate()
-                    {
-                        *value = adjustments.adjust_skill(u32::from(*loyal), index)?;
+                    values[0] = adjustments.adjust_projected_magic_level(
+                        u32::from(loyalty_levels[0]),
+                        u32::from(skills[0].level),
+                    )?;
+                    for (index, value) in values[1..].iter_mut().enumerate() {
+                        *value = adjustments.adjust_projected_skill(
+                            u32::from(loyalty_levels[index + 1]),
+                            u32::from(skills[index + 1].level),
+                            index,
+                        )?;
                     }
                     use oteryn_gameplay_content::content::item_abilities::AbilitySkill;
                     for (kind, delta) in &effects.skills {
@@ -155,7 +169,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     let battle =
                         state.wheel_battle_instinct(&runtime, admitted.runtime_actor?, now)?;
-                    for value in &mut values[1..5] {
+                    for value in &mut values[2..5] {
                         *value = value.checked_add(battle.melee)?;
                     }
                     values[6] = values[6].checked_add(battle.shielding)?;

@@ -13,6 +13,7 @@ use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, GameSessionState, MovementPositionSnapshot,
 };
 use crate::spell::cast::PlayerSpellState;
+use std::sync::Arc;
 
 /// One bounded read for one STEP attempt/wake. The constructor is private and
 /// requires a genuine SQL owner receipt; this object supplies no session grant.
@@ -21,7 +22,7 @@ pub(in crate::gameplay_transport) struct MovementEquipmentRead {
     session: GameSessionId,
     position: MovementPositionSnapshot,
     before: PlayerSpellState,
-    read: MovementEquipmentSnapshot,
+    read: Arc<MovementEquipmentSnapshot>,
     delta: WornEquipmentSpeed,
 }
 impl MovementEquipmentRead {
@@ -84,6 +85,61 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         )
     }
 
+    /// The proven copy of the worn equipment, for the live connection it was read under only.
+    fn worn_copy_for(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<Arc<MovementEquipmentSnapshot>> {
+        self.states.owner_copies.worn(session).filter(|copy| {
+            let fence = copy.fence();
+            runtime
+                .player_control_facts(actor, session)
+                .is_ok_and(|facts| facts.control_loss.is_none())
+                && fence.runtime_scope == runtime.binding().runtime_scope()
+                && fence.scope_ownership_generation == runtime.binding().scope_generation()
+                && copy.equipment().content_digest == runtime.content_pin().server_artifact_digest()
+                && states.current_cooldown_transport(
+                    actor,
+                    session,
+                    fence.connection_generation.get(),
+                )
+        })
+    }
+
+    /// [`Self::worn_copy_for`] for a caller that holds no Channel guard.
+    pub(in crate::gameplay_transport) async fn worn_copy(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<Arc<MovementEquipmentSnapshot>> {
+        let runtime = self
+            .root
+            .without_holder_reservation(self.runtime.lock())
+            .await;
+        let states = self
+            .root
+            .without_holder_reservation(self.states.spell_states.lock())
+            .await;
+        self.worn_copy_for(&runtime, &states, actor, session)
+    }
+
+    /// The worn equipment for a caller that has changed none of it: the proven copy, else a read
+    /// of the stored rows. A caller that reads after its own write must read the rows, because the
+    /// copy is dropped when that command ends.
+    pub(in crate::gameplay_transport) async fn worn_equipment(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<crate::durability::character_equipment::EquipmentSnapshot> {
+        match self.worn_copy(actor, session).await {
+            Some(copy) => Some(copy.equipment().clone()),
+            None => super::super::equipment_move::read_current_equipment(self, session).await,
+        }
+    }
+
     pub(in crate::gameplay_transport) async fn read_movement_equipment(
         &self,
         actor: ExactActorRef,
@@ -107,7 +163,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         observation: bool,
     ) -> Option<MovementEquipmentRead> {
         let source = self.active_generation?.native_gameplay()?;
-        let (position, before, digest, scope, generation, forced) = {
+        let copies = &self.states.owner_copies;
+        let (position, before, digest, scope, generation, forced, copy) = {
             let runtime = self.runtime.lock().await;
             let states = self.states.spell_states.lock().await;
             if states.has_pending_spell_commit(actor, session)
@@ -118,6 +175,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return None;
             }
+            let copy = (!observation)
+                .then(|| self.worn_copy_for(&runtime, &states, actor, session))
+                .flatten();
             let position = runtime.read_actor_position(actor).ok()?;
             if position.context() != runtime.pinned_movement_context()
                 || source.source_digest() != runtime.content_pin().server_artifact_digest()
@@ -131,14 +191,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 runtime.binding().runtime_scope(),
                 runtime.binding().scope_generation(),
                 runtime.forced_player_step_current(actor, session),
+                copy,
             )
         };
-        if observation {
-            let read = self
-                .root
-                .observe_movement_equipment(self.character, self.holder, session, digest)
-                .await
-                .ok()?;
+        if let Some(read) = copy {
             let delta = self.equipment_delta(&read, source)?;
             return Some(MovementEquipmentRead {
                 actor,
@@ -146,6 +202,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 position,
                 before,
                 read,
+                delta,
+            });
+        }
+        if observation {
+            let read = self
+                .root
+                .observe_movement_equipment(self.character, self.holder, session, digest)
+                .await
+                .ok()?;
+            let read = copies.worn_read(read);
+            let delta = self.equipment_delta(&read, source)?;
+            return Some(MovementEquipmentRead {
+                actor,
+                session,
+                position,
+                before,
+                read: Arc::new(read),
                 delta,
             });
         }
@@ -162,6 +235,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let (read, delta) = crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root)
             .retry_unavailable(async || {
+                let note = copies.note(session);
                 let current = store
                     .current_session_at(session)
                     .await
@@ -220,6 +294,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     return Err(Rejected);
                 }
+                // A write during these reads makes the snapshot old: read again within the budget.
+                if !copies.unmoved(note) {
+                    return Err(Unavailable);
+                }
+                let read = Arc::new(copies.worn_read(read));
+                copies.install_worn(note, &read);
                 let delta = self.equipment_delta(&read, source).ok_or(Rejected)?;
                 Ok((read, delta))
             })

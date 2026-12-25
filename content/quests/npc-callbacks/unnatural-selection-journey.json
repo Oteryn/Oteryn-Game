@@ -149,6 +149,126 @@
       ]
     },
     {
+      "key": "oteryn:quest-reward/unnatural-selection/firewater-handoff",
+      "quest": "oteryn:quest.unnatural_selection_quest",
+      "npc": "oteryn:npc.ulala",
+      "keywords": [
+        "mission"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/questline",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 13
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/mission06",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "reply": [
+        "Tell Lazaran that the gods are pleased."
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ulala.lua:100-107"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/unnatural-selection/firewater-return",
+      "quest": "oteryn:quest.unnatural_selection_quest",
+      "npc": "oteryn:npc.lazaran",
+      "keywords": [
+        "yes"
+      ],
+      "msg_contains": true,
+      "topic": 6,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/questline",
+          "minimum": 14,
+          "maximum": 14,
+          "set": 15
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/mission06",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "reply": [
+        "Thank you for the beer. Take this Tribal Crest."
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i3465",
+          "count": 1,
+          "fluid_subtype": 3
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i10198",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lazaran.lua:152-162"
+      ],
+      "completes": true,
+      "failure_reply": [
+        "Bring a pot filled with beer."
+      ],
+      "failure_topic": 0
+    },
+    {
+      "key": "oteryn:quest-reward/unnatural-selection/firewater-start",
+      "quest": "oteryn:quest.unnatural_selection_quest",
+      "npc": "oteryn:npc.lazaran",
+      "keywords": [
+        "mission"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/questline",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 14
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/unnatural_selection/mission06",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "reply": [
+        "Bring a pot of beer for the celebration."
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lazaran.lua:91-99"
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/unnatural-selection/sacrifice-return",
       "quest": "oteryn:quest.unnatural_selection_quest",
       "npc": "oteryn:npc.ulala",

@@ -21,9 +21,17 @@ import grizzly_shop_profiles as accepted
 sys.path.insert(0, str(ROOT / "tools/content-schema/quest-authoring"))
 import m07_lion_flower_profile as lion_flower
 import qmech_m39
+import q115_dream_warden
 import questl2_ready
 
 IDS = {
+    27263,
+    27264,
+    27265,
+    27266,
+    27267,
+    27268,
+    27269,
     21897,
     21898,
     21899,
@@ -89,10 +97,15 @@ IDS = {
 IDS.update({19203, 19205, 19206, 19219})
 # Zizzle hands out the dream potion and the sheet bearing the dragon's word.
 IDS |= {11372, 11426}
+IDS |= q115_dream_warden.ITEM_IDS
+# Chester hands out the suspicious signet ring for the Coldfinger mission.
+IDS |= {349}
 # Knightwatch leader confirmations grant these two shields alongside the documents.
 IDS |= {6390, 6432}
 # Ferumbras chest: the Rift Tapestry and Teddy need portable reward custody.
 IDS |= {22731, 22775}
+# Demons Lullaby carried infant and the seven return dolls.
+IDS |= {12178, 12575, 12576, 12577, 12578, 30362, 30363, 30364}
 # M51 arena trophy custody is qualified from the same pinned physical sources.
 CUSTODY_PROMOTIONS = {5805, 5806}
 CUSTODY_PROMOTION_KEYS = {f"oteryn:item.tibia.i{item}" for item in CUSTODY_PROMOTIONS}
@@ -104,6 +117,8 @@ IDS |= {3460, 12171, 12173}
 IDS |= {12186, 12260}
 # M12 selected daily harvest: existing Juicy Roots identity, exact portable facts.
 IDS |= {21291}
+# Captain Haba sells the portable bait consumed at the Sea Serpent crane.
+IDS |= {939}
 # Black Bert sells the source-priced portable Dust of Arthei.
 IDS |= {8720}
 # Storkus takes stackable lord tokens and grants a portable Vampire Doll.
@@ -114,7 +129,11 @@ IDS |= {18935, 18936, 19373, 19374}
 IDS |= {17669, 17670, 17672, 17673, 17674, 17675, 7253}
 # M13: native Slug corpse closure; Ground-only source durations remain authoritative.
 CORPSE_IDS = {12526, 12533, 12534, 12535}
-IDS |= CORPSE_IDS
+# Crystal 201189f items.xml:23650-23670,24971-24984,25034-25045.
+# The retained Canary Item facts agree on custody and each corpse timer.
+SHADOWS_CORPSES = {8887, 8888, 8889, 8890}
+CORPSE_IDS |= SHADOWS_CORPSES
+IDS |= CORPSE_IDS | {9233, 9235, 9249, 9251}
 # Retain questpc4's qualified native offerings and source tool through this owner.
 IDS |= {3537, 3543, 3587, 3589, 3590, 3593, 11544}
 # M36: exact Rock Steady collection hand-ins from the pinned NPC source.
@@ -131,6 +150,8 @@ IDS |= {9106}
 IDS |= {24966}
 # QN3 Gnomus measurement report (Crystal 201189f gnomus.lua:88-97) grants this jar.
 IDS |= {27654}
+# Dark Trails: Jondrin grants the carried necrometer (Crystal 9f5a72c jondrin.lua:66-70).
+IDS |= {21124}
 # Crystal 201189f Spike, Bigfoot and Dangerous Depths daily tools and packages.
 # The retained client/Canary physical rows agree with the donor item weights.
 IDS |= {
@@ -190,6 +211,8 @@ IDS |= {22082}
 IDS |= {3443}
 # M44: source flower harvest and the two remaining native pagoda offerings.
 IDS |= {21389, 21466}
+# Galthen's tree mints a portable satchel with the artefact box inside it.
+IDS |= {36810, 36813}
 IDS |= questl2_ready.ITEMS
 # Crystal 201189f8 Explorer Society tools and terminal backpack. The callback
 # provider owns the timed sample and filled sample weights, and the corpse

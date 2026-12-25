@@ -211,10 +211,39 @@ impl Book {
     }
 }
 
+/// The exact dialogue writes. World-bound callbacks of the Isle write the same mission
+/// tracks, so each stage is registered as an owner.
+pub(super) fn transitions() -> Result<Vec<super::QuestTransition>, String> {
+    use super::{QuestComparison, QuestEffect, QuestEffectKind, QuestTransition};
+    Ok(load()?
+        .data
+        .transitions
+        .iter()
+        .map(|transition| QuestTransition {
+            world_change: None,
+            key: transition_key(&transition.key),
+            quest: QUEST.into(),
+            effects: transition
+                .effects
+                .iter()
+                .map(|effect| QuestEffect {
+                    track: effect.track.clone(),
+                    from: effect
+                        .from
+                        .map_or(QuestComparison::Any, QuestComparison::Eq),
+                    effect: QuestEffectKind::Set(effect.set),
+                })
+                .collect(),
+            completes: false,
+            experience: None,
+        })
+        .collect())
+}
+
 pub(super) fn extend(
     catalogue: super::QuestStateCatalogue,
 ) -> Result<super::QuestStateCatalogue, String> {
-    use super::{QuestComparison, QuestEffect, QuestEffectKind, QuestTrack, QuestTransition};
+    use super::QuestTrack;
     let book = load()?;
     let mut tracks: Vec<_> = catalogue.tracks.values().cloned().collect();
     for track in &book.data.tracks {
@@ -234,28 +263,26 @@ pub(super) fn extend(
         }
     }
     let mut transitions: Vec<_> = catalogue.transitions.values().cloned().collect();
-    for transition in &book.data.transitions {
-        transitions.push(QuestTransition {
-            world_change: None,
-            key: transition_key(&transition.key),
-            quest: QUEST.into(),
-            effects: transition
-                .effects
-                .iter()
-                .map(|effect| QuestEffect {
-                    track: effect.track.clone(),
-                    from: effect
-                        .from
-                        .map_or(QuestComparison::Any, QuestComparison::Eq),
-                    effect: QuestEffectKind::Set(effect.set),
-                })
-                .collect(),
-            completes: false,
-            experience: None,
+    transitions.extend(self::transitions()?);
+    let mut updated =
+        super::QuestStateCatalogue::new(catalogue.content_revision, tracks, transitions)
+            .map_err(|error| format!("{error:?}"))?;
+    updated.npc_legacy = catalogue.npc_legacy;
+    updated.predecessors = catalogue.predecessors;
+    // Staging before the Isle's travel, kennel and corpse rules were installed.
+    updated
+        .predecessors
+        .entry(QUEST.into())
+        .or_default()
+        .push(super::NpcDefinitionPredecessor {
+            hash: [
+                0x57, 0x3e, 0x29, 0xf8, 0xcf, 0xfa, 0xaf, 0xfb, 0xe4, 0x01, 0x4c, 0xce, 0xf1, 0xb8,
+                0x99, 0x15, 0x9e, 0x09, 0xbf, 0xaa, 0x39, 0xfd, 0x2b, 0x64, 0x86, 0xf8, 0x65, 0xc8,
+                0x07, 0x2d, 0xff, 0x0d,
+            ],
+            defaults: BTreeMap::new(),
         });
-    }
-    super::QuestStateCatalogue::new(catalogue.content_revision, tracks, transitions)
-        .map_err(|error| format!("{error:?}"))
+    Ok(updated)
 }
 
 #[cfg(test)]

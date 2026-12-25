@@ -338,6 +338,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Each admission may initialize newly unlocked slots. Keep the occurrence
         // across holder retries so a completed initialization is never redrawn.
         let Some(mut occurrence) = super::SecureIdentifiers::random::<16>() else {
+            super::connection::join_recovery::retain_entry_refusal("prey", "occurrence_unavailable");
             return Err(super::AdmissionRefusal::Rejected);
         };
         occurrence[6] = (occurrence[6] & 15) | 0x70;
@@ -345,7 +346,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let run = async |mutation| {
             self.prey_commit(admitted, occurrence, mutation)
                 .await
-                .map_err(|error| super::post_entry_progression_refusal(error.into()))
+                .map_err(|error| {
+                    let error = error.into();
+                    super::connection::join_recovery::retain_entry_refusal(
+                        "prey", format_args!("{error:?}"),
+                    );
+                    super::post_entry_progression_refusal(error)
+                })
         };
         // A receipt replay returns its original bytes; admission needs the current projection.
         let query = || PreyMutation::Command(wire::Request::Query);
@@ -374,7 +381,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(());
         };
         if let Some(actor) = admitted.runtime_actor {
-            let Some(catalogue) = self.prey_catalogue() else { return Err(super::AdmissionRefusal::Rejected); };
+            let Some(catalogue) = self.prey_catalogue() else {
+                super::connection::join_recovery::retain_entry_refusal("prey", "catalogue_missing");
+                return Err(super::AdmissionRefusal::Rejected);
+            };
             let runtime = self.runtime.lock().await;
             self.states.spell_states.lock().await.load_prey(
                 &runtime,

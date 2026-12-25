@@ -216,6 +216,7 @@ impl<S: SessionStream> Session<S> {
             world_object_overlay: snapshot.world_object_overlay.clone(),
             join_snapshot: snapshot,
             unusable: false,
+            command_result_pending: false,
             logout_gate: LogoutGate::default(),
             legacy_logout_results: false,
             last_refusal_detail: None,
@@ -236,10 +237,13 @@ impl<S: SessionStream> Session<S> {
             container_revision,
             inventory,
             inventory_npc_purchase_ids: Vec::new(),
+            delivered_npc_purchases: Vec::new(),
             open_container,
             container_views,
             chat,
             vip_presence: None,
+            command_result_capture: None,
+            exchange_capture: None,
         })
     }
 }

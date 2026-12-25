@@ -12,6 +12,8 @@ use crate::gameplay_transport::guild_intent::GuildReply;
 use oteryn_protocol_oteryn::CommandStatus;
 #[path = "cyclopedia/atlas.rs"]
 mod atlas;
+#[path = "cyclopedia/poi_floors.rs"]
+mod poi_floors;
 #[path = "cyclopedia/speed.rs"]
 mod speed;
 
@@ -38,7 +40,7 @@ fn cyclopedia_postgres_real_dispatch() -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario(false).map_err(|e| e.to_string()))?
+        .spawn(|| scenario(false, false).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "Cyclopedia PostgreSQL scenario panicked")??;
     Ok(())
@@ -51,12 +53,25 @@ fn cyclopedia_postgres_canonical_conversion_preserves_completed_legacy_progress(
     drop(admin);
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario(true).map_err(|e| e.to_string()))?
+        .spawn(|| scenario(true, false).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "canonical Cyclopedia scenario panicked")??;
     Ok(())
 }
-fn scenario(canonical: bool) -> TestResult {
+#[test]
+fn w12_shipped_area_entry_and_exit_reply() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(|| scenario(false, true).map_err(|e| e.to_string()))?
+        .join()
+        .map_err(|_| "shipped Cyclopedia scenario panicked")??;
+    Ok(())
+}
+
+fn scenario(canonical: bool, shipped: bool) -> TestResult {
     run(async |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "cyclopedia_wire", true, false).await?;
@@ -75,7 +90,16 @@ fn scenario(canonical: bool) -> TestResult {
                 "content-1",
             )?;
         let generation = controller.active().ok_or("active generation")?;
-        let world = support::world_with_subareas(&deps, generation, !canonical)?;
+        let started = std::time::Instant::now();
+        let (world, boundary) = if shipped {
+            let native = generation.native_gameplay().ok_or("native gameplay")?;
+            let world = speed::shipped_world(native)?;
+            let boundary = speed::boundary(&world)?;
+            (world, Some(boundary))
+        } else {
+            (support::world_with_subareas(&deps, generation, !canonical)?, None)
+        };
+        let (x, y, floor) = boundary.as_ref().map_or((1, 0, 7), |edge| edge.start());
         let cells = world
             .movement_cells(activation_pin.qualified_room().movement_cells())
             .map_err(debug)?;
@@ -114,11 +138,7 @@ fn scenario(canonical: bool) -> TestResult {
                 cells.clone(),
                 activation_pin.frame_binding().digest(),
                 world.map_revision_digest(),
-                crate::content::NativeEntryStart {
-                    x: 1,
-                    y: 0,
-                    floor: 7,
-                },
+                crate::content::NativeEntryStart { x, y, floor },
             )
             .ok_or("Cyclopedia combat room")?;
         let pin = ChannelContentPin::from_activation(
@@ -128,7 +148,7 @@ fn scenario(canonical: bool) -> TestResult {
             generation.identity().client_artifact_digest(),
             activation_pin.frame_binding().digest(),
             world.map_revision_digest(),
-            (1, 0, 7),
+            (x, y, floor),
         );
         let mut runtime = ChannelRuntimeV1::from_committed_assignment(
             deps.admitted.world_id,
@@ -149,7 +169,7 @@ fn scenario(canonical: bool) -> TestResult {
         runtime
             .initialize_first_entry_position(deps.actor)
             .map_err(debug)?;
-        if !canonical {
+        if !canonical && !shipped {
             runtime
                 .realize_activation_spawns(vec![(
                     vec![(1, 1, 7)],
@@ -184,6 +204,7 @@ fn scenario(canonical: bool) -> TestResult {
         owner.active_generation = Some(generation);
         owner.premium_coordinator = Some(&premium);
         deps.initialize(&owner).await;
+        super::first_step_statics::load_first_step_statics(&owner)?;
         assert!(
             owner.cyclopedia_available(),
             "authored area must be admitted"
@@ -209,8 +230,30 @@ fn scenario(canonical: bool) -> TestResult {
             owner.offered_capabilities(),
             owner.cyclopedia_available(),
         );
+        let offers = crate::gameplay_transport::character_info::offered(&offers, true);
         admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(&offers, &[4, 6, 57]).ok_or("capability selection")?;
+            SelectedCapabilities::select(&offers, &[4, 6, 57, 97]).ok_or("capability selection")?;
+        if let Some(edge) = boundary {
+            speed::seed_shipped_completion(&h, &world, &edge).await?;
+            speed::prepare_steps(
+                &admitted,
+                &h,
+                &authority,
+                generation,
+                activation_pin.frame_binding().digest(),
+            )
+            .await?;
+            speed::verify_shipped(&mut owner, &deps, &mut admitted, edge).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            eprintln!(
+                "W12_SHIPPED_POSTGRES_EXECUTED duration={:.3}s",
+                started.elapsed().as_secs_f64()
+            );
+            return Ok(());
+        }
         // Unnegotiated clients cannot enter the handler or observe private map facts.
         let mut old = admitted;
         old.continuity.selected_capabilities = SelectedCapabilities::NONE;
@@ -258,7 +301,12 @@ fn scenario(canonical: bool) -> TestResult {
                 .bind(crate::domain::cyclopedia::BasicArea::V1_CONTENT_DIGEST.as_slice()).bind(id(99).as_slice())
                 .execute(&mut *tx).await?;
             tx.commit().await?;
-            let (_, credited) = support::exchange(&owner, &mut admitted, 3, 72, &[]).await?;
+            let (_, credited) = support::exchange(&owner, &mut admitted, 3, 73, &request(3, 0)).await?;
+            assert_eq!(
+                revision(&credited),
+                revision(&initial) + 1,
+                "the first legacy Find commits canonical progress"
+            );
             assert_eq!(
                 credited[9], 1,
                 "canonical current subarea inherits legacy completion"
@@ -276,6 +324,10 @@ fn scenario(canonical: bool) -> TestResult {
                     .map_err(debug)?,
                 195,
                 "T187: one fully discovered area contributes the content maximum"
+            );
+            assert!(
+                owner.states.tutorial_sessions.take(admitted.game_session_id).is_none(),
+                "materializing discovery credit cannot repeat the seventh-POI notice"
             );
             sqlx::query("INSERT INTO game_world_reset_epochs SELECT world_id,1,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month FROM game_world_reset_epochs WHERE reset_epoch=0").execute(&h.pool).await?;
             sqlx::query("UPDATE game_world_reset_active SET reset_epoch=1")
@@ -402,8 +454,8 @@ fn scenario(canonical: bool) -> TestResult {
             );
             assert_eq!(
                 percentage(&reset_points),
-                50,
-                "completed canonical subareas survive changed geometry"
+                0,
+                "completion in the compact subarea does not count toward the meter"
             );
             let (_, restarted) =
                 support::exchange(&owner, &mut admitted, 6, 73, &request(1, 0)).await?;
@@ -617,7 +669,7 @@ fn scenario(canonical: bool) -> TestResult {
             assert_eq!(found[0], 0);
             assert_eq!(count(&found), index as u8 + 1);
             assert_eq!(found[9], u8::from(index == 6));
-            assert_eq!(percentage(&found), if index == 6 { 50 } else { 0 });
+            assert_eq!(percentage(&found), if index == 6 { 100 } else { 0 });
             assert_eq!(
                 owner
                     .states
@@ -650,7 +702,7 @@ fn scenario(canonical: bool) -> TestResult {
         }
         let (_, discovered) = support::exchange(&owner, &mut admitted, 13, 72, &[]).await?;
         assert_eq!(discovered[9], 1);
-        assert_eq!(percentage(&discovered), 50);
+        assert_eq!(percentage(&discovered), 100);
         assert_eq!(discovered[29], 0);
         assert!(
             owner
@@ -1072,8 +1124,6 @@ async fn verify_stale_donation(
     };
     let before = donation_state().await?;
     let mut stale = *admitted;
-    let fence = stale.item_fence.as_mut().ok_or("fence")?;
-    fence.character_lease_generation += 1;
     let command_id = stale.continuity.next_command_id;
     let result_sequence = stale.continuity.server_sequence + 1;
     let expected = oteryn_protocol_oteryn::encode_command_result(
@@ -1084,8 +1134,15 @@ async fn verify_stale_donation(
         &[],
     )
     .map_err(debug)?;
-    let rejected =
-        support::exchange_frame(owner, &mut stale, command_id, 73, &request(4, 1)).await?;
+    let rejected = support::exchange_frame_with_moved_lease(
+        owner,
+        &mut stale,
+        command_id,
+        73,
+        &request(4, 1),
+        &h.pool,
+    )
+    .await?;
     assert_eq!(rejected, expected, "the stale lease gets a wire rejection");
     assert_eq!(
         stale.continuity.server_sequence, result_sequence,

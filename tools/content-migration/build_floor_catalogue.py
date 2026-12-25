@@ -62,7 +62,9 @@ def render(root: Path) -> str:
         f"pub(super) const ITEM: &[(u16, u8)] = &[{item_facts}];",
         "",
         "/// Source-qualified collision fallback for fixed Items on these traversal routes.",
-        f"pub(super) const WALKABLE_TRAVERSAL_FIXTURES: &[u16] = &[{fixtures}];",
+        "pub(super) const WALKABLE_TRAVERSAL_FIXTURES: &[u16] = &[",
+        f"    {fixtures},",
+        "];",
     ])
     return "\n".join(lines) + "\n"
 

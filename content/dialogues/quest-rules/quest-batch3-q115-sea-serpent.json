@@ -1,0 +1,1130 @@
+{
+  "schema": 1,
+  "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/sea-serpent/fish",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "initial": -1,
+      "min": -1,
+      "max": 5,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba.lua:76-140"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/sea-serpent/quest-line",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "initial": -1,
+      "min": -1,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba.lua:76-140"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/sea-serpent/aboard",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba_open_sea.lua:96-168"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/sea-serpent/direction",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "initial": 0,
+      "min": 0,
+      "max": 4,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba_open_sea.lua:96-168"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/sea-serpent/success-switch",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba_open_sea.lua:96-168"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "key": "oteryn:quest-npc/sea-serpent/greet-ship-search",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "npc": "oteryn:npc.captain_haba",
+      "trigger": "greet",
+      "keywords": [],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/quest-line",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Ask me for instructions or say Svargrond when you want to return."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba_open_sea.lua:54-62"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-serpent/greet-ship-found",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "npc": "oteryn:npc.captain_haba",
+      "trigger": "greet",
+      "keywords": [],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/quest-line",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "You found the spot. Put on your helmet and explore the caves."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba_open_sea.lua:54-62"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-serpent/hire",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "npc": "oteryn:npc.captain_haba",
+      "trigger": "say",
+      "keywords": [
+        "mission",
+        "hunt"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/fish",
+          "op": "eq",
+          "value": -1
+        }
+      ],
+      "reply": [
+        "Will you join my hunt for the sea serpent?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba.lua:76-140"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-serpent/accept",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "npc": "oteryn:npc.captain_haba",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/fish",
+          "op": "eq",
+          "value": -1
+        }
+      ],
+      "reply": [
+        "Bring me five fish for bait."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/sea-serpent/fish",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba.lua:76-140"
+      ],
+      "topics": [
+        1
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-serpent/fish-1",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "npc": "oteryn:npc.captain_haba",
+      "trigger": "say",
+      "keywords": [
+        "bait"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/fish",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Bring me five northern pike next."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i3578",
+          "count": 5
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/sea-serpent/fish",
+          "value": 2
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba.lua:76-140"
+      ],
+      "inventory_failure_reply": [
+        "I need all five fish for this delivery."
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-serpent/fish-2",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "npc": "oteryn:npc.captain_haba",
+      "trigger": "say",
+      "keywords": [
+        "bait"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/fish",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "Now bring me five green perch."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i3580",
+          "count": 5
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/sea-serpent/fish",
+          "value": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba.lua:76-140"
+      ],
+      "inventory_failure_reply": [
+        "I need all five fish for this delivery."
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-serpent/fish-3",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "npc": "oteryn:npc.captain_haba",
+      "trigger": "say",
+      "keywords": [
+        "bait"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/fish",
+          "op": "eq",
+          "value": 3
+        }
+      ],
+      "reply": [
+        "Bring me five rainbow trout next."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i7159",
+          "count": 5
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/sea-serpent/fish",
+          "value": 4
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba.lua:76-140"
+      ],
+      "inventory_failure_reply": [
+        "I need all five fish for this delivery."
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-serpent/fish-4",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "npc": "oteryn:npc.captain_haba",
+      "trigger": "say",
+      "keywords": [
+        "bait"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/fish",
+          "op": "eq",
+          "value": 4
+        }
+      ],
+      "reply": [
+        "We have enough fish. Tell me when you're ready for the hunt."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i7158",
+          "count": 5
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/sea-serpent/fish",
+          "value": 5
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba.lua:76-140"
+      ],
+      "inventory_failure_reply": [
+        "I need all five fish for this delivery."
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-serpent/sail",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "npc": "oteryn:npc.captain_haba",
+      "trigger": "say",
+      "keywords": [
+        "mission",
+        "hunt",
+        "passage"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/fish",
+          "op": "eq",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "Ready to sail?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 2
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba.lua:76-140"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-serpent/depart-0",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "npc": "oteryn:npc.captain_haba",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/fish",
+          "op": "eq",
+          "value": 5
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/quest-line",
+          "op": "eq",
+          "value": -1
+        }
+      ],
+      "reply": [
+        "We're off to hunt the sea serpent."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/sea-serpent/quest-line",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        },
+        {
+          "kind": "teleport",
+          "position": {
+            "x": 31942,
+            "y": 31047,
+            "floor": -6
+          }
+        },
+        {
+          "kind": "magic_effect",
+          "effect": "CONST_ME_TELEPORT"
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba.lua:76-140"
+      ],
+      "topics": [
+        2
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-serpent/depart-2",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "npc": "oteryn:npc.captain_haba",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/fish",
+          "op": "eq",
+          "value": 5
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/quest-line",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "We're off to hunt the sea serpent."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        },
+        {
+          "kind": "teleport",
+          "position": {
+            "x": 31942,
+            "y": 31047,
+            "floor": -6
+          }
+        },
+        {
+          "kind": "magic_effect",
+          "effect": "CONST_ME_TELEPORT"
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba.lua:76-140"
+      ],
+      "topics": [
+        2
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-serpent/depart-3",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "npc": "oteryn:npc.captain_haba",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/fish",
+          "op": "eq",
+          "value": 5
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/quest-line",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "We're off to hunt the sea serpent."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        },
+        {
+          "kind": "teleport",
+          "position": {
+            "x": 31942,
+            "y": 31047,
+            "floor": -6
+          }
+        },
+        {
+          "kind": "magic_effect",
+          "effect": "CONST_ME_TELEPORT"
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba.lua:76-140"
+      ],
+      "topics": [
+        2
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-serpent/instructions",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "npc": "oteryn:npc.captain_haba",
+      "trigger": "say",
+      "keywords": [
+        "instructions"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Buy bait and set it on the crane. Look through the telescope. Report straight, starboard, larboard, or speed to me."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba_open_sea.lua:96-168"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-serpent/bait-shop",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "npc": "oteryn:npc.captain_haba",
+      "trigger": "say",
+      "keywords": [
+        "bait"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Ask for a trade to buy bait for 50 gold."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba_open_sea.lua:173-183"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-serpent/caves",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "npc": "oteryn:npc.captain_haba",
+      "trigger": "say",
+      "keywords": [
+        "caves"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/quest-line",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "Put on your helmet of the deep and take either dive point."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba_open_sea.lua:96-168"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-serpent/straight-confirmed",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "npc": "oteryn:npc.captain_haba",
+      "trigger": "say",
+      "keywords": [
+        "straight"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/quest-line",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/direction",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Course adjusted. Check the telescope again."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/sea-serpent/direction",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/sea-serpent/success-switch",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba_open_sea.lua:96-168"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-serpent/straight-missed",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "npc": "oteryn:npc.captain_haba",
+      "trigger": "say",
+      "keywords": [
+        "straight"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/quest-line",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/direction",
+          "op": "ne",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "We've lost the trail. Look for another sighting."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/sea-serpent/direction",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/sea-serpent/success-switch",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba_open_sea.lua:96-168"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-serpent/starboard-confirmed",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "npc": "oteryn:npc.captain_haba",
+      "trigger": "say",
+      "keywords": [
+        "starboard"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/quest-line",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/direction",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "Course adjusted. Check the telescope again."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/sea-serpent/direction",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/sea-serpent/success-switch",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba_open_sea.lua:96-168"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-serpent/starboard-missed",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "npc": "oteryn:npc.captain_haba",
+      "trigger": "say",
+      "keywords": [
+        "starboard"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/quest-line",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/direction",
+          "op": "ne",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "We've lost the trail. Look for another sighting."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/sea-serpent/direction",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/sea-serpent/success-switch",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba_open_sea.lua:96-168"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-serpent/larboard-confirmed",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "npc": "oteryn:npc.captain_haba",
+      "trigger": "say",
+      "keywords": [
+        "larboard"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/quest-line",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/direction",
+          "op": "eq",
+          "value": 3
+        }
+      ],
+      "reply": [
+        "Course adjusted. Check the telescope again."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/sea-serpent/direction",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/sea-serpent/success-switch",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba_open_sea.lua:96-168"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-serpent/larboard-missed",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "npc": "oteryn:npc.captain_haba",
+      "trigger": "say",
+      "keywords": [
+        "larboard"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/quest-line",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/direction",
+          "op": "ne",
+          "value": 3
+        }
+      ],
+      "reply": [
+        "We've lost the trail. Look for another sighting."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/sea-serpent/direction",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/sea-serpent/success-switch",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba_open_sea.lua:96-168"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-serpent/speed-confirmed",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "npc": "oteryn:npc.captain_haba",
+      "trigger": "say",
+      "keywords": [
+        "speed"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/quest-line",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/direction",
+          "op": "eq",
+          "value": 4
+        }
+      ],
+      "reply": [
+        "Course adjusted. Check the telescope again."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/sea-serpent/direction",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/sea-serpent/success-switch",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba_open_sea.lua:96-168"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-serpent/speed-missed",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "npc": "oteryn:npc.captain_haba",
+      "trigger": "say",
+      "keywords": [
+        "speed"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/quest-line",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/direction",
+          "op": "ne",
+          "value": 4
+        }
+      ],
+      "reply": [
+        "We've lost the trail. Look for another sighting."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/sea-serpent/direction",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/sea-serpent/success-switch",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba_open_sea.lua:96-168"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-serpent/return",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "npc": "oteryn:npc.captain_haba",
+      "trigger": "say",
+      "keywords": [
+        "back",
+        "svargrond",
+        "passage",
+        "trip",
+        "hunt"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Ready to return to Svargrond?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 4
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba_open_sea.lua:96-168"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/sea-serpent/disembark",
+      "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+      "npc": "oteryn:npc.captain_haba",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Back to port."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/sea-serpent/aboard",
+          "value": 0
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        },
+        {
+          "kind": "teleport",
+          "position": {
+            "x": 32342,
+            "y": 31123,
+            "floor": -6
+          }
+        },
+        {
+          "kind": "magic_effect",
+          "effect": "CONST_ME_TELEPORT"
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_haba_open_sea.lua:96-168"
+      ],
+      "topics": [
+        4
+      ]
+    }
+  ]
+}

@@ -8,7 +8,7 @@ use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{ProjectV2RangedWeapon, ReferenceItemField, ReferenceWeaponType};
 use crate::domain::equipment_policy_abi::{EquipmentBaseVocation, EquipmentPolicyLookup};
 use crate::durability::character_build::DurableBuildState;
-use crate::durability::character_equipment::{EquipmentSnapshot, EquippedItem};
+use crate::durability::character_equipment::{CombatMode, EquipmentSnapshot, EquippedItem};
 use crate::foundation::{ExactActorRef, GameSessionId};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -199,6 +199,17 @@ impl OwnedCastFacts {
             .filter(|p| p.current(&self.binding, now))
             .map(|p| p.value)
     }
+    pub fn elemental_stance_for_cast(
+        &self,
+        now: u64,
+    ) -> Result<super::native_combat::ElementalStance, OwnedFactsError> {
+        match &self.access.elemental_stance {
+            Some(projection) if projection.current(&self.binding, now) => Ok(projection.value),
+            Some(_) => Err(OwnedFactsError::StaleBinding),
+            // Crystal 201189f8 energy_beam.lua:46–53 uses the base element until a stance is set.
+            None => Ok(super::native_combat::ElementalStance::None),
+        }
+    }
     pub fn has_current_wheel(&self, now: u64) -> bool {
         self.access
             .wheel
@@ -346,8 +357,21 @@ impl OwnedCastFacts {
         harmony: HarmonyMultiplier,
         now: u64,
     ) -> Result<CasterState, OwnedFactsError> {
-        self.caster_projection(state, spell, content, harmony, now, true)
+        self.caster_projection(state, spell, content, harmony, now, (true, true))
     }
+
+    /// Supply current facts to the ordinary cast gates, which check equipment in cast order.
+    pub fn caster_for_admission(
+        &self,
+        state: &PlayerSpellState,
+        spell: &SpellDefinition,
+        content: &NativeGameplayState,
+        harmony: HarmonyMultiplier,
+        now: u64,
+    ) -> Result<CasterState, OwnedFactsError> {
+        self.caster_projection(state, spell, content, harmony, now, (true, false))
+    }
+
     /// An already accepted chain callback reads current numerical owners without
     /// re-running the initial premium/learning admission. It cannot pay a cast.
     pub fn numerical_caster(
@@ -358,7 +382,7 @@ impl OwnedCastFacts {
         harmony: HarmonyMultiplier,
         now: u64,
     ) -> Result<CasterState, OwnedFactsError> {
-        self.caster_projection(state, spell, content, harmony, now, false)
+        self.caster_projection(state, spell, content, harmony, now, (false, true))
     }
     fn caster_projection(
         &self,
@@ -367,7 +391,7 @@ impl OwnedCastFacts {
         content: &NativeGameplayState,
         harmony: HarmonyMultiplier,
         now: u64,
-        require_cast_access: bool,
+        (require_cast_access, require_equipment): (bool, bool),
     ) -> Result<CasterState, OwnedFactsError> {
         let facts = state.character_facts();
         let vitals = state.vitals();
@@ -404,8 +428,17 @@ impl OwnedCastFacts {
                     level,
                     progress,
                     self.access.loyalty_points,
+                    self.build.legacy_mana(),
                 )
             })
+        };
+        let effective_skill = |index| {
+            let trained = self.build.skills()[index];
+            skill_adjustments.adjust_projected_skill(
+                u32::from(loyalty_level(index + 1, trained)),
+                u32::from(trained.0),
+                index,
+            )
         };
         let premium = self
             .access
@@ -431,6 +464,9 @@ impl OwnedCastFacts {
         for slot in [6_u8, 5] {
             if !needs_attack && !spell.needs_shield {
                 break;
+            }
+            if slot == 6 && !spell.needs_shield {
+                continue;
             }
             if let Some(item) = self.equipment.items.iter().find(|i| i.slot == slot) {
                 let policy = content
@@ -490,20 +526,18 @@ impl OwnedCastFacts {
                                 .map_err(|_| OwnedFactsError::UnavailableEquipment)?
                         };
                         attack = Some((
-                            skill_adjustments
-                                .adjust_skill(
-                                    u32::from(loyalty_level(skill + 1, self.build.skills()[skill])),
-                                    skill,
-                                )
+                            effective_skill(skill)
                                 .and_then(|value| {
                                     value.checked_add(self.access.proficiency_skills[skill])
                                 })
                                 .ok_or(OwnedFactsError::BuildMismatch)?,
                             attack_value,
                             if needs_attack {
+                                // Crystal 201189f8 player.hpp:2009 starts players in
+                                // attack mode until the owner records a selection.
                                 self.equipment
                                     .combat_mode
-                                    .ok_or(OwnedFactsError::UnknownCombatMode)?
+                                    .unwrap_or(CombatMode::Attack)
                                     .attack_factor()
                             } else {
                                 0.0
@@ -514,10 +548,10 @@ impl OwnedCastFacts {
                 }
             }
         }
-        if spell.needs_weapon && attack.is_none() {
-            return Err(OwnedFactsError::UnavailableEquipment);
-        }
-        if spell.needs_shield && shield.is_none() {
+        if require_equipment
+            && ((spell.needs_weapon && attack.is_none())
+                || (spell.needs_shield && shield.is_none()))
+        {
             return Err(OwnedFactsError::UnavailableEquipment);
         }
         // Crystal COMBAT_FORMULA_SKILL initializes these inputs before looking up the weapon.
@@ -542,11 +576,15 @@ impl OwnedCastFacts {
         } else {
             harmony
         };
+        let trained_magic = self.build.magic();
         Ok(CasterState {
             vocation: facts.vocation,
             level: facts.level,
             magic_level: skill_adjustments
-                .adjust_magic_level(u32::from(loyalty_level(0, self.build.magic())))
+                .adjust_projected_magic_level(
+                    u32::from(loyalty_level(0, trained_magic)),
+                    u32::from(trained_magic.0),
+                )
                 .and_then(|value| value.checked_add(self.access.proficiency_skills[7]))
                 .ok_or(OwnedFactsError::BuildMismatch)?,
             premium: super::CasterPremium::from_current(premium.is_some_and(|p| p.value)),
@@ -557,8 +595,7 @@ impl OwnedCastFacts {
             attack_skill,
             attack_value,
             attack_factor,
-            shielding_skill: skill_adjustments
-                .adjust_shielding(u32::from(loyalty_level(6, self.build.skills()[5])))
+            shielding_skill: effective_skill(5)
                 .and_then(|value| value.checked_add(self.access.proficiency_skills[5]))
                 .ok_or(OwnedFactsError::BuildMismatch)?,
             melee_weapon,

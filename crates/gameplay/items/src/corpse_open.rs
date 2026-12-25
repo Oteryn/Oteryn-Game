@@ -16,6 +16,8 @@ pub enum UseItemTarget<C, P> {
     Gone,
     /// A visible item that is not a corpse: only a corpse opens in this slice.
     NotACorpse,
+    /// A corpse exists in the view, but its durable contents could not be read.
+    UnreadableCorpse,
     /// A corpse at `position` with its contents.
     Corpse { position: P, contents: C },
 }
@@ -27,6 +29,7 @@ pub enum OpenDecision {
     TooFar,
     StaleState,
     NothingToUse,
+    Rejected,
 }
 
 pub fn decide_open<C, P>(
@@ -39,6 +42,7 @@ where
 {
     match target {
         UseItemTarget::Gone => OpenDecision::StaleState,
+        UseItemTarget::UnreadableCorpse => OpenDecision::Rejected,
         UseItemTarget::NotACorpse => OpenDecision::NothingToUse,
         UseItemTarget::Corpse { position, .. } if within_reach(actor, *position) => {
             OpenDecision::Open
@@ -108,6 +112,14 @@ mod tests {
 
     const fn at(x: i32, y: i32, floor: i32) -> (i32, i32, i32) {
         (x, y, floor)
+    }
+
+    #[test]
+    fn unreadable_corpse_is_refused() {
+        assert_eq!(
+            decide_open::<()>(at(10, 10, 7), &UseItemTarget::UnreadableCorpse),
+            OpenDecision::Rejected
+        );
     }
 
     #[test]

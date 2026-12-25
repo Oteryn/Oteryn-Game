@@ -177,8 +177,12 @@ fn scenario(case: Case) -> TestResult {
             })
         };
         let target = target_at(chest.0)?;
+        let premium = super::source_quest_rewards_fixtures::reward_premium(&harness, claim).await?;
         {
             let mut owner = deps.owner(&harness, &authority);
+            owner.premium_coordinator = premium.as_ref();
+            super::source_quest_rewards_fixtures::admit_reward_character(&owner, &admitted, claim)
+                .await?;
             owner.active_generation = Some(generation);
             owner.movement_cells = (&cells).into();
             owner.admit_progression_session(&mut admitted).await;
@@ -203,9 +207,21 @@ fn scenario(case: Case) -> TestResult {
         let mut original = None;
         for cold in [false, true] {
             let mut owner = deps.owner(&harness, &authority);
+            owner.premium_coordinator = premium.as_ref();
+            super::source_quest_rewards_fixtures::admit_reward_character(&owner, &admitted, claim)
+                .await?;
             owner.active_generation = Some(generation);
             owner.movement_cells = (&cells).into();
+            // A claim set can bind a mint transition to its claim (kv/minotaurleatherquest
+            // in content/quests/claim-sets.json); the live owner always has the catalogue.
+            owner.quest_catalogue = Some(std::sync::Arc::new(
+                oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+                    .map_err(debug)?
+                    .catalogue()
+                    .clone(),
+            ));
             owner.admit_progression_session(&mut admitted).await;
+            owner.admit_quest_session(&admitted).await;
             deps.initialize(&owner).await;
             let commands = if cold {
                 vec![(1, &target)]

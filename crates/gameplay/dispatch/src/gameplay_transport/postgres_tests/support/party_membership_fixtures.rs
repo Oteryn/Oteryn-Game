@@ -1,3 +1,6 @@
+#[path = "party_membership_fixtures/invite_disband.rs"]
+mod invite_disband;
+
 use crate::bestiary_postgres_harness::{
     self as fixture, CHANNEL, Harness, TestResult, WORLD, debug, id,
 };
@@ -26,15 +29,15 @@ use std::time::Duration;
 use tokio::{io::AsyncWriteExt, sync::Mutex};
 
 pub(super) fn run(partyskull: bool) -> TestResult {
-    run_case(partyskull, false, ChatCase::None, false, false, None)
+    run_case(partyskull, false, ChatCase::None, None, None, None)
 }
 
 pub(super) fn run_reference_level() -> TestResult {
-    run_case(false, true, ChatCase::None, false, false, None)
+    run_case(false, true, ChatCase::None, None, None, None)
 }
 
 pub(super) fn run_chat() -> TestResult {
-    run_case(false, false, ChatCase::Wire, false, false, None)
+    run_case(false, false, ChatCase::Wire, None, None, None)
 }
 
 type ChatDriver = for<'h, 'a, 'b, 'c> fn(
@@ -55,15 +58,45 @@ enum ChatCase {
 
 #[allow(dead_code, reason = "the native client case is mounted in a separate shard")]
 pub(super) fn run_client_chat(drive: ChatDriver) -> TestResult {
-    run_case(false, false, ChatCase::Client(drive), false, false, None)
+    run_case(false, false, ChatCase::Client(drive), None, None, None)
 }
 
 pub(super) fn run_busy_holder() -> TestResult {
-    run_case(false, false, ChatCase::None, true, false, None)
+    run_case(false, false, ChatCase::None, Some(BusyCase::Existing), None, None)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum BusyCase {
+    Existing,
+    JoinNotice,
+}
+
+pub(super) fn run_party_retry(case: BusyCase) -> TestResult {
+    run_case(false, false, ChatCase::None, Some(case), None, None)
 }
 
 pub(super) fn run_notices(admin: String) -> TestResult {
-    run_with_admin(admin, false, false, ChatCase::None, false, true, None)
+    run_with_admin(admin, false, false, ChatCase::None, None, Some(NoticeCase::JoinLeave), None)
+}
+
+pub(super) fn run_invite_disband_notices(admin: String) -> TestResult {
+    run_with_admin(admin, false, false, ChatCase::None, None, Some(NoticeCase::InviteDisband), None)
+}
+
+pub(super) fn run_fanout_notices(admin: String) -> TestResult {
+    run_with_admin(admin, false, false, ChatCase::None, None, Some(NoticeCase::Fanout), None)
+}
+
+pub(super) fn run_leader_joined_notice(admin: String) -> TestResult {
+    run_with_admin(admin, false, false, ChatCase::None, None, Some(NoticeCase::LeaderJoined), None)
+}
+
+#[derive(Clone, Copy)]
+enum NoticeCase {
+    Fanout,
+    LeaderJoined,
+    JoinLeave,
+    InviteDisband,
 }
 
 #[derive(Clone, Copy)]
@@ -82,15 +115,15 @@ pub(super) enum HuntCase {
 }
 
 pub(super) fn run_hunt(admin: String, case: HuntCase) -> TestResult {
-    run_with_admin(admin, false, false, ChatCase::None, false, false, Some(case))
+    run_with_admin(admin, false, false, ChatCase::None, None, None, Some(case))
 }
 
 fn run_case(
     partyskull: bool,
     reference_level: bool,
     chat: ChatCase,
-    busy: bool,
-    notices: bool,
+    busy: Option<BusyCase>,
+    notices: Option<NoticeCase>,
     hunt: Option<HuntCase>,
 ) -> TestResult {
     let Some(admin) = fixture::configured_admin() else {
@@ -104,8 +137,8 @@ fn run_with_admin(
     partyskull: bool,
     reference_level: bool,
     chat: ChatCase,
-    busy: bool,
-    notices: bool,
+    busy: Option<BusyCase>,
+    notices: Option<NoticeCase>,
     hunt: Option<HuntCase>,
 ) -> TestResult {
     std::thread::Builder::new()
@@ -114,7 +147,7 @@ fn run_with_admin(
             fixture::runtime().map_err(debug)?.block_on(async move {
                 let h = Harness::create(
                     admin,
-                    if busy {
+                    if busy.is_some() {
                         "party_busy_holder"
                     } else {
                         "party_membership_wire"
@@ -175,14 +208,23 @@ pub(super) async fn roundtrip(
     admitted: &mut AdmittedSession,
     steps: &[Step],
 ) -> TestResult<Vec<PartyResult>> {
-    let session = *admitted;
-    let (mut server, mut client) = tokio::io::duplex(16_384);
-    // Each peer owns its stream so an early return closes it and wakes the other peer.
-    let policy = if session.continuity.selected_capabilities.contains(CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1) {
+    let policy = if admitted.continuity.selected_capabilities.contains(CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1) {
         notice_policy()
     } else {
         IDLE_LIVENESS
     };
+    roundtrip_with_policy(owner, admitted, steps, policy).await
+}
+
+pub(super) async fn roundtrip_with_policy(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    steps: &[Step],
+    policy: crate::gameplay_transport::connection::LivenessPolicy,
+) -> TestResult<Vec<PartyResult>> {
+    let session = *admitted;
+    let (mut server, mut client) = tokio::io::duplex(16_384);
+    // Each peer owns its stream so an early return closes it and wakes the other peer.
     let serving = async move { serve_admitted(&mut server, session, owner, policy).await };
     let driving = async move {
         loop {
@@ -196,7 +238,8 @@ pub(super) async fn roundtrip(
         }
         let mut results: Vec<PartyResult> = Vec::new();
         let mut notices = std::collections::VecDeque::new();
-        for (offset, step) in steps.iter().enumerate() {
+        let mut command_id = session.continuity.next_command_id;
+        for step in steps {
             if let Step::Notice(change) = step {
                 let notice = if let Some(notice) = notices.pop_front() { notice } else {
                     read_notice(&mut client, session.continuity.connection_generation).await?
@@ -205,7 +248,6 @@ pub(super) async fn roundtrip(
                 assert_ne!(notice.member_handle, 0);
                 continue;
             }
-            let command_id = session.continuity.next_command_id + offset as u64;
             let intent = match step {
                 Step::Revoke(target) => Some(PartyIntent::Revoke(*target)),
                 Step::Invite(target) => Some(PartyIntent::Invite(*target)),
@@ -288,6 +330,7 @@ pub(super) async fn roundtrip(
                 }
                 break;
             }
+            command_id += 1;
         }
         client.shutdown().await?;
         Ok(results)
@@ -319,7 +362,7 @@ fn party_notice(
         if delta.domain_id == oteryn_protocol_oteryn::zones_nologout::STATE_DOMAIN_SERVER_MESSAGES
             && delta.delta_type == DELTA_TYPE_PARTY_MEMBERSHIP_NOTICE_V1
         {
-            return Ok(Some(decode_party_membership_notice(delta.payload).map_err(debug)?));
+            return Ok(Some(decode_party_membership_notice_v2(delta.payload).map_err(debug)?));
         }
     }
     Ok(None)
@@ -412,8 +455,8 @@ async fn scenario(
     partyskull: bool,
     reference_level: bool,
     chat: ChatCase,
-    busy: bool,
-    notices: bool,
+    busy: Option<BusyCase>,
+    notices: Option<NoticeCase>,
     hunt: Option<HuntCase>,
 ) -> TestResult {
     let now: i64 =
@@ -552,8 +595,23 @@ async fn scenario(
             SelectedCapabilities::select(owner.offered_capabilities(), &[6, 42])
                 .ok_or("party offer")?;
     }
-    if busy {
-        return super::party_busy_holder_fixtures::check(&owner, &mut admitted, &targets, h).await;
+    if matches!(notices, Some(NoticeCase::Fanout | NoticeCase::LeaderJoined)) {
+        return invite_disband::check_fanout(
+            &owner, &mut admitted, targets[1], characters, h,
+            matches!(notices, Some(NoticeCase::LeaderJoined)),
+        ).await;
+    }
+    if matches!(notices, Some(NoticeCase::InviteDisband)) {
+        return invite_disband::check(&owner, &mut admitted, targets[1], characters[0]).await;
+    }
+    if let Some(case) = busy {
+        use super::party_busy_holder_fixtures::{check, check_retry};
+        return match case {
+            BusyCase::Existing => check(&owner, &mut admitted, &targets, h).await,
+            BusyCase::JoinNotice => {
+                check_retry(&owner, &mut admitted, targets[1], h).await
+            }
+        };
     }
     if partyskull {
         super::party_skull_fixtures::check(
@@ -645,7 +703,7 @@ async fn scenario(
         assert_eq!(result[1].disposition, PartyDisposition::Rejected);
         super::party_skull_fixtures::aggression(h, &targets, &characters, false).await?;
     }
-    if notices {
+    if matches!(notices, Some(NoticeCase::JoinLeave)) {
         return check_notices(&owner, &mut admitted).await;
     }
     let initial_members = if matches!(hunt, Some(HuntCase::InlineRecovery(_) | HuntCase::BusyValuation | HuntCase::BusySettingsFailure)) {
@@ -653,7 +711,15 @@ async fn scenario(
     } else {
         admitted.len()
     };
-    for a in admitted[..initial_members].iter_mut().skip(1) {
+    let joined = if partyskull {
+        super::party_leadership_push::leadership_refreshes_invitee_and_remote_successor(
+            h, &owner, &mut admitted, &targets, characters,
+        ).await?;
+        2
+    } else {
+        1
+    };
+    for a in admitted[..initial_members].iter_mut().skip(joined) {
         let results = roundtrip(&owner, a, &[Step::Query, Step::Accept]).await?;
         assert_eq!(results[0].invitations.len(), 1);
         assert_eq!(results[1].disposition, PartyDisposition::Ok);
@@ -696,10 +762,9 @@ async fn scenario(
     if reference_level {
         super::monster_reference_level_fixtures::check(&owner, &admitted).await?;
     }
-    let result = roundtrip(&owner, &mut admitted[0], &[Step::Query, Step::Pass(characters[1])]).await?;
-    assert_eq!(result[0].members.len(), 3);
-    assert_eq!(result[1].disposition, PartyDisposition::Ok);
     if partyskull {
+        super::party_leadership_push::check(h, &owner, &mut admitted, &targets, characters[1])
+            .await?;
         super::party_skull_fixtures::check(
             &owner,
             &mut admitted[2],
@@ -708,6 +773,10 @@ async fn scenario(
             &[2, 2, 2],
         )
         .await?;
+    } else {
+        let result = roundtrip(&owner, &mut admitted[0], &[Step::Query, Step::Pass(characters[1])]).await?;
+        assert_eq!(result[0].members.len(), 3);
+        assert_eq!(result[1].disposition, PartyDisposition::Ok);
     }
     let result = roundtrip(&owner, &mut admitted[0], &[Step::Query, Step::Kick(third_character)]).await?;
     assert_eq!(result[1].disposition, PartyDisposition::NotLeader);

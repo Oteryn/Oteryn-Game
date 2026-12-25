@@ -84,7 +84,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 sewer(map, generation, self.reset_epoch, object, item)?;
             }
             let disposition = async {
-                let Some((_permit, optional_pvp)) = self
+                let Some((permit, optional_pvp)) = self
                     .command_special_movement_policy(actor, command.game_session_id, true)
                     .await
                 else {
@@ -131,6 +131,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 else {
                     return UseDisposition::NotPossible;
                 };
+                let now = self.owner_now();
+                use crate::gameplay_transport::paced_movement::special_movement::{
+                    publish_snow_departures, snow_departures,
+                };
+                let destination = MovementLocalPosition {
+                    x: i32::from(pos.x),
+                    y: i32::from(pos.y),
+                    floor: i16::from(floor),
+                };
+                let snow = if destination != from {
+                    let Ok(snow) =
+                        snow_departures(map, actor, command.game_session_id, expected, now.get())
+                    else {
+                        return UseDisposition::Rejected;
+                    };
+                    snow
+                } else {
+                    Vec::new()
+                };
+                let pass = if snow.is_empty() {
+                    None
+                } else {
+                    use crate::durability::CheckoutOutcome;
+                    match self.root.checkout_semantic_pass().checkout_outcome() {
+                        CheckoutOutcome::Acquired(pass) => Some(pass),
+                        CheckoutOutcome::Busy(busy) => {
+                            crate::gameplay_transport::park_command(busy);
+                            return UseDisposition::Rejected;
+                        }
+                        CheckoutOutcome::Failed(error) => {
+                            crate::gameplay_transport::report_checkout_failure(&error);
+                            return UseDisposition::Rejected;
+                        }
+                    }
+                };
                 if !self
                     .states
                     .world_gate
@@ -139,7 +174,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     return UseDisposition::Exhausted;
                 }
-                let now = self.owner_now();
                 let closed = crate::map::floor::BundleDoors(&map.facts);
                 let blocked = crate::gameplay_transport::pvp_live::pz_blocked(
                     &states,
@@ -147,17 +181,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     command.game_session_id,
                     now,
                 );
-                let proof = match crate::map::floor::prepare_quest_callback_teleport(
+                // `teleportTo` lands with `FLAG_NOLIMIT`, so a creature below blocks nobody.
+                let proof = match crate::map::floor::prepare_quest_step_refusal(
                     &runtime,
                     self.movement_cells(),
                     actor,
                     command.game_session_id,
                     expected,
-                    MovementLocalPosition {
-                        x: i32::from(pos.x),
-                        y: i32::from(pos.y),
-                        floor: i16::from(floor),
-                    },
+                    destination,
                     blocked,
                     &closed,
                 ) {
@@ -168,37 +199,72 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let Ok(until) = now.checked_add(STAIRHOP_MICROS) else {
                     return UseDisposition::Rejected;
                 };
-                let Ok(snapshot) = runtime.commit_source_step(proof) else {
-                    return UseDisposition::Rejected;
-                };
-                if let Some(state) = states.get_mut(&runtime, actor, command.game_session_id) {
-                    state
-                        .cooldowns
-                        .groups
-                        .insert(STAIRHOP_COOLDOWN_KEY.into(), until);
+                let finish =
+                    |runtime: &ChannelRuntimeV1,
+                     states: &mut crate::gameplay_transport::actor_spell::ChannelSpellStates,
+                     snapshot: crate::foundation::MovementPositionSnapshot| {
+                        if let Some(state) = states.get_mut(runtime, actor, command.game_session_id)
+                        {
+                            state
+                                .cooldowns
+                                .groups
+                                .insert(STAIRHOP_COOLDOWN_KEY.into(), until);
+                        }
+                        states.stage_special_movement_step(
+                            runtime,
+                            map,
+                            actor,
+                            command.game_session_id,
+                            now.get(),
+                            Some(from),
+                            snapshot.position(),
+                            optional_pvp,
+                        );
+                        use crate::gameplay_transport::paced_movement::underwater_drown::underwater;
+                        states.stage_underwater_step(
+                            runtime,
+                            actor,
+                            command.game_session_id,
+                            now.get(),
+                            underwater(map, from),
+                            underwater(map, snapshot.position()),
+                        );
+                        self.states
+                            .chat
+                            .close_out_of_range(runtime, command.game_session_id);
+                    };
+                if let Some(pass) = pass {
+                    let pin = runtime.content_pin().server_artifact_digest();
+                    let Ok(staged) =
+                        runtime.stage_quest_encounter_with_phase(vec![proof], &[], |_, _| Ok(()))
+                    else {
+                        return UseDisposition::Rejected;
+                    };
+                    let mut committed = false;
+                    self.commit_snowbunny_departure(
+                        pass,
+                        &permit,
+                        command.game_session_id,
+                        actor,
+                        pin,
+                        &snow,
+                        || {
+                            let (runtime, (positions, ())) = staged.publish();
+                            publish_snow_departures(&states, map, now.get(), &snow);
+                            finish(runtime, &mut states, positions[0]);
+                            committed = true;
+                        },
+                    )
+                    .await;
+                    if !committed {
+                        return UseDisposition::Rejected;
+                    }
+                } else {
+                    let Ok(snapshot) = runtime.commit_source_step(proof) else {
+                        return UseDisposition::Rejected;
+                    };
+                    finish(&runtime, &mut states, snapshot);
                 }
-                states.stage_special_movement_step(
-                    &runtime,
-                    map,
-                    actor,
-                    command.game_session_id,
-                    now.get(),
-                    Some(from),
-                    snapshot.position(),
-                    optional_pvp,
-                );
-                use crate::gameplay_transport::paced_movement::underwater_drown::underwater;
-                states.stage_underwater_step(
-                    &runtime,
-                    actor,
-                    command.game_session_id,
-                    now.get(),
-                    underwater(map, from),
-                    underwater(map, snapshot.position()),
-                );
-                self.states
-                    .chat
-                    .close_out_of_range(&runtime, command.game_session_id);
                 UseDisposition::Committed
             }
             .await;

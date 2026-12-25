@@ -64,6 +64,7 @@ impl Artwork {
 pub(super) fn controls(
     commands: &mut Commands,
     skin: &Skins,
+    kept: &mut Vec<(Kind, Entity)>,
     root: Entity,
     generation: u64,
     serial: u64,
@@ -88,6 +89,7 @@ pub(super) fn controls(
             let entry = button(
                 commands,
                 skin,
+                kept,
                 line,
                 Control {
                     generation,
@@ -99,7 +101,7 @@ pub(super) fn controls(
                 true,
             );
             if !panel.list_hidden[group] {
-                commands.entity(entry).insert(bevy::ui::Checked);
+                commands.entity(entry).try_insert(bevy::ui::Checked);
             }
         }
     }
@@ -113,6 +115,7 @@ pub(super) fn controls(
         let entry = button(
             commands,
             skin,
+            kept,
             line,
             Control {
                 generation,
@@ -124,7 +127,7 @@ pub(super) fn controls(
             true,
         );
         if panel.list_sort == sort {
-            commands.entity(entry).insert(bevy::ui::Checked);
+            commands.entity(entry).try_insert(bevy::ui::Checked);
         }
     }
 }
@@ -137,7 +140,7 @@ pub(super) fn row(
     name: &str,
 ) -> Entity {
     use super::widgets::label;
-    commands.entity(parent).insert((
+    commands.entity(parent).try_insert((
         Name::new("party.combat-row"),
         Node {
             width: percent(100.),
@@ -170,13 +173,17 @@ pub(super) fn row(
         commands.entity(parent).add_child(portrait);
     }
     let details = commands
-        .spawn(Node {
-            flex_direction: FlexDirection::Column,
-            flex_grow: 1.,
-            min_width: px(0.),
-            row_gap: px(2.),
-            ..default()
-        })
+        .spawn((
+            Node {
+                flex_direction: FlexDirection::Column,
+                flex_grow: 1.,
+                min_width: px(0.),
+                row_gap: px(2.),
+                ..default()
+            },
+            // The row is the pick target; its rebuilt content never takes a press.
+            Pickable::IGNORE,
+        ))
         .id();
     commands.entity(parent).add_child(details);
     let caption = label(
@@ -233,7 +240,7 @@ pub(super) fn row(
                 _ => "Orange skull",
             };
             let badge = label(commands, skin, details, title);
-            commands.entity(badge).insert(Name::new("party.skull"));
+            commands.entity(badge).try_insert(Name::new("party.skull"));
         }
     }
     caption

@@ -9,7 +9,7 @@ use std::time::Instant;
 
 #[path = "registered.rs"]
 mod registered;
-pub(super) use registered::{refresh_notice, submit};
+pub(super) use registered::{poll, refresh_notice, submit};
 
 impl Outbox {
     pub(in crate::play) fn party_initialize(&self, selected: bool, chat_selected: bool) {

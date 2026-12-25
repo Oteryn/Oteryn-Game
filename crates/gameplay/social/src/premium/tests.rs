@@ -879,3 +879,45 @@ fn profile_b_premium_hint_stops_the_shared_gate_without_granting() {
     empty.profile_b_hint(ACCOUNT, 10);
     assert!(!empty.premium_current(ACCOUNT, now));
 }
+
+#[test]
+fn purchase_waits_for_same_account_snapshot_publication() -> Result<(), Box<dyn std::error::Error>>
+{
+    use std::future::{Future, poll_fn};
+    use std::task::Poll;
+
+    tokio::runtime::Builder::new_current_thread()
+        .build()?
+        .block_on(async {
+            let consumer = PremiumConsumer::default();
+            let publisher = consumer.lock_snapshot_publication(ACCOUNT).await;
+            consumer.release(ACCOUNT);
+            let mut purchase = std::pin::pin!(consumer.lock_snapshot_publication(ACCOUNT));
+            let mut other = std::pin::pin!(consumer.lock_snapshot_publication([255; 16]));
+            assert!(poll_fn(|cx| Poll::Ready(other.as_mut().poll(cx).is_ready())).await);
+            assert!(poll_fn(|cx| Poll::Ready(purchase.as_mut().poll(cx).is_pending())).await);
+            let fence = view(EntitlementState::Active, true)
+                .fence
+                .ok_or("test fence")?;
+            consumer.update(ACCOUNT, |view| view.prove(PullTicket(1), fence));
+            drop(publisher);
+            let _purchase = purchase.await;
+            assert!(consumer.premium_current(ACCOUNT, at(T0 + 1)));
+            Ok(())
+        })
+}
+
+#[tokio::test]
+async fn durable_consumer_waits_for_snapshot_publication() {
+    use std::future::{Future, poll_fn};
+    use std::task::Poll;
+
+    let consumer = PremiumConsumer::default();
+    let publisher = consumer.lock_snapshot_publication(ACCOUNT).await;
+    let mut same_account = std::pin::pin!(consumer.lock_snapshot_publication(ACCOUNT));
+    let mut other_account = std::pin::pin!(consumer.lock_snapshot_publication([255; 16]));
+    assert!(poll_fn(|cx| Poll::Ready(other_account.as_mut().poll(cx).is_ready())).await);
+    assert!(poll_fn(|cx| Poll::Ready(same_account.as_mut().poll(cx).is_pending())).await);
+    drop(publisher);
+    assert!(poll_fn(|cx| Poll::Ready(same_account.as_mut().poll(cx).is_ready())).await);
+}

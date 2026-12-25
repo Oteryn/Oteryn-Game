@@ -150,6 +150,30 @@ mod tests {
     }
 
     #[test]
+    fn house_scope_uuid_preserves_digest_bits_outside_the_uuid_tags() -> TestResult {
+        for (key, expected) in [
+            (
+                "oteryn:content.house.thais_1",
+                [
+                    0xda, 0x62, 0xfe, 0xd7, 0xe3, 0x4c, 0x7a, 0x1b, 0xbc, 0x9a, 0xee, 0x59, 0xc3,
+                    0x5e, 0x80, 0xd2,
+                ],
+            ),
+            (
+                "oteryn:content.house.thais_2",
+                [
+                    0x80, 0xef, 0xc5, 0x01, 0x84, 0x16, 0x76, 0x6c, 0x9c, 0x70, 0x3c, 0x7e, 0x3d,
+                    0x77, 0x0f, 0x82,
+                ],
+            ),
+        ] {
+            let house = HouseId::new(world()?, key).ok_or("house")?;
+            assert_eq!(house.instance_id(), expected, "{key}");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn refusals_use_their_wire_names() {
         assert_eq!(HouseEntryRefusal::NoAccess.as_str(), "NO_ACCESS");
         assert_eq!(HouseEntryRefusal::InCombat.as_str(), "IN_COMBAT");

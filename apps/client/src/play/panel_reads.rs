@@ -141,9 +141,13 @@ impl Mailbox {
         commands: &UnboundedSender<PlayCommand>,
         submit: Read,
     ) {
-        if !self.scope_initialize && !self.scope_pending && self.pending_panel_reads.is_empty() {
+        if !self.scope_initialize
+            && !self.scope_pending
+            && !self.logout_pending()
+            && self.pending_panel_reads.is_empty()
+        {
             submit(self, commands);
-        } else if !self.logout_pending() && !commands.is_closed() {
+        } else if !commands.is_closed() {
             // Reopening a panel replaces its pending read and puts it at the latest FIFO position.
             self.cancel_panel_read(panel);
             self.pending_panel_reads.push_back(PendingPanelRead::Panel {

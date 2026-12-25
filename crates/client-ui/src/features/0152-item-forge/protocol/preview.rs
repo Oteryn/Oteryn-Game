@@ -36,11 +36,15 @@ pub fn apply(panel: &mut ItemForgePanel, command: &FeatureCommand, result: &Gate
         return;
     }
     panel.preview.pending = None;
+    // Only a failed pair read says anything about the shown pair quote.
+    let pair = matches!(request.selection, wire::Selection::Pair { .. });
     if !matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) {
-        panel.preview.quote = None;
+        if pair {
+            panel.preview.quote = None;
+        }
         panel.preview.feedback = Some("Forge preview refused; refresh current items".into());
         if matches!(request.selection, wire::Selection::Resource(_)) {
             panel.resource_dialog.message("The server could not provide a current resource review. Refresh before trying again.");
@@ -50,7 +54,9 @@ pub fn apply(panel: &mut ItemForgePanel, command: &FeatureCommand, result: &Gate
     let Some(reply) =
         wire::Reply::decode(&result.payload).filter(|reply| reply.nonce == request.nonce)
     else {
-        panel.preview.quote = None;
+        if pair {
+            panel.preview.quote = None;
+        }
         panel.preview.feedback = Some("Invalid Forge preview".into());
         if matches!(request.selection, wire::Selection::Resource(_)) {
             panel
@@ -105,12 +111,16 @@ pub fn apply(panel: &mut ItemForgePanel, command: &FeatureCommand, result: &Gate
             panel.preview.feedback = None;
         }
         (_, wire::Payload::Refused) => {
-            panel.preview.quote = None;
+            if pair {
+                panel.preview.quote = None;
+            }
             panel.preview.feedback =
                 Some("This pair is not eligible for the selected Forge operation".into());
         }
         _ => {
-            panel.preview.quote = None;
+            if pair {
+                panel.preview.quote = None;
+            }
             panel.preview.feedback = Some("Preview no longer matches this selection".into());
         }
     }

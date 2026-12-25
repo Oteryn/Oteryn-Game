@@ -191,18 +191,14 @@ impl GroundDropProof<'_> {
                         {
                             return false;
                         }
-                        let east = super::super::paced_movement::door_east_enterable(
-                            admission, &runtime, at.map, self.actor, actor_tile, tile,
-                        );
-                        if east {
-                            tile.x
-                                .checked_add(1)
-                                .is_some_and(|x| target_tile == TilePos { x, ..tile })
-                        } else {
-                            tile.y
-                                .checked_add(1)
-                                .is_some_and(|y| target_tile == TilePos { y, ..tile })
-                        }
+                        super::super::paced_movement::door_step_out_destination(
+                            admission,
+                            &runtime,
+                            at.map,
+                            self.actor,
+                            tile,
+                            |candidate| candidate == target_tile,
+                        ) == Some(target_tile)
                     }
                     SourceItemOrigin::Rope { tile, hole } => {
                         let facts = at.map.facts.pinned();

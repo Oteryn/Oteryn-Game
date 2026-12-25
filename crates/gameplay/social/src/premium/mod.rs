@@ -25,6 +25,7 @@
 
 pub mod client;
 pub mod clock;
+mod diagnostics;
 pub mod refresh;
 pub mod snapshot;
 #[cfg(test)]
@@ -34,10 +35,11 @@ use crate::durability::premium_fence::{
     EntitlementState, PremiumAccountRecord, PremiumEvidence, PremiumFenceOutcome, PremiumFenceView,
 };
 use crate::durability::{DurabilityError, DurabilityRoot};
+use diagnostics::{SnapshotTrace, retry_checkout};
 use snapshot::{SnapshotFailure, SnapshotRejection};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 pub const SNAPSHOT_SCHEMA: &str = crate::durability::premium_fence::EVIDENCE_SCHEMA;
 pub const PRODUCT_ID: &str = "oteryn.premium_time";
@@ -207,11 +209,14 @@ pub enum IngestOutcome {
     FenceUnavailable,
 }
 
+type PublicationLocks = HashMap<[u8; 16], Weak<tokio::sync::Mutex<()>>>;
+
 #[derive(Debug, Default)]
 pub struct PremiumConsumer {
     profile_b:
         std::sync::OnceLock<std::sync::Arc<crate::platform_streams::profile_b::runtime::Refresher>>,
     accounts: Mutex<HashMap<[u8; 16], AccountView>>,
+    publications: Mutex<PublicationLocks>,
     /// Ingest tickets, increasing across accounts and `release`.
     tickets: AtomicU64,
 }
@@ -301,6 +306,29 @@ impl PremiumConsumer {
         self.update(account_id, |view| view.fail_pull(ticket));
     }
 
+    /// Serializes purchase authorization with publication of a fenced snapshot.
+    /// Acquire this before borrowing a database holder.
+    pub async fn lock_snapshot_publication(
+        &self,
+        account_id: [u8; 16],
+    ) -> tokio::sync::OwnedMutexGuard<()> {
+        let publication = {
+            let mut locks = self
+                .publications
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if let Some(current) = locks.get(&account_id).and_then(Weak::upgrade) {
+                current
+            } else {
+                locks.retain(|_, lock| lock.strong_count() != 0);
+                let current = Arc::new(tokio::sync::Mutex::new(()));
+                locks.insert(account_id, Arc::downgrade(&current));
+                current
+            }
+        };
+        publication.lock_owned().await
+    }
+
     /// Validate, fence and apply one snapshot response to a request for `account_id` with
     /// `nonce`, as a pull that starts now.
     pub async fn ingest(
@@ -326,26 +354,55 @@ impl PremiumConsumer {
         nonce: &str,
         body: &[u8],
     ) -> IngestOutcome {
+        let mut trace = SnapshotTrace::new(account_id);
         self.lock().entry(account_id).or_default();
         let evidence = match snapshot::validate(body, account_id, nonce) {
-            Ok(evidence) => evidence,
-            Err(SnapshotFailure::Malformed) => {
+            Ok(evidence) => {
+                trace.revision = Some(evidence.authority_revision);
+                trace.validation("valid");
+                evidence
+            }
+            Err(SnapshotFailure::Malformed { revision, reason }) => {
+                trace.revision = revision;
+                let reason = format!("{reason:?}");
+                trace.validation(&reason);
                 self.pull_failed(account_id, ticket);
+                trace.result(&reason, None);
                 return IngestOutcome::Rejected(SnapshotRejection::Malformed);
             }
             Err(SnapshotFailure::Unsupported(failure)) => {
-                // Never ignored, whatever the ticket order: it denies Premium in this process
-                // even when the durable record could not be written.
+                trace.revision = Some(failure.authority_revision);
+                trace.validation("unsupported");
+                // The conflict denies Premium in memory even if its durable recording fails.
                 self.update(account_id, |view| view.conflicting = true);
-                return match root.record_premium_semantic_failure(&failure).await {
-                    Ok(()) => IngestOutcome::Rejected(SnapshotRejection::Unsupported),
-                    Err(_) => IngestOutcome::FenceUnavailable,
+                return match retry_checkout(root, &trace, || {
+                    root.record_premium_semantic_failure(&failure)
+                })
+                .await
+                {
+                    Ok(()) => {
+                        trace.result("unsupported", None);
+                        IngestOutcome::Rejected(SnapshotRejection::Unsupported)
+                    }
+                    Err(error) => {
+                        trace.result("unsupported_fence_failed", Some(&error));
+                        IngestOutcome::FenceUnavailable
+                    }
                 };
             }
         };
-        let Ok((outcome, hint)) = root.accept_premium_with_profile_b_hint(&evidence).await else {
-            self.update(account_id, |view| view.quarantine(ticket));
-            return IngestOutcome::FenceUnavailable;
+        let _publication = self.lock_snapshot_publication(account_id).await;
+        let (outcome, hint) = match retry_checkout(root, &trace, || {
+            root.accept_premium_with_profile_b_hint(&evidence)
+        })
+        .await
+        {
+            Ok(accepted) => accepted,
+            Err(error) => {
+                self.update(account_id, |view| view.quarantine(ticket));
+                trace.result("fence_failed", Some(&error));
+                return IngestOutcome::FenceUnavailable;
+            }
         };
         self.update(account_id, |view| {
             view.profile_b_hint_revision = view.profile_b_hint_revision.max(hint);
@@ -363,6 +420,15 @@ impl PremiumConsumer {
                 }
             }
         });
+        trace.result(
+            match outcome {
+                PremiumFenceOutcome::Accepted(_) => "accepted",
+                PremiumFenceOutcome::Replayed(_) => "replayed",
+                PremiumFenceOutcome::Stale(_) => "stale",
+                PremiumFenceOutcome::Conflict(_) => "conflict",
+            },
+            None,
+        );
         match outcome {
             PremiumFenceOutcome::Accepted(_) => IngestOutcome::Accepted,
             PremiumFenceOutcome::Replayed(_) => IngestOutcome::Replayed,
@@ -409,6 +475,31 @@ impl PremiumConsumer {
     /// The one Premium read of Game (PREMIUM-DELIVERY-0 §6).
     pub fn premium_current(&self, account_id: [u8; 16], now: Option<TrustedNow>) -> bool {
         self.class(account_id, now) == PremiumClass::CurrentAuthority
+    }
+
+    /// The value of the current gate once a fresh local pull can decide it. A durable
+    /// fence loaded after restart still needs a pull, including for a Free decision.
+    pub fn resolved_premium_current(&self, account_id: [u8; 16], now: TrustedNow) -> Option<bool> {
+        let accounts = self.lock();
+        let view = accounts.get(&account_id)?;
+        if view.conflicting {
+            return Some(false);
+        }
+        let fence = view.fence.as_ref()?;
+        let latest = &fence.latest;
+        if fence.conflicting {
+            return Some(false);
+        }
+        if !view.proven
+            || view.unavailable
+            || view.quarantined
+            || view.profile_b_hint_revision > latest.lifecycle_revision
+            || now.upper_us < latest.authority_issued_at_us
+            || now.upper_us >= latest.authority_valid_until_us.min(latest.refresh_after_us)
+        {
+            return None;
+        }
+        Some(classify(Some(view), Some(now)) == PremiumClass::CurrentAuthority)
     }
 
     /// The same read as [`Self::premium_current`], with what a time-bounded projection needs.

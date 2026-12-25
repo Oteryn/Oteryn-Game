@@ -17,12 +17,13 @@ pub mod movement_goal;
 pub(crate) mod native_profile;
 pub mod profile_schedule;
 mod source_target;
+mod source_voice;
 pub mod summon_plan;
 #[cfg(any(test, feature = "test-support"))]
 mod summon_plan_test_support;
 pub mod targeting;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::ability::RevisionSet;
 use crate::ai::AiProvenance;
@@ -98,6 +99,8 @@ pub struct ThinkReport {
     /// Due and drawn non-melee entries, at most `CREATUREAI0-RL-07`.
     pub proposals: Vec<ProfileAbilityProposal>,
     pub summon_proposals: Vec<profile_schedule::ProfileSummonProposal>,
+    /// Selected entry in the current native profile's authored voice list.
+    pub voice_index: Option<usize>,
     pub refusal: Option<ScheduleError>,
     pub fleeing: bool,
     /// §2.1 item 1: nothing perceived, no target and no active condition; no next think.
@@ -137,6 +140,7 @@ pub struct CreatureAiState {
     /// Canary monster.cpp:1456-1462: Fatal Hold suppresses fleeing without changing targeting.
     fatal_hold_until: u64,
     change_ticks_ms: u64,
+    voice_ticks_ms: u64,
     schedule: ProfileScheduleState,
     last: Option<ThinkReport>,
     /// The admitted creature definition key, `oteryn:creature.<name>`; selects the think hook.
@@ -179,6 +183,7 @@ impl CreatureAiState {
             forced_distance: None,
             fatal_hold_until: 0,
             change_ticks_ms: 0,
+            voice_ticks_ms: 0,
             schedule: ProfileScheduleState::new(actor),
             last: None,
             creature_key: None,
@@ -272,6 +277,9 @@ struct CreatureAiEntry {
 #[derive(Debug, Default)]
 pub struct CreatureAiTable {
     entries: BTreeMap<[u8; 16], CreatureAiEntry>,
+    /// The admitted actor of each carrier slot with its key in `entries`. The key is a SHA-256
+    /// digest, and a swing pass asks for every creature of the World whether it is admitted.
+    keys: HashMap<u32, (ExactActorRef, [u8; 16])>,
     window: Option<u64>,
     window_started: usize,
     step_timers: Option<creature_steps::StepTimers>,
@@ -292,8 +300,11 @@ impl CreatureAiTable {
     /// Admits `state` with its first think due at `now_us`. A creature already present is
     /// replaced.
     pub fn admit(&mut self, state: CreatureAiState, now_us: u64) {
+        let actor = state.actor();
+        let key = actor.placement_identity();
+        self.keys.insert(actor.actor_local_id(), (actor, key));
         self.entries.insert(
-            state.actor().placement_identity(),
+            key,
             CreatureAiEntry {
                 state,
                 due_us: Some(now_us),
@@ -305,7 +316,11 @@ impl CreatureAiTable {
 
     /// Forgets a creature (death, despawn). Returns whether it was present.
     pub fn remove(&mut self, actor: ExactActorRef) -> bool {
-        self.entries.remove(&actor.placement_identity()).is_some()
+        let Some(key) = self.key(actor) else {
+            return false;
+        };
+        // The slot's row stays: an earlier incarnation may still have its entry.
+        self.entries.remove(&key).is_some()
     }
 
     #[must_use]
@@ -464,15 +479,27 @@ impl CreatureAiTable {
         Some(report)
     }
 
+    /// The key of `actor` in `entries`; `None` when its slot never had an admitted creature.
+    fn key(&self, actor: ExactActorRef) -> Option<[u8; 16]> {
+        let (held, key) = self.keys.get(&actor.actor_local_id())?;
+        // An earlier incarnation of the slot may still have its entry.
+        Some(if *held == actor {
+            *key
+        } else {
+            actor.placement_identity()
+        })
+    }
+
     fn entry(&self, actor: ExactActorRef) -> Option<&CreatureAiEntry> {
         self.entries
-            .get(&actor.placement_identity())
+            .get(&self.key(actor)?)
             .filter(|entry| entry.state.actor() == actor)
     }
 
     fn entry_mut(&mut self, actor: ExactActorRef) -> Option<&mut CreatureAiEntry> {
+        let key = self.key(actor)?;
         self.entries
-            .get_mut(&actor.placement_identity())
+            .get_mut(&key)
             .filter(|entry| entry.state.actor() == actor)
     }
 }

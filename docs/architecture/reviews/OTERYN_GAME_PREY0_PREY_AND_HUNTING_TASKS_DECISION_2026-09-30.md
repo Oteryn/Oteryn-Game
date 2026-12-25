@@ -249,8 +249,10 @@ different slot is a conflict, never a second write. Client focus never supplies 
 ### 6.2 Bonus draw
 
 - Purpose `oteryn.prey.bonus.v1`, seeded as §6.1 plus the command kind. The type is uniform over
-  the four types. The first grade is uniform in [2, 10] (Canary; `PARITY_PENDING`). A reroll draws
-  uniform in [grade + 1, 10], 10 from grade 9 up; at 10 it draws a different type and keeps 10.
+  the four types. The first grade is uniform in [1, 10]. The Global capture establishes that
+  grade 1 occurs, and the uniform distribution is an Oteryn assumption. A reroll draws uniformly
+  in [grade + 1, 10] below grade 10. At grade 10 it draws a different type and keeps grade 10.
+  [First-draw evidence](../../reference/parity/prey-grade-sources-b46c.md)
 
 ### 6.3 Hunting time
 

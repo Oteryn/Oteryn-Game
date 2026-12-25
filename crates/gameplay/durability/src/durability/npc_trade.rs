@@ -10,15 +10,19 @@
 //!   the uncovered remainder from the current eligible Account Bank; V1 remains coins-only. Change is
 //!   minted as platinum then gold, and the bought item is minted as one fresh stack. Every MINT
 //!   takes a new direct entry after the highest ordinal the backpack held.
-//! - SELL (§5.4): one BURN of the first live direct entry in display order holding the offer's
-//!   definition at its current revision with enough units, no contents and its default state,
-//!   then the coin MINT of the price: crystal, platinum, gold, each only when positive, each at
-//!   most 100. Free entries are counted after the burn.
+//! - SELL (§5.4): one BURN of the first live stack in display order holding the offer's
+//!   definition at its current revision with enough units, no contents and its default state, or
+//!   the BURNs of as many such stacks as the units span, then the coin MINT of the price:
+//!   crystal, platinum, gold, each only when positive, each at most 100. Free entries are
+//!   counted after the burn.
 //!
-//! - SELL_ALL (NPC-TRADE-SELLALL-1, `commit_npc_sell_all`): the SELL of every live direct entry
+//! - SELL_ALL (NPC-TRADE-SELLALL-1, `commit_npc_sell_all`): the SELL of the first 20 live stacks
 //!   holding the offer's definition at its current revision with no contents and its default
 //!   state, each burned whole in display order, for `unit_price` per unit, under the coin MINT and
 //!   free-entry rules of SELL. The stored and audited quantity is the units sold.
+//!
+//! Both sales take stacks out of the main backpack and of every bag inside it (migration 5227,
+//! Crystal 201189f8 npc.cpp `onPlayerSellItem`). A quiver and the inboxes are not a source.
 //!
 //! The cause record is keyed by (occurrence, Character) forever: a replay with the same binding
 //! returns the first outcome without reacquiring session authority, a changed binding conflicts.
@@ -77,17 +81,20 @@ use sqlx::Row;
 type Result<T> = std::result::Result<T, NpcTradeError>;
 const REQUEST_BINDING_VERSION: u8 = 1;
 mod hireling;
+pub(super) mod item_currency;
 mod quest_access;
 pub(super) mod sell_hireling;
 pub(super) mod shop_options;
 pub use shop_options::SHOPPING_BAG_KEY;
 pub use hireling::{HirelingPackageSelection, HirelingTradeSelection};
+pub use item_currency::ItemCurrencyPayment;
 
 #[derive(Default)]
 struct TradeCommitOptions<'a> {
     sell_all: bool,
     hireling: Option<hireling::Extra>,
     weights: Option<&'a dyn super::item_transfer::ItemWeightLookup>,
+    currency: Option<ItemDefinitionFacts>,
     /// Source coordinates captured from the exact live NPC by the normal trade caller.
     yasir_position: Option<(u16, u16, i8)>,
     yeo_position: Option<(u16, u16, i8)>,
@@ -195,6 +202,7 @@ pub struct CommittedNpcTrade {
 /// server price it was charged at.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NpcTradeReceipt {
+    pub item_currency: bool,
     pub packed: bool,
     pub include_equipped: bool,
     pub npc_key: String,
@@ -396,6 +404,12 @@ fn validate_sell_bound(
     sell_max: u64,
     bulk: bool,
 ) -> Result<Option<(u64, u32)>> {
+    if request.shopping_bag.is_some()
+        && request.quantity != 1
+        && (request.fluid_subtype.is_some() || request.full_charges.is_some())
+    {
+        return Err(NpcTradeError::InvalidInput);
+    }
     if request.fluid_subtype.is_some()
         && (request.fluid_subtype.is_some_and(|s| s > 20)
             || request.offer_count != 1
@@ -722,15 +736,17 @@ fn buy_weight_fits(
     let mut paid_weight = 0_u64;
     let mut change_weight = 0_u64;
     for line in &plan.lines {
-        let Some(coin) = line.coin else {
-            continue;
+        let definition = match (line.kind, line.coin) {
+            (_, Some(coin)) => request.coins.of(coin),
+            (NpcTradeLineKind::ItemBurn, None) if yeo::matches(request) => yeo::shrimp_definition(),
+            _ => continue,
         };
         let weight = u64::from(
             weights
-                .weight_of(request.coins.of(coin))
+                .weight_of(definition)
                 .map_err(|_| NpcTradeError::InvalidInput)?,
         );
-        if line.kind == NpcTradeLineKind::CoinBurn {
+        if matches!(line.kind, NpcTradeLineKind::CoinBurn | NpcTradeLineKind::ItemBurn) {
             paid_weight = paid_weight
                 .checked_add(weight * u64::from(line.quantity_before - line.quantity_after))
                 .ok_or(NpcTradeError::CapacityExceeded)?;
@@ -756,9 +772,10 @@ fn plan_sell(
     total: u64,
     units: u32,
     capacity: usize,
-    entries: &[Entry],
+    (entries, stock): (&[Entry], &[Entry]),
 ) -> Result<Plan> {
-    Ok(rules::plan_sell_for(&plan_input(request), total, units, capacity, entries)?.into())
+    let input = plan_input(request);
+    Ok(rules::plan_sell_for(&input, total, units, capacity, entries, stock)?.into())
 }
 
 /// A sell-all's plan with its total and the units it sells.
@@ -766,9 +783,10 @@ fn plan_sell_all(
     request: &NpcTradeRequest,
     capacity: usize,
     entries: &[Entry],
+    stock: &[Entry],
 ) -> Result<(Plan, u64, u32)> {
-    let (plan, units) =
-        rules::plan_sell_all(&plan_input(request), request.unit_price, capacity, entries)?;
+    let input = plan_input(request);
+    let (plan, units) = rules::plan_sell_all(&input, request.unit_price, capacity, entries, stock)?;
     let total = plan.minted_gold_units;
     Ok((plan.into(), total, units))
 }
@@ -804,7 +822,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| NpcTradeError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -812,7 +831,8 @@ impl DurabilityRoot {
                     lock_occurrence(&mut tx, &occurrence).await?;
                     let Some(row) = sqlx::query(
                         "SELECT occurrence_id::text, npc_key, catalogue_revision::text, \
-                                offer_index, side, quantity, unit_price::text, sell_all, shopping_bag_item_id IS NOT NULL AS packed, include_equipped \
+                                offer_index, side, quantity, unit_price::text, sell_all, shopping_bag_item_id IS NOT NULL AS packed, include_equipped, \
+                                currency_key IS NOT NULL AS item_currency \
                            FROM game_npc_trades \
                           WHERE game_session_id = encode($1,'hex')::uuid \
                             AND command_id = $2::text::numeric(20,0) \
@@ -837,6 +857,7 @@ impl DurabilityRoot {
                         _ => return Err(DurabilityError::InvalidStoredState),
                     };
                     let receipt = NpcTradeReceipt {
+                        item_currency: row.try_get("item_currency")?,
                         packed: row.try_get("packed")?,
                         include_equipped: row.try_get("include_equipped")?,
                         npc_key: row.try_get("npc_key")?,
@@ -979,12 +1000,22 @@ impl DurabilityRoot {
                     if !yasir_permitted(&mut tx, world_id, YASIR, Some(source_position)).await? {
                         return Ok(Err(NpcTradeError::RequirementNotMet));
                     }
+                    // One open source per Character on each account it belongs to: after a
+                    // Bazaar transfer the new account earns its own award.
+                    let account: sqlx::types::Uuid = sqlx::query_scalar(
+                        "SELECT account_id FROM game_character_roots \
+                          WHERE character_id = encode($1,'hex')::uuid",
+                    )
+                    .bind(fence.character_id.as_bytes().as_slice())
+                    .fetch_one(&mut **tx)
+                    .await?;
+                    let source = [fence.character_id.as_bytes().as_slice(), account.as_bytes()].concat();
                     grant_missing(
                         &mut tx,
                         fence.character_id,
                         &npc_trade_achievement::keys(YASIR),
                         npc_trade_achievement::OPEN_SOURCE_KIND,
-                        fence.character_id.as_bytes(),
+                        &source,
                     )
                     .await?;
                     tx.commit(deadline).await?;
@@ -1017,6 +1048,54 @@ impl DurabilityRoot {
         .await
     }
 
+    /// Settle an authored item price in the same fenced transaction and receipt as a gold trade.
+    pub async fn commit_npc_item_currency_trade(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        request: NpcTradeRequest,
+        payment: ItemCurrencyPayment<'_>,
+    ) -> Result<NpcTradeOutcome> {
+        let ItemCurrencyPayment { currency, sell_all, weights, yasir_position } = payment;
+        let definition = &currency.definition;
+        let (maximum, stackable) = stack_maximum(currency.stack)
+            .map_err(|_| NpcTradeError::InvalidInput)?;
+        if !stackable || !(1..=100).contains(&maximum)
+            || currency.container_capacity.is_some()
+            || definition.family != COIN_DEFINITION_FAMILY
+            || is_coin(definition)
+            || check_content_key(&definition.production_key).is_err()
+            || check_content_key(&definition.revision_ref).is_err()
+            || definition.production_key == request.item.definition.production_key
+            || !(1..=item_currency::UNITS_MAX).contains(&request.unit_price)
+            || request.shopping_bag.is_some()
+            || request.include_equipped
+            || request.cause.side == NpcTradeSide::Exchange
+            || request.cause.npc_key == yeo::NPC
+            || super::house_hireling::npc_identity(&request.cause.npc_key).is_some()
+            || yasir_position.is_some_and(|source| {
+                request.cause.npc_key != YASIR || !(0..=15).contains(&source.2)
+            })
+        {
+            return Err(NpcTradeError::InvalidInput);
+        }
+        self.commit_trade(
+            authority,
+            node,
+            fence,
+            request,
+            TradeCommitOptions {
+                sell_all,
+                weights: Some(weights),
+                yasir_position,
+                currency: Some(currency),
+                ..TradeCommitOptions::default()
+            },
+        )
+        .await
+    }
+
     async fn commit_trade(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -1029,6 +1108,7 @@ impl DurabilityRoot {
             sell_all,
             hireling,
             weights,
+            currency,
             yasir_position,
             yeo_position,
         } = options;
@@ -1054,6 +1134,9 @@ impl DurabilityRoot {
             yasir_position,
         );
         binding = yeo::bind(binding, yeo_position);
+        if let Some(currency) = &currency {
+            binding = item_currency::bind(binding, &currency.definition);
+        }
         if let Some(source) = &hireling {
             binding = source.bind(binding);
         }
@@ -1063,7 +1146,8 @@ impl DurabilityRoot {
         let node = node.clone();
 
         let mut weight_context = weights;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut weight_context,move |holder, deadline, weights| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
@@ -1202,10 +1286,21 @@ impl DurabilityRoot {
                         && (yeo_position != Some(yeo::POSITION) || !yeo::matches(&request)) {
                         return Ok(Err(NpcTradeError::RequirementNotMet));
                     }
+                    // A sale takes stacks out of the bags too. Their rows are locked first, in the
+                    // order of their ids.
+                    let carried = if request.cause.side == NpcTradeSide::Sell {
+                        match super::backpack_tree::lock(&mut tx, fence.character_id, world_id).await? {
+                            Some(carried) => carried,
+                            None => return Ok(Err(NpcTradeError::CapacityExceeded)),
+                        }
+                    } else {
+                        Vec::new()
+                    };
                     let mut entries = lock_entries(&mut tx, &backpack, world_id, request.fluid_subtype.unwrap_or(0), &request.item.definition.production_key).await?;
-                    let shop = shop_options::Materialized::resolve(
+                    let mut shop = shop_options::Materialized::resolve(
                         &mut tx, &fence, &request, priced, &mut entries,
                     ).await?;
+                    let stock = shop.stock(&mut tx, world_id, &request, &carried, &entries).await?;
                     let sinatuki = request.cause.side == NpcTradeSide::Exchange
                         && request.cause.npc_key == sinatuki_exchange::NPC;
                     let mut fish = None;
@@ -1238,8 +1333,10 @@ impl DurabilityRoot {
                         } else { pick_exchange::fits(&mut tx, fence, *weights, &[(pick_exchange::input(), 1)], (pick_exchange::output(), 1)).await? };
                         if !fits { return Ok(Err(NpcTradeError::DoesNotFit)); }
                     }
-                    let plan = if let Some(plan) = fish_plan { Ok(plan) } else if yeo_position.is_some() {yeo::plan(&request,capacity,&entries,tx.tuple().tuple()).map(|plan|(plan,0,1))} else if hireling_sell {sell_hireling::plan(&request,priced,capacity,&entries)} else {match (priced, request.cause.side) {
-                        (None, _) => plan_sell_all(&request, capacity, &entries),
+                    let plan = if let Some(currency) = &currency {
+                        item_currency::plan(&request, currency, priced, capacity, (&entries, &stock))
+                    } else if let Some(plan) = fish_plan { Ok(plan) } else if yeo_position.is_some() {yeo::plan(&request,capacity,&entries,tx.tuple().tuple()).map(|plan|(plan,0,1))} else if hireling_sell {sell_hireling::plan(&request,priced,capacity,&entries,&stock)} else {match (priced, request.cause.side) {
+                        (None, _) => plan_sell_all(&request, capacity, &entries, &stock),
                         (Some((total, units)), NpcTradeSide::Buy) => {
                             let total = match shop_options::total(shop.bag_ids.len(), total) {
                                 Ok(total) => total,
@@ -1248,7 +1345,7 @@ impl DurabilityRoot {
                             plan_buy(&request, total, units, capacity, &entries, tx.tuple().tuple(), super::bank::fee_payer_is_junior(fence.character_id))
                                 .map(|plan| (plan, total, units))
                         },
-                        (Some((total, units)), NpcTradeSide::Sell) => plan_sell(&request, total, units, capacity, &entries)
+                        (Some((total, units)), NpcTradeSide::Sell) => plan_sell(&request, total, units, capacity, (&entries, &stock))
                             .map(|plan| (plan, total, units)),
                         (Some(_), NpcTradeSide::Exchange) => {
                             if request.cause.npc_key == obsidian_knife::NPC { obsidian_knife::plan(&request, capacity, &entries) }
@@ -1262,7 +1359,7 @@ impl DurabilityRoot {
                         Err(error) => return Ok(Err(error)),
                     };
                     // Direct slots and the carried tree are independent limits.
-                    // Only whole direct burns free a slot in the carried tree.
+                    // Only a whole burn of a carried item frees a place in the carried tree.
                     let direct_delta: i64 = plan.lines.iter().map(|line| {
                         i64::from(line.quantity_before == 0)
                             - i64::from(line.quantity_after == 0 && !shop.equipment.contains_key(&line.item_instance_id))
@@ -1286,7 +1383,13 @@ impl DurabilityRoot {
                         && let Err(error) = source.package_preflight(&mut tx, &fence, &request, *weights, &plan, (entries.len(), capacity)).await {
                         return Ok(Err(error));
                     }
-                    if hireling.is_none() && request.cause.side == NpcTradeSide::Buy
+                    if let Some(currency) = &currency {
+                        let Some(weights) = *weights else { return Ok(Err(NpcTradeError::InvalidInput)); };
+                        let weight_check = buy_weight_bounds(&mut tx, &fence, weights).await
+                            .and_then(|bounds| item_currency::fits(bounds, &request, currency, &plan));
+                        if let Err(error) = weight_check { return Ok(Err(error)); }
+                    } else if !matches!(hireling, Some(hireling::Extra::Package(_)))
+                        && request.cause.side == NpcTradeSide::Buy
                         && let Some(weights) = *weights {
                         let Some(unit_weight) = request.item.weight else {
                             return Ok(Err(NpcTradeError::InvalidInput));
@@ -1321,6 +1424,7 @@ impl DurabilityRoot {
                         });
                     }
                     let tuple = tx.tuple().tuple();
+                    let denomination = currency.as_ref().map(|facts| &facts.definition);
                     let mut message = trade_message(
                         &fence,
                         world_id,
@@ -1328,7 +1432,7 @@ impl DurabilityRoot {
                         &backpack,
                         &request,
                         (quantity, total, sell_all),
-                        (&plan, fish.as_ref(), &shop),
+                        (&plan, fish.as_ref(), &shop, denomination),
                     );
                     message.hireling_package=hireling.as_ref().and_then(|source|source.package_audit(world_id,plan.item_instance_id));
                     message.house_key=house_key.clone();
@@ -1357,7 +1461,7 @@ impl DurabilityRoot {
                         &plan,
                         &envelope,
                         tuple,
-                        (house_key.as_deref(), &shop),
+                        (house_key.as_deref(), &shop, denomination),
                     )
                     .await?;
                     if super::quest_state::carlos_trade::is_food_sale(&request) {
@@ -1428,7 +1532,9 @@ async fn lock_entries(
                 OR COALESCE((SELECT f.fluid_subtype FROM game_item_fluid_states f \
                               WHERE f.item_instance_id = i.item_instance_id),0) <> CASE WHEN i.definition_production_key=$3 THEN $2 ELSE 0 END \
                 OR EXISTS (SELECT 1 FROM game_item_imbuements b \
-                            WHERE b.item_instance_id = i.item_instance_id) AS not_default \
+                            WHERE b.item_instance_id = i.item_instance_id) \
+                OR EXISTS (SELECT 1 FROM game_item_tiers t \
+                            WHERE t.item_instance_id = i.item_instance_id) AS not_default \
            FROM game_item_container_entries e \
            JOIN game_item_instances i ON i.item_instance_id = e.item_instance_id \
           WHERE e.parent_item_instance_id = encode($1,'hex')::uuid \
@@ -1461,6 +1567,28 @@ async fn lock_entries(
         .collect()
 }
 
+fn trade_line_definition<'a>(
+    request: &'a NpcTradeRequest,
+    line: &NpcTradeLine,
+    currency: Option<&'a TypedDefinitionRef>,
+) -> &'a TypedDefinitionRef {
+    if let Some(currency) = currency
+        && item_currency::currency_line(request.cause.side, line)
+    {
+        currency
+    } else {
+        yeo::definition(request, line)
+    }
+}
+
+fn audit_definition(definition: &TypedDefinitionRef) -> OneItemTypedDefinitionRevisionV1 {
+    OneItemTypedDefinitionRevisionV1 {
+        family: definition.family.clone(),
+        production_key: definition.production_key.clone(),
+        revision_ref: definition.revision_ref.clone(),
+    }
+}
+
 /// The audit payload of a materialized trade.
 fn trade_message(
     fence: &CurrentCharacterItemFence,
@@ -1469,7 +1597,7 @@ fn trade_message(
     backpack: &[u8; 16],
     request: &NpcTradeRequest,
     (quantity, total, sell_all): (u32, u64, bool),
-    (plan, fish, shop): (&Plan, Option<&TypedDefinitionRef>, &shop_options::Materialized),
+    (plan, fish, shop, currency): (&Plan, Option<&TypedDefinitionRef>, &shop_options::Materialized, Option<&TypedDefinitionRef>),
 ) -> OneItemNpcTradeV1 {
     let definition = |line: &NpcTradeLine| match line.coin {
         Some(coin) => request.coins.of(coin),
@@ -1486,16 +1614,12 @@ fn trade_message(
                 pick_exchange::input()
             }
         }
-        None => yeo::definition(request, line),
+        None => trade_line_definition(request, line, currency),
     };
     let state = |line: &NpcTradeLine, quantity: u32| OneItemStateV1 {
         item_instance_id: line.item_instance_id.to_vec(),
         world_id: world_id.as_bytes().to_vec(),
-        definition: Some(OneItemTypedDefinitionRevisionV1 {
-            family: definition(line).family.clone(),
-            production_key: definition(line).production_key.clone(),
-            revision_ref: definition(line).revision_ref.clone(),
-        }),
+        definition: Some(audit_definition(definition(line))),
         quantity,
         lifecycle: if quantity == 0 {
             ITEM_LIFECYCLE_RETIRED
@@ -1506,6 +1630,7 @@ fn trade_message(
     };
     let cause = &request.cause;
     OneItemNpcTradeV1 {
+        item_currency: currency.map(audit_definition),
         include_equipped: request.include_equipped,
         fluid_subtype: request.fluid_subtype.map(u32::from),
         full_charges: request.full_charges.map(u32::from),
@@ -1546,6 +1671,10 @@ fn trade_message(
                 source_equipment_slot: shop.equipment.get(&line.item_instance_id)
                     .and_then(|slot| u32::try_from(*slot).ok()),
                 placement_ordinal: line.placement_ordinal,
+                source_parent_item_instance_id: shop
+                    .nested
+                    .get(&line.item_instance_id)
+                    .map(|bag| bag.to_vec()),
             })
             .collect(),
     }
@@ -1566,13 +1695,15 @@ async fn apply_trade(
     plan: &Plan,
     envelope: &[u8],
     tuple: Type2EventTuple,
-    (house_key, shop): (Option<&str>, &shop_options::Materialized),
+    (house_key, shop, currency): (Option<&str>, &shop_options::Materialized, Option<&TypedDefinitionRef>),
 ) -> std::result::Result<(), DurabilityError> {
     let gold = |value: u64| i64::try_from(value).map_err(|_| DurabilityError::InvalidStoredState);
     let cause = &request.cause;
     let item = &request.item.definition;
     // Keep the write within the runtime PostgreSQL profile's 32 bind parameters.
     let options = serde_json::json!({
+        "currency_key": currency.map(|definition| &definition.production_key),
+        "currency_revision": currency.map(|definition| &definition.revision_ref),
         "fluid_subtype": request.fluid_subtype,
         "full_charges": request.full_charges,
         "shopping_bag_item_id": shop.bag_ids.first().map(|id| sqlx::types::Uuid::from_bytes(*id).to_string()),
@@ -1589,7 +1720,7 @@ async fn apply_trade(
            item_units, backpack_item_instance_id, burned_gold_units, minted_gold_units, \
            line_count, occurred_at, envelope_sha256, committed_at, bank_debit_gold_units, \
            sell_all, house_key, fluid_subtype, full_charges, shopping_bag_item_id, shopping_bag_count, \
-           include_equipped, equipment_revision_before) \
+           include_equipped, equipment_revision_before, currency_key, currency_revision) \
          SELECT encode($1,'hex')::uuid, encode($2,'hex')::uuid, encode($3,'hex')::uuid, \
            encode($4,'hex')::uuid, $5::text::numeric(20,0), encode($6,'hex')::uuid, $7, \
            encode($8,'hex')::uuid, encode($9,'hex')::uuid, $10::text::numeric(20,0), $11, \
@@ -1597,10 +1728,10 @@ async fn apply_trade(
            encode($21,'hex')::uuid, $22, encode($23,'hex')::uuid, $24, $25, $26, $27, \
            sha256($28), floor(extract(epoch FROM statement_timestamp())*1000)::bigint, $29, \
            $30, $31, options.fluid_subtype, options.full_charges, options.shopping_bag_item_id, \
-           options.shopping_bag_count, options.include_equipped, options.equipment_revision_before \
+           options.shopping_bag_count, options.include_equipped, options.equipment_revision_before, options.currency_key, options.currency_revision \
          FROM jsonb_to_record($32::jsonb) AS options(fluid_subtype smallint, full_charges integer, \
            shopping_bag_item_id uuid, shopping_bag_count smallint, \
-           include_equipped boolean, equipment_revision_before numeric)",
+           include_equipped boolean, equipment_revision_before numeric, currency_key text, currency_revision text)",
     )
     .bind(request.transaction_id.as_slice())
     .bind(request.event_id.as_slice())
@@ -1638,7 +1769,7 @@ async fn apply_trade(
     .await?;
 
     for (ordinal, line) in (1_i16..).zip(&plan.lines) {
-        let definition = yeo::definition(request, line);
+        let definition = trade_line_definition(request, line, currency);
         if line_is_burn(line.kind) {
             let changed = sqlx::query(
                 "UPDATE game_item_instances \
@@ -1658,6 +1789,16 @@ async fn apply_trade(
             }
             if line.quantity_after == 0 && shop.equipment.contains_key(&line.item_instance_id) {
                 shop.remove_equipment(tx, fence, line).await?;
+            } else if line.quantity_after == 0
+                && let Some(bag) = shop.nested.get(&line.item_instance_id)
+            {
+                super::backpack_tree::remove_from_bag(
+                    tx,
+                    &line.item_instance_id,
+                    bag,
+                    line.placement_ordinal,
+                )
+                .await?;
             } else if line.quantity_after == 0 {
                 let removed = sqlx::query(
                     "DELETE FROM game_item_container_entries \
@@ -1719,9 +1860,10 @@ async fn apply_trade(
         }
         sqlx::query(
             "INSERT INTO game_npc_trade_lines(transaction_id, line_ordinal, line_kind, \
-               item_instance_id, placement_ordinal, coin_worth, quantity_before, quantity_after) \
+               item_instance_id, placement_ordinal, coin_worth, quantity_before, quantity_after, \
+               source_parent_item_instance_id) \
              VALUES (encode($1,'hex')::uuid, $2, $3, encode($4,'hex')::uuid, \
-               $5::text::numeric(20,0), $6, $7, $8)",
+               $5::text::numeric(20,0), $6, $7, $8, encode($9,'hex')::uuid)",
         )
         .bind(request.transaction_id.as_slice())
         .bind(ordinal)
@@ -1734,9 +1876,15 @@ async fn apply_trade(
         .bind(line.coin.map(|coin| coin.worth()).map(gold).transpose()?)
         .bind(i64::from(line.quantity_before))
         .bind(i64::from(line.quantity_after))
+        .bind(
+            shop.nested
+                .get(&line.item_instance_id)
+                .map(|bag| bag.as_slice()),
+        )
         .execute(&mut **tx)
         .await?;
         if line.kind == NpcTradeLineKind::ItemMint
+            && (currency.is_none() || !item_currency::currency_line(request.cause.side, line))
             && let Some(subtype) = request.fluid_subtype.filter(|s| *s != 0)
         {
             sqlx::query("INSERT INTO game_item_fluid_states(item_instance_id,world_id,fluid_subtype,last_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid)")
@@ -1883,7 +2031,8 @@ impl DurabilityRoot {
     ) -> std::result::Result<Option<(u32, u64)>, DurabilityError> {
         let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;

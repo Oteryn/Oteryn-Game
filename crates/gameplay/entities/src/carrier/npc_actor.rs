@@ -11,7 +11,7 @@
 
 use super::{
     ActorLocalGeneration, ActorLocalId, ActorRef, CarrierError, ChannelRuntimeV1, ExactActorRef,
-    LocalPosition, MovementFacing, Slot, VersionedPosition,
+    LocalPosition, MovementFacing, MovementLocalPosition, Slot, VersionedPosition,
 };
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -150,13 +150,52 @@ impl NpcPlacementTable {
 }
 
 impl ChannelRuntimeV1 {
-    /// Move an already admitted Rashid actor when the UTC weekday destination changes.
+    /// Current positioned holder of a Character, for non-authoritative NPC follow projection.
+    /// A fenced, disconnected, stale or absent player is not a follow destination.
+    pub fn bound_character_position(
+        &self,
+        character: &[u8; 16],
+    ) -> Option<super::MovementLocalPosition> {
+        self.owner_fence().ok()?;
+        let context = self.pinned_position_context();
+        for entry in &self.carrier.attackers {
+            let Some(lease) = entry.authority.lease else {
+                continue;
+            };
+            if entry.authority.fence.is_some() || lease.character_id().as_bytes() != character {
+                continue;
+            }
+            let Some(Slot::Occupied {
+                generation,
+                game_session_id: Some(_),
+                committed: true,
+                position: Some(position),
+                lifecycle,
+                ..
+            }) = self.carrier.slots.get(entry.index)
+            else {
+                continue;
+            };
+            if *generation == entry.generation
+                && lifecycle.control_loss.is_none()
+                && position.context == context
+            {
+                return Some(super::MovementLocalPosition {
+                    x: position.position.x,
+                    y: position.position.y,
+                    floor: position.position.floor,
+                });
+            }
+        }
+        None
+    }
+
+    /// Move an already admitted Rashid actor when the server-save weekday destination changes.
     /// The pinned donor schedule teleports his existing actor and resets masterPos.
     /// Preserve the actor identity while advancing the ordinary visibility position revision.
     pub fn rotate_rashid_at(&mut self, unix_ms: i64) -> Result<bool, NpcPlacementError> {
         self.owner_fence().map_err(NpcPlacementError::Carrier)?;
         let expected = crate::rashid_schedule::destination_at(unix_ms).placement;
-        let next = cell(expected)?;
         let Some(index) = self.carrier.slots.iter().position(|slot| matches!(slot,
             Slot::NpcOccupied { key, hireling: None, .. } if key.as_ref() == crate::rashid_schedule::RASHID_NPC_KEY))
         else { return Ok(false); };
@@ -175,6 +214,43 @@ impl ChannelRuntimeV1 {
         ) {
             return Ok(false);
         }
+        self.relocate_service_npc_slot(index, expected)
+    }
+
+    /// Move an existing, non-hireling NPC without invalidating its entity handle.
+    pub fn relocate_service_npc(
+        &mut self,
+        actor: ExactActorRef,
+        next: NpcPlacement,
+    ) -> Result<bool, NpcPlacementError> {
+        self.owner_fence().map_err(NpcPlacementError::Carrier)?;
+        if self.npc_key(actor).is_none() {
+            return Ok(false);
+        }
+        let index = self
+            .carrier
+            .validate_ref(&self.continuity, actor.0)
+            .map_err(NpcPlacementError::Carrier)?;
+        self.relocate_service_npc_slot(index, next)
+    }
+
+    fn relocate_service_npc_slot(
+        &mut self,
+        index: usize,
+        expected: NpcPlacement,
+    ) -> Result<bool, NpcPlacementError> {
+        let next = cell(expected)?;
+        let Slot::NpcOccupied {
+            position,
+            hireling: None,
+            ..
+        } = &self.carrier.slots[index]
+        else {
+            return Ok(false);
+        };
+        if position.position == next {
+            return Ok(false);
+        }
         let revision = position
             .revision
             .checked_add(1)
@@ -188,9 +264,15 @@ impl ChannelRuntimeV1 {
         {
             return Err(NpcPlacementError::CellOccupied);
         }
-        let Slot::NpcOccupied { position, .. } = &mut self.carrier.slots[index] else {
+        let Slot::NpcOccupied {
+            placement_cell,
+            position,
+            ..
+        } = &mut self.carrier.slots[index]
+        else {
             return Ok(false);
         };
+        *placement_cell = next;
         position.position = next;
         position.revision = revision;
         position.last_translation_revision = revision;
@@ -460,6 +542,7 @@ impl ChannelRuntimeV1 {
         carrier.slots[index] = Slot::NpcOccupied {
             generation,
             key,
+            placement_cell: position,
             hireling: None,
             placement: position,
             tile_entry_order: order,
@@ -504,6 +587,48 @@ impl ChannelRuntimeV1 {
             } if *generation == actor.0.actor_local_generation.0 => Some(key),
             _ => None,
         }
+    }
+
+    /// Correlate a public NPC's catalogue key and placement cell with its current actor.
+    /// Walking preserves the placement. Schedule reassignment replaces it.
+    /// Ambiguous placements have no exact answer.
+    pub fn npc_placement_actor(
+        &self,
+        key: &str,
+        home: MovementLocalPosition,
+    ) -> Option<ExactActorRef> {
+        self.owner_fence().ok()?;
+        let carrier = &self.carrier;
+        let context = self.pinned_position_context();
+        let home = LocalPosition {
+            x: home.x,
+            y: home.y,
+            floor: home.floor,
+        };
+        let mut matches = carrier.occupied.iter().filter_map(|index| {
+            match carrier.slots.get(*index as usize)? {
+                Slot::NpcOccupied {
+                    key: held,
+                    placement_cell,
+                    position,
+                    hireling: None,
+                    ..
+                } if held.as_ref() == key
+                    && *placement_cell == home
+                    && position.context == context =>
+                {
+                    Some(ExactActorRef(ActorRef::from_scoped_owner_parts(
+                        carrier.runtime_scope,
+                        carrier.scope_generation,
+                        position.actor_local_id,
+                        position.actor_local_generation,
+                    )))
+                }
+                _ => None,
+            }
+        });
+        let actor = matches.next()?;
+        matches.next().is_none().then_some(actor)
     }
 }
 
@@ -555,8 +680,10 @@ mod tests {
 
     #[test]
     fn rashid_weekday_rotation_preserves_actor_and_does_not_recentre_wandering() {
+        const THURSDAY_SAVE: i64 = 9 * 3_600_000;
+        const FRIDAY_SAVE: i64 = THURSDAY_SAVE + 86_400_000;
         let mut runtime = runtime(2);
-        let thursday = crate::rashid_schedule::destination_at(0).placement;
+        let thursday = crate::rashid_schedule::destination_at(THURSDAY_SAVE).placement;
         let actor = runtime
             .place_npcs(
                 &table(vec![npc(
@@ -581,7 +708,7 @@ mod tests {
             .borrow_movement_position()
             .commit_cardinal(original, wandered)
             .expect("wander");
-        assert_eq!(runtime.rotate_rashid_at(0), Ok(false));
+        assert_eq!(runtime.rotate_rashid_at(THURSDAY_SAVE), Ok(false));
         assert_eq!(
             runtime
                 .borrow_movement_position()
@@ -590,8 +717,8 @@ mod tests {
                 .position(),
             wandered
         );
-        assert_eq!(runtime.rotate_rashid_at(86_400_000), Ok(true));
-        let friday = crate::rashid_schedule::destination_at(86_400_000).placement;
+        assert_eq!(runtime.rotate_rashid_at(FRIDAY_SAVE), Ok(true));
+        let friday = crate::rashid_schedule::destination_at(FRIDAY_SAVE).placement;
         let moved = runtime
             .borrow_movement_position()
             .read(actor)
@@ -605,7 +732,7 @@ mod tests {
             }
         );
         assert_eq!(moved.revision(), 3);
-        assert_eq!(runtime.rotate_rashid_at(86_400_001), Ok(false));
+        assert_eq!(runtime.rotate_rashid_at(FRIDAY_SAVE + 1), Ok(false));
     }
 
     #[test]
@@ -641,7 +768,13 @@ mod tests {
         assert_eq!(snapshot.context(), runtime.pinned_movement_context());
         assert_eq!(snapshot.facing(), Some(MovementFacing::South));
         assert_eq!(snapshot.last_translation_revision(), 0);
-        let others_before = runtime.carrier.slots[1..].to_vec();
+        let others_before = runtime
+            .carrier
+            .slots
+            .iter()
+            .skip(1)
+            .cloned()
+            .collect::<Vec<_>>();
         for (x, y, facing) in [
             (20, 9, MovementFacing::North),
             (19, 9, MovementFacing::West),
@@ -671,7 +804,7 @@ mod tests {
                 Ok(false)
             );
             assert_eq!(runtime.npc_key(actor), Some("oteryn:npc.a"));
-            assert_eq!(runtime.carrier.slots[1..], others_before);
+            assert!(runtime.carrier.slots.iter().skip(1).eq(&others_before));
         }
     }
 

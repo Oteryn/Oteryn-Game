@@ -127,6 +127,17 @@ pub(super) async fn exercise(
             .await?,
         0
     );
+    super::super::suspended_capacity_fixture::suspend(pool, owner, admitted, false).await?;
+    // The keg in the parcel outweighs a level one capacity, so this boundary is at level 20.
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE game_character_progression_state SET level=20 WHERE character_id=encode($1,'hex')::uuid")
+        .bind(fence.character_id.as_bytes().as_slice())
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
     let (level, vocation): (i64, String) = sqlx::query_as(
         "SELECT p.level,COALESCE(b.vocation,'none') FROM game_character_progression_state p \
          LEFT JOIN game_character_build_state b USING(character_id) WHERE p.character_id=encode($1,'hex')::uuid",

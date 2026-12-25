@@ -13,7 +13,10 @@ mod first_dragon;
 
 #[path = "activity_template/galthen.rs"]
 mod galthen;
-pub use galthen::{BossCallbackSourceClosure, QualifiedBossExitTeleporter};
+pub use galthen::{
+    BossCallbackSourceClosure, QualifiedBossExitTeleporter, SAPLING_PROFILE, YSELDA,
+};
+mod kilmaresh;
 pub mod library;
 mod outburst;
 #[path = "activity_template/rotten_blood.rs"]
@@ -26,8 +29,13 @@ mod soul_war_entry_gate;
 mod soul_war_spawns;
 pub use soul_war_spawns::QualifiedAmbientXmlSpawns;
 
+const HERALD_PATH: &str = "data-global/scripts/quests/targuna/actions_herald_lever.lua";
+const HERALD_CREATURE: &str = "oteryn:creature.herald_of_fire";
+const HERALD_PORTAL: u16 = 25051;
+
 pub const CRYSTAL_REVISION: &str = "201189f871d23597b82caf88fd611454a2ddefb8";
 pub use crate::content::project::native_spell_world::PinnedActivitySourceRoom;
+pub mod herald;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -60,6 +68,15 @@ pub struct BossLeverCandidate {
 }
 
 impl BossLeverCandidate {
+    fn herald_closure(&self) -> bool {
+        self.path == HERALD_PATH
+            && self.creature_key.as_deref() == Some(HERALD_CREATURE)
+            && self.sha256 == "8fef4f405b5b497c9c1dbc50326e5169f876545107108beee324005f370412db"
+            && self.callbacks_known
+            && self.required_callbacks == ["TargunaHeraldDeath", "TargunaHeraldImmunity"]
+            && self.source_exit_teleporter == Some([32496, 32661, 15])
+    }
+
     /// Crystal 201189f actions/bosses_levers/the_primal_manace.lua:2-4:
     /// the lever boss name identifies the captured creature; the room keeps
     /// that source identity in the boss namespace.
@@ -130,6 +147,42 @@ fn unavailable_source_hooks(candidate: &BossLeverCandidate) -> impl Iterator<Ite
         .filter(|hook| *hook != "BossLeverOnDeath")
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BossForm {
+    pub creature: String,
+    pub maximum_health: i64,
+    pub advance_at_health: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BossFormSequence {
+    pub forms: Vec<BossForm>,
+    pub advance_delay_ms: u64,
+    pub revert_delay_ms: u64,
+}
+
+impl BossFormSequence {
+    fn is_valid(&self, opening: &str) -> bool {
+        let Some((last, earlier)) = self.forms.split_last() else {
+            return false;
+        };
+        self.advance_delay_ms > 0
+            && self.revert_delay_ms > self.advance_delay_ms
+            && earlier.first().is_some_and(|form| form.creature == opening)
+            && last.maximum_health > 0
+            && last.advance_at_health.is_none()
+            && earlier.iter().enumerate().all(|(index, form)| {
+                form.advance_at_health
+                    .is_some_and(|health| (0..form.maximum_health).contains(&health))
+                    && self.forms[index + 1..]
+                        .iter()
+                        .all(|next| next.creature != form.creature)
+            })
+    }
+}
+
 /// Produced only by the active Content owner, never by a client or SQL catalogue
 /// row. Its bounded room keeps the original frame/map/artifact identity and only
 /// exposes the admitted encounter region. Entry order stays authored; the raw exit
@@ -144,6 +197,7 @@ pub struct QualifiedActivityRoomTemplate {
     source_path: String,
     source_sha256: String,
     room: QualifiedNativeEntryRoom,
+    protected_positions: Vec<LogicalCell>,
     source_levers: Vec<LogicalCell>,
     entries: Vec<LogicalCell>,
     boss_position: LogicalCell,
@@ -160,9 +214,14 @@ pub struct QualifiedActivityRoomTemplate {
     client_digest: [u8; 32],
     activation_frame_binding_digest: [u8; 32],
     spite_source_setup: Option<super::spite_closure::QualifiedSpiteClosure>,
+    boss_forms: Option<std::sync::Arc<BossFormSequence>>,
 }
 
 impl QualifiedActivityRoomTemplate {
+    pub fn protected_positions(&self) -> &[LogicalCell] {
+        &self.protected_positions
+    }
+
     pub fn spite_source_setup(&self) -> Option<&super::spite_closure::QualifiedSpiteClosure> {
         self.spite_source_setup.as_ref()
     }
@@ -184,6 +243,14 @@ impl QualifiedActivityRoomTemplate {
     }
     pub fn creature_key(&self) -> &str {
         &self.creature_key
+    }
+    pub fn boss_forms(&self) -> Option<&std::sync::Arc<BossFormSequence>> {
+        self.boss_forms.as_ref()
+    }
+    pub fn defeat_creature_key(&self) -> &str {
+        self.boss_forms()
+            .and_then(|sequence| sequence.forms.last())
+            .map_or(self.creature_key(), |form| form.creature.as_str())
     }
     pub fn source_path(&self) -> &str {
         &self.source_path
@@ -209,6 +276,22 @@ impl QualifiedActivityRoomTemplate {
     pub fn exit_position(&self) -> LogicalCell {
         self.exit_position
     }
+    /// Crystal Lever.teleportPlayers calls internalTeleport with FLAG_NOLIMIT.
+    /// Only the pinned Herald destination is authored on a solid ground tile.
+    pub fn permits_forced_entry(&self, cell: LogicalCell) -> bool {
+        self.has_herald_callbacks()
+            && cell
+                == (LogicalCell {
+                    x: 32493,
+                    y: 32663,
+                    z: 15,
+                })
+            && self.entries.contains(&cell)
+    }
+
+    pub fn has_herald_callbacks(&self) -> bool {
+        self.source_path == HERALD_PATH && self.creature_key == HERALD_CREATURE
+    }
     pub fn exit_teleporter(&self) -> Option<QualifiedBossExitTeleporter> {
         self.exit_teleporter
     }
@@ -228,6 +311,12 @@ impl QualifiedActivityRoomTemplate {
     pub fn cooldown_seconds(&self) -> u32 {
         self.cooldown_seconds
     }
+    /// Keep the qualified donor layout while testing the live deadline writer.
+    #[cfg(feature = "test-support")]
+    pub fn set_fixture_fight_seconds(&mut self, seconds: u32) {
+        self.time_limit_seconds = seconds;
+    }
+
     pub fn time_limit_seconds(&self) -> u32 {
         self.time_limit_seconds
     }
@@ -281,6 +370,15 @@ pub fn captured_boss_levers() -> Result<Vec<BossLeverCandidate>, ActivityTemplat
     let mut records = document.records;
     records.iter_mut().for_each(library::resolve_capture);
     records.push(first_dragon::candidate()?);
+    let staged = kilmaresh::source()?;
+    let original = records
+        .iter_mut()
+        .find(|row| row.path == staged.candidate.path)
+        .ok_or(ActivityTemplateRefusal::InvalidSourceCapture)?;
+    if staged.sources_lever_digest() != Some(original.sha256.as_str()) {
+        return Err(ActivityTemplateRefusal::InvalidSourceCapture);
+    }
+    *original = staged.candidate.clone();
     records.sort_by(|left, right| left.path.cmp(&right.path));
     Ok(records)
 }
@@ -335,10 +433,26 @@ impl ActiveGeneration {
     }
 }
 impl ActiveGeneration {
-    pub fn qualifies_primal_source_lobby(&self, room: &QualifiedNativeEntryRoom) -> bool {
+    /// The lobby must also hold the template's lever cells and exit as walkable
+    /// cells: the source lever reads its players there and returns them to the exit.
+    pub fn qualifies_primal_source_lobby(
+        &self,
+        room: &QualifiedNativeEntryRoom,
+        template: &QualifiedActivityRoomTemplate,
+    ) -> bool {
+        let cells = room.movement_cells();
         room.compiled().server_digest() == self.identity().server_artifact_digest()
             && room.compiled().client_digest() == self.identity().client_artifact_digest()
             && crate::content::project::native_spell_world::qualifies_primal_lobby_cells(room)
+            && template
+                .lever_positions()
+                .iter()
+                .copied()
+                .chain([template.exit_position()])
+                .all(|cell| {
+                    cells.index().lookup(cells.scope(), cell)
+                        == Ok(crate::content::CollisionClass::Walkable)
+                })
     }
     /// Primal's custom callbacks are implemented by the native W10 owners.
     /// The ordinary lever qualifier still refuses every other unknown hook.
@@ -432,6 +546,7 @@ impl ActiveGeneration {
         }
         Ok(QualifiedActivityRoomTemplate {
             spite_source_setup: None,
+            boss_forms: None,
             boss_key: "oteryn:boss.the_primal_menace".into(),
             template_key: "oteryn:room.primal-source".into(),
             template_revision: "crystal-201189f".into(),
@@ -440,6 +555,7 @@ impl ActiveGeneration {
             source_path: PATH.into(),
             source_sha256: SOURCE.into(),
             room: room.clone(),
+            protected_positions: Vec::new(),
             source_levers: levers,
             entries,
             boss_position: boss,
@@ -635,9 +751,12 @@ impl ContentActivationController {
         let boss = project(boss)?;
         let exit = project(exit)?;
         let galthen = galthen::exact_closure(candidate);
+        let herald = candidate.herald_closure();
+        let yselda = galthen::yselda(candidate);
         if (candidate.source_callback_closure.is_some()
             || candidate.source_exit_teleporter.is_some())
             && !galthen
+            && !herald
         {
             return Err(R::SourceHookUnavailable);
         }
@@ -648,6 +767,7 @@ impl ContentActivationController {
             .map(|trigger| QualifiedBossExitTeleporter {
                 trigger,
                 destination: exit,
+                death_portal: herald.then_some(HERALD_PORTAL),
             });
         if let Some(teleporter) = exit_teleporter
             && (source.is_some()
@@ -684,32 +804,62 @@ impl ContentActivationController {
         if !inside(boss) || entries.iter().any(|p| !inside(*p)) {
             return Err(R::IncompleteLayout);
         }
-        for position in levers
-            .iter()
-            .chain(entries.iter())
-            .copied()
-            .chain([boss, exit])
-        {
-            if room
+        for position in levers.iter().chain(entries.iter()).copied().chain([exit]) {
+            let collision = room
                 .movement_cells()
                 .index()
-                .lookup(room.movement_cells().scope(), position)
-                .ok()
-                != Some(crate::content::CollisionClass::Walkable)
+                .lookup(room.movement_cells().scope(), position);
+            if collision != Ok(crate::content::CollisionClass::Walkable)
+                && !(herald
+                    && collision == Ok(crate::content::CollisionClass::Blocked)
+                    && position
+                        == (LogicalCell {
+                            x: 32493,
+                            y: 32663,
+                            z: 15,
+                        })
+                    && entries.contains(&position))
             {
                 return Err(R::UnknownPlacement);
             }
         }
+        qualify_boss_spawn_placement(
+            room.movement_cells()
+                .index()
+                .lookup(room.movement_cells().scope(), boss),
+        )?;
         let native = active
             .native_gameplay()
             .ok_or(R::CreatureClosureUnavailable)?;
+        if herald {
+            use crate::content::native_gameplay::{NativeItemDestination, NativeItemStackClass};
+            let portal = native
+                .item_policy("oteryn:item.tibia.i25051", "definition-r1")
+                .ok_or(R::SourceHookUnavailable)?;
+            let admission = &portal.record().admission;
+            if !admission.materializable
+                || admission.legal_destinations != [NativeItemDestination::Ground]
+                || admission.stack_class != NativeItemStackClass::NonStackable
+            {
+                return Err(R::SourceHookUnavailable);
+            }
+        }
         let primal = (creature == super::primal_closure::PRIMAL_MENACE_KEY)
             .then(|| super::primal_closure::qualify(native))
             .flatten();
         let selected = first_dragon::qualify(native, candidate);
+        let kilmaresh = kilmaresh::source()?;
+        let boss_forms = (&kilmaresh.candidate == candidate).then_some(&kilmaresh.sequence);
         // Only this exact captured source world proves the entry cleanup empty.
         // A bundle map cannot borrow that proof from a different map capture.
         let spite = source.and_then(|_| super::spite_closure::qualify(native, candidate));
+        let prepare_reward = (source.is_none())
+            .then(|| {
+                native
+                    .policies()
+                    .native_death_events(creature, "definition-r1")
+            })
+            .flatten();
         if (matches!(
             creature,
             "oteryn:creature.ahau" | "oteryn:creature.mitmah_vanguard"
@@ -720,19 +870,28 @@ impl ContentActivationController {
                         .as_ref()
                         .is_none_or(|closure| !closure.implements_setup(hook))
             })
-            || !candidate.callbacks_known
-            || unavailable_source_hooks(candidate).any(|hook| {
-                !library::implements_ghulosh(candidate, hook)
-                    && primal
-                        .as_ref()
-                        .is_none_or(|closure| !closure.implements(hook))
-                    && selected
-                        .as_ref()
-                        .is_none_or(|closure| !closure.implements(hook))
-                    && spite
-                        .as_ref()
-                        .is_none_or(|closure| !closure.implements(hook))
-            })
+            || (!candidate.callbacks_known && !yselda)
+            || (!herald
+                && unavailable_source_hooks(candidate).any(|hook| {
+                    !library::implements_ghulosh(candidate, hook)
+                        && !(boss_forms.is_some() && hook == "UrmahlulluChanges")
+                        && primal
+                            .as_ref()
+                            .is_none_or(|closure| !closure.implements(hook))
+                        && selected
+                            .as_ref()
+                            .is_none_or(|closure| !closure.implements(hook))
+                        && spite
+                            .as_ref()
+                            .is_none_or(|closure| !closure.implements(hook))
+                        && !prepare_reward.as_ref().is_some_and(|events| {
+                            events
+                                .prepare_reward()
+                                .is_some_and(|rule| rule.event == hook)
+                        })
+                        && (creature, hook)
+                            != ("oteryn:creature.lord_retro", "LordRetroMonsterDeath")
+                }))
         {
             return Err(R::SourceHookUnavailable);
         }
@@ -754,11 +913,32 @@ impl ContentActivationController {
         }
         // The native death dispatcher captures its descendants from this exact
         // admitted reward row. A template cannot promote an unadmitted corpse.
+        let terminal = boss_forms
+            .and_then(|sequence| sequence.forms.last())
+            .map_or(creature, |form| form.creature.as_str());
+        let terminal_record = if let Some(sequence) = boss_forms {
+            let mut terminal_record = None;
+            for form in &sequence.forms {
+                let profile = native
+                    .creature_profiles()
+                    .records
+                    .iter()
+                    .find(|record| record.profile.target.key == form.creature)
+                    .ok_or(R::CreatureClosureUnavailable)?;
+                if !super::primal_closure::abilities_closed(profile) {
+                    return Err(R::CreatureClosureUnavailable);
+                }
+                terminal_record = Some(profile);
+            }
+            terminal_record.ok_or(R::CreatureClosureUnavailable)?
+        } else {
+            record
+        };
         let rewards = native
             .reward_table()
-            .row(creature)
+            .row(terminal)
             .map_err(|_| R::CreatureClosureUnavailable)?;
-        qualify_instance_death_descendant(&record.profile.data, &rewards)?;
+        qualify_instance_death_descendant(&terminal_record.profile.data, &rewards)?;
         let abilities_closed = if creature == library::BRAINSTEALER {
             library::brainstealer_abilities_closed(native, record)
         } else {
@@ -789,6 +969,25 @@ impl ContentActivationController {
             room.bundle_activity_view(bounds, start)
         }
         .ok_or(R::SourceMapUnavailable)?;
+        if herald {
+            herald::HeraldFireFieldAttack::qualify(&view, native)
+                .ok_or(R::SourceHookUnavailable)?;
+            herald::HeraldRedFloors::qualify(&view).ok_or(R::SourceHookUnavailable)?;
+        }
+        let protected_positions = if yselda {
+            galthen::saplings(project, |cell| {
+                inside(cell)
+                    && cell != boss
+                    && !entries.contains(&cell)
+                    && view
+                        .movement_cells()
+                        .index()
+                        .lookup(view.movement_cells().scope(), cell)
+                        == Ok(crate::content::CollisionClass::Walkable)
+            })?
+        } else {
+            Vec::new()
+        };
         let suffix = creature
             .strip_prefix("oteryn:creature.")
             .ok_or(R::InvalidSourceCapture)?;
@@ -805,6 +1004,7 @@ impl ContentActivationController {
             source_path: candidate.path.clone(),
             source_sha256: candidate.sha256.clone(),
             room: view,
+            protected_positions,
             source_levers: levers,
             entries,
             boss_position: boss,
@@ -821,6 +1021,7 @@ impl ContentActivationController {
             client_digest: active.identity().client_artifact_digest(),
             activation_frame_binding_digest: parent.frame_binding().digest(),
             spite_source_setup: spite,
+            boss_forms: boss_forms.cloned().map(std::sync::Arc::new),
         })
     }
 }
@@ -886,6 +1087,20 @@ fn qualify_instance_death_descendant(
     Ok(())
 }
 
+fn qualify_boss_spawn_placement(
+    collision: Result<
+        crate::content::CollisionClass,
+        crate::content::static_cell_engine::StaticCellEngineError,
+    >,
+) -> Result<(), ActivityTemplateRefusal> {
+    // Crystal 201189f8 boss_lever.lua:235-241 uses forced placement.
+    // Map::placeCreature (map.cpp:243-253) accepts the existing centre tile
+    // even when ordinary creature movement would refuse it.
+    collision
+        .map(|_| ())
+        .map_err(|_| ActivityTemplateRefusal::UnknownPlacement)
+}
+
 fn hex_digest(text: &str) -> bool {
     text.len() == 64
         && text
@@ -896,6 +1111,24 @@ fn hex_digest(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forced_boss_spawn_still_requires_a_known_cell() {
+        use crate::content::{CollisionClass, static_cell_engine::StaticCellEngineError};
+
+        assert_eq!(
+            qualify_boss_spawn_placement(Err(StaticCellEngineError::Absent)),
+            Err(ActivityTemplateRefusal::UnknownPlacement)
+        );
+        assert_eq!(
+            qualify_boss_spawn_placement(Ok(CollisionClass::Walkable)),
+            Ok(())
+        );
+        assert_eq!(
+            qualify_boss_spawn_placement(Ok(CollisionClass::Blocked)),
+            Ok(())
+        );
+    }
 
     fn debug(error: impl std::fmt::Debug) -> String {
         format!("{error:?}")
@@ -1272,4 +1505,22 @@ mod tests {
         }
         Ok(())
     }
+}
+
+#[test]
+fn herald_lever_capture_binds_custom_spawn_and_death_portal() -> Result<(), String> {
+    let rows = captured_boss_levers().map_err(|e| format!("{e:?}"))?;
+    let row = rows
+        .iter()
+        .find(|row| row.creature_key.as_deref() == Some("oteryn:creature.herald_of_fire"))
+        .ok_or("Herald lever")?;
+    assert_eq!(row.boss_position, Some([32496, 32656, 15]));
+    assert_eq!(row.source_exit_teleporter, Some([32496, 32661, 15]));
+    assert_eq!(
+        row.required_callbacks,
+        ["TargunaHeraldDeath", "TargunaHeraldImmunity"]
+    );
+    assert!(row.blockers.is_empty() && row.callbacks_known && row.complete_literal_layout);
+    assert_eq!(row.after_kill_seconds, Some(0));
+    Ok(())
 }

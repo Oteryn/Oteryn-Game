@@ -116,7 +116,7 @@ pub(super) async fn talk(
                     command: reference,
                     conversation,
                     text: intent.text.clone(),
-                    bag,
+                    bag: bag.clone(),
                 },
                 permit,
                 &weights,
@@ -144,12 +144,30 @@ pub(super) async fn talk(
                 Some(completion(intent))
             }
             Ok(None) => reply("Sorry, not possible."),
+            // The bag was not handed in, so the banker still recognises it.
+            Err(CharacterProgressionError::Unavailable(error)) if error.is_holder_unavailable() => {
+                Some(super::busy(
+                    admission,
+                    command,
+                    intent,
+                    error,
+                    "bank_robbery_return",
+                    |state| state.robbery = Some(bag),
+                ))
+            }
             Err(CharacterProgressionError::Unavailable(_)) => Some(held_bank_outcome()),
             Err(_) => Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected)),
         };
     }
 
     let key = conversation.key.clone();
+    // Almost every word at a banker falls while no robbery concerns this city. The Channel's
+    // proof read knows that; a robbed city, or no current proof, is read below.
+    if let Some(city) = banker_city(&key)
+        && admission.states.owner_copies.robbery_in(city) == Some(false)
+    {
+        return None;
+    }
     let state = match admission
         .root
         .bank_robbery_dialogue(
@@ -162,7 +180,14 @@ pub(super) async fn talk(
         .await
     {
         Ok(state) => state?,
-        Err(CharacterProgressionError::Unavailable(_)) => return Some(held_bank_outcome()),
+        // A read: whatever failed, this talk stored nothing.
+        Err(CharacterProgressionError::Unavailable(error)) => {
+            return Some(super::NpcReadRefusal::Durability(error).reply(
+                intent,
+                command,
+                "bank_robbery_dialogue",
+            ));
+        }
         Err(_) => return Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected)),
     };
     if state.phase.suspended() {
@@ -196,22 +221,74 @@ pub(super) async fn replay(
 ) -> Option<NpcTalkOutcome> {
     // Fresh talk can only match a committed confirmation. The reconnect caller
     // has the exact retained CommandRef and need not supply the original payload.
-    if intent.is_some_and(|intent| !intent.text.trim_matches(' ').eq_ignore_ascii_case("yes")) {
-        return None;
+    if let Some(intent) = intent {
+        if !intent.text.trim_matches(' ').eq_ignore_ascii_case("yes") {
+            return None;
+        }
+        let runtime = admission.runtime.lock().await;
+        if super::service_context::live_npc(
+            &runtime,
+            actor,
+            command.game_session_id,
+            intent.npc_actor,
+        )
+        .is_some_and(|npc| !interested(&npc.key))
+        {
+            return None;
+        }
     }
     let (fence, reference) = retained_bank_key(&command).ok().flatten()?;
-    match admission
-        .root
-        .reconcile_bank_robbery_return(
-            admission.character,
-            admission.holder,
-            fence,
-            reference,
-            intent.cloned(),
-        )
-        .await
-    {
-        Ok(Some(receipt)) => {
+    let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let refusal = |error: crate::durability::DurabilityError| {
+        if let Some(input) = intent
+            && (error.is_holder_unavailable()
+                || matches!(
+                    error,
+                    crate::durability::DurabilityError::RootPassDeadlineExceeded
+                ))
+        {
+            return super::NpcReadRefusal::Durability(error).reply(
+                input,
+                command,
+                "bank_robbery_receipt",
+            );
+        }
+        super::super::operator_event(&format!(
+            "event=session_durability_failed stage=bank_robbery_receipt kind={}",
+            super::super::logout::durability_failure_kind(&error)
+        ));
+        held_bank_outcome()
+    };
+    if intent.is_some() {
+        match admission
+            .root
+            .bank_robbery_return_receipt_exists(reference, budget.deadline)
+            .await
+        {
+            Ok(false) => return None,
+            Ok(true) => {}
+            Err(error) => return Some(refusal(error)),
+        }
+    }
+    let result = budget
+        .retry_command_guard(async || {
+            super::npc_read_attempt(
+                admission
+                    .root
+                    .reconcile_bank_robbery_return(
+                        admission.character,
+                        admission.holder,
+                        fence,
+                        reference,
+                        intent.cloned(),
+                    )
+                    .await,
+                super::progression_read_error,
+            )
+        })
+        .await;
+    match result {
+        Ok(Ok(Some(receipt))) => {
             let intent = NpcTalkIntent {
                 npc_actor: receipt.npc,
                 text: String::new(),
@@ -235,8 +312,9 @@ pub(super) async fn replay(
             }
             Some(outcome)
         }
-        Ok(None) => None,
-        Err(CharacterProgressionError::Unavailable(_)) => Some(held_bank_outcome()),
-        Err(_) => Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected)),
+        Ok(Ok(None)) => None,
+        Err(error) => Some(refusal(error)),
+        Ok(Err(CharacterProgressionError::Unavailable(_))) => Some(held_bank_outcome()),
+        Ok(Err(_)) => Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected)),
     }
 }

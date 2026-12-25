@@ -4,8 +4,8 @@
  },
  "doors": 5372,
  "engine_divergence_counts": {
-  "entrance_not_next_to_a_door": 27,
-  "entrance_not_next_to_house_tile": 10,
+  "entrance_not_next_to_a_door": 20,
+  "entrance_not_next_to_house_tile": 2,
   "name": 1,
   "size_sqm": 812
  },
@@ -15,14 +15,11 @@
    10510,
    14008,
    20203,
-   20314
+   20508
   ],
   "entrance_not_next_to_house_tile": [
    20203,
-   20314,
-   20315,
-   30206,
-   30502
+   30206
   ],
   "name": [
    [
@@ -91,8 +88,6 @@
   20104,
   20203,
   20204,
-  20314,
-  20315,
   20508,
   20510,
   20710,
@@ -112,8 +107,6 @@
   30523,
   32001,
   32013,
-  48003,
-  48004,
   50309,
   50315,
   50323,

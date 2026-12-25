@@ -1,8 +1,14 @@
 /// An admitted session whose join carried actor vitals, paired with the peer end.
 pub(super) async fn vitals_pair() -> Result<(Session<DuplexStream>, DuplexStream), BoxError> {
+    vitals_pair_with_content(CONTENT_GENERATION).await
+}
+
+async fn vitals_pair_with_content(
+    content_generation: [u8; 32],
+) -> Result<(Session<DuplexStream>, DuplexStream), BoxError> {
     let (client, mut peer) = tokio::io::duplex(64 * 1024);
     let joining = tokio::spawn(async move {
-        send_vitals_join(&mut peer).await?;
+        send_vitals_join_with_content(&mut peer, content_generation).await?;
         Ok::<_, BoxError>(peer)
     });
     let session = Session::admit(client, admission()?).await?;
@@ -208,7 +214,9 @@ fn expired_idle_window_does_not_start_queued_delta_but_finishes_started_frame()
     })?
 }
 
-async fn gift_pair(capabilities: &'static [u32]) -> Result<(Session<DuplexStream>, DuplexStream), BoxError> {
+async fn gift_pair(
+    capabilities: &'static [u32],
+) -> Result<(Session<DuplexStream>, DuplexStream), BoxError> {
     let (client, mut peer) = tokio::io::duplex(64 * 1024);
     let joining = tokio::spawn(async move {
         let low = actor_spell::encode_actor_vitals(&vitals(1, 5)).map_err(|e| format!("{e:?}"))?;
@@ -273,6 +281,41 @@ fn gift_cooldown_and_vitals_cross_an_idle_deadline_together() -> Result<(), BoxE
         assert!(matches!(
             session.take_events().as_slice(),
             [SessionEvent::GiftOfLife { cooldowns, .. }] if cooldowns.value.snapshot
+        ));
+        Ok(())
+    })?
+}
+
+#[test]
+fn a_map_resync_keeps_pushed_rescues_and_the_server_error() -> Result<(), BoxError> {
+    block_on(async {
+        let (mut session, mut peer) = gift_pair(&[6, 23]).await?;
+        write_frame(&mut peer, &gift_cooldown_frame(41)?).await?;
+        let rescued =
+            actor_spell::encode_actor_vitals(&vitals(30, 20)).map_err(|e| format!("{e:?}"))?;
+        send_vitals_delta(&mut peer, 42, 3, 4, &rescued).await?;
+        write_frame(
+            &mut peer,
+            &oteryn_protocol_oteryn::encode_protocol_error(
+                FoundationProtocolError::MalformedFrame,
+                1,
+            )?,
+        )
+        .await?;
+        let request = oteryn_protocol_oteryn::encode_resync_request(1, 40, &[(17, 1)])?;
+        let ended = session.start_map_recovery(&request, 1).await;
+        assert!(
+            matches!(
+                ended,
+                Err(SessionError::ServerProtocolError { code, .. })
+                    if code == FoundationProtocolError::MalformedFrame.code()
+            ),
+            "{ended:?}"
+        );
+        assert_eq!(session.actor_vitals(), Some(&vitals(30, 20)));
+        assert!(matches!(
+            session.take_events().as_slice(),
+            [SessionEvent::GiftOfLife { .. }]
         ));
         Ok(())
     })?

@@ -246,8 +246,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         fence: CurrentCharacterItemFence,
     ) -> Result<Vec<u8>, DurabilityError> {
-        let bestiary = self.read_cyclopedia_tracker(fence, TrackerKind::Bestiary).await?;
-        let bosstiary = self.read_cyclopedia_tracker(fence, TrackerKind::Bosstiary).await?;
+        let _permit = self.optional_spell_lane_permit().await.ok_or(DurabilityError::Unavailable)?;
+        let (bestiary, bosstiary) = self.root
+            .read_cyclopedia_trackers(self.character, self.holder, fence)
+            .await?
+            .ok_or(DurabilityError::CommitRejected)?;
+        let rewards = self.reward_table();
+        let bestiary = snapshot(rewards, TrackerKind::Bestiary, bestiary);
+        let bosstiary = snapshot(rewards, TrackerKind::Bosstiary, bosstiary);
         oteryn_protocol_oteryn::cyclopedia_tracker::encode_domain_snapshot(&bestiary, &bosstiary)
             .ok_or(DurabilityError::InvalidStoredState)
     }
@@ -267,7 +273,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let budget = super::AdmissionRetryBudget::for_command(self.root);
         let current = budget
             .retry_durability("cyclopedia_tracker_fence", || {
-                self.current_quest_fence_durable(admitted.game_session_id)
+                self.observed_quest_fence(admitted.game_session_id)
             })
             .await.map_err(|_| ())?
             .ok_or(())?;

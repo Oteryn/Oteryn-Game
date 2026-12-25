@@ -1,0 +1,60 @@
+{
+  "key": "oteryn:world-event.bewitched",
+  "start_month": 6,
+  "start_day": 21,
+  "round_seconds": 28800,
+  "wave_seconds": 600,
+  "goal": 200,
+  "subjects": [
+    {
+      "item": "oteryn:item.tibia.i8031",
+      "name": "spider fangs"
+    },
+    {
+      "item": "oteryn:item.tibia.i5894",
+      "name": "bat wings"
+    },
+    {
+      "item": "oteryn:item.tibia.i10301",
+      "name": "centipede legs"
+    },
+    {
+      "item": "oteryn:item.tibia.i11472",
+      "name": "minotaur horns"
+    },
+    {
+      "item": "oteryn:item.tibia.i18925",
+      "name": "lancets"
+    },
+    {
+      "item": "oteryn:item.tibia.i9692",
+      "name": "lumps of dirt"
+    },
+    {
+      "item": "oteryn:item.tibia.i17461",
+      "name": "marsh stalker beaks"
+    },
+    {
+      "item": "oteryn:item.tibia.i10315",
+      "name": "sulphurous stones"
+    },
+    {
+      "item": "oteryn:item.tibia.i9651",
+      "name": "scorpion tails"
+    },
+    {
+      "item": "oteryn:item.tibia.i11512",
+      "name": "small flasks of eyedrops"
+    },
+    {
+      "item": "oteryn:item.tibia.i10281",
+      "name": "tarantula eggs"
+    },
+    {
+      "item": "oteryn:item.tibia.i11539",
+      "name": "goblin ears"
+    }
+  ],
+  "bonus_seconds": 864000,
+  "experience_percent": 50
+}

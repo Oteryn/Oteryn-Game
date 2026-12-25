@@ -196,10 +196,8 @@ impl PlayLink {
             state.archive = bindings.clone();
             for (slot, (old, new)) in previous.slots.iter().zip(&bindings.slots).enumerate() {
                 if !matches!(old, ArchiveSlot::Unmanaged) && matches!(new, ArchiveSlot::Unmanaged) {
-                    mailbox
-                        .spell_bar
-                        .bar
-                        .bind(slot, NonZeroU32::new(slot as u32 + 1));
+                    let default = (slot < 4).then_some(slot as u32 + 1).and_then(NonZeroU32::new);
+                    mailbox.spell_bar.bar.bind(slot, default);
                 }
             }
             mailbox.spellbook_details.archive_edit = edit;
@@ -240,6 +238,41 @@ pub(in crate::play) fn manual(mailbox: &mut crate::play::mailbox::Mailbox) {
         mailbox.spellbook_details.archive_edit =
             crate::play::feature_0017_attack::view::next_edit();
     }
+}
+
+/// A slot about to move must carry its spell identity: an unmanaged one holds only the live
+/// session's cast index, which is not saved. An index the catalog cannot name stays unmanaged.
+pub(in crate::play) fn manage(mailbox: &mut crate::play::mailbox::Mailbox, slot: usize) {
+    if !matches!(
+        mailbox.spellbook_details.archive.slots.get(slot),
+        Some(ArchiveSlot::Unmanaged)
+    ) {
+        return;
+    }
+    let index = u32::try_from(slot + 1)
+        .ok()
+        .and_then(NonZeroU32::new)
+        .and_then(|slot| mailbox.spell_bar.bar.spell(slot));
+    let binding = match index {
+        None => ArchiveSlot::Empty,
+        Some(index) => {
+            let Some(spell) = mailbox
+                .spell_catalog
+                .catalog
+                .entries()
+                .iter()
+                .find(|entry| entry.cast_index == index.get())
+            else {
+                return;
+            };
+            ArchiveSlot::Spell(ArchivedSpell {
+                name: spell.name.clone(),
+                words: spell.words.clone(),
+                rune_item: spell.rune_item,
+            })
+        }
+    };
+    mailbox.spellbook_details.archive.slots[slot] = binding;
 }
 
 /// Store display identity from the current session catalog, never a stale numeric index.

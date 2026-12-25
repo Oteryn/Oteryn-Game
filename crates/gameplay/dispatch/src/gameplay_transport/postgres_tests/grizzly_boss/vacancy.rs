@@ -33,7 +33,7 @@ fn run_case(case: Case) -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(move || scenario(1, false, Some(case)).map_err(|error| error.to_string()))?
+        .spawn(move || scenario(1, false, Some(case), false).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "Grizzly vacancy PostgreSQL thread panicked")??;
     Ok(())

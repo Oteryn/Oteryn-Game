@@ -172,23 +172,35 @@ pub fn project_regions(root: &Path, selected: &[(u16, u16)]) -> Result<Project, 
     project_selected(root, Some(selected))
 }
 
-/// The disposable node-boot town bundle includes an automatic floor change for M03.
+/// The disposable node-boot town bundle adds test travel between the real venues.
 pub fn project_town_qualification(root: &Path, selected: &[(u16, u16)]) -> Result<Project, Error> {
-    // Enter from the street to repeat Scorch on the same upper landing and in the
-    // same direction as the stair experiment. Only the floor-change owner differs.
-    const ENTRANCE: LegacyPosition = (32377, 32217, 7);
-    const LANDING: LegacyPosition = (32376, 32219, 6);
-    const PORTAL: &str = "oteryn:item.tibia.i1949";
-
     let mut project = project_regions(root, selected)?;
-    let error = |what| Error::Format(format!("M03 qualification portal: {what}"));
+    // M03: repeat Scorch on the same upper landing as the stair experiment.
+    add_qualification_portal(&mut project, (32377, 32217, 7), (32376, 32219, 6), false)?;
+    if selected.contains(&(125, 121)) {
+        // W23: travel between the temples in the sliced map. Citizenship itself
+        // still requires stepping on each town's authored portal.
+        add_qualification_portal(&mut project, (32367, 32243, 7), (32212, 31132, 7), true)?;
+        add_qualification_portal(&mut project, (32212, 31133, 7), (32369, 32241, 7), true)?;
+    }
+    Ok(project)
+}
+
+fn add_qualification_portal(
+    project: &mut Project,
+    entrance: LegacyPosition,
+    landing: LegacyPosition,
+    protection_zone: bool,
+) -> Result<(), Error> {
+    const PORTAL: &str = "oteryn:item.tibia.i1949";
+    let error = |what| Error::Format(format!("qualification portal at {entrance:?}: {what}"));
     let palette = project.index["palette"]
         .as_array()
         .and_then(|palette| palette.iter().position(|entry| entry["key"] == PORTAL))
         .and_then(|index| u32::try_from(index).ok())
         .ok_or_else(|| error("missing portal palette entry"))?;
     let mut budget = bundle::BUNDLE_BUDGET;
-    for at in [LANDING, ENTRANCE] {
+    for at in [landing, entrance] {
         let (x, y, z) = at;
         let [rx_lo, rx_hi] = (x / 256).to_le_bytes();
         let [ry_lo, ry_hi] = (y / 256).to_le_bytes();
@@ -205,13 +217,13 @@ pub fn project_town_qualification(root: &Path, selected: &[(u16, u16)]) -> Resul
             .flat_map(|(_, _, tiles)| tiles)
             .find(|tile| (tile.x, tile.y) == (x, y))
             .ok_or_else(|| error("missing tile"))?;
-        if tile.flags & compile::FLAG_PROTECTION_ZONE != 0
+        if (tile.flags & compile::FLAG_PROTECTION_ZONE != 0) != protection_zone
             || tile.house != 0
             || tile.items.is_empty()
         {
-            return Err(error("expected a non-house tile outside protection"));
+            return Err(error("unexpected protection, house or missing ground"));
         }
-        if at == ENTRANCE {
+        if at == entrance {
             if project.families.teleports.contains_key(&at)
                 || tile.items.iter().any(|item| item.attrs.teleport.is_some())
             {
@@ -221,15 +233,46 @@ pub fn project_town_qualification(root: &Path, selected: &[(u16, u16)]) -> Resul
                 palette,
                 depth: 0,
                 attrs: sector::Attrs {
-                    teleport: Some(LANDING),
+                    teleport: Some(landing),
                     ..sector::Attrs::default()
                 },
             });
             *bytes = crate::authored_props::encode(&region)?;
-            project.families.teleports.insert(at, LANDING);
+            project.families.teleports.insert(at, landing);
         }
     }
-    Ok(project)
+    Ok(())
+}
+
+// The authored Small Ruby reward is personal. Preserve the imported B3 evidence,
+// but expose only the searchable fire field in both full and regional bundles.
+fn personal_small_ruby(index: &Value, regions: &mut [Vec<u8>]) -> Result<(), Error> {
+    let Some(bytes) = regions
+        .iter_mut()
+        .find(|bytes| bytes.get(5..10) == Some(&[15, 126, 0, 125, 0]))
+    else {
+        return Ok(());
+    };
+    let mut budget = bundle::BUNDLE_BUDGET;
+    let mut region = b3::decode_region(bytes, bundle::TILE_LIMITS, &mut budget)?;
+    let unexpected = || Error::Format("expected Mintwallin ruby under north fire field".into());
+    let tile = region
+        .sectors
+        .iter_mut()
+        .flat_map(|(_, _, tiles)| tiles)
+        .find(|tile| (tile.x, tile.y, tile.house) == (32437, 32174, 0))
+        .ok_or_else(unexpected)?;
+    if tile.items.len() != 3
+        || !tile.items.iter().zip([103, 3030, 2123]).all(|(item, id)| {
+            item.depth == 0 && index["palette"][item.palette as usize]["source_item_id"] == id
+        })
+        || tile.items[1].attrs.count != Some(1)
+    {
+        return Err(unexpected());
+    }
+    tile.items.remove(1);
+    *bytes = crate::authored_props::encode(&region)?;
+    Ok(())
 }
 
 fn project_selected(root: &Path, selected: Option<&[(u16, u16)]>) -> Result<Project, Error> {
@@ -259,6 +302,7 @@ fn project_selected(root: &Path, selected: Option<&[(u16, u16)]>) -> Result<Proj
     crate::authored_props::apply(root, &mut index, &mut regions, selected)?;
     scoped_ground::validate(root, &index, &regions, selected)?;
     crate::startup_attributes::apply(root, &mut index, &mut regions, selected)?;
+    personal_small_ruby(&index, &mut regions)?;
     let mut families = Families::default();
     for shard in shards(&root.join("content/world/transitions"), "teleports-")? {
         families.add_teleports(&shard)?;
@@ -336,6 +380,33 @@ pub fn world_extent(root: &Path) -> Result<Extent, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mintwallin_fire_field_has_no_shared_ruby() -> Result<(), Error> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let project = project_regions(&root, &[(126, 125)])?;
+        let bytes = project
+            .regions
+            .iter()
+            .find(|bytes| bytes.get(5..10) == Some(&[15, 126, 0, 125, 0]))
+            .ok_or_else(|| Error::Format("missing Mintwallin region".into()))?;
+        let mut budget = bundle::BUNDLE_BUDGET;
+        let region = b3::decode_region(bytes, bundle::TILE_LIMITS, &mut budget)?;
+        let tile = region
+            .sectors
+            .iter()
+            .flat_map(|(_, _, tiles)| tiles)
+            .find(|tile| (tile.x, tile.y, tile.house) == (32437, 32174, 0))
+            .ok_or_else(|| Error::Format("missing Mintwallin field".into()))?;
+        let source_items: Vec<_> = tile
+            .items
+            .iter()
+            .map(|item| project.index["palette"][item.palette as usize]["source_item_id"].as_u64())
+            .collect();
+        assert_eq!(source_items, [Some(103), Some(2123)]);
+        Ok(())
+    }
+
     #[test]
     fn region_selection_refuses_empty_and_out_of_world_coordinates() {
         for selected in [&[][..], &[(256, 125)][..], &[(126, 256)][..]] {

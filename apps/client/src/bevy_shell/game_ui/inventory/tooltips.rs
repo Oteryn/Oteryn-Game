@@ -8,7 +8,7 @@ use std::time::Duration;
 pub(super) struct Tooltip(Entity);
 
 pub(super) fn attach(commands: &mut Commands, skins: &Skins, parent: Entity, item: ItemEntry) {
-    commands.entity(parent).insert(Hovered::default());
+    commands.entity(parent).try_insert(Hovered::default());
     // Float outside the scrollable sidebar so its clip cannot hide the tooltip.
     commands
         .spawn((
@@ -24,7 +24,7 @@ pub(super) fn attach(commands: &mut Commands, skins: &Skins, parent: Entity, ite
             BackgroundColor(Color::srgb(0.08, 0.08, 0.08)),
             GlobalZIndex(100),
         ))
-        .insert(TextLayout::default());
+        .try_insert(TextLayout::default());
 }
 fn summary(
     item: ItemEntry,

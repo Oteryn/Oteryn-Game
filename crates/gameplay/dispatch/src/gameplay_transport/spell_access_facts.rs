@@ -166,7 +166,7 @@ impl<A: CurrentSpellAccessOwner> CurrentSpellAccessOwner for WheelCastAccess<'_,
     }
 }
 
-fn project_wheel_effects(
+pub(super) fn project_wheel_effects(
     allocation: &crate::durability::character_wheel::WheelAllocation,
     atelier: Option<&oteryn_gameplay_progression::atelier::AtelierState>,
     vocation: &str,
@@ -295,8 +295,116 @@ pub struct OwnedCastRead {
     raw: crate::durability::character_equipment::RawCastDurableFacts,
     wheel: Option<(
         crate::durability::character_wheel::CurrentWheelCastRead,
-        crate::durability::character_wheel::WheelRuleset,
+        std::sync::Arc<crate::durability::character_wheel::WheelRuleset>,
     )>,
+}
+
+impl OwnedCastRead {
+    /// A read of a caster without a quiver and without a Wheel.
+    #[cfg(test)]
+    pub(super) const fn for_test(
+        raw: crate::durability::character_equipment::RawCastDurableFacts,
+    ) -> Self {
+        Self {
+            quiver_ammunition: Vec::new(),
+            raw,
+            wheel: None,
+        }
+    }
+
+    /// What a background read found about its caster, before a command asks for it.
+    pub(super) fn ahead(
+        raw: crate::durability::character_equipment::RawCastDurableFacts,
+        quiver_ammunition: Vec<EquippedItem>,
+        wheel: Option<crate::durability::character_wheel::CurrentWheelCastRead>,
+        ruleset: Option<std::sync::Arc<crate::durability::character_wheel::WheelRuleset>>,
+    ) -> Self {
+        Self {
+            quiver_ammunition,
+            raw,
+            wheel: wheel.zip(ruleset),
+        }
+    }
+
+    /// The fence that this read was made under.
+    pub(super) fn fence(&self) -> &CurrentCharacterItemFence {
+        &self.raw.fence
+    }
+
+    /// Whether the Character still wears what this read found.
+    pub(super) fn wears(
+        &self,
+        worn: &crate::durability::character_equipment::EquipmentSnapshot,
+    ) -> bool {
+        let read = &self.raw.equipment;
+        read.revision == worn.revision
+            && read.combat_mode == worn.combat_mode
+            && read.items == worn.items
+    }
+
+    /// The same facts for a later command of the session. The level is the played one, which
+    /// the stored one follows, and `quiver` is what the quiver holds by now.
+    pub(super) fn for_command(
+        &self,
+        command: CommandRef,
+        level: u32,
+        quiver: Option<&[EquippedItem]>,
+        active: &ActiveGeneration,
+    ) -> Option<Self> {
+        let native = active.native_gameplay()?;
+        let mut raw = self.raw.clone();
+        raw.command = command;
+        raw.level = level;
+        let wheel = match &self.wheel {
+            Some((read, ruleset)) => Some((read.beside(&raw)?, std::sync::Arc::clone(ruleset))),
+            None => None,
+        };
+        let quiver_ammunition = match quiver {
+            Some(quiver) if draws_from_a_quiver(native, &raw.equipment) => quiver.to_vec(),
+            _ => self.quiver_ammunition.clone(),
+        };
+        Some(Self {
+            quiver_ammunition,
+            raw,
+            wheel,
+        })
+    }
+}
+
+/// The embedded Wheel ruleset, parsed once. Absent when it cannot be read.
+pub(super) fn cast_wheel_ruleset()
+-> Option<std::sync::Arc<crate::durability::character_wheel::WheelRuleset>> {
+    static RULESET: std::sync::OnceLock<
+        Option<std::sync::Arc<crate::durability::character_wheel::WheelRuleset>>,
+    > = std::sync::OnceLock::new();
+    RULESET
+        .get_or_init(|| {
+            crate::wheel_gem_data::WheelGemData::embedded()
+                .ok()
+                .and_then(|data| data.wheel_ruleset().ok())
+                .map(std::sync::Arc::new)
+        })
+        .clone()
+}
+
+pub(super) fn draws_from_a_quiver(
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    equipment: &crate::durability::character_equipment::EquipmentSnapshot,
+) -> bool {
+    equipment.items.iter().any(|item| {
+        item.slot == 5
+            && native
+                .item_policy(
+                    &item.definition.production_key,
+                    &item.definition.revision_ref,
+                )
+                .is_some_and(|policy| {
+                    matches!(
+                        policy.record().authoring.ranged,
+                        Some(ProjectV2RangedWeapon::Distance { .. })
+                    )
+                })
+    })
 }
 
 fn check_content_pin(
@@ -342,28 +450,10 @@ pub async fn read_owned_cast_facts_in_transaction(
         .read_facts_with_quiver(
             tx,
             &super::item_ref_admission::NativeItemWeights(native),
-            |equipment| {
-                equipment.items.iter().any(|item| {
-                    item.slot == 5
-                        && native
-                            .item_policy(
-                                &item.definition.production_key,
-                                &item.definition.revision_ref,
-                            )
-                            .is_some_and(|policy| {
-                                matches!(
-                                    policy.record().authoring.ranged,
-                                    Some(ProjectV2RangedWeapon::Distance { .. })
-                                )
-                            })
-                })
-            },
+            |equipment| draws_from_a_quiver(native, equipment),
         )
         .await?;
-    let ruleset = crate::wheel_gem_data::WheelGemData::embedded()
-        .ok()
-        .and_then(|data| data.wheel_ruleset().ok());
-    let wheel = match ruleset {
+    let wheel = match cast_wheel_ruleset() {
         Some(ruleset) => {
             retain_wheel_read(reader.read_wheel(tx, &ruleset).await)?.map(|read| (read, ruleset))
         }
@@ -493,7 +583,8 @@ fn qualify_current_cast_facts(
         ));
     }
     let equipment = raw.equipment.clone();
-    let build = raw.build.clone();
+    // Training that waits in the list of the Channel is not stored yet.
+    let build = state.played_build(&raw.build).clone();
     let level = raw.level;
     let binding = CastFactsBinding {
         actor,
@@ -949,159 +1040,8 @@ mod wheel_projection_tests {
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
-#[allow(clippy::expect_used)]
-mod progression_dispatch_tests {
-    use crate::gameplay_transport::actor_spell::{
-        ChannelSpellStates,
-        tests::{FACTS, runtime_with_player},
-    };
-    use crate::spell::Vocation;
-    use crate::spell::cast::CharacterCastFacts;
-    use oteryn_simulation_determinism::SemanticTimeMicros;
-
-    #[test]
-    fn food_regeneration_credits_through_the_channel_owner_fed_and_after_expiry() {
-        for fed in [true, false] {
-            assert_channel_regeneration(fed);
-        }
-    }
-
-    fn assert_channel_regeneration(fed: bool) {
-        use crate::map::boot::tests::{floor_bundle, floor_items, floor_pins};
-        use {
-            crate::foundation::{ChannelRuntimeV1, NodeId},
-            oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin,
-        };
-
-        let (template, _, session) = runtime_with_player(0x78);
-        let world = template.binding().world_id();
-        let channel = template.binding().channel_id();
-        let room = crate::content::qualify_native_entry_room(world).expect("entry Content");
-        let (bytes, pins) = floor_bundle();
-        let map = crate::map::boot::boot(
-            &bytes,
-            &floor_pins(pins),
-            world,
-            channel.expect("W02: pinned Channel fixture"),
-            floor_items,
-        )
-        .expect("qualified map");
-        let cells = map
-            .movement_cells(room.movement_cells())
-            .expect("map cells");
-        let pin = ChannelContentPin::from_activation(
-            world,
-            1,
-            room.compiled().server_digest(),
-            room.compiled().client_digest(),
-            map.frame_binding_digest(world),
-            map.map_revision_digest(),
-            (0, 0, 8),
-        );
-        let mut node = [0x78; 16];
-        node[6] = 0x70;
-        node[8] = 0x80;
-        let mut runtime = ChannelRuntimeV1::from_committed_assignment(
-            world,
-            channel.expect("W02: pinned Channel fixture"),
-            NodeId::decode(&node).expect("node"),
-            1,
-            1,
-            1,
-            "runtime-scope-assignment:1",
-            2,
-            pin,
-        )
-        .expect("Channel");
-        let reservation = runtime.reserve_fresh_session(session).expect("reservation");
-        let actor = runtime.commit_fresh_session(reservation).expect("actor");
-        runtime
-            .initialize_first_entry_position(actor)
-            .expect("position");
-        let mut states = ChannelSpellStates::default();
-        states
-            .initialize(
-                &runtime,
-                actor,
-                session,
-                CharacterCastFacts {
-                    vocation: Vocation::Knight,
-                    max_mana: 200,
-                    ..FACTS
-                },
-                (0, 0),
-                SemanticTimeMicros::from_micros(0),
-            )
-            .expect("current actor");
-        states
-            .get_mut(&runtime, actor, session)
-            .expect("current state")
-            .restore_saved_vitals(100, 100);
-        if fed {
-            assert!(states.apply_food(&runtime, actor, session, 6, 0).is_some());
-        }
-        let before = states
-            .get(&runtime, actor, session)
-            .expect("current state")
-            .vitals();
-        for now_us in [0, 50_000, 500_000] {
-            let _ = states.tick_in_environment(
-                &mut runtime,
-                &cells,
-                actor,
-                session,
-                SemanticTimeMicros::from_micros(now_us),
-            );
-            assert_eq!(
-                states
-                    .get(&runtime, actor, session)
-                    .expect("current state")
-                    .vitals(),
-                before
-            );
-        }
-        for second in 1..=12 {
-            let _ = states.tick_in_environment(
-                &mut runtime,
-                &cells,
-                actor,
-                session,
-                SemanticTimeMicros::from_micros(second * 1_000_000),
-            );
-            let vitals = states
-                .get(&runtime, actor, session)
-                .expect("current state")
-                .vitals();
-            let fed_seconds = if fed { second.min(6) } else { 0 };
-            let hungry_seconds = second - fed_seconds;
-            // Fed ticks every 3 s (health) and 5 s (mana), hungry every 4 s
-            // (health) and 6 s (mana); progress carries across the food change. Knight
-            // 185 max health: 10 bp is below the Global floor of 1 HP / 6 s, so
-            // each tick credits half a point. 200 max mana: 8 bp is below the
-            // floor of 2 mana / 6 s, so each tick credits one point.
-            let health_ticks = fed_seconds / 3 + (hungry_seconds + fed_seconds % 3) / 4;
-            let mana_ticks = fed_seconds / 5 + (hungry_seconds + fed_seconds % 5) / 6;
-            let expected = (100 + health_ticks / 2, 100 + mana_ticks);
-            assert_eq!(
-                (u64::from(vitals.health), u64::from(vitals.mana)),
-                expected,
-                "second {second}"
-            );
-            let before = states
-                .get(&runtime, actor, session)
-                .expect("current state")
-                .clone();
-            let _ = states.tick_in_environment(
-                &mut runtime,
-                &cells,
-                actor,
-                session,
-                SemanticTimeMicros::from_micros(second * 1_000_000),
-            );
-            assert_eq!(states.get(&runtime, actor, session), Some(&before));
-        }
-    }
-}
+#[path = "spell_access_facts/progression_dispatch_tests.rs"]
+mod progression_dispatch_tests;
 
 #[cfg(test)]
 #[path = "../../../../../apps/game-server/tests/support/character_wheel_cast_postgres_cases.rs"]

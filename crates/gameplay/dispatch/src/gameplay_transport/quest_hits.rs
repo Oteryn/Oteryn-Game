@@ -45,13 +45,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
                     let outcome = slot
-                        .commit_native_quest_hit(
+                        .commit_native_quest_hit_with_admission(
                             self.root,
                             self.character,
                             self.holder,
                             fence,
                             &pending.hit,
                             Arc::clone(catalogue),
+                            &self.premium_coordinator,
                         )
                         .await;
                     drop(slot);

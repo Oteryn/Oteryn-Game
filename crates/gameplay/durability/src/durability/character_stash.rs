@@ -16,6 +16,7 @@ use crate::foundation::CommandRef;
 use oteryn_gameplay_content::content::ReferenceItemField::Known;
 use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
 use oteryn_gameplay_items::item_ref_admission::generation_item_facts;
+use oteryn_gameplay_quests::quest::committed_actions::CommittedAction;
 use oteryn_protocol_oteryn::stash::*;
 use serde_json::{Value, json};
 use sqlx::{Postgres, Row, Transaction};
@@ -112,7 +113,7 @@ fn stash_row(
     })
 }
 
-async fn read_conversion_receipt(
+pub(super) async fn read_conversion_receipt(
     tx: &mut Transaction<'_, Postgres>,
     fence: CurrentCharacterItemFence,
     command: CommandRef,
@@ -177,7 +178,7 @@ async fn read_conversion_receipt(
     })))
 }
 
-async fn lock_stash_command(
+pub(super) async fn lock_stash_command(
     tx: &mut Transaction<'_, Postgres>,
     command: CommandRef,
 ) -> Result<(), DurabilityError> {
@@ -204,10 +205,12 @@ impl DurabilityRoot {
         let payload = key.payload.to_vec();
         let command = key.command;
         let command_type = key.command_type;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
+                    lock_stash_command(&mut tx, command).await?;
                     let receipt =
                         read_conversion_receipt(&mut tx, fence, command, Some((command_type, &payload)), None)
                             .await?;
@@ -232,7 +235,7 @@ impl DurabilityRoot {
         }
         let wire = wire.to_vec();
         let record = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;
             lock_stash_command(&mut tx, command).await?;
@@ -263,7 +266,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let mut context = native;
-        self.try_issue_semantic_pass()?.run_with_context(&mut context,move |holder,deadline,native|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context,move |holder,deadline,native|Box::pin(async move {
             let mut tx=super::db::begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&record).await?;
             let rows=sqlx::query("SELECT uuid_send(b.last_entry_id) AS handle,b.definition_key,b.definition_revision,b.quantity FROM game_character_stash_balances b JOIN game_character_roots r USING(character_id,world_id) WHERE b.character_id=encode($1,'hex')::uuid AND b.quantity>0 AND r.lifecycle=1 ORDER BY b.definition_key COLLATE \"C\",b.definition_revision COLLATE \"C\" LIMIT 33 OFFSET $2")
@@ -345,7 +348,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut context = (native, content, permit);
-        let pass = self.try_issue_semantic_pass().map_err(|error| match error {
+        let pass = self.issue_semantic_pass_in_turn().await.map_err(|error| match error {
             DurabilityError::RootTaskFailed => DurabilityError::Unavailable,
             error => error,
         })?;
@@ -387,6 +390,16 @@ impl DurabilityRoot {
                 let planned = plan(&mut tx, fence, &request, context.0, context.1, None).await?;
                 writer.write(&mut tx, planned, 0, 0).await?
             };
+            if receipt.outcome == StashOutcome::Committed {
+                let action = if matches!(request.intent.action, StashAction::Withdraw { .. }) {
+                    CommittedAction::StashWithdrawal
+                } else {
+                    CommittedAction::StashDeposit
+                };
+                super::quest_state::committed_actions::advance(
+                    &mut tx, fence.character_id, request.command, action,
+                ).await?;
+            }
             super::db::house_command_commit_issued(request.command);
             super::db::commit_semantic_transaction(tx,deadline).await?;
             Ok(receipt)
@@ -605,7 +618,7 @@ async fn plan<C: ItemLoopContent>(
     if !stow && i64::from(amount) > before {
         refuse!(Insufficient);
     }
-    if stow && let Err(refusal) = check_stow_capacity(tx, fence, before, amount).await? {
+    if stow && let Err(refusal) = check_stow_capacity(before, amount) {
         return Ok(Err(refusal));
     }
     let mut lines = Vec::new();
@@ -658,25 +671,11 @@ async fn balance(
     })
 }
 
-async fn check_stow_capacity(
-    tx: &mut Transaction<'_, Postgres>,
-    fence: CurrentCharacterItemFence,
-    before: i64,
-    amount: u32,
-) -> Result<Result<(), StashOutcome>, DurabilityError> {
-    let world = fence.runtime_scope.world_id();
-        let after = before + i64::from(amount);
-        if after > i64::from(MAX_STASH_UNITS) {
-            return Ok(Err(StashOutcome::AmountLimit));
-        }
-        let used:i64=sqlx::query_scalar("SELECT COALESCE(sum((quantity+99)/100),0)::bigint FROM game_character_stash_balances WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid AND quantity>0")
-            .bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
-        let depot:i64=sqlx::query_scalar("SELECT COALESCE(max(n),0)::bigint FROM (SELECT sum(committed) AS n FROM game_character_depot_box_counters WHERE character_id=encode($1,'hex')::uuid GROUP BY town_id) towns")
-            .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
-        if depot + used - (before + 99) / 100 + (after + 99) / 100 > 15_000 {
-            return Ok(Err(StashOutcome::NoRoom));
-        }
-    Ok(Ok(()))
+fn check_stow_capacity(before: i64, amount: u32) -> Result<(), StashOutcome> {
+    if before + i64::from(amount) > i64::from(MAX_STASH_UNITS) {
+        return Err(StashOutcome::AmountLimit);
+    }
+    Ok(())
 }
 
 async fn apply(
@@ -741,6 +740,13 @@ async fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stash_stow_uses_the_per_balance_unit_limit() {
+        let limit = i64::from(MAX_STASH_UNITS);
+        assert_eq!(check_stow_capacity(limit - 100, 100), Ok(()));
+        assert_eq!(check_stow_capacity(limit - 99, 100), Err(StashOutcome::AmountLimit));
+    }
 
     #[test]
     fn historical_premium_refusal_remains_replayable() {

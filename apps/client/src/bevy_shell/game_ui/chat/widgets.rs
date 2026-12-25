@@ -180,7 +180,7 @@ pub(super) fn setup(mut commands: Commands, regions: Res<GameRegions>, skins: Re
             },
             ModeButton,
         ))
-        .insert(fixed(Vec2::splat(INPUT_HEIGHT)))
+        .try_insert(fixed(Vec2::splat(INPUT_HEIGHT)))
         .observe(activate)
         .id();
     let icon = art::icon(
@@ -191,7 +191,7 @@ pub(super) fn setup(mut commands: Commands, regions: Res<GameRegions>, skins: Re
     );
     commands
         .entity(icon)
-        .insert(chat_size(INPUT_HEIGHT - 2., INPUT_HEIGHT - 2.));
+        .try_insert(chat_size(INPUT_HEIGHT - 2., INPUT_HEIGHT - 2.));
     commands.entity(mode).add_child(icon);
     let frame = commands
         .spawn((
@@ -220,7 +220,7 @@ pub(super) fn setup(mut commands: Commands, regions: Res<GameRegions>, skins: Re
                 ..default()
             },
         ))
-        .insert((TextColor(INACTIVE_TAB), Pickable::IGNORE))
+        .try_insert((TextColor(INACTIVE_TAB), Pickable::IGNORE))
         .id();
     commands.entity(frame).add_children(&[input, hint]);
     let chat_mode = sized_button(
@@ -230,7 +230,7 @@ pub(super) fn setup(mut commands: Commands, regions: Res<GameRegions>, skins: Re
         Vec2::new(CHAT_MODE_WIDTH, INPUT_HEIGHT),
         Action::ComposerMode,
     );
-    commands.entity(chat_mode).insert(ChatModeButton);
+    commands.entity(chat_mode).try_insert(ChatModeButton);
     let typing = commands
         .spawn((
             ComposerTypingStatus,
@@ -272,7 +272,7 @@ pub(super) fn setup(mut commands: Commands, regions: Res<GameRegions>, skins: Re
             MirrorText,
             source::text("", source::font(skins.font.clone(), false)),
         ))
-        .insert(TextLayout::default())
+        .try_insert(TextLayout::default())
         .id();
     commands.entity(mirror).add_child(mirror_text);
     commands
@@ -288,6 +288,33 @@ pub(super) const AUTO_PLACEHOLDER: &str = "Click here to chat";
 pub(super) const ACTIVE_TAB: Color = Color::WHITE;
 pub(super) const INACTIVE_TAB: Color = Color::srgb(0.56, 0.56, 0.56);
 const UNREAD_ARROW: Color = Color::srgb_u8(255, 70, 70);
+
+/// Scrolls the strip once to a newly selected tab that lies outside it.
+pub(super) fn reveal_tab(
+    mut strips: Query<(&ComputedNode, &UiGlobalTransform, &mut ScrollPosition), With<Tabs>>,
+    selected: Query<(&Control, &ComputedNode, &UiGlobalTransform), With<bevy::ui::Checked>>,
+    mut revealed: Local<Option<super::commands::Tab>>,
+) {
+    let Ok((strip, strip_at, mut position)) = strips.single_mut() else {
+        return;
+    };
+    for (control, size, at) in &selected {
+        let Action::Tab(tab) = &control.action else {
+            continue;
+        };
+        // Wait until both are laid out.
+        if revealed.as_ref() == Some(tab) || strip.size().x <= 0. || size.size().x <= 0. {
+            continue;
+        }
+        let left = (at.translation.x - size.size().x / 2.)
+            - (strip_at.translation.x - strip.size().x / 2.);
+        let right = (at.translation.x + size.size().x / 2.)
+            - (strip_at.translation.x + strip.size().x / 2.);
+        let shift = if left < 0. { left } else { right.max(0.) };
+        position.x = (position.x + shift * strip.inverse_scale_factor).max(0.);
+        *revealed = Some(tab.clone());
+    }
+}
 
 pub(super) fn overflow_colors(
     strips: Query<(&ComputedNode, &UiGlobalTransform, &Children), With<Tabs>>,
@@ -376,7 +403,7 @@ fn sized_button(
     action: Action,
 ) -> Entity {
     let entity = button(commands, skins, caption, size.x, action, 0);
-    commands.entity(entity).insert(fixed(size));
+    commands.entity(entity).try_insert(fixed(size));
     entity
 }
 /// The node of a fixed-size framed button, scaled with the chat module.

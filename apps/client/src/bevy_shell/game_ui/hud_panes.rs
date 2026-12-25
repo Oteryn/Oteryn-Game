@@ -315,7 +315,7 @@ pub(super) fn frame(
         (TitleButton::Close(widget), "widget-close"),
     ] {
         let slot = art::fixed(commands, &skins.font, key, Vec2::splat(12.));
-        commands.entity(slot).insert((button, Button));
+        commands.entity(slot).try_insert((button, Button));
         commands.entity(bar).add_child(slot);
     }
     let body = commands
@@ -376,7 +376,7 @@ pub(super) fn arrows(commands: &mut Commands, skins: &Skins, side: Side) -> Enti
         let slot = art::fixed(commands, &skins.font, key, ARROW);
         commands
             .entity(slot)
-            .insert((SidebarArrow { side, add }, Button));
+            .try_insert((SidebarArrow { side, add }, Button));
         commands.entity(strip).add_child(slot);
     }
     strip
@@ -452,6 +452,30 @@ fn close(owner: &mut HostOwner, state: &mut SidebarWidgets, widget: Widget) {
 mod drag;
 use drag::{cancel, move_end, move_start, resize, resize_end, resize_start};
 
+/// The container content seen on the last frame.
+#[derive(Default)]
+struct Seen {
+    views: Vec<u8>,
+    panel: Option<bool>,
+}
+/// Whether a container or corpse was opened, a new view appeared, or the inventory panel is shown
+/// again. Only that opens a closed Containers widget, so its close button stays in force.
+fn containers_revealed(owner: &HostOwner, seen: &mut Seen) -> bool {
+    let (views, opened): (Vec<u8>, bool) = owner
+        .play
+        .as_ref()
+        .map_or_else(Default::default, |play| play.link.take_containers_reveal());
+    let panel = owner.settings.preferences.panel_visible("inventory");
+    let revealed = opened
+        || views.iter().any(|id| !seen.views.contains(id))
+        || panel && seen.panel == Some(false);
+    *seen = Seen {
+        views,
+        panel: Some(panel),
+    };
+    revealed
+}
+
 /// Applies the widget state: open and minimised widgets, content heights, the order of every
 /// widget pane and the optional sidebars.
 // Disjoint node roles of one widget are updated together from one state snapshot.
@@ -460,6 +484,7 @@ fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
     mut state: ResMut<SidebarWidgets>,
+    mut seen: Local<Seen>,
     layouts: Option<Res<WindowLayouts>>,
     sidebar: Option<Res<super::Sidebar>>,
     frames: Query<(Entity, &WidgetFrame)>,
@@ -478,6 +503,14 @@ fn project(
     {
         entry.open = true;
         entry.minimised = false;
+    }
+    // A mutable access marks the dock layout changed, so it happens only on a reveal.
+    if containers_revealed(&owner, &mut seen)
+        && state
+            .entry(Widget::Containers)
+            .is_some_and(|entry| !entry.open)
+    {
+        state.set_open(Widget::Containers, true);
     }
     for (frame, mut node) in &mut nodes.p0() {
         let display = if shown(&owner, &state, frame.0) {

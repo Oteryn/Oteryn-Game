@@ -2,14 +2,20 @@
 use super::actor_spell::ChannelSpellStates;
 use super::*;
 use crate::foundation::MovementLocalPosition;
+use std::cell::Cell;
+use std::sync::{Mutex, Weak};
 
 mod autowalk;
+mod blocking;
+mod cave_rope;
 pub(super) mod drunk;
 pub use autowalk::{AutoWalkRoute, AutoWalkTarget};
+pub(super) use blocking::BlockedStepLog;
 pub(super) mod monster_trap;
 pub(super) mod special_movement;
+mod step_in_effect;
 use special_movement::DoorClose;
-pub(super) use special_movement::door_east_enterable;
+pub(super) use special_movement::door_step_out_destination;
 pub(super) mod underwater_drown;
 
 #[cfg(test)]
@@ -24,6 +30,36 @@ tokio::task_local! {
     /// Parks a STEP between its lane-entry drain and its detached preflight.
     pub(in crate::gameplay_transport) static STEP_PREFLIGHT_BARRIER:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum MovementWitness {
+    Follow(ExactActorRef, MovementPositionSnapshot),
+    ForcedPush(ExactActorRef, MovementPositionSnapshot),
+}
+
+impl MovementWitness {
+    pub(super) fn is_current(
+        self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        mover: ExactActorRef,
+        now: oteryn_simulation_determinism::SemanticTimeMicros,
+    ) -> bool {
+        let (witness, expected, observer, target) = match self {
+            Self::Follow(target, expected) => (target, expected, mover, target),
+            Self::ForcedPush(pusher, expected) => (pusher, expected, pusher, mover),
+        };
+        !states.is_dead(witness)
+            && (runtime.contains_live_creature(witness)
+                || runtime
+                    .visible_players_and_npcs()
+                    .players
+                    .iter()
+                    .any(|player| player.actor == witness))
+            && runtime.read_actor_position(witness) == Ok(expected)
+            && !states.player_hidden_from(runtime, observer, target, now)
+    }
 }
 
 /// Every holder FIFO ticket one STEP takes, at lane entry and in its detached
@@ -73,25 +109,6 @@ pub(super) fn player_bundle_doors<'a>(
             .get(runtime, actor, session)
             .map(|state| state.character_facts().level),
     }
-}
-
-fn snowbunny_progress_operation(
-    snow_origin: bool,
-    actor: [u8; 16],
-    session: GameSessionId,
-    now: u64,
-) -> Option<[u8; 16]> {
-    use sha2::Digest;
-    snow_origin.then(|| {
-        let digest = sha2::Sha256::new()
-            .chain_update(actor)
-            .chain_update(session.as_bytes())
-            .chain_update(now.to_be_bytes())
-            .finalize();
-        let mut event = [0_u8; 16];
-        event.copy_from_slice(&digest[..16]);
-        event
-    })
 }
 
 use crate::foundation::MovementPositionSnapshot;
@@ -147,10 +164,10 @@ impl StepPublications {
         {
             if step.generation != generation
                 && step.phase <= StepCallback::Quest
-                && let (Some((callback, _)), Some(origin)) = (step.blocked_stateless, step.origin)
+                && let (Some((callback, _)), Some(origin)) = (step.blocked_callback, step.origin)
             {
                 stranded.push((callback, origin, step.translated));
-                step.blocked_stateless = None;
+                step.blocked_callback = None;
             }
             if step.generation != generation
                 && step.phase <= StepCallback::Door
@@ -159,29 +176,36 @@ impl StepPublications {
                 step.kind = PublicationKind::DepartedDoor;
                 step.phase = StepCallback::Door;
                 step.generation = generation;
-                step.blocked_stateless = None;
+                step.blocked_callback = None;
             }
         }
         stranded
     }
 }
 
-#[derive(Clone, Copy)]
-struct PendingStepPublication {
-    actor: ExactActorRef,
-    session: GameSessionId,
-    generation: u64,
-    origin: Option<MovementPositionSnapshot>,
-    translated: MovementPositionSnapshot,
-    at: MovementPositionSnapshot,
-    blocked_stateless: Option<(usize, u64)>,
+struct RewardStepReceipt {
+    deadline: Option<tokio::time::Instant>,
+    outcome: Mutex<Option<StepOutcome>>,
+}
+
+#[derive(Clone)]
+pub(super) struct PendingStepPublication {
+    pub(super) actor: ExactActorRef,
+    pub(super) session: GameSessionId,
+    pub(super) generation: u64,
+    pub(super) origin: Option<MovementPositionSnapshot>,
+    pub(super) translated: MovementPositionSnapshot,
+    pub(super) at: MovementPositionSnapshot,
+    reward_receipt: Option<Weak<RewardStepReceipt>>,
+    blocked_callback: Option<(usize, u64)>,
     kind: PublicationKind,
     /// The departed doorway as it read at the commit; its close acts on this identity only.
     doorway: Option<special_movement::DepartedDoorway>,
     now: u64,
     optional_pvp: Option<bool>,
-    snow_origin: bool,
     phase: StepCallback,
+    /// The submitted Dawnport trial whose live install is still owed.
+    trial: Option<Box<super::vocation_choice::RetainedNpcVocation>>,
 }
 
 #[derive(Clone, Copy)]
@@ -196,11 +220,11 @@ enum PublicationKind {
 pub(super) enum StepCallback {
     Local,
     RottenMovement,
+    PersonalStepIn,
     SourceWorld,
     Primal,
     Rotten,
     Echo,
-    Snow,
     Door,
     Citizen,
     Soulpit,
@@ -226,28 +250,81 @@ enum StepDrainResult {
     Complete(Option<MovementPositionSnapshot>),
     HolderBusy(super::HolderBusy),
     RetrySql,
-    DoorDrainActive,
+    DrainActive,
     /// A departed-door close whose character session lost control stays pending until
     /// a resume adopts it or the session ends ([`StepPublications::forget_session`]).
     Parked,
 }
 
+struct StepAcknowledgement {
+    outcome: StepOutcome,
+    duration: Duration,
+    reward_receipt: Option<Arc<RewardStepReceipt>>,
+}
+
+impl StepAcknowledgement {
+    fn take_reward_outcome(&mut self) -> Option<StepOutcome> {
+        let receipt = self.reward_receipt.take()?;
+        let mut outcome = receipt.outcome.lock().ok()?;
+        outcome.take()
+    }
+
+    fn finish(
+        mut self,
+        observed: Option<Option<WorldSpatialObservation>>,
+    ) -> (StepOutcome, Option<Duration>) {
+        let mut outcome = self.take_reward_outcome().unwrap_or(self.outcome);
+        if let Some(observed) = observed {
+            outcome.moved_to = observed;
+        }
+        (outcome, Some(self.duration))
+    }
+}
+
+impl Drop for StepAcknowledgement {
+    fn drop(&mut self) {
+        // A cancelled or answered STEP can no longer publish reward transport.
+        let _ = self.take_reward_outcome();
+    }
+}
+
 /// Output is written at the physical translation, before an acknowledgement,
 /// cancellation or intervening turn can prevent resuming its original guards.
 pub(super) struct StepPublication<'a> {
-    moved: &'a mut Option<(StepOutcome, Option<Duration>)>,
+    herald: Option<crate::content::bosses::activity_template::herald::HeraldRedFloors>,
+    moved: &'a mut Option<StepAcknowledgement>,
+    recollect_from: &'a mut Option<(MovementPositionSnapshot, u64)>,
+    /// A repeated ground read keeps the spell lane until the step is published.
+    keep_lane: bool,
+    transport_generation: u64,
     actor: ExactActorRef,
     session: GameSessionId,
     origin: Option<MovementPositionSnapshot>,
     direction: StepDirection,
     now: u64,
     optional_pvp: Option<bool>,
-    snow_origin: bool,
     hicks: bool,
-    blocked_stateless: Option<(MovementLocalPosition, usize, u64)>,
+    blocked_callback: Option<(MovementLocalPosition, usize, u64)>,
+    ordinary_input: Cell<bool>,
+    deadline: Option<tokio::time::Instant>,
 }
 
 impl StepPublication<'_> {
+    /// The detached read ended before any movement or gameplay write.
+    pub(super) fn recollect_from_origin(&mut self) {
+        *self.recollect_from = self
+            .origin
+            .map(|origin| (origin, self.transport_generation));
+    }
+
+    pub(super) fn recollects(&self) -> bool {
+        self.recollect_from.is_some()
+    }
+
+    pub(super) fn keeps_lane(&self) -> bool {
+        self.keep_lane
+    }
+
     pub(super) fn reserve(
         &self,
         owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -278,7 +355,12 @@ impl StepPublication<'_> {
         }
         pending
             .try_reserve(1)
-            .map_err(|_| MovementError::CapacityExceeded)
+            .map_err(|_| MovementError::CapacityExceeded)?;
+        // Reserve runs in the physical commit turn. The push witness refers
+        // to the origin and will no longer be current after translation.
+        self.ordinary_input
+            .set(!runtime.forced_player_step_current(self.actor, self.session));
+        Ok(())
     }
 
     pub(super) fn stage(
@@ -290,6 +372,26 @@ impl StepPublication<'_> {
         duration: Duration,
         field_receipt_pending: bool,
     ) {
+        if let Some(source) = self.herald {
+            owner.stage_herald_red_floor_step(
+                runtime,
+                states,
+                source,
+                self.actor,
+                self.session,
+                translated,
+            );
+        }
+        let reward_step = self.ordinary_input.get()
+            && self.origin.is_some_and(|origin| {
+                let from = origin.position();
+                let to = translated.position();
+                let (dx, dy) = self.direction.delta();
+                super::soul_war_world::is_reward_gate_cell(to)
+                    && from.floor == to.floor
+                    && from.x.checked_add(dx) == Some(to.x)
+                    && from.y.checked_add(dy) == Some(to.y)
+            });
         let mut step = PendingStepPublication {
             actor: self.actor,
             session: self.session,
@@ -297,7 +399,8 @@ impl StepPublication<'_> {
             origin: self.origin,
             translated,
             at: translated,
-            blocked_stateless: self.blocked_stateless.and_then(|(source, callback, key)| {
+            reward_receipt: None,
+            blocked_callback: self.blocked_callback.and_then(|(source, callback, key)| {
                 (source == translated.position()).then_some((callback, key))
             }),
             kind: PublicationKind::Step(self.direction),
@@ -306,8 +409,8 @@ impl StepPublication<'_> {
                 .map(|origin| owner.departed_doorway(origin.position())),
             now: self.now,
             optional_pvp: self.optional_pvp,
-            snow_origin: self.snow_origin,
             phase: StepCallback::Local,
+            trial: None,
         };
         if self.hicks {
             drunk::speech(owner, runtime, self.actor, self.session, self.origin);
@@ -322,13 +425,22 @@ impl StepPublication<'_> {
         if !field_receipt_pending {
             step.apply_local(owner, runtime, states);
         }
-        *self.moved = Some((
-            StepOutcome {
-                disposition: StepDisposition::Moved,
-                moved_to: owner.wire_observation(runtime, translated.position()),
-            },
-            Some(duration),
-        ));
+        let outcome = StepOutcome {
+            disposition: StepDisposition::Moved,
+            moved_to: owner.wire_observation(runtime, step.at.position()),
+        };
+        let reward_receipt = reward_step.then(|| {
+            Arc::new(RewardStepReceipt {
+                deadline: self.deadline,
+                outcome: Mutex::new(Some(outcome)),
+            })
+        });
+        step.reward_receipt = reward_receipt.as_ref().map(Arc::downgrade);
+        *self.moved = Some(StepAcknowledgement {
+            outcome,
+            duration,
+            reward_receipt,
+        });
         // The slot was reserved under this same runtime turn before translation.
         owner
             .states
@@ -349,6 +461,27 @@ impl StepPublications {
                 .any(|step| step.actor == actor && step.session == session)
         })
     }
+
+    /// Keep the trial about to commit on its STEP: a drain cancelled after the commit then
+    /// resumes with the live install. `false` when the STEP is gone.
+    pub(super) fn retain_trial(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        trial: &super::vocation_choice::RetainedNpcVocation,
+    ) -> bool {
+        self.pending.lock().is_ok_and(|mut pending| {
+            pending
+                .iter_mut()
+                .find(|step| {
+                    step.actor == actor
+                        && step.session == session
+                        && step.phase == StepCallback::Dawnport
+                })
+                .map(|step| step.trial = Some(Box::new(trial.clone())))
+                .is_some()
+        })
+    }
 }
 
 impl PendingStepPublication {
@@ -365,12 +498,94 @@ impl PendingStepPublication {
             && self.translated == other.translated
     }
 
+    pub(super) fn reward_is_current(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        states: &ChannelSpellStates,
+    ) -> bool {
+        self.with_current_reward(owner, states, |_, _| Some(()))
+            .is_some()
+    }
+
+    fn with_current_reward<T>(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        states: &ChannelSpellStates,
+        publish: impl FnOnce(&mut Self, &mut StepOutcome) -> Option<T>,
+    ) -> Option<T> {
+        if self.at != self.translated
+            || !states.current_cooldown_transport(self.actor, self.session, self.generation)
+            || crate::durability::holder_deadline()
+                .is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
+        {
+            return None;
+        }
+        let receipt = self.reward_receipt.as_ref()?;
+        let mut pending = owner.states.step_publications.pending.lock().ok()?;
+        let queued = pending.iter_mut().find(|queued| {
+            queued.same_step(self)
+                && queued.origin == self.origin
+                && queued.at == self.translated
+                && queued.phase == StepCallback::SourceWorld
+                && queued
+                    .reward_receipt
+                    .as_ref()
+                    .is_some_and(|other| other.ptr_eq(receipt))
+        })?;
+        let receipt = receipt.upgrade()?;
+        let mut outcome = receipt.outcome.lock().ok()?;
+        if receipt
+            .deadline
+            .is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
+        {
+            return None;
+        }
+        publish(queued, outcome.as_mut()?)
+    }
+
+    /// Commit `proof` as the STEP's reward relocation. `Err(proof)` hands the proof back
+    /// when the receipt is no longer current, so the caller can commit it as an ordinary
+    /// source step; `Ok(false)` means the commit itself failed.
+    pub(super) fn commit_reward<P: crate::foundation::SourceStepCommitProof>(
+        &mut self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        runtime: &mut ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        proof: P,
+    ) -> Result<bool, P> {
+        let mut proof = Some(proof);
+        let at = self.with_current_reward(owner, states, |queued, outcome| {
+            let at = runtime.commit_source_step(proof.take()?).ok()?;
+            queued.at = at;
+            queued.phase = StepCallback::Primal;
+            outcome.moved_to = owner.wire_observation(runtime, at.position());
+            Some(at)
+        });
+        if let Some(at) = at {
+            self.at = at;
+            self.phase = StepCallback::Primal;
+            return Ok(true);
+        }
+        proof.map_or(Ok(false), Err)
+    }
+
     fn apply_local(
         &mut self,
         owner: &ComposedFreshAdmission<'_, '_, '_>,
         runtime: &mut ChannelRuntimeV1,
         states: &mut ChannelSpellStates,
     ) {
+        // Gift of Life counts only battle time; a committed step into a protection
+        // zone ends the battle interval.
+        if super::actor_spell::qualified_protection_zone(
+            runtime,
+            owner.movement_cells(),
+            self.actor,
+        ) == Some(true)
+            && let Some(player) = states.get_mut(runtime, self.actor, self.session)
+        {
+            player.clear_wheel_gift_battle(self.now);
+        }
         super::primal_pods::step(
             owner,
             runtime,
@@ -379,6 +594,18 @@ impl PendingStepPublication {
             self.session,
             self.now / 1000,
         );
+        if self.at == self.translated
+            && let Some(arrival) = owner.man_in_the_cave_step(
+                runtime,
+                self.actor,
+                self.session,
+                self.at,
+                states,
+                self.now,
+            )
+        {
+            self.at = arrival;
+        }
         if let Some(map) = owner.bundle_map() {
             states.stage_special_movement_step(
                 runtime,
@@ -400,8 +627,34 @@ impl PendingStepPublication {
                 underwater_drown::underwater(map, self.at.position()),
             );
         }
+        if self
+            .origin
+            .is_some_and(|origin| origin.position() != self.at.position())
+        {
+            states
+                .encounter_phases
+                .step_timed(runtime, self.actor, self.session, self.now / 1_000);
+        }
         self.phase = StepCallback::RottenMovement;
     }
+}
+
+/// The answer of a step whose time ran out. A step that moved nothing met a busy store, not an
+/// obstacle: it is parked like a refused holder, so an autowalk repeats it instead of ending.
+fn step_at_deadline(moved: Option<StepAcknowledgement>) -> (StepOutcome, Option<Duration>) {
+    moved.map_or_else(
+        || {
+            operator_event("event=step_rejected_operation_deadline");
+            super::park_command(super::HolderBusy::deadline());
+            (StepOutcome::rejected(), None)
+        },
+        |acknowledgement| acknowledgement.finish(None),
+    )
+}
+
+/// [`step_at_deadline`] of a step that moved nothing, for the movement owners outside this file.
+pub(super) fn unmoved_step_at_deadline() -> (StepOutcome, Option<Duration>) {
+    step_at_deadline(None)
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -411,21 +664,48 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         direction: StepDirection,
         expected: Option<crate::foundation::MovementPositionSnapshot>,
-        follow: Option<(ExactActorRef, crate::foundation::MovementPositionSnapshot)>,
+        witness: Option<MovementWitness>,
     ) -> (StepOutcome, Option<Duration>) {
         let deadline = operation_deadline(COMMAND_HOLDER_WINDOW);
         let mut moved = None;
-        let result = within_operation(
-            deadline,
-            self.ordinary_paced_step_at(actor, session, direction, expected, follow, &mut moved),
-        )
-        .await;
-        result.unwrap_or_else(|_| {
-            moved.unwrap_or_else(|| {
-                operator_event("event=step_rejected_operation_deadline");
-                (StepOutcome::rejected(), None)
-            })
+        let result = within_operation(deadline, async {
+            let mut retry = None;
+            let mut expected = expected;
+            let mut expected_generation = None;
+            loop {
+                let mut recollect_from = None;
+                let result = self
+                    .ordinary_paced_step_at(
+                        actor,
+                        session,
+                        direction,
+                        expected,
+                        expected_generation,
+                        witness,
+                        &mut moved,
+                        &mut recollect_from,
+                    )
+                    .await;
+                let Some((origin, generation)) = recollect_from else {
+                    return result;
+                };
+                let retry =
+                    retry.get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root));
+                if moved.is_some() {
+                    return result;
+                }
+                if !retry.retries_changed_snapshot().await {
+                    // Other owners overtook every read: the tile itself refused nothing.
+                    return step_at_deadline(None);
+                }
+                // Requalify the entire read against the same physical step. A
+                // new transport, follow position or translation stays stale.
+                expected = Some(origin);
+                expected_generation = Some(generation);
+            }
         })
+        .await;
+        result.unwrap_or_else(|_| step_at_deadline(moved))
     }
 
     #[allow(
@@ -438,9 +718,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         direction: StepDirection,
         expected: Option<MovementPositionSnapshot>,
-        follow: Option<(ExactActorRef, MovementPositionSnapshot)>,
-        moved: &mut Option<(StepOutcome, Option<Duration>)>,
+        expected_generation: Option<u64>,
+        witness: Option<MovementWitness>,
+        moved: &mut Option<StepAcknowledgement>,
+        recollect_from: &mut Option<(MovementPositionSnapshot, u64)>,
     ) -> (StepOutcome, Option<Duration>) {
+        // Ownership of this Channel is no longer proven: it takes no step until it is again.
+        if self.states.owner_copies.holds() {
+            let busy = super::HolderBusy::deadline();
+            return super::park_step(busy);
+        }
         let settled = match self.settle_step_publications_outcome(actor, session).await {
             Ok(settled) => settled,
             Err(busy) => {
@@ -520,6 +807,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 states.cooldown_transport_generation(actor, session),
             )
         };
+        if position.is_some_and(|at| self.make_believe_awaits_arrival(session, at.position())) {
+            operator_event("event=step_rejected_make_believe");
+            return (StepOutcome::rejected(), None);
+        }
         let source_refusal: Option<std::borrow::Cow<'_, str>> = if !source_map_initialized {
             Some("event=step_rejected_source_map".into())
         } else {
@@ -538,7 +829,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return (StepOutcome::rejected(), None);
         }
         if let Err(error) = self
-            .refresh_pvp_locks_result(actor, session, Some(generation))
+            .refresh_pvp_locks_for_step(actor, session, generation)
             .await
         {
             if let Some(busy) = super::checkout_outcome(&error) {
@@ -554,24 +845,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Source-qualified blood callbacks also need this read without optional
         // field capability 30. This is only checkout routing; the locked owner
         // still proves the current runtime pin and exact scoped Ground custody.
-        let needs_field_pass = self
-            .active_generation
-            .and_then(|active| active.native_gameplay())
-            .is_some_and(|native| {
-                self.bundle_map().is_none()
-                    || self
-                        .required_capabilities
-                        .effective()
-                        .binary_search(&30)
-                        .is_ok()
-                    || native.qualifies_soul_war_callbacks(native.source_digest())
-            });
+        let herald = self
+            .herald_activity_room()
+            .await
+            .and_then(|room| room.herald_red_floors());
+        let needs_field_pass = herald.is_some()
+            || self
+                .active_generation
+                .and_then(|active| active.native_gameplay())
+                .is_some_and(|native| {
+                    self.bundle_map().is_none()
+                        || self
+                            .required_capabilities
+                            .effective()
+                            .binary_search(&30)
+                            .is_ok()
+                        || native.qualifies_soul_war_callbacks(native.source_digest())
+                });
         use super::connection::AdmissionRefusal::{Rejected, Unavailable};
         use crate::durability::CheckoutOutcome;
         let source_doors = self
             .rooms()
             .gate_source_world()
             .is_some_and(|room| room.source_world().is_some());
+        // Field ingress cannot qualify without its registered field-step room
+        // (field_step_ingress.rs); such Worlds keep the ordinary STEP owner.
+        let field_step_room = self.rooms().gate_field_step_ingress().is_some();
         let needs_objects = needs_field_pass || (!source_doors && self.bundle_map().is_none());
         let optional_pvp = match self.observe_special_movement_policy(actor, session).await {
             Ok(policy) => policy,
@@ -579,7 +878,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return super::park_step(busy);
             }
         };
-        let (permit, mut runtime, states, objects, field_pass) = loop {
+        let erayo_approach = self.bundle_map().zip(position).filter(|(map, origin)| {
+            super::quest_callbacks::erayo::is_hut_approach(map, origin.position())
+        });
+        let (permit, mut runtime, mut states, objects, field_pass, erayo_ring) = loop {
             let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
                 CheckoutOutcome::Acquired(permit) => permit,
                 CheckoutOutcome::Busy(_)
@@ -600,6 +902,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return (StepOutcome::rejected(), None);
                 }
             };
+            if herald.is_some() && !Box::pin(self.drain_herald_floor_reset(&permit)).await {
+                return movement_failure(MovementError::NotQualified);
+            }
             // A boss reservation may have begun during detached preflight.
             if self.source_boss_publishing(session) {
                 drop(permit);
@@ -610,6 +915,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 continue;
             }
+            let erayo_ring = if erayo_approach.is_some() {
+                self.erayo_ring(session).await
+            } else {
+                Ok(false)
+            };
             let Ok(runtime) = self.runtime.try_lock() else {
                 drop(permit);
                 drop(
@@ -628,6 +938,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 );
                 continue;
             };
+            // The commit of an earlier cast, item or training is still open: the step waits for
+            // it instead of being refused. The connection's own ticks settle the others; the
+            // training checkpoint has only its background owner, which gives way to this very
+            // command, so the step settles it.
+            if !states.is_dead(actor)
+                && let Some(kind) = states.pending_spell_commit_kind(actor, session)
+            {
+                drop((states, runtime, permit));
+                let retry = tickets
+                    .preflight
+                    .get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root));
+                match Box::pin(self.await_pending_commit(actor, session, kind, retry)).await {
+                    Ok(()) => continue,
+                    Err(busy) => return super::park_step(busy),
+                }
+            }
             let objects = if needs_objects {
                 match self.door.try_lock() {
                     Ok(objects) => Some(objects),
@@ -644,11 +970,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 None
             };
-            let pass = if needs_field_pass {
+            let snow = self.bundle_map().is_some_and(|map| {
+                runtime
+                    .read_actor_position(actor)
+                    .is_ok_and(|origin| special_movement::snow_at(map, origin.position()))
+            });
+            // Decided for this step before a connection is taken: only a step that may meet a
+            // blood listener, a cloak-blood cell or a player field reads the ground.
+            let no_ground_read = herald.is_none()
+                && self.bundle_map().is_some()
+                && (!field_step_room
+                    || (states.cloak_blood_cells.is_empty()
+                        && !self
+                            .active_generation
+                            .and_then(|active| active.native_gameplay())
+                            .is_some_and(|native| {
+                                super::soul_war_callbacks::qualifies_source(&runtime, native)
+                            })))
+                && self
+                    .required_capabilities
+                    .effective()
+                    .binary_search(&30)
+                    .is_err();
+            let pass = if (needs_field_pass && !no_ground_read) || snow {
                 // The fallback field path cannot use a pass for an unknown origin.
                 // Avoid parking its asynchronous return ahead of the door callback.
                 let cells = self.movement_cells();
-                if !crate::movement::source_floor_change::is_source_profile(cells)
+                if !snow
+                    && !crate::movement::source_floor_change::is_source_profile(cells)
                     && runtime.read_actor_position(actor).is_ok_and(|origin| {
                         let at = origin.position();
                         matches!(
@@ -680,10 +1029,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             let busy = match pass {
                 CheckoutOutcome::Acquired(pass) => {
-                    break (permit, runtime, states, objects, Ok(pass));
+                    break (permit, runtime, states, objects, Ok(pass), erayo_ring);
                 }
                 CheckoutOutcome::Failed(refusal) => {
-                    break (permit, runtime, states, objects, Err(refusal));
+                    break (permit, runtime, states, objects, Err(refusal), erayo_ring);
                 }
                 CheckoutOutcome::Busy(busy) => busy,
             };
@@ -712,16 +1061,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // USE-AUTOWALK-1: a relocation (even away and back) invalidates the queued step.
         // Compare while holding the same owner lock as the movement commit.
-        if follow.is_some_and(|(target, expected)| {
-            states.is_dead(target)
-                || (!runtime.contains_live_creature(target)
-                    && !runtime
-                        .visible_entities()
-                        .players
-                        .iter()
-                        .any(|player| player.actor == target))
-                || runtime.borrow_movement_position().read(target) != Ok(expected)
-        }) || states.is_dead(actor)
+        if witness
+            .is_some_and(|witness| !witness.is_current(&runtime, &states, actor, self.owner_now()))
+            || states.is_dead(actor)
+            || expected_generation.is_some_and(|expected| expected != generation)
             || !states.current_cooldown_transport(actor, session, generation)
             || position.is_none()
             || runtime.read_actor_position(actor).ok() != position
@@ -744,6 +1087,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let _ = Self::return_unused_field_step_pass(field_pass).await;
             return (StepOutcome::rejected(), None);
         }
+        states.settle_wear_before_movement(
+            &mut runtime,
+            self.movement_cells(),
+            actor,
+            session,
+            now,
+        );
         let cardinal = match direction {
             StepDirection::North => CardinalStep::North,
             StepDirection::East => CardinalStep::East,
@@ -831,9 +1181,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             inner: &pvp_blocking,
             map: self.bundle_map(),
             callbacks: self.callback_content(),
-            blocked_stateless: None,
+            blocked_callback: None,
         };
-        let blocked_stateless = origin.and_then(|origin| {
+        let blocked_callback = origin.and_then(|origin| {
             use crate::content::{CollisionClass, LogicalCell};
             let map = self.bundle_map()?;
             let position = origin.position();
@@ -852,13 +1202,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if cells.index().lookup(cells.scope(), cell) != Ok(CollisionClass::Blocked) {
                 return None;
             }
-            let (callback, key) = callback_portals.stateless_step(source)?;
-            let landing = super::quest_callbacks::waterfall_step_destination(callback)?;
+            let (callback, key) = callback_portals.blocked_step(source)?;
+            let landing = super::quest_callbacks::blocked_step_destination(callback)?;
             if special_movement::ghost_swimming_blocked(&runtime, map, actor, landing) {
                 return None;
             }
             let doors = crate::map::floor::BundleDoors(&map.facts);
-            crate::map::floor::prepare_quest_callback_teleport_facing(
+            crate::map::floor::prepare_scripted_quest_teleport_facing(
                 &runtime,
                 cells,
                 actor,
@@ -868,12 +1218,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 pvp_blocking.blocked,
                 &doors,
                 None,
+                callback.effects.scripted_teleport,
             )
             .ok()?;
             Some((source, callback, key))
         });
-        callback_portals.blocked_stateless = blocked_stateless;
-        let blocked_stateless = blocked_stateless.and_then(|(source, callback, key)| {
+        callback_portals.blocked_callback = blocked_callback;
+        let blocked_callback = blocked_callback.and_then(|(source, callback, key)| {
             self.callback_content()
                 .iter()
                 .position(|candidate| std::ptr::eq(candidate, callback))
@@ -887,16 +1238,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             states: &self.states,
             session,
         };
-        let blocking: &dyn crate::map::floor::CellBlocker = &door_access;
+        let raid_access = super::raid_live_world::PaleCountBlocker {
+            inner: &door_access,
+            closed_lair: self.bundle_map().and_then(|_| {
+                super::raid_live_world::PaleCountBlocker::closed_lair_from(
+                    states.pale_count_access,
+                    runtime.binding().scope_generation(),
+                    origin.map(|origin| origin.position()),
+                )
+            }),
+        };
+        let blocking: &dyn crate::map::floor::CellBlocker = &raid_access;
         let equipped_speed_delta = equipment
             .as_ref()
             .and_then(|read| read.current_delta(&runtime, &states, actor, session));
         // Environmental StepIn callbacks survive both a missing optional field
         // capability and loss of volatile MINT hints on owner reconstruction.
         // The reader and Item writer still prove actual scoped Ground custody.
-        // Field ingress cannot qualify without its registered field-step room
-        // (field_step_ingress.rs); such Worlds keep the ordinary STEP owner.
-        let field_step_room = self.rooms().gate_field_step_ingress().is_some();
         let native_blood_listener = field_step_room
             && self
                 .active_generation
@@ -937,9 +1295,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None,
             );
         }
-        let snow_origin = self.bundle_map().is_some_and(|map| {
-            origin.is_some_and(|at| special_movement::snow_at(map, at.position()))
-        });
         #[cfg(test)]
         {
             use std::sync::atomic::Ordering::Relaxed;
@@ -948,7 +1303,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.states.test_owner_time.store(commit_time, Relaxed);
             }
         }
-        let ordinary_step = self.bundle_map().is_some()
+        let ordinary_step = herald.is_none()
+            && self.bundle_map().is_some()
             && !native_blood_listener
             && !(field_step_room
                 && origin.is_some_and(|origin| {
@@ -975,19 +1331,95 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             objects,
         });
         let mut publication = StepPublication {
+            herald,
             moved,
+            recollect_from,
+            keep_lane: expected_generation.is_some(),
+            transport_generation: generation,
             actor,
             session,
             origin,
             direction,
             now,
             optional_pvp,
-            snow_origin,
             hicks,
-            blocked_stateless,
+            blocked_callback,
+            ordinary_input: Cell::new(false),
+            deadline: crate::durability::holder_deadline(),
         };
-        let outcome = if ordinary_step {
-            if field_pass.is_ok() {
+        let erayo_entry = erayo_approach.filter(|(_, origin)| {
+            turn.as_ref().is_some_and(|current| {
+                crate::map::floor::prepare_bundle_step(
+                    &current.runtime,
+                    self.movement_cells(),
+                    actor,
+                    session,
+                    *origin,
+                    cardinal,
+                    false,
+                    blocking,
+                )
+                .is_ok_and(|step| step.destination() == super::quest_callbacks::erayo::STAIRS)
+            })
+        });
+        let outcome = if let Some((map, origin)) = erayo_entry
+            && erayo_ring != Ok(true)
+            && let Some(current) = turn.as_mut()
+            && current.states.native_actor_invisible(
+                &current.runtime,
+                actor,
+                Some(session),
+                oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now),
+            ) != Some(true)
+        {
+            drop(field_pass);
+            if erayo_ring.is_err() {
+                Err(MovementError::Blocked)
+            } else {
+                (|| {
+                    publication.reserve(self, &current.runtime, &current.states)?;
+                    let step = super::actor_spell::actor_movement::prepare_bundle_player_step(
+                        &current.runtime,
+                        &current.states,
+                        self.movement_cells(),
+                        actor,
+                        session,
+                        now,
+                        cardinal,
+                        blocking,
+                        equipped_speed_delta,
+                        &|| self.owner_now().get(),
+                    )?;
+                    if step.proof().destination() != super::quest_callbacks::erayo::STAIRS {
+                        return Err(MovementError::Blocked);
+                    }
+                    let duration = step.duration();
+                    let arrived = self.eject_erayo_visitor(
+                        &mut current.runtime,
+                        actor,
+                        session,
+                        origin,
+                        map,
+                        blocking,
+                    )?;
+                    publication.stage(
+                        self,
+                        &mut current.runtime,
+                        &mut current.states,
+                        arrived,
+                        duration,
+                        false,
+                    );
+                    Ok((arrived, duration))
+                })()
+            }
+        } else if ordinary_step {
+            let snow = self
+                .bundle_map()
+                .zip(origin)
+                .is_some_and(|(map, origin)| special_movement::snow_at(map, origin.position()));
+            let mut pass = Some(field_pass);
+            if !snow && pass.as_ref().is_some_and(Result::is_ok) {
                 let Some(previous) = turn.take() else {
                     operator_event("event=step_rejected_movement kind=NotQualified");
                     return (StepOutcome::rejected(), None);
@@ -1002,9 +1434,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .states
                     .cooldown_transport_generation(actor, session);
                 drop(previous);
-                if Self::return_unused_field_step_pass(field_pass)
-                    .await
-                    .is_err()
+                if let Some(pass) = pass.take()
+                    && Self::return_unused_field_step_pass(pass).await.is_err()
                 {
                     operator_event("event=step_rejected_field_pass_return");
                     return (StepOutcome::rejected(), None);
@@ -1029,41 +1460,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(current) = turn.as_mut() else {
                 unreachable!("ordinary step retains the physical turn");
             };
-            if let Err(error) = publication.reserve(self, &current.runtime, &current.states) {
-                return movement_failure(error);
-            }
-            let result = current.states.step_with_non_player_field_contact(
-                &mut current.runtime,
-                self.movement_cells(),
+            self.step_without_field_ingress(
+                current,
+                pass.and_then(Result::ok),
                 actor,
                 session,
                 now,
                 cardinal,
                 blocking,
                 equipped_speed_delta,
-                None,
-                None,
-                &|| self.owner_now().get(),
-            );
-            if let Ok((step, duration)) = result {
-                publication.stage(
-                    self,
-                    &mut current.runtime,
-                    &mut current.states,
-                    step,
-                    duration,
-                    false,
-                );
-                let _ = super::spite_step::stage(
-                    self,
-                    &mut current.runtime,
-                    &mut current.states,
-                    actor,
-                    session,
-                    step,
-                );
-            }
-            result
+                Some(&mut publication),
+            )
+            .await
         } else {
             self.step_with_field_publication(
                 &mut turn,
@@ -1074,12 +1482,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 cardinal,
                 blocking,
                 equipped_speed_delta,
-                follow,
+                witness,
                 Some(&mut publication),
             )
             .await
         };
         if let Err(error) = outcome {
+            if publication.recollects() {
+                operator_event("event=step_rejected_read_overtaken");
+                return (StepOutcome::rejected(), None);
+            }
+            blocking::report(
+                &self.states.blocked_step_log,
+                &error,
+                &pvp_blocking,
+                origin,
+                cardinal,
+            );
             if hicks
                 && matches!(
                     error,
@@ -1096,22 +1515,56 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         drop(turn);
         drop(tickets);
-        // A busy or active drain leaves the publication pending for the next STEP's
-        // FIFO-queued drain; this committed STEP's outcome stands.
-        if let Ok(Some(at)) =
-            super::without_command_parking(self.drain_step_publication(actor, session)).await
-        {
-            let runtime = self.runtime.lock().await;
-            if runtime.read_actor_position(actor) == Ok(at)
-                && let Some((outcome, _)) = moved.as_mut()
-            {
-                outcome.moved_to = self.wire_observation(&runtime, at.position());
+        // The committed STEP stands: a lane still busy after the queued retries leaves the
+        // floor reset to the next Herald STEP's fail-closed drain; a failed checkout is
+        // reported, never erased.
+        if herald.is_some() {
+            match self.spell_lane_permit().await {
+                Ok(permit) => {
+                    let _ = Box::pin(self.drain_herald_floor_reset(&permit)).await;
+                }
+                Err(crate::durability::DurabilityError::HolderBusy(_)) => {}
+                Err(error) => crate::gameplay_transport::report_checkout_failure(&error),
             }
         }
-        moved.take().unwrap_or_else(|| {
-            operator_event("event=step_rejected_movement kind=NotQualified");
-            (StepOutcome::rejected(), None)
-        })
+        let reward_step = moved
+            .as_ref()
+            .is_some_and(|ack| ack.reward_receipt.is_some());
+        let mut observed = None;
+        let mut portal_refused = false;
+        if let Ok(Some(at)) = super::without_command_parking(
+            self.drain_step_publication_for_command(actor, session, reward_step),
+        )
+        .await
+        {
+            let runtime = self.runtime.lock().await;
+            if runtime.read_actor_position(actor) == Ok(at) {
+                portal_refused = origin.is_some_and(|start| {
+                    start.position() == at.position()
+                        && (blocked_callback
+                            .and_then(|(_, index, _)| self.callback_content().get(index))
+                            .is_some_and(
+                                oteryn_gameplay_quests::quest::world_callbacks::marapur_dive,
+                            )
+                            || self.is_mimar_floor_step(start.position(), cardinal))
+                });
+                observed = Some(self.wire_observation(&runtime, at.position()));
+            }
+        }
+        moved.take().map_or_else(
+            || {
+                operator_event("event=step_rejected_movement kind=NotQualified");
+                (StepOutcome::rejected(), None)
+            },
+            |acknowledgement| {
+                let (mut outcome, duration) = acknowledgement.finish(observed);
+                if portal_refused {
+                    outcome.disposition = StepDisposition::Blocked;
+                    outcome.moved_to = None;
+                }
+                (outcome, duration)
+            },
+        )
     }
 
     /// Drain every pending publication of this actor. This is the one retry point for
@@ -1142,7 +1595,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         return Ok(true);
                     }
                 }
-                Some(StepDrainResult::DoorDrainActive) => {
+                Some(StepDrainResult::DrainActive) => {
                     self.root.without_holder_reservation(finished).await;
                 }
                 Some(StepDrainResult::HolderBusy(busy)) => {
@@ -1191,13 +1644,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             origin: None,
             translated: committed,
             at: committed,
-            blocked_stateless: None,
+            reward_receipt: None,
+            blocked_callback: None,
             kind: PublicationKind::DepartedDoor,
             doorway: Some(doorway),
             now: self.owner_now().get(),
             optional_pvp: None,
-            snow_origin: false,
             phase: StepCallback::Door,
+            trial: None,
         };
         if let Ok(mut pending) = self.states.step_publications.pending.lock() {
             pending.push(step);
@@ -1211,15 +1665,54 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> Result<Option<MovementPositionSnapshot>, StepDrainError> {
-        match self.try_drain_step_publication(actor, session).await {
-            Some(StepDrainResult::Complete(at)) => Ok(at),
-            Some(StepDrainResult::HolderBusy(busy)) => Err(StepDrainError::HolderBusy(busy)),
-            Some(
-                StepDrainResult::DoorDrainActive
-                | StepDrainResult::Parked
-                | StepDrainResult::RetrySql,
-            )
-            | None => Err(StepDrainError::Unavailable),
+        self.drain_step_publication_for_command(actor, session, false)
+            .await
+    }
+
+    async fn drain_step_publication_for_command(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        wait_for_reward: bool,
+    ) -> Result<Option<MovementPositionSnapshot>, StepDrainError> {
+        let mut retry = None;
+        loop {
+            let finished = self.states.step_publications.drain_finished.notified();
+            match self.try_drain_step_publication(actor, session).await {
+                Some(StepDrainResult::Complete(at)) => return Ok(at),
+                Some(StepDrainResult::HolderBusy(busy)) => {
+                    // This attempt has released its drain and lane. Reuse
+                    // the STEP's deadline while waiting for the holder FIFO.
+                    if !wait_for_reward
+                        || !retry
+                            .get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root))
+                            .retries_unavailable(AdmissionRefusal::Unavailable)
+                            .await
+                    {
+                        return Err(StepDrainError::HolderBusy(busy));
+                    }
+                }
+                // A periodic drain may have taken the gate STEP while its
+                // command was awaiting field publication. Keep the receipt live.
+                Some(StepDrainResult::DrainActive) if wait_for_reward => {
+                    self.root.without_holder_reservation(finished).await;
+                }
+                Some(StepDrainResult::RetrySql) if wait_for_reward => {
+                    if !retry
+                        .get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root))
+                        .retries_changed_snapshot()
+                        .await
+                    {
+                        return Err(StepDrainError::Unavailable);
+                    }
+                }
+                Some(
+                    StepDrainResult::DrainActive
+                    | StepDrainResult::Parked
+                    | StepDrainResult::RetrySql,
+                )
+                | None => return Err(StepDrainError::Unavailable),
+            }
         }
     }
 
@@ -1236,7 +1729,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .ok()?
             .iter()
             .find(|step| step.actor == actor && step.session == session)
-            .copied()
+            .cloned()
         else {
             return Some(StepDrainResult::Complete(None));
         };
@@ -1245,8 +1738,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let key = (actor, session);
             let mut active = publications.active.lock().ok()?;
             if active.contains(&key) {
-                return (step.phase == StepCallback::Door)
-                    .then_some(StepDrainResult::DoorDrainActive);
+                return (step.phase == StepCallback::Door || step.reward_receipt.is_some())
+                    .then_some(StepDrainResult::DrainActive);
             }
             active.push(key);
             StepDrain { publications, key }
@@ -1262,7 +1755,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if step.phase > StepCallback::Quest {
                         return None;
                     }
-                    let (index, _) = step.blocked_stateless?;
+                    let (index, _) = step.blocked_callback?;
                     let callback = self.callback_content().get(index)?;
                     let origin = step.origin?;
                     let at = self
@@ -1314,7 +1807,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if current.phase == StepCallback::Local {
                 current.apply_local(self, &mut runtime, &mut states);
             }
-            step = *current;
+            step = current.clone();
         }
         loop {
             if crate::durability::holder_deadline()
@@ -1329,7 +1822,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 StepCallback::RottenMovement
                     | StepCallback::Primal
                     | StepCallback::Rotten
-                    | StepCallback::Snow
                     | StepCallback::Door
                     | StepCallback::Soulpit
                     | StepCallback::Quest
@@ -1358,6 +1850,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             let mut parked = false;
             let mut retry_sql = false;
+            let mut phase_busy = None;
             let callback = Box::pin(async {
                 #[cfg(test)]
                 if let Ok(Some(barrier)) = STEP_CALLBACK_BARRIER.try_with(|(phase, barrier)| {
@@ -1382,18 +1875,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 return None;
                             }
                         }
+                        StepCallback::PersonalStepIn
+                    }
+                    StepCallback::PersonalStepIn => {
+                        self.apply_personal_step_in_effects(actor, session, step.at)
+                            .await?;
                         StepCallback::SourceWorld
                     }
                     StepCallback::SourceWorld => {
-                        super::soul_war_world::committed_step(
-                            self,
-                            actor,
-                            session,
-                            step.origin,
-                            step.at,
-                            step.now,
-                        )
-                        .await;
+                        if let Err(busy) =
+                            super::soul_war_world::committed_step(self, &mut step).await
+                        {
+                            phase_busy = Some(busy);
+                            return None;
+                        }
                         StepCallback::Primal
                     }
                     StepCallback::Primal => {
@@ -1418,30 +1913,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     StepCallback::Echo => {
                         super::echo_warden::step_in(self, actor, session, step.now / 1000).await;
-                        StepCallback::Snow
-                    }
-                    StepCallback::Snow => {
-                        let permit = crate::gameplay_transport::flag_lane_checkout(
-                            self.try_spell_lane_permit().await.checkout_outcome(),
-                        )?;
-                        if let Some(event) = snowbunny_progress_operation(
-                            step.snow_origin,
-                            actor.placement_identity(),
-                            session,
-                            step.now,
-                        ) {
-                            match self.add_snowbunny_progress(&permit, session, event).await {
-                                Ok(committed) => {
-                                    if !committed {
-                                        operator_event("snowbunny_step_transaction_rolled_back");
-                                    }
-                                }
-                                Err(busy) => {
-                                    super::flag_busy(busy);
-                                    return None;
-                                }
-                            }
-                        }
                         StepCallback::Door
                     }
                     StepCallback::Door => {
@@ -1479,7 +1950,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             }
                         }
                         match step.kind {
-                            PublicationKind::Step(_) if step.blocked_stateless.is_some() => {
+                            PublicationKind::Step(_) if step.blocked_callback.is_some() => {
                                 StepCallback::Quest
                             }
                             PublicationKind::Step(_) => StepCallback::Citizen,
@@ -1490,9 +1961,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if let (Some(origin), PublicationKind::Step(direction)) =
                             (step.origin, step.kind)
                         {
-                            step.at = self
+                            match self
                                 .citizen_step(actor, session, direction, origin, step.at)
-                                .await;
+                                .await
+                            {
+                                Ok(at) => step.at = at,
+                                Err(busy) => {
+                                    phase_busy = Some(busy);
+                                    return None;
+                                }
+                            }
                         }
                         StepCallback::Soulpit
                     }
@@ -1512,7 +1990,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             self.try_spell_lane_permit().await.checkout_outcome(),
                         )?;
                         if let Some(origin) = step.origin {
-                            if let Some((index, key)) = step.blocked_stateless {
+                            if let Some((index, key)) = step.blocked_callback {
                                 let callback = self.callback_content().get(index)?;
                                 step.at = self
                                     .step_blocked_quest_callback(
@@ -1525,6 +2003,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     )
                                     .await;
                             } else {
+                                step.at = self
+                                    .daily_variant_step(&permit, actor, session, origin, step.at)
+                                    .await?;
                                 step.at = self
                                     .step_quest_callback(&permit, actor, session, origin, step.at)
                                     .await;
@@ -1545,7 +2026,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     StepCallback::Dawnport => {
                         if step.origin.is_some() {
-                            self.dawnport_trial_step(actor, session, step.at).await?;
+                            self.dawnport_trial_step(actor, session, step.at, step.trial.take())
+                                .await?;
                         }
                         StepCallback::Cake
                     }
@@ -1578,20 +2060,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 callback.await
             };
+            if let Some(busy) = phase_busy {
+                return Some(StepDrainResult::HolderBusy(busy));
+            }
             if parked {
                 return Some(StepDrainResult::Parked);
             }
             if retry_sql {
                 return Some(StepDrainResult::RetrySql);
             }
-            step.phase = next?;
+            let next = next?;
+            if step.phase == next {
+                // Reward relocation published this phase in its commit turn.
+                continue;
+            }
+            step.phase = next;
             let mut pending = self.states.step_publications.pending.lock().ok()?;
-            *pending.iter_mut().find(|other| other.same_step(&step))? = step;
+            pending
+                .iter_mut()
+                .find(|other| other.same_step(&step))?
+                .clone_from(&step);
         }
     }
 }
 
-fn movement_failure(error: crate::movement::MovementError) -> (StepOutcome, Option<Duration>) {
+pub(super) fn movement_failure(
+    error: crate::movement::MovementError,
+) -> (StepOutcome, Option<Duration>) {
     use crate::movement::MovementError;
     match error {
         MovementError::Blocked
@@ -1631,28 +2126,6 @@ fn movement_failure(error: crate::movement::MovementError) -> (StepOutcome, Opti
     }
 }
 
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
-mod snowbunny_operation_tests {
-    use super::*;
-
-    #[test]
-    fn snowbunny_stages_at_most_one_progress_operation_per_action() -> Result<(), &'static str> {
-        let mut bytes = [0; 16];
-        bytes[6] = 0x70;
-        bytes[8] = 0x80;
-        let session = GameSessionId::decode(&bytes).map_err(|_| "session")?;
-        assert!(snowbunny_progress_operation(false, [3; 16], session, 1).is_none());
-        let first = snowbunny_progress_operation(true, [3; 16], session, 1)
-            .ok_or("snow action operation")?;
-        assert_eq!(
-            snowbunny_progress_operation(true, [3; 16], session, 1),
-            Some(first),
-            "one action is represented by one idempotent database operation"
-        );
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 #[test]
 fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), &'static str> {
@@ -1660,12 +2133,10 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
 
     let source = include_str!("paced_movement.rs");
     let (body, _) = source
-        .split_once(
-            "\n#[cfg(all(test, not(oteryn_pg_shard_secondary)))]\nmod snowbunny_operation_tests",
-        )
+        .split_once("\n#[cfg(test)]\n#[test]\nfn nbroute_step_rejections")
         .ok_or("production body")?;
     let (owner, _) = include_str!("mod.rs")
-        .split_once("\nasync fn detect_parked_command")
+        .split_once("\nfn detect_parked_command")
         .ok_or("parked step helper")?;
     let (_, park_step) = owner
         .rsplit_once("\nfn park_step(")
@@ -1673,14 +2144,9 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
     assert!(park_step.contains("park_command(busy);"));
     assert!(park_step.contains("(StepOutcome::rejected(), None)"));
     assert!(!park_step.contains("operator_event("));
-    assert_eq!(body.matches("StepOutcome::rejected()").count(), 21);
-    assert_eq!(
-        body.matches("operator_event(").count()
-            - body
-                .matches(r#"operator_event("snowbunny_step_transaction_rolled_back")"#)
-                .count(),
-        21
-    );
+    // q115 train 2 adds the Make-Believe arrival wait as a terminal step rejection.
+    assert_eq!(body.matches("StepOutcome::rejected()").count(), 23);
+    assert_eq!(body.matches("operator_event(").count(), 23);
 
     // A parked attempt carries a rejection-shaped placeholder. The command owner
     // consumes the park and retries it, so only terminal exits emit a rejection.
@@ -1696,10 +2162,7 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
     let mut terminal = BTreeMap::new();
     let mut source_refusal = false;
     for branch in exits.split(placeholder) {
-        let diagnostics = branch.matches("operator_event(").count()
-            - branch
-                .matches(r#"operator_event("snowbunny_step_transaction_rolled_back")"#)
-                .count();
+        let diagnostics = branch.matches("operator_event(").count();
         let mut events = Vec::new();
         for suffix in branch.split("event=step_rejected_").skip(1) {
             let name = suffix
@@ -1738,7 +2201,7 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
         }
     }
     assert!(!source_refusal);
-    assert_eq!(parked, 7);
+    assert_eq!(parked, 9);
     assert_eq!(
         terminal,
         BTreeMap::from([
@@ -1748,10 +2211,12 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
             ("drome", 1),
             ("field_pass_return", 1),
             ("lane", 2),
+            ("make_believe", 1),
             ("movement", 4),
             ("operation_deadline", 1),
             ("pending_publication", 1),
             ("pending_spell", 1),
+            ("read_overtaken", 1),
             ("pvp_locks", 1),
             ("source_boss_publication", 2),
             ("source_map", 2),
@@ -1795,6 +2260,16 @@ impl crate::map::floor::CellBlocker for PlayerDoorAccess<'_> {
 
     fn suppresses_native_teleport(&self, cell: crate::content::LogicalCell) -> bool {
         self.inner.suppresses_native_teleport(cell)
+            || u16::try_from(cell.x)
+                .ok()
+                .zip(u16::try_from(cell.y).ok())
+                .zip(i8::try_from(cell.z).ok())
+                .is_some_and(|((x, y), z)| {
+                    // Uncomposed source maps still carry static donor teleport attributes.
+                    oteryn_gameplay_world_change::rotating_passage::passages()
+                        .iter()
+                        .any(|passage| passage.gates.iter().any(|gate| gate.entry == (x, y, z)))
+                })
     }
 }
 
@@ -1821,4 +2296,86 @@ impl channel_states::ChannelSessionStates {
             DoorEntryRequirement::Storage(action) => self.door_storage_met(session, action),
         }
     }
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod reward_step_receipt_tests {
+    use super::*;
+
+    fn moved(y: i32) -> StepOutcome {
+        StepOutcome {
+            disposition: StepDisposition::Moved,
+            moved_to: Some(WorldSpatialObservation {
+                content_generation: [1; 32],
+                actor_position: ActorPosition {
+                    x: 33621,
+                    y,
+                    floor: 10,
+                },
+            }),
+        }
+    }
+
+    fn gate_step() -> (StepAcknowledgement, Arc<RewardStepReceipt>) {
+        let outcome = moved(31416);
+        let receipt = Arc::new(RewardStepReceipt {
+            deadline: None,
+            outcome: Mutex::new(Some(outcome)),
+        });
+        let ack = StepAcknowledgement {
+            outcome,
+            duration: Duration::from_millis(100),
+            reward_receipt: Some(Arc::clone(&receipt)),
+        };
+        (ack, receipt)
+    }
+
+    #[test]
+    fn cancelled_gate_step_closes_the_receipt_even_for_a_drain_holding_it()
+    -> Result<(), &'static str> {
+        let (ack, receipt) = gate_step();
+        drop(ack);
+        assert!(receipt.outcome.lock().map_err(|_| "receipt")?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn gate_step_deadline_reports_the_committed_landing_exactly_once() -> Result<(), &'static str> {
+        for y in [31411, 31417] {
+            let (ack, receipt) = gate_step();
+            *receipt.outcome.lock().map_err(|_| "receipt")? = Some(moved(y));
+            assert_eq!(
+                ack.finish(None),
+                (moved(y), Some(Duration::from_millis(100)))
+            );
+            assert!(receipt.outcome.lock().map_err(|_| "receipt")?.is_none());
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn a_step_out_of_time_is_parked_so_an_autowalk_repeats_it() {
+    let parked = super::detect_parked_command(async { step_at_deadline(None) }).await;
+    assert!(
+        parked.is_err(),
+        "an unmoved step out of time must be repeated"
+    );
+    let moved = StepAcknowledgement {
+        outcome: StepOutcome {
+            disposition: StepDisposition::Moved,
+            ..StepOutcome::rejected()
+        },
+        duration: Duration::from_millis(400),
+        reward_receipt: None,
+    };
+    let kept = super::detect_parked_command(async { step_at_deadline(Some(moved)) }).await;
+    assert!(
+        kept.is_ok_and(
+            |(outcome, duration)| outcome.disposition == StepDisposition::Moved
+                && duration == Some(Duration::from_millis(400))
+        ),
+        "a committed step must never repeat"
+    );
 }

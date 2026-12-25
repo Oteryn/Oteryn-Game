@@ -41,7 +41,7 @@ pub struct EscrowEntry {
 impl LockedBook<'_, '_> {
     async fn now(&mut self) -> Result<i64> {
         Ok(sqlx::query_scalar(
-            "SELECT floor(extract(epoch FROM clock_timestamp())*1000000)::bigint",
+            "SELECT public.game_market_now_us()",
         )
         .fetch_one(&mut **self.tx)
         .await?)
@@ -60,7 +60,7 @@ impl LockedBook<'_, '_> {
     /// Pair rows lock in offer-id order, independently of maker/taker order.
     pub async fn next_match(&mut self) -> Result<Option<PendingMatch>> {
         let now = self.now().await?;
-        let pending=sqlx::query("SELECT offer_id::text,side,piece_price::text,account_id::text FROM game_market_offers WHERE world_id=encode($1,'hex')::uuid AND definition_key=$2 AND state=1 AND matching_pending AND expires_at_us>$3 AND created_at_us<=$3 ORDER BY created_at_us,offer_id LIMIT 1")
+        let pending=sqlx::query("SELECT offer_id::text,side,piece_price::text,account_id::text FROM game_market_offers WHERE world_id=encode($1,'hex')::uuid AND definition_key=$2 AND state=1 AND matching_pending AND expires_at_us>$3 AND created_at_us<=$3 ORDER BY created_at_us,game_market_offers.offer_id LIMIT 1")
             .bind(self.key.world.as_bytes().as_slice()).bind(self.key.definition.as_str()).bind(now).fetch_optional(&mut **self.tx).await?;
         let Some(pending) = pending else {
             return Ok(None);
@@ -75,9 +75,9 @@ impl LockedBook<'_, '_> {
         let account = uuid_text(pending.try_get("account_id")?)?;
         // Closed literal queries preserve price-order index use for prepared generic plans.
         let query = if side == 1 {
-            "SELECT offer_id::text FROM game_market_offers WHERE world_id=encode($1,'hex')::uuid AND definition_key=$2 AND state=1 AND side=2 AND account_id<>encode($3,'hex')::uuid AND expires_at_us>$4 AND created_at_us<=$4 AND piece_price<=$5::text::numeric ORDER BY piece_price ASC,created_at_us,offer_id LIMIT 1"
+            "SELECT offer_id::text FROM game_market_offers WHERE world_id=encode($1,'hex')::uuid AND definition_key=$2 AND state=1 AND side=2 AND account_id<>encode($3,'hex')::uuid AND expires_at_us>$4 AND created_at_us<=$4 AND piece_price<=$5::text::numeric ORDER BY piece_price ASC,created_at_us,game_market_offers.offer_id LIMIT 1"
         } else {
-            "SELECT offer_id::text FROM game_market_offers WHERE world_id=encode($1,'hex')::uuid AND definition_key=$2 AND state=1 AND side=1 AND account_id<>encode($3,'hex')::uuid AND expires_at_us>$4 AND created_at_us<=$4 AND piece_price>=$5::text::numeric ORDER BY piece_price DESC,created_at_us,offer_id LIMIT 1"
+            "SELECT offer_id::text FROM game_market_offers WHERE world_id=encode($1,'hex')::uuid AND definition_key=$2 AND state=1 AND side=1 AND account_id<>encode($3,'hex')::uuid AND expires_at_us>$4 AND created_at_us<=$4 AND piece_price>=$5::text::numeric ORDER BY piece_price DESC,created_at_us,game_market_offers.offer_id LIMIT 1"
         };
         let counter: Option<String> = sqlx::query_scalar(query)
             .bind(self.key.world.as_bytes().as_slice())

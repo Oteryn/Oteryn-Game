@@ -1,5 +1,7 @@
 //! Versioned, gameplay-independent admin control-plane wire contract.
+mod activity;
 pub mod adm_g10;
+pub mod adm_g13;
 mod broadcast_publish;
 mod catalog;
 mod character_disconnect;
@@ -10,11 +12,19 @@ mod effect;
 mod envelope;
 #[cfg(test)]
 mod gpo2_tests;
+mod gpo_8;
+#[cfg(test)]
+mod gpo_8_tests;
 mod gpo_9;
 #[cfg(test)]
 mod gpo_9_tests;
+mod guild_disband;
+mod guild_moderation;
 mod host_lifecycle;
+mod house_moderation;
 mod json;
+mod market_moderation;
+mod moderation_plan;
 mod node_admin;
 mod node_identity;
 #[cfg(test)]
@@ -23,6 +33,10 @@ mod placement;
 #[cfg(test)]
 mod restore_lifecycle_tests;
 mod schema;
+mod staff;
+mod world_maintenance;
+pub use activity::*;
+pub use world_maintenance::*;
 mod sql_read;
 mod staff_rename;
 mod wire_versions;
@@ -37,9 +51,14 @@ pub use character_rescue::*;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 pub use effect::*;
 pub use envelope::*;
+pub use gpo_8::{OutfitCorrectionParams, OutfitCorrectionResult, OutfitDisplayLook};
 pub use gpo_9::*;
+pub use guild_disband::*;
+pub use guild_moderation::*;
 pub use host_lifecycle::*;
+pub use house_moderation::*;
 pub use json::parse_json;
+pub use market_moderation::*;
 pub use node_admin::*;
 pub use node_identity::{
     NodeEnrollResult, NodeIdentityParams, NodeIdentityPreviewDigest, NodeRemoveResult,
@@ -50,6 +69,7 @@ use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 pub use sql_read::*;
+pub use staff::*;
 pub use staff_rename::{NamelockRef, StaffRenameParams, StaffRenameResult, staff_rename_reference};
 pub use wire_versions::*;
 pub use world_lifecycle::*;

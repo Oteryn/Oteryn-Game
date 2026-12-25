@@ -5,6 +5,8 @@ pub(super) fn initialize_admission<T: Stepper>(
     session: &T,
     outbox: &Outbox,
 ) -> Result<(), oteryn_session::SessionError> {
+    // A scope handoff already resets chat before draining events for the destination.
+    outbox.chat_extras_reset();
     outbox.begin_exchange_admission();
     initialize_scope_state(session, outbox)?;
     outbox.spell_bar_initialize(session.actor_cooldown_snapshot());
@@ -202,6 +204,16 @@ pub(super) fn initialize<T: Stepper>(
     );
     outbox.vip_initialize(session.vip_selected());
     outbox.guild_initialize(session.guild_selected());
+    // Both extend `GUILD_QUERY`, which capability 40 owns.
+    let guild_extension =
+        |capability| session.guild_selected() && session.feature_selected(capability);
+    outbox.guild_extensions_initialize(
+        guild_extension(oteryn_session::guild_guest::CAPABILITY_CHAT_GUILD_GUEST_V1),
+        guild_extension(
+            oteryn_client_runtime::guild::guild::activity::CAPABILITY_GUILD_ACTIVITY_V1,
+        ),
+        guild_extension(oteryn_client_runtime::guild::guild::CAPABILITY_GUILD_BY_NAME_V1),
+    );
     let party_selected = session.party_selected();
     let party_chat_selected = session.feature_selected(oteryn_session::CAPABILITY_CHAT_V1);
     let party_icons_selected = session
@@ -218,7 +230,6 @@ pub(super) fn initialize<T: Stepper>(
         oteryn_client_runtime::market::market_details::CAPABILITY_MARKET_CATALOGUE_PRESENTATION_V1,
     ));
     outbox.chat_with_movement_initialize(session);
-    outbox.chat_extras_reset();
     outbox.chat_private_publish(session);
     outbox.chat_extras_publish(session);
     outbox.player_typing_initialize(session.player_typing_selected());

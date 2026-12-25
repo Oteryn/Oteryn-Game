@@ -140,6 +140,8 @@ pub(crate) async fn enter_observed(
         channels,
         #[cfg(bevy_shell)]
         roster,
+        #[cfg(bevy_shell)]
+        worlds,
         ..
     } = authorized;
 
@@ -186,6 +188,8 @@ pub(crate) async fn enter_observed(
         channels,
         #[cfg(bevy_shell)]
         roster,
+        #[cfg(bevy_shell)]
+        worlds,
         config,
     };
     let admitted =
@@ -302,6 +306,8 @@ struct NativeAttempt<'a> {
     channels: Vec<crate::character_selection::ChannelChoice>,
     #[cfg(bevy_shell)]
     roster: Vec<crate::character_selection::CharacterRow>,
+    #[cfg(bevy_shell)]
+    worlds: Vec<(String, String)>,
     config: &'a NativeLoginConfig,
 }
 
@@ -347,6 +353,8 @@ impl AdmissionAttempt for NativeAttempt<'_> {
             615,
             616,
             617,
+            799,
+            800,
             oteryn_client_runtime::party_skull::CAPABILITY_PVP_SITUATION_ATTACKER_V1,
         ]);
         capabilities.sort_unstable();
@@ -423,18 +431,19 @@ impl AdmissionAttempt for NativeAttempt<'_> {
                 let root = root.clone();
                 let reconnect_traffic = reconnect_traffic.clone();
                 async move {
-                    let addresses: Vec<_> =
-                        tokio::net::lookup_host((endpoint.host.as_str(), endpoint.port))
-                            .await?
-                            .collect();
-                    let stream = oteryn_session_tcp::connection::connect_any(
-                        &addresses,
+                    let stream = oteryn_session_tcp::connection::connect_routed(
+                        &endpoint.host,
+                        endpoint.port,
                         &endpoint.tls_server_name,
                         &root,
+                        optimized,
                     )
                     .await
-                    .ok_or(std::io::ErrorKind::NotConnected)?;
-                    Ok(crate::traffic::Counting::new(stream, reconnect_traffic))
+                    .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotConnected))?;
+                    Ok::<_, std::io::Error>(crate::traffic::Counting::new(
+                        stream,
+                        reconnect_traffic,
+                    ))
                 }
             },
         );
@@ -450,6 +459,8 @@ impl AdmissionAttempt for NativeAttempt<'_> {
             channels: self.channels.clone(),
             #[cfg(bevy_shell)]
             roster: self.roster.clone(),
+            #[cfg(bevy_shell)]
+            worlds: self.worlds.clone(),
         })
     }
 
@@ -507,8 +518,46 @@ mod admission_failure_tests {
             "{line}"
         );
         assert!(line.contains("server_code=1051"), "{line}");
-        assert!(line.contains(&"ab".repeat(16)), "{line}");
+        assert_eq!(
+            line.split_ascii_whitespace()
+                .find_map(|field| field.strip_prefix("trace=")),
+            Some("abababababababababababababababab"),
+            "{line}"
+        );
         assert!(line.contains("stage=admit"), "{line}");
+    }
+
+    #[test]
+    fn server_join_error_reaches_client_admission_failure_text()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use super::test_support::{Stack, admitted_frames};
+        use oteryn_protocol_oteryn::{FoundationProtocolError, encode_protocol_error};
+
+        crate::account_services::test_server::test_thread(|| {
+            let mut frames = admitted_frames();
+            frames.truncate(1);
+            frames.push(encode_protocol_error(
+                FoundationProtocolError::SessionJoinUnavailable,
+                1,
+            )?);
+            let stack = Stack::start_with_frames(Vec::new(), frames)?;
+            let mut result = None;
+            let lines = oteryn_error_codes::capture(|| result = Some(stack.entry(stack.config())));
+            let error = result.ok_or("missing entry result")??;
+            assert_eq!(
+                error,
+                super::GameplayEntryError::Rejected(super::PublicClass::TemporarilyUnavailable)
+            );
+            assert!(
+                lines.iter().any(
+                    |line| line.contains("module=admission event=admission_failed")
+                        && line.contains("server closed the connection with E1051")
+                ),
+                "{lines:?}"
+            );
+            stack.finish();
+            Ok(())
+        })
     }
 
     #[test]

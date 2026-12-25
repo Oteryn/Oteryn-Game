@@ -11,7 +11,7 @@ pub(super) fn spawn(
     panel: &oteryn_client_ui::battle::BattlePanel,
     live_status: (bool, bool),
     parent: Entity,
-) {
+) -> Entity {
     let entry = commands
         .spawn((
             Pickable::default(),
@@ -33,9 +33,11 @@ pub(super) fn spawn(
         .observe(click)
         .observe(press)
         .observe(keyboard)
+        .observe(release)
+        .observe(drag_end)
         .id();
     if disabled {
-        commands.entity(entry).insert(InteractionDisabled);
+        commands.entity(entry).try_insert(InteractionDisabled);
     }
     let target = panel
         .combat
@@ -124,4 +126,5 @@ pub(super) fn spawn(
         super::live_status::spawn(commands, skins, entry, generation, row, player_status);
     }
     commands.entity(parent).add_child(entry);
+    entry
 }

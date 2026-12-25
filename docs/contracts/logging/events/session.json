@@ -1,0 +1,17 @@
+{
+  "module": "session",
+  "owner": "tools/dev-client",
+  "events": [
+    {
+      "event": "qualification_client_frame",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "generation",
+        "bytes"
+      ],
+      "codes": [],
+      "note": "Opt-in qualification trace of a flushed client frame, including typed frame metadata."
+    }
+  ]
+}

@@ -12,6 +12,7 @@ use crate::gameplay_transport::connection::{
 use crate::gameplay_transport::item_view::ItemKey;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent};
 use postgres_fixture::{Harness, TestResult, configured_admin, debug, id, item_fence};
+use std::cell::Cell;
 use std::time::Duration;
 use tokio::sync::Mutex;
 
@@ -39,6 +40,32 @@ fn mining_pick_refining_commits_and_replays_through_real_wire_on_postgres() -> T
         })?
         .join()
         .map_err(|_| "mining e2e panicked")?
+        .map_err(Into::into)
+}
+
+thread_local! {
+    // I12: the first inventory read after a committed refine cannot be encoded by domain 9.
+    static PROJECTION_RETRY: Cell<bool> = const { Cell::new(false) };
+    static REJECT_NEXT_PROJECTION: Cell<bool> = const { Cell::new(false) };
+    static REJECTED_PROJECTIONS: Cell<usize> = const { Cell::new(0) };
+}
+
+#[test]
+fn i12_pick_refine_retries_inventory_after_committed_reply_postgres() -> TestResult {
+    let Some(admin) = configured_admin() else {
+        return Ok(());
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            PROJECTION_RETRY.set(true);
+            postgres_fixture::runtime()
+                .map_err(|e| e.to_string())?
+                .block_on(fixture::scenario(admin, false))
+                .map_err(|e| e.to_string())
+        })?
+        .join()
+        .map_err(|_| "mining projection retry panicked")?
         .map_err(Into::into)
 }
 
@@ -77,9 +104,16 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
             &runtime,
             self.0.active_generation,
         )?;
-        crate::gameplay_transport::item_view::inventory_from_backpack(bag.as_ref(), |d| {
-            crate::gameplay_transport::item_ref_admission::definition_ref(index, d)
-        })
+        let mut observed =
+            crate::gameplay_transport::item_view::inventory_from_backpack(bag.as_ref(), |d| {
+                crate::gameplay_transport::item_ref_admission::definition_ref(index, d)
+            })?;
+        if REJECT_NEXT_PROJECTION.replace(false) {
+            // A repeated item cannot be encoded by domain 9.
+            observed.entries.extend_from_within(..);
+            REJECTED_PROJECTIONS.set(REJECTED_PROJECTIONS.get() + 1);
+        }
+        Some(observed)
     }
     async fn observe_character_equipment(
         &self,
@@ -118,9 +152,14 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         source: Option<ItemKey>,
         target: Option<ItemKey>,
     ) -> Option<UseOutcome> {
-        self.0
+        let outcome = self
+            .0
             .use_pick(actor, command, intent, source, target)
-            .await
+            .await?;
+        if PROJECTION_RETRY.get() && outcome.disposition == UseDisposition::Committed {
+            REJECT_NEXT_PROJECTION.set(true);
+        }
+        Some(outcome)
     }
 }
 
@@ -164,6 +203,9 @@ async fn run(
         },
         item_fence: Some(fence),
     };
+    if PROJECTION_RETRY.get() {
+        return wire::projection_retry(owner, harness, admitted, index).await;
+    }
     let pick = index
         .definition_ref(
             "Item",

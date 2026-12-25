@@ -34,6 +34,11 @@ pub struct Panel {
     pub feedback: String,
 }
 impl Panel {
+    /// The house a one-based catalogue row names on the loaded page.
+    pub fn house_at(&self, row: &str) -> Option<&str> {
+        let index = row.trim().parse::<usize>().ok()?.checked_sub(1)?;
+        Some(self.page.rows.get(index)?.house.as_str())
+    }
     pub fn apply(&mut self, command: &FeatureCommand, reply: &GatedCommandResult) {
         if self.pending.as_ref() != Some(command) {
             return;
@@ -54,7 +59,10 @@ impl Panel {
             && reply.payload.is_empty())
         {
             self.collecting = false;
-            self.feedback = tr!("The server refused the request").into();
+            // The bid itself was accepted; its background reload must not deny it.
+            if bid_refresh.is_none() {
+                self.feedback = tr!("The server refused the request").into();
+            }
             return;
         }
         let mut success_feedback = tr!("House updated");
@@ -171,6 +179,12 @@ impl Panel {
                     && acl_write
                     && revision != 0
                 {
+                    // The loaded list stays current when nobody else changed it in between.
+                    if let Some(snapshot) = &mut self.acl_snapshot
+                        && snapshot.revision == row.acl_revision
+                    {
+                        snapshot.revision = revision;
+                    }
                     row.acl_revision = revision;
                 }
                 Ok(())
@@ -178,7 +192,8 @@ impl Panel {
         };
         if result.is_err() {
             self.collecting = false;
-        } else if bid_refresh.is_some() {
+        }
+        if bid_refresh.is_some() {
             return;
         }
         self.feedback = result.map_or_else(str::to_owned, |()| {

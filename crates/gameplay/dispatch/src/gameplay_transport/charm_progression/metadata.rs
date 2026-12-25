@@ -29,10 +29,11 @@ pub(super) fn project(catalogue: &CanonicalCharmCatalogue, after: u16) -> Option
             (d.get("identity")?.get("key")?.as_str()? == key).then_some(d.get("name")?.as_str()?)
         })?;
         let effect = catalogue.charm(key)?;
-        let (category, currency, stage) = match definition.category {
-            CharmCategory::Major => ("Major", "Charm Points", 3),
-            CharmCategory::Minor => ("Minor", "Minor Charm Echoes", 1),
+        let (category, currency) = match definition.category {
+            CharmCategory::Major => ("Major", "Charm Points"),
+            CharmCategory::Minor => ("Minor", "Minor Charm Echoes"),
         };
+        let stage = definition.category.assign_minimum_stage().get();
         let mut detail = description::describe(effect.effect());
         let _ = write!(
             detail,
@@ -52,7 +53,9 @@ pub(super) fn project(catalogue: &CanonicalCharmCatalogue, after: u16) -> Option
                 value % 100
             );
         }
-        cards.push(Card { echo_warden_completed: None,
+        cards.push(Card {
+            echo_warden_completed: None,
+            tracker_key: None,
             outfit_look_type: 0,
             object_look_type: None,
             race: (index + 1).try_into().ok()?,
@@ -105,6 +108,13 @@ mod tests {
                 .detail
                 .contains("Stage 1: 240 Charm Points; trigger chance 5.00%")
         );
+        // The announced stage is the one the server asks for when a charm is assigned.
+        for (category, stage) in [("Major", 3), ("Minor", 2)] {
+            let wanted = format!("Assignment requires discovery stage {stage}.");
+            let mut cards = rows.iter().filter(|r| r.category == category).peekable();
+            assert!(cards.peek().is_some(), "{category} charms");
+            assert!(cards.all(|r| r.detail.contains(&wanted)), "{category}");
+        }
         assert!(project(&catalogue, 26).is_none());
         Ok(())
     }

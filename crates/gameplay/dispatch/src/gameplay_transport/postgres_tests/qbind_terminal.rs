@@ -2,10 +2,11 @@
 
 use super::classic_quests_fixtures::{install_with_offsets, talk, talk_expecting};
 use super::fixture::{Harness, debug, id, run};
+use super::quest_blessing_purchase_fixtures::{allow_regular_blessings, seed_purse, total_gold};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::starter_grant::StarterTemplate;
-use crate::gameplay_transport::connection::FirstEntryOutcome;
+use crate::gameplay_transport::connection::{FirstEntryOutcome, UseCommand};
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
@@ -21,18 +22,32 @@ const REVISION: &str = "content-1";
 
 #[test]
 fn qbind_terminal_pilgrimage_final_report_completes() -> TestResult {
-    journey("qbind_terminal_pilgrimage_final_report_completes", false)
+    journey(
+        "qbind_terminal_pilgrimage_final_report_completes",
+        24,
+        false,
+    )
 }
 
 #[test]
 fn qbind_terminal_pilgrimage_replay_no_second_reward_or_receipt() -> TestResult {
     journey(
         "qbind_terminal_pilgrimage_replay_no_second_reward_or_receipt",
+        24,
         true,
     )
 }
 
-fn journey(name: &'static str, replay: bool) -> TestResult {
+#[test]
+fn qbind_terminal_pilgrimage_level_25_completes_without_refund() -> TestResult {
+    journey(
+        "qbind_terminal_pilgrimage_level_25_completes_without_refund",
+        25,
+        false,
+    )
+}
+
+fn journey(name: &'static str, level: i64, replay: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -41,7 +56,7 @@ fn journey(name: &'static str, replay: bool) -> TestResult {
         run(async move |admin| {
             let h = Harness::create_quest_reward(admin, "qbind_terminal", false).await?;
             eprintln!("qbindplan-marker: {name} db ready");
-            let result = exercise(&h, replay).await;
+            let result = exercise(&h, level, replay).await;
             h.cleanup().await?;
             result
         })
@@ -54,7 +69,7 @@ fn journey(name: &'static str, replay: bool) -> TestResult {
     result
 }
 
-async fn exercise(h: &Harness, replay: bool) -> TestResult {
+async fn exercise(h: &Harness, level: i64, replay: bool) -> TestResult {
     let report: Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../../tools/content-schema/quest-authoring/samples/server-completion/qbind-admission.json"
@@ -75,8 +90,16 @@ async fn exercise(h: &Harness, replay: bool) -> TestResult {
     let (terminal, visits) = callbacks.split_last().ok_or("terminal callback")?;
     let reward = terminal.give.as_ref().ok_or("terminal reward")?;
     let track = quest.tracks.first().ok_or("route track")?;
+    let turn_in = terminal
+        .blessing_turn_in
+        .as_ref()
+        .ok_or("blessing turn-in")?;
+    let blessing_catalogue = crate::content::blessing_catalogue::BlessingCatalogue::load()?;
+    let quoted_level = u32::try_from(level)?;
+    let total_gold = total_gold(visits.iter().map(|callback| &***callback), quoted_level)?;
 
     prepare_current_session(h).await?;
+    allow_regular_blessings(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -184,27 +207,122 @@ async fn exercise(h: &Harness, replay: bool) -> TestResult {
         .map_err(debug)?;
     owner.admit_progression_session(&mut admitted).await;
     deps.initialize(&owner).await;
+    // The first bind creates the progression row at level 1, so earn the level after it.
+    super::questpc6_fibula_route_fixtures::level(&owner, &mut admitted, quoted_level).await?;
     owner.admit_premium(id(40), admitted.game_session_id);
     owner.admit_quest_session(&admitted).await;
 
     let character = fence.character_id.as_bytes();
     let initial = outcome(h, character, &quest.quest, &track.key, &reward.item).await?;
+    assert_eq!(initial.4, 0);
+    // A later vendor cannot charge or move the route before the first stop.
+    talk(&mut owner, &admitted, actors[2], 1080, "hi").await?;
+    assert_eq!(
+        talk(&mut owner, &admitted, actors[2], 1081, "mission").await?,
+        ["You have another stop to make first."]
+    );
+    talk(&mut owner, &admitted, actors[2], 1082, "bye").await?;
+    assert_eq!(
+        outcome(h, character, &quest.quest, &track.key, &reward.item).await?,
+        initial
+    );
     for (visit, (callback, npc)) in visits.iter().zip(actors).enumerate() {
-        let command = 1100 + u64::try_from(visit)? * 3;
+        let command = 1100 + u64::try_from(visit)? * 10;
         talk(&mut owner, &admitted, npc, command, "hi").await?;
-        assert_eq!(
-            talk(
-                &mut owner,
-                &admitted,
-                npc,
-                command + 1,
-                &callback.keywords[0]
-            )
-            .await?,
-            callback.reply,
-        );
-        talk(&mut owner, &admitted, npc, command + 2, "bye").await?;
+        let opening = talk(
+            &mut owner,
+            &admitted,
+            npc,
+            command + 1,
+            &callback.keywords[0],
+        )
+        .await?;
+        if let Some(terms) = &callback.blessing_purchase {
+            if visit == 1 {
+                let before = outcome(h, character, &quest.quest, &track.key, &reward.item).await?;
+                assert_eq!(
+                    talk(&mut owner, &admitted, npc, command + 2, "yes").await?,
+                    ["You do not have enough gold for this service."],
+                );
+                assert_eq!(
+                    outcome(h, character, &quest.quest, &track.key, &reward.item).await?,
+                    before
+                );
+                seed_purse(h, character, &reward.item, u32::try_from(total_gold / 100)?).await?;
+                assert_eq!(
+                    talk(
+                        &mut owner,
+                        &admitted,
+                        npc,
+                        command + 3,
+                        &callback.keywords[0]
+                    )
+                    .await?,
+                    opening
+                );
+            }
+            if let Some(blessing) = blessing_catalogue
+                .blessings
+                .iter()
+                .find(|blessing| blessing.service == terms.service)
+            {
+                let gold = blessing.price(quoted_level) - terms.discount_gold;
+                assert!(
+                    opening
+                        .iter()
+                        .any(|line| line.contains(&format!("{gold} gold")))
+                );
+            }
+            let confirmation = talk(&mut owner, &admitted, npc, command + 4, "yes").await?;
+            assert!(
+                confirmation
+                    .iter()
+                    .any(|line| line.contains(&callback.reply[0]))
+            );
+            if replay && visit == 1 {
+                let after = outcome(h, character, &quest.quest, &track.key, &reward.item).await?;
+                let replayed = crate::gameplay_transport::npc_command::resume_npc_talk(
+                    &owner,
+                    deps.actor,
+                    UseCommand {
+                        game_session_id: admitted.game_session_id,
+                        command_id: command + 4,
+                        item_fence: admitted.item_fence,
+                    },
+                )
+                .await
+                .ok_or("retained NPC purchase outcome")?;
+                assert_eq!(replayed.disposition, NpcIntentDisposition::Ok);
+                assert_eq!(
+                    replayed
+                        .conversation
+                        .ok_or("retained NPC purchase reply")?
+                        .lines,
+                    confirmation
+                );
+                assert_eq!(
+                    outcome(h, character, &quest.quest, &track.key, &reward.item).await?,
+                    after
+                );
+            }
+        } else {
+            assert_eq!(opening, callback.reply);
+        }
+        talk(&mut owner, &admitted, npc, command + 5, "bye").await?;
     }
+    let (held, fees): (Vec<String>, i64) = sqlx::query_as(
+        "SELECT ARRAY(SELECT blessing_key FROM game_character_blessings
+          WHERE character_id=encode($1,'hex')::uuid ORDER BY blessing_key),
+          (SELECT coalesce(sum(fee_gold_units),0)::bigint FROM game_character_npc_purchase_receipts
+           WHERE character_id=encode($1,'hex')::uuid AND quest_transition_key IS NOT NULL)",
+    )
+    .bind(character)
+    .fetch_one(&h.pool)
+    .await?;
+    let mut required = turn_in.required.clone();
+    required.sort();
+    assert_eq!(held, required);
+    assert_eq!(fees, i64::try_from(total_gold)?);
     let before = outcome(h, character, &quest.quest, &track.key, &reward.item).await?;
     assert_eq!(
         before,
@@ -221,8 +339,53 @@ async fn exercise(h: &Harness, replay: bool) -> TestResult {
         .iter()
         .position(|key| *key == terminal.npc)
         .ok_or("return NPC")?];
-    let report_command = 1201;
-    talk(&mut owner, &admitted, guide, report_command - 1, "hi").await?;
+    let report_command = 1204;
+    talk(&mut owner, &admitted, guide, report_command - 3, "hi").await?;
+    if replay {
+        let key = turn_in.required.first().ok_or("required blessing")?;
+        // Arrange the lost blessing as saved state: the guard allows a live removal only
+        // with a death or an administrative correction.
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        let provenance: String = sqlx::query_scalar(
+            "DELETE FROM game_character_blessings WHERE character_id=encode($1,'hex')::uuid
+             AND blessing_key=$2 RETURNING provenance",
+        )
+        .bind(character)
+        .bind(key)
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        talk_expecting(
+            &mut owner,
+            &admitted,
+            guide,
+            report_command - 2,
+            &terminal.keywords[0],
+            NpcIntentDisposition::Rejected,
+        )
+        .await?;
+        assert_eq!(
+            outcome(h, character, &quest.quest, &track.key, &reward.item).await?,
+            before
+        );
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "INSERT INTO game_character_blessings(character_id,blessing_key,provenance)
+                     VALUES(encode($1,'hex')::uuid,$2,$3)",
+        )
+        .bind(character)
+        .bind(key)
+        .bind(provenance)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+    }
     assert_eq!(
         talk(
             &mut owner,
@@ -242,7 +405,12 @@ async fn exercise(h: &Harness, replay: bool) -> TestResult {
     );
     assert_eq!(completed.2, before.2 + 1);
     assert_eq!(completed.3, 1);
-    assert_eq!(completed.4, before.4 + i64::from(reward.count));
+    let refund = if turn_in.refund_applies(level) {
+        i64::from(reward.count)
+    } else {
+        0
+    };
+    assert_eq!(completed.4, before.4 + refund);
     if replay {
         // Repeat the same command, then report again with a fresh command ID.
         for command in [report_command, report_command + 1] {

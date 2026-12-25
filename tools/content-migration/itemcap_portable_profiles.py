@@ -25,6 +25,7 @@ BASE = "c78e4800fdc4b2c5e2f9d6535c0f6d8d0cb1b607"
 PACKET = "tools/content-schema/native-gameplay/itemcap-portable-source.json"
 BINDINGS = "imports/crystalserver/bindings/items.json"
 REPORT = "docs/agents/evidence/ITEMCAP-2026-12-03-outcomes.json"
+THORNFIRE_KEYS = frozenset({"oteryn:item.tibia.i12722", "oteryn:item.tibia.i12819"})
 SCHEMA = "OTERYN_ITEMCAP_PORTABLE_SOURCE/v1"
 XML_SHA = SOURCE_HASHES["items.xml"]
 HEADER_SHA = "06d52ee83250ba852fe804c6b006b0aac150ceb26893e9079fa8c93502d209ca"
@@ -538,6 +539,11 @@ def plan(root, existing, outcomes=None):
         item = target["id"]
         if existing is not None and key in existing:
             continue
+        # Crystal 201189f8 data/scripts/actions/tools/prepared_bucket.lua:34-83
+        # uses i12722 and i12819 only in the Thornfire bucket actions, so the
+        # Thornfire owner holds their custody rather than this cohort.
+        if key in THORNFIRE_KEYS:
+            continue
         facts = target["facts"]
         expiry = (facts or {}).get("expiry", {})
         edge = bindings.get(str(expiry.get("target")))
@@ -559,8 +565,14 @@ def plan(root, existing, outcomes=None):
         reasons[key] = reason or "admitted"
     if rows:
         raise ValueError("ITEMCAP_UNKNOWN_CANONICAL_IDENTITIES")
+    # A cohort key that another owner already registered was skipped above, so its
+    # registered row stays visible to the decay-closure proof.
     available = {
-        key: row for key, row in registered.items() if key not in cohort
+        key: row
+        for key, row in registered.items()
+        if key not in cohort
+        or (existing is not None and key in existing)
+        or key in THORNFIRE_KEYS
     } | result
     for key, row in result.items():
         if row["semantics"]["temporal"][

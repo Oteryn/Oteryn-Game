@@ -3,7 +3,7 @@ use super::*;
 use oteryn_gameplay_domain::domain::echo_warden::EchoVariant;
 use oteryn_gameplay_domain::domain::forge_creature::{
     FIENDISH_RESPAWN_MICROS, FIENDISH_SIMULTANEOUS_MAX, ForgeCreature, ForgeSpawnCandidate,
-    INFLUENCED_SIMULTANEOUS_MAX, plan_fiendish_tick,
+    INFLUENCED_SIMULTANEOUS_MAX, OVERLOAD_FIENDISH_SIMULTANEOUS_MAX, plan_fiendish_tick,
 };
 use sha2::{Digest, Sha256};
 use std::time::Duration;
@@ -28,6 +28,7 @@ impl LiveFiend {
 }
 // Canary's Game::updateForgeableMonsters maintenance cadence, in owner semantic time.
 pub(super) const POPULATION_TICK_MICROS: u64 = 10_000_000;
+const OVERLOAD_FIENDISH_RESPAWN_MICROS: u64 = 5_000_000;
 
 impl ChannelRuntimeV1 {
     /// Echo's influenced family uses the existing Forge stack draw and modifier owner.
@@ -74,16 +75,6 @@ impl ChannelRuntimeV1 {
             (i128::from(base_maximum) * i128::from(kind.health_percent()) + 99) / 100,
         )
         .map_err(|_| CarrierError::DamageOverflow)?;
-        let current = if echo_minion {
-            maximum
-        } else {
-            i64::try_from(
-                i128::from(snapshot.health) * i128::from(maximum)
-                    / i128::from(snapshot.maximum_health),
-            )
-            .map_err(|_| CarrierError::DamageOverflow)?
-            .max(1)
-        };
         let index = self.carrier.validate_ref(&self.continuity, actor.0)?;
         let Slot::CreatureOccupied {
             health,
@@ -93,7 +84,7 @@ impl ChannelRuntimeV1 {
         else {
             return Err(CarrierError::NotCreature);
         };
-        *health = current;
+        *health = maximum;
         spell_combat.maximum_health = maximum;
         spell_combat.forge = Some(kind);
         Ok(())
@@ -148,7 +139,25 @@ impl ChannelRuntimeV1 {
         Ok(())
     }
 
+    /// Set the classified spawn for an exact combat scenario without advancing the population.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn classify_forge_spawn_for_test(
+        &mut self,
+        actor: ExactActorRef,
+        kind: ForgeCreature,
+    ) -> Result<(), CarrierError> {
+        self.apply_forge_classification(actor, kind)
+    }
+
     pub(super) fn drive_forge_population(&mut self, now: u64) -> Result<(), CarrierError> {
+        let overload =
+            oteryn_gameplay_foundation::scheduled_events::current_rates().exaltation_overload;
+        let respawn_delay = if overload {
+            OVERLOAD_FIENDISH_RESPAWN_MICROS
+        } else {
+            FIENDISH_RESPAWN_MICROS
+        };
+        let mut replacement_due = false;
         let mut reverted = Vec::new();
         // These entries are bounded by the existing fiend population cap.
         for index in 0..self.forge_fiends.len() {
@@ -156,14 +165,15 @@ impl ChannelRuntimeV1 {
                 continue;
             };
             if deadline & LIVE_DEADLINE == 0 {
+                replacement_due |= now >= deadline;
                 continue;
             }
             let Ok(snapshot) = self.companion_snapshot(actor) else {
-                let replacement = now
-                    .saturating_add(FIENDISH_RESPAWN_MICROS)
-                    .min(LIVE_DEADLINE - 1);
+                let replacement = now.saturating_add(respawn_delay).min(LIVE_DEADLINE - 1);
                 self.forge_fiends[index].1 = Some(replacement);
-                self.forge_next_tick_micros = self.forge_next_tick_micros.min(replacement);
+                if !overload {
+                    self.forge_next_tick_micros = self.forge_next_tick_micros.min(replacement);
+                }
                 continue;
             };
             if now >= deadline & !LIVE_DEADLINE && !self.actor_spell_reserved(actor) {
@@ -173,17 +183,29 @@ impl ChannelRuntimeV1 {
                 reverted.push(actor);
             }
         }
-        if now < self.forge_next_tick_micros {
+        let population_tick_due = now >= self.forge_next_tick_micros;
+        if !population_tick_due && !replacement_due {
             return Ok(());
         }
-        self.forge_fiends.retain(|(_, due)| {
+        let holds_slot = |due: Option<u64>| {
             due.is_some_and(|deadline| deadline & LIVE_DEADLINE != 0 || now < deadline)
-        });
-        let available =
-            usize::from(FIENDISH_SIMULTANEOUS_MAX).saturating_sub(self.forge_fiends.len());
+        };
+        let held = self
+            .forge_fiends
+            .iter()
+            .filter(|(_, due)| holds_slot(*due))
+            .count();
+        let population_cap = if overload {
+            OVERLOAD_FIENDISH_SIMULTANEOUS_MAX
+        } else {
+            FIENDISH_SIMULTANEOUS_MAX
+        };
+        let available = usize::from(population_cap).saturating_sub(held);
         let mut candidates = Vec::new();
         let mut actors = Vec::new();
         let mut existing = Vec::new();
+        let mut ordinary = Vec::new();
+        let mut influenced_count = 0;
         // Only native spawn points participate: summons, raid callbacks and encounter children
         // have no ordinary spawn point and cannot become Forge creatures.
         for source in &self.carrier.spawns {
@@ -192,20 +214,25 @@ impl ChannelRuntimeV1 {
                 if reverted.contains(&actor) {
                     continue;
                 }
-                let Ok(snapshot) = self.companion_snapshot(actor) else {
+                let Ok(view) = self.companion_view(actor) else {
                     continue;
                 };
                 let identity = (u64::from(source.source.0) << 8) | ordinal as u64;
-                let eligible = snapshot.state.master.is_none()
-                    && snapshot.state.policy.forge_difficulty.is_some()
-                    && !matches!(snapshot.forge, Some(ForgeCreature::Influenced(_)));
+                let classifiable =
+                    view.state.master.is_none() && view.state.policy.forge_difficulty.is_some();
+                let influenced = matches!(view.forge, Some(ForgeCreature::Influenced(_)));
+                let eligible = classifiable && !influenced;
+                influenced_count += usize::from(influenced);
+                if classifiable && view.forge.is_none() {
+                    ordinary.push(actor);
+                }
                 candidates.push(ForgeSpawnCandidate {
                     spawn_identity: identity,
                     eligible,
                     alive: true,
                 });
                 actors.push((identity, actor));
-                if snapshot.forge == Some(ForgeCreature::Fiendish) {
+                if view.forge == Some(ForgeCreature::Fiendish) {
                     existing.push(identity);
                 }
             }
@@ -215,7 +242,7 @@ impl ChannelRuntimeV1 {
                 .try_into()
                 .unwrap_or_default(),
         );
-        let plan = plan_fiendish_tick(now, seed, &existing, &candidates);
+        let plan = plan_fiendish_tick(now, seed, &existing, &candidates, population_cap);
         let reverts_at = now
             .saturating_add(FIENDISH_LIFETIME.as_micros() as u64)
             .min(LIVE_DEADLINE - 1);
@@ -226,50 +253,54 @@ impl ChannelRuntimeV1 {
                 && let Some((_, actor)) = actors.iter().find(|(id, _)| id == identity)
             {
                 self.apply_forge_classification(*actor, ForgeCreature::Fiendish)?;
+                ordinary.retain(|spawn| spawn != actor);
+                if let Some(index) = self
+                    .forge_fiends
+                    .iter()
+                    .position(|(_, due)| !holds_slot(*due))
+                {
+                    self.forge_fiends.remove(index);
+                }
                 self.forge_fiends
                     .push((*actor, Some(reverts_at | LIVE_DEADLINE)));
                 selected += 1;
             }
         }
-        // The pinned engines add one influenced creature per maintenance interval until the
-        // configured population ceiling, rather than converting a fraction of every spawn set.
-        let influenced_count = actors
-            .iter()
-            .filter(|(_, actor)| {
-                self.companion_snapshot(*actor)
-                    .is_ok_and(|s| matches!(s.forge, Some(ForgeCreature::Influenced(_))))
-            })
-            .count();
-        let mut influenced: Vec<_> = actors
-            .iter()
-            .filter(|(_, actor)| {
-                self.companion_snapshot(*actor).is_ok_and(|s| {
-                    s.state.master.is_none()
-                        && s.state.policy.forge_difficulty.is_some()
-                        && s.forge.is_none()
-                })
-            })
-            .map(|(_, actor)| (self.forge_roll(*actor), *actor))
+        // Keep due slots through a failed classification so the next owner turn retries.
+        self.forge_fiends.retain(|(_, due)| holds_slot(*due));
+        // During Overload, an early fiend replacement leaves the influenced tick on schedule.
+        if overload && !population_tick_due {
+            return Ok(());
+        }
+        let influenced_per_tick = if overload { 2 } else { 1 };
+        let missing = usize::from(INFLUENCED_SIMULTANEOUS_MAX)
+            .saturating_sub(influenced_count)
+            .min(influenced_per_tick);
+        if missing == 0 {
+            ordinary.clear();
+        }
+        let mut influenced: Vec<_> = ordinary
+            .into_iter()
+            .map(|actor| (self.forge_roll(actor), actor))
             .collect();
         influenced.sort_unstable_by_key(|(roll, _)| *roll);
-        for (roll, actor) in influenced.into_iter().take(
-            usize::from(INFLUENCED_SIMULTANEOUS_MAX)
-                .saturating_sub(influenced_count)
-                .min(1),
-        ) {
+        for (roll, actor) in influenced.into_iter().take(missing) {
             if let Some(kind) = ForgeCreature::new_influenced(1 + (roll % 5) as u8) {
                 self.apply_forge_classification(actor, kind)?;
             }
         }
         let next_scan = now.saturating_add(POPULATION_TICK_MICROS);
-        self.forge_next_tick_micros = self
-            .forge_fiends
-            .iter()
-            .filter_map(|(_, due)| due.map(|deadline| deadline & !LIVE_DEADLINE))
-            .filter(|deadline| now < *deadline)
-            .min()
-            .unwrap_or(next_scan)
-            .min(next_scan);
+        self.forge_next_tick_micros = if overload {
+            next_scan
+        } else {
+            self.forge_fiends
+                .iter()
+                .filter_map(|(_, due)| due.map(|deadline| deadline & !LIVE_DEADLINE))
+                .filter(|deadline| now < *deadline)
+                .min()
+                .unwrap_or(next_scan)
+                .min(next_scan)
+        };
         Ok(())
     }
 }
@@ -282,8 +313,8 @@ mod tests {
     };
     use super::*;
 
-    fn forge_population_fixture() -> ChannelRuntimeV1 {
-        let mut current = super::super::tests::runtime(16);
+    fn forge_population_fixture(points: u16) -> ChannelRuntimeV1 {
+        let mut current = super::super::tests::runtime(16.max(usize::from(points) * 2));
         let pin = current.content_pin().clone();
         let policy = CompiledCreaturePolicy {
             definition_key: "oteryn:creature.rat".into(),
@@ -324,7 +355,7 @@ mod tests {
                 .unwrap(),
             )
             .unwrap();
-        let points = (2..8)
+        let points = (2..(2 + i32::from(points)))
             .map(|x| {
                 (
                     (x, 0, 0),
@@ -349,8 +380,78 @@ mod tests {
     }
 
     #[test]
+    fn exaltation_overload_spawn_drive_doubles_influence_and_replaces_fiend_at_five_seconds()
+    -> Result<(), String> {
+        use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+
+        let schedule = Schedule::parse(
+            r#"{"events":[{"name":"Exaltation Overload","startdate":"01/01/2030","enddate":"01/02/2030"}]}"#,
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        let _clock = test_clock::set(schedule, 1_893_456_000);
+        let mut current = forge_population_fixture(12);
+        let forge_actors = |current: &ChannelRuntimeV1| {
+            current
+                .spawn_point_creatures()
+                .into_iter()
+                .filter_map(|(_, _, actor)| actor)
+                .filter_map(|actor| {
+                    let kind = current.companion_snapshot(actor).ok()?.forge?;
+                    Some((actor, kind))
+                })
+                .collect::<Vec<_>>()
+        };
+        let influenced = |current: &ChannelRuntimeV1| {
+            forge_actors(current)
+                .into_iter()
+                .filter(|(_, kind)| matches!(kind, ForgeCreature::Influenced(_)))
+                .count()
+        };
+        let fiends = |current: &ChannelRuntimeV1| {
+            forge_actors(current)
+                .into_iter()
+                .filter_map(|(actor, kind)| (kind == ForgeCreature::Fiendish).then_some(actor))
+                .collect::<Vec<_>>()
+        };
+
+        current
+            .drive_spawn_respawns(10_000_000, |_, _| true)
+            .map_err(|error| format!("{error:?}"))?;
+        assert_eq!(influenced(&current), 2);
+        let before = fiends(&current);
+        assert_eq!(
+            before.len(),
+            usize::from(OVERLOAD_FIENDISH_SIMULTANEOUS_MAX)
+        );
+        let killed = *before.first().ok_or("missing fiendish creature")?;
+        current
+            .set_test_creature_health(killed, 0)
+            .map_err(|error| format!("{error:?}"))?;
+        current
+            .drive_spawn_respawns(10_001_000, |_, _| true)
+            .map_err(|error| format!("{error:?}"))?;
+        current
+            .drive_spawn_respawns(15_000_999, |_, _| true)
+            .map_err(|error| format!("{error:?}"))?;
+        assert_eq!(fiends(&current).len(), before.len() - 1);
+        current
+            .drive_spawn_respawns(15_001_000, |_, _| true)
+            .map_err(|error| format!("{error:?}"))?;
+        let replaced = fiends(&current);
+        assert_eq!(replaced.len(), before.len());
+        assert!(!replaced.contains(&killed));
+        assert_eq!(influenced(&current), 2);
+
+        current
+            .drive_spawn_respawns(20_000_000, |_, _| true)
+            .map_err(|error| format!("{error:?}"))?;
+        assert_eq!(influenced(&current), 4);
+        Ok(())
+    }
+
+    #[test]
     fn fiendish_creature_reverts_after_one_hour() {
-        let mut runtime = forge_population_fixture();
+        let mut runtime = forge_population_fixture(6);
         let selected_at = POPULATION_TICK_MICROS;
         runtime
             .drive_spawn_respawns(selected_at, |_, _| false)
@@ -400,8 +501,8 @@ mod tests {
     }
 
     #[test]
-    fn forge_creature_native_spawn_scales_health_retains_marker_and_replaces_incarnation() {
-        let mut current = forge_population_fixture();
+    fn forge_creature_native_spawn_fills_health_retains_damage_and_replaces_incarnation() {
+        let mut current = forge_population_fixture(6);
         for (_, _, actor) in current.spawn_point_creatures() {
             let snapshot = current.companion_snapshot(actor.unwrap()).unwrap();
             assert_eq!(
@@ -422,7 +523,14 @@ mod tests {
                         .is_none()
                 })
         );
-        current.drive_forge_population(10_000_000).unwrap();
+        for (_, _, actor) in current.spawn_point_creatures() {
+            current
+                .set_test_creature_health(actor.unwrap(), 50)
+                .unwrap();
+        }
+        current
+            .drive_spawn_respawns(10_000_000, |_, _| true)
+            .unwrap();
         let fiends: Vec<_> = current
             .spawn_point_creatures()
             .into_iter()
@@ -504,24 +612,37 @@ mod tests {
                 .health_after,
             360
         );
+        let point = current
+            .spawn_point_creatures()
+            .into_iter()
+            .find(|(_, _, live)| *live == Some(actor))
+            .unwrap()
+            .0;
+        let surviving = fiends[1];
+        current.set_test_creature_health(surviving, 180).unwrap();
         current.set_test_creature_health(actor, 0).unwrap();
         current
             .drive_spawn_respawns(10_001_000, |_, _| true)
             .unwrap();
         current
-            .drive_spawn_respawns(71_001_000, |_, _| true)
+            .drive_spawn_respawns(10_001_000 + spawn::OWNER_WINDOW_MICROS, |_, _| true)
             .unwrap();
+        let warning = current.pending_respawn(point).unwrap().due_micros;
+        current.drive_spawn_respawns(warning, |_, _| true).unwrap();
+        assert_eq!(current.companion_snapshot(surviving).unwrap().health, 180);
+        let admission = current.pending_respawn(point).unwrap().due_micros;
         current
-            .drive_spawn_respawns(71_001_000 + spawn::SPAWN_WARNING_MICROS, |_, _| true)
+            .drive_spawn_respawns(admission, |_, _| true)
             .unwrap();
         assert!(current.companion_snapshot(actor).is_err());
         let replacement = current
             .spawn_point_creatures()
             .into_iter()
-            .filter_map(|(_, _, actor)| actor)
-            .filter_map(|actor| current.companion_snapshot(actor).ok())
-            .find(|snapshot| snapshot.forge.is_none())
+            .find(|(spawn, _, _)| *spawn == point)
+            .and_then(|(_, _, actor)| actor)
             .unwrap();
+        let replacement = current.companion_snapshot(replacement).unwrap();
+        assert_eq!(replacement.forge, None);
         assert_eq!((replacement.health, replacement.maximum_health), (100, 100));
         current.drive_forge_population(280_000_000).unwrap();
         assert_eq!(

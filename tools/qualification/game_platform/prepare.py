@@ -5,8 +5,54 @@ import os
 import re
 import secrets
 import shlex
+import socket
 import sys
+from contextlib import ExitStack
 from pathlib import Path
+
+
+PORT_NAMES = (
+    "NODE_BOOT_GAME_PORT",
+    "NODE_BOOT_PG_PORT",
+    "NODE_BOOT_PLATFORM_PORT",
+    "GAME_PLATFORM_PLATFORM_PG_PORT",
+    "GAME_PLATFORM_HTTP_PORT",
+    "GAME_PLATFORM_INTERNAL_PORT",
+    "GAME_PLATFORM_ADMISSION_PORT",
+    "GAME_PLATFORM_GATEWAY_PORT",
+    "GAME_PLATFORM_CALLBACK_PORT",
+    "GAME_PLATFORM_NATIVE_PORT",
+)
+
+
+def select_ports(environment, names=PORT_NAMES):
+    """Choose distinct loopback TCP ports, preserving caller-supplied values."""
+    explicit = {
+        name: int(environment[name])
+        for name in (*names, "NODE_BOOT_PVP_GAME_PORT")
+        if name in environment
+    }
+    if any(not 1024 <= port <= 65535 for port in explicit.values()):
+        raise ValueError("invalid_listener_port")
+    used = set(explicit.values())
+    if len(used) != len(explicit):
+        raise ValueError("duplicate_listener_port")
+
+    ports = {}
+    with ExitStack() as probes:
+        for name in names:
+            if name in explicit:
+                ports[name] = explicit[name]
+                continue
+            while True:
+                probe = probes.enter_context(socket.socket())
+                probe.bind(("127.0.0.1", 0))
+                port = probe.getsockname()[1]
+                if port not in used:
+                    used.add(port)
+                    ports[name] = port
+                    break
+    return ports
 
 
 def portal_binary(work):
@@ -44,6 +90,9 @@ def main():
         return
     work = Path(sys.argv[1])
     account_a, account_b, world, channel, fresh, recovery, fresh_id, recovery_id = sys.argv[2:10]
+    platform_revision = sys.argv[10]
+    if not re.fullmatch(r"[0-9a-f]{40}", platform_revision):
+        raise ValueError("invalid_platform_revision")
     binary = portal_binary(work)
     store = os.environ.get("FULL_STACK_STORE", "1")
     if store not in ("0", "1"):
@@ -62,7 +111,7 @@ def main():
         {"accountId": account_a, "email": f"gpe2e-a-{suffix}@example.invalid", "password": secrets.token_urlsafe(48)},
         {"accountId": account_b, "email": f"gpe2e-b-{suffix}@example.invalid", "password": secrets.token_urlsafe(48)},
     ]
-    extra_accounts = sys.argv[10:]
+    extra_accounts = sys.argv[11:]
     if len(extra_accounts) not in (0, 2):
         raise ValueError("reference_accounts_missing")
     for label, account in zip(("c", "d"), extra_accounts):
@@ -74,7 +123,7 @@ def main():
         {"name": "freshTrust", "entity": "signing-trust", "args": {"purpose": "fresh_admission", "keyId": fresh_id, "publicKeyHex": fresh}},
         {"name": "recoveryTrust", "entity": "signing-trust", "args": {"issuer": "urn:oteryn:platform:game-recovery", "purpose": "existing_actor_recovery", "keyId": recovery_id, "publicKeyHex": recovery}},
         {"name": "channel", "entity": "channel", "args": {"worldId": world, "channelId": channel}},
-        {"name": "route", "entity": "route", "args": {"worldId": world, "channelId": channel, "host": "127.0.0.1", "port": int(os.environ["NODE_BOOT_GAME_PORT"]), "tlsServerName": "localhost", "version": 1}},
+        {"name": "route", "entity": "route", "args": {"worldId": world, "channelId": channel, "host": os.environ.get("NODE_BOOT_PUBLIC_HOST") or "127.0.0.1", "port": int(os.environ["NODE_BOOT_GAME_PORT"]), "tlsServerName": "localhost", "version": 1}},
     ]
     steps.append({"name": "routeReplay", "entity": "route", "args": steps[-1]["args"].copy()})
     (work / "route-input.json").write_text(json.dumps(steps[-1]["args"]))
@@ -110,9 +159,10 @@ def main():
                         f"export PORTAL_OAUTH_CONFIG=\"$(cat {shlex.quote(str(work / 'oauth.json'))})\"\n"
                         f"{launcher_exports(os.environ.get('GAME_PLATFORM_PORTAL_ENV_FILE'))}"
                         'if [[ "${1:-}" == serve ]]; then\n'
+                        f"  export PLATFORM_BUILD_REVISION={shlex.quote(platform_revision)}\n"
                         '  export OTERYN_ACCOUNT_LOGIN=true\n'
                         f'  export PRODUCTS_ENTITLEMENTS_STORE_PURCHASE_ENABLED={"true" if store == "1" else "false"}\n'
-                        '  export PRODUCTS_ENTITLEMENTS_STORE_ENABLED_UNIT_KINDS=\'["ITEM","COSMETIC"]\'\n'
+                        '  export PRODUCTS_ENTITLEMENTS_STORE_ENABLED_UNIT_KINDS=\'["ITEM","COSMETIC","SERVICE"]\'\n'
                         f"  {shlex.quote(str(binary))} seed signing-custody {custody_args} > {shlex.quote(str(work / 'custody-result.json'))}\n"
                         f"  export PORTAL_NATIVE_ADMISSION_KEY_CUSTODY_FILE={shlex.quote(str(custody / 'admission-custody.bin'))}\n"
                         f"  export PORTAL_NATIVE_ADMISSION_KEY_WRAPPING_KEY_FILE={shlex.quote(str(custody / 'admission-wrapping.key'))}\n"
@@ -126,7 +176,11 @@ def main():
 
 if __name__ == "__main__":
     try:
-        main()
+        if sys.argv[1:] == ["--select-ports"]:
+            for name, port in select_ports(os.environ).items():
+                print(f"{name}={port}")
+        else:
+            main()
     except (OSError, ValueError, KeyError) as error:
         # Only a fixed internal error may escape; never render input values.
         if isinstance(error, ValueError) and str(error) == "real_portal_binary_missing":

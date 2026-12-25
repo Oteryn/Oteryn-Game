@@ -40,11 +40,11 @@ fn make_believe_shows_the_storehouse_direction_only_after_the_briefing() -> Resu
         assert!(!line.completed);
         assert_eq!(line.missions.len(), 1);
         let mission = &line.missions[0];
-        assert!(!mission.done);
-        let expected = if stage == 1 {
-            "Ask Wayland about infiltration to hear the Venore storehouse briefing."
-        } else {
-            "In Venore, look for the storehouse passage one step northwest of Wayland."
+        assert_eq!(mission.done, stage == 3);
+        let expected = match stage {
+            1 => "Ask Wayland about infiltration to hear the Venore storehouse briefing.",
+            2 => "Enter the Venore storehouse and use the cargo crate.",
+            _ => "You reached Salgadora. Speak to Mayor Pocaro.",
         };
         assert_eq!(mission.text, expected, "story stage {stage}");
     }

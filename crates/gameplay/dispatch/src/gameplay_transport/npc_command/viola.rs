@@ -23,6 +23,7 @@ pub(super) struct Step {
     context: Context,
     action: Option<ViolaAction>,
     reply: Option<&'static str>,
+    offer: Option<Pending>,
 }
 
 pub(super) fn prepare(
@@ -50,27 +51,30 @@ pub(super) fn prepare(
             context,
             action: None,
             reply: None,
+            offer: None,
         });
     }
     let pending = state.viola.take();
     let mut reply = None;
+    let mut offer = None;
     let action = match text.as_str() {
         "mission" | "task" | "book" => Some(ViolaAction::Mission),
-        "yes" => match pending {
+        "yes" => match pending.as_ref() {
             Some(Pending::Offer {
                 context: prior,
                 npc,
                 fence,
                 opened,
-            }) if prior == context
-                && npc == intent.npc_actor
-                && Some(fence) == command.item_fence
+            }) if *prior == context
+                && *npc == intent.npc_actor
+                && Some(*fence) == command.item_fence
                 && admission
                     .owner_now()
                     .get()
-                    .checked_sub(opened)
+                    .checked_sub(*opened)
                     .is_some_and(|age| age < 30_000_000) =>
             {
+                offer = pending;
                 Some(ViolaAction::Accept)
             }
             _ => {
@@ -92,6 +96,7 @@ pub(super) fn prepare(
         context,
         action,
         reply,
+        offer,
     })
 }
 fn line(reply: ViolaReply) -> &'static str {
@@ -192,8 +197,26 @@ pub(super) async fn apply(
         .revision_sequencer
         .acquire(item_fence.character_id)
         .await;
-    let Ok(Some(mut fence)) = admission.current_quest_fence(command.game_session_id).await else {
-        return unknown();
+    let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    #[cfg(test)]
+    if let Ok(barrier) = VIOLA_CONFIRMATION_FENCE.try_with(std::sync::Arc::clone) {
+        barrier.0.notify_one();
+        barrier.1.notified().await;
+    }
+    let mut fence = match super::read_npc_quest_fence(admission, command, &budget).await {
+        Ok(fence) => fence,
+        Err(error) => {
+            let reply = error.reply(&intent, command, "viola_fence");
+            if reply.disposition == NpcIntentDisposition::RateLimited
+                && let Some(offer) = step.offer
+                && let Ok(mut sessions) = admission.states.npc_conversations.sessions.lock()
+                && let Some(state) = sessions.get_mut(&command.game_session_id)
+                && state.viola.is_none()
+            {
+                state.viola = Some(offer);
+            }
+            return reply;
+        }
     };
     if fence.item_fence() != item_fence {
         return rejected();
@@ -222,8 +245,22 @@ pub(super) async fn apply(
             return rejected();
         }
     }
-    let Ok(cursor) = slot.cursor(admission.root, admission.character).await else {
-        return unknown();
+    let cursor = match slot.cursor(admission.root, admission.character).await {
+        Ok(cursor) => cursor,
+        // The revision is a read; the reward has not been attempted.
+        Err(crate::durability::character_authority::CharacterAuthorityError::Unavailable(
+            error,
+        )) => {
+            return super::busy(
+                admission,
+                command,
+                &intent,
+                error,
+                "viola_revision",
+                |state| state.viola = state.viola.take().or(step.offer),
+            );
+        }
+        Err(_) => return rejected(),
     };
     fence.expected_character_revision = cursor;
     let reference = CommandRef::new(command.game_session_id, id);
@@ -254,6 +291,16 @@ pub(super) async fn apply(
     slot.observe_endgame_progression();
     match result {
         Ok(reply) => complete(admission, command, &intent, Some(step.context), reply),
+        Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
+            error,
+        )) if error.is_holder_unavailable() => super::busy(
+            admission,
+            command,
+            &intent,
+            error,
+            "viola_commit",
+            |state| state.viola = step.offer,
+        ),
         Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
             _,
         )) => unknown(),

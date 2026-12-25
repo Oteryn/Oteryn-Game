@@ -1,6 +1,8 @@
 //! Source-bound item arrivals at the Elemental Spheres Overlord altars.
 
+use super::mechanic_tables::{self, Key, leaked};
 use super::world_callbacks::Position;
+use serde::Deserialize;
 use std::collections::BTreeSet;
 
 pub const QUEST: &str = "oteryn:quest.elemental_spheres_quest";
@@ -16,6 +18,21 @@ pub struct SummonRule {
     pub positions: [Position; 8],
 }
 
+/// The entry row of one altar, which `rules` and `elemental_arrival::recipes` both read.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Altar {
+    #[serde(deserialize_with = "leaked")]
+    pub(super) key: Key,
+    pub(super) altar: u16,
+    pub(super) corpse: u16,
+    pub(super) charged: u16,
+    #[serde(deserialize_with = "leaked")]
+    pub(super) creature: Key,
+    pub(super) spawn: Position,
+    pub(super) positions: [Position; 8],
+}
+
 /// A proposal from the current Channel map owner, never a custody permission.
 /// The arrival transaction must fence the readset and lock the shared boss latch.
 #[derive(Clone, Debug)]
@@ -27,225 +44,7 @@ pub struct ArrivalPlan {
 // Crystal 201189f871d23597b82caf88fd611454a2ddefb8:
 // data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua:1-122.
 pub fn rules() -> &'static [SummonRule] {
-    const RULES: &[SummonRule] = &[
-        SummonRule {
-            key: "oteryn:item-arrival/elemental_spheres/energy_overlord",
-            altar: "oteryn:item.tibia.i7738",
-            corpse: "oteryn:item.tibia.i8139",
-            charged: "oteryn:item.tibia.i2126",
-            creature: "oteryn:creature.energy_overlord",
-            spawn: Position {
-                x: 33095,
-                y: 32194,
-                floor: -13,
-            },
-            positions: [
-                Position {
-                    x: 33094,
-                    y: 32189,
-                    floor: -13,
-                },
-                Position {
-                    x: 33097,
-                    y: 32189,
-                    floor: -13,
-                },
-                Position {
-                    x: 33099,
-                    y: 32191,
-                    floor: -13,
-                },
-                Position {
-                    x: 33099,
-                    y: 32194,
-                    floor: -13,
-                },
-                Position {
-                    x: 33097,
-                    y: 32196,
-                    floor: -13,
-                },
-                Position {
-                    x: 33094,
-                    y: 32196,
-                    floor: -13,
-                },
-                Position {
-                    x: 33092,
-                    y: 32194,
-                    floor: -13,
-                },
-                Position {
-                    x: 33092,
-                    y: 32191,
-                    floor: -13,
-                },
-            ],
-        },
-        SummonRule {
-            key: "oteryn:item-arrival/elemental_spheres/fire_overlord",
-            altar: "oteryn:item.tibia.i7739",
-            corpse: "oteryn:item.tibia.i8141",
-            charged: "oteryn:item.tibia.i7745",
-            creature: "oteryn:creature.fire_overlord",
-            spawn: Position {
-                x: 33199,
-                y: 32103,
-                floor: -13,
-            },
-            positions: [
-                Position {
-                    x: 33198,
-                    y: 32102,
-                    floor: -13,
-                },
-                Position {
-                    x: 33201,
-                    y: 32102,
-                    floor: -13,
-                },
-                Position {
-                    x: 33203,
-                    y: 32104,
-                    floor: -13,
-                },
-                Position {
-                    x: 33203,
-                    y: 32107,
-                    floor: -13,
-                },
-                Position {
-                    x: 33201,
-                    y: 32109,
-                    floor: -13,
-                },
-                Position {
-                    x: 33198,
-                    y: 32109,
-                    floor: -13,
-                },
-                Position {
-                    x: 33196,
-                    y: 32107,
-                    floor: -13,
-                },
-                Position {
-                    x: 33196,
-                    y: 32104,
-                    floor: -13,
-                },
-            ],
-        },
-        SummonRule {
-            key: "oteryn:item-arrival/elemental_spheres/ice_overlord",
-            altar: "oteryn:item.tibia.i7740",
-            corpse: "oteryn:item.tibia.i8140",
-            charged: "oteryn:item.tibia.i7744",
-            creature: "oteryn:creature.ice_overlord",
-            spawn: Position {
-                x: 33286,
-                y: 32102,
-                floor: -13,
-            },
-            positions: [
-                Position {
-                    x: 33285,
-                    y: 32097,
-                    floor: -13,
-                },
-                Position {
-                    x: 33288,
-                    y: 32097,
-                    floor: -13,
-                },
-                Position {
-                    x: 33290,
-                    y: 32099,
-                    floor: -13,
-                },
-                Position {
-                    x: 33290,
-                    y: 32102,
-                    floor: -13,
-                },
-                Position {
-                    x: 33288,
-                    y: 32104,
-                    floor: -13,
-                },
-                Position {
-                    x: 33285,
-                    y: 32104,
-                    floor: -13,
-                },
-                Position {
-                    x: 33283,
-                    y: 32102,
-                    floor: -13,
-                },
-                Position {
-                    x: 33283,
-                    y: 32099,
-                    floor: -13,
-                },
-            ],
-        },
-        SummonRule {
-            key: "oteryn:item-arrival/elemental_spheres/earth_overlord",
-            altar: "oteryn:item.tibia.i7748",
-            corpse: "oteryn:item.tibia.i8106",
-            charged: "oteryn:item.tibia.i7746",
-            creature: "oteryn:creature.earth_overlord",
-            spawn: Position {
-                x: 33347,
-                y: 32208,
-                floor: -13,
-            },
-            positions: [
-                Position {
-                    x: 33346,
-                    y: 32203,
-                    floor: -13,
-                },
-                Position {
-                    x: 33349,
-                    y: 32203,
-                    floor: -13,
-                },
-                Position {
-                    x: 33351,
-                    y: 32205,
-                    floor: -13,
-                },
-                Position {
-                    x: 33351,
-                    y: 32208,
-                    floor: -13,
-                },
-                Position {
-                    x: 33349,
-                    y: 32210,
-                    floor: -13,
-                },
-                Position {
-                    x: 33346,
-                    y: 32210,
-                    floor: -13,
-                },
-                Position {
-                    x: 33344,
-                    y: 32208,
-                    floor: -13,
-                },
-                Position {
-                    x: 33344,
-                    y: 32205,
-                    floor: -13,
-                },
-            ],
-        },
-    ];
-    RULES
+    &mechanic_tables::get().altar_rules
 }
 
 /// Read every source charged cell only for the matching arrival. Additional

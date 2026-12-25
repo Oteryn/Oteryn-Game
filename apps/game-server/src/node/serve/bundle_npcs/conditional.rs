@@ -255,11 +255,12 @@ mod tests {
             .and_then(|generation| generation.native_gameplay())
             .ok_or("pinned native gameplay")?;
         let lookup = |key: &str| crate::map::boot::native_item_definition(Some(native), key);
+        // The pinned Crystal collision table marks the anchor Item as not solid.
         assert_eq!(
             lookup("oteryn:item.tibia.i6943")
                 .ok_or("pinned item 6943")?
                 .solid,
-            None
+            Some(false)
         );
         let bundle = crate::map::boot::boot(
             &compiled.bytes,
@@ -332,9 +333,10 @@ mod tests {
             .tile(anchor.x, anchor.y, anchor.floor)
             .ok_or("Frosty's shipped tile")?;
         assert_eq!(tile.appearance(1), Some(6943));
+        // Crystal lets players walk on the anchor Item; only Frosty, when present, blocks it.
         assert!(
-            !world.enterable(anchor),
-            "the shipped Frosty tile must refuse player entry"
+            world.enterable(anchor),
+            "the shipped Frosty tile follows Crystal collision"
         );
         let mut spawns = super::super::super::channel_boot::timed_npc_spawns(
             Some(&boot),
@@ -401,11 +403,11 @@ mod tests {
                         assert_eq!(absent, None, "an uninitialized World has no committed date");
                         for (epoch, activated, month, expected) in [
                             (1, "2026-12-22 05:59:59 Europe/Berlin", "2026-12", (12, 21)),
-                            (2, "2026-12-22 06:00:00 Europe/Berlin", "2026-12", (12, 22)),
+                            (2, "2026-12-22 10:00:00 Europe/Berlin", "2026-12", (12, 22)),
                             (3, "2027-01-10 05:59:59 Europe/Berlin", "2027-01", (1, 9)),
-                            (4, "2027-01-10 06:00:00 Europe/Berlin", "2027-01", (1, 10)),
+                            (4, "2027-01-10 10:00:00 Europe/Berlin", "2027-01", (1, 10)),
                             (5, "2027-07-01 05:59:59 Europe/Berlin", "2027-06", (6, 30)),
-                            (0, "2026-12-22 06:00:00 Europe/Berlin", "2026-12", (12, 22)),
+                            (0, "2026-12-22 10:00:00 Europe/Berlin", "2026-12", (12, 22)),
                         ] {
                             let world = if epoch == 0 { bootstrap_world } else { world };
                             let digest = [7u8; 32];

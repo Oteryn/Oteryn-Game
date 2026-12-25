@@ -23,18 +23,18 @@ pub(super) async fn advance_disband_transaction(
     let latest: Option<i32> = sqlx::query_scalar("SELECT step FROM game_guild_disband_steps WHERE guild_id=encode($1,'hex')::uuid ORDER BY step DESC LIMIT 1")
         .bind(context.guild.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
     let step = latest.unwrap_or(1).checked_add(1).ok_or_else(invalid)?;
-    let members: Vec<String> = sqlx::query_scalar("SELECT character_id::text FROM game_guild_members WHERE guild_id=encode($1,'hex')::uuid AND rank_level<>1 ORDER BY character_id LIMIT 100 FOR UPDATE")
+    let members: Vec<String> = sqlx::query_scalar("SELECT character_id::text FROM game_guild_members WHERE guild_id=encode($1,'hex')::uuid AND rank_level<>1 ORDER BY game_guild_members.character_id LIMIT 100 FOR UPDATE")
         .bind(context.guild.as_bytes().as_slice()).fetch_all(&mut **tx).await?;
     if !members.is_empty() {
         let leadership = lock_batch_leadership(tx, context, &members).await?;
         return commit_disband_step(tx, context, step, 4, &members, &[], &leadership).await;
     }
-    let invitations: Vec<String> = sqlx::query_scalar("SELECT character_id::text FROM game_guild_invitations WHERE guild_id=encode($1,'hex')::uuid ORDER BY character_id LIMIT 100 FOR UPDATE")
+    let invitations: Vec<String> = sqlx::query_scalar("SELECT character_id::text FROM game_guild_invitations WHERE guild_id=encode($1,'hex')::uuid ORDER BY game_guild_invitations.character_id LIMIT 100 FOR UPDATE")
         .bind(context.guild.as_bytes().as_slice()).fetch_all(&mut **tx).await?;
     if !invitations.is_empty() {
         return commit_disband_step(tx, context, step, 5, &[], &invitations, &[]).await;
     }
-    let leader: Vec<String> = sqlx::query_scalar("SELECT character_id::text FROM game_guild_members WHERE guild_id=encode($1,'hex')::uuid ORDER BY character_id LIMIT 2 FOR UPDATE")
+    let leader: Vec<String> = sqlx::query_scalar("SELECT character_id::text FROM game_guild_members WHERE guild_id=encode($1,'hex')::uuid ORDER BY game_guild_members.character_id LIMIT 2 FOR UPDATE")
         .bind(context.guild.as_bytes().as_slice()).fetch_all(&mut **tx).await?;
     if leader.len() != 1 {
         return Err(invalid());
@@ -107,6 +107,6 @@ async fn lock_batch_leadership(
     members: &[String],
 ) -> Result<Vec<String>> {
     // Guild serialization fixes membership; lock only this step's accounts in stable order.
-    Ok(sqlx::query_scalar("SELECT account_id::text FROM game_account_guild_leadership WHERE guild_id=encode($1,'hex')::uuid AND character_id IN(SELECT x::uuid FROM unnest($2::text[]) x) ORDER BY account_id LIMIT 101 FOR UPDATE")
+    Ok(sqlx::query_scalar("SELECT account_id::text FROM game_account_guild_leadership WHERE guild_id=encode($1,'hex')::uuid AND character_id IN(SELECT x::uuid FROM unnest($2::text[]) x) ORDER BY game_account_guild_leadership.account_id LIMIT 101 FOR UPDATE")
         .bind(context.guild.as_bytes().as_slice()).bind(members).fetch_all(&mut **tx).await?)
 }

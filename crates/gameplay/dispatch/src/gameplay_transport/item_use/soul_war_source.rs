@@ -376,7 +376,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }) {
             super::super::record_unresolved();
         }
-        let permit = self.optional_spell_lane_permit().await.ok_or(())?;
+        // A fresh command waits for the lane at most the command holder window,
+        // so a busy lane is refused well inside the routing USE timeout. A first
+        // dispatch has no holder deadline of its own.
+        let permit = if pending.is_some() {
+            self.optional_spell_lane_permit().await
+        } else {
+            crate::durability::with_holder_deadline(
+                super::super::operation_deadline(super::super::COMMAND_HOLDER_WINDOW),
+                self.optional_spell_lane_permit(),
+            )
+            .await
+        };
+        let Some(permit) = permit else {
+            if pending.is_some() {
+                // A retained source attempt can already have committed. Keep its
+                // original command pending for the loss/recovery owner.
+                return Err(());
+            }
+            // This command has not prepared or sent a source mutation. Routing
+            // probes this owner for every USE, so a busy lane refuses only a
+            // real Soul War source USE; any other item falls through to its owner.
+            return Ok(self
+                .qualify_soul_war_source_use(actor, command, intent, source, target)
+                .await
+                .map(|_| UseOutcome::rejected()));
+        };
         let pending = if let Some(pending) = pending {
             if pending.actor != actor || pending.command != command || pending.wire != wire {
                 return Err(());
@@ -434,17 +459,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || states.is_dead(actor)
                 || states.has_pending_spell_commit(actor, command.game_session_id)
             {
-                return Err(());
+                return Ok(Some(UseOutcome::rejected()));
             }
             let mut sorrow_reservation = None;
             if pending.input.target.source_use()
                 == crate::durability::item_use::soul_war_source::SourceUse::Sorrow
             {
-                let native = self
-                    .active_generation
-                    .and_then(|generation| generation.native_gameplay())
-                    .ok_or(())?;
-                let (target, _, at) = pending.input.target.creature_target().ok_or(())?;
+                let (Some(native), Some((target, _, at))) = (
+                    self.active_generation
+                        .and_then(|generation| generation.native_gameplay()),
+                    pending.input.target.creature_target(),
+                ) else {
+                    return Ok(Some(UseOutcome::rejected()));
+                };
                 let Ok((before, after)) = states.soul_war_callbacks.prepare_sorrow_use(
                     &runtime,
                     native,
@@ -461,31 +488,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     affected: [target],
                     at,
                 });
-                sorrow_reservation = Some(
-                    runtime
-                        .prepare_source_actor_reservation(&pending)
-                        .map_err(|_| ())?,
-                );
+                let Ok(reservation) = runtime.prepare_source_actor_reservation(&pending) else {
+                    return Ok(Some(UseOutcome::rejected()));
+                };
+                sorrow_reservation = Some(reservation);
             }
             let held = rotten_essence::gate(&mut states, &runtime, actor, command.game_session_id);
-            held.admit(command.command_id, self.owner_ms())
-                .map_err(|_| ())?;
-            if held
-                .unspendable
-                .contains(&pending.input.item.source_item_instance_id)
+            let now = self.owner_ms();
+            let source_id = pending.input.item.source_item_instance_id;
+            if held.admit(command.command_id, now).is_err() || held.unspendable.contains(&source_id)
             {
-                return Err(());
+                return Ok(Some(UseOutcome::rejected()));
             }
             // The shared one-write-in-flight gate starts without inventing a
             // gameplay cooldown; the source thirty-second clock is durable.
-            held.start_drink(self.owner_ms()).map_err(|_| ())?;
-            held.unspendable
-                .push(pending.input.item.source_item_instance_id);
+            if held.start_drink(now).is_err() {
+                return Ok(Some(UseOutcome::rejected()));
+            }
             if let Some(mut reservation) = sorrow_reservation {
-                runtime
+                if runtime
                     .reserve_source_actors(&mut reservation, &pending)
-                    .map_err(|_| ())?;
+                    .is_err()
+                {
+                    held.in_flight_since_ms = None;
+                    return Ok(Some(UseOutcome::rejected()));
+                }
                 pending.reservation = Some(reservation);
+            }
+            held.unspendable.push(source_id);
+            if pending.reservation.is_some() {
                 states
                     .soul_war_callbacks
                     .retain_sorrow_use(pending.input.item.event_id);

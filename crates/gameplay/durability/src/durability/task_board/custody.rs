@@ -24,20 +24,12 @@ pub(super) async fn apply(
     {
         return Ok(Some(TaskBoardRefusal::UnavailableItem));
     }
-    let item_effects = effects.gold_cost > 0
-        || !effects.consume_items.is_empty()
-        || !effects.grant_items.is_empty();
+    let item_effects = !effects.consume_items.is_empty() || !effects.grant_items.is_empty();
     if item_effects {
         let Some(permit) = permit else {
             return Err(DurabilityError::InvalidStoredState);
         };
         permit.check_scope(fence.runtime_scope)?;
-    }
-    if effects.gold_cost > 0
-        && let Some(refusal) =
-            super::fee::burn(tx, fence, request, catalogue, effects.gold_cost).await?
-    {
-        return Ok(Some(refusal));
     }
     let (_, cause, ordinal) = state::cause_key(request.cause);
     for input in &effects.consume_items {
@@ -79,7 +71,7 @@ async fn audit_stash_consumption(
     maximum: u64,
 ) -> Result<(), DurabilityError> {
     let (_, cause, ordinal) = state::cause_key(request.cause);
-    let rows=sqlx::query("SELECT transaction_id::text,entry_id::text,event_id::text,occurred_at,before_balance,amount FROM game_task_board_stash_sources WHERE character_id=encode($1,'hex')::uuid AND cause_id=encode($2,'hex')::uuid AND cause_ordinal=$3::text::numeric ORDER BY transaction_id LIMIT $4")
+    let rows=sqlx::query("SELECT transaction_id::text,entry_id::text,event_id::text,occurred_at,before_balance,amount FROM game_task_board_stash_sources WHERE character_id=encode($1,'hex')::uuid AND cause_id=encode($2,'hex')::uuid AND cause_ordinal=$3::text::numeric ORDER BY game_task_board_stash_sources.transaction_id LIMIT $4")
         .bind(fence.character_id.as_bytes().as_slice()).bind(cause.as_slice()).bind(ordinal.to_string())
         .bind(i64::try_from(maximum.checked_add(1).ok_or(DurabilityError::InvalidStoredState)?).map_err(|_|DurabilityError::InvalidStoredState)?)
         .fetch_all(&mut ***tx).await?;

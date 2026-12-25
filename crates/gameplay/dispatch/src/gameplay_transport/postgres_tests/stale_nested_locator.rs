@@ -193,7 +193,7 @@ fn exercise(mutation: Mutation) -> TestResult {
                     recursive: false,
                 };
                 assert_eq!(
-                    send(&mut client, 3, 168, &request.encode()).await?,
+                    send(&mut client, 3, 168, &request.encode().ok_or("valid sort request")?).await?,
                     (protocol::CommandStatus::Accepted, vec![1])
                 );
             } else {

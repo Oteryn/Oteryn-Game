@@ -139,8 +139,7 @@ pub(crate) struct Database {
 impl Database {
     pub(crate) async fn create(admin_url: String, name: &str) -> TestResult<Self> {
         let (database, mut connection) = Self::create_unmigrated(admin_url, name).await?;
-        oteryn_gameplay_durability::GAME_MIGRATOR
-            .run(&mut connection)
+        oteryn_gameplay_durability::migrate_before_type2_activation_for_test(&mut connection)
             .await?;
         connection.close().await?;
         Ok(database)

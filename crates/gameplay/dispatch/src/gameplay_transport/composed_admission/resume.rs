@@ -237,6 +237,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .as_ref()
             .filter(|receipt| receipt.ack.session == *attempt.game_session_id.as_bytes())
             .map(|receipt| !receipt.started);
+        // Only a recovery read that ran and found no receipt proves absence; a fast proof skips it.
+        let no_house_transfer = fast_proof.is_none() && candidate.is_none();
         let transferred = match candidate {
             Some(candidate) => self.recover_transferred_house(candidate, &attempt).await?,
             None => None,
@@ -270,6 +272,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         if let Some(pending) = retained_house_input {
             admitted.continuity.house_input_pending = Some(pending);
+        } else if no_house_transfer
+            && admitted.item_fence.is_some_and(|fence| {
+                matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. })
+            })
+        {
+            // The recovery read proved absence. Carry that into the shared
+            // input guard while preserving the separate native Instance check.
+            admitted.continuity.house_input_pending = Some(false);
+        } else if !recovered_transfer && admitted.continuity.house_input_pending.is_none() {
+            // The admitted identity has no House destination receipt to acknowledge.
+            admitted.continuity.house_input_pending = Some(false);
         }
         let mut finished = admitted;
         let finish = async {
@@ -309,6 +322,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // PREM-1b: a reconnect pulls Premium again before any Premium read, without waiting.
         if let Some(controller) = admitted.controller {
             self.admit_premium(controller.account_id, admitted.game_session_id);
+        }
+        if let Some(actor) = admitted.runtime_actor
+            && let Some(fence) = admitted.item_fence
+            && self
+                .active_generation
+                .and_then(|active| active.native_gameplay())
+                .and_then(|native| native.training_formula())
+                .is_some()
+            // An unrelated spell on the lane does not hold the login: the owner clock
+            // refreshes the loyalty again on its next pass.
+            && let Ok(permit) =
+                super::super::with_fresh_command_window(self.spell_lane_permit()).await
+        {
+            let budget = AdmissionRetryBudget::for_command(self.root);
+            let _ = budget
+                .retry_unavailable(async || {
+                    Box::pin(self.refresh_combat_loyalty(
+                        &permit,
+                        actor,
+                        admitted.game_session_id,
+                        Some(fence),
+                    ))
+                    .await
+                })
+                .await;
         }
         // Native House recovery already restored its views and retained clocks.
         if recovered_house_transfer {

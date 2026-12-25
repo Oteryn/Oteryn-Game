@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Tests for the node boot knobs, stack reuse, PostgreSQL observability, failure summary and timeline."""
 from pathlib import Path
-import importlib.util
 import json
 import os
 import re
@@ -15,39 +14,178 @@ import time
 import tomllib
 import unittest
 
-HERE = Path(__file__).resolve().parent
-# NODE_BOOT_RUN_SH runs the run.sh tests against another copy (a saved baseline).
-RUN_SH = Path(os.environ.get('NODE_BOOT_RUN_SH', HERE / 'run.sh'))
-RUN_TEXT = RUN_SH.read_text()
-
-
-def load(name):
-    spec = importlib.util.spec_from_file_location(name, HERE / f'{name}.py')
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def section(start, end):
-    """The run.sh text from the line starting with `start` up to the line starting with `end`."""
-    found = re.search(rf'(?ms)^{re.escape(start)}.*?(?=^{re.escape(end)})', RUN_TEXT)
-    return found.group(0) if found else 'echo SECTION_MISSING; exit 99\n'
-
-
-def function(name):
-    found = re.search(rf'(?ms)^{name}\(\).*?^}}', RUN_TEXT)
-    return found.group(0) if found else f'{name}() {{ echo FUNCTION_MISSING; return 99; }}'
-
-
-def bash(script, env=None, cwd=None):
-    base = {key: value for key, value in os.environ.items()
-            if not key.startswith(('NODE_BOOT_', 'GITHUB_')) and key != 'CI'}
-    base.update(env or {})
-    return subprocess.run(['bash', '-c', script], capture_output=True, text=True, env=base,
-                          cwd=cwd, timeout=60, check=False)
-
+from node_boot_evidence_cases import CloudRunSummaryTests, FailureSummaryTests, TimelineTests
+from node_boot_test_support import HERE, RUN_SH, RUN_TEXT, bash, function, load, ready_log, section
 
 KNOBS = section('# Local parallel stacks', 'GAME_SOURCE=')
+
+
+class ControlSocketPeerTests(unittest.TestCase):
+    def test_current_uid_peer_retries_until_ready(self):
+        script = (
+            function("control_socket_peer") + "\n" + function("node_exited") + "\n" + function("node_running")
+            + '\nBASE=$1; WORK=$1; NODE_PID=1; node_log=$1/node.log; NODE_BOOT_UNPRIVILEGED=1\n'
+            + 'evidence() { printf "%s\\n" "$1"; }\ncontrol_socket_peer\n'
+        )
+        with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as server:
+            run = Path(tmp, "run")
+            run.mkdir()
+            server.bind(str(run / "control.sock"))
+            server.listen()
+            server.settimeout(5)
+            with subprocess.Popen(
+                ["bash", "-c", script, "peer-test", tmp],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            ) as process:
+                for ready in (b"false", b"true"):
+                    peer, _ = server.accept()
+                    with peer, peer.makefile("rb") as request:
+                        peer.settimeout(5)
+                        self.assertEqual(request.read(8), b"health\n")
+                        peer.sendall(b'{"readiness":' + ready + b"}\n")
+                stdout, stderr = process.communicate(timeout=5)
+            self.assertEqual(process.returncode, 0, stderr)
+            self.assertIn("current_uid_peer=accepted", stdout)
+
+
+class ReadyActivationTests(unittest.TestCase):
+    local_query = """
+import os
+import sqlite3
+import sys
+
+bindings = dict(arg.split('=', 1) for arg in sys.argv[1:] if '=' in arg)
+query = sys.stdin.read()
+db = sqlite3.connect(':memory:')
+db.executescript(os.environ['FIXTURE_SETUP'])
+for key, value in bindings.items():
+    query = query.replace(f":'{key}'::uuid", f":{key}")
+print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
+"""
+
+    def check_ready(self, extra_log='', setup=None, first_read='', exit_code=None):
+        start = '  local ready_deadline=$((SECONDS + NODE_ACTIVATION_WAIT_SECONDS))'
+        end = '  if [[ -n "$christmas" ]]; then'
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / 'node.log'
+            log.write_text(extra_log + ready_log())
+            if exit_code is not None:
+                (Path(directory) / 'node-exits').mkdir()
+                (Path(directory) / 'node-exits' / '4242').write_text(str(exit_code))
+            return bash(
+                '\n'.join(function(name) for name in (
+                    'soulpit_instance_enabled', 'fail', 'node_exited', 'node_running', 'assert_ready_activation',
+                )) + '\n' + '''
+                set -Eeuo pipefail
+                await_log() { grep -Eq "$1" "$node_log"; }
+                psql_admin() {
+                    [[ $1 == oteryn_node_boot ]] || return 1
+                    shift
+                    if [[ -n "$FIRST_READ" && ! -e "$node_log.attempt" ]]; then
+                        touch "$node_log.attempt"
+                        cat >/dev/null
+                        case "$FIRST_READ" in
+                            missing) echo f; return 0 ;;
+                            error) return 2 ;;
+                        esac
+                    fi
+                    if [[ -z "$FIXTURE_SETUP" ]]; then
+                        cat >/dev/null
+                        printf 't\n'
+                    elif [[ -z "${OTERYN_TEST_POSTGRES_ADMIN_URL:-}" ]]; then
+                        # The workflow self-tests run before PostgreSQL starts.
+                        # Exercise the same predicate and psql bindings on SQLite.
+                        python3 -c "$LOCAL_QUERY" "$@"
+                    else
+                        { printf '%s\n' "$FIXTURE_SETUP"; cat; } |
+                            psql -XAtq -v ON_ERROR_STOP=1 "$OTERYN_TEST_POSTGRES_ADMIN_URL" "$@"
+                    fi
+                }
+                ready_stage() {
+                    local NODE_ACTIVATION_WAIT_SECONDS=2
+                ''' + section(start, end) + '}\nready_stage',
+                {'node_log': str(log), 'WORK': directory, 'NODE_PID': '4242', 'FIRST_READ': first_read, 'FIXTURE_SETUP': setup or '', 'LOCAL_QUERY': self.local_query,
+                 'GAME_SOURCE': str(HERE.parents[2]), 'WORLD_REGIONS': '', 'NODE_BOOT_WORLD': '0',
+                 'WORLD_ID': '01890f4c-3b2a-7c01-8d11-9a321b7c0001',
+                 'CHANNEL_ID': '01890f4c-3b2a-7c01-8d11-9a321b7c0002'},
+            )
+
+    def test_ready_retries_a_transient_activation_query_or_late_row(self):
+        for response in ('missing', 'error'):
+            with self.subTest(response=response):
+                recovered = self.check_ready(first_read=response)
+                self.assertEqual(recovered.returncode, 0, recovered.stdout + recovered.stderr)
+
+    def test_stalled_readback_only_gets_remaining_readiness_budget(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            log = root / 'node.log'
+            log.write_text(ready_log())
+            docker = root / 'docker'
+            docker.write_text('#!/bin/bash\ntouch "$node_log.attempt"\nsleep 4\necho t\n')
+            docker.chmod(0o755)
+            script = '\n'.join(function(name) for name in (
+                'fail', 'node_exited', 'node_running', 'psql_admin', 'assert_ready_activation', 'soulpit_instance_enabled',
+            ))
+            stage = section('  local ready_deadline=$((SECONDS + NODE_ACTIVATION_WAIT_SECONDS))', '  if [[ -n "$christmas" ]]; then')
+            started = time.monotonic()
+            result = bash(script + """
+                set -Eeuo pipefail
+                PG_CONTAINER=game-pg
+                WORLD_ID=world
+                CHANNEL_ID=channel
+                await_log() { SECONDS=$((ready_deadline - 1)); }
+                python3() { [[ $1 == */boot_stages.py && $2 == "$node_log" && $3 == 2 ]]; }
+                ready_stage() {
+                    local NODE_ACTIVATION_WAIT_SECONDS=2
+                """ + stage + '}\nready_stage', {
+                    'node_log': str(log), 'WORK': directory, 'NODE_PID': '4242',
+                    'GAME_SOURCE': str(HERE.parents[2]), 'WORLD_REGIONS': '',
+                    'NODE_BOOT_WORLD': '0', 'PATH': directory + os.pathsep + os.environ['PATH'],
+                })
+            elapsed = time.monotonic() - started
+            self.assertTrue((root / 'node.log.attempt').exists(), result.stderr)
+            self.assertLess(elapsed, 3, 'readback outlived the remaining second')
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn('content activation readback failed', result.stdout)
+
+    def test_ready_stops_at_once_when_the_node_has_exited(self):
+        ended = self.check_ready(
+            'oteryn-game-server ts=0 level=fatal module=node event=startup_failed \n',
+            first_read='missing', exit_code=101)
+        self.assertNotEqual(ended.returncode, 0, ended.stdout)
+        self.assertIn('the node exited with code 101', ended.stdout)
+        self.assertIn('event=startup_failed', ended.stdout)
+        self.assertNotIn('content activation', ended.stdout)
+
+    def test_ready_refuses_terminal_content_activation_log(self):
+        denied = self.check_ready('code=E2011 name=BOOT_CONTENT_ACTIVATION_REFUSED\n')
+        self.assertNotEqual(denied.returncode, 0, denied.stdout)
+        self.assertIn('content activation refused', denied.stdout)
+
+    def test_ready_accepts_optional_template_diagnostic_with_issuance(self):
+        accepted = self.check_ready(
+            'event=activity_template state=unavailable reason=SourceHookUnavailable\n',
+        )
+        self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
+
+    def test_ready_requires_activation_for_exact_world_and_channel(self):
+        setup = '''
+            CREATE TEMP TABLE game_content_activations (world_id uuid, channel_id uuid);
+            INSERT INTO game_content_activations VALUES
+                ('01890f4c-3b2a-7c01-8d11-9a321b7c0001', '01890f4c-3b2a-7c01-8d11-9a321b7c0003'),
+                ('01890f4c-3b2a-7c01-8d11-9a321b7c0003', '01890f4c-3b2a-7c01-8d11-9a321b7c0002');
+        '''
+        denied = self.check_ready(setup=setup)
+        self.assertNotEqual(denied.returncode, 0, denied.stdout)
+        self.assertIn('no content activation for the ready World and Channel', denied.stdout)
+        accepted = self.check_ready(setup=setup + '''
+            INSERT INTO game_content_activations VALUES
+                ('01890f4c-3b2a-7c01-8d11-9a321b7c0001', '01890f4c-3b2a-7c01-8d11-9a321b7c0002');
+        ''')
+        self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
 
 
 class ClassARowWiringTests(unittest.TestCase):
@@ -103,11 +241,19 @@ class ClassARowWiringTests(unittest.TestCase):
             self.assertEqual(accounts[int(indices[row][0])], f'NODE_BOOT_{row}_ACCOUNT_ID')
         self.assertLess(world.index('client_row_c16c::run_packet'),
                         world.index('client_row_w10::run_packet'))
-        self.assertIn('clients.characters[C16C_CHARACTER]',
-                      (self.phases / 'client_row_c16c.rs').read_text())
+        buyer = (self.phases / 'client_row_c16c.rs').read_text()
+        self.assertIn('place_released_character(clients, C16C_CHARACTER, "C16c", at, SELLER)', buyer)
+        self.assertIn('place_released_character(clients, C16C_CHARACTER, "C16c", origin, "hunt-start")', buyer)
+        prep = (self.phases / 'character_prep.rs').read_text()
+        self.assertIn('.bind(clients.characters[index].as_slice())', prep)
         for row in ('client_row_w10.rs', 'full_row_w10.rs'):
             self.assertIn(', W10_CHARACTER)', (self.phases / row).read_text())
-        self.assertIn('"$LIGHT_ACCOUNT_ID" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G17_ACCOUNT" "$G01_ACCOUNT")', RUN_TEXT)
+        bootstrap = re.search(r'^  BOOTSTRAP_ACCOUNTS\+=\(([^\n]+)\)$', RUN_TEXT, re.MULTILINE)
+        self.assertIsNotNone(bootstrap)
+        self.assertIn(
+            '"$LIGHT_ACCOUNT_ID" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G17_ACCOUNT" "$G01_ACCOUNT" "$G23_ACCOUNT"',
+            bootstrap.group(1),
+        )
         self.assertIn('NODE_BOOT_W10_ACCOUNT_ID=$W10_ACCOUNT_ID', RUN_TEXT)
 
 class KnobTests(unittest.TestCase):
@@ -119,13 +265,15 @@ class KnobTests(unittest.TestCase):
             node.write_text('#!/bin/bash\nprintf "%s\\n" "$@" >&2\n')
             node.chmod(0o755)
             digest = 'a' * 64
-            result = bash(function('launch_node') + '''
+            result = bash(function('launch_node') + '\n' + function('node_exited') + '\n'
+                          + function('node_stopped_cleanly') + '\n' + function('fail') + '''
                 set -Eeuo pipefail
+                WORK=$BASE
                 as_service=()
                 NODE_GAMEPLAY_ENV=()
                 NODE_NPC_ARGS=(--npc-data-project "$BASE/npc-data/content/world" --npc-data-sha256 "$NPC_DIGEST")
                 launch_node pid "$BASE/node.toml" "$BASE/node.log"
-                wait "$pid"
+                node_stopped_cleanly "$pid"
             ''', {'BASE': temporary, 'NODE_BOOT_UNPRIVILEGED': '0', 'NPC_DIGEST': digest})
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual((base / 'node.log').read_text().splitlines(), [
@@ -133,6 +281,58 @@ class KnobTests(unittest.TestCase):
                 '--npc-data-project', str(base / 'npc-data' / 'content' / 'world'),
                 '--npc-data-sha256', digest,
             ])
+
+    def launch(self, temporary, server, script):
+        """Launch a node in one stage process and run `script` in the next, as the stages do."""
+        node = Path(temporary, 'bin', 'oteryn-game-server')
+        node.parent.mkdir()
+        node.write_text('#!/bin/bash\n' + server)
+        node.chmod(0o755)
+        helpers = '\n'.join(function(name) for name in (
+            'fail', 'launch_node', 'node_exited', 'node_running', 'node_stopped_cleanly', 'await_log'))
+        return bash(helpers + '''
+            set -Eeuo pipefail
+            WORK=$BASE; node_log="$BASE/node.log"
+            as_service=(); NODE_GAMEPLAY_ENV=(); NODE_NPC_ARGS=()
+            ( set -e; launch_node NODE_PID "$BASE/node.toml" "$node_log"; echo "$NODE_PID" > "$BASE/pid" ) | cat
+            NODE_PID="$(<"$BASE/pid")"
+            ''' + script, {'BASE': temporary, 'NODE_BOOT_UNPRIVILEGED': '0'})
+
+    def test_a_dead_node_is_reported_with_its_exit_code_and_last_error(self):
+        server = ('echo "oteryn-game-server ts=1 level=info module=node event=readiness ready=true" >&2\n'
+                  'echo "oteryn-game-server ts=2 level=error module=node event=boot_failed code=E2010" >&2\n'
+                  'exit 18\n')
+        with tempfile.TemporaryDirectory() as temporary:
+            # An event logged before the exit still counts; the next wait ends at once.
+            result = self.launch(temporary, server, '''
+                await_log ready=true 60
+                started=$SECONDS
+                if await_log content_activated 60; then exit 9; fi
+                (( SECONDS - started < 20 ))
+                ''')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertRegex(result.stdout, r'NODE_BOOT_FAILURE the node exited with code 18: .*code=E2010')
+        self.assertNotIn('missing node event', result.stdout)
+
+    def test_shutdown_requires_exit_code_zero_from_another_stages_node(self):
+        for code in (0, 21):
+            server = f'trap "exit {code}" TERM\necho started >&2\nwhile :; do sleep 0.1; done\n'
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as temporary:
+                result = self.launch(temporary, server, '''
+                    await_log started 20
+                    node_running "$NODE_PID" "$node_log"
+                    kill -TERM "$NODE_PID"
+                    node_stopped_cleanly "$NODE_PID"
+                    ''')
+                self.assertEqual(result.returncode, int(code != 0), result.stdout + result.stderr)
+                if code:
+                    self.assertIn('the node exited with code 21 after the signal', result.stdout)
+
+    def test_every_shutdown_stage_checks_the_exit_code(self):
+        for name in ('graceful_shutdown', 'superseding_replacement', 'signal_before_ready', 'pvp_world_shutdown'):
+            with self.subTest(name=name):
+                self.assertRegex(
+                    function(name), r'node_signal -TERM "\$(PVP_)?NODE_PID"\n(  local \w+=0\n)?  node_stopped_cleanly ')
 
     def preflight_bin(self, temporary):
         bin_dir = Path(temporary, 'bin')
@@ -217,6 +417,29 @@ class KnobTests(unittest.TestCase):
             result = self.knobs(NODE_BOOT_PVP_GAME_PORT=port)
             self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
 
+    def test_port_allocator_preserves_overrides_and_skips_occupied_ports(self):
+        prepare = HERE.parent / "game_platform" / "prepare.py"
+        with socket.socket() as occupied, socket.socket() as explicit:
+            occupied.bind(("127.0.0.1", 0))
+            occupied.listen()
+            explicit.bind(("127.0.0.1", 0))
+            override = str(explicit.getsockname()[1])
+            command = [sys.executable, str(prepare), "--select-ports"]
+            result = subprocess.run(command, env={"GAME_PLATFORM_NATIVE_PORT": override},
+                                    check=True, capture_output=True, text=True)
+            ports = dict(line.split("=") for line in result.stdout.splitlines())
+            self.assertEqual(ports["GAME_PLATFORM_NATIVE_PORT"], override)
+            self.assertEqual(len(ports), len(set(ports.values())))
+            self.assertNotIn(str(occupied.getsockname()[1]), ports.values())
+            for name, port in ports.items():
+                if name != "GAME_PLATFORM_NATIVE_PORT":
+                    with socket.socket() as probe:
+                        probe.bind(("127.0.0.1", int(port)))
+            conflict = subprocess.run(command, env={"NODE_BOOT_GAME_PORT": override,
+                                                      "NODE_BOOT_PVP_GAME_PORT": override},
+                                      capture_output=True, text=True)
+            self.assertNotEqual(conflict.returncode, 0)
+
     def test_pvp_auto_port_is_allocated_by_the_real_listener(self):
         script = 'set -Eeuo pipefail\n' + KNOBS + 'printf "%s" "$PVP_GAME_PORT"\n'
         result = bash(script, {'NODE_BOOT_GAME_PORT': '65535'})
@@ -294,6 +517,77 @@ class KnobTests(unittest.TestCase):
 
 
 class WorldFixtureTests(unittest.TestCase):
+    def test_pvp_bootstrap_stops_with_its_node_and_bounds_every_call(self):
+        script = '\n'.join(function(name) for name in (
+            'fail', 'node_exited', 'node_running', 'pvp_ops_within', 'pvp_character_bootstrap',
+        )) + '''
+set -Eeuo pipefail
+as_operator=(); NODE_GAMEPLAY_ENV=(); INTERPRETATION=(profile ruleset content starter)
+PVP_ACCOUNT_IDS=(a b); PVP_INTENT_OPERATIONS=(1 2); PVP_INTENT_NAMES=(A B); PVP_VOCATIONS=(Knight Sorcerer)
+PVP_WORLD_ID=world; PVP_DATABASE=db; PVP_NODE_PID=4242
+pvp_fail() { fail "$@"; }
+evidence() { :; }
+psql_admin() { cat >/dev/null; echo unread; }
+timeout() { printf 'bounded=%s\n' "$2"; return 1; }
+python3() { echo unbounded; }
+env() { echo unbounded; }
+pvp_character_bootstrap
+'''
+        for exited, bounded in ((True, 0), (False, 2)):
+            with self.subTest(exited=exited), tempfile.TemporaryDirectory() as work:
+                Path(work, 'pvp-node.log').write_text('x level=fatal event=startup_failed\n')
+                exits = Path(work, 'node-exits')
+                exits.mkdir()
+                if exited:
+                    (exits / '4242').write_text('101')
+                result = bash(script, {'WORK': work, 'BASE': work, 'PVP_BASE': work,
+                                       'GAME_SOURCE': str(HERE.parents[2])})
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertEqual(result.stdout.count('bounded=60s'), bounded, result.stdout)
+                self.assertNotIn('unbounded', result.stdout)
+                self.assertEqual('the node exited with code 101' in result.stdout, exited, result.stdout)
+
+    def test_pvp_control_socket_calls_carry_a_limit(self):
+        bootstrap = function('pvp_character_bootstrap')
+        self.assertEqual(bootstrap.count('pvp_ops_within 60 character bootstrap'), 2)
+        self.assertNotIn('pvp_ops character', bootstrap)
+
+    def test_selection_without_a_pvp_row_omits_secondary_world_stages(self):
+        needs = section('node_boot_needs_pvp_world() {', '# The NPC sweep')
+        secondary = ['pvp_world_ready', 'pvp_character_bootstrap', 'pvp_world_shutdown']
+        stages = section('stage node_assigned_ready "$assignment_needs"', 'stage graceful_shutdown')
+        for groups, batch, expected in (
+            ('npc_sweep', '', []),
+            ('core,f4', '', []),
+            ('npc_sweep,mp', '', secondary),
+            ('core,f5', '', secondary),
+            ('core,f6', '', secondary),
+            ('core,f7cont', '', secondary),
+            ('p16', '', secondary),
+            ('rows', '111:1', secondary),
+            ('future_group', '', secondary),
+            ('', '', secondary),
+            ('rows', '0:10', []),
+            ('rows', '44:1', secondary),
+            ('rows', '45:7', []),
+            ('rows', '52:1', secondary),
+            ('core,rows', '40:10', secondary),
+            ('rows', 'all', secondary),
+        ):
+            with self.subTest(groups=groups, batch=batch):
+                result = bash(
+                    needs + 'stage() { printf "%s\\n" "$1"; }\nif true; then\n'
+                    + stages + 'fi\n',
+                    {'NODE_BOOT_WORLD': '1', 'NODE_BOOT_D150_LEGACY': '0',
+                     'NODE_BOOT_KEEP_STACK': '0', 'NODE_BOOT_REUSE_STACK': '0',
+                     'GAME_SOURCE': str(HERE.parents[2]), 'OTERYN_E2E_ROW_BATCH': batch,
+                     'node_boot_groups': groups},
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('character_bootstrap', result.stdout.splitlines())
+                self.assertEqual([name for name in result.stdout.splitlines()
+                                  if name.startswith('pvp_')], expected)
+
     def test_all_groups_disable_the_unprovisioned_world_event_exporter(self):
         with tempfile.TemporaryDirectory() as work:
             pin = Path(work, 'pin.json')
@@ -387,7 +681,7 @@ WORK=.
     def test_fresh_world_has_disjoint_core_packet_mp_and_sweep_fixtures(self):
         fixtures = section('readonly ACCOUNT_ID=', 'readonly FRESH_KEY_ID=')
         fixtures += section('BOOTSTRAP_ACCOUNTS=(', 'source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"')
-        for w11_rows, count in (('', 15), ('W11.full', 16)):
+        for w11_rows, count in (('', 94), ('W11.full', 95)):
             with self.subTest(w11_rows=w11_rows):
                 result = bash(f'set -Eeuo pipefail\nNODE_BOOT_WORLD=1\nw11_rows="{w11_rows}"\n'
                               + fixtures + 'printf "%s\\n" "${BOOTSTRAP_ACCOUNTS[@]}"\n')
@@ -395,6 +689,33 @@ WORK=.
                 accounts = result.stdout.splitlines()
                 self.assertEqual(len(accounts), count)
                 self.assertEqual(len(set(accounts)), count)
+                for row in ("C05_EXIVA_ACCOUNT", "C05_TARGET_ACCOUNT", "C06_CASTER_ACCOUNT",
+                            "C06_PEER_ACCOUNT", "C12_MONK_ACCOUNT", "C20D_ACCOUNT",
+                            "E03_CLIENT_ACCOUNT", "I08_ACCOUNT", "C20B_ACCOUNT", "G13_MONK_ACCOUNT",
+                            "I17_ACCOUNT", "P22D_CLIENT_ACCOUNT"):
+                    account = re.search(rf"readonly {row}=([^\n]+)", fixtures)[1]
+                    self.assertIn(account, accounts)
+                # character_bootstrap reads one operation and one name per account by index.
+                intents = section('readonly INTENT_OPERATIONS=(', 'readonly SOULPIT_INSTANCE_ID=')
+                intents += section('readonly INTENT_NAMES=(', '# Runtime build writers bind')
+                listed = bash('set -Eeuo pipefail\n' + intents
+                              + 'printf "op %s\\n" "${INTENT_OPERATIONS[@]}"\n'
+                              + 'printf "name %s\\n" "${INTENT_NAMES[@]}"\n')
+                self.assertEqual(listed.returncode, 0, listed.stdout + listed.stderr)
+                for kind in ('op ', 'name '):
+                    values = [line for line in listed.stdout.splitlines() if line.startswith(kind)]
+                    self.assertGreaterEqual(len(values), count, kind)
+                    self.assertEqual(len(set(values)), len(values), kind)
+
+
+class SecretLoggingTests(unittest.TestCase):
+    def test_role_passwords_are_created_with_statement_logging_off(self):
+        text = (HERE / 'provision_stack.sh').read_text()
+        blocks = [block for block in re.findall(r'<<SQL\n(.*?)\nSQL\n', text, re.DOTALL) if 'PASSWORD' in block]
+        self.assertEqual(sum(block.count("LOGIN") for block in blocks), text.count("PASSWORD '$"))
+        for block in blocks:
+            self.assertTrue(block.startswith(
+                'SET log_min_duration_statement = -1;\nSET log_min_error_statement = panic;\n'), block)
 
 
 class ReuseTests(unittest.TestCase):
@@ -436,6 +757,7 @@ class ReuseTests(unittest.TestCase):
             WP5_DB_PASSWORD=a; WP5_DB_ROOT_PASSWORD=b; WP5_APP_KEY=c; PG_PORT=15433
             PG_ADMIN_PASSWORD=d; CONTROL_PASSWORD=e; RUNTIME_PASSWORD=f
             ADMIN_URL='postgresql://x:y@127.0.0.1:15433/oteryn_node_boot'
+            TEST_ADMIN_URL='postgresql://x:y@127.0.0.1:15433/postgres'
             FRESH_SEED_HEX=00; RECOVERY_SEED_HEX=11; MAP_REVISION=digest; NODE_PID=4242
             NODE_CLOCK_FEATURES=(--features qualification-clock)
             NODE_SPAWN_FEATURES=(--features qualification-spawn)
@@ -483,6 +805,19 @@ class ReuseTests(unittest.TestCase):
                                      'NODE_BOOT_RESULT=BLOCKED reason=mp_requires_fresh_stack')
             self.assertEqual(self.run_guard(temp, 'teardown', 'NODE_BOOT_E2E_ONLY=mp').returncode, 0)
 
+    def test_reuse_refuses_rows_that_connect_to_the_pvp_world(self):
+        with tempfile.TemporaryDirectory() as temp:
+            for batch, allowed in (('44:1', False), ('52:1', False), ('45:7', True)):
+                with self.subTest(batch=batch):
+                    self.assertEqual(self.save_state(temp, batch=batch).returncode, 0)
+                    result = self.run_guard(temp, 1, f'export OTERYN_E2E_ROW_BATCH={batch}')
+                    if allowed:
+                        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    else:
+                        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                        self.assertEqual(result.stdout.strip(),
+                                         'NODE_BOOT_RESULT=BLOCKED reason=pvp_rows_require_fresh_stack')
+
     def test_w11_reruns_require_the_same_compiled_world_regions(self):
         with tempfile.TemporaryDirectory() as temp:
             self.assertEqual(self.save_state(temp).returncode, 0)
@@ -502,31 +837,32 @@ class ReuseTests(unittest.TestCase):
 
     def test_rows_reuse_requires_the_kept_premium_activation(self):
         with tempfile.TemporaryDirectory() as temp:
-            self.assertEqual(self.save_state(temp).returncode, 0)
+            self.assertEqual(self.save_state(temp, batch="118:1").returncode, 0)
             without_activation = 'sudo() { [[ "$1" != grep ]]; }'
             rows = self.run_guard(temp, 1, f"{without_activation}; OTERYN_E2E_ROW_BATCH=118:1")
             self.assertEqual(rows.returncode, 2, rows.stdout + rows.stderr)
             self.assertIn('reason=kept_stack_missing_premium_activation', rows.stdout)
             w10 = self.run_guard(temp, 1, f'{without_activation}; OTERYN_E2E_ROW_BATCH=193:1')
             self.assertEqual(w10.returncode, 0, w10.stdout + w10.stderr)
-            for mode, groups in ((1, 'f6'), ('teardown', 'rows')):
+            for mode, groups in ((1, 'f4'), ('teardown', 'rows')):
                 result = self.run_guard(
                     temp, mode, f'{without_activation}; NODE_BOOT_E2E_ONLY={groups}'
                 )
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertEqual(self.run_guard(temp, 1).returncode, 0)
+            self.assertEqual(self.run_guard(temp, 1, 'OTERYN_E2E_ROW_BATCH=118:1').returncode, 0)
 
     def test_every_premium_row_blocks_reuse_without_activation(self):
         world = (HERE.parents[2] / "apps/game-server/src/qualification/client_phases/world.rs").read_text()
         rows = dict((name, index) for index, name in re.findall(
-            r'e2e_row_selected\((\d+)\) \{\s*(?://[^\n]+\s*)?verdict::indexed\("([^"]+)"', world,
+            r'e2e_row_selected\((\d+)\) \{\s*(?://[^\n]+\s*)?'
+            r'(?:verdict::indexed|character_prep::indexed_with_position_restore|full_row_\w+::run_packet)\(\s*"([^"]+)"', world,
         ))
         with tempfile.TemporaryDirectory() as temp:
-            self.assertEqual(self.save_state(temp).returncode, 0)
             for row in ("E06.full", "C12.full", "S07.full", "W12.full", "S13c.full",
                         "P14.full", "S13a.client", "S13b.client", "S13c.client",
                         "W15c.full", "I07.client", "P06.full", "P20.full", "S05.full"):
                 with self.subTest(row=row):
+                    self.assertEqual(self.save_state(temp, batch=f"{rows[row]}:1").returncode, 0)
                     result = self.run_guard(
                         temp, 1, f'OTERYN_E2E_ROW_BATCH={rows[row]:0>6}:0001; sudo() {{ [[ "$1" != grep ]]; }}'
                     )
@@ -598,7 +934,7 @@ class StageDumpTests(unittest.TestCase):
                 durability_report_lines() {{ cat; }}; sleep() {{ :; }}
                 start_runtime_diagnostics() {{ :; }}; stop_runtime_diagnostics() {{ :; }}
                 pg_observe() {{ echo "PG_OBSERVE $*"; }}
-                ''') + function('pg_observability_dump') + '\n' + function('stage') + f'\nstage sample -- {command}\n'
+                ''') + function('pg_observability_dump') + '\n' + function('save_failed_node_log') + '\n' + function('stage') + f'\nstage sample -- {command}\n'
             return bash(script).stdout
 
     def test_each_stage_end_dumps_postgres_and_a_failed_stage_is_verbose(self):
@@ -607,6 +943,34 @@ class StageDumpTests(unittest.TestCase):
         self.assertNotIn('--verbose', passed)
         failed = self.run_stage('false')
         self.assertRegex(failed, r'PG_OBSERVE dump --stage sample --dir \S+ --activity \S+activity.log --verbose')
+
+
+    def test_unexpected_row_failure_preserves_first_node_log(self):
+        with tempfile.TemporaryDirectory() as temp:
+            script = textwrap.dedent(r'''
+                set -Eeuo pipefail
+                WORK=$STAGE_WORK; GAME_SOURCE=$STAGE_ROOT; VARS="$WORK/vars"; : > "$VARS"
+                node_log="$WORK/node.log"; failed_node_log="$WORK/failed-node.log"
+                NODE_BOOT_WORLD=0; NODE_BOOT_SPELLS=0
+                declare -A STATUS=(); ORDER=()
+                evidence() { :; }
+                start_runtime_diagnostics() { :; }; stop_runtime_diagnostics() { :; }
+                pg_observability_dump() { :; }
+                sample_row() {
+                    printf '%s\n' "$1" > "$node_log"
+                    printf 'SEAM_EVIDENCE e2e_all scenario=%s status=FAIL seconds=1 cause=assertion root=%s\n' "$2" "$3"
+                }
+                ''') + '\n'.join(function(name) for name in (
+                    'stage_rows', 'known_rows', 'stage_fail_rows', 'save_failed_node_log', 'stage')) + textwrap.dedent(r'''
+                stage known -- sample_row known C20b.full C20b/earned-loss-eligible-level
+                [[ ${STATUS[known]} == PASS && ! -e "$failed_node_log" ]]
+                stage first -- sample_row first Unknown.full Unknown/first
+                [[ ${STATUS[first]} == 'FAIL(rows)' && $(cat "$failed_node_log") == first ]]
+                stage later -- sample_row later Unknown.full Unknown/later
+                [[ ${STATUS[later]} == 'FAIL(rows)' && $(cat "$failed_node_log") == first ]]
+                ''')
+            result = bash(script, env={**os.environ, "STAGE_WORK": temp, "STAGE_ROOT": str(HERE.parents[2])})
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 class NodeSignalTests(unittest.TestCase):
@@ -777,142 +1141,6 @@ class PgObserveTests(unittest.TestCase):
             self.assertIn(setting, RUN_TEXT)
         self.assertIn('echo "CREATE EXTENSION pg_stat_statements" | psql_admin postgres', RUN_TEXT)
         self.assertIn('cp -R "$PG_OBS" "$NODE_BOOT_FAILURE_LOG_DIR/postgres-world', RUN_TEXT)
-
-
-class CloudRunSummaryTests(unittest.TestCase):
-    def test_summary_uses_full_row_verdicts_and_limits_filtered_diagnostics(self):
-        result = subprocess.run(
-            ['bash', str(HERE / 'cloud_run.sh'), '--summarize',
-             str(HERE / 'cloud_run_fixture.log'), 'core'],
-            capture_output=True, text=True, check=True,
-        )
-        self.assertEqual(result.stderr, '')
-        self.assertEqual(result.stdout, textwrap.dedent('''\
-            CLOUD_RUN group=core result=NODE_BOOT_FAIL seconds=0
-            ROWS-BEGIN
-            P16|PASS|
-            P17|FAIL|precondition
-            CS.rat|FAIL|expected-loot
-            ROWS-END
-            SEAM_EVIDENCE E2EF1_GAP row=P17 expected rat route
-            Error: P17 timed out
-            P17 refusal: fixture unavailable
-            DIAG P17 attempt=1
-            DIAG P17 attempt=2
-            DIAG P17 attempt=3
-            DIAG CS.rat expected loot from fixture
-            '''))
-
-
-class FailureSummaryTests(unittest.TestCase):
-    summary = load('failure_summary')
-
-    def test_rows_group_by_root_then_gap_then_evidence(self):
-        lines = [
-            'SEAM_EVIDENCE E2EF6_CHECK S16a release FAIL assertion-not-completed cause=precondition root=S16a/fixture-1-released',
-            'SEAM_EVIDENCE e2e_all scenario=S16a.full status=FAIL seconds=160.006 cause=precondition root=S16a/fixture-1-released',
-            'SEAM_EVIDENCE e2e_all scenario=C20a.full status=FAIL seconds=0 cause=blocked-by root=S16a/fixture-1-released',
-            'SEAM_EVIDENCE e2e_all scenario=C20b.full status=FAIL seconds=0 cause=blocked-by root=S16a/fixture-1-released',
-            'SEAM_EVIDENCE E2EF6_GAP C19a expected backpack for 01934f10-7c00-7000-8000-000000000001 password=x',
-            'SEAM_EVIDENCE e2e_all scenario=C19a.full status=FAIL seconds=6.766',
-            'SEAM_EVIDENCE E2EF6_GAP P16 rat route: transport I/O failed: see https://docs.rs/x#eof',
-            'SEAM_EVIDENCE E2EF1_GAP row=P17 rat route: transport I/O failed: see https://docs.rs/x#eof',
-            'SEAM_EVIDENCE e2e_all scenario=P16.full status=FAIL seconds=131.2',
-            'SEAM_EVIDENCE e2e_all scenario=P17.full status=FAIL seconds=12',
-            'SEAM_EVIDENCE e2e_all scenario=M01.full status=FAIL seconds=0 evidence=journey-aborted:apps/x.rs',
-            'SEAM_EVIDENCE e2e_all scenario=M01.turn-result status=PASS seconds=0.807',
-            'SEAM_EVIDENCE e2e_all scenario=W20a.full status=FAIL seconds=1',
-        ]
-        output = self.summary.summarize(lines)
-        self.assertEqual(output, [
-            'NODE_BOOT_ROOT_CAUSES failed_rows=8 roots=5',
-            'NODE_BOOT_ROOT_CAUSE root=S16a/fixture-1-released cause=precondition rows=3 blocked=2 first=S16a members=S16a,C20a,C20b',
-            'NODE_BOOT_ROOT_CAUSE gap="rat route: transport I/O failed: see <url>" cause=unclassified rows=2 blocked=0 first=P16 members=P16,P17',
-            'NODE_BOOT_ROOT_CAUSE gap="<redacted>" cause=unclassified rows=1 blocked=0 first=C19a members=C19a',
-            'NODE_BOOT_ROOT_CAUSE evidence=journey-aborted cause=unclassified rows=1 blocked=0 first=M01 members=M01',
-            'NODE_BOOT_ROOT_CAUSE no-cause-recorded cause=unclassified rows=1 blocked=0 first=W20a members=W20a',
-        ])
-
-    def test_output_is_bounded_and_appended_to_the_step_summary(self):
-        lines = [f'SEAM_EVIDENCE e2e_all scenario=R{index}.full status=FAIL seconds=1 cause=assertion root=R{index}/check'
-                 for index in range(30)]
-        with tempfile.TemporaryDirectory() as temp:
-            log = Path(temp, 'stage-seam_stages.log')
-            log.write_text('\n'.join(lines) + '\n')
-            summary = Path(temp, 'summary.md')
-            summary.write_text('existing\n')
-            result = subprocess.run(['python3', str(HERE / 'failure_summary.py'), str(log),
-                                     str(Path(temp, 'stage-missing.log')), '--summary', str(summary)],
-                                    capture_output=True, text=True, check=True)
-            output = result.stdout.splitlines()
-            self.assertEqual(len(output), 10)
-            self.assertEqual(output[0], 'NODE_BOOT_ROOT_CAUSES failed_rows=30 roots=30')
-            self.assertEqual(output[-1], 'NODE_BOOT_ROOT_CAUSE more_roots=22 rows=22')
-            self.assertTrue(summary.read_text().startswith('existing\n### Node boot failed rows by root cause'))
-        self.assertEqual(self.summary.summarize(['SEAM_EVIDENCE e2e_all scenario=A.full status=PASS']),
-                         ['NODE_BOOT_ROOT_CAUSES failed_rows=0'])
-
-    def test_run_sh_prints_the_summary_before_the_stage_table(self):
-        self.assertRegex(RUN_TEXT, r'failure_summary\.py" "\$WORK"/stage-\*\.log \\\n'
-                                   r'  \$\{GITHUB_STEP_SUMMARY:\+--summary "\$GITHUB_STEP_SUMMARY"\} \|\| true\n'
-                                   r'echo "NODE_BOOT_STAGES"')
-
-
-NODE_LOG = '''\
-oteryn-game-server ts=1000 level=info module=durability event=holder_window window_ms=10000 held_ms=4200 passes=12 refused=3
-oteryn-game-server ts=1000 level=info module=durability event=holder_usage caller=crates/a.rs:1:1 passes=2 held_ms=4000 refused=0
-DURABILITY_PASS_SLOW caller=crates/b.rs:33:14 held_ms=1822 deadline_exceeded=false
-oteryn-game-server ts=5000 level=info module=gameplay_transport event=transport_close trace=01a1c6d7-05b6-72ea outcome=admitted_then_logged_out served=true ms=3000
-oteryn-game-server ts=5100 level=warn module=gameplay_transport event=admission_refused code=12 account_id=01934f10-7c00-7000-8000-000000000001 error="secret text"
-oteryn-game-server ts=5200 level=info module=x event=unrelated value=1
-not a log line
-'''
-PG_ACTIVITY = '''\
-PG_ACTIVITY ts=2000 pid=140 user=nb_runtime state=idle_in_transaction wait=Client.ClientRead xact_start_ms=1500 xact_ms=500 state_ms=10 blocked_by=- query_id=1 query=LOCK TABLE a
-PG_ACTIVITY ts=4000 pid=140 user=nb_runtime state=active wait=Lock.relation xact_start_ms=1500 xact_ms=2500 state_ms=10 blocked_by=132 query_id=2 query=UPDATE a SET v=$1
-PG_ACTIVITY ts=4000 pid=150 user=nb_runtime state=active wait=-.- xact_start_ms=3600 xact_ms=400 state_ms=400 blocked_by=- query_id=- query=-
-PG_ACTIVITY_UNAVAILABLE ts=6000
-'''
-
-
-class TimelineTests(unittest.TestCase):
-    timeline = load('timeline')
-
-    def test_node_log_and_pg_samples_become_chrome_trace_events(self):
-        trace = self.timeline.convert(NODE_LOG.splitlines(), PG_ACTIVITY.splitlines())
-        events = trace['traceEvents']
-        by_name = {event['name']: event for event in events}
-        self.assertEqual(by_name['holder_window'], {'name': 'holder_window', 'ph': 'C', 'ts': 1_000_000,
-                                                    'pid': 1, 'args': {'held_ms': 4200, 'passes': 12, 'refused': 3}})
-        slow = by_name['durability_pass_slow crates/b.rs:33:14']
-        self.assertEqual((slow['ph'], slow['ts'], slow['dur'], slow['args']['approx_ts']),
-                         ('X', 1_000_000 - 1_822_000, 1_822_000, 'true'))
-        self.assertEqual(by_name['holder_usage crates/a.rs:1:1']['ph'], 'i')
-        close = by_name['connection admitted_then_logged_out']
-        self.assertEqual((close['ts'], close['dur'], close['tid']), (2_000_000, 3_000_000, 'connection 01a1c6d7'))
-        refused = by_name['admission_refused']
-        self.assertEqual((refused['tid'], refused['args']), ('admission', {'level': 'warn', 'module': 'gameplay_transport', 'code': '12'}))
-        self.assertNotIn('unrelated', by_name)
-        blocked = by_name['xact blocked']
-        self.assertEqual((blocked['tid'], blocked['ts'], blocked['dur']), ('postgres pid 140', 1_500_000, 2_500_000))
-        self.assertEqual(blocked['args']['waits'], 'Client.ClientRead Lock.relation')
-        self.assertEqual(blocked['args']['blocked_by'], '132')
-        self.assertEqual(blocked['args']['queries'], 'LOCK TABLE a | UPDATE a SET v=$1')
-        self.assertEqual(by_name['xact']['tid'], 'postgres pid 150')
-        self.assertEqual([event['ts'] for event in events], sorted(event['ts'] for event in events))
-        text = json.dumps(trace)
-        self.assertNotIn('01934f10', text)
-        self.assertNotIn('secret', text)
-
-    def test_command_line_writes_json(self):
-        with tempfile.TemporaryDirectory() as temp:
-            node = Path(temp, 'node.log')
-            node.write_text(NODE_LOG)
-            out = Path(temp, 'trace.json')
-            result = subprocess.run(['python3', str(HERE / 'timeline.py'), '--node-log', str(node), '--out', str(out)],
-                                    capture_output=True, text=True, check=True)
-            self.assertIn('NODE_BOOT_TIMELINE events=5', result.stdout)
-            self.assertEqual(len(json.loads(out.read_text())['traceEvents']), 5)
 
 
 if __name__ == '__main__':

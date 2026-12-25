@@ -9,9 +9,10 @@ use super::kill_reward_e2e_fixtures::scenario_thread;
 use super::paralyze_rune_fixtures::{
     assert_paralyzed, initialize_player, login_protection_decided_at, prepare_target_state,
 };
-use super::rune_use_bridge_fixtures::{Case, VICTIM};
+use super::rune_use_bridge_fixtures::{Case, VICTIM, set_expert_modes_when_ready};
 use super::srx3_native_source_cast_fixtures::NativeOwnerClock;
 use super::{Dependencies, TestResult, prepare_current_session, set_receipt_replay_generation};
+use crate::durability::DurabilityRoot;
 use crate::durability::pvp_live::login_protection_clock;
 
 use crate::durability::character_build::{
@@ -634,10 +635,7 @@ async fn drive(
     modes.modes.secure = false;
     modes.expert = oteryn_protocol_oteryn::pvp_expert::ExpertMode::RedFist;
     assert_eq!(
-        owner
-            .set_expert_fight_modes(actor, session, command_id, modes)
-            .await
-            .map_err(debug)?,
+        set_expert_modes_when_ready(owner, actor, session, command_id, modes).await?,
         oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok,
     );
     if case == Scenario::LostResult {
@@ -732,8 +730,16 @@ async fn drive(
     let clock = NativeOwnerClock::new(owner);
     let later = now + 1_000_000;
     clock.set(later);
-    let (target, target_session) =
-        readmit_target(owner, harness, admitted, target, target_session).await?;
+    // The caster's serving future and this driver share a task. Target admission
+    // needs its own holder identity to wait while a caster refresh holds the spell lane.
+    let (target, target_session) = DurabilityRoot::with_holder_owner(readmit_target(
+        owner,
+        harness,
+        admitted,
+        target,
+        target_session,
+    ))
+    .await?;
     assert_eq!(
         paralysis(owner, target, target_session, later)
             .await?

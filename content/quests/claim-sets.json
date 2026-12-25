@@ -104,6 +104,28 @@
       }
     }
   },
+  "oteryn:quest.berserk_potion_quest": {
+    "groups": [
+      [
+        "quest/u8_0/shardsof_ancient_winters/helheim"
+      ]
+    ],
+    "mint_only": true,
+    "required_progress": {
+      "oteryn:quest-progress/chosen-source/berserk_potion_quest/s2": 4
+    }
+  },
+  "oteryn:quest.berserker_treasure_quest": {
+    "groups": [
+      [
+        "quest/u6_4/berserker_treasure/rewards/white_pearls"
+      ]
+    ],
+    "mint_only": true,
+    "required_progress": {
+      "oteryn:quest-progress/berserker-treasure/kills": 6
+    }
+  },
   "oteryn:quest.black_knight_quest": {
     "groups": [
       [
@@ -112,7 +134,10 @@
       [
         "kv/blackknight2"
       ]
-    ]
+    ],
+    "required_progress": {
+      "oteryn:quest-progress/black-knight/kills": 1
+    }
   },
   "oteryn:quest.devil_helmet_quest": {
     "groups": [
@@ -209,6 +234,17 @@
       ]
     ]
   },
+  "oteryn:quest.frost_dragon_quest": {
+    "groups": [
+      [
+        "quest/u8_0/shardsof_ancient_winters/okolnir"
+      ]
+    ],
+    "mint_only": true,
+    "required_progress": {
+      "oteryn:quest-progress/chosen-source/frost_dragon_quest/s2": 1
+    }
+  },
   "oteryn:quest.ghoul_room_quest": {
     "groups": [
       [
@@ -288,6 +324,33 @@
       ]
     ]
   },
+  "oteryn:quest.minotaur_leather_quest": {
+    "groups": [
+      [
+        "kv/minotaurleatherquest"
+      ]
+    ],
+    "mint_only": true
+  },
+  "oteryn:quest.panpipe_quest": {
+    "groups": [
+      [
+        "kv/panpipe"
+      ]
+    ],
+    "mint_only": true
+  },
+  "oteryn:quest.skeleton_decoration_quest": {
+    "groups": [
+      [
+        "quest/u8_0/shardsof_ancient_winters/tyrsung"
+      ]
+    ],
+    "mint_only": true,
+    "required_progress": {
+      "oteryn:quest-progress/chosen-source/skeleton_decoration_quest/s2": 1
+    }
+  },
   "oteryn:quest.skull_of_ratha_quest": {
     "groups": [
       [
@@ -308,6 +371,58 @@
       ]
     ]
   },
+  "oteryn:quest.stealth_ring_quest": {
+    "groups": [
+      [
+        "kv/stealhring1"
+      ],
+      [
+        "kv/stealhring2"
+      ]
+    ],
+    "mint_only": true,
+    "finish": {
+      "minimum_tracks": {
+        "oteryn:quest-progress/authored/stealth-ring/stage": 2
+      }
+    }
+  },
+  "oteryn:quest.steel_helmet_quest": {
+    "groups": [
+      [
+        "kv/steelhelmet1"
+      ],
+      [
+        "kv/steelhelmet2"
+      ],
+      [
+        "kv/steelhelmet3"
+      ],
+      [
+        "kv/steelhelmet4"
+      ]
+    ],
+    "mint_only": true,
+    "finish": {
+      "minimum_tracks": {
+        "oteryn:quest-progress/authored/steel-helmet/stage": 2
+      }
+    }
+  },
+  "oteryn:quest.strong_potions_quest": {
+    "groups": [
+      [
+        "quest/u8_1/strong_potions/reward"
+      ]
+    ],
+    "mint_only": true,
+    "finish": {
+      "transition": "oteryn:quest-transition/quest/u8_1/strong_potions/reward/chest",
+      "minimum_tracks": {
+        "oteryn:quest-progress/authored/strong-potions/stage": 2
+      }
+    }
+  },
   "oteryn:quest.thais_lighthouse_quest": {
     "groups": [
       [
@@ -318,5 +433,19 @@
       ]
     ],
     "mint_only": true
+  },
+  "oteryn:quest.wedding_ring_quest": {
+    "groups": [
+      [
+        "kv/weddingring1"
+      ],
+      [
+        "kv/weddingring2"
+      ]
+    ],
+    "mint_only": true,
+    "required_progress": {
+      "oteryn:quest-progress/chosen-source/wedding_ring_quest/s2": 3
+    }
   }
 }

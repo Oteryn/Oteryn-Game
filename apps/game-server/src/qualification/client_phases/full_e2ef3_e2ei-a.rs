@@ -27,9 +27,50 @@ fn world(clients: &SeamClients<'_>) -> TestResult<&'static BundleWorld> {
 
 async fn return_to_town(client: &mut DevClientSession, world: &BundleWorld) -> TestResult<()> {
     let from = tile(client.world_spatial().actor_position)?;
-    let path = route_avoiding(world, from, |at| at == TOWN, route_available)
+    let path = route_to_temple(world, from, |at| at == TOWN)
         .ok_or_else(|| format!("no return route from {from:?} to {TOWN:?}"))?;
-    walk(client, world, &path).await
+    town_actions::walk_town_actions(client, world, &path).await?;
+    let arrived = tile(client.world_spatial().actor_position)?;
+    if arrived != TOWN {
+        return Err(format!("return from {from:?} reached {arrived:?}").into());
+    }
+    Ok(())
+}
+
+fn route_to_temple(
+    world: &BundleWorld,
+    from: TilePos,
+    goal: impl Fn(TilePos) -> bool,
+) -> Option<Vec<TownAction>> {
+    town_actions::town_action_route_avoiding(world, from, goal, true, |at| {
+        route_available(at) && at != full_e2ef3_e2ei_d::WOLF_BLOCKED_LANDING
+    })
+}
+
+#[test]
+fn qualification_e2ef3_can_return_from_lubo_to_the_temple() -> TestResult<()> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), String> {
+            let (world, _, _) = compiled_town_bundle().map_err(|error| error.to_string())?;
+            let vendor = TilePos {
+                x: 32488,
+                y: 32121,
+                floor: -7,
+            };
+            assert!(route_avoiding(&world, vendor, |at| at == TOWN, route_available).is_none());
+            let actions = route_to_temple(&world, vendor, |at| at == TOWN)
+                .ok_or("no authored route from Lubo's shop back to the temple")?;
+            assert!(
+                actions
+                    .iter()
+                    .any(|action| !matches!(action, TownAction::Step(_)))
+            );
+            Ok(())
+        })?
+        .join()
+        .map_err(|_| "Lubo return route check panicked")??;
+    Ok(())
 }
 
 pub(super) async fn relogin_starter(
@@ -42,7 +83,7 @@ pub(super) async fn relogin_starter(
     // Quentin wanders up to two tiles from (32368, 32240, 7), which includes the
     // entry cell. Fresh admission requires the recorded cell to remain free after
     // logout, so use the north side of the temple beyond his wander radius.
-    let path = route(world, from, |at| {
+    let path = route_to_temple(world, from, |at| {
         at.y < TOWN.y
             && at.floor == TOWN.floor
             && at.x.abs_diff(TOWN.x).max(at.y.abs_diff(TOWN.y)) <= 3
@@ -57,14 +98,14 @@ pub(super) async fn relogin_starter(
             })
     })
     .ok_or("E2EF3 no unoccupied non-entry relog cell in the temple PZ")?;
-    walk(client, world, &path).await?;
+    town_actions::walk_town_actions(client, world, &path).await?;
     relogin(client, clients).await
 }
 
 async fn relogin(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult<()> {
     let session = client.join_snapshot().game_session_id;
     let position = client.world_spatial().actor_position;
-    let (result, logout, attempts, busy_timed_out) = logout_retrying_busy(client).await?;
+    let (result, logout, attempts, busy_timed_out) = logout_once(client).await?;
     if result != Some(LogoutResult::Accepted) {
         return Err(format!(
             "logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}"
@@ -222,12 +263,7 @@ async fn open_container(
     client: &mut DevClientSession,
     handle: ItemHandle,
 ) -> TestResult<tree::ContainerView> {
-    let result = client.use_item(handle).await?;
-    if result.status != CommandStatus::Accepted
-        || result.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
-    {
-        return Err(format!("container USE observed={result:?}").into());
-    }
+    request_container_open(client, handle).await?;
     await_projection(client, |client| {
         Ok(client
             .session_mut()
@@ -344,7 +380,7 @@ async fn ground_round_trip(client: &mut DevClientSession, rope: NonZeroU32) -> T
 async fn inventory_journey(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     step: &mut &'static str,
 ) -> TestResult<()> {
     let index = provisioning::item_index()?;
@@ -508,6 +544,7 @@ async fn inventory_journey(
 async fn inspect_instance(
     client: &mut DevClientSession,
     item: ItemEntry,
+    which: &str,
 ) -> TestResult<inspect::InspectedItem> {
     let payload = inspect::encode_request(inspect::Request::Item(item.handle))
         .map_err(|error| format!("inspection request: {error:?}"))?;
@@ -522,17 +559,24 @@ async fn inspect_instance(
     let reply = inspect::decode_reply(&response.payload)
         .map_err(|error| format!("inspection reply: {error:?}"))?;
     if response.status != CommandStatus::Accepted || reply.status != 1 || reply.items.len() != 1 {
-        return Err(format!("instance inspection observed={reply:?}").into());
+        return Err(format!(
+            "{which} instance inspection status={:?} reply-status={} observed={reply:?}",
+            response.status, reply.status
+        )
+        .into());
     }
     let observed = reply
         .items
         .into_iter()
         .next()
-        .ok_or("missing inspection item")?;
+        .ok_or_else(|| format!("{which} instance inspection item missing"))?;
     if observed.definition_ref != item.item_definition_ref.get()
         || observed.count != item.count.get()
     {
-        return Err(format!("expected inspected identity={item:?}; observed={observed:?}").into());
+        return Err(format!(
+            "{which} instance inspection expected identity={item:?}; observed={observed:?}"
+        )
+        .into());
     }
     Ok(observed)
 }
@@ -540,33 +584,61 @@ async fn inspect_instance(
 async fn imbuement_journey(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     step: &mut &'static str,
 ) -> TestResult<()> {
     let index = provisioning::item_index()?;
-    // Check the physical shrine route before asking the starter to gather loot and gold.
+    // Confirm the authored shrine route before provisioning conversion inputs.
     full_e2ef7::shrine(client, world).await?;
-    *step = "obtain-basic-strike-materials";
+    *step = "seed-basic-strike-materials";
+    character_prep::declare_seeded(
+        "I16",
+        "protective-charms-sword-and-crystal-coin",
+        "Basic Strike conversion and persistence",
+    );
     let recipe = oteryn_gameplay_items::imbuement::imbuement_recipe(1, 1)
         .ok_or("Basic Strike recipe absent")?;
-    for &(item, count) in recipe.materials {
-        full_e2ef7::acquire(client, world, &index, item, count)
-            .await
-            .map_err(|error| format!(
-                "Basic Strike requires {count} Protective Charms ({item}) and {} gold; ordinary acquisition observed {error}; the town crop has no Imbuement Assistant placement and one Valkyrie spawn (32286,32121,7) with a 90000ms respawn and a 30974ppm one-charm drop",
-                recipe.apply_gold,
-            ))?;
+    let mut required = recipe
+        .materials
+        .iter()
+        .map(|&(key, count)| Ok((character_prep::item_id(key)?, count)))
+        .collect::<TestResult<Vec<_>>>()?;
+    let sword = provisioning::item_reference(&index, 3264)?;
+    if !entries(client)?
+        .iter()
+        .any(|item| item.item_definition_ref == sword)
+    {
+        required.push((3264, 1));
     }
-    *step = "obtain-sword-and-fee";
-    let sword = full_e2ef7::acquire(client, world, &index, "oteryn:item.tibia.i3264", 1).await?;
+    // The fee is far above what rats drop within the hunt budget.
+    required.push((3043, u32::try_from(recipe.apply_gold.div_ceil(10_000))?));
+    character_prep::grant_items(client, &required).await?;
+    relogin_starter(client, clients).await?;
+    *step = "seed-shrine-knowledge";
+    character_prep::declare_seeded(
+        "I16",
+        "forgotten-knowledge-tomes",
+        "every shrine imbuement needs the quest tomes",
+    );
+    harness_support::asserted_logout(client, clients.url).await?;
+    character_prep::seed_quest_track(
+        clients,
+        1,
+        "oteryn:quest.forgotten_knowledge_quest",
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/tomes",
+        1,
+    )
+    .await?;
+    *client = connect_world(clients, 0x79).await?;
+    *step = "check-imbuement-fee";
     full_e2ef7::earn_gold(client, world, recipe.apply_gold).await?;
     *step = "inspect-applied-imbuement";
     full_e2ef7::shrine(client, world).await?;
     assert_counts(entries(client)?, sword, &[1])?;
     let target = matching(entries(client)?, sword)?;
-    let before = inspect_instance(client, target).await?;
+    let before = inspect_instance(client, target, "before").await?;
     full_e2ef7::apply_imbue(client, sword, 1, 1).await?;
-    let applied = inspect_instance(client, target).await?;
+    let applied = inspect_instance(client, target, "applied").await?;
 
     *step = "assert-family-tier-time-and-weight";
     let weight = ("Weight".to_owned(), "35.00 oz".to_owned());
@@ -582,7 +654,7 @@ async fn imbuement_journey(
     relogin_starter(client, clients).await?;
     assert_counts(entries(client)?, sword, &[1])?;
     let target = matching(entries(client)?, sword)?;
-    let reloaded = inspect_instance(client, target).await?;
+    let reloaded = inspect_instance(client, target, "reloaded").await?;
     if reloaded != applied {
         return Err(
             format!("imbuement inspection expected={applied:?}; observed={reloaded:?}").into(),

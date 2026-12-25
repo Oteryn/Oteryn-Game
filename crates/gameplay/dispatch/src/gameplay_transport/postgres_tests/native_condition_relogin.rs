@@ -1,8 +1,10 @@
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
 use super::*;
 use crate::durability::item_use::ItemUseError;
+use crate::gameplay_transport::TerminalRelease;
 use crate::gameplay_transport::connection::{
-    ConnectionIdentifiers, FirstEntryOutcome, LogoutReply,
+    ConnectionIdentifiers, FirstEntryOutcome, FreshAdmissionAuthority, GraceExpiryResult,
+    LogoutReply,
 };
 use crate::gameplay_transport::paced_movement::underwater_drown::{
     DROWN_DEFINITION_KEY, DROWN_SOURCE, drown_definition,
@@ -13,6 +15,7 @@ use oteryn_gameplay_entities::{ActorConditionTransition, ConditionSource};
 use oteryn_gameplay_foundation::foundation::condition::{
     ApplicationFacts, ConditionDefinition, ConditionSourceKind, TickFacts, TickKind,
 };
+use oteryn_protocol_oteryn::logout::LogoutResult;
 use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
 use std::time::Duration;
 
@@ -20,13 +23,14 @@ use std::time::Duration;
 const REGENERATION: ConflictKey = ConflictKey::Recovery;
 const DURATION_US: u64 = 60_000_000;
 const FIRST_TICK_US: u64 = 2_000_000;
+const PVE_OFFLINE_MS: u32 = 15_000;
 
 #[test]
 fn native_finite_condition_postgres_relogin_preserves_remaining_ticks() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    on_thread(admin, false)
+    on_thread(admin, Case::Condition)
 }
 
 #[test]
@@ -34,10 +38,57 @@ fn native_condition_postgres_terminal_save_excludes_environment_and_stale_lease(
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    on_thread(admin, true)
+    on_thread(admin, Case::Environment)
 }
 
-fn on_thread(admin: String, with_environment: bool) -> TestResult {
+#[test]
+fn pve_logout_block_survives_fresh_admission_until_original_deadline_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    on_thread(admin, Case::PveLogout)
+}
+
+#[test]
+fn spell_cooldowns_postgres_relogin_keep_remaining_time_and_drop_expired() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    on_thread(admin, Case::Cooldowns)
+}
+
+#[test]
+fn g05_single_cleanup_logout_retries_late_condition_holder_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    on_thread(admin, Case::G05Cleanup)
+}
+
+#[test]
+fn c20c_first_logout_retries_late_monk_fence_checkout_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    on_thread(admin, Case::C20cFirstLogout)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Case {
+    Weeping,
+    WeepingOtherContent,
+    Condition,
+    Environment,
+    PveLogout,
+    Cooldowns,
+    G05Cleanup,
+    C20cFirstLogout,
+}
+
+const SPELL_COOLDOWN_US: u64 = 60_000_000;
+const GROUP_COOLDOWN_US: u64 = 10_000_000;
+
+fn on_thread(admin: String, case: Case) -> TestResult {
     std::thread::Builder::new()
         .stack_size(256 << 20)
         .spawn(move || {
@@ -50,7 +101,7 @@ fn on_thread(admin: String, with_environment: bool) -> TestResult {
                     false,
                 ))?;
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    rt.block_on(scenario(&h, with_environment))
+                    rt.block_on(scenario(&h, case))
                 }));
                 let cleanup = rt.block_on(h.cleanup());
                 match result {
@@ -79,7 +130,27 @@ impl ConnectionIdentifiers for FreshIds {
     }
 }
 
-async fn scenario(h: &Harness, with_environment: bool) -> TestResult {
+#[test]
+fn weeping_outfit_postgres_relogin_preserves_its_remaining_protection() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    on_thread(admin, Case::Weeping)
+}
+
+#[test]
+fn weeping_outfit_postgres_relogin_under_other_content_drops_only_the_look() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    on_thread(admin, Case::WeepingOtherContent)
+}
+
+const WEEPING_OUTFIT: &str = "srx3:soul-war:weeping-outfit";
+
+async fn scenario(h: &Harness, case: Case) -> TestResult {
+    let with_weeping = matches!(case, Case::Weeping | Case::WeepingOtherContent);
+    let with_environment = case == Case::Environment;
     let recovery = RecoverySource::start(h).await?;
     prepare_owned_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -130,14 +201,72 @@ async fn scenario(h: &Harness, with_environment: bool) -> TestResult {
             )
             .ok_or("fixture spell state")?;
     }
-    let applied_at = install_conditions(&owner, &deps, with_environment).await?;
+    let cooled_spell = deps
+        .spells
+        .spells
+        .first()
+        .ok_or("fixture spell")?
+        .key
+        .clone();
+    if case == Case::Cooldowns {
+        use oteryn_simulation_determinism::SemanticTimeMicros as T;
+        let runtime = deps.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        let state = states
+            .get_mut(&runtime, deps.actor, session)
+            .ok_or("fixture cooldown state")?;
+        let now = owner.owner_now().get();
+        state.cooldowns.spells.insert(
+            cooled_spell.clone(),
+            T::from_micros(now + SPELL_COOLDOWN_US),
+        );
+        state
+            .cooldowns
+            .groups
+            .insert("healing".into(), T::from_micros(now + GROUP_COOLDOWN_US));
+        state.cooldowns.groups.insert(
+            oteryn_gameplay_spell_rules::cast::STAIRHOP_COOLDOWN_KEY.into(),
+            T::from_micros(now + SPELL_COOLDOWN_US),
+        );
+    }
+    let applied_at = install_conditions(&owner, &deps, with_environment, with_weeping).await?;
+    if case == Case::PveLogout {
+        let runtime = owner.runtime.lock().await;
+        owner.states.attack.lock().await.record_hit_taken(
+            &runtime,
+            deps.actor,
+            session,
+            owner.owner_now(),
+        );
+    }
     owner.clock_origin -= Duration::from_millis(750);
     let _clock = owner.freeze_owner_clock_for_test();
     let elapsed_at_save = owner.owner_now().get() - applied_at;
-    assert_eq!(
-        owner.logout_session(admitted).await,
-        LogoutReply::Result(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    );
+    if case == Case::C20cFirstLogout {
+        return logout_with_late_contention(h, &owner, admitted, case).await;
+    }
+    let original_retry = if case == Case::PveLogout {
+        let LogoutReply::Result(LogoutResult::InFight { retry_after_ms }) =
+            owner.logout_session(admitted).await
+        else {
+            return Err("the PvE hit must refuse logout".into());
+        };
+        // A force-disconnect retires the old actor while its deadline is live.
+        let transport = admitted.controller.ok_or("original transport")?.transport;
+        assert_eq!(
+            owner
+                .release_terminal(admitted, TerminalRelease::StaffKick(transport))
+                .await,
+            GraceExpiryResult::Released
+        );
+        Some(retry_after_ms)
+    } else {
+        assert_eq!(
+            owner.logout_session(admitted).await,
+            LogoutReply::Result(LogoutResult::Accepted)
+        );
+        None
+    };
     let saved = h
         .root
         .read_character_conditions(&authority, old_fence.character_id)
@@ -157,11 +286,53 @@ async fn scenario(h: &Harness, with_environment: bool) -> TestResult {
     }
     assert_eq!(
         rows.len(),
-        1,
+        1 + usize::from(with_weeping),
         "terminal release saves the eligible native condition"
     );
-    let ends_in = rows[0]["ends_at"].as_u64().ok_or("remaining duration")?;
+    let ends_in = rows
+        .iter()
+        .find(|row| row["definition"]["key"] == "fixture:c08.native.regeneration")
+        .ok_or("saved regeneration")?["ends_at"]
+        .as_u64()
+        .ok_or("remaining duration")?;
     assert_eq!(ends_in, DURATION_US - elapsed_at_save);
+
+    if case == Case::Cooldowns {
+        let keys: Vec<&str> = saved
+            .spell_cooldowns
+            .iter()
+            .map(|(key, _)| key.as_str())
+            .collect();
+        let spell_key = format!("spell:{cooled_spell}");
+        assert_eq!(
+            keys,
+            ["group:healing", spell_key.as_str()],
+            "logout saves the live spell and group deadlines, never the stair-hop guard"
+        );
+    }
+    if original_retry.is_some() || case == Case::Cooldowns {
+        // Age the durable checkpoint without sleeping or changing actor clocks.
+        let aged = sqlx::query(
+            "UPDATE game_character_condition_snapshots SET saved_at = saved_at - $2 * interval '1 millisecond' \
+             WHERE character_id = encode($1,'hex')::uuid",
+        )
+        .bind(old_fence.character_id.as_bytes().as_slice())
+        .bind(i64::from(PVE_OFFLINE_MS))
+        .execute(&h.pool)
+        .await?;
+        assert_eq!(aged.rows_affected(), 1);
+    }
+    if case == Case::WeepingOtherContent {
+        let released = sqlx::query(
+            "UPDATE game_character_condition_snapshots SET content_digest = $2 \
+             WHERE character_id = encode($1,'hex')::uuid AND content_digest <> $2",
+        )
+        .bind(old_fence.character_id.as_bytes().as_slice())
+        .bind([0xa5_u8; 32].as_slice())
+        .execute(&h.pool)
+        .await?;
+        assert_eq!(released.rows_affected(), 1);
+    }
 
     let fresh_deps = Dependencies::new()?;
     let mut fresh_owner = fresh_deps.owner(h, &authority);
@@ -198,6 +369,85 @@ async fn scenario(h: &Harness, with_environment: bool) -> TestResult {
     );
     let fresh_fence = fresh.item_fence.ok_or("fresh lease fence")?;
     assert!(fresh_fence.character_lease_generation > saved.lease_generation);
+    if case == Case::G05Cleanup {
+        return logout_with_late_contention(h, &fresh_owner, fresh, case).await;
+    }
+    if let Some(original_retry) = original_retry {
+        let actor = fresh.runtime_actor.ok_or("fresh actor")?;
+        assert!(
+            fresh_owner
+                .observe_combat_state(actor, fresh.game_session_id)
+                .await
+                .ok_or("combat snapshot")?
+                .in_fight,
+            "the first combat snapshot on a fresh transport must show the retained PvE block"
+        );
+        let LogoutReply::Result(LogoutResult::InFight { retry_after_ms }) =
+            fresh_owner.logout_session(fresh).await
+        else {
+            return Err(
+                "the original PvE deadline must refuse logout after fresh admission".into(),
+            );
+        };
+        assert!(
+            retry_after_ms > 0 && retry_after_ms <= original_retry - PVE_OFFLINE_MS,
+            "the restored block must subtract the time spent offline"
+        );
+        let attack = fresh_owner.states.attack.lock().await;
+        let deadline = attack
+            .in_fight_until(actor, fresh.game_session_id, fresh_owner.owner_now())
+            .ok_or("restored PvE deadline")?;
+        drop(attack);
+        fresh_owner
+            .states
+            .test_owner_time
+            .store(deadline.get(), std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(
+            fresh_owner.logout_session(fresh).await,
+            LogoutReply::Result(LogoutResult::InFight { retry_after_ms: 1 })
+        );
+        fresh_owner
+            .states
+            .test_owner_time
+            .store(deadline.get() + 1, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(
+            fresh_owner.logout_session(fresh).await,
+            LogoutReply::Result(LogoutResult::Accepted)
+        );
+        return Ok(());
+    }
+    if case == Case::Cooldowns {
+        let runtime = fresh_deps.runtime.lock().await;
+        let states = fresh_owner.states.spell_states.lock().await;
+        let state = states
+            .get(
+                &runtime,
+                fresh.runtime_actor.ok_or("fresh actor")?,
+                fresh.game_session_id,
+            )
+            .ok_or("fresh spell state")?;
+        let now = fresh_owner.owner_now().get();
+        assert!(
+            state.cooldowns.groups.is_empty(),
+            "a group cooldown shorter than the offline time has expired: {:?}",
+            state.cooldowns.groups
+        );
+        let left = state
+            .cooldowns
+            .spell_ready_at(&cooled_spell)
+            .ok_or("the spell cooldown must survive relog")?
+            .get()
+            .checked_sub(now)
+            .ok_or("restored spell cooldown is still active")?;
+        let offline_us = u64::from(PVE_OFFLINE_MS) * 1000;
+        assert!(
+            left > 0 && left <= SPELL_COOLDOWN_US - offline_us,
+            "the restored deadline subtracts the time spent offline: {left}"
+        );
+        assert_eq!(state.cooldowns.spells.len(), 1);
+        eprintln!("SPELL_COOLDOWNS_RELOGIN POSTGRES_CASE_COMPLETED left_us={left}");
+        return Ok(());
+    }
     let restored = {
         let runtime = fresh_deps.runtime.lock().await;
         let states = fresh_owner.states.spell_states.lock().await;
@@ -211,6 +461,60 @@ async fn scenario(h: &Harness, with_environment: bool) -> TestResult {
             .owned_conditions()
             .clone()
     };
+    if case == Case::WeepingOtherContent {
+        assert!(
+            restored.get(ConflictKey::Outfit).is_none(),
+            "a look saved under other content ends"
+        );
+        verify_restored_phase(restored, ends_in)?;
+        assert_eq!(
+            fresh_owner.logout_session(fresh).await,
+            LogoutReply::Result(LogoutResult::Accepted)
+        );
+        let healed = h
+            .root
+            .read_character_conditions(&authority, old_fence.character_id)
+            .await
+            .map_err(debug)?
+            .ok_or("snapshot after the healed login")?;
+        assert_eq!(
+            healed.lease_generation,
+            fresh_fence.character_lease_generation
+        );
+        assert_eq!(
+            healed.content_digest,
+            fresh_deps
+                .runtime
+                .lock()
+                .await
+                .content_pin()
+                .server_artifact_digest()
+        );
+        let rows = healed.conditions["conditions"]
+            .as_array()
+            .ok_or("healed conditions")?;
+        let saves = |key: &str| rows.iter().any(|row| row["definition"]["key"] == key);
+        assert!(saves("fixture:c08.native.regeneration"));
+        assert!(!saves(WEEPING_OUTFIT));
+        eprintln!("CONDITION_OTHER_CONTENT POSTGRES_CASE_COMPLETED");
+        return Ok(());
+    }
+    if with_weeping {
+        let outfit = restored
+            .get(ConflictKey::Outfit)
+            .ok_or("restored Weeping outfit")?;
+        assert_eq!(outfit.definition().key(), WEEPING_OUTFIT);
+        assert_eq!(restored.outfit_at(outfit.started_at()), Some(286));
+        assert!(outfit.provenance().is_unattributed());
+        let remaining = 14_000_000 - elapsed_at_save;
+        let expires = outfit.started_at() + remaining;
+        assert!(
+            restored
+                .active_at(ConflictKey::Outfit, expires - 1)
+                .is_some()
+        );
+        assert!(restored.active_at(ConflictKey::Outfit, expires).is_none());
+    }
     verify_restored_phase(restored, ends_in)?;
 
     if with_environment {
@@ -237,10 +541,7 @@ async fn scenario(h: &Harness, with_environment: bool) -> TestResult {
                 }
             })
             .await?;
-        assert!(matches!(
-            stale_save,
-            Err(ItemUseError::AuthorityRejected)
-        ));
+        assert!(matches!(stale_save, Err(ItemUseError::AuthorityRejected)));
         let current = h
             .root
             .read_character_conditions(&authority, old_fence.character_id)
@@ -253,10 +554,43 @@ async fn scenario(h: &Harness, with_environment: bool) -> TestResult {
     Ok(())
 }
 
+async fn logout_with_late_contention(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    case: Case,
+) -> TestResult {
+    use crate::gameplay_transport::composed_admission::{
+        CONDITION_RELEASE_PROBE, HolderCheckoutProbe, MONK_RELEASE_PROBE,
+    };
+    let stage = if case == Case::G05Cleanup {
+        &CONDITION_RELEASE_PROBE
+    } else {
+        &MONK_RELEASE_PROBE
+    };
+    let probe = std::sync::Arc::new(HolderCheckoutProbe::default());
+    let release = stage.scope(
+        std::cell::Cell::new(Some(probe.clone())),
+        owner.logout_command(admitted, 1),
+    );
+    let (reply, contention) = tokio::time::timeout(Duration::from_secs(15), async {
+        tokio::join!(release, probe.contend_until_waiting(&h.root))
+    }).await?;
+    contention?;
+    assert_eq!(reply, LogoutReply::Result(LogoutResult::Accepted));
+    assert_eq!(
+        FreshAdmissionStore::from_root(h.root.clone())
+            .current_session(admitted.game_session_id).await?.session_state(),
+        crate::foundation::GameSessionState::Terminal,
+    );
+    Ok(())
+}
+
 async fn install_conditions(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     deps: &Dependencies,
     with_environment: bool,
+    with_weeping: bool,
 ) -> TestResult<u64> {
     let session = deps.admitted.game_session_id;
     let mut runtime = deps.runtime.lock().await;
@@ -327,6 +661,31 @@ async fn install_conditions(
         .map_err(debug)?;
         state
             .apply_batch_conditions(&before, &next)
+            .map_err(debug)?;
+    }
+    if with_weeping {
+        let mut states = owner.states.spell_states.try_lock().map_err(debug)?;
+        let player = states
+            .get_mut(&runtime, deps.actor, session)
+            .ok_or("source spell state")?;
+        let definition = ConditionDefinition::new(
+            WEEPING_OUTFIT,
+            1,
+            ConditionValues::Outfit {
+                look_type: 286,
+                duration_ms: 14_000,
+            },
+        )
+        .ok_or("Weeping outfit definition")?;
+        player
+            .conditions
+            .apply(
+                &definition,
+                Some("source:weeping-soul-step".into()),
+                ConditionSourceKind::Field,
+                &[],
+                &facts,
+            )
             .map_err(debug)?;
     }
     Ok(now.get())

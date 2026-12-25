@@ -330,6 +330,58 @@ fn transient_capacity_is_two_active_and_eight_queued() -> Result<(), Box<dyn std
     queued[1].try_activate()?;
     Ok(())
 }
+#[test]
+fn admission_capacity_is_thirty_two_active_and_two_hundred_queued()
+-> Result<(), Box<dyn std::error::Error>> {
+    let capacity = TransientCapacity::admission();
+    let mut permits = (0..200)
+        .map(|_| capacity.try_queue())
+        .collect::<Result<Vec<_>, _>>()?;
+    assert!(capacity.try_queue().is_err());
+    for permit in &mut permits[..32] {
+        permit.try_activate()?;
+    }
+    assert!(permits[32].try_activate().is_err());
+    // An active request left the queue; one that never became active leaves it on drop.
+    let refill = (0..32)
+        .map(|_| capacity.try_queue())
+        .collect::<Result<Vec<_>, _>>()?;
+    assert!(capacity.try_queue().is_err());
+    drop(refill);
+    assert!(capacity.try_queue().is_ok());
+    Ok(())
+}
+#[test]
+fn a_free_slot_goes_to_the_request_that_waited_longest() -> Result<(), Box<dyn std::error::Error>> {
+    runtime()?.block_on(async {
+        let capacity = TransientCapacity::new();
+        let (mut first, mut second) = (capacity.try_queue()?, capacity.try_queue()?);
+        first.try_activate()?;
+        second.try_activate()?;
+        let (mut waiting, mut late) = (capacity.try_queue()?, capacity.try_queue()?);
+        {
+            let mut wait = std::pin::pin!(waiting.activate());
+            let pending = std::future::poll_fn(|context| {
+                std::task::Poll::Ready(wait.as_mut().poll(context).is_pending())
+            })
+            .await;
+            assert!(pending);
+            drop(first);
+            // The slot already belongs to the waiting request.
+            assert!(late.try_activate().is_err());
+            wait.await?;
+        }
+        // Without a free slot the wait ends with the queue wait.
+        let started = std::time::Instant::now();
+        assert!(matches!(
+            late.activate().await,
+            Err(native_admission_source::SourceError::Unavailable)
+        ));
+        assert!(started.elapsed() <= std::time::Duration::from_millis(1_500));
+        drop(waiting);
+        Ok::<(), Box<dyn std::error::Error>>(())
+    })
+}
 fn descriptor(port: u16) -> Result<ProducerDescriptor, Box<dyn std::error::Error>> {
     Ok(ProducerDescriptor::new(
         "platform-test".into(),
@@ -347,8 +399,12 @@ fn controlled_producer_proves_tls13_mtls_and_four_operations()
     runtime()?.block_on(async {
         let mut roots = RootCertStore::empty();
         roots.add(CertificateDer::from(CA.to_vec()))?;
-        let verifier = rustls::server::WebPkiClientVerifier::builder(Arc::new(roots)).build()?;
         let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+            Arc::new(roots),
+            provider.clone(),
+        )
+        .build()?;
         let config = rustls::ServerConfig::builder_with_provider(provider)
             .with_protocol_versions(&[&rustls::version::TLS13])?
             .with_client_cert_verifier(verifier)
@@ -406,6 +462,7 @@ fn controlled_producer_proves_tls13_mtls_and_four_operations()
                     | Operation::PurchaseStoreOfferV1
                     | Operation::ReadStoreBalanceV1
                     | Operation::ListStoreOperationStatesV1
+                    | Operation::StorePreyV2(_)
                     | Operation::ReadStoreHistoryPageV1
                     | Operation::PublishWorldHighscoresV1
                     | Operation::PublishCharacterProfileV1
@@ -507,6 +564,7 @@ fn controlled_producer_proves_tls13_mtls_and_four_operations()
                 | Operation::PurchaseStoreOfferV1
                 | Operation::ReadStoreBalanceV1
                 | Operation::ListStoreOperationStatesV1
+                | Operation::StorePreyV2(_)
                 | Operation::ReadStoreHistoryPageV1
                 | Operation::PublishWorldHighscoresV1
                 | Operation::PublishCharacterProfileV1

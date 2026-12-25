@@ -295,6 +295,7 @@ pub struct PreparedMagnitudeOwner {
     // is minted only after finish_inner applied the real target's source block stage.
     player_block_shielding: Vec<(ExactActorRef, u32)>,
     finished_player_damage: Vec<(ExactActorRef, i64)>,
+    resisted_pve_hit: bool,
     damage_components: Vec<DamageComponents>,
 }
 
@@ -304,6 +305,7 @@ pub struct PreparedMagnitudeOwner {
 pub struct StrikeCastModifiers {
     source_bonus: u32,
     damage_percent: u32,
+    wheel_flat_damage: Option<i32>,
     base_damage_augments:
         Vec<oteryn_gameplay_content::content::item_spell_augments::ItemSpellAugment>,
 }
@@ -316,20 +318,21 @@ impl StrikeCastModifiers {
         canonical_hex: ConditionBuffDelta,
     ) -> Result<Self, Error> {
         let a = attributes.resolved_for_policy();
+        let now = now_ms.checked_mul(1000).ok_or(Error::InvalidCondition)?;
         let damage_percent = u32::try_from(
             caster
                 .conditions
-                .damage_dealt_percent_with_hex_at(
-                    now_ms.checked_mul(1000).ok_or(Error::InvalidCondition)?,
-                    canonical_hex,
-                )
+                .damage_dealt_percent_with_hex_at(now, canonical_hex)
                 .ok_or(Error::InvalidCondition)?,
         )
-        .map_err(|_| Error::InvalidMagnitude)?;
+        .map_err(|_| Error::InvalidMagnitude)?
+        .checked_add(caster.divine_empowerment_percent(attributes.binding.actor, now))
+        .ok_or(Error::InvalidMagnitude)?;
         Ok(Self {
             // Crystal's delayed Combat reads current gem and Focus bonuses.
             source_bonus: needed(a.source_damage_multiplier_percent)?,
             damage_percent,
+            wheel_flat_damage: a.wheel_flat_damage,
             base_damage_augments: a.item_augments.iter().filter(|augment| {
                 augment.spell.eq_ignore_ascii_case(spell_name)
                     && augment.kind == oteryn_gameplay_content::content::item_spell_augments::ItemSpellAugmentKind::BaseDamage
@@ -344,6 +347,20 @@ fn invalid<T>() -> Result<T, Error> {
 fn needed<T: Copy>(value: Option<T>) -> Result<T, Error> {
     value.ok_or(Error::InvalidBatch)
 }
+fn apply_base_bonus(value: i64, bps: u32) -> Result<i64, Error> {
+    value
+        .checked_add(signed_truncate(value as f64 * f64::from(bps) / 10_000.0)?)
+        .ok_or(Error::InvalidMagnitude)
+}
+
+#[test]
+fn c12_item_base_damage_bonus_truncates_before_extensions() -> Result<(), Error> {
+    assert_eq!(apply_base_bonus(37, 1_000)?, 40);
+    assert_eq!(apply_base_bonus(6, 800)?, 6);
+    assert_eq!(apply_base_bonus(50, 800)?, 54);
+    Ok(())
+}
+
 fn signed_truncate(value: f64) -> Result<i64, Error> {
     if !value.is_finite() || value < i32::MIN as f64 || value > i32::MAX as f64 {
         return Err(Error::InvalidMagnitude);
@@ -436,6 +453,18 @@ fn condition_attributes(
         .attributes_at(now_ms.checked_mul(1000).ok_or(Error::InvalidCondition)?))
 }
 
+#[cfg(feature = "qualification-cast-evidence")]
+#[derive(Debug, Clone, Copy)]
+pub struct BaseDamageEvidence {
+    /// The element of the hit; an elemental bond replaces the authored one.
+    pub element: &'static str,
+    pub before: i64,
+    pub after: i64,
+    pub critical: bool,
+    pub augment_bps: u32,
+    pub armor_blocked: i64,
+}
+
 /// Qualified components at the block and final HP stages of a hit.
 #[derive(Debug, Clone, Copy)]
 pub struct DamageComponents {
@@ -456,6 +485,11 @@ impl DamageComponents {
         self.finish.post_block
     }
 
+    #[cfg(feature = "qualification-cast-evidence")]
+    pub fn base_damage_evidence(self) -> Option<(u16, BaseDamageEvidence)> {
+        Some((self.effect_ordinal?, self.finish.base_damage?))
+    }
+
     pub fn matches_effect(self, target: ExactActorRef, ordinal: u16, total: i64) -> bool {
         self.target == target
             && self
@@ -470,6 +504,8 @@ struct DamageFinish {
     post_block: [i64; 2],
     health: u64,
     side_percent: Option<u32>,
+    #[cfg(feature = "qualification-cast-evidence")]
+    base_damage: Option<BaseDamageEvidence>,
 }
 
 /// PREY-0 §7 rounds each damage contribution up. The Talisman
@@ -664,7 +700,14 @@ impl PreparedMagnitudeOwner {
                 )
                 .ok_or(Error::InvalidCondition)?,
         )
-        .map_err(|_| Error::InvalidMagnitude)
+        .ok()
+        .and_then(|percent| {
+            percent.checked_add(self.caster.divine_empowerment_percent(
+                self.attributes.binding.actor,
+                self.now_ms.saturating_mul(1000),
+            ))
+        })
+        .ok_or(Error::InvalidMagnitude)
     }
     /// Retain the damage buffs sampled when the strike was planted.
     /// `attributes` and `caster` remain intact for commit-time owner validation.
@@ -672,8 +715,7 @@ impl PreparedMagnitudeOwner {
         self.selected_item_augments.retain(|augment| augment.kind != oteryn_gameplay_content::content::item_spell_augments::ItemSpellAugmentKind::BaseDamage);
         self.selected_item_augments
             .extend(snapshot.base_damage_augments.iter().cloned());
-        // Wheel flat belongs to the current Combat after target block,
-        // alongside its current gem/Focus modifiers.
+        self.resolved_attributes.wheel_flat_damage = snapshot.wheel_flat_damage;
         self.resolved_attributes.source_damage_multiplier_percent = Some(snapshot.source_bonus);
         self.delayed_damage_percent = Some(snapshot.damage_percent);
         Ok(())
@@ -1096,6 +1138,7 @@ impl PreparedMagnitudeOwner {
             wheel_masterless,
             player_block_shielding,
             finished_player_damage: Vec::new(),
+            resisted_pve_hit: false,
             damage_components: Vec::new(),
         })
     }
@@ -1378,6 +1421,11 @@ impl PreparedMagnitudeOwner {
         }
     }
 
+    /// A hostile wild-creature contact with no surviving HP damage.
+    pub fn has_resisted_pve_hit(&self) -> bool {
+        self.resisted_pve_hit
+    }
+
     /// Retains source healingMap separately from the residual damage; the
     /// actual combat batch owns atomic capped healing followed by damage.
     pub fn finish_with_damage_healing(
@@ -1413,6 +1461,21 @@ impl PreparedMagnitudeOwner {
         let magnitude = primary
             .checked_add(secondary)
             .ok_or(Error::InvalidMagnitude)?;
+        // Lowering drops a zero HP effect. Retain contact separately so a committed
+        // hit can start combat without awarding damage-based credit or changing ordinals.
+        if magnitude == 0
+            && hit.magnitude > 0
+            && matches!(plan, NativeCombatPlan::Combat(combat) if combat.element != Element::Healing)
+            && self.targets.iter().any(|target| {
+                target.actor == binding.actor
+                    && matches!(&target.owner, TargetOwner::Creature(creature)
+                    if creature.state.master.is_none()
+                        && !creature.state.policy.is_familiar
+                        && creature.state.policy.flags.attackable)
+            })
+        {
+            self.resisted_pve_hit = true;
+        }
         if (magnitude > 0 || healing > 0)
             && matches!(plan, NativeCombatPlan::Combat(combat) if combat.element != Element::Healing)
         {
@@ -1540,20 +1603,20 @@ impl PreparedMagnitudeOwner {
         } else {
             None
         };
-        let apply_raw_bonuses = |mut value: i64, element| -> Result<i64, Error> {
-            // Item base bonuses precede critical, target mitigation and Wheel flat stages.
-            for augment in &self.selected_item_augments {
+        let item_augments = |element| {
+            self.selected_item_augments.iter().filter(move |augment| {
                 use oteryn_gameplay_content::content::item_spell_augments::ItemSpellAugmentKind as K;
-                if matches!((augment.kind, element), (K::BaseHealing, Element::Healing))
+                matches!((augment.kind, element), (K::BaseHealing, Element::Healing))
                     || (augment.kind == K::BaseDamage && element != Element::Healing)
-                {
-                    value = value
-                        .checked_add(signed_truncate(
-                            value as f64 * f64::from(augment.value) / 10000.0,
-                        )?)
-                        .ok_or(Error::InvalidMagnitude)?;
-                }
-            }
+            })
+        };
+        let apply_item_bonus = |value, element| {
+            item_augments(element).try_fold(value, |value, augment| {
+                apply_base_bonus(value, augment.value)
+            })
+        };
+        let apply_raw_bonuses = |mut value: i64, element| -> Result<i64, Error> {
+            value = apply_item_bonus(value, element)?;
             if let Some(bonus) = critical_bonus {
                 value = signed_truncate(value as f64 * (1.0 + f64::from(bonus) / 10000.0))?;
             }
@@ -1563,6 +1626,28 @@ impl PreparedMagnitudeOwner {
                     .ok_or(Error::InvalidMagnitude)?;
             }
             Ok(value)
+        };
+        #[cfg(feature = "qualification-cast-evidence")]
+        let base_damage = if secondary.is_none()
+            && matches!(target.owner, TargetOwner::Creature(_))
+            && self
+                .selected_spell
+                .as_deref()
+                .is_some_and(|spell| spell.eq_ignore_ascii_case("greater tiger clash"))
+        {
+            let augment_bps = item_augments(element)
+                .try_fold(0_u32, |bps, augment| bps.checked_add(augment.value))
+                .ok_or(Error::InvalidMagnitude)?;
+            Some(BaseDamageEvidence {
+                element: element_key(element),
+                before: raw,
+                after: apply_item_bonus(raw, element)?,
+                critical,
+                augment_bps,
+                armor_blocked: 0,
+            })
+        } else {
+            None
         };
         let mut value = apply_raw_bonuses(raw, element)?;
         let party = self
@@ -1648,6 +1733,8 @@ impl PreparedMagnitudeOwner {
         let secondary_element = secondary.map(|(element, _)| element);
         let damage_dealt = self.damage_dealt_percent()?;
         let (health, maximum) = Self::target_health(&target)?;
+        #[cfg(feature = "qualification-cast-evidence")]
+        let mut armor_blocked = 0;
         let (primary, secondary, health, side_percent) = match &target.owner {
             TargetOwner::Player(target_state) => {
                 let mut block = |element, raw, check_armor| {
@@ -1694,6 +1781,8 @@ impl PreparedMagnitudeOwner {
                         percent(raw, damage_dealt)?,
                         primary && armor,
                         draw,
+                        #[cfg(feature = "qualification-cast-evidence")]
+                        &mut armor_blocked,
                     )
                 };
                 let primary = block(element, value, true)?;
@@ -1708,6 +1797,11 @@ impl PreparedMagnitudeOwner {
             post_block: [primary, secondary],
             health,
             side_percent,
+            #[cfg(feature = "qualification-cast-evidence")]
+            base_damage: base_damage.map(|mut evidence| {
+                evidence.armor_blocked = armor_blocked;
+                evidence
+            }),
         };
         let [primary, secondary] =
             self.finish_damage_components(finish.post_block, *finish, hit.bonus_percent, &target)?;
@@ -1863,6 +1957,7 @@ impl PreparedMagnitudeOwner {
         mut value: i64,
         armor: bool,
         draw: &mut dyn FnMut(i64, i64) -> i64,
+        #[cfg(feature = "qualification-cast-evidence")] armor_blocked: &mut i64,
     ) -> Result<i64, Error> {
         let a = &self.resolved_attributes;
         let key = element_key(element);
@@ -1886,6 +1981,10 @@ impl PreparedMagnitudeOwner {
             } else {
                 checked_draw(draw, minimum, maximum)?
             };
+            #[cfg(feature = "qualification-cast-evidence")]
+            {
+                *armor_blocked = blocked;
+            }
             value = value.saturating_sub(blocked).max(0);
         }
         let mitigation = policy.mitigation.ok_or(Error::InvalidBatch)?;
@@ -2252,6 +2351,71 @@ mod tests {
         .expect("player")
     }
 
+    fn baseline_attributes(actor: ExactActorRef) -> MagnitudeOwnedAttributes {
+        MagnitudeOwnedAttributes {
+            policy: MagnitudePolicy::BaselineTest,
+            item_augments: vec![],
+            owner_revisions: None,
+            binding: MagnitudeOwnerBinding {
+                actor,
+                session: GameSessionId::decode(&id(3)).expect("session"),
+                character: CharacterId::decode(&id(4)).expect("character"),
+                lease_generation: 1,
+                player_revision: 1,
+                content_digest: [0; 32],
+            },
+            base_critical_chance_permyriad: None,
+            base_critical_extra_permyriad: None,
+            equipment_critical_chance_permyriad: None,
+            equipment_critical_extra_permyriad: None,
+            fatal_chance_permyriad: None,
+            armor_penetration_permyriad: None,
+            elemental_pierce_permyriad: None,
+            wheel_effects: None,
+            wheel_flat_damage: None,
+            wheel_flat_healing: None,
+            source_damage_multiplier_percent: None,
+            source_healing_multiplier_percent: None,
+            healing_dealt_percent: None,
+            monster_armor_disabled: None,
+            inactive_extra_stages: None,
+        }
+    }
+
+    #[test]
+    fn planted_strike_snapshots_divine_empowerment_until_impact() {
+        let actor = ExactActorRef::transport_fixture(
+            WorldId::decode(&id(1)).expect("world"),
+            ChannelId::decode(&id(2)).expect("channel"),
+        );
+        let attributes = baseline_attributes(actor);
+        let mut caster = player();
+        let tile = crate::spell::chain::TilePosition {
+            x: 10,
+            y: 10,
+            floor: 7,
+        };
+        caster.install_divine_empowerment(actor, vec![tile], tile, 2_000_000, 1_000_000, 15, 0);
+        let snapshot = StrikeCastModifiers::capture(
+            &attributes,
+            &caster,
+            "Divine Grenade",
+            1_000,
+            ConditionBuffDelta::default(),
+        )
+        .expect("plant");
+        assert_eq!(snapshot.damage_percent, 115);
+        let expired = StrikeCastModifiers::capture(
+            &attributes,
+            &caster,
+            "Divine Grenade",
+            2_000,
+            ConditionBuffDelta::default(),
+        )
+        .expect("plant after expiry");
+        assert_eq!(expired.damage_percent, 100);
+    }
+
     #[test]
     fn pvp_spell_damage_applies_current_equipment_for_every_element() {
         for (element, kind) in [
@@ -2293,34 +2457,7 @@ mod tests {
                     dispel_paralysis_targets: vec![],
                     resolve_critical_and_fatal_once: false,
                 });
-                let attributes = MagnitudeOwnedAttributes {
-                    policy: MagnitudePolicy::BaselineTest,
-                    item_augments: vec![],
-                    owner_revisions: None,
-                    binding: MagnitudeOwnerBinding {
-                        actor,
-                        session: GameSessionId::decode(&id(3)).expect("session"),
-                        character: CharacterId::decode(&id(4)).expect("character"),
-                        lease_generation: 1,
-                        player_revision: 1,
-                        content_digest: [0; 32],
-                    },
-                    base_critical_chance_permyriad: None,
-                    base_critical_extra_permyriad: None,
-                    equipment_critical_chance_permyriad: None,
-                    equipment_critical_extra_permyriad: None,
-                    fatal_chance_permyriad: None,
-                    armor_penetration_permyriad: None,
-                    elemental_pierce_permyriad: None,
-                    wheel_effects: None,
-                    wheel_flat_damage: None,
-                    wheel_flat_healing: None,
-                    source_damage_multiplier_percent: None,
-                    source_healing_multiplier_percent: None,
-                    healing_dealt_percent: None,
-                    monster_armor_disabled: None,
-                    inactive_extra_stages: None,
-                };
+                let attributes = baseline_attributes(actor);
                 let mut target = player();
                 target.install_equipped_element_protection(
                     kind,
@@ -2359,6 +2496,7 @@ mod tests {
                     wheel_masterless: vec![],
                     player_block_shielding: vec![(actor, 0)],
                     finished_player_damage: vec![],
+                    resisted_pve_hit: false,
                     damage_components: vec![],
                 };
                 assert_eq!(

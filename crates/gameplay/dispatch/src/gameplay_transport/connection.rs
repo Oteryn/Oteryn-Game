@@ -5,7 +5,7 @@
 pub(super) mod appearance_change;
 mod authority;
 #[cfg(test)]
-pub(super) use authority::HOUSE_MOVE_PROBE_BUSY;
+pub(super) use authority::{HOUSE_MOVE_PROBE_BUSY, TRANSFER_GUARD_BARRIER, TransferGuard};
 
 pub use super::item_look::LookReply;
 pub use authority::{AchievementNoticeObservation, DepotObservation, FreshAdmissionAuthority};
@@ -14,8 +14,34 @@ pub(super) mod join_recovery;
 pub use gameplay_idle::{GameplayIdlePolicy, GameplayIdleState};
 use join_recovery::{UnpublishedJoin, join_published, join_requires_recovery};
 mod moved_step;
+#[cfg(test)]
+pub(super) use serve::check_mana_publication_while_spell_lane_is_held;
+#[cfg(test)]
+pub(super) use serve::{
+    ItemUseContention, regression_item_use_with_busy_holder, regression_world_use_with_busy_holder,
+};
 mod routing;
-pub(super) use routing::receipt::{original_wire, probed_wire};
+pub(super) use routing::receipt::{original_wire, probed, probed_wire};
+#[cfg(test)]
+pub(super) async fn route_wheel_gift_status_for_test(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+) -> Option<(crate::foundation::CommandStatus, Vec<u8>)> {
+    let command = oteryn_protocol_oteryn::ClientCommandView {
+        command_id: admitted.continuity.next_command_id,
+        command_type:
+            oteryn_protocol_oteryn::wheel_presentation::COMMAND_TYPE_WHEEL_GIFT_OF_LIFE_STATUS,
+        payload: &[],
+    };
+    match routing::wheel_presentation::route(owner, admitted, command)
+        .await
+        .ok()?
+    {
+        routing::Dispatch::Reply(status, payload) => Some((status, payload)),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 pub(super) async fn test_analyser_route(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
@@ -36,6 +62,65 @@ pub(super) async fn test_analyser_route(
         }
         _ => None,
     }
+}
+
+#[cfg(test)]
+pub(super) async fn test_world_object_use_route(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    command_id: u64,
+    target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    use oteryn_protocol_oteryn::{ClientCommandView, world_object as wire};
+    let actor = admitted.runtime_actor.ok_or("positioned actor")?;
+    let payload = wire::encode_use_intent(target).map_err(|error| format!("{error:?}"))?;
+    let command = ClientCommandView {
+        command_id,
+        command_type: wire::COMMAND_TYPE_USE_INTENT,
+        payload: &payload,
+    };
+    // USE routing binds its wire to the reserved command, as the serving ingress does.
+    let sequence = command_id.checked_sub(1).ok_or("command id")?;
+    admitted.continuity.next_command_id = command_id;
+    admitted.continuity.server_sequence = sequence;
+    let mut stream =
+        super::session_ingress::SessionCommandStream::open(owner.session_commands(), &admitted)
+            .ok_or("world-object USE ingress")?;
+    if !matches!(
+        stream.begin_command(command, &admitted, sequence, false),
+        Ok(super::session_ingress::CommandAction::Execute)
+    ) {
+        return Err("reserve world-object USE".into());
+    }
+    let reply = match routing::use_item::route(
+        owner,
+        actor,
+        &mut admitted,
+        command,
+        &mut None,
+        &mut None,
+        &None,
+    )
+    .await
+    {
+        Ok(Dispatch::Reply(crate::foundation::CommandStatus::Accepted, payload)) => payload,
+        Ok(Dispatch::Use(outcome)) => {
+            wire::encode_use_result(outcome.disposition).map_err(|error| format!("{error:?}"))?
+        }
+        _ => return Err("missing world-object USE outcome".into()),
+    };
+    let result = oteryn_protocol_oteryn::encode_command_result(
+        admitted.continuity.connection_generation,
+        command_id,
+        command_id,
+        crate::foundation::CommandStatus::Accepted,
+        &reply,
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    stream
+        .terminalize(command_id, &result)
+        .ok_or("retain world-object USE outcome")?;
+    Ok(reply)
 }
 
 #[cfg(test)]
@@ -158,9 +243,13 @@ pub(super) mod serve;
 use crate::gameplay_transport::item_move::CorpsePickupError;
 use routing::Dispatch;
 pub(super) use serve::discarded_guard_refusal;
-#[cfg(test)]
-pub(in crate::gameplay_transport) use serve::regression_routed_step_with_wait;
 pub(crate) use serve::reject_unavailable_use;
+#[cfg(feature = "qualification-clock")]
+pub(super) use serve::step_clock_trace;
+#[cfg(test)]
+pub(in crate::gameplay_transport) use serve::{
+    melee_tick_test, regression_grizzly_step_capacity, regression_routed_step_with_wait,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ParkWake {
@@ -250,6 +339,10 @@ use crate::foundation::{
 };
 #[cfg(test)]
 pub(super) use zones_nologout_transport::emit_notification as emit_test_server_notification;
+#[cfg(test)]
+pub(super) use zones_nologout_transport::{
+    drain as test_drain_server_notices, emit_notification as test_emit_server_notice,
+};
 pub(super) mod fast_reconnect_exchange;
 mod item_use_view_refresh;
 pub(in crate::gameplay_transport) use item_use_view_refresh::refresh_newhaven_inventory;
@@ -268,32 +361,39 @@ tokio::task_local! {
     static CONNECTION_TRACE: ConnectionTraceContext;
 }
 
-pub(super) async fn with_connection_trace<F: Future>(trace: [u8; 16], future: F) -> F::Output {
-    with_connection_trace_state(trace, false, future).await
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static AFTER_COMMAND_INPUT_GUARDS: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
-pub(super) async fn with_selected_connection_trace<F: Future>(
+pub(super) fn with_connection_trace<F: Future>(
     trace: [u8; 16],
     future: F,
-) -> F::Output {
-    with_connection_trace_state(trace, true, future).await
+) -> impl Future<Output = F::Output> {
+    with_connection_trace_state(trace, false, future)
 }
 
-async fn with_connection_trace_state<F: Future>(
+pub(super) fn with_selected_connection_trace<F: Future>(
+    trace: [u8; 16],
+    future: F,
+) -> impl Future<Output = F::Output> {
+    with_connection_trace_state(trace, true, future)
+}
+
+/// Boxed before the scopes wrap it (`crate::durability::with_holder_deadline`).
+fn with_connection_trace_state<F: Future>(
     trace: [u8; 16],
     enabled: bool,
     future: F,
-) -> F::Output {
-    CONNECTION_TRACE
-        .scope(
-            ConnectionTraceContext {
-                trace,
-                enabled: std::cell::Cell::new(enabled),
-            },
-            // LOGDBG-C: the durable passes this connection issues carry its trace.
-            crate::durability::with_holder_trace(trace, future),
-        )
-        .await
+) -> impl Future<Output = F::Output> {
+    CONNECTION_TRACE.scope(
+        ConnectionTraceContext {
+            trace,
+            enabled: std::cell::Cell::new(enabled),
+        },
+        // LOGDBG-C: the durable passes this connection issues carry its trace.
+        crate::durability::with_holder_trace(trace, Box::pin(future)),
+    )
 }
 
 fn connection_trace() -> Option<[u8; 16]> {
@@ -476,6 +576,24 @@ pub struct ResumeAttempt<'a> {
     pub supported_capabilities: &'a [u32],
 }
 
+/// Activity scope projection from the current durable session.
+pub enum ActivityScopeProjection {
+    /// This GameSession has no activity destination or return to protect.
+    Ordinary,
+    /// The admitted scope does not provide an activity classification.
+    Unclassified,
+    Snapshot(Vec<u8>),
+}
+
+impl ActivityScopeProjection {
+    pub(crate) fn into_payload(self) -> Option<Vec<u8>> {
+        match self {
+            Self::Snapshot(payload) => Some(payload),
+            Self::Ordinary | Self::Unclassified => None,
+        }
+    }
+}
+
 /// Authority-committed admission: the only state that lets a transport claim a
 /// GameSession.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -609,6 +727,7 @@ impl SessionContinuity {
             open_corpse: None,
             views_revision: 0,
             view_commands: ViewCommandWindow::EMPTY,
+            last_plain_use: None,
         },
         quest_log: QuestLogContinuity::FRESH,
         look: LookWindow::EMPTY,
@@ -696,6 +815,10 @@ pub enum AdmissionRefusal {
     Rejected,
     /// The owning authority could not decide; nothing was admitted.
     Unavailable,
+    /// Fresh admission exhausted its wait for the single PostgreSQL holder.
+    PostgresHolderUnavailable {
+        waited: std::time::Duration,
+    },
     /// Refused with an N8 admission refusal code (ARCH-LOGIN-FIRST-PACKETS-V1 §1.2); nothing
     /// was admitted. The client receives the code in one `ProtocolError` before the close.
     Classified(FoundationProtocolError),
@@ -705,6 +828,18 @@ pub enum AdmissionRefusal {
     /// Sent as `RECOVERY_CAPABILITY_REQUIRED` (1118, CP D1187); no claim is released and no
     /// recovery grant is consumed.
     RecoveryCapabilityRequired,
+}
+
+impl AdmissionRefusal {
+    pub(super) fn protocol_error(self) -> Option<FoundationProtocolError> {
+        match self {
+            Self::Classified(error) => Some(error),
+            Self::PostgresHolderUnavailable { .. } => {
+                Some(FoundationProtocolError::AdmissionRootUnavailable)
+            }
+            _ => None,
+        }
+    }
 }
 
 /// N8: the one pre-admission refusal frame is written and flushed within this bound, or dropped.
@@ -741,7 +876,10 @@ pub(super) fn report_admission_refusal(refusal: AdmissionRefusal) {
             )
         }
         AdmissionRefusal::Unavailable => ("unavailable", None),
-        AdmissionRefusal::Classified(error) => ("classified", Some(error)),
+        AdmissionRefusal::Classified(_) => ("classified", refusal.protocol_error()),
+        AdmissionRefusal::PostgresHolderUnavailable { .. } => {
+            ("unavailable", refusal.protocol_error())
+        }
         AdmissionRefusal::Queued(_) => ("queued", None),
         AdmissionRefusal::RecoveryCapabilityRequired => ("recovery_capability", None),
     };
@@ -762,6 +900,42 @@ pub(super) fn report_admission_refusal(refusal: AdmissionRefusal) {
         line = line.trace(trace);
     }
     oteryn_error_codes::emit("oteryn-game-server", &line);
+}
+
+/// Names one step before a session exists that no retry can complete: the stored state or this
+/// node's content must change first. Step and reason only, never a player identity.
+pub(super) fn report_permanent_admission_failure(step: &'static str, reason: &'static str) {
+    let trace = diagnostic_connection_trace().map(super::format_connection_trace);
+    let mut line = oteryn_error_codes::Line::new(
+        oteryn_error_codes::Level::Error,
+        "admission",
+        "admission_permanent_failure",
+    )
+    .field("step", oteryn_error_codes::FieldValue::Token(step))
+    .field("reason", oteryn_error_codes::FieldValue::Token(reason));
+    if let Some(trace) = trace.as_deref() {
+        line = line.trace(trace);
+    }
+    oteryn_error_codes::emit("oteryn-game-server", &line);
+}
+
+/// The refusal of such a step: named for the operator, silent for the client as before.
+pub(super) fn refuse_permanently(step: &'static str, reason: &'static str) -> AdmissionRefusal {
+    report_permanent_admission_failure(step, reason);
+    AdmissionRefusal::Unavailable
+}
+
+/// Splits a durable step for the admission retry loop: a failure that can pass is the error the
+/// budget retries, a permanent one is a value that ends the loop with its fixed log token.
+pub(super) fn settle_admission_step<T>(
+    result: Result<T, crate::durability::DurabilityError>,
+) -> Result<Result<T, &'static str>, AdmissionRefusal> {
+    match result {
+        Ok(value) => Ok(Ok(value)),
+        Err(error) => error
+            .permanent_reason()
+            .map_or(Err(AdmissionRefusal::Unavailable), |reason| Ok(Err(reason))),
+    }
 }
 
 /// The terminal outcome of one `ACCOUNT_ACHIEVEMENTS_QUERY` (display contract §3.3, §4).
@@ -824,7 +998,7 @@ struct BufferedStep {
 
 /// SPEED-1: frames read while a step waits in the buffer are held, in order, until its result;
 /// at most the FND-02 outstanding-command window. Reading pauses while it is full.
-const MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP: usize = 64;
+pub(super) const MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP: usize = 64;
 
 /// The command identity of one `USE_INTENT` (C2): its FND-02 `CommandRef` parts and the
 /// admitted session's Character item fence. Never client input beyond the CommandId, which the
@@ -903,6 +1077,8 @@ pub enum ConnectionEnd {
     AdmittedThenClosed(AdmittedSession, FoundationProtocolError),
     /// Admitted, then the peer closed or the transport failed.
     AdmittedThenDisconnected(AdmittedSession),
+    /// Admitted, then reading the next frame failed at the transport layer.
+    AdmittedThenFrameReadFailed(AdmittedSession, std::io::ErrorKind),
     /// Admitted, then the authenticated liveness cadence proved playable control lost
     /// (`DISCONNECT-PROTECTION-V1` §1). No durable session state is changed here.
     AdmittedThenControlLost(AdmittedSession),
@@ -942,12 +1118,23 @@ enum LivenessEnd {
 
 /// Server-authoritative probe/ack state: only the receipt of the current probe's ack at this
 /// server counts; a late ack of an older probe restores nothing.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 struct Liveness {
     missed_limit: u32,
     last_sent: u64,
     awaiting: Option<u64>,
     missed: u32,
+    /// Last probe sent on this socket before the current scope.
+    scope_start: u64,
+    previous: Option<PreviousScope>,
+}
+
+/// The scope this socket served just before the current one. Its probes are numbered after
+/// `after`, up to and including the current scope's `scope_start`.
+#[derive(Debug, Clone, Copy)]
+struct PreviousScope {
+    generation: u64,
+    after: u64,
 }
 
 impl Liveness {
@@ -957,7 +1144,38 @@ impl Liveness {
             last_sent: 0,
             awaiting: None,
             missed: 0,
+            scope_start: 0,
+            previous: None,
         }
+    }
+
+    /// The state for the scope that follows on this socket; `generation` is the one the ended
+    /// scope used. The probes keep counting: the ack of a probe sent just before the handoff
+    /// may arrive after it. The misses count on too, so handoffs do not extend the time a
+    /// silent client keeps control; the next tick counts a probe still unanswered here, once.
+    fn handed_off(self, generation: u64) -> Self {
+        Self {
+            scope_start: self.last_sent,
+            previous: Some(PreviousScope {
+                generation,
+                after: self.scope_start,
+            }),
+            ..self
+        }
+    }
+
+    /// Whether `envelope` is the late ack of a probe that the immediately previous scope of
+    /// this socket really sent, under that scope's generation. The caller drops it: it proves
+    /// nothing about the current scope, neither life nor an applied sequence.
+    fn answers_previous_scope(
+        &self,
+        envelope: &oteryn_protocol_oteryn::WireEnvelopeView<'_>,
+    ) -> bool {
+        self.previous.is_some_and(|scope| {
+            envelope
+                .liveness_ack(scope.generation)
+                .is_ok_and(|ack| ack.probe_id > scope.after && ack.probe_id <= self.scope_start)
+        })
     }
 
     /// One cadence tick: an unanswered previous probe is missed. Returns the next probe ID.
@@ -984,7 +1202,9 @@ impl Liveness {
         ack: oteryn_protocol_oteryn::LivenessAckView,
     ) -> Result<(), FoundationProtocolError> {
         self.ack(ack.probe_id)?;
-        if let Some(applied) = ack.last_applied_server_sequence
+        // The sequence of an ack from before the handoff counted another scope's frames.
+        if ack.probe_id > self.scope_start
+            && let Some(applied) = ack.last_applied_server_sequence
             && applied <= admitted.continuity.server_sequence
         {
             authority.npc_replies_acknowledged(admitted.game_session_id, applied);
@@ -992,12 +1212,13 @@ impl Liveness {
         Ok(())
     }
 
-    /// An ack of a probe never sent is a protocol violation.
+    /// An ack of a probe never sent is a protocol violation. One of a probe from before the
+    /// handoff is no sign of life.
     fn ack(&mut self, probe_id: u64) -> Result<(), FoundationProtocolError> {
         if probe_id == 0 || probe_id > self.last_sent {
             return Err(FoundationProtocolError::InvalidWireIdentifier);
         }
-        if self.awaiting == Some(probe_id) {
+        if probe_id > self.scope_start && self.awaiting == Some(probe_id) {
             self.awaiting = None;
             self.missed = 0;
         }
@@ -1009,6 +1230,31 @@ impl Liveness {
 mod test_support;
 #[cfg(test)]
 pub use test_support::serve_connection;
+
+tokio::task_local! {
+    // The listener owns this slot from admission through snapshot publication.
+    pub(super) static FRESH_CHANNEL_ACCEPTANCE: std::cell::RefCell<Option<Vec<u8>>>;
+}
+
+fn fresh_acceptance_pending() -> bool {
+    FRESH_CHANNEL_ACCEPTANCE
+        .try_with(|acceptance| acceptance.borrow().is_some())
+        .unwrap_or(false)
+}
+
+fn fresh_acceptance_frame() -> Option<Vec<u8>> {
+    FRESH_CHANNEL_ACCEPTANCE
+        .try_with(|acceptance| acceptance.borrow().clone())
+        .ok()
+        .flatten()
+}
+
+pub(super) fn take_fresh_acceptance() -> Option<Vec<u8>> {
+    FRESH_CHANNEL_ACCEPTANCE
+        .try_with(|acceptance| acceptance.borrow_mut().take())
+        .ok()
+        .flatten()
+}
 
 /// Decode the entry frame, obtain the owning authority's decision and, only on
 /// commit, write `ServerAccepted`.
@@ -1206,7 +1452,7 @@ where
                         current_server_sequence: continuity.server_sequence,
                         next_command_id: continuity.next_command_id,
                         schema_revision: SERVER_SCHEMA_REVISION,
-                        selected_capabilities: continuity.selected_capabilities.as_slice(),
+                        selected_capabilities: &continuity.selected_capabilities.to_vec(),
                     },
                     proof.as_deref(),
                 )
@@ -1250,7 +1496,7 @@ where
                 resumed.continuity.server_sequence += 1;
                 return Ok(resumed);
             }
-            if activity_scope.is_none()
+            if !matches!(activity_scope, ActivityScopeProjection::Snapshot(_))
                 && (resumed.game_session_id != resume.game_session_id
                     || resumed.item_fence.is_some_and(|f| {
                         matches!(
@@ -1311,7 +1557,7 @@ where
                 return Err(join_unavailable(stream, committed, 0).await);
             }
             report_admission_refusal(refusal);
-            if let AdmissionRefusal::Classified(error) = refusal {
+            if let Some(error) = refusal.protocol_error() {
                 // N8: exactly one ProtocolError at generation 0, then close. A slow or
                 // failed peer write changes nothing: the refusal already stands.
                 let _ = bounded_leaf_wait(
@@ -1376,7 +1622,7 @@ where
         current_server_sequence: 0,
         next_command_id: 1,
         schema_revision: SERVER_SCHEMA_REVISION,
-        selected_capabilities: selected.as_slice(),
+        selected_capabilities: &selected.to_vec(),
     };
     let Some(proof) = optional_reconnect_proof(authority, admitted, deadline).await else {
         return Err(join_unavailable(stream, admitted, 0).await);
@@ -1398,7 +1644,22 @@ where
         } else {
             accepted
         };
-    write_join_frame(stream, &accepted, admitted, 0).await?;
+    let mut acceptance = Some(accepted);
+    // Only a fresh Channel join with a runtime actor publishes a join snapshot;
+    // resume and House handoffs keep their own acceptance ordering.
+    if admitted.runtime_actor.is_some()
+        && admitted.item_fence.is_none_or(|fence| {
+            matches!(
+                fence.runtime_scope,
+                crate::foundation::RuntimeScopeRefV1::Channel { .. }
+            )
+        })
+    {
+        let _ = FRESH_CHANNEL_ACCEPTANCE.try_with(|slot| slot.replace(acceptance.take()));
+    }
+    if let Some(accepted) = acceptance {
+        write_join_frame(stream, &accepted, admitted, 0).await?;
+    }
     Ok(admitted)
 }
 
@@ -1421,6 +1682,17 @@ pub(in crate::gameplay_transport) async fn fresh_capability_selection<
         authority.native_world_presentation_available().await,
     );
     SelectedCapabilities::select(&offered, supported)
+}
+
+/// Retain an authenticated selection only while every capability still has a live producer.
+pub(in crate::gameplay_transport) async fn retained_fresh_capability_selection<
+    A: FreshAdmissionAuthority,
+>(
+    authority: &A,
+    retained: &[u32],
+) -> Option<SelectedCapabilities> {
+    let selected = fresh_capability_selection(authority, retained).await?;
+    selected.is_exactly(retained).then_some(selected)
 }
 
 /// Test observation of a current actor's optional offer. Production Fresh/
@@ -1675,7 +1947,23 @@ where
         }
     }
     super::listener::transport_owner(admitted);
-    let end = serve::start_admitted_actor(stream, admitted, authority, policy, deadline).await;
+    let end = crate::durability::with_holder_session(serve::start_admitted_actor(
+        stream, admitted, authority, policy, deadline,
+    ))
+    .await;
+    if fresh_acceptance_pending() {
+        let current = match end {
+            ConnectionEnd::AdmittedThenClosed(current, _)
+            | ConnectionEnd::AdmittedThenDisconnected(current)
+            | ConnectionEnd::AdmittedThenControlLost(current) => current,
+            _ => admitted,
+        };
+        send_join_unavailable(stream, 0, deadline).await;
+        return ConnectionEnd::AdmittedThenClosed(
+            current,
+            FoundationProtocolError::SessionJoinUnavailable,
+        );
+    }
     #[cfg(test)]
     if let Ok(probe) = super::store::STORE_LOOKUP_PROBE.try_with(std::sync::Arc::clone) {
         // Let the EOF fixture return its pass before teardown checks readiness.
@@ -1692,6 +1980,7 @@ where
     let ended = match end {
         ConnectionEnd::AdmittedThenClosed(current, _)
         | ConnectionEnd::AdmittedThenDisconnected(current)
+        | ConnectionEnd::AdmittedThenFrameReadFailed(current, _)
         | ConnectionEnd::AdmittedThenControlLost(current)
         | ConnectionEnd::AdmittedThenLoggedOut(current) => current,
         _ => admitted,
@@ -1719,7 +2008,7 @@ where
 /// The `ACTOR_VITALS` delta (domain 3, delta type 1) from the last transmitted revision to `to`, at the
 /// sequence after `sequence`; `None` on an encoding fault. The complete value
 /// may coalesce multiple actual owner changes from the last transmitted revision.
-/// Dispositions 7 to 10 exist only under capability 15 (ITEM-USE-0 §3): a session without it
+/// Dispositions 7 to 10 and 25 exist only under capability 15: a session without it
 /// gets `Rejected`, the one refusal it can decode, for any of them. So does a session without
 /// capability 11 for the dispositions 11 to 17 (WORLD-INTERACTION-0 §10.1), and a session without
 /// capability 22 for the dispositions 18 and 19 (RUNE-USE-0 §4).
@@ -1753,6 +2042,7 @@ pub(super) fn negotiated_use_disposition(
         | UseDisposition::Exhausted
         | UseDisposition::Full
         | UseDisposition::NoTarget
+        | UseDisposition::PremiumRequired
             if !item_use =>
         {
             (UseDisposition::Rejected, None)
@@ -1866,12 +2156,14 @@ async fn record_actor_step<A: FreshAdmissionAuthority>(
     actor: ExactActorRef,
     holder: &std::sync::Arc<()>,
     duration: Option<std::time::Duration>,
-) {
-    pacer.record(tokio::time::Instant::now(), duration);
+) -> tokio::time::Instant {
+    let committed_at = tokio::time::Instant::now();
+    pacer.record(committed_at, duration);
     let due = duration.and(pacer.next_due());
     authority
         .record_actor_step_deadline(actor, holder, due)
         .await;
+    committed_at
 }
 
 /// MAP-WIRE-2: the domain 17 update at the sequence after `sequence`, `Some(None)` when
@@ -2053,7 +2345,7 @@ fn npc_update_frames<A: FreshAdmissionAuthority>(
 
 /// The domain 7 delta replacing the whole conversation, from `revision` at the sequence after
 /// `sequence`, with the new revision; `None` on an encoding fault.
-fn npc_conversation_delta(
+pub(super) fn npc_conversation_delta(
     generation: u64,
     sequence: u64,
     revision: u64,
@@ -2142,6 +2434,12 @@ async fn optional_reconnect_proof(
     let now = tokio::time::Instant::now();
     let allowance =
         (deadline.saturating_duration_since(now) / 8).min(std::time::Duration::from_millis(200));
+    #[cfg(test)]
+    let allowance = if PATIENT_RECONNECT_PROOF.try_with(|()| ()).is_ok() {
+        deadline.saturating_duration_since(now)
+    } else {
+        allowance
+    };
     if let Ok(Ok(proof)) = tokio::time::timeout_at(
         now + allowance,
         crate::durability::with_holder_deadline(
@@ -2165,6 +2463,8 @@ async fn optional_reconnect_proof(
 tokio::task_local! {
     pub(super) static STALL_OPTIONAL_JOIN_STAGE: ();
     pub(super) static OMIT_OPTIONAL_JOIN_ENRICHMENT: ();
+    /// The proof gets the whole join deadline: a case about its use needs one on a slow host too.
+    pub(super) static PATIENT_RECONNECT_PROOF: ();
 }
 
 /// Reserve the greater part of the remaining shared budget for required
@@ -2286,7 +2586,9 @@ fn join_unavailable_by<S: AsyncWrite + Unpin>(
     join: Option<tokio::time::Instant>,
 ) -> std::pin::Pin<Box<impl Future<Output = ConnectionEnd>>> {
     Box::pin(async move {
-        send_join_unavailable(stream, generation, join).await;
+        if !fresh_acceptance_pending() {
+            send_join_unavailable(stream, generation, join).await;
+        }
         ConnectionEnd::AdmittedThenDisconnected(admitted)
     })
 }
@@ -2346,3 +2648,41 @@ use oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TALK_INTENT;
 
 #[cfg(test)]
 use oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT;
+
+/// Run the command router with the same published corpse handle the client uses.
+#[cfg(test)]
+pub(super) async fn regression_routed_corpse_open(
+    authority: &impl FreshAdmissionAuthority,
+    admitted: &mut AdmittedSession,
+    handle: oteryn_protocol_oteryn::item_view::ItemHandle,
+    items: &mut Option<SessionItemView>,
+    visibility: SessionVisibility,
+) -> Result<super::item_view::ItemViewDelta, String> {
+    let actor = admitted.runtime_actor.ok_or("corpse opener")?;
+    let payload = oteryn_protocol_oteryn::world_object::encode_use_item_intent(handle);
+    let command = oteryn_protocol_oteryn::ClientCommandView {
+        command_id: admitted.continuity.next_command_id,
+        command_type: oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+        payload: &payload,
+    };
+    match routing::use_item::route(
+        authority,
+        actor,
+        admitted,
+        command,
+        items,
+        &mut None,
+        &Some(visibility),
+    )
+    .await
+    {
+        Ok(routing::Dispatch::UseItem(OpenDecision::Open, Some(delta))) => Ok(delta),
+        Ok(routing::Dispatch::UseItem(decision, _)) => {
+            Err(format!("corpse USE returned {decision:?}"))
+        }
+        Ok(routing::Dispatch::Use(outcome)) => {
+            Err(format!("corpse USE returned {:?}", outcome.disposition))
+        }
+        _ => Err("corpse USE did not open a view".into()),
+    }
+}

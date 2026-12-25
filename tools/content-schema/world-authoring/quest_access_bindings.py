@@ -1,7 +1,7 @@
 """Restore only the pinned startup selectors consumed by shared quest access.
 
-The normalized capture comes from Crystal201189f's LeverUnique, TileUnique,
-TileAction, TeleportAction, TeleportUnique, TilePickAction and KeyDoorAction tables. No placement or item identity is invented.
+The normalized capture comes from Crystal201189f's startup tables.
+No placement or item identity is invented.
 """
 
 import argparse
@@ -16,6 +16,15 @@ ROOT = Path(__file__).resolve().parents[3]
 CAPTURE = "tools/content-schema/world-authoring/samples/quest-access-bindings.json"
 INDEX = "content/world/placements/index.json"
 SUMMARY = "tools/content-schema/world-authoring/samples/world-base-capture-v1.json"
+SOURCE_HASHES = {
+    "lever.lua": "41e560708ca123dd7aba34b1e54adf73b843e61fe3eb72fa33ad380a92282a7e",
+    "tile.lua": "f6e1d120063105d19303c9e9c8a57b40a6419cc51c4998be58984c42dc67a2a7",
+    "teleport.lua": "9e8f807264ec6ab85e263976136666ff38c195f1921cc30e73fd4431370fe87e",
+    "chest.lua": "7c3ac1280196923e0bf5ca6f2ea932c19065bb9ac22d1559150a184f3cf06df4",
+    "item.lua": "7f551a398529e18ccad1ba56d740a4961874bbddd4736dd2df00272ddf6ea6ad",
+    "tile_pick.lua": "b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6",
+    "door_key.lua": "e5368703030072fcb400980274408ee2cbcfa51a6bf7d435da3dc2c9fcd2438b",
+}
 
 
 def capture_sources(source_root):
@@ -25,6 +34,7 @@ def capture_sources(source_root):
     requested = {
         "lever.lua": {
             "LeverUnique": {
+                2272,
                 30004,
                 30005,
                 30008,
@@ -33,7 +43,7 @@ def capture_sources(source_root):
                 30030,
                 30034,
             },
-            "LeverAction": {30006, 8013, 55021},
+            "LeverAction": {30006, 8013, 8033, 55021},
         },
         "tile.lua": {
             "TileUnique": {25010, 25031, 25032, *range(25034, 25038)},
@@ -45,8 +55,19 @@ def capture_sources(source_root):
         },
         "chest.lua": {"ChestUnique": {3164}},
         "item.lua": {
-            "ItemAction": {8009, 8010, 8011, 8012, 55023},
-            "ItemUnique": {3162, 3163},
+            "ItemAction": {2245, 2246, 8009, 8010, 8011, 8012, 55023},
+            "ItemUnique": {
+                2241,
+                2242,
+                2243,
+                2244,
+                *range(2250, 2256),
+                3162,
+                3163,
+                9030,
+                9234,
+                50147,
+            },
         },
         "tile_pick.lua": {"TilePickAction": {101}},
         "door_key.lua": {"KeyDoorAction": {4601}},
@@ -60,10 +81,15 @@ def capture_sources(source_root):
     for name, groups in requested.items():
         path = "data-global/startup/tables/" + name
         raw = (source_root / path).read_bytes()
+        digest = hashlib.sha256(raw).hexdigest()
+        if digest != SOURCE_HASHES[name]:
+            raise ValueError(
+                f"source table differs from pinned Crystal201189f blob: {path}"
+            )
         sources.append(
             {
                 "path": path,
-                "sha256": hashlib.sha256(raw).hexdigest(),
+                "sha256": digest,
                 "git_blob_sha1": hashlib.sha1(
                     b"blob " + str(len(raw)).encode() + b"\0" + raw
                 ).hexdigest(),
@@ -121,22 +147,6 @@ def capture_sources(source_root):
         (tuple(row["position"]), row["item"]) for row in bindings
     }:
         raise ValueError("missing exact source access selector")
-    expected = json.loads((ROOT / CAPTURE).read_bytes())
-    pinned = {row["path"]: row for row in expected["sources"]}
-    item_path = "data-global/startup/tables/item.lua"
-    pinned[item_path] = {
-        "path": item_path,
-        "sha256": "7f551a398529e18ccad1ba56d740a4961874bbddd4736dd2df00272ddf6ea6ad",
-        "git_blob_sha1": "5d5323401d243df8416a38aba33c3d6e738b2d1a",
-    }
-    chest_path = "data-global/startup/tables/chest.lua"
-    pinned[chest_path] = {
-        "path": chest_path,
-        "sha256": "7c3ac1280196923e0bf5ca6f2ea932c19065bb9ac22d1559150a184f3cf06df4",
-        "git_blob_sha1": "7b9f823542f9b8d5f99fb6960abe070324c89b8e",
-    }
-    if {row["path"]: row for row in sources} != pinned:
-        raise ValueError("source tables differ from pinned Crystal201189f blobs")
     return {
         "schema": 1,
         "repository": "zimbadev/crystalserver",

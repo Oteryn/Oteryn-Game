@@ -4,8 +4,12 @@
 use super::*;
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use oteryn_gameplay_world_change::{
+    content::fury_gate_activation_permille,
     daily::{DailyCandidates, DailyWorldChanges},
-    owner::{CATALOGUE_JSON, ContributionKind, add_contribution},
+    owner::{
+        CATALOGUE_JSON, ContributionKind, add_contribution, contribution_bindings,
+        contribution_rule,
+    },
 };
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
@@ -13,7 +17,16 @@ use oteryn_simulation_determinism::{
 use sha2::{Digest, Sha256};
 mod bindings;
 pub mod callbacks;
+pub mod civic;
+pub(in crate::durability) mod contributions;
+#[cfg(test)]
+mod counter_upgrade_tests;
 pub mod counters;
+pub mod encounters;
+pub mod escort;
+pub mod seasonal;
+pub(crate) mod timed_hatch;
+pub mod variants;
 
 /// Preview a legacy UTC-calendar roll. Committed resets use the Berlin server-save day.
 pub fn roll(
@@ -65,12 +78,75 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
     let mut probabilities = [None; 3];
     let mut grimvale = false;
     let mut stampede = None;
+    let mut noodles = None;
     let mut fire_earth = None;
+    let mut nomads = None;
+    let mut river = None;
+    let mut down_the_drain = None;
     for entry in entries
         .iter()
         .filter(|entry| entry["status"] == "READY" || entry["status"] == "QUALIFIED")
     {
         let index = match entry["key"].as_str() {
+            Some("nomads") if nomads.is_none() && entry["trigger"]["kind"] == "at_reset" => {
+                nomads = entry["trigger"]["chance_permille"]
+                    .as_u64()
+                    .filter(|chance| *chance <= 1000)
+                    .and_then(|chance| u16::try_from(chance).ok());
+                if nomads.is_none() || entry["variant_weights"] != serde_json::json!([1, 1, 1, 1]) {
+                    return Err(DurabilityError::InvalidStoredState);
+                }
+                continue;
+            }
+            Some("twisted_waters") => continue,
+            Some(key)
+                if contribution_bindings()
+                    .iter()
+                    .any(|(binding, _)| binding == key) =>
+            {
+                continue;
+            }
+            Some(oteryn_gameplay_world_change::escort::NOODLES_CHANGE)
+                if noodles.is_none() && entry["trigger"]["kind"] == "at_reset" =>
+            {
+                noodles = Some(
+                    entry["trigger"]["chance_permille"]
+                        .as_u64()
+                        .filter(|chance| *chance <= 1000)
+                        .ok_or(DurabilityError::InvalidStoredState)? as u16,
+                );
+                continue;
+            }
+            Some("river_runs_deep")
+                if river.is_none() && entry["trigger"]["kind"] == "at_reset" =>
+            {
+                river = Some(
+                    entry["trigger"]["chance_permille"]
+                        .as_u64()
+                        .filter(|chance| *chance <= 1000)
+                        .and_then(|chance| u16::try_from(chance).ok())
+                        .ok_or(DurabilityError::InvalidStoredState)?,
+                );
+                continue;
+            }
+            Some("down_the_drain")
+                if down_the_drain.is_none() && entry["trigger"]["kind"] == "at_reset" =>
+            {
+                down_the_drain = Some(
+                    entry["trigger"]["chance_permille"]
+                        .as_u64()
+                        .filter(|chance| *chance <= 1000)
+                        .ok_or(DurabilityError::InvalidStoredState)? as u16,
+                );
+                continue;
+            }
+            Some(key)
+                if contribution_bindings()
+                    .iter()
+                    .any(|(binding, _)| binding == key) =>
+            {
+                continue;
+            }
             Some("stampede") if stampede.is_none() && entry["trigger"]["kind"] == "at_reset" => {
                 stampede = entry["trigger"]["chance_permille"]
                     .as_u64()
@@ -96,6 +172,33 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
             Some(key)
                 if key != "their_masters_voice"
                     && counters::CounterKind::from_key(key).is_some() =>
+            {
+                continue;
+            }
+            Some(oteryn_gameplay_world_change::counter::ordered_use::mummy::KEY)
+                if entry["trigger"]["kind"] == "ordered_use" =>
+            {
+                continue;
+            }
+            Some(key)
+                if oteryn_gameplay_world_change::owner::timed_hatch::events()
+                    .iter()
+                    .any(|event| event.key == key) =>
+            {
+                continue;
+            }
+            // Spirit Grounds rolls its passage in the world-change day, not here.
+            Some(oteryn_gameplay_world_change::rotating_passage::SPIRIT_GROUNDS)
+                if entry["trigger"].is_null() =>
+            {
+                continue;
+            }
+            Some(key) if contribution_rule(key).is_some() => continue,
+            Some(key)
+                if entry["binding"]["kind"] == "daily_encounter"
+                    && oteryn_gameplay_world_change::owner::encounters::definitions()
+                        .iter()
+                        .any(|encounter| encounter.key == key) =>
             {
                 continue;
             }
@@ -145,8 +248,14 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
         voice_percent,
         trader_percent,
         stampede_permille: stampede.ok_or(DurabilityError::InvalidStoredState)?,
+        noodles_permille: noodles.unwrap_or(0),
         // Held content never enters a production daily draw.
         fire_earth_permille: fire_earth.unwrap_or(0),
+        fury_gate_permille: fury_gate_activation_permille()
+            .ok_or(DurabilityError::InvalidStoredState)?,
+        nomads_permille: nomads.unwrap_or(0),
+        river_permille: river.ok_or(DurabilityError::InvalidStoredState)?,
+        down_the_drain_permille: down_the_drain.ok_or(DurabilityError::InvalidStoredState)?,
     })
 }
 
@@ -184,16 +293,18 @@ pub(super) async fn record(
     tx: &mut Transaction<'_, Postgres>,
     world: WorldId,
     epoch: u64,
+    new_reset: bool,
 ) -> Result<DailyWorldChanges, DurabilityError> {
     let existing: Option<(serde_json::Value, bool)> = sqlx::query_as("SELECT decision,native_binding_required FROM game_world_change_days WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric")
         .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_optional(&mut **tx).await?;
     if let Some((existing, required)) = existing {
         let mut day: DailyWorldChanges =
             serde_json::from_value(existing).map_err(|_| DurabilityError::InvalidStoredState)?;
-        if day.reset_epoch != epoch {
+        if day.reset_epoch != epoch || !day.recipes.validate() {
             return Err(DurabilityError::InvalidStoredState);
         }
         bindings::verify(tx, world, &day, required).await?;
+        contributions::record_save(tx, world, epoch).await?;
         counters::project(tx, world, &mut day).await?;
         return Ok(day);
     }
@@ -202,12 +313,60 @@ pub(super) async fn record(
                 EXTRACT(MONTH FROM save_day)::smallint,EXTRACT(DAY FROM save_day)::smallint
          FROM game_world_reset_epochs
          CROSS JOIN LATERAL (
-             SELECT (activated_at AT TIME ZONE 'Europe/Berlin') - interval '6 hours' AS save_day
+             SELECT game_server_save_day(activated_at,legacy_six_am) AS save_day
          ) reset
          WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric",
     )
-    .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_one(&mut **tx).await?;
+    .bind(world.as_bytes().as_slice())
+    .bind(epoch.to_string())
+    .fetch_one(&mut **tx)
+    .await?;
     let mut selected = roll_on_day(world, epoch, calendar_day(month, day)?)?;
+    if new_reset {
+        selected.recipes =
+            oteryn_gameplay_world_change::recipes::Selected::roll(world.as_bytes(), epoch)
+                .map_err(|_| DurabilityError::InvalidStoredState)?;
+        // The river and the drain each have one daily state: their layer and quest gate
+        // follow the recipe draw, otherwise a visit needs two independent draws to agree.
+        let drawn = |key: &str| {
+            selected
+                .recipes
+                .active()
+                .any(|(definition, _)| definition.key == key)
+        };
+        if selected.river_flowing.is_some() {
+            selected.river_flowing = Some(drawn("river_runs_deep"));
+        }
+        if selected.down_the_drain.is_some() {
+            selected.down_the_drain = Some(drawn("down_the_drain"));
+        }
+    }
+    let previous: Option<(String, serde_json::Value)> = sqlx::query_as(
+        "SELECT reset_epoch::text, decision FROM game_world_change_days
+         WHERE world_id=encode($1,'hex')::uuid AND reset_epoch<$2::text::numeric
+         ORDER BY game_world_change_days.reset_epoch DESC LIMIT 1",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(epoch.to_string())
+    .fetch_optional(&mut **tx)
+    .await?;
+    if let Some((previous_epoch, decision)) = previous {
+        let previous_epoch = previous_epoch
+            .parse()
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        let previous: DailyWorldChanges =
+            serde_json::from_value(decision).map_err(|_| DurabilityError::InvalidStoredState)?;
+        selected.lake_state = previous
+            .lake_state
+            .at_save(tally(tx, world, previous_epoch, ContributionKind::Corpses).await?);
+    }
+    if let Some(previous) = epoch.checked_sub(1)
+        && let Some(rule) = contribution_rule("swamp_fever")
+    {
+        let medicine = tally(tx, world, previous, rule.resource).await?;
+        selected.swamp_fever = Some(rule.phase(medicine));
+    }
+    selected.dog_lady = escort::settles(tx, world, epoch).await?;
     counters::at_reset(
         tx,
         world,
@@ -216,6 +375,9 @@ pub(super) async fn record(
         timestamp.max(0) as u64,
     )
     .await?;
+    if epoch != 0 {
+        selected.thornfire_stage = counters::new_thornfire_stage(tx, world).await?;
+    }
     counters::project(tx, world, &mut selected).await?;
     let decision =
         serde_json::to_value(selected).map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -227,6 +389,7 @@ pub(super) async fn record(
         return Err(DurabilityError::InvalidStoredState);
     }
     bindings::capture(tx, world, &selected).await?;
+    contributions::record_save(tx, world, epoch).await?;
     Ok(selected)
 }
 
@@ -237,13 +400,10 @@ pub async fn load(
     world: WorldId,
     epoch: u64,
 ) -> Result<Option<DailyWorldChanges>, DurabilityError> {
-    lock_admission_relations(tx).await?;
-    let current: Option<String> = sqlx::query_scalar("SELECT a.reset_epoch::text FROM game_world_reset_active a WHERE world_id=encode($1,'hex')::uuid AND NOT EXISTS(SELECT 1 FROM game_world_reset_jobs j WHERE j.world_id=a.world_id AND j.phase='RETIRING')")
-        .bind(world.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
-    if current.as_deref() != Some(epoch.to_string().as_str()) {
+    if contributions::current_epoch(tx, world).await? != Some(epoch) {
         return Ok(None);
     }
-    record(tx, world, epoch).await.map(Some)
+    record(tx, world, epoch, false).await.map(Some)
 }
 
 impl DurabilityRoot {
@@ -252,7 +412,8 @@ impl DurabilityRoot {
         world: WorldId,
         epoch: u64,
     ) -> Result<Option<DailyWorldChanges>, DurabilityError> {
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -286,6 +447,18 @@ pub async fn contribute(
     amount: u32,
 ) -> Result<ContributionWrite, DurabilityError> {
     assert_recovery_fence(tx, recovery).await?;
+    contribute_fenced(tx, world, epoch, operation_id, kind, amount).await
+}
+
+/// The caller already holds the Character/session and admission relation fences.
+pub(in crate::durability) async fn contribute_fenced(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+    epoch: u64,
+    operation_id: [u8; 16],
+    kind: ContributionKind,
+    amount: u32,
+) -> Result<ContributionWrite, DurabilityError> {
     if amount == 0 || operation_id == [0; 16] || load(tx, world, epoch).await?.is_none() {
         return Ok(ContributionWrite::Rejected);
     }
@@ -315,6 +488,52 @@ pub async fn contribute(
     Ok(ContributionWrite::Applied(next))
 }
 
+/// Record a native hand-in after its exact carried resource debit, inside the
+/// caller's character and command transaction.
+pub(crate) async fn contribute_reward(
+    tx: &mut Transaction<'_, Postgres>,
+    recovery: &CharacterRecoveryFenceV1,
+    world: WorldId,
+    key: &str,
+    input: &oteryn_gameplay_quests::quest::reward_callbacks::ItemAmount,
+    operation_id: [u8; 16],
+) -> Result<bool, DurabilityError> {
+    let Some(rule) = contribution_rule(key).filter(|rule| rule.item == input.item) else {
+        return Err(DurabilityError::InvalidStoredState);
+    };
+    lock_admission_relations(tx).await?;
+    let epoch: Option<String> = sqlx::query_scalar(
+        "SELECT reset_epoch::text FROM game_world_reset_active WHERE world_id=encode($1,'hex')::uuid",
+    )
+    .bind(world.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(epoch) = epoch else {
+        return Ok(false);
+    };
+    let epoch = epoch
+        .parse()
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    if epoch == 0 {
+        return Ok(false);
+    }
+    // The enclosing quest receipt owns replay. Never commit another carried
+    // debit if this World receipt has already been written.
+    Ok(matches!(
+        contribute(
+            tx,
+            recovery,
+            world,
+            epoch,
+            operation_id,
+            rule.resource,
+            u32::from(input.count)
+        )
+        .await?,
+        ContributionWrite::Applied(_)
+    ))
+}
+
 /// Historical tally for a specific epoch; absent resources read as zero.
 pub async fn tally(
     tx: &mut Transaction<'_, Postgres>,
@@ -328,4 +547,17 @@ pub async fn tally(
         .map(|v| v.parse().map_err(|_| DurabilityError::InvalidStoredState))
         .transpose()
         .map(|v| v.unwrap_or(0))
+}
+
+#[cfg(test)]
+mod upgrade_tests;
+/// Drive the production reset finalization with an already inserted test epoch.
+#[cfg(feature = "test-support")]
+pub async fn finalize_reset_for_test(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+    epoch: u64,
+) -> Result<(), DurabilityError> {
+    let catalogue = super::prepare_catalogue()?;
+    super::record_reset(tx, world, epoch, true, &catalogue).await
 }

@@ -266,6 +266,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // A replay may acknowledge an already-committed gobbler XP award.
             if result == UseDisposition::Committed {
                 self.states.level_refresh.mark([fence.character_id]);
+                if intent.use_with_map_item.is_some() {
+                    self.project_thornfire_release(command, command_ref, &encoded, &permit)
+                        .await
+                        .map_err(|()| JamRouteError::Failed)?;
+                }
                 // A recovered receipt also repairs the Channel's physical projection.
                 // Release the item lane before the existing snapshot owner reacquires it.
                 drop(permit);
@@ -626,6 +631,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 gathering: Some(crate::durability::item_craft::GatheringCraft {
                     scope,
                     mutation: mutation.0,
+                    fishing_credit: None,
                     attempt: soil.unwrap_or(oteryn_gameplay_items::fishing::GatheringAttempt {
                         after: Some(after),
                         yield_item: mutation
@@ -836,6 +842,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(index) = native.item_index() else {
             return;
         };
+        let skinning_replacements: std::collections::BTreeSet<_> = self
+            .callback_content()
+            .iter()
+            .filter_map(|callback| {
+                let after = callback.item_on_target.as_ref()?.target_replacement?;
+                let target = callback.skinning_target()?;
+                let key = oteryn_world_bundle::bundle::placement_key(
+                    target.position.floor,
+                    target.position.x,
+                    target.position.y,
+                    target.ordinal,
+                )?;
+                Some((key, u32::from(after)))
+            })
+            .collect();
         for row in rows {
             if row.placement.len() != 40 || row.placement[..32] != map.overlay.base().digest()[..] {
                 return;
@@ -862,6 +883,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some((pos, _)) = view::placement_of(key) else {
                 return;
             };
+            if let (Ok(appearance), Ok(revision), Some(data)) = (
+                u16::try_from(row.item),
+                u64::try_from(row.revision),
+                oteryn_gameplay_world_change::phase::membership(),
+            ) && data.station((pos.x, pos.y, -pos.floor), appearance)
+                && let Some(after) = map.facts.quest_callback_replacement(key, appearance)
+            {
+                if !map
+                    .facts
+                    .install_gathering_state(key, revision, after, Some(after))
+                {
+                    return;
+                }
+                continue;
+            }
             let facts = map.facts.pinned();
             let Some(tile) = view::compose_tile(&map.overlay, &facts, pos).ok().flatten() else {
                 return;
@@ -877,10 +913,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return;
             };
             // Map-authored plants may be Terrain; the pinned palette owns each successor.
-            if matches!(
-                row.item,
-                306 | 324 | 330 | 13842 | 13843 | 14029 | 14031 | 14032 | 3699 | 3700
-            ) {
+            // A quest's authored replacement is projected the same way, on a fresh USE
+            // and during recovery.
+            if skinning_replacements.contains(&(key, row.item))
+                || matches!(
+                    row.item,
+                    306 | 324 | 330 | 13842 | 13843 | 14029 | 14031 | 14032 | 3699 | 3700
+                )
+                || u16::try_from(row.item)
+                    .ok()
+                    .and_then(oteryn_gameplay_world_change::fishing::site_for_appearance)
+                    .is_some_and(|site| site.admits_placement(key))
+            {
                 let Some(after) = u16::try_from(row.item)
                     .ok()
                     .and_then(|appearance| map.facts.quest_callback_replacement(key, appearance))
@@ -937,7 +981,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             let gathering = matches!(
                 row.item,
-                4012 | 4325 | 4026 | 4063 | 4098 | 4138 | 7442 | 7444..=7446 | 7237 | 7200
+                4012 | 4325 | 4026 | 4063 | 4098 | 4138 | 7442 | 7444..=7446 | 7237 | 7200 | 12558..=12563
             );
             if gathering {
                 let Some(policy) = native

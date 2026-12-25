@@ -125,6 +125,8 @@ const NPC_HEALTH_PERCENT: u8 = 100;
 pub enum VisibleKind {
     Player,
     Creature,
+    /// Retain the last wire incarnation, at no health, while its corpse settles.
+    PendingDeath,
     /// NPC-RT-1: a placed NPC actor (NPC-BEHAVIOUR-0 §3.1). It has no health; the wire always
     /// carries 100 for it.
     Npc,
@@ -171,6 +173,16 @@ pub struct ChannelEntities {
     pub observed_at_ms: u64,
 }
 
+/// `entity` as its observers keep it from its death until its corpse replaces it.
+fn dead(mut entity: WorldSpatialEntity) -> WorldSpatialEntity {
+    if let EntityDetail::Actor { health_percent, .. }
+    | EntityDetail::ActorWithIcons { health_percent, .. } = &mut entity.detail
+    {
+        *health_percent = 0;
+    }
+    entity
+}
+
 fn wire_entity(entity: &ChannelEntity) -> WorldSpatialEntity {
     let actor = if entity.source_icons.iter().next().is_some() {
         EntityDetail::ActorWithIcons {
@@ -188,7 +200,7 @@ fn wire_entity(entity: &ChannelEntity) -> WorldSpatialEntity {
     };
     let (kind, detail) = match entity.kind {
         VisibleKind::Player => (EntityKind::Player, actor),
-        VisibleKind::Creature => (EntityKind::Creature, actor),
+        VisibleKind::Creature | VisibleKind::PendingDeath => (EntityKind::Creature, actor),
         VisibleKind::Npc | VisibleKind::Hireling => (
             EntityKind::Npc,
             EntityDetail::Actor {
@@ -294,9 +306,39 @@ impl SessionVisibility {
         })
     }
 
+    pub(in crate::gameplay_transport) fn shows_creature(&self, entity: EntityRef) -> bool {
+        self.entities
+            .get(&entity.identity)
+            .is_some_and(|shown| shown.entity == entity && shown.kind == EntityKind::Creature)
+    }
+
+    /// Whether this corpse has been sent in this session's spatial view.
+    pub(crate) fn shows_corpse(&self, identity: [u8; ENTITY_IDENTITY_BYTES]) -> bool {
+        self.entities
+            .get(&identity)
+            .is_some_and(|shown| shown.kind == EntityKind::Corpse)
+    }
+
     /// The content generation and own position the session last sent; `None` before any view.
     pub(crate) fn published(&self) -> Option<([u8; 32], ActorPosition)> {
         self.published
+    }
+
+    /// Detect committed movement of actors already published to this viewer.
+    pub(crate) fn has_actor_movement(&self, update: &VisibilityUpdate) -> bool {
+        let VisibilityUpdate::Delta(delta) = update else {
+            return false;
+        };
+        self.published
+            .is_some_and(|(_, position)| position != delta.actor_position)
+            || delta.leave.iter().any(|entity| self.shows(*entity))
+            || delta.update.iter().any(|current| {
+                self.shows(current.entity)
+                    && self
+                        .entities
+                        .get(&current.entity.identity)
+                        .is_some_and(|prior| prior.position != current.position)
+            })
     }
 
     /// Reuse published names for exact incarnations and defer actors without a name.
@@ -304,7 +346,9 @@ impl SessionVisibility {
         channel.entities.retain_mut(|entity| {
             if matches!(
                 entity.kind,
-                VisibleKind::Corpse { .. } | VisibleKind::GroundItem { .. }
+                VisibleKind::Corpse { .. }
+                    | VisibleKind::GroundItem { .. }
+                    | VisibleKind::PendingDeath
             ) {
                 return true;
             }
@@ -411,6 +455,15 @@ impl SessionVisibility {
         let mut index = InterestIndex::new();
         let mut by_identity = BTreeMap::new();
         for entity in &channel.entities {
+            if entity.kind == VisibleKind::PendingDeath
+                && (!self.objects
+                    || !self.shows_creature(EntityRef {
+                        identity: entity.identity,
+                        generation: entity.generation,
+                    }))
+            {
+                continue;
+            }
             if !self.objects
                 && matches!(
                     entity.kind,
@@ -443,7 +496,13 @@ impl SessionVisibility {
             .map(|entity| {
                 by_identity
                     .get(&entity.identity)
-                    .map(|entity| wire_entity(entity))
+                    .and_then(|entry| {
+                        if entry.kind == VisibleKind::PendingDeath {
+                            self.entities.get(&entry.identity).copied().map(dead)
+                        } else {
+                            Some(wire_entity(entry))
+                        }
+                    })
                     .ok_or(WorldSpatialError::Malformed)
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -1242,7 +1301,8 @@ mod tests {
     }
 
     #[test]
-    fn skinning_stationary_corpse_definition_is_sent_once_without_a_position_revision() {
+    fn skinning_stationary_corpse_definition_is_sent_once_without_a_position_revision()
+    -> Result<(), Box<dyn std::error::Error>> {
         let mut view = SessionVisibility::with_objects(true);
         let mut corpse = at(
             1,
@@ -1254,32 +1314,53 @@ mod tests {
             100,
             7,
         );
-        view.snapshot(&channel([corpse]), &mut no_handles)
-            .expect("snapshot");
+        corpse.generation = 0;
+        let mut items = super::super::item_view::SessionItemView::resume(Default::default());
+        let mut attach = |entities: &mut [WorldSpatialEntity]| {
+            items
+                .attach_spatial_handles(entities)
+                .map_err(|_| WorldSpatialError::Malformed)
+        };
+        let initial = view
+            .snapshot(&channel([corpse]), &mut attach)
+            .map_err(|error| format!("corpse snapshot: {error:?}"))?;
+        let EntityDetail::Object {
+            item_handle: Some(initial_handle),
+            ..
+        } = initial.entities[1].detail
+        else {
+            return Err("snapshot corpse has no handle".into());
+        };
         corpse.kind = VisibleKind::Corpse {
             native_appearance_id: None,
-            item_definition_ref: std::num::NonZeroU32::new(2).expect("spent Item ref"),
+            item_definition_ref: std::num::NonZeroU32::new(2).ok_or("spent Item ref")?,
         };
         let changed = view
-            .refresh(&channel([corpse]), &mut no_handles)
-            .expect("corpse Item update");
+            .refresh(&channel([corpse]), &mut attach)
+            .map_err(|error| format!("corpse update: {error:?}"))?;
         assert_eq!(update_ids(&changed), [id(1)]);
         let VisibilityUpdate::Delta(delta) = changed else {
-            panic!("corpse Item delta")
+            return Err("missing corpse delta".into());
         };
-        assert!(matches!(
-            delta.update[0].detail,
+        let (_, bytes) = encode_visibility_delta(&[4, 6], &delta)
+            .map_err(|error| format!("encode corpse delta: {error:?}"))?;
+        let decoded = oteryn_protocol_oteryn::world_spatial_entities::decode_world_spatial_entities_delta_with_item_handles(&bytes)
+            .map_err(|error| format!("decode corpse delta: {error:?}"))?;
+        assert_eq!(
+            decoded.update[0].detail,
             EntityDetail::Object {
                 item_definition_ref: 2,
-                ..
+                quantity: 1,
+                item_handle: Some(initial_handle),
             }
-        ));
+        );
         assert_eq!(corpse.revision, 0);
         assert_eq!(
-            view.refresh(&channel([corpse]), &mut no_handles)
-                .expect("unchanged"),
+            view.refresh(&channel([corpse]), &mut attach)
+                .map_err(|error| format!("refresh corpse: {error:?}"))?,
             VisibilityUpdate::Unchanged
         );
+        Ok(())
     }
 
     #[test]
@@ -1514,6 +1595,74 @@ mod tests {
         assert_eq!(delta.actor_position, stepped.entities[0].position);
         assert_eq!(identities(&delta.update), [id(0), id(1)]);
         assert!(delta.enter.is_empty() && delta.leave.is_empty());
+    }
+
+    #[test]
+    fn a_pending_death_replaces_only_an_observed_creature_with_its_corpse() {
+        let live = at(1, VisibleKind::Creature, 101, 100, 7);
+        let pending = ChannelEntity {
+            kind: VisibleKind::PendingDeath,
+            ..live
+        };
+        let corpse = ChannelEntity {
+            generation: 0,
+            ..at(
+                2,
+                VisibleKind::Corpse {
+                    native_appearance_id: None,
+                    item_definition_ref: std::num::NonZeroU32::MIN,
+                },
+                101,
+                100,
+                7,
+            )
+        };
+        let mut view = SessionVisibility::with_objects(true);
+        let mut items = super::super::item_view::SessionItemView::resume(Default::default());
+        let mut attach = |entities: &mut [WorldSpatialEntity]| {
+            items
+                .attach_spatial_handles(entities)
+                .map_err(|_| WorldSpatialError::Malformed)
+        };
+        let snapshot = view.snapshot(&channel([live]), &mut attach).expect("live");
+        let VisibilityUpdate::Delta(died) = view
+            .refresh(&channel([pending]), &mut attach)
+            .expect("pending delta")
+        else {
+            panic!("expected the retained creature at no health");
+        };
+        assert!(died.enter.is_empty() && died.leave.is_empty());
+        assert_eq!(died.update, [dead(snapshot.entities[1])]);
+        assert!(matches!(
+            died.update[0].detail,
+            EntityDetail::Actor {
+                health_percent: 0,
+                ..
+            }
+        ));
+        assert_eq!(
+            view.refresh(&channel([pending]), &mut attach),
+            Ok(VisibilityUpdate::Unchanged)
+        );
+        let late = SessionVisibility::with_objects(true)
+            .snapshot(&channel([pending]), &mut attach)
+            .expect("late observer");
+        assert_eq!(identities(&late.entities), [id(0)]);
+        let VisibilityUpdate::Delta(delta) = view
+            .refresh(&channel([corpse]), &mut attach)
+            .expect("corpse delta")
+        else {
+            panic!("expected one creature leave and one corpse enter");
+        };
+        assert_eq!(delta.leave, [snapshot.entities[1].entity]);
+        assert_eq!(identities(&delta.enter), [id(2)]);
+        assert!(matches!(
+            delta.enter[0].detail,
+            EntityDetail::Object {
+                item_handle: Some(_),
+                ..
+            }
+        ));
     }
 
     /// MAP-ITEM-REF-1 (CP D885): a session without capability 4 is sent no object; with it, the

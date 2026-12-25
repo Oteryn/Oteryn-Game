@@ -28,7 +28,7 @@ fn dawnport_trial_tiles_switch_all_five_vocations_and_back_and_refuse_level_twen
         return Ok(());
     }
     let started = std::time::Instant::now();
-    super::kill_reward_e2e_fixtures::scenario_thread::run("dawnport-trial", scenario)?;
+    super::kill_reward_e2e_fixtures::scenario_thread::run("dawnport-trial", || scenario(None))?;
     eprintln!(
         "S16C_PG_CASE_EXECUTED elapsed_ms={}",
         started.elapsed().as_millis()
@@ -37,12 +37,25 @@ fn dawnport_trial_tiles_switch_all_five_vocations_and_back_and_refuse_level_twen
 }
 
 #[test]
+fn dawnport_trial_reloads_mana_paid_under_the_historical_curve_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("legacy-mana-trial", || {
+        for (vocation, expected) in [("monk", (1, 2079)), ("none", (2, 1600))] {
+            scenario(Some((vocation, expected)))?;
+        }
+        Ok(())
+    })
+}
+
+#[test]
 fn dawnport_trial_retries_unresolved_training_after_committed_step_postgres() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("dawnport-training-retry", || {
-        trial_scenario(true)
+        trial_scenario(true, None)
     })
 }
 
@@ -201,10 +214,15 @@ async fn step(
     move_to_trial_tile(owner, actor, session, direction, x).await?;
     // STEP can acknowledge the translation while its callback is still pending.
     let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
-    assert!(
-        within_operation(deadline, owner.settle_step_publications(actor, session)).await?,
-        "committed STEP publication settles at x {x}"
-    );
+    // A callback whose read met a busy database stays pending for the next drain.
+    while !within_operation(deadline, owner.settle_step_publications(actor, session)).await? {
+        assert!(
+            owner.states.step_publications.contains(actor, session)
+                && tokio::time::Instant::now() < deadline,
+            "committed STEP publication settles at x {x}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
     trial_vocations(owner, h, actor, session).await
 }
 
@@ -216,11 +234,14 @@ async fn receipts(h: &Harness) -> TestResult<i64> {
     .await?)
 }
 
-fn scenario() -> TestResult {
-    trial_scenario(false)
+fn scenario(legacy: Option<(&'static str, (u16, u64))>) -> TestResult {
+    trial_scenario(false, legacy)
 }
 
-fn trial_scenario(unresolved_training: bool) -> TestResult {
+fn trial_scenario(
+    unresolved_training: bool,
+    legacy: Option<(&'static str, (u16, u64))>,
+) -> TestResult {
     run(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "dawnport_trial", false, false).await?;
         let request = prepare_current_session(&h).await?;
@@ -283,6 +304,32 @@ fn trial_scenario(unresolved_training: bool) -> TestResult {
         let progression = owner
             .progression_binding(session)
             .ok_or("progression binding")?;
+        if let Some((vocation, _)) = legacy {
+            use crate::durability::character_build::{
+                BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
+            };
+            let formula = active.native_gameplay().and_then(|native| native.training_formula())
+                .ok_or("training formula")?;
+            let mut fence = owner.current_quest_fence(session).await
+                .map_err(|()| "fence read")?.ok_or("fence")?;
+            if vocation != "none" {
+                let before = DurableBuildState::default();
+                let after = convert_vocation(formula, &before, vocation)?;
+                h.root.commit_character_build(&authority, &h.node, fence,
+                    BuildChangeRequest {
+                        occurrence: BuildOccurrence::from_bytes(id(92))?,
+                        cause: BuildCause::VocationChoice,
+                        before, after, pruned_stance: None,
+                    }, formula,
+                ).await?;
+                fence = owner.current_quest_fence(session).await
+                    .map_err(|()| "fence read")?.ok_or("fence")?;
+            }
+            super::legacy_mana_fixture::training(
+                (&h.root, &authority, &h.node), &h.pool, fence,
+                BuildOccurrence::from_bytes(id(93))?, formula, (2, 0),
+            ).await?;
+        }
         // The fixture has no durably activated equipment catalogue (as in the first-vocation
         // case); admit the Character and its vitals through the production first entry.
         owner.active_generation = None;
@@ -325,9 +372,30 @@ fn trial_scenario(unresolved_training: bool) -> TestResult {
             );
         }
         use StepDirection::{East, West};
+        if let Some((_, expected)) = legacy {
+            assert_eq!(
+                step(&mut owner, &h, actor, session, East, 2).await?,
+                (Vocation::Knight, "knight".into())
+            );
+            let reloaded = h.root.read_character_build_state(&authority, fence.character_id).await?;
+            assert_eq!(reloaded.magic(), expected);
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            assert_eq!(
+                states.get(&runtime, actor, session).ok_or("live Knight")?.character_facts().magic_level,
+                u32::from(expected.0),
+            );
+            drop(states);
+            drop(runtime);
+            eprintln!("LEGACY_MANA_TRIAL_POSTGRES_CASE_EXECUTED {expected:?}");
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if unresolved_training {
             use crate::gameplay_transport::{
-                dawnport_trial::TRIAL_TRAINING_UNRESOLVED,
+                dawnport_trial::{TRIAL_INSTALL_UNRESOLVED, TRIAL_TRAINING_UNRESOLVED},
                 paced_movement::STEP_SPITE_RESOLUTION_FAULT,
             };
             let (_, durable) = STEP_SPITE_RESOLUTION_FAULT
@@ -373,6 +441,29 @@ fn trial_scenario(unresolved_training: bool) -> TestResult {
             );
             drop(states);
             drop(runtime);
+            // A drain that stops after the durable commit still owes the live install.
+            let (live, durable) = TRIAL_INSTALL_UNRESOLVED
+                .scope(std::cell::Cell::new(true), async {
+                    move_to_trial_tile(&mut owner, actor, session, East, 3).await?;
+                    let deadline =
+                        tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+                    while TRIAL_INSTALL_UNRESOLVED.with(std::cell::Cell::get) {
+                        assert!(tokio::time::Instant::now() < deadline, "trial commit");
+                        h.root.await_ready().await.map_err(debug)?;
+                        let _ = owner.drain_step_publication(actor, session).await;
+                    }
+                    trial_vocations(&owner, &h, actor, session).await
+                })
+                .await?;
+            assert_eq!((live, durable.as_str()), (Vocation::Knight, "sorcerer"));
+            assert!(owner.states.step_publications.contains(actor, session));
+            h.root.await_ready().await.map_err(debug)?;
+            assert!(owner.settle_step_publications(actor, session).await);
+            assert_eq!(
+                trial_vocations(&owner, &h, actor, session).await?,
+                (Vocation::Sorcerer, "sorcerer".into())
+            );
+            assert_eq!(receipts(&h).await?, 2);
             drop(owner);
             drop(authority);
             drop(seal);

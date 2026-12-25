@@ -9,7 +9,7 @@ pub const HOTKEY_ITEMS_MAX: usize = 509;
 pub enum HotkeyRefusal {
     NothingFound,
     BoundExceeded,
-    /// ITEM-USE-0/DUR-03 do not yet admit consuming an equipped item. Never fall through.
+    /// This caller requires a backpack source. Never fall through.
     EquipmentSource,
 }
 
@@ -24,6 +24,30 @@ pub fn first_unreserved<'a, T: Copy, D: PartialEq + 'a>(
     wanted: &D,
     reserved: impl Fn(T) -> bool,
 ) -> Result<T, HotkeyRefusal> {
+    let (item, equipped) = first_source(
+        equipment,
+        main_entries,
+        children,
+        definition,
+        wanted,
+        reserved,
+    )?;
+    if equipped {
+        Err(HotkeyRefusal::EquipmentSource)
+    } else {
+        Ok(item)
+    }
+}
+
+/// Select the same first match and report whether it came from an equipment slot.
+pub fn first_source<'a, T: Copy, D: PartialEq + 'a>(
+    equipment: impl IntoIterator<Item = T>,
+    main_entries: impl IntoIterator<Item = T>,
+    children: impl Fn(T) -> Vec<T>,
+    definition: impl Fn(T) -> &'a D,
+    wanted: &D,
+    reserved: impl Fn(T) -> bool,
+) -> Result<(T, bool), HotkeyRefusal> {
     let mut queue = VecDeque::new();
     for (item, equipped) in equipment
         .into_iter()
@@ -40,11 +64,7 @@ pub fn first_unreserved<'a, T: Copy, D: PartialEq + 'a>(
     while let Some((item, equipped)) = queue.pop_front() {
         inspected += 1;
         if first.is_none() && definition(item) == wanted && !reserved(item) {
-            first = Some(if equipped {
-                Err(HotkeyRefusal::EquipmentSource)
-            } else {
-                Ok(item)
-            });
+            first = Some((item, equipped));
         }
         if !equipped {
             let entries = children(item);
@@ -58,7 +78,7 @@ pub fn first_unreserved<'a, T: Copy, D: PartialEq + 'a>(
             queue.extend(entries.into_iter().map(|entry| (entry, false)));
         }
     }
-    first.unwrap_or(Err(HotkeyRefusal::NothingFound))
+    first.ok_or(HotkeyRefusal::NothingFound)
 }
 
 #[cfg(test)]

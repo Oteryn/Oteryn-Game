@@ -1,147 +1,52 @@
 //! Exact source carried-item STEP branches, with no invented Quest progress.
+use super::mechanic_tables::{self, Key, leaked};
 use super::world_callbacks::{Callback, NativeSelector, Position, Selector, Trigger};
+use crate::r4_entries::present;
+use serde::Deserialize;
 
-#[derive(Clone, Copy, Debug)]
+/// The bare B3 forcefield object and its place in the tile stack.
+const FORCEFIELD: u16 = 1949;
+const FORCEFIELD_ORDINAL: u8 = 1;
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Recipe {
-    pub key: &'static str,
+    #[serde(deserialize_with = "leaked")]
+    pub key: Key,
     pub unique: u16,
-    pub item: &'static str,
+    #[serde(deserialize_with = "leaked")]
+    pub item: Key,
     pub count: u16,
     pub success: Position,
     pub missing: Position,
     pub source_line: u16,
+    // The Global spoiler calls for the forcefield in the boss room. Crystal startup
+    // item.lua:4437-4463 identifies the corresponding bare B3 objects.
+    forcefield: Position,
+    #[serde(default, deserialize_with = "present")]
+    native_exit: Option<NativeExit>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NativeExit {
+    position: Position,
+    raw_destination: Position,
 }
 
 // Crystal201189f movements_tomb_teleport.lua:3-44; repository source evidence
 // docs/agents/evidence/OTV2-20261102-quests-5-20261102/the_ancient_tombs.json:2090-2365.
-pub const RECIPES: &[Recipe] = &[
-    Recipe {
-        key: "oteryn:quest-callback/ancient-tombs-key-3950",
-        unique: 3950,
-        item: "oteryn:item.tibia.i3237",
-        count: 1,
-        success: Position {
-            x: 33182,
-            y: 32714,
-            floor: -14,
-        },
-        missing: Position {
-            x: 33231,
-            y: 32705,
-            floor: -8,
-        },
-        source_line: 3,
-    },
-    Recipe {
-        key: "oteryn:quest-callback/ancient-tombs-key-3951",
-        unique: 3951,
-        item: "oteryn:item.tibia.i3238",
-        count: 1,
-        success: Position {
-            x: 33174,
-            y: 32934,
-            floor: -15,
-        },
-        missing: Position {
-            x: 33282,
-            y: 32744,
-            floor: -8,
-        },
-        source_line: 9,
-    },
-    Recipe {
-        key: "oteryn:quest-callback/ancient-tombs-key-3952",
-        unique: 3952,
-        item: "oteryn:item.tibia.i3240",
-        count: 1,
-        success: Position {
-            x: 33126,
-            y: 32591,
-            floor: -15,
-        },
-        missing: Position {
-            x: 33250,
-            y: 32832,
-            floor: -8,
-        },
-        source_line: 15,
-    },
-    Recipe {
-        key: "oteryn:quest-callback/ancient-tombs-key-3953",
-        unique: 3953,
-        item: "oteryn:item.tibia.i3239",
-        count: 1,
-        success: Position {
-            x: 33145,
-            y: 32665,
-            floor: -15,
-        },
-        missing: Position {
-            x: 33025,
-            y: 32868,
-            floor: -8,
-        },
-        source_line: 21,
-    },
-    Recipe {
-        key: "oteryn:quest-callback/ancient-tombs-key-3954",
-        unique: 3954,
-        item: "oteryn:item.tibia.i3235",
-        count: 1,
-        success: Position {
-            x: 33041,
-            y: 32774,
-            floor: -14,
-        },
-        missing: Position {
-            x: 33133,
-            y: 32642,
-            floor: -8,
-        },
-        source_line: 27,
-    },
-    Recipe {
-        key: "oteryn:quest-callback/ancient-tombs-key-3955",
-        unique: 3955,
-        item: "oteryn:item.tibia.i3241",
-        count: 1,
-        success: Position {
-            x: 33349,
-            y: 32827,
-            floor: -14,
-        },
-        missing: Position {
-            x: 33131,
-            y: 32566,
-            floor: -8,
-        },
-        source_line: 33,
-    },
-    Recipe {
-        key: "oteryn:quest-callback/ancient-tombs-key-3956",
-        unique: 3956,
-        item: "oteryn:item.tibia.i3236",
-        count: 1,
-        success: Position {
-            x: 33186,
-            y: 33012,
-            floor: -14,
-        },
-        missing: Position {
-            x: 33206,
-            y: 32592,
-            floor: -8,
-        },
-        source_line: 39,
-    },
-];
+pub fn recipes() -> &'static [Recipe] {
+    &mechanic_tables::get().carried_steps
+}
 
 pub fn recipe(key: &str) -> Option<&'static Recipe> {
-    RECIPES.iter().find(|recipe| recipe.key == key)
+    recipes().iter().find(|recipe| recipe.key == key)
 }
 
 pub(super) fn callbacks() -> impl Iterator<Item = Callback> {
-    RECIPES.iter().map(|recipe| Callback {
+    recipes().iter().map(|recipe| Callback {
+        step_requirements: None,
         use_range: 1,
         disguise: None,
         state_operations: Vec::new(),
@@ -157,7 +62,7 @@ world_change: None,
         trigger: Trigger::StepIn,
         selector: Selector { target_definition: None, position_aliases: Vec::new(),
  ordinal: None,
- native: boss_forcefield(recipe.unique), position: None, unique: Some(recipe.unique), action: None, appearance: None },
+ native: Some(NativeSelector { position: recipe.forcefield, ordinal: FORCEFIELD_ORDINAL, appearance: FORCEFIELD }), position: None, unique: Some(recipe.unique), action: None, appearance: None },
         lever: None, reversible: false, passages: Vec::new(),
         teleport: Some(recipe.missing), facing: None, effects: Default::default(),
         storage: Vec::new(), minimum_level: None, character_requirements: None, experience: None, monk_reward: None,
@@ -173,26 +78,6 @@ reward_bundle: false,
 })
 }
 
-// The Global spoiler calls for the forcefield in the boss room. Crystal startup
-// item.lua:4437-4463 identifies the corresponding bare B3 objects.
-fn boss_forcefield(unique: u16) -> Option<NativeSelector> {
-    let (x, y, floor) = match unique {
-        3950 => (33174, 32694, -14),
-        3951 => (33396, 32852, -14),
-        3952 => (33191, 32959, -15),
-        3953 => (33195, 33002, -14),
-        3954 => (33073, 32781, -14),
-        3955 => (33103, 32590, -15),
-        3956 => (33116, 32656, -15),
-        _ => return None,
-    };
-    Some(NativeSelector {
-        position: Position { x, y, floor },
-        ordinal: 1,
-        appearance: 1949,
-    })
-}
-
 /// Retained compatibility counterparts at two original native teleport exits.
 /// Matching includes the original native teleport; destination alone is never identity.
 #[derive(Clone, Copy, Debug)]
@@ -204,37 +89,11 @@ pub struct NativeBinding {
 }
 
 pub fn native_binding(key: &str) -> Option<NativeBinding> {
-    let (position, raw_destination) = match recipe(key)?.unique {
-        3953 => (
-            Position {
-                x: 33146,
-                y: 32668,
-                floor: -15,
-            },
-            Position {
-                x: 33206,
-                y: 32592,
-                floor: -8,
-            },
-        ),
-        3956 => (
-            Position {
-                x: 33187,
-                y: 33015,
-                floor: -14,
-            },
-            Position {
-                x: 33250,
-                y: 32832,
-                floor: -8,
-            },
-        ),
-        _ => return None,
-    };
+    let exit = recipe(key)?.native_exit?;
     Some(NativeBinding {
-        position,
-        ordinal: 1,
-        appearance: 1949,
-        raw_destination,
+        position: exit.position,
+        ordinal: FORCEFIELD_ORDINAL,
+        appearance: FORCEFIELD,
+        raw_destination: exit.raw_destination,
     })
 }

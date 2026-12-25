@@ -1,5 +1,6 @@
 //! Bounded reset rules. Native schedules delegate to the existing daily owner.
 use crate::daily::{self, DailyWorldChanges};
+use crate::scenario::{Action, Scenario};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -22,6 +23,14 @@ pub struct Definition {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Schedule {
+    Cooperative {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        excluded_months: Vec<u8>,
+        weekday: u8,
+        first_day: u8,
+        last_day: u8,
+        scenario: Scenario,
+    },
     NativeDaily {
         change: NativeChange,
     },
@@ -31,6 +40,12 @@ pub enum Schedule {
     Calendar {
         months: Vec<u8>,
         days: Vec<u8>,
+    },
+    SeasonalReward {
+        months: Vec<u8>,
+        days: Vec<u8>,
+        respawn_multiplier: u8,
+        regeneration_multiplier: u8,
     },
     Rotation {
         period_epochs: u16,
@@ -105,10 +120,40 @@ impl Definition {
             return Err(RuleError::Definition);
         }
         match &self.schedule {
+            Schedule::Cooperative {
+                excluded_months,
+                weekday,
+                first_day,
+                last_day,
+                scenario,
+            } if !(1..=7).contains(weekday)
+                || !(1..=31).contains(first_day)
+                || !(*first_day..=31).contains(last_day)
+                || excluded_months.len() >= 12
+                || excluded_months
+                    .iter()
+                    .any(|month| !(1..=12).contains(month))
+                || excluded_months.iter().collect::<BTreeSet<_>>().len()
+                    != excluded_months.len()
+                || self.counter.is_some()
+                || !scenario.is_valid() =>
+            {
+                Err(RuleError::Schedule)
+            }
             Schedule::AtReset { chance_permille } if *chance_permille > 1000 => {
                 Err(RuleError::Schedule)
             }
-            Schedule::Calendar { months, days }
+            Schedule::SeasonalReward {
+                respawn_multiplier,
+                regeneration_multiplier,
+                ..
+            } if self.counter.is_some()
+                || !(1..=4).contains(respawn_multiplier)
+                || !(1..=4).contains(regeneration_multiplier) =>
+            {
+                Err(RuleError::Schedule)
+            }
+            Schedule::Calendar { months, days } | Schedule::SeasonalReward { months, days, .. }
                 if (months.is_empty() && days.is_empty())
                     || months.len() > 12
                     || days.len() > 31
@@ -137,6 +182,19 @@ impl Definition {
         day: u8,
         native: &DailyWorldChanges,
     ) -> bool {
+        self.selected_on(world, epoch, month, day, 0, native)
+    }
+
+    /// ISO weekday (Monday = 1) captured from the authoritative reset date.
+    pub fn selected_on(
+        &self,
+        world: &[u8; 16],
+        epoch: u64,
+        month: u8,
+        day: u8,
+        iso_weekday: u8,
+        native: &DailyWorldChanges,
+    ) -> bool {
         if self.validate().is_err()
             || epoch == 0
             || !(1..=12).contains(&month)
@@ -146,6 +204,17 @@ impl Definition {
             return false;
         }
         match &self.schedule {
+            Schedule::Cooperative {
+                excluded_months,
+                weekday,
+                first_day,
+                last_day,
+                ..
+            } => {
+                *weekday == iso_weekday
+                    && (*first_day..=*last_day).contains(&day)
+                    && !excluded_months.contains(&month)
+            }
             Schedule::NativeDaily { change } => match change {
                 NativeChange::FuryGates => native.fury_gates.is_some(),
                 NativeChange::Grimvale => native.grimvale_full_moon,
@@ -161,7 +230,7 @@ impl Definition {
                 (u128::from(daily::draw_for_epoch(world, epoch, &purpose)) * 1000) >> 64
                     < u128::from(*chance_permille)
             }
-            Schedule::Calendar { months, days } => {
+            Schedule::Calendar { months, days } | Schedule::SeasonalReward { months, days, .. } => {
                 (months.is_empty() || months.contains(&month))
                     && (days.is_empty() || days.contains(&day))
             }
@@ -173,7 +242,49 @@ impl Definition {
     }
 }
 
+/// Whole-number rate factors for one committed World/reset.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SeasonalRewards {
+    pub respawn_multiplier: u8,
+    pub regeneration_multiplier: u8,
+}
+
+impl Default for SeasonalRewards {
+    fn default() -> Self {
+        Self {
+            respawn_multiplier: 1,
+            regeneration_multiplier: 1,
+        }
+    }
+}
+
 impl Catalogue {
+    /// Overlapping seasonal rewards use the strongest factor for each rate.
+    pub fn seasonal_rewards(
+        &self,
+        world: &[u8; 16],
+        epoch: u64,
+        month: u8,
+        day: u8,
+        native: &DailyWorldChanges,
+    ) -> SeasonalRewards {
+        let mut rewards = SeasonalRewards::default();
+        for definition in self.definitions() {
+            if let Schedule::SeasonalReward {
+                respawn_multiplier,
+                regeneration_multiplier,
+                ..
+            } = definition.schedule
+                && definition.selected(world, epoch, month, day, native)
+            {
+                rewards.respawn_multiplier = rewards.respawn_multiplier.max(respawn_multiplier);
+                rewards.regeneration_multiplier =
+                    rewards.regeneration_multiplier.max(regeneration_multiplier);
+            }
+        }
+        rewards
+    }
+
     pub fn from_definitions(changes: Vec<Definition>) -> Result<Self, RuleError> {
         let bytes = serde_json::to_vec(&Document { schema: 1, changes })
             .map_err(|_| RuleError::Encoding)?;
@@ -193,9 +304,17 @@ impl Catalogue {
         }
         document.changes.sort_by(|a, b| a.key.cmp(&b.key));
         let mut keys = BTreeSet::new();
+        let mut scenario_keys = BTreeSet::new();
+        let mut scenario_quests = BTreeSet::new();
         for definition in &document.changes {
             definition.validate()?;
             if !keys.insert(&definition.key) {
+                return Err(RuleError::Definition);
+            }
+            if let Schedule::Cooperative { scenario, .. } = &definition.schedule
+                && (!scenario_quests.insert(&scenario.quest)
+                    || !scenario.keys().all(|key| scenario_keys.insert(key)))
+            {
                 return Err(RuleError::Definition);
             }
         }
@@ -223,6 +342,16 @@ impl Catalogue {
             digest,
         })
     }
+    pub fn scenario_action(&self, transition: &str) -> Option<(&Definition, &Scenario, Action)> {
+        self.definitions().iter().find_map(|definition| {
+            let Schedule::Cooperative { scenario, .. } = &definition.schedule else {
+                return None;
+            };
+            scenario
+                .action(transition)
+                .map(|action| (definition, scenario, action))
+        })
+    }
     pub fn definitions(&self) -> &[Definition] {
         &self.document.changes
     }
@@ -237,6 +366,83 @@ impl Catalogue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bored_uses_the_authored_reset_chance() -> Result<(), String> {
+        let catalogue = Catalogue::embedded().map_err(|error| format!("{error:?}"))?;
+        let rule = catalogue
+            .definitions()
+            .iter()
+            .find(|definition| definition.key == "bored")
+            .ok_or("missing Bored runtime binding")?;
+        assert!(matches!(
+            rule.schedule,
+            Schedule::AtReset {
+                chance_permille: 82
+            }
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn winterlight_reward_week_uses_the_committed_reset_date() -> Result<(), String> {
+        let catalogue = Catalogue::embedded().map_err(|error| format!("{error:?}"))?;
+        let rule = catalogue
+            .definitions()
+            .iter()
+            .find(|definition| definition.key == "winterlight_solstice")
+            .ok_or("missing Winterlight runtime binding")?;
+        let world = [1; 16];
+        for (month, day, active) in [
+            (12, 22, false),
+            (1, 9, false),
+            (1, 10, true),
+            (1, 16, true),
+            (1, 17, false),
+        ] {
+            let native = daily::roll_calendar(&world, 1, month, day);
+            assert_eq!(rule.selected(&world, 1, month, day, &native), active);
+            let expected = if active { 2 } else { 1 };
+            assert_eq!(
+                catalogue.seasonal_rewards(&world, 1, month, day, &native),
+                SeasonalRewards {
+                    respawn_multiplier: expected,
+                    regeneration_multiplier: expected
+                }
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn seasonal_reward_rejects_unbounded_rates_and_counters() {
+        let mut definition = Definition {
+            key: "seasonal_reward".into(),
+            schedule: Schedule::SeasonalReward {
+                months: vec![1],
+                days: vec![],
+                respawn_multiplier: 5,
+                regeneration_multiplier: 0,
+            },
+            counter: None,
+            sources: vec!["test".into()],
+        };
+        assert_eq!(definition.validate(), Err(RuleError::Schedule));
+        definition.schedule = Schedule::SeasonalReward {
+            months: vec![1],
+            days: vec![],
+            respawn_multiplier: 2,
+            regeneration_multiplier: 2,
+        };
+        assert_eq!(definition.validate(), Ok(()));
+        definition.counter = Some(Counter {
+            creature: "oteryn:creature.rat".into(),
+            kills: 1,
+            initial_active: false,
+            active_on_goal: true,
+        });
+        assert_eq!(definition.validate(), Err(RuleError::Schedule));
+    }
 
     #[test]
     fn catalogue_order_does_not_change_persisted_identity() -> Result<(), String> {

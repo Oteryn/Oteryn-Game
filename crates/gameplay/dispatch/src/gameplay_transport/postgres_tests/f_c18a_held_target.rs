@@ -49,6 +49,7 @@ enum Case {
     Player,
     InvisiblePlayer,
     Replay,
+    KillReply,
 }
 
 #[test]
@@ -128,6 +129,14 @@ fn f_c18a_lost_cast_reply_replays_after_retarget_and_fences_old_generation() -> 
     run_case(
         "f_c18a_lost_cast_reply_replays_after_retarget_and_fences_old_generation",
         Case::Replay,
+    )
+}
+
+#[test]
+fn f_c18a_lethal_cast_answers_before_its_kill_settles_and_logout_still_waits() -> TestResult {
+    run_case(
+        "f_c18a_lethal_cast_answers_before_its_kill_settles_and_logout_still_waits",
+        Case::KillReply,
     )
 }
 
@@ -635,7 +644,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             runtime.remove_encounter_actor(held).map_err(debug)?;
         }
     }
-    let reward_before = if case == Case::Replay {
+    let reward_before = if matches!(case, Case::Replay | Case::KillReply) {
         deps.runtime
             .lock()
             .await
@@ -658,8 +667,23 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         } else {
             actor_spell::SpellTarget::None
         },
-        aim_at_target: matches!(case, Case::Aim | Case::Replay),
+        aim_at_target: matches!(case, Case::Aim | Case::Replay | Case::KillReply),
     });
+    if case == Case::KillReply {
+        Box::pin(assert_reply_leads_the_reward(
+            h,
+            &owner,
+            admitted,
+            &payload,
+            reward_before.ok_or("reward before the kill")?,
+        ))
+        .await?;
+        assert_eq!(deps.runtime.lock().await.live_creature_health(east), None);
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return Ok(());
+    }
     let initial = admitted;
     let generation = admitted.continuity.connection_generation;
     let command_id = admitted.continuity.next_command_id;
@@ -805,8 +829,40 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         if case == Case::Replay {
             assert_eq!(runtime.live_creature_health(hit), None);
         } else {
-            // The fixed cast occurrence against an unmodified Rat lands at the lower bound.
-            assert_eq!(runtime.live_creature_health(hit), Some(HEALTH - 2));
+            // The draw is keyed by the content source digest and the fixed cast occurrence, so
+            // every content change moves it: replay the same draw instead of one fixed result.
+            // The Rat's mitigation then truncates it; the 10 % intrinsic critical truncates back
+            // to the same whole number for every value of this interval.
+            let occurrence = oteryn_simulation_determinism::DecisionOccurrenceId::from_bytes(
+                crate::gameplay_transport::actor_spell::native_combat_cast::cast_occurrence_bytes(
+                    actor, session, command_id,
+                ),
+            );
+            let ticket = oteryn_simulation_determinism::deterministic_decision_u64(
+                &oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes(
+                    native.source_digest(),
+                ),
+                occurrence,
+                "spell.cast.draw",
+                0,
+            )
+            .map_err(debug)?;
+            let mitigation = runtime
+                .companion_snapshot(hit)
+                .map_err(debug)?
+                .state
+                .policy
+                .mitigation
+                .ok_or("Rat mitigation")?;
+            let damage = (crate::spell::uniform_draw(ticket, 2, 4) as f64
+                * (1.0 - mitigation.numerator as f64 / mitigation.denominator as f64 / 100.0))
+                .trunc() as u64;
+            assert!((1..=3).contains(&damage), "Scorch damage {damage}");
+            assert_eq!(
+                runtime.live_creature_health(hit),
+                Some(HEALTH - damage),
+                "the held-target cast deals exactly its own draw"
+            );
         }
         assert_eq!(runtime.live_creature_health(untouched), Some(HEALTH));
         assert_eq!(
@@ -875,6 +931,123 @@ async fn settle_and_read_reward(
     Err("cast kill reward failed to drain".into())
 }
 
+/// Hold the experience ledger, so the kill of the cast cannot settle: its result must still
+/// arrive, and a logout may not pass the unsettled kill.
+async fn assert_reply_leads_the_reward(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    payload: &[u8],
+    before: (i64, i64),
+) -> TestResult {
+    use crate::gameplay_transport::kill_reward::{KillRelease, ReleaseEnd};
+
+    let session = admitted.game_session_id;
+    let command_id = admitted.continuity.next_command_id;
+    let frame = encode_client_command(
+        admitted.continuity.connection_generation,
+        &ClientCommandValue {
+            command_id,
+            command_type: actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
+            payload,
+        },
+    )
+    .map_err(debug)?;
+    // EXCLUSIVE blocks the award's insert and leaves the reads of this test open.
+    let mut blocker = h.pool.begin().await?;
+    sqlx::query("LOCK TABLE game_character_xp_receipts IN EXCLUSIVE MODE")
+        .execute(&mut *blocker)
+        .await?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    client.write_u32(u32::try_from(frame.len())?).await?;
+    client.write_all(&frame).await?;
+    let serving = async move {
+        let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+        drop(server);
+        end
+    };
+    let driving = async move {
+        let reply = async {
+            loop {
+                let frame = super::item_look_fixtures::read_frame(&mut client).await?;
+                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                if envelope.message_type() == MessageType::CommandResult {
+                    let result = decode_command_result(envelope.payload()).map_err(debug)?;
+                    assert_eq!(result.command_id, command_id);
+                    assert_eq!(result.status, CommandStatus::Accepted);
+                    return actor_spell::decode_spell_cast_result(result.payload).map_err(debug);
+                }
+            }
+        };
+        let settling_first = async {
+            award_waits(h).await?;
+            // The award waits for the ledger: a result behind it cannot arrive in this time.
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            TestResult::Ok(())
+        };
+        let disposition = tokio::select! {
+            biased;
+            reply = reply => reply?,
+            settled = settling_first => {
+                settled?;
+                return Err("the result of the cast waited for its kill reward".into());
+            }
+        };
+        assert_eq!(disposition, actor_spell::SpellCastDisposition::Cast);
+        // The same connection settles the kill behind its result.
+        tokio::time::timeout(Duration::from_secs(10), award_waits(h))
+            .await
+            .map_err(|_| "the kill of the cast never reached its settlement")??;
+        assert_eq!(reward_state(h).await?, before);
+        assert!(
+            matches!(
+                owner.seal_kill_rewards(session).await,
+                KillRelease::Deferred
+            ),
+            "a logout passed the unsettled kill"
+        );
+        blocker.rollback().await?;
+        client.shutdown().await?;
+        TestResult::Ok(())
+    };
+    let (end, driven): (_, TestResult) =
+        tokio::time::timeout(Duration::from_secs(45), join_two(serving, driving)).await?;
+    driven?;
+    assert!(
+        matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
+        "unexpected cast connection end: {end:?}"
+    );
+    for _ in 0..8 {
+        if let KillRelease::Send(mark) = owner.seal_kill_rewards(session).await {
+            // The release may be sent only now, with the reward already durable.
+            let after = reward_state(h).await?;
+            assert!(after.0 > before.0);
+            assert_eq!(after.1, before.1 + 1);
+            owner.settle_kill_release(mark, ReleaseEnd::Retryable).await;
+            return Ok(());
+        }
+        h.root.maintain_ready_once().await.map_err(debug)?;
+    }
+    Err("the logout never got past the settled kill".into())
+}
+
+/// Until a backend waits for the ledger that the caller holds.
+async fn award_waits(h: &Harness) -> TestResult {
+    loop {
+        let waits: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM pg_locks
+             WHERE relation='game_character_xp_receipts'::regclass AND NOT granted
+               AND database=(SELECT oid FROM pg_database WHERE datname=current_database()))",
+        )
+        .fetch_one(&h.pool)
+        .await?;
+        if waits {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
 async fn assert_player_strikes(
     h: &Harness,
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
@@ -914,7 +1087,10 @@ async fn assert_player_strikes(
         states
             .get_mut(&runtime, victim.0, victim.1)
             .ok_or("victim")?
-            .install_equipped_invisibility(true);
+            .install_equipped_invisibility(vec![[1;16]]);
+ states
+            .get_mut(&runtime, victim.0, victim.1)
+            .ok_or("victim")?.install_equipped_wear(vec![crate::spell::cast::EquippedWear::new([1;16], 0, u64::MAX, Default::default())]);
         assert!(states.player_hidden_from(&runtime, caster, victim.0, owner.owner_now()));
     }
     let generation = admitted.continuity.connection_generation;

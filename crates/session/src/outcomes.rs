@@ -83,6 +83,8 @@ pub struct LogoutOutcome {
 /// 11 and 12). The resulting `ACTOR_COMBAT_STATE` delta, if any, goes through the event queue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AttackOutcome {
+    /// The server explicitly refused this intent as busy.
+    pub retryable: bool,
     pub command_id: u64,
     pub status: CommandStatus,
     pub disposition: AttackIntentDisposition,
@@ -97,6 +99,9 @@ pub const MAX_QUEUED_EVENTS: usize = 256;
 /// Most chat lines [`ChatLog`] keeps: the oldest is dropped past it (the `CHAT0-RL-11` egress
 /// queue bound sets the size).
 pub const MAX_CHAT_LOG_LINES: usize = 64;
+
+/// Delivered NPC purchase ids kept for a client that has not asked yet; the oldest go first.
+pub(crate) const MAX_DELIVERED_NPC_PURCHASES: usize = 64;
 
 /// The chat state of a session that selected capability 7: the open rooms and a ring of the last
 /// [`MAX_CHAT_LOG_LINES`] lines, oldest first. `Dropped` markers are lines like any other.

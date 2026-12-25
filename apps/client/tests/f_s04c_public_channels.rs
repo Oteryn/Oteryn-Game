@@ -91,13 +91,15 @@ async fn respond(
     wait_seconds: u32,
 ) -> Result<(), Error> {
     let payload = chat::encode_chat_intent(&intent).map_err(|error| format!("{error:?}"))?;
-    let expected = wire::encode_client_command(
+    // Every ordinary command names the admitted GameSession `id(1)` (field 16).
+    let expected = wire::encode_client_command_for_session(
         1,
         &wire::ClientCommandValue {
             command_id,
             command_type: chat::COMMAND_TYPE_CHAT_INTENT,
             payload: &payload,
         },
+        &id(1),
     )?;
     let received = tokio::time::timeout(DEADLINE, read_frame(peer))
         .await
@@ -286,6 +288,7 @@ fn public_chat_wire_updates_mute_feedback_and_deselects_a_revoked_room() -> Resu
                     })
                     .await?;
 
+                    link.chat_text("For the tutors".into());
                     rooms(&mut peer, 9, 4, open).await?;
                     wait_for(&link, "Tutor room revocation", |link| {
                         !link.chat_public_panel().rooms.contains(ChatRoom::Tutor)
@@ -294,6 +297,9 @@ fn public_chat_wire_updates_mute_feedback_and_deselects_a_revoked_room() -> Resu
                     let console = link.chat_panel().console;
                     assert_eq!(console.channels.as_slice(), std::slice::from_ref(&selected));
                     assert_eq!(console.current, Some(selected));
+                    assert_eq!(link.chat_panel().text, "");
+                    link.chat_request(Mode::Say, "");
+                    assert!(!link.chat_panel().pending, "nothing was sent");
                     Ok::<(), Error>(())
                 })
                 .await??;

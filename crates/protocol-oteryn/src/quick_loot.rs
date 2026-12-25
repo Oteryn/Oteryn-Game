@@ -8,10 +8,15 @@ use std::collections::BTreeSet;
 
 pub const CAPABILITY_QUICK_LOOT_V1: u32 = 98;
 pub const COMMAND_TYPE_QUICK_LOOT: u32 = 114;
+pub const CAPABILITY_QUICK_LOOT_TARGET_HANDLES: u32 = 799;
+pub const CAPABILITY_QUICK_LOOT_V2: u32 = 800;
+pub const COMMAND_TYPE_QUICK_LOOT_V2: u32 = 6253;
 pub const CAPABILITY_QUICK_LOOT_DESTINATIONS_V1: u32 = 607;
 pub const COMMAND_TYPE_QUICK_LOOT_DESTINATIONS: u32 = 6376;
 pub const COMMAND_TYPE_QUICK_LOOT_DISTRIBUTE: u32 = 6377;
 pub const CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1: u32 = 747;
+/// Result field 2 carries the number of corpses a run committed a transfer from.
+pub const CAPABILITY_QUICK_LOOT_CORPSE_COUNT_V1: u32 = 757;
 pub const STATE_DOMAIN_QUICK_LOOT: u32 = 63;
 pub const SNAPSHOT_TYPE_QUICK_LOOT_FILTERS_V1: u32 = 1;
 pub const MAX_QUICK_LOOT_FILTER_ITEMS: usize = 2_048;
@@ -229,6 +234,8 @@ pub struct QuickLootItemResult {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuickLootResult {
     pub items: Vec<QuickLootItemResult>,
+    /// Sent only to sessions that selected capability 757.
+    pub committed_corpse_count: Option<u32>,
 }
 
 impl QuickLootAction {
@@ -394,7 +401,7 @@ fn uuid(bytes: &[u8]) -> WireResult<[u8; 16]> {
 }
 
 pub fn encode_quick_loot_request(request: &QuickLootRequest) -> WireResult<Vec<u8>> {
-    validate_request(request, false)?;
+    validate_request(request, false, false)?;
     Ok(encode_request(request, None))
 }
 
@@ -411,8 +418,70 @@ pub fn encode_quick_loot_view_request(
     {
         return malformed();
     }
-    validate_request(request, true)?;
+    validate_request(request, true, false)?;
     Ok(encode_request(request, Some(handle.get().to_le_bytes())))
+}
+
+/// Encode a session handle into a 16-byte target field for command 6253.
+pub const fn encode_target_handle(handle: ItemHandle) -> [u8; 16] {
+    (handle.get() as u128).to_be_bytes()
+}
+
+pub fn decode_target_handle(bytes: [u8; 16]) -> Option<ItemHandle> {
+    ItemHandle::new(u64::try_from(u128::from_be_bytes(bytes)).ok()?)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuickLootTargetVersion {
+    V1,
+    V2,
+}
+
+impl QuickLootTargetVersion {
+    const V2_SUFFIX: [u8; 2] = [9 << 3, 2];
+}
+
+pub fn encode_quick_loot_target_request(
+    version: QuickLootTargetVersion,
+    request: &QuickLootRequest,
+) -> WireResult<Vec<u8>> {
+    validate_target_request(request)?;
+    validate_request(request, false, true)?;
+    let mut payload = encode_request(request, None);
+    if version == QuickLootTargetVersion::V2 {
+        payload.extend(QuickLootTargetVersion::V2_SUFFIX);
+    }
+    Ok(payload)
+}
+
+pub fn decode_quick_loot_target_request(
+    payload: &[u8],
+) -> WireResult<(QuickLootTargetVersion, QuickLootRequest)> {
+    if payload.len() > MAX_QUICK_LOOT_REQUEST_BYTES {
+        return Err(QuickLootWireError::LimitExceeded);
+    }
+    if let Ok(request) = decode_request(payload, |_| None, true) {
+        validate_target_request(&request)?;
+        return Ok((QuickLootTargetVersion::V1, request));
+    }
+    let body = payload
+        .strip_suffix(&QuickLootTargetVersion::V2_SUFFIX)
+        .ok_or(QuickLootWireError::Malformed)?;
+    let request = decode_request(body, |_| None, true)?;
+    validate_target_request(&request)?;
+    Ok((QuickLootTargetVersion::V2, request))
+}
+
+fn validate_target_request(request: &QuickLootRequest) -> WireResult<()> {
+    if request.action.command_type() != COMMAND_TYPE_QUICK_LOOT
+        || [request.corpse, request.recipient_id]
+            .into_iter()
+            .flatten()
+            .any(|target| decode_target_handle(target).is_none())
+    {
+        return malformed();
+    }
+    Ok(())
 }
 
 fn encode_request(r: &QuickLootRequest, handle: Option<[u8; 8]>) -> Vec<u8> {
@@ -449,7 +518,11 @@ fn uses_source_handle(action: QuickLootAction) -> bool {
     matches!(action, QuickLootAction::Click | QuickLootAction::Distribute)
 }
 
-fn validate_request(r: &QuickLootRequest, has_handle: bool) -> WireResult<()> {
+fn validate_request(
+    r: &QuickLootRequest,
+    has_handle: bool,
+    allow_implicit_pouch: bool,
+) -> WireResult<()> {
     let has_source = r.corpse.is_some() || (has_handle && uses_source_handle(r.action));
     let has_recipient = r.recipient_id.is_some() || (has_handle && !uses_source_handle(r.action));
     let filter_action = matches!(
@@ -494,8 +567,12 @@ fn validate_request(r: &QuickLootRequest, has_handle: bool) -> WireResult<()> {
                     r.action,
                     QuickLootAction::AssignObtain | QuickLootAction::AssignAllObtain
                 ) || !r.fallback_to_main)
-                && r.recipient.is_some()
-                && has_recipient == !matches!(r.recipient, Some(QuickLootRecipient::MainContainer))
+                && match r.recipient {
+                    Some(QuickLootRecipient::Container) => has_recipient,
+                    Some(QuickLootRecipient::GoldPouch) => has_recipient || allow_implicit_pouch,
+                    Some(QuickLootRecipient::MainContainer) => !has_recipient,
+                    None => false,
+                }
         }
         QuickLootAction::UnassignLoot
         | QuickLootAction::UnassignObtain
@@ -540,6 +617,14 @@ pub fn decode_quick_loot_request(payload: &[u8]) -> WireResult<QuickLootRequest>
 pub fn decode_quick_loot_view_request(
     payload: &[u8],
     resolve: impl Fn(ItemHandle) -> Option<[u8; 16]>,
+) -> WireResult<QuickLootRequest> {
+    decode_request(payload, resolve, false)
+}
+
+fn decode_request(
+    payload: &[u8],
+    resolve: impl Fn(ItemHandle) -> Option<[u8; 16]>,
+    allow_implicit_pouch: bool,
 ) -> WireResult<QuickLootRequest> {
     if payload.len() > MAX_QUICK_LOOT_REQUEST_BYTES {
         return Err(QuickLootWireError::LimitExceeded);
@@ -632,7 +717,7 @@ pub fn decode_quick_loot_view_request(
         filter_mode,
         filter_definition_ref,
     };
-    validate_request(&result, false)?;
+    validate_request(&result, false, allow_implicit_pouch)?;
     if raw_handle.is_some()
         && result.action.command_type() == COMMAND_TYPE_QUICK_LOOT
         && result.action != QuickLootAction::Click
@@ -643,6 +728,48 @@ pub fn decode_quick_loot_view_request(
         return malformed();
     }
     Ok(result)
+}
+
+/// Payload of a Rejected Quick Loot command (114, 6253, 6376 or 6377).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum QuickLootRefusal {
+    Stale = 1,
+    NoBackpack = 2,
+    NoRoom = 3,
+    Blocked = 4,
+    NotSupported = 5,
+    Overweight = 6,
+    WeightUnknown = 7,
+    Rejected = 8,
+    Busy = 9,
+    Unavailable = 10,
+    InvalidRequest = 11,
+    PremiumRequired = 12,
+}
+
+pub fn encode_quick_loot_refusal(reason: QuickLootRefusal) -> Vec<u8> {
+    // Field 1 is a one-byte varint, as all reason codes are below 128.
+    vec![0x08, reason as u8]
+}
+
+pub fn decode_quick_loot_refusal(payload: &[u8]) -> WireResult<QuickLootRefusal> {
+    use QuickLootRefusal as Reason;
+    match payload {
+        [0x08, 1] => Ok(Reason::Stale),
+        [0x08, 2] => Ok(Reason::NoBackpack),
+        [0x08, 3] => Ok(Reason::NoRoom),
+        [0x08, 4] => Ok(Reason::Blocked),
+        [0x08, 5] => Ok(Reason::NotSupported),
+        [0x08, 6] => Ok(Reason::Overweight),
+        [0x08, 7] => Ok(Reason::WeightUnknown),
+        [0x08, 8] => Ok(Reason::Rejected),
+        [0x08, 9] => Ok(Reason::Busy),
+        [0x08, 10] => Ok(Reason::Unavailable),
+        [0x08, 11] => Ok(Reason::InvalidRequest),
+        [0x08, 12] => Ok(Reason::PremiumRequired),
+        _ => malformed(),
+    }
 }
 
 pub fn encode_quick_loot_result(result: &QuickLootResult) -> WireResult<Vec<u8>> {
@@ -656,6 +783,9 @@ pub fn encode_quick_loot_result(result: &QuickLootResult) -> WireResult<Vec<u8>>
         push_nonzero_varint_field(&mut row, 2, u64::from(item.accepted));
         push_message_field(&mut out, 1, &row);
     }
+    if let Some(count) = result.committed_corpse_count {
+        push_varint_field(&mut out, 2, u64::from(count));
+    }
     if out.len() > MAX_QUICK_LOOT_RESULT_BYTES {
         return Err(QuickLootWireError::LimitExceeded);
     }
@@ -666,7 +796,11 @@ pub fn decode_quick_loot_result(payload: &[u8]) -> WireResult<QuickLootResult> {
         return Err(QuickLootWireError::LimitExceeded);
     }
     let mut items = Vec::new();
+    let mut committed_corpse_count = None;
     read_fields(payload, |number, wire, input, cursor| {
+        if (number, wire) == (2, 0) {
+            return set_once(&mut committed_corpse_count, read_uint32(input, cursor)?);
+        }
         if (number, wire) != (1, 2) {
             return malformed();
         }
@@ -692,7 +826,10 @@ pub fn decode_quick_loot_result(payload: &[u8]) -> WireResult<QuickLootResult> {
         });
         Ok(())
     })?;
-    let result = QuickLootResult { items };
+    let result = QuickLootResult {
+        items,
+        committed_corpse_count,
+    };
     if encode_quick_loot_result(&result)? != payload {
         return malformed();
     }
@@ -702,6 +839,27 @@ pub fn decode_quick_loot_result(payload: &[u8]) -> WireResult<QuickLootResult> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quick_loot_result_corpse_count_preserves_legacy_bytes() -> WireResult<()> {
+        let legacy = b"\x0a\x14\x0a\x10\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x01\x10\x01";
+        let mut result = decode_quick_loot_result(legacy)?;
+        assert_eq!(result.committed_corpse_count, None);
+        assert_eq!(encode_quick_loot_result(&result)?, legacy);
+
+        let mut extended = legacy.to_vec();
+        extended.extend_from_slice(&[0x10, 1]);
+        result.committed_corpse_count = Some(1);
+        assert_eq!(encode_quick_loot_result(&result)?, extended);
+        assert_eq!(decode_quick_loot_result(&extended), Ok(result));
+        let empty = QuickLootResult {
+            items: Vec::new(),
+            committed_corpse_count: Some(0),
+        };
+        assert_eq!(encode_quick_loot_result(&empty)?, [0x10, 0]);
+        assert_eq!(decode_quick_loot_result(&[0x10, 0]), Ok(empty));
+        Ok(())
+    }
 
     #[test]
     fn quick_loot_filter_snapshot_bounds_and_canonical_refs() -> WireResult<()> {
@@ -782,6 +940,42 @@ mod tests {
     }
 
     #[test]
+    fn target_request_versions_reject_noncanonical_versions_and_uuid_targets() -> WireResult<()> {
+        // The last two bytes of this handle match the V2 version field.
+        let handle = ItemHandle::new(0x4802).ok_or(QuickLootWireError::Malformed)?;
+        let request = QuickLootRequest {
+            action: QuickLootAction::Click,
+            corpse: Some(encode_target_handle(handle)),
+            category: None,
+            recipient: None,
+            recipient_id: None,
+            fallback_to_main: false,
+            filter_mode: None,
+            filter_definition_ref: None,
+        };
+        let v1 = encode_quick_loot_target_request(QuickLootTargetVersion::V1, &request)?;
+        let v2 = encode_quick_loot_target_request(QuickLootTargetVersion::V2, &request)?;
+        assert_eq!(
+            decode_quick_loot_target_request(&v1)?,
+            (QuickLootTargetVersion::V1, request)
+        );
+        assert_eq!(
+            decode_quick_loot_target_request(&v2)?,
+            (QuickLootTargetVersion::V2, request)
+        );
+        assert_eq!(v2, [v1.as_slice(), &[0x48, 2]].concat());
+        for tail in [&[0x48, 1][..], &[0x48, 3], &[0x48, 2, 0x48, 2]] {
+            assert!(decode_quick_loot_target_request(&[v1.as_slice(), tail].concat()).is_err());
+        }
+        let durable = QuickLootRequest {
+            corpse: Some([7; 16]),
+            ..request
+        };
+        assert!(decode_quick_loot_target_request(&encode_quick_loot_request(&durable)?).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn accepted_and_skipped_round_trip() -> WireResult<()> {
         let r = QuickLootResult {
             items: vec![
@@ -794,6 +988,7 @@ mod tests {
                     accepted: false,
                 },
             ],
+            committed_corpse_count: None,
         };
         let b = encode_quick_loot_result(&r)?;
         assert_eq!(decode_quick_loot_result(&b), Ok(r));
@@ -809,6 +1004,7 @@ mod tests {
                 };
                 MAX_QUICK_LOOT_RESULTS
             ],
+            committed_corpse_count: None,
         };
         let encoded = encode_quick_loot_result(&result)?;
         assert!(
@@ -840,6 +1036,7 @@ mod tests {
                 };
                 MAX_QUICK_LOOT_RESULTS + 1
             ],
+            committed_corpse_count: None,
         };
         assert!(encode_quick_loot_result(&oversized).is_err());
     }

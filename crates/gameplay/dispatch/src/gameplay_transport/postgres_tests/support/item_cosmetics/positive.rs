@@ -26,9 +26,12 @@ pub(in super::super) enum Case {
     ClientMount(ClientMountDriver),
     Pegasus,
     AlphaBox,
+    HellBox,
     Gloothomotive,
     GloothomotiveLostAck,
+    NimbusBottle,
     RandomOutfit,
+    DollDrop,
     Glider { missing: bool },
 }
 
@@ -109,6 +112,7 @@ pub(in super::super) async fn execute(
         Case::Glider { missing } => {
             return super::glider::execute(owner, h, admitted, reference, missing).await;
         }
+        Case::DollDrop => return super::stock_drop::execute(owner, h, admitted).await,
         Case::RandomOutfit => {
             return super::stock::random_outfit(owner, h, admitted, reference, None).await;
         }
@@ -369,7 +373,11 @@ pub(in super::super) async fn execute(
                 .ok_or("earned outfit")?;
             assert_eq!(outfit.permitted_addons, 3);
         }
-        Case::AlphaBox | Case::Gloothomotive | Case::GloothomotiveLostAck => {
+        Case::AlphaBox
+        | Case::HellBox
+        | Case::Gloothomotive
+        | Case::GloothomotiveLostAck
+        | Case::NimbusBottle => {
             super::world_mount::execute(owner, h, admitted, case, reference).await?;
         }
         Case::ClientMount(drive) => {

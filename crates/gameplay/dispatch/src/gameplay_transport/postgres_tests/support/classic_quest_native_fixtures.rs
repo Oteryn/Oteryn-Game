@@ -20,7 +20,10 @@ use oteryn_protocol_oteryn::world_spatial::{
     decode_step_result_profile, encode_step_intent,
 };
 
-const fn p(x: u16, y: u16, z: i8) -> Position {
+#[path = "classic_quest_native_fixtures/q6.rs"]
+mod q6;
+
+pub(super) const fn p(x: u16, y: u16, z: i8) -> Position {
     Position { x, y, floor: -z }
 }
 
@@ -41,23 +44,71 @@ const CRUSADER_GATE: Position = p(32475, 31946, 13);
 const CRUSADER_CHEST: Position = p(32427, 31943, 14);
 const CRYSTAL_WAND_GATE: Position = p(32483, 31722, 15);
 const CRYSTAL_WAND_PARCHMENT: Position = p(32478, 31611, 15);
+const DEMONA_RINGS: [Position; 2] = [p(32504, 31596, 14), p(32515, 31596, 14)];
+const DOUBLE_HERO_CHESTS: [Position; 2] = [p(33109, 31679, 13), p(33110, 31679, 13)];
+const DOUBLET_BARREL: Position = p(32084, 32181, 8);
+const DRUID_AMULET_DOOR: Position = p(32939, 31775, 9);
+const DRUID_CHAIN: Position = p(32939, 31776, 9);
+const EDRON_GOBLIN_CHESTS: [Position; 2] = [p(33095, 31800, 10), p(33095, 31801, 10)];
+const ELEPHANT_TUSK_CHEST: Position = p(32922, 32755, 7);
+const EXPLORER_BROOCH_BODY: Position = p(32636, 31873, 10);
+const GRIFFIN_SHIELD_CHESTS: [Position; 3] =
+    [p(32498, 31721, 15), p(32500, 31721, 15), p(32503, 31724, 15)];
+const HEAVEN_BLOSSOM_BARREL: Position = p(33104, 32154, 8);
+const HEAVEN_BLOSSOM_START: Position = p(33058, 32157, 7);
+const EXPLORER_BROOCH_START: Position = p(32636, 31874, 9);
+const EXPLORER_BROOCH_GRATE: Position = p(32635, 31873, 9);
+const HUNTER_HAT_DOOR: Position = p(32369, 32796, 10);
+const HUNTER_CROSSBOW: Position = p(32369, 32795, 10);
+const FANFARE_HOUSE_DOOR: Position = p(32375, 31810, 7);
+const FANFARE_KEY: Position = p(32376, 31802, 7);
+const FANFARE_CEMETERY_DOOR: Position = p(32408, 31785, 7);
+const FANFARE_STAIRS: Position = p(32404, 31790, 7);
+const FANFARE_LOCK: Position = p(32400, 31788, 8);
+const FANFARE_HOLE: Position = p(32392, 31787, 8);
+const FANFARE_CHEST: Position = p(32390, 31769, 9);
 const MEDUSA_GATE: Position = p(33037, 32398, 11);
 const MEDUSA_CHEST: Position = p(33049, 32399, 10);
 const VAMPIRE_GATE: Position = p(33190, 31684, 14);
 const SKJAAR: Position = p(32450, 32039, 8);
 const NOBLE_ARMOR_GATE: Position = p(32448, 32042, 8);
 const NOBLE_ARMOR_CRYPT: Position = p(32450, 32044, 8);
+const PANPIPE_ENTRANCE: Position = p(32649, 32093, 7);
+const PANPIPE_KEY: Position = p(32652, 32107, 7);
+const PANPIPE_LOCK: Position = p(32643, 32128, 8);
+const PANPIPE_CHEST: Position = p(32644, 32131, 8);
 const WATERFALL_UPPER_POOL: Position = p(32968, 32626, 5);
 const ORC_FORTRESS_GATE: Position = p(32981, 31760, 9);
 
 fn start(route: &str) -> TestResult<Position> {
+    if let Some(route) = super::q3_reward_fixtures::route(route) {
+        return Ok(route.start);
+    }
     Ok(match route {
+        "mad-mage" => p(32397, 32138, 13),
+        "mintwallin" => p(32575, 32216, 15),
+        "minotaur-leather" => p(32303, 32413, 7),
+        "nightmare-teddy" => p(33445, 32607, 11),
+        "barbarian-test" => {
+            super::qm48_mammoth_fixtures::horn_start(super::qm48_mammoth_fixtures::BARREL)
+        }
         "black-knight-journey" => p(32800, 31960, 7),
         "crusader-helmet-journey" => p(32475, 31947, 13),
         "crystal-wand-journey" => p(32482, 31722, 15),
+        "demona-ring-journey" | "griffin-shield-journey" => p(32482, 31722, 15),
+        "double-hero-journey" => p(33115, 31674, 13),
+        "doublet-journey" => p(32081, 32181, 7),
+        "druid-outfits-journey" => p(32939, 31774, 9),
+        "edron-goblin-journey" => p(33101, 31822, 9),
+        "elephant-tusk-journey" => p(32922, 32756, 7),
+        "explorer-brooch-journey" => EXPLORER_BROOCH_START,
+        "heaven-blossom-journey" => HEAVEN_BLOSSOM_START,
+        "hunter-outfits-journey" => p(32369, 32797, 10),
+        "fanfare-journey" => p(FANFARE_HOUSE_DOOR.x, FANFARE_HOUSE_DOOR.y + 1, 7),
         "medusa-shield-journey" => p(32988, 32405, 12),
         "noble-armor-journey" => p(32449, 32039, 8),
         "orc-fortress-journey" => p(32981, 31761, 9),
+        "panpipe-journey" => p(PANPIPE_ENTRANCE.x, PANPIPE_ENTRANCE.y - 1, 7),
         "vampire-shield-journey" => p(33115, 31674, 13),
         "waterfall-pool" => WATERFALL_UPPER_POOL,
         "portals" => p(32670, 31653, 10),
@@ -70,7 +121,7 @@ fn start(route: &str) -> TestResult<Position> {
         }
         "bags" | "bags-reverse" => p(32804, 31584, 2),
         "tower" | "tower-reverse" => p(33073, 32170, 2),
-        _ => return Err("classic quest route".into()),
+        other => return q6::start(other).ok_or_else(|| "classic quest route".into()),
     })
 }
 
@@ -160,6 +211,8 @@ fn crop(z: u8, bounds: (u16, u16, u16, u16), start: Position) -> TestResult<Nati
         (5, 128, 123) => region!("05", "128", "123"),
         (6, 127, 123) => region!("06", "127", "123"),
         (6, 128, 123) => region!("06", "128", "123"),
+        (7, 126, 126) => region!("07", "126", "126"),
+        (11, 130, 127) => region!("11", "130", "127"),
         (7, 125, 125) => region!("07", "125", "125"),
         (7, 128, 123) => region!("07", "128", "123"),
         (8, 125, 125) => region!("08", "125", "125"),
@@ -167,6 +220,7 @@ fn crop(z: u8, bounds: (u16, u16, u16, u16), start: Position) -> TestResult<Nati
         (9, 128, 123) => region!("09", "128", "123"),
         (10, 127, 123) => region!("10", "127", "123"),
         (12, 127, 123) => region!("12", "127", "123"),
+        (13, 126, 125) => region!("13", "126", "125"),
         (14, 126, 125) => region!("14", "126", "125"),
         (14, 127, 125) => region!("14", "127", "125"),
         (15, 126, 125) => region!("15", "126", "125"),
@@ -187,6 +241,18 @@ pub(super) fn world(
     route: &str,
     start: Position,
 ) -> TestResult<crate::map::boot::BundleWorld> {
+    if let Some(sites) = q6::sites(route) {
+        return super::qc_pinned_world::world_near(native, sites);
+    }
+    if let Some(route) = super::q3_reward_fixtures::route(route) {
+        return super::qc_pinned_world::world_near(native, &[(route.chest.x, route.chest.y)]);
+    }
+    if let Some(route) = route.strip_prefix("q7-") {
+        return super::q7_journey_fixtures::world(native, route);
+    }
+    if route == "barbarian-test" {
+        return super::qm48_mammoth_fixtures::journey_world(native, start);
+    }
     let sites: &[(u16, u16)] = match route {
         "black-knight-journey" => &[
             (BLACK_KNIGHT_KEY.x, BLACK_KNIGHT_KEY.y),
@@ -203,6 +269,35 @@ pub(super) fn world(
             (32483, 31666),
             (CRYSTAL_WAND_PARCHMENT.x, CRYSTAL_WAND_PARCHMENT.y),
         ],
+        "demona-ring-journey" => &[
+            (CRYSTAL_WAND_GATE.x, CRYSTAL_WAND_GATE.y),
+            (32483, 31666),
+            (32504, 31577),
+            (DEMONA_RINGS[1].x, DEMONA_RINGS[1].y),
+        ],
+        "double-hero-journey" => &[(DOUBLE_HERO_CHESTS[0].x, DOUBLE_HERO_CHESTS[0].y)],
+        "doublet-journey" => &[(DOUBLET_BARREL.x, DOUBLET_BARREL.y)],
+        "druid-outfits-journey" => &[(DRUID_CHAIN.x, DRUID_CHAIN.y)],
+        "edron-goblin-journey" => &[(33101, 31822), (EDRON_GOBLIN_CHESTS[0].x, EDRON_GOBLIN_CHESTS[0].y)],
+        "elephant-tusk-journey" => &[(ELEPHANT_TUSK_CHEST.x, ELEPHANT_TUSK_CHEST.y)],
+        "explorer-brooch-journey" => &[
+            (EXPLORER_BROOCH_START.x, EXPLORER_BROOCH_START.y),
+            (EXPLORER_BROOCH_BODY.x, EXPLORER_BROOCH_BODY.y),
+        ],
+        "griffin-shield-journey" => &[
+            (CRYSTAL_WAND_GATE.x, CRYSTAL_WAND_GATE.y),
+            (GRIFFIN_SHIELD_CHESTS[2].x, GRIFFIN_SHIELD_CHESTS[2].y),
+        ],
+        "heaven-blossom-journey" => &[
+            (HEAVEN_BLOSSOM_START.x, HEAVEN_BLOSSOM_START.y),
+            (HEAVEN_BLOSSOM_BARREL.x, HEAVEN_BLOSSOM_BARREL.y),
+        ],
+        "hunter-outfits-journey" => &[(HUNTER_CROSSBOW.x, HUNTER_CROSSBOW.y)],
+        "fanfare-journey" => &[
+            (FANFARE_KEY.x, FANFARE_KEY.y),
+            (FANFARE_STAIRS.x, FANFARE_STAIRS.y),
+            (FANFARE_CHEST.x, FANFARE_CHEST.y),
+        ],
         "medusa-shield-journey" => &[
             (32987, 32405),
             (MEDUSA_GATE.x, MEDUSA_GATE.y),
@@ -210,6 +305,14 @@ pub(super) fn world(
         ],
         "noble-armor-journey" => &[(SKJAAR.x, SKJAAR.y)],
         "orc-fortress-journey" => &[(ORC_FORTRESS_GATE.x, ORC_FORTRESS_GATE.y)],
+        "panpipe-journey" => &[
+            (PANPIPE_ENTRANCE.x, PANPIPE_ENTRANCE.y),
+            (PANPIPE_KEY.x, PANPIPE_KEY.y),
+            (32644, 32121),
+            (32616, 32095),
+            (32624, 32112),
+            (PANPIPE_CHEST.x, PANPIPE_CHEST.y),
+        ],
         "vampire-shield-journey" => &[(33114, 31674), (VAMPIRE_GATE.x, VAMPIRE_GATE.y)],
         "waterfall-pool" => &[(WATERFALL_UPPER_POOL.x, WATERFALL_UPPER_POOL.y)],
         _ => &[],
@@ -221,6 +324,20 @@ pub(super) fn world(
     let mut teleports = Vec::new();
     let mut extras: &[u16] = &[];
     let specs = match route {
+        "mad-mage" => vec![
+            crop(13, (32396, 32138, 32398, 32139))?,
+            crop(15, (32576, 32194, 32581, 32200))?,
+            crop(14, (32567, 32195, 32580, 32200))?,
+        ],
+        "mintwallin" => {
+            extras = &[2773, 1270];
+            vec![
+                crop(15, (32574, 32215, 32578, 32218))?,
+                crop(14, (32590, 32097, 32602, 32108))?,
+            ]
+        }
+        "minotaur-leather" => vec![crop(7, (32301, 32413, 32305, 32417))?],
+        "nightmare-teddy" => vec![crop(11, (33444, 32605, 33447, 32609))?],
         "portals" => {
             for ((x, y, z), (dx, dy, dz)) in [
                 ((32669, 31653, 10), (32679, 31673, 10)),
@@ -331,7 +448,7 @@ async fn step(
     expect_step(owner, admitted, direction, StepDisposition::Moved).await
 }
 
-async fn expect_step(
+pub(super) async fn expect_step(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     direction: StepDirection,
@@ -372,7 +489,7 @@ fn target(
     })
 }
 
-async fn use_object(
+pub(super) async fn use_object(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     position: Position,
@@ -393,7 +510,7 @@ async fn use_object(
     decode_use_result(&reply).map_err(debug)
 }
 
-async fn use_tool(
+pub(super) async fn use_tool(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     tool: u16,
@@ -488,7 +605,7 @@ async fn keyed_door(
     use_carried_key(owner, admitted, h, position, number).await
 }
 
-async fn use_carried_key(
+pub(super) async fn use_carried_key(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     h: &Harness,
@@ -594,7 +711,7 @@ async fn completed(
         .is_some_and(|state| state.completed))
 }
 
-async fn reward(
+pub(super) async fn reward(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     position: Position,
@@ -797,19 +914,41 @@ pub(super) async fn exercise(
             ],
         )
         .ok_or("classic quest capabilities")?;
+    if let Some(route) = route.strip_prefix("q7-") {
+        return super::q7_journey_fixtures::exercise(owner, admitted, h, route).await;
+    }
     assert!(
         admitted
             .continuity
             .selected_capabilities
             .contains(CAPABILITY_DIAGONAL_MOVEMENT_V1)
     );
+    if let Some(route) = super::q3_reward_fixtures::route(route) {
+        return super::q3_reward_fixtures::exercise(owner, admitted, h, route).await;
+    }
     match route {
+        "mad-mage" | "mintwallin" | "minotaur-leather" | "nightmare-teddy" => {
+            q4_access(owner, admitted, h, route).await?;
+        }
+        "barbarian-test" => super::qm48_mammoth_fixtures::journey(owner, admitted, h).await?,
         "black-knight-journey" => black_knight(owner, admitted, h).await?,
         "crusader-helmet-journey" => crusader_helmet(owner, admitted, h).await?,
         "crystal-wand-journey" => crystal_wand(owner, admitted, h).await?,
+        "demona-ring-journey" => demona_ring(owner, admitted, h).await?,
+        "double-hero-journey" => double_hero(owner, admitted, h).await?,
+        "doublet-journey" => doublet(owner, admitted, h).await?,
+        "druid-outfits-journey" => druid_outfits(owner, admitted, h).await?,
+        "edron-goblin-journey" => edron_goblin(owner, admitted, h).await?,
+        "elephant-tusk-journey" => elephant_tusk(owner, admitted, h).await?,
+        "explorer-brooch-journey" => explorer_brooch(owner, admitted, h).await?,
+        "griffin-shield-journey" => griffin_shield(owner, admitted, h).await?,
+        "heaven-blossom-journey" => heaven_blossom(owner, admitted, h).await?,
+        "hunter-outfits-journey" => hunter_outfits(owner, admitted, h).await?,
+        "fanfare-journey" => fanfare(owner, admitted, h).await?,
         "medusa-shield-journey" => medusa_shield(owner, admitted, h).await?,
         "noble-armor-journey" => noble_armor(owner, admitted, h).await?,
         "orc-fortress-journey" => orc_fortress(owner, admitted, h).await?,
+        "panpipe-journey" => panpipe(owner, admitted, h).await?,
         "vampire-shield-journey" => vampire_shield(owner, admitted, h).await?,
         "waterfall-pool" => waterfall_pool(owner, admitted, h).await?,
         "portals" => {
@@ -863,8 +1002,133 @@ pub(super) async fn exercise(
             )
             .await?;
         }
-        _ => return Err("classic quest dispatch route".into()),
+        other => q6::exercise(owner, admitted, h, other).await?,
     }
+    Ok(())
+}
+
+async fn fanfare(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    const QUEST: &str = "oteryn:quest.fanfare_quest";
+    expect_step(owner, admitted, StepDirection::North, StepDisposition::Blocked).await?;
+    assert_eq!(use_object(owner, admitted, FANFARE_HOUSE_DOOR, 1).await?, UseDisposition::Committed);
+    step(owner, admitted, StepDirection::North).await?;
+    assert_eq!(at(owner, admitted).await?, FANFARE_HOUSE_DOOR);
+    walk_to(owner, admitted, p(FANFARE_KEY.x, FANFARE_KEY.y + 1, 7), 0).await?;
+    reward(owner, admitted, FANFARE_KEY, 1).await?;
+    assert!(!completed(owner, admitted, QUEST).await?);
+
+    walk_to(owner, admitted, p(FANFARE_CEMETERY_DOOR.x, FANFARE_CEMETERY_DOOR.y - 1, 7), 0).await?;
+    expect_step(owner, admitted, StepDirection::South, StepDisposition::Blocked).await?;
+    assert_eq!(use_object(owner, admitted, FANFARE_CEMETERY_DOOR, 1).await?, UseDisposition::Committed);
+    step(owner, admitted, StepDirection::South).await?;
+    assert_eq!(at(owner, admitted).await?, FANFARE_CEMETERY_DOOR);
+    walk_to(owner, admitted, p(FANFARE_STAIRS.x, FANFARE_STAIRS.y - 1, 7), 0).await?;
+    step(owner, admitted, StepDirection::South).await?;
+    assert_eq!(at(owner, admitted).await?, p(FANFARE_STAIRS.x, FANFARE_STAIRS.y + 1, 8));
+    walk_to(owner, admitted, p(FANFARE_LOCK.x + 1, FANFARE_LOCK.y, 8), 0).await?;
+    expect_step(owner, admitted, StepDirection::West, StepDisposition::Blocked).await?;
+    use_carried_key(owner, admitted, h, FANFARE_LOCK, 3520).await?;
+    step(owner, admitted, StepDirection::West).await?;
+    assert_eq!(at(owner, admitted).await?, FANFARE_LOCK);
+
+    walk_to(owner, admitted, p(FANFARE_HOLE.x + 1, FANFARE_HOLE.y, 8), 0).await?;
+    step(owner, admitted, StepDirection::West).await?;
+    assert_eq!(at(owner, admitted).await?, p(FANFARE_HOLE.x, FANFARE_HOLE.y, 9));
+    walk_to(owner, admitted, FANFARE_CHEST, 1).await?;
+    assert!(!completed(owner, admitted, QUEST).await?);
+    reward(owner, admitted, FANFARE_CHEST, 1).await?;
+    assert!(completed(owner, admitted, QUEST).await?);
+    assert_minted(h, &["oteryn:item.tibia.i2955"]).await
+}
+
+async fn panpipe(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    const QUEST: &str = "oteryn:quest.panpipe_quest";
+    let fence = admitted.item_fence.ok_or("Panpipe tools item fence")?;
+    for (ordinal, key) in ["oteryn:item.tibia.i3457", "oteryn:item.tibia.i3003"]
+        .into_iter()
+        .enumerate()
+    {
+        super::quest_world_callbacks_fixtures::input_item(
+            owner,
+            fence,
+            &oteryn_gameplay_quests::quest::world_callbacks::Offering {
+                position: start("panpipe-journey")?,
+                item: key.into(),
+                count: 1,
+            },
+            900 + u64::try_from(ordinal)?,
+            true,
+        )
+        .await?;
+    }
+
+    walk_to(owner, admitted, PANPIPE_KEY, 1).await?;
+    reward(owner, admitted, PANPIPE_KEY, 1).await?;
+    assert!(!completed(owner, admitted, QUEST).await?);
+
+    walk_to(owner, admitted, start("panpipe-journey")?, 0).await?;
+    assert!(has(owner, PANPIPE_ENTRANCE, 606)?);
+    step(owner, admitted, StepDirection::South).await?;
+    assert_eq!(at(owner, admitted).await?, PANPIPE_ENTRANCE);
+    step(owner, admitted, StepDirection::North).await?;
+    assert_eq!(
+        use_tool(owner, admitted, 3457, PANPIPE_ENTRANCE, 0, 0).await?,
+        UseDisposition::Committed,
+    );
+    assert!(has(owner, PANPIPE_ENTRANCE, 607)?);
+    step(owner, admitted, StepDirection::South).await?;
+    assert_eq!(at(owner, admitted).await?, p(PANPIPE_ENTRANCE.x, PANPIPE_ENTRANCE.y, 8));
+
+    let first_ladder = p(32644, 32121, 12);
+    walk_to(owner, admitted, first_ladder, 1).await?;
+    assert_eq!(use_object(owner, admitted, first_ladder, 1).await?, UseDisposition::Committed);
+    assert_eq!(at(owner, admitted).await?.floor, -11);
+    for spot in [p(32616, 32095, 11), p(32615, 32095, 10)] {
+        walk_to(owner, admitted, spot, 1).await?;
+        assert_eq!(use_tool(owner, admitted, 3003, spot, 0, 0).await?, UseDisposition::Committed);
+        assert_eq!(at(owner, admitted).await?.floor, spot.floor + 1);
+    }
+    let last_ladder = p(32624, 32112, 9);
+    walk_to(owner, admitted, last_ladder, 1).await?;
+    assert_eq!(use_object(owner, admitted, last_ladder, 1).await?, UseDisposition::Committed);
+    assert_eq!(at(owner, admitted).await?.floor, -8);
+
+    walk_to(owner, admitted, p(PANPIPE_LOCK.x, PANPIPE_LOCK.y - 1, 8), 0).await?;
+    assert_eq!(use_object(owner, admitted, PANPIPE_LOCK, 1).await?, UseDisposition::Locked);
+    use_carried_key(owner, admitted, h, PANPIPE_LOCK, 4055).await?;
+    step(owner, admitted, StepDirection::South).await?;
+    assert_eq!(at(owner, admitted).await?, PANPIPE_LOCK);
+    walk_to(owner, admitted, PANPIPE_CHEST, 1).await?;
+    reward(owner, admitted, PANPIPE_CHEST, 1).await?;
+    assert!(completed(owner, admitted, QUEST).await?);
+    assert_minted(h, &["oteryn:item.tibia.i2853", "oteryn:item.tibia.i2969"]).await?;
+    let contents: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT item.definition_production_key, item.quantity
+           FROM game_reward_claim_mint_receipts receipt
+           JOIN game_item_instances bag USING (item_instance_id)
+           JOIN game_item_nested_entries entry ON entry.parent_item_instance_id = bag.item_instance_id
+           JOIN game_item_instances item ON item.item_instance_id = entry.item_instance_id
+          WHERE bag.definition_production_key = 'oteryn:item.tibia.i2853'
+          ORDER BY item.definition_production_key",
+    )
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(
+        contents,
+        [
+            ("oteryn:item.tibia.i2953".to_owned(), 1),
+            ("oteryn:item.tibia.i3033".to_owned(), 2),
+            ("oteryn:item.tibia.i3050".to_owned(), 1),
+        ],
+    );
     Ok(())
 }
 
@@ -1024,6 +1288,388 @@ async fn crystal_wand(
         assert_eq!(completed(owner, admitted, QUEST).await?, finishes);
     }
     assert_minted(h, &["oteryn:item.tibia.i11609", "oteryn:item.tibia.i3068"]).await
+}
+
+async fn quest_tracks(h: &Harness, quest: &str) -> TestResult<Vec<(String, i64)>> {
+    Ok(sqlx::query_as(
+        "SELECT track_key, value FROM game_character_quest_tracks
+          WHERE quest_key=$1 ORDER BY track_key LIMIT 32",
+    )
+    .bind(quest)
+    .fetch_all(&h.pool)
+    .await?)
+}
+
+fn claimed(markers: &[&str]) -> Vec<(String, i64)> {
+    markers
+        .iter()
+        .map(|marker| (format!("oteryn:quest-progress/kv/{marker}/claimed"), 1))
+        .collect()
+}
+
+/// Walk to each reward in order and claim it once; the quest completes with the last one
+/// only when `completes`.
+async fn claim_in_order(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    quest: &str,
+    rewards: &[Position],
+    ordinal: u8,
+    completes: bool,
+) -> TestResult {
+    assert!(!completed(owner, admitted, quest).await?);
+    for (index, reward_at) in rewards.iter().enumerate() {
+        walk_to(owner, admitted, *reward_at, 1).await?;
+        reward(owner, admitted, *reward_at, ordinal).await?;
+        assert_eq!(
+            completed(owner, admitted, quest).await?,
+            completes && index + 1 == rewards.len(),
+            "{quest} after the claim at {reward_at:?}"
+        );
+    }
+    Ok(())
+}
+
+/// A single-claim quest: the claim mints its reward and writes no quest state.
+async fn single_claim(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    quest: &str,
+    reward_at: Position,
+    ordinal: u8,
+    minted: &[(&str, i64)],
+) -> TestResult {
+    claim_in_order(owner, admitted, quest, &[reward_at], ordinal, false).await?;
+    assert_minted_quantities(h, minted).await?;
+    assert_eq!(quest_tracks(h, quest).await?, vec![]);
+    Ok(())
+}
+
+async fn assert_minted_quantities(h: &Harness, expected: &[(&str, i64)]) -> TestResult {
+    let keys: Vec<&str> = expected.iter().map(|(key, _)| *key).collect();
+    let items: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT i.definition_production_key, r.quantity
+           FROM game_reward_claim_mint_receipts r
+           JOIN game_item_instances i USING (item_instance_id)
+          WHERE i.definition_production_key = ANY($1)
+          ORDER BY i.definition_production_key",
+    )
+    .bind(&keys)
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(
+        items,
+        expected
+            .iter()
+            .map(|(key, quantity)| (key.to_string(), *quantity))
+            .collect::<Vec<_>>()
+    );
+    Ok(())
+}
+
+async fn demona_ring(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    const QUEST: &str = "oteryn:quest.demona_ring_quest";
+    cross_expertise_door(owner, admitted, CRYSTAL_WAND_GATE, 1, 60).await?;
+    claim_in_order(owner, admitted, QUEST, &DEMONA_RINGS, 1, true).await?;
+    assert_minted(h, &["oteryn:item.tibia.i3049", "oteryn:item.tibia.i3051"]).await?;
+    assert_eq!(
+        quest_tracks(h, QUEST).await?,
+        claimed(&["demonaring1", "demonaring2"])
+    );
+    Ok(())
+}
+
+async fn double_hero(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    const QUEST: &str = "oteryn:quest.double_hero_quest";
+    claim_in_order(owner, admitted, QUEST, &DOUBLE_HERO_CHESTS, 1, true).await?;
+    assert_minted(h, &["oteryn:item.tibia.i3039", "oteryn:item.tibia.i3093"]).await?;
+    assert_eq!(
+        quest_tracks(h, QUEST).await?,
+        claimed(&["doublehero1", "doublehero2"])
+    );
+    Ok(())
+}
+
+async fn doublet(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    // Crystal's chest.lua binds the doublet's unique id to the wooden floor (item 408) under
+    // the barrel, so the claim is the tile's ground.
+    // The trapdoor west of the start drops onto the cellar ladder.
+    step(owner, admitted, StepDirection::West).await?;
+    assert_eq!(at(owner, admitted).await?, p(32080, 32181, 8));
+    single_claim(
+        owner,
+        admitted,
+        h,
+        "oteryn:quest.doublet_quest",
+        DOUBLET_BARREL,
+        0,
+        &[("oteryn:item.tibia.i3379", 1)],
+    )
+    .await
+}
+
+async fn outfit_npc(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    npc: &str,
+    offset: (i32, i32),
+    phrases: &[&str],
+) -> TestResult {
+    use super::classic_quests_fixtures::{install_with_offsets, talk};
+    use oteryn_protocol_oteryn::npc_service::CAPABILITY_NPC_SERVICE_V1;
+
+    let mut selected = admitted
+        .continuity
+        .selected_capabilities
+        .as_slice()
+        .to_vec();
+    selected.push(CAPABILITY_NPC_SERVICE_V1);
+    selected.sort_unstable();
+    selected.dedup();
+    admitted.continuity.selected_capabilities =
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &selected,
+        )
+        .ok_or("outfit NPC talk capability")?;
+    let [npc] = install_with_offsets(owner, admitted, [npc], Some([offset])).await?;
+    for (index, phrase) in phrases.iter().enumerate() {
+        talk(owner, admitted, npc, 50 + u64::try_from(index)?, phrase).await?;
+    }
+    Ok(())
+}
+
+async fn druid_outfits(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    const ADDONS: &str = "oteryn:quest.outfit_and_addon_quests";
+    const HAT: &str = "oteryn:quest-progress/quest/u7_8/druid_outfits/druid_hat_addon";
+    const DOOR: &str = "oteryn:quest-progress/quest/u7_8/druid_outfits/druid_amulet_door";
+    assert_eq!(
+        use_object(owner, admitted, DRUID_AMULET_DOOR, 1).await?,
+        UseDisposition::Locked,
+        "the amulet door stays shut before Ceiron's task"
+    );
+    // Ceiron's chain task follows the completed hat errands.
+    super::rottin_rewards_fixtures::seed_tracks(h, owner, admitted, &[(HAT, 6)]).await?;
+    outfit_npc(owner, admitted, "oteryn:npc.ceiron", (0, -1), &["hi", "task", "yes"]).await?;
+    assert_eq!(
+        quest_tracks(h, ADDONS).await?,
+        vec![(DOOR.to_owned(), 1), (HAT.to_owned(), 7)]
+    );
+    assert_eq!(
+        use_object(owner, admitted, DRUID_AMULET_DOOR, 1).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(at(owner, admitted).await?, DRUID_AMULET_DOOR);
+    outfit_chest(owner, admitted, h, DRUID_CHAIN, "oteryn:item.tibia.i5940").await?;
+    assert_eq!(
+        quest_tracks(h, ADDONS).await?,
+        vec![
+            (DOOR.to_owned(), 1),
+            (HAT.to_owned(), 7),
+            (
+                "oteryn:quest-progress/quest/u7_8/druid_outfits/wolf_tooth_chain".to_owned(),
+                1
+            ),
+        ]
+    );
+    assert!(!completed(owner, admitted, "oteryn:quest.druid_outfits_quest").await?);
+    Ok(())
+}
+
+/// Crystal's chest.lua outfit chests are once-only storage callbacks: the first USE mints the
+/// item, a repeat fails the storage guard.
+async fn outfit_chest(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    chest: Position,
+    item: &str,
+) -> TestResult {
+    walk_to(owner, admitted, chest, 1).await?;
+    assert_eq!(
+        use_object(owner, admitted, chest, 1).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(
+        use_object(owner, admitted, chest, 1).await?,
+        UseDisposition::Rejected,
+        "the outfit chest at {chest:?} pays once"
+    );
+    let minted: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_item_instances WHERE definition_production_key=$1",
+    )
+    .bind(item)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(minted, 1, "{item}");
+    Ok(())
+}
+
+async fn edron_goblin(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    const QUEST: &str = "oteryn:quest.edron_goblin_quest";
+    // The hole east of the start drops into the goblin cave.
+    step(owner, admitted, StepDirection::East).await?;
+    assert_eq!(at(owner, admitted).await?, p(33102, 31822, 10));
+    claim_in_order(owner, admitted, QUEST, &EDRON_GOBLIN_CHESTS, 1, true).await?;
+    assert_minted(h, &["oteryn:item.tibia.i3054", "oteryn:item.tibia.i3409"]).await
+}
+
+async fn elephant_tusk(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    single_claim(
+        owner,
+        admitted,
+        h,
+        "oteryn:quest.elephant_tusk_quest",
+        ELEPHANT_TUSK_CHEST,
+        1,
+        &[("oteryn:item.tibia.i3044", 2)],
+    )
+    .await
+}
+
+async fn explorer_brooch(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    // Crystal's sewer grate USE descends one floor into the closed sewer passage.
+    assert_eq!(
+        use_object(owner, admitted, EXPLORER_BROOCH_GRATE, 1).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(
+        at(owner, admitted).await?,
+        p(EXPLORER_BROOCH_GRATE.x, EXPLORER_BROOCH_GRATE.y, 10)
+    );
+    single_claim(
+        owner,
+        admitted,
+        h,
+        "oteryn:quest.explorer_brooch_quest",
+        EXPLORER_BROOCH_BODY,
+        1,
+        &[("oteryn:item.tibia.i4871", 1)],
+    )
+    .await
+}
+
+async fn griffin_shield(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    const QUEST: &str = "oteryn:quest.griffin_shield_quest";
+    cross_expertise_door(owner, admitted, CRYSTAL_WAND_GATE, 1, 60).await?;
+    claim_in_order(owner, admitted, QUEST, &GRIFFIN_SHIELD_CHESTS, 1, true).await?;
+    assert_minted(
+        h,
+        &[
+            "oteryn:item.tibia.i3313",
+            "oteryn:item.tibia.i3323",
+            "oteryn:item.tibia.i3433",
+        ],
+    )
+    .await?;
+    assert_eq!(
+        quest_tracks(h, QUEST).await?,
+        claimed(&["griffinshield1", "griffinshield2", "griffinshield3"])
+    );
+    Ok(())
+}
+
+async fn heaven_blossom(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    single_claim(
+        owner,
+        admitted,
+        h,
+        "oteryn:quest.heaven_blossom_quest",
+        HEAVEN_BLOSSOM_BARREL,
+        1,
+        &[("oteryn:item.tibia.i5921", 1)],
+    )
+    .await
+}
+
+async fn hunter_outfits(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    const ADDONS: &str = "oteryn:quest.outfit_and_addon_quests";
+    assert_eq!(
+        use_object(owner, admitted, HUNTER_HAT_DOOR, 2).await?,
+        UseDisposition::Locked,
+        "the crossbow door stays shut before Elane's task"
+    );
+    outfit_npc(
+        owner,
+        admitted,
+        "oteryn:npc.elane",
+        (0, 1),
+        &["hi", "addon", "task", "yes", "yes"],
+    )
+    .await?;
+    assert_eq!(
+        quest_tracks(h, ADDONS).await?,
+        vec![
+            ("oteryn:quest-progress/outfit_quest/default_start".to_owned(), 1),
+            (
+                "oteryn:quest-progress/quest/u7_8/hunter_outfits/hunter_hat_addon".to_owned(),
+                1
+            ),
+        ]
+    );
+    assert_eq!(
+        use_object(owner, admitted, HUNTER_HAT_DOOR, 2).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(at(owner, admitted).await?, HUNTER_HAT_DOOR);
+    outfit_chest(owner, admitted, h, HUNTER_CROSSBOW, "oteryn:item.tibia.i5947").await?;
+    assert_eq!(
+        quest_tracks(h, ADDONS).await?,
+        vec![
+            ("oteryn:quest-progress/outfit_quest/default_start".to_owned(), 1),
+            (
+                "oteryn:quest-progress/quest/u7_8/hunter_outfits/elane_crossbow".to_owned(),
+                1
+            ),
+            (
+                "oteryn:quest-progress/quest/u7_8/hunter_outfits/hunter_hat_addon".to_owned(),
+                1
+            ),
+        ]
+    );
+    assert!(!completed(owner, admitted, "oteryn:quest.hunter_outfits_quest").await?);
+    Ok(())
 }
 
 async fn cross_expertise_door(
@@ -1330,7 +1976,7 @@ async fn assert_minted(h: &Harness, expected: &[&str]) -> TestResult {
     Ok(())
 }
 
-fn walkable(owner: &ComposedFreshAdmission<'_, '_, '_>, at: Position) -> bool {
+pub(super) fn walkable(owner: &ComposedFreshAdmission<'_, '_, '_>, at: Position) -> bool {
     use crate::content::{CollisionClass, LogicalCell};
     owner.movement_cells.index().lookup(
         owner.movement_cells.scope(),
@@ -1342,7 +1988,7 @@ fn walkable(owner: &ComposedFreshAdmission<'_, '_, '_>, at: Position) -> bool {
     ) == Ok(CollisionClass::Walkable)
 }
 
-async fn walk_to(
+pub(super) async fn walk_to(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     target: Position,
@@ -1365,10 +2011,19 @@ async fn walk_to(
     ];
     let mut queue = VecDeque::from([origin]);
     let mut seen = BTreeMap::from([(origin, None)]);
+    // A player walks around the base map's energy fields (i2126, 100 damage each) and crosses
+    // one only when no other route exists.
+    let mut avoid_energy = true;
     let goal = loop {
-        let point = queue
-            .pop_front()
-            .ok_or_else(|| format!("no source route from {origin:?} to {target:?}"))?;
+        let Some(point) = queue.pop_front() else {
+            if !avoid_energy {
+                return Err(format!("no source route from {origin:?} to {target:?}").into());
+            }
+            avoid_energy = false;
+            queue.push_back(origin);
+            seen = BTreeMap::from([(origin, None)]);
+            continue;
+        };
         if point.floor == target.floor
             && point.x.abs_diff(target.x).max(point.y.abs_diff(target.y)) <= reach
         {
@@ -1407,7 +2062,9 @@ async fn walk_to(
                 continue;
             };
             let next = p(x.try_into()?, y.try_into()?, z.try_into()?);
-            if let std::collections::btree_map::Entry::Vacant(entry) = seen.entry(next) {
+            if let std::collections::btree_map::Entry::Vacant(entry) = seen.entry(next)
+                && !(avoid_energy && has(owner, next, 2126).unwrap_or(false))
+            {
                 entry.insert(Some((point, direction)));
                 queue.push_back(next);
             }
@@ -1420,7 +2077,24 @@ async fn walk_to(
         cursor = previous;
     }
     let mut fire_fields = 0;
+    let mut shown = None;
     for (position, direction) in path.into_iter().rev() {
+        // Diagnostic: a STEP refused as dead does not say where the health went.
+        let vitals = {
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            crate::gameplay_transport::actor_spell::observe_vitals(
+                &runtime,
+                &states,
+                admitted.runtime_actor.ok_or("route actor")?,
+                admitted.game_session_id,
+            )
+            .map(|(_, vitals)| vitals)
+        };
+        if vitals != shown {
+            eprintln!("walk_to before {direction:?} to {position:?}: {vitals:?}");
+            shown = vitals;
+        }
         step(owner, admitted, direction).await?;
         assert_eq!(at(owner, admitted).await?, position);
         if has(owner, position, 2123)? || has(owner, position, 2124)? || has(owner, position, 2125)?
@@ -1853,5 +2527,120 @@ async fn key_door_recovery(
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE transition_key = 'oteryn:quest-door-use/m01c-draconia-32676-31671'")
         .fetch_one(&h.pool).await?;
     assert_eq!(count, i64::from(!roll_back));
+    Ok(())
+}
+
+// The classic startup table binds 3666 and 3667 to different Mintwallin doors.
+// Keep the character and inventory across the disjoint native crops.
+async fn q4_access(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    route: &str,
+) -> TestResult {
+    let (chest, ordinal, claim, item) = match route {
+        "mad-mage" => {
+            super::questpc6_fibula_route_fixtures::level(owner, admitted, 40).await?;
+            step(owner, admitted, StepDirection::West).await?;
+            assert_eq!(
+                super::m01b_explore_fixtures::prison_entry::counts(h).await?,
+                (1, 1, 0)
+            );
+            relocate(owner, admitted, p(32578, 32198, 15)).await?;
+            // Prisoner dialogue and payment have their own source scenario.
+            super::outlaw_camp_treasure_fixtures::seed_carried_key(
+                h,
+                "oteryn:item.tibia.i2969",
+                3666,
+            )
+            .await?;
+            let door = p(32578, 32197, 15);
+            assert_eq!(
+                use_object(owner, admitted, door, 1).await?,
+                UseDisposition::Locked
+            );
+            use_carried_key(owner, admitted, h, door, 3666).await?;
+            walk_to(owner, admitted, p(32578, 32196, 15), 0).await?;
+            relocate(owner, admitted, p(32568, 32197, 14)).await?;
+            (p(32578, 32195, 14), 1, "kv.madmageroom1", 3014)
+        }
+        "mintwallin" => {
+            reward(owner, admitted, p(32576, 32216, 15), 1).await?;
+            relocate(owner, admitted, p(32599, 32105, 14)).await?;
+            let lever = p(32600, 32105, 14);
+            let wall = p(32599, 32104, 14);
+            assert!(has(owner, wall, 1271)?);
+            assert_eq!(
+                use_object(owner, admitted, lever, 1).await?,
+                UseDisposition::Committed
+            );
+            assert!(!has(owner, wall, 1271)?);
+            walk_to(owner, admitted, p(32599, 32103, 14), 0).await?;
+            let door = p(32592, 32102, 14);
+            walk_to(owner, admitted, door, 1).await?;
+            assert_eq!(
+                use_object(owner, admitted, door, 1).await?,
+                UseDisposition::Locked
+            );
+            use_carried_key(owner, admitted, h, door, 3667).await?;
+            walk_to(owner, admitted, door, 0).await?;
+            (p(32591, 32097, 14), 1, "kv.mintwallincyclops", 3028)
+        }
+        "minotaur-leather" => (p(32302, 32415, 7), 1, "kv.minotaurleatherquest", 5878),
+        "nightmare-teddy" => {
+            assert!(
+                owner
+                    .session_premium_gate(admitted.game_session_id)
+                    .await
+                    .premium_current()
+            );
+            // The teddy is above the border on this tile, at source ordinal two.
+            (p(33444, 32605, 11), 2, "kv.nightmare_teddy_quest", 21982)
+        }
+        _ => return Err("unknown Q4 route".into()),
+    };
+    walk_to(owner, admitted, chest, 1).await?;
+    reward(owner, admitted, chest, ordinal).await?;
+    reload_reward(
+        owner,
+        admitted,
+        h,
+        &format!("oteryn:reward-claim.{claim}"),
+        &format!("oteryn:item.tibia.i{item}"),
+    )
+    .await
+}
+
+pub(super) async fn reload_reward(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    claim: &str,
+    item: &str,
+) -> TestResult {
+    let fence = admitted.item_fence.ok_or("reward fence")?;
+    let bag = owner
+        .root
+        .read_character_backpack(owner.character, fence.character_id)
+        .await
+        .map_err(debug)?
+        .ok_or("reloaded backpack")?;
+    let rewards: Vec<_> = bag
+        .entries
+        .iter()
+        .map(|entry| &entry.item)
+        .filter(|entry| entry.definition.production_key == item)
+        .collect();
+    assert_eq!(rewards.len(), 1, "{claim}");
+    assert_eq!(rewards[0].quantity, 1);
+    let receipts: Vec<Vec<u8>> = sqlx::query_scalar(
+        "SELECT uuid_send(item_instance_id) FROM game_reward_claim_mint_receipts
+         WHERE character_id=encode($1,'hex')::uuid AND claim_production_key=$2 LIMIT 2",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(claim)
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(receipts, vec![rewards[0].item_instance_id.to_vec()]);
     Ok(())
 }

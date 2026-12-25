@@ -1,4 +1,5 @@
 use super::super::item_ref_admission::NativeItemWeights;
+use super::super::owner_copy::{Part, Whose, Writing};
 use super::*;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 
@@ -67,7 +68,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if matches!(intent, Intent::Cancel) {
             return self.trade_command_attempt(admitted, command, intent, item, deadline).await;
         }
-        let Ok(budget) = super::super::AdmissionRetryBudget::for_foreground_command(self.root) else {
+        // An attempt ends on a busy holder only before it changes the book or issues SQL, and it
+        // gives the lane and the runtime back first. So the wait blocks this trader alone, and it
+        // may last as long as a STEP waits: a batch of other owners holds the one holder longer
+        // than the one second command window.
+        let Ok(budget) = super::super::AdmissionRetryBudget::for_foreground_root(
+            &admitted.game_session_id,
+            self.root,
+        ) else {
             return Some(CommandOutcome::budget_exhausted());
         };
         loop {
@@ -173,8 +181,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 let code = self
                     .trade_offer(
-                        &permit,
-                        &runtime,
+                        runtime,
                         admitted,
                         command,
                         partner,
@@ -206,7 +213,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if record.id != Some(trade_id) {
                     return Some(ResultCode::Stale.into());
                 }
-                self.trade_accept(&permit, &runtime, admitted, command, record, now)
+                self.trade_accept(&permit, runtime, admitted, command, record)
                     .await
             }
             Intent::Look {
@@ -220,46 +227,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Some(ResultCode::Stale.into());
                 }
                 let lives = self.trade_lives(&record)?;
-                let check = async {
-                    match self.trade_pair(&permit, &runtime, &lives, command).await {
-                        Ok(()) => {}
-                        Err(CheckError::Unavailable) => return Err(CheckError::Unavailable),
-                        Err(CheckError::Refused(reason)) => {
-                            return Ok(Some(Err(CommandOutcome::from(reason))));
+                let check: Result<_, CheckError> = async {
+                    let captured = self.capture_trade_read(&runtime, &lives).await?;
+                    drop(runtime);
+                    let fences = self.trade_fences(&lives).await?;
+                    self.read_trade_sight(&captured.sight, &fences, command).await?;
+                    if let Err(error) = self.trade_unchanged(&record, fences).await {
+                        if matches!(error, CheckError::Refused(ResultCode::Stale))
+                            && let Ok(mut book) = self.states.player_trades.0.lock()
+                            && book.matches_accept_snapshot(&record, &lives)
+                        {
+                            let _ = book.close(&record, ResultCode::Stale);
                         }
-                        Err(CheckError::Caused(outcome)) => return Ok(Some(Err(outcome))),
+                        return Err(error);
                     }
-                    let fences = match self.trade_fences(&lives).await {
-                        Ok(fences) => fences,
-                        Err(CheckError::Unavailable) => return Err(CheckError::Unavailable),
-                        // Preserve the existing terminal failure of an unreadable fence.
-                        Err(CheckError::Refused(_) | CheckError::Caused(_)) => return Ok(None),
-                    };
-                    match self.trade_unchanged(&record, fences).await {
-                        Ok(()) => Ok(Some(Ok(()))),
-                        Err(CheckError::Unavailable) => Err(CheckError::Unavailable),
-                        Err(CheckError::Refused(_) | CheckError::Caused(_)) => {
-                            Ok(Some(Err(ResultCode::Stale.into())))
-                        }
-                    }
-                }
-                .await;
-                let refusal = match check {
-                    Ok(Some(Ok(()))) => None,
+                    let runtime = self.runtime.lock().await;
+                    self.validate_trade_read(&runtime, &lives, &captured).await?;
+                    Ok(runtime)
+                }.await;
+                let runtime = match check {
+                    Ok(runtime) => runtime,
                     Err(CheckError::Unavailable) => return Some(CommandOutcome::budget_exhausted()),
-                    Ok(Some(Err(reason))) => Some(reason),
-                    Err(reason) => Some(reason.into()),
-                    Ok(None) => return None,
+                    Err(reason) => return Some(reason.into()),
                 };
-                if let Some(reason) = refusal {
-                    self.states
-                        .player_trades
-                        .0
-                        .lock()
-                        .ok()?
-                        .close(&record, reason.code)?;
-                    return Some(reason);
-                }
                 let side = usize::from(record.sessions[1] == admitted.game_session_id);
                 // A held trade item is at its owner's authoritative runtime position.
                 let look_distance = if counter_offer {
@@ -290,6 +280,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Some(ResultCode::Rejected.into());
                 };
                 let mut book = self.states.player_trades.0.lock().ok()?;
+                if !book.matches_accept_snapshot(&record, &lives) {
+                    return Some(ResultCode::Stale.into());
+                }
                 let live = book.live.get_mut(&admitted.game_session_id)?;
                 live.revision = live.revision.checked_add(1)?;
                 live.state.look = text;
@@ -301,8 +294,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     #[allow(clippy::too_many_arguments)]
     async fn trade_offer(
         &self,
-        permit: &SpellLanePermit,
-        runtime: &ChannelRuntimeV1,
+        runtime: tokio::sync::MutexGuard<'_, ChannelRuntimeV1>,
         admitted: AdmittedSession,
         command: CommandRef,
         partner: EntityRef,
@@ -327,7 +319,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .find(|l| entity(l.actor) == partner)
                     .ok_or_else(|| {
                         if runtime
-                            .visible_entities()
+                            .visible_players_and_npcs()
                             .players
                             .iter()
                             .any(|p| entity(p.actor) == partner)
@@ -353,8 +345,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 [own, other]
             };
-        self.trade_pair(permit, runtime, &lives, command).await?;
+        let captured = self.capture_trade_read(&runtime, &lives).await?;
+        drop(runtime);
         let fences = self.trade_fences(&lives).await?;
+        self.read_trade_sight(&captured.sight, &fences, command).await?;
         // A new offer after READY retires the old pair and both accepts. Its id can
         // never authorize a later exchange (PLAYER-TRADE0 changes-cancel rule).
         if let Some(old) = &prior {
@@ -382,7 +376,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Err(ResultCode::PartnerBusy.into());
             }
         }
-        let digest = runtime.content_pin().server_artifact_digest();
+        let digest = captured.digest;
         let leaf = self
             .root
             .observe_player_trade_offer(
@@ -407,15 +401,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(ResultCode::NotSupported.into());
         }
-        let projection = self.trade_projection(runtime, &leaf)?;
-        let contents = if lives
-            .iter()
-            .any(|live| live.admitted.continuity.selected_capabilities.contains(501))
-        {
-            self.trade_contents(runtime, &leaf)?
-        } else {
-            Vec::new()
-        };
         let mut backpacks = Vec::new();
         for fence in fences {
             let backpack = self
@@ -431,8 +416,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .ok_or(ResultCode::NoBackpack)?;
             backpacks.push(Some(backpack));
         }
+        if let Some(old) = &prior {
+            self.trade_unchanged(old, [fences[1], fences[0]]).await?;
+        }
+        let runtime = self.runtime.lock().await;
+        self.validate_trade_read(&runtime, &lives, &captured).await?;
+        let projection = self.trade_projection(&runtime, &leaf)?;
+        let contents = if lives
+            .iter()
+            .any(|live| live.admitted.continuity.selected_capabilities.contains(501))
+        {
+            self.trade_contents(&runtime, &leaf)?
+        } else {
+            Vec::new()
+        };
+        let mut book = self
+            .states
+            .player_trades
+            .0
+            .lock()
+            .map_err(|_| CheckError::Caused(CommandOutcome::rejected("book_poisoned")))?;
+        if !lives.iter().all(|live| {
+            book.live.get(&live.admitted.game_session_id)
+                .is_some_and(|current| current.matches_admitted(&live.admitted))
+        }) || prior.as_ref().is_some_and(|old| !book.matches_accept_snapshot(old, &lives))
+            || (prior.is_none() && (lives.iter().any(|live| {
+                book.index.contains_key(&live.admitted.game_session_id)
+            }) || !has_capacity(book.records.len(), false)))
+        {
+            return Err(ResultCode::Stale.into());
+        }
         let record = if let Some(mut old) = prior {
-            self.trade_unchanged(&old, [fences[1], fences[0]]).await?;
             old.lifecycle
                 .counter_offer(command, command, now)
                 .map_err(CheckError::from)?;
@@ -472,12 +486,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 request: None,
             }
         };
-        let mut book = self
-            .states
-            .player_trades
-            .0
-            .lock()
-            .map_err(|_| CheckError::Caused(CommandOutcome::rejected("book_poisoned")))?;
         book.publish(&record).ok_or(ResultCode::Rejected)?;
         Ok(ResultCode::Offered)
     }
@@ -485,11 +493,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     async fn trade_accept(
         &self,
         permit: &SpellLanePermit,
-        runtime: &ChannelRuntimeV1,
+        runtime: tokio::sync::MutexGuard<'_, ChannelRuntimeV1>,
         admitted: AdmittedSession,
         command: CommandRef,
         mut record: Record,
-        now: u64,
     ) -> Option<CommandOutcome> {
         if record.request.is_some() {
             return Some(ResultCode::PartnerBusy.into());
@@ -499,14 +506,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let may_transfer = record.accepts[side].is_none()
             && record.accepts[1 - side].is_some()
             && record.staged.is_none();
-        let preflight = async {
+        let Some(room) = self.rooms().gate_attack_target() else {
+            return Some(ResultCode::Rejected.into());
+        };
+        let proof = async {
+            super::super::item_ref_admission::pinned_index(&runtime, self.active_generation)
+                .ok_or(ResultCode::Rejected)?;
             if record.binding != runtime.binding()
                 || record.digest != runtime.content_pin().server_artifact_digest()
             {
                 return Err(ResultCode::Stale.into());
             }
-            self.trade_pair(permit, runtime, &lives, command).await?;
+            let states = self.states.spell_states.lock().await;
+            let objects = self.door.lock().await;
+            let positions = self.capture_trade_pair(&runtime, &states, &lives)?;
+            let sight = crate::durability::native_world_read::TradeSightRead::prepare(
+                room, &runtime, &*objects, positions[0].position(), positions[1].position(),
+            ).map_err(|_| ResultCode::TooFar)?;
+            Ok::<_, CheckError>((positions, objects.revision(), sight))
+        }.await;
+        drop(runtime);
+        let preflight = async {
+            let (positions, revision, sight) = proof?;
             let fences = self.trade_fences(&lives).await?;
+            for fence in fences {
+                if fence.runtime_scope != record.binding.runtime_scope()
+                    || fence.scope_ownership_generation != record.binding.scope_generation()
+                {
+                    return Err(ResultCode::Stale.into());
+                }
+            }
+            self.read_trade_sight(&sight, &fences, command).await?;
             self.trade_unchanged(&record, fences).await?;
             let pair = record.pair.ok_or(ResultCode::Stale)?;
             let native = self
@@ -563,9 +593,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 None
             };
-            Ok((fences, leaves, pair, progression))
+            self.trade_fences(&lives).await?;
+            Ok((fences, leaves, pair, progression, positions, revision))
         }
         .await;
+        let runtime = self.runtime.lock().await;
+        let states = self.states.spell_states.lock().await;
+        let objects = self.door.lock().await;
+        let preflight = preflight.and_then(|(fences, leaves, pair, progression, positions, revision)| {
+            if record.binding != runtime.binding()
+                || record.digest != runtime.content_pin().server_artifact_digest()
+            {
+                return Err(ResultCode::Stale.into());
+            }
+            if self.capture_trade_pair(&runtime, &states, &lives)? != positions
+                || revision != objects.revision()
+            {
+                return Err(CheckError::Unavailable);
+            }
+            Ok((fences, leaves, pair, progression))
+        });
+        let now = self.owner_now().get() / 1000;
+        if !self.states.player_trades.0.lock().ok()?.matches_accept_snapshot(&record, &lives) {
+            return Some(ResultCode::Stale.into());
+        }
         let (fences, leaves, pair, progression) = match preflight {
             Ok(v) => v,
             Err(CheckError::Unavailable) => return Some(CommandOutcome::budget_exhausted()),
@@ -580,12 +631,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Some(reason);
             }
         };
+        record.lifecycle.observe(now).ok()?;
+        if matches!(record.lifecycle.phase(), Phase::Closed(_)) {
+            self.states.player_trades.0.lock().ok()?.close(&record, ResultCode::Cancelled)?;
+            return Some(ResultCode::Stale.into());
+        }
         if record.accepts[side].is_some() {
             return Some(ResultCode::Accepted.into());
         }
         if record.staged.is_some() {
             return Some(ResultCode::PartnerBusy.into());
         }
+        let prior = record.clone();
         let participant = TradeParticipant {
             accepted: fences[side],
             command,
@@ -596,7 +653,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Accept::First => {
                 // Installed only in CommandIngress::terminalize's mutation closure.
                 record.staged = Some((side, participant));
-                self.states.player_trades.0.lock().ok()?.publish(&record)?;
+                if !self.publish_trade_accept(&prior, &record, &lives)? {
+                    return Some(ResultCode::Stale.into());
+                }
                 Some(ResultCode::Accepted.into())
             }
             Accept::Repeated => Some(ResultCode::Accepted.into()),
@@ -630,10 +689,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 record.accepts[side] = Some(request.participants[1].clone());
                 record.request = Some(request.clone());
-                self.states.player_trades.0.lock().ok()?.publish(&record)?;
+                if !self.publish_trade_accept(&prior, &record, &lives)? {
+                    return Some(ResultCode::Stale.into());
+                }
+                drop(objects);
+                drop(states);
+                drop(runtime);
                 // Freeze in the owner before the first storage await. Cancellation leaves
                 // both actor indexes and the identical request available to the lane resolver.
                 let native = self.active_generation?.native_gameplay()?;
+                let _writing = self.trade_writing(&request);
                 let verdict = self
                     .root
                     .exchange_player_trade(
@@ -655,6 +720,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
     }
+    /// Drops the worn equipment copies of both traders when the exchange ends.
+    fn trade_writing(&self, request: &PlayerTradeRequest) -> [Writing<'_>; 2] {
+        request.participants.each_ref().map(|participant| {
+            self.states.owner_copies.writing(
+                Whose::Character(*participant.accepted.character_id.as_bytes()),
+                Part::Worn,
+            )
+        })
+    }
+
+    fn publish_trade_accept(
+        &self,
+        prior: &Record,
+        accepted: &Record,
+        lives: &[Live; 2],
+    ) -> Option<bool> {
+        let mut book = self.states.player_trades.0.lock().ok()?;
+        if !book.matches_accept_snapshot(prior, lives) {
+            return Some(false);
+        }
+        Some(book.publish(accepted).is_some())
+    }
+
     fn trade_verdict(
         &self,
         record: &Record,
@@ -693,7 +781,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(request) = record.request.clone() else {
             return Err(DurabilityError::Unavailable);
         };
-        let _runtime = self.runtime.lock().await;
         #[cfg(test)]
         if self.root.has_holder_waiter()
             && let Ok(barrier) = super::super::paced_movement::STEP_TRADE_CHECKOUT_BARRIER
@@ -702,6 +789,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
+        let _writing = self.trade_writing(&request);
         let verdict = match self
             .root
             .reconcile_player_trade(self.character, request.clone())

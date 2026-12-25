@@ -1,22 +1,26 @@
 //! G23 wheel presentation and gem presentation (capability 148, commands 6119 and 6121).
-//! 1. Admit the node-boot character; request the wheel presentation for an empty draft at the
-//!    stored revisions (revision 0..=3 are probed because the client does not know the stored
-//!    revision before the first allocation). The server must echo the request, name its
-//!    catalogue and vocation and list the graph nodes; an ineligible character must say why.
-//! 2. Request the gem presentation at the stored atelier revision: the modifier catalogue must be
-//!    non-empty. Check each reply against its corresponding embedded catalogue identity.
-//!
-//! The gem projection needs a stored atelier state, which only the first gem action creates.
+//! Provision and promote a dedicated Character, then query both presentation catalogues at
+//! the committed Wheel and Atelier revisions obtained after fresh admission.
 
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_gameplay_progression::wheel_gem_data::WheelGemData;
 use oteryn_protocol_oteryn::CommandStatus;
-use oteryn_protocol_oteryn::{gem_presentation as gem, wheel_presentation as wheel};
+use oteryn_protocol_oteryn::{
+    atelier, gem_presentation as gem, wheel as allocation, wheel_presentation as wheel,
+};
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(180),
+        verdict::observe(journey(clients, world, npcs)),
+    )
+    .await;
     let (status, detail) = match result {
         Ok(Ok(())) => ("PASS", "wheel-and-gem-presentation-validated".to_owned()),
         Ok(Err(error)) => ("FAIL", compact(&error.to_string())),
@@ -58,12 +62,10 @@ async fn send(
     Ok((reply.status, reply.payload))
 }
 
-
 async fn finish(client: &mut DevClientSession) -> TestResult {
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step=logout observed=refused".into());
+    let (result, detail, _, _) = fixture_logout_retrying_busy(client).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("step=logout observed={detail}").into());
     }
     Ok(())
 }
@@ -74,74 +76,92 @@ fn consistent(eligible: bool, reason: &str, nodes: usize, catalogue: &str, vocat
     nodes > 0 && !catalogue.is_empty() && !vocation.is_empty() && (eligible || !reason.is_empty())
 }
 
-async fn wheel_reply(client: &mut DevClientSession) -> TestResult<wheel::Reply> {
-    let mut observed = Vec::new();
-    for revision in 0..=3u64 {
-        let request = wheel::Request {
+async fn wheel_reply(
+    client: &mut DevClientSession,
+    request: &wheel::Request,
+) -> TestResult<wheel::Reply> {
+    let payload = request
+        .encode()
+        .ok_or("step=wheel observed=request-encode")?;
+    let (status, reply) = send(
+        client,
+        CAPABILITY,
+        wheel::COMMAND_TYPE_WHEEL_PRESENTATION,
+        &payload,
+    )
+    .await?;
+    if status != CommandStatus::Accepted {
+        return Err(format!(
+            "step=wheel observed={status:?} needed=committed-revisions request={request:?}"
+        )
+        .into());
+    }
+    let reply = wheel::Reply::decode(&reply).ok_or("step=wheel observed=decode-failed")?;
+    if &reply.request != request {
+        return Err("step=wheel observed=request-not-echoed".into());
+    }
+    Ok(reply)
+}
+
+async fn gem_reply(client: &mut DevClientSession, revision: u64) -> TestResult<gem::Reply> {
+    let request = gem::Request { nonce: 2, revision };
+    let payload = request.encode().ok_or("step=gem observed=request-encode")?;
+    let (status, reply) = send(
+        client,
+        gem::CAPABILITY_GEM_PRESENTATION_V1,
+        gem::COMMAND_TYPE_GEM_PRESENTATION,
+        &payload,
+    )
+    .await?;
+    if status != CommandStatus::Accepted {
+        return Err(format!(
+            "step=gem observed={status:?} needed=committed-atelier-revision revision={revision}"
+        )
+        .into());
+    }
+    let reply = gem::Reply::decode(&reply).ok_or("step=gem observed=decode-failed")?;
+    if reply.request != request {
+        return Err("step=gem observed=request-not-echoed".into());
+    }
+    Ok(reply)
+}
+
+async fn catalogue_requests_use_committed_revisions(client: &mut DevClientSession) -> TestResult {
+    let (status, payload) = send(
+        client,
+        allocation::CAPABILITY_WHEEL_ALLOCATION_V1,
+        allocation::COMMAND_TYPE_WHEEL_ALLOCATION,
+        &[8, 0],
+    )
+    .await?;
+    if status != CommandStatus::Accepted {
+        return Err(format!("step=allocation observed={status:?} needed=current-wheel").into());
+    }
+    let allocation = allocation::decode_wheel_reply(&payload)
+        .map_err(|error| format!("step=allocation observed={error:?}"))?;
+    let (status, payload) = send(
+        client,
+        allocation::CAPABILITY_WHEEL_ALLOCATION_V1,
+        atelier::COMMAND_TYPE_ATELIER_QUERY,
+        &[],
+    )
+    .await?;
+    if status != CommandStatus::Accepted {
+        return Err(format!("step=atelier observed={status:?} needed=current-atelier").into());
+    }
+    let atelier = atelier::decode_reply(&payload)
+        .map_err(|error| format!("step=atelier observed={error:?}"))?;
+    let wheel = wheel_reply(
+        client,
+        &wheel::Request {
             nonce: 1,
-            wheel_revision: revision,
-            atelier_revision: 0,
+            wheel_revision: allocation.revision,
+            atelier_revision: atelier.revision,
             points: [0; 36],
             vessels: [None; 4],
-        };
-        let payload = request
-            .encode()
-            .ok_or("step=wheel observed=request-encode")?;
-        let (status, reply) = send(
-            client,
-            CAPABILITY,
-            wheel::COMMAND_TYPE_WHEEL_PRESENTATION,
-            &payload,
-        )
-        .await?;
-        if status != CommandStatus::Accepted {
-            observed.push(format!("{revision}:{status:?}"));
-            continue;
-        }
-        let reply = wheel::Reply::decode(&reply).ok_or("step=wheel observed=decode-failed")?;
-        if reply.request != request {
-            return Err("step=wheel observed=request-not-echoed".into());
-        }
-        return Ok(reply);
-    }
-    Err(format!(
-        "step=wheel observed={} needed=stored-wheel-revision",
-        observed.join(",")
+        },
     )
-    .into())
-}
-
-async fn gem_reply(client: &mut DevClientSession) -> TestResult<gem::Reply> {
-    let mut observed = Vec::new();
-    for revision in 0..=3u64 {
-        let request = gem::Request { nonce: 2, revision };
-        let payload = request.encode().ok_or("step=gem observed=request-encode")?;
-        let (status, reply) = send(
-            client,
-            gem::CAPABILITY_GEM_PRESENTATION_V1,
-            gem::COMMAND_TYPE_GEM_PRESENTATION,
-            &payload,
-        )
-        .await?;
-        if status != CommandStatus::Accepted {
-            observed.push(format!("{revision}:{status:?}"));
-            continue;
-        }
-        let reply = gem::Reply::decode(&reply).ok_or("step=gem observed=decode-failed")?;
-        if reply.request != request {
-            return Err("step=gem observed=request-not-echoed".into());
-        }
-        return Ok(reply);
-    }
-    Err(format!(
-        "step=gem observed={} needed=character-atelier-state",
-        observed.join(",")
-    )
-    .into())
-}
-
-async fn body(client: &mut DevClientSession, _clients: &SeamClients<'_>) -> TestResult {
-    let wheel = wheel_reply(client).await?;
+    .await?;
     if !consistent(
         wheel.eligible,
         &wheel.reason,
@@ -157,12 +177,20 @@ async fn body(client: &mut DevClientSession, _clients: &SeamClients<'_>) -> Test
         )
         .into());
     }
-    let gem = gem_reply(client).await?;
+    if !wheel.eligible || atelier.refused {
+        return Err(format!(
+            "step=atelier observed=eligible:{}-refused:{}-reason:{} needed=eligible-admission",
+            wheel.eligible, atelier.refused, wheel.reason
+        )
+        .into());
+    }
+    let gem = gem_reply(client, atelier.revision).await?;
     let data = WheelGemData::embedded()?;
+    let vocation = oteryn_gameplay_progression::wheel::base_vocation(&wheel.vocation);
     if gem.modifiers.is_empty()
         || wheel.catalogue != format!("{}@{}", data.revision(), data.source_candidate_sha256())
         || gem.catalogue != format!("{}@{}", data.revision(), data.gems_sha256())
-        || gem.vocation.is_empty()
+        || vocation != Some(gem.vocation.as_str())
     {
         return Err(format!(
             "step=gem observed=modifiers:{}-catalogue:{}-wheel-catalogue:{}",
@@ -175,9 +203,69 @@ async fn body(client: &mut DevClientSession, _clients: &SeamClients<'_>) -> Test
     Ok(())
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    let mut client = connect_world(clients, 0x88).await?;
-    let outcome = verdict::observe(body(&mut client, clients)).await;
+pub(super) async fn provision_promoted(
+    client: DevClientSession,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+) -> TestResult<DevClientSession> {
+    let mut client = provisioning::provision_profile(client, clients, 0, 100, "g23").await?;
+    let npc =
+        full_row_p20::approach_npc(&mut client, world, npcs, "oteryn:npc.king_tibianus").await?;
+    let greeting = full_row_p20::talk(&mut client, npc, "Hail King").await?;
+    if greeting != ["I greet thee, my loyal subject."] {
+        return Err(format!("step=greeting observed={greeting:?}").into());
+    }
+    let quote = full_row_p20::talk(&mut client, npc, "promotion").await?;
+    let price = oteryn_gameplay_progression::promotion::PROMOTION_PRICE;
+    if quote
+        != [format!(
+            "Do you want to be promoted for {price} gold coins?"
+        )]
+    {
+        return Err(format!("step=promotion-quote observed={quote:?}").into());
+    }
+    let confirmation = full_row_p20::talk(&mut client, npc, "yes").await?;
+    if confirmation != ["You are now promoted."]
+        || full_row_p20::promotion_for(clients, &clients.characters[0])
+            .await?
+            .is_none()
+    {
+        return Err(format!(
+            "step=promotion-confirmation observed={confirmation:?} needed=committed-promotion"
+        )
+        .into());
+    }
+    let previous = client.join_snapshot().game_session_id;
+    finish(&mut client).await?;
+    drop(client);
+    let fresh = connect_character(clients, 0x89, 0).await?;
+    if fresh.join_snapshot().game_session_id == previous {
+        return Err("step=admission observed=reused-session needed=fresh-promotion-load".into());
+    }
+    Ok(fresh)
+}
+
+async fn journey(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+) -> TestResult {
+    let accounts = [required("NODE_BOOT_G23_ACCOUNT")?];
+    let characters = [full_row_g01::fixture_character(clients, &accounts[0]).await?];
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    let mut client = connect_character(clients, 0x88, 0).await?;
+    if full_row_p20::promotion_for(clients, &characters[0])
+        .await?
+        .is_none()
+    {
+        client = provision_promoted(client, clients, world, npcs).await?;
+    }
+    let outcome = verdict::observe(catalogue_requests_use_committed_revisions(&mut client)).await;
     let closed = verdict::observe(finish(&mut client)).await;
     outcome?;
     closed

@@ -73,7 +73,12 @@ pub fn request(panel: &mut Panel, action: Action) -> Option<ServerMechanicComman
     match &action {
         Action::Managed(_) => return None,
         Action::LootAll => {}
-        Action::Item(_) => wire.action = QuickLootAction::Click,
+        Action::Item(handle) => {
+            wire.action = QuickLootAction::Click;
+            if panel.handles_selected {
+                wire.corpse = Some(encode_target_handle(*handle));
+            }
+        }
         Action::Corpse(id) => {
             wire.action = QuickLootAction::Click;
             wire.corpse = Some(*id);
@@ -108,24 +113,36 @@ pub fn request(panel: &mut Panel, action: Action) -> Option<ServerMechanicComman
             wire.fallback_to_main = *fallback;
         }
     }
-    let encoded = match action {
-        Action::Item(handle) => encode_quick_loot_view_request(&wire, handle),
-        _ => encode_quick_loot_request(&wire),
-    };
-    let payload = match encoded {
-        Ok(payload) => payload,
-        Err(_) => {
-            panel.feedback = tr!("Choose valid loot details").into();
-            return None;
+    // Command 6253 carries negotiated item handles and implicit Gold Pouch assignments.
+    let command = match action {
+        Action::Item(_) if panel.handles_selected => crate::quick_loot_target_handles::request(
+            crate::quick_loot_v2::target_version(panel),
+            &wire,
+        ),
+        Action::Destination {
+            recipient: QuickLootRecipient::GoldPouch,
+            id: None,
+            ..
+        } if panel.v2_selected && panel.handles_selected => {
+            crate::quick_loot_target_handles::request(QuickLootTargetVersion::V2, &wire)
         }
+        Action::Item(handle) => encode_quick_loot_view_request(&wire, handle).map(command_114),
+        _ => encode_quick_loot_request(&wire).map(command_114),
+    };
+    let Ok(command) = command else {
+        panel.feedback = tr!("Choose valid loot details").into();
+        return None;
     };
     panel.pending = Some(action);
     panel.feedback = tr!("Waiting for the server").into();
-    Some(ServerMechanicCommand {
+    Some(command)
+}
+fn command_114(payload: Vec<u8>) -> ServerMechanicCommand {
+    ServerMechanicCommand {
         capability: 98,
         command_type: 114,
         payload,
-    })
+    }
 }
 /// Apply a server answer. Returns whether it confirmed a loot run,
 /// whose result line belongs in the Loot tab.
@@ -137,6 +154,29 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) -> boo
         response.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     );
+    if accepted
+        && response.payload.is_empty()
+        && panel.v2_selected
+        && matches!(
+            action,
+            Action::Destination {
+                recipient: QuickLootRecipient::GoldPouch,
+                id: None,
+                ..
+            }
+        )
+        && let Action::Destination { category, .. } = &action
+    {
+        panel.destinations.retain(|previous| {
+            !matches!(previous, Action::Destination { category: previous, .. } if previous == category)
+        });
+        panel.destinations.push(action.clone());
+        panel.record_edit(action);
+        panel.saved_destinations = None;
+        panel.destinations_refresh |= panel.destinations_selected;
+        panel.feedback = tr!("Confirmed by the server").into();
+        return false;
+    }
     if accepted && let Ok(result) = decode_quick_loot_result(&response.payload) {
         let looted = matches!(
             action,
@@ -191,4 +231,32 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) -> boo
     }
     panel.feedback = tr!("Loot request refused or invalid reply; try again").into();
     false
+}
+
+#[cfg(test)]
+#[test]
+fn item_click_uses_target_handles_only_when_negotiated() -> Result<(), Box<dyn std::error::Error>> {
+    let handle = oteryn_client_runtime::inventory::ItemHandle::new(42).ok_or("item handle")?;
+    let mut panel = Panel {
+        selected: true,
+        ..Panel::default()
+    };
+    let legacy = request(&mut panel, Action::Item(handle)).ok_or("view command")?;
+    assert_eq!((legacy.capability, legacy.command_type), (98, 114));
+    assert_eq!(
+        decode_quick_loot_view_request(&legacy.payload, |seen| (seen == handle).then_some([1; 16]))
+            .map(|decoded| decoded.action),
+        Ok(QuickLootAction::Click)
+    );
+    panel.pending = None;
+    panel.handles_selected = true;
+    let handles = request(&mut panel, Action::Item(handle)).ok_or("handle command")?;
+    assert_eq!((handles.capability, handles.command_type), (799, 6253));
+    // The pending item survives until the answer, which loots one item.
+    assert_eq!(panel.pending, Some(Action::Item(handle)));
+    // Corpse UUIDs and filter edits stay on command 114.
+    panel.pending = None;
+    let corpse = request(&mut panel, Action::Corpse([3; 16])).ok_or("corpse command")?;
+    assert_eq!((corpse.capability, corpse.command_type), (98, 114));
+    Ok(())
 }

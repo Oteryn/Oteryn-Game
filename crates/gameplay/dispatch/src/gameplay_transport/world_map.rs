@@ -13,8 +13,8 @@
 //!   changed tile sends the origin alone, and a changed `first_visible_floor` alone sends only
 //!   the header.
 //! - **Handles.** The handle-bearing entries within the budget are the session handle table's
-//!   map view ([`SessionItemView::map_view`]); an entry that leaves it loses its handle. A movable
-//!   leaf or read-only captured container's handle is bound to `(bundle_digest, placement_key, reset_epoch)`.
+//!   map view ([`SessionItemView::map_view`]); an entry that leaves it loses its handle. A base
+//!   handle is bound to `(bundle_digest, placement_key, reset_epoch)`.
 //! - **Targets.** [`resolve_map_target`] resolves the 40-byte `WorldObjectTargetV1` of a
 //!   `base_ordinal` entry (contract §4) and [`resolve_map_handle`] a handle-bearing entry. Command
 //!   9 from a base-entry handle is `ITEM_MOVE_OUTCOME_NOT_SUPPORTED` until MAP-PICKUP-1
@@ -52,6 +52,31 @@ use oteryn_protocol_oteryn::world_map::{
     MAX_DELTA_ENTRIES, WorldMapViewDelta, in_window, tile_order,
 };
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
+
+pub(super) const TRAINING_BOOK_HEADING: &str = "Information on Offline Training:";
+
+pub(super) fn training_book_text<'a>(
+    facts: &'a impl MapFacts,
+    entry: &ComposedEntry,
+) -> Option<&'a str> {
+    let EntrySource::Base { placement_key, .. } = entry.source else {
+        return None;
+    };
+    let item = entry.facts;
+    // Placement text binds the book to the map and keeps it outside portable custody.
+    if item.appearance_id != 11441
+        || item.pickupable
+        || !matches!(
+            item.definition,
+            oteryn_protocol_oteryn::world_map::MapDefinition::Item(_)
+        )
+    {
+        return None;
+    }
+    facts
+        .base_text(placement_key)
+        .filter(|text| text.lines().next() == Some(TRAINING_BOOK_HEADING))
+}
 
 /// What a map view reads: the Channel overlay over its base, the per-entry facts, and the
 /// binding of the view.
@@ -347,9 +372,9 @@ fn plan_with_house<F: MapFacts>(
         let overlay = overlays.as_ref().and_then(|tiles| tiles[index]);
         let start = pool.len();
         let base = source.overlay.base();
-        let stored = view::compose_into(base, overlay, source.facts, pos, &mut pool)?;
+        let ground_speed = view::compose_into(base, overlay, source.facts, pos, &mut pool)?;
         let ground_speed = if channel_overlay
-            && stored == 0
+            && ground_speed == 0
             && super::cake_event::has_projected_bridge_floor(
                 base,
                 source.facts,
@@ -359,7 +384,7 @@ fn plan_with_house<F: MapFacts>(
             // Crystal 48227 supplies native walkable ground at source speed 150.
             150
         } else {
-            crate::map::boot::view_ground_speed(pos, stored)
+            ground_speed
         };
         append_house(pos, &mut pool);
         *slot = Slot {
@@ -418,7 +443,9 @@ fn plan_with_house<F: MapFacts>(
             let training_target = matches!(entry.source, EntrySource::Base { .. })
                 && matches!(entry.facts.definition, MapDefinition::Item(reference)
                     if training_targets.contains(&reference));
-            let handle_bearing = entry.source.handle_bearing() || training_target;
+            let handle_bearing = entry.source.handle_bearing()
+                || training_target
+                || training_book_text(source.facts, entry).is_some();
             if handle_bearing {
                 ranked.push((view::budget_key(at, pos, stack_index), entries.len()));
             }
@@ -726,6 +753,23 @@ fn unhidden_base_entry(overlay: &ChannelOverlay, pos: TilePos, ordinal: u8) -> b
             .is_some_and(|view| view.is_hidden(ordinal))
 }
 
+pub(super) fn placement_key_for_target(
+    bundle: [u8; 32],
+    target: &WorldObjectTarget,
+) -> Result<u64, MapTargetRefusal> {
+    let nothing = MapTargetRefusal::Use(UseDisposition::NothingToUse);
+    let placement: &[u8; MAP_TARGET_BYTES] = target
+        .placement
+        .as_slice()
+        .try_into()
+        .map_err(|_| nothing)?;
+    let (digest, key) = placement.split_at(32);
+    if digest != bundle {
+        return Err(MapTargetRefusal::StateRevisionMismatch);
+    }
+    Ok(u64::from_be_bytes(key.try_into().map_err(|_| nothing)?))
+}
+
 /// Resolves the 40-byte `WorldObjectTargetV1` of a bundle World (contract §4): the active digest,
 /// an unhidden base entry, its `expected_revision`, then its RewardClaim binding through
 /// `binding`, which writes nothing.
@@ -735,16 +779,7 @@ pub fn resolve_map_target<F: MapFacts, C>(
     binding: impl FnOnce(u64) -> Option<C>,
 ) -> Result<MapObjectTarget<C>, MapTargetRefusal> {
     let nothing = MapTargetRefusal::Use(UseDisposition::NothingToUse);
-    let placement: &[u8; MAP_TARGET_BYTES] = target
-        .placement
-        .as_slice()
-        .try_into()
-        .map_err(|_| nothing)?;
-    let (digest, key) = placement.split_at(32);
-    if digest != source.digest() {
-        return Err(MapTargetRefusal::StateRevisionMismatch);
-    }
-    let placement_key = u64::from_be_bytes(key.try_into().map_err(|_| nothing)?);
+    let placement_key = placement_key_for_target(source.digest(), target)?;
     let (pos, ordinal) = view::placement_of(placement_key).ok_or(nothing)?;
     if !unhidden_base_entry(source.overlay, pos, ordinal) || source.facts.base_hidden(placement_key)
     {

@@ -37,6 +37,8 @@ pub use elemental_summons::{
 
 pub(super) mod first_move_decay;
 mod floor_assembly;
+mod ground_add;
+pub use ground_add::{GroundAddDelivery, GroundAddReceipt, GroundAddRecipient, GroundAddTarget};
 pub(in crate::durability) mod floor_transform;
 pub use floor_assembly::FloorAssemblyTarget;
 
@@ -50,6 +52,7 @@ pub use monster_item_push::{
     monster_ground_matching_stack, monster_ground_step_committed,
     push_monster_ground_items_in_transaction,
 };
+pub mod queued;
 mod seed_drop;
 mod source_scene;
 mod subtree;
@@ -131,6 +134,7 @@ const KIND_CORPSE: i16 = 5;
 const KIND_INBOX: i16 = 6;
 /// A depot-search retrieval of an entry nested under a depot or Inbox root.
 const KIND_CUSTODY_NESTED: i16 = 7;
+const KIND_EQUIPMENT: i16 = 8;
 #[path = "item_quick_loot.rs"]
 mod quick_loot;
 pub(super) use quick_loot::read_quick_loot_receipt;
@@ -141,7 +145,7 @@ mod depot_move;
 pub use depot_move::DepotMove;
 #[path = "depot_search_retrieve.rs"]
 pub(super) mod depot_search_retrieve;
-pub use depot_search_retrieve::DepotSearchRetrieval;
+pub use depot_search_retrieve::{DepotSearchReceipt, DepotSearchRetrieval};
 const KIND_UNCHANGED: i16 = 9;
 
 const OPERATION_MOVE: i16 = 1;
@@ -220,7 +224,7 @@ pub enum LoopMoveReplay {
     Conflicting,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoopMoveReceipt {
     pub transaction_id: [u8; 16],
     pub event_id: [u8; 16],
@@ -231,6 +235,8 @@ pub struct LoopMoveReceipt {
     pub floor_effect: Option<u16>,
     /// Fresh route placement in map coordinates, including the fallback tile.
     pub teleport_landing: Option<(i32, i32, i16)>,
+    /// Definition and fluid subtype of a fresh fluid item arriving on ground.
+    pub ground_fluid: Option<(String, u8)>,
 }
 
 /// Re-prove the runtime half of a Ground move after staging its SQL writes.
@@ -253,8 +259,32 @@ pub struct LoopContainer {
     pub container: InventoryItem,
     pub parent: Option<[u8; 16]>,
     pub entries: Vec<BackpackEntry>,
+    /// Capacity retained by a House drawer after its in-place native rotation.
+    pub capacity_override: Option<u16>,
     /// I10a: the fluid sub-type of each filled fluid container among the entries (0560).
     pub fluids: std::collections::BTreeMap<[u8; 16], u8>,
+}
+
+pub(super) async fn rotated_drawer_capacity(
+    connection: &mut sqlx::PgConnection,
+    item: [u8; 16],
+    definition: &TypedDefinitionRef,
+) -> Result<Option<u16>, DurabilityError> {
+    if !matches!(
+        definition.production_key.as_str(),
+        "oteryn:item.tibia.i17355" | "oteryn:item.tibia.i17356"
+    ) {
+        return Ok(None);
+    }
+    let capacity: Option<i16> =
+        sqlx::query_scalar("SELECT game_house_drawer_capacity(encode($1,'hex')::uuid)")
+            .bind(item.as_slice())
+            .fetch_one(connection)
+            .await?;
+    capacity
+        .map(u16::try_from)
+        .transpose()
+        .map_err(|_| DurabilityError::InvalidStoredState)
 }
 
 /// One live loop drop or map-MINT Ground item with its persisted append ordinal, for the overlay.
@@ -262,6 +292,8 @@ pub struct LoopContainer {
 pub struct LoopGroundItem {
     /// A committed creature-death corpse uses native cell and content-pin axes.
     pub native_corpse: bool,
+    /// Receipt-proven player corpse with the death cell's map binding.
+    pub player_corpse: bool,
     /// Authenticated costless native callback MINT, including explicit Lua timers.
     /// This is representation DATA; no custody or pickup authority is granted.
     pub source_native_ground: bool,
@@ -278,6 +310,10 @@ pub struct LoopGroundItem {
 pub trait ItemLoopContent: ItemWeightLookup {
     /// The same admitted generation used for source outfit grants; absent is fail-closed.
     fn npc_outfit_content(&self) -> Option<&crate::content::native_gameplay::NativeGameplayState> {
+        None
+    }
+    /// Surveyable subareas from the same admitted World used by movement.
+    fn npc_cyclopedia_membership(&self) -> Option<&[(u32, u32)]> {
         None
     }
     fn loop_content_digest(&self) -> [u8; 32];
@@ -462,19 +498,21 @@ fn move_intent(
     request: &LoopMoveRequest,
     slot: Option<u32>,
     hops: &[Vec<u8>],
+    equipped_slot: Option<u8>,
 ) -> LoopResult<Vec<u8>> {
-    let intent = if !hops.is_empty() {
-        json!({
-            "character": character.as_bytes(),
-            "request": request,
-            "slot": slot,
-            "teleport_route_sha256": teleport_route_digest(hops),
-        })
-    } else if let Some(slot) = slot {
-        json!({"character": character.as_bytes(), "request": request, "slot": slot})
-    } else {
+    if hops.is_empty() && slot.is_none() && equipped_slot.is_none() {
         return intent_bytes(character, request);
-    };
+    }
+    let mut intent = json!({"character": character.as_bytes(), "request": request});
+    if slot.is_some() || !hops.is_empty() {
+        intent["slot"] = json!(slot);
+    }
+    if !hops.is_empty() {
+        intent["teleport_route_sha256"] = json!(teleport_route_digest(hops));
+    }
+    if let Some(from) = equipped_slot {
+        intent["equipped_slot"] = json!(from);
+    }
     serde_json::to_vec(&intent).map_err(|_| DurabilityError::InvalidStoredState.into())
 }
 
@@ -515,8 +553,8 @@ fn teleport_move_intent_fits_the_receipt_limit() -> std::result::Result<(), Stri
         }),
     };
     let hops: Vec<_> = (9..=208).map(cell).collect();
-    let intent =
-        move_intent(character, &request, None, &hops).map_err(|error| format!("{error:?}"))?;
+    let intent = move_intent(character, &request, None, &hops, None)
+        .map_err(|error| format!("{error:?}"))?;
     assert!(
         intent.len() <= 4096,
         "0128 receipt intent is {} bytes",
@@ -531,17 +569,17 @@ fn teleport_move_intent_fits_the_receipt_limit() -> std::result::Result<(), Stri
         "teleport_hops": short_route,
     }))
     .map_err(|error| error.to_string())?;
-    let current = move_intent(character, &request, None, short_route)
+    let current = move_intent(character, &request, None, short_route, None)
         .map_err(|error| format!("{error:?}"))?;
     assert_eq!(
         legacy_teleport_intent(&legacy).as_deref(),
         Some(current.as_slice())
     );
     let reverse = [short_route[1].clone(), short_route[0].clone()];
-    let reordered =
-        move_intent(character, &request, None, &reverse).map_err(|error| format!("{error:?}"))?;
+    let reordered = move_intent(character, &request, None, &reverse, None)
+        .map_err(|error| format!("{error:?}"))?;
     assert_ne!(current, reordered);
-    let different_slot = move_intent(character, &request, Some(1), short_route)
+    let different_slot = move_intent(character, &request, Some(1), short_route, None)
         .map_err(|error| format!("{error:?}"))?;
     assert_ne!(current, different_slot);
     Ok(())
@@ -605,6 +643,7 @@ async fn committed_loop_move_in_scope(
             replayed: true,
             floor_effect: None,
             teleport_landing: None,
+            ground_fluid: None,
         })));
     }
     let equipment: bool = sqlx::query_scalar(
@@ -762,6 +801,7 @@ async fn lock_live_item(
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SourceKind {
+    Equipment,
     Main,
     Nested { parent: [u8; 16] },
     Ground,
@@ -774,6 +814,7 @@ enum SourceKind {
 impl SourceKind {
     const fn code(self) -> i16 {
         match self {
+            Self::Equipment => KIND_EQUIPMENT,
             Self::Main => KIND_MAIN,
             Self::Nested { .. } => KIND_NESTED,
             Self::Ground => KIND_GROUND,
@@ -1088,6 +1129,12 @@ async fn plan_loop_destination<C: ItemLoopContent>(
             } else {
                 None
             };
+            if house_limit.is_some()
+                && let Some(retained) =
+                    rotated_drawer_capacity(tx, parent, &parent_definition).await?
+            {
+                capacity = u32::from(retained);
+            }
             if house_limit.is_some_and(|limit| capacity > limit) {
                 return refuse(LoopMoveRefusal::NotSupported);
             }
@@ -1136,9 +1183,11 @@ async fn plan_loop_destination<C: ItemLoopContent>(
                     .is_some_and(|slot| *parent == slot.item_instance_id),
                 SourceKind::Nested { parent: from }
                 | SourceKind::CustodyNested { parent: from } => from == *parent,
-                SourceKind::Ground | SourceKind::Depot | SourceKind::Corpse | SourceKind::Inbox => {
-                    false
-                }
+                SourceKind::Ground
+                | SourceKind::Depot
+                | SourceKind::Corpse
+                | SourceKind::Inbox
+                | SourceKind::Equipment => false,
             },
             Target::Ground(_) | Target::Depot { .. } => false,
         };
@@ -1146,6 +1195,7 @@ async fn plan_loop_destination<C: ItemLoopContent>(
     let mut receiver = None;
     if let Target::Container { entries, .. } = &target
         && stackable
+        && source != SourceKind::Equipment
         && !split_in_place
         && let Some(entry) = entries.iter().find(|entry| {
             Some(entry.item.item_instance_id) != item
@@ -1183,9 +1233,11 @@ async fn plan_loop_destination<C: ItemLoopContent>(
                     .is_some_and(|slot| *parent == slot.item_instance_id),
                 SourceKind::Nested { parent: from }
                 | SourceKind::CustodyNested { parent: from } => from == *parent,
-                SourceKind::Ground | SourceKind::Depot | SourceKind::Corpse | SourceKind::Inbox => {
-                    false
-                }
+                SourceKind::Ground
+                | SourceKind::Depot
+                | SourceKind::Corpse
+                | SourceKind::Inbox
+                | SourceKind::Equipment => false,
             };
         let occupied = entries.len() - usize::from(already_here);
         if placed && *capacity != 0 && occupied + 1 > *capacity as usize {
@@ -1203,6 +1255,7 @@ async fn plan_loop_destination<C: ItemLoopContent>(
                     | SourceKind::Corpse
                     | SourceKind::Inbox
                     | SourceKind::CustodyNested { .. }
+                    | SourceKind::Equipment
             ) {
                 size
             } else {
@@ -1324,6 +1377,9 @@ async fn apply_loop_move<C: ItemLoopContent>(
         house,
         false,
         &[],
+        None,
+        None,
+        None,
     )
     .await
 }
@@ -1348,6 +1404,9 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     house: Option<&house::HouseLoopContext>,
     source_scene: bool,
     hops: &[Vec<u8>],
+    equipped_slot: Option<u8>,
+    exact_ground: Option<&TypedDefinitionRef>,
+    prepared: Option<&queued::PreparedLoopMove>,
 ) -> LoopResult<LoopMoveReceipt> {
     let character = fence.character_id;
     let scope = fence.runtime_scope;
@@ -1387,6 +1446,20 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         super::item_mint::lock_corpse_cap(tx, scope).await?;
     }
 
+    let equipment = if let Some(slot) = equipped_slot {
+        if request.count.is_some() || request.pickup_cell.is_some() {
+            return refuse(LoopMoveRefusal::NotSupported);
+        }
+        let Some(revision) =
+            super::character_equipment::lock_drag_source(tx, fence, request.item, slot).await?
+        else {
+            return refuse(LoopMoveRefusal::Stale);
+        };
+        Some((slot, revision))
+    } else {
+        None
+    };
+
     // The source: locked first, then read in its own statement so the location is current.
     let Some((definition, quantity, revision)) = lock_live_item(tx, request.item, world).await?
     else {
@@ -1407,7 +1480,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
                 game_monster_item_push_ground_current(i.item_instance_id) AS monster_drop, \
                 i.definition_production_key=$2 AND game_item_loop_map_mint_source(i.item_instance_id) AS fixed_map_cask, \
                 COALESCE(game_item_loop_drop_ref(g.corpse_ref), false) \
-                OR game_monster_item_push_ground_current(i.item_instance_id) OR game_item_loop_map_mint_source(i.item_instance_id) OR game_item_action_ground_source(i.item_instance_id) OR game_item_map_harvest_source(i.item_instance_id) OR game_item_plain_corpse_source(i.item_instance_id) AS loop_pickup, \
+                OR game_monster_item_push_ground_current(i.item_instance_id) OR game_item_loop_map_mint_source(i.item_instance_id) OR game_item_action_ground_source(i.item_instance_id) OR game_item_map_harvest_source(i.item_instance_id) OR game_item_quest_floor_reward_source(i.item_instance_id) OR game_item_plain_corpse_source(i.item_instance_id) AS loop_pickup, \
                 game_item_loop_native_corpse_source(i.item_instance_id) AS native_corpse, \
                 COALESCE(game_dragged_rat_ground_current(i.item_instance_id,g.world_id,g.channel_id,$3::text::numeric,g.stack_ordinal),false) AS historical_rat_custody \
            FROM game_item_instances i \
@@ -1458,7 +1531,9 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     let native_corpse: bool = row.try_get("native_corpse")?;
     let rat_stage = rat_drag_stage(&definition.production_key);
     let rat_corpse = native_corpse && rat_stage;
-    let source = if let Some(quick_loot::MoveSource::Corpse {
+    let source = if equipment.is_some() {
+        SourceKind::Equipment
+    } else if let Some(quick_loot::MoveSource::Corpse {
         id,
         cell,
         stack_ordinal,
@@ -1541,6 +1616,13 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         {
             return refuse(LoopMoveRefusal::NotSupported);
         }
+        if let Some(expected) = exact_ground
+            && (*expected != definition
+                || row.try_get::<String, _>("ground_generation")?
+                    != fence.scope_ownership_generation.get().to_string())
+        {
+            return refuse(LoopMoveRefusal::Stale);
+        }
         let source_plain_corpse: bool = row.try_get("source_plain_corpse")?;
         // Current authority is already fenced above. A plain corpse keeps its
         // original Ground generation as part of the lethal MINT proof.
@@ -1590,6 +1672,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
             // The scene requalifies their exact definition against current Content,
             // and this move writes the destination under the current pins.
             let retained_drop = source_scene
+                && exact_ground.is_none()
                 && !native_corpse
                 && !source_plain_corpse
                 && !source_corpse_drag
@@ -1700,16 +1783,39 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         )
         .await?
     };
+    // A fragile quest item still passes the ordinary Ground target checks.
+    // The drop receipt retires it atomically without publishing an intact floor item.
+    let shatters = matches!(source, SourceKind::Main | SourceKind::Nested { .. })
+        && matches!(target, Target::Ground(_))
+        && quantity == 1
+        && height == 0
+        && definition.family == "Item"
+        && oteryn_gameplay_quests::quest::reward_callbacks::breaks_on_drop(
+            &definition.production_key,
+            &definition.revision_ref,
+        );
     let fresh = partial;
     let topup = count - rest;
-    let placed = rest > 0;
+    let placed = rest > 0 && !shatters;
 
-    let transaction_id = new_uuid(tx).await?;
-    let event_id = new_uuid(tx).await?;
-    let fresh_id = if fresh {
-        Some(new_uuid(tx).await?)
-    } else {
-        None
+    let (transaction_id, event_id, fresh_id) = match prepared {
+        Some(prepared) if fresh != prepared.fresh_id.is_some() => {
+            return refuse(LoopMoveRefusal::Stale);
+        }
+        Some(prepared) => (
+            prepared.transaction_id,
+            prepared.event_id,
+            prepared.fresh_id,
+        ),
+        None => (
+            new_uuid(tx).await?,
+            new_uuid(tx).await?,
+            if fresh {
+                Some(new_uuid(tx).await?)
+            } else {
+                None
+            },
+        ),
     };
     let placed_item = fresh_id.unwrap_or(request.item);
 
@@ -1907,6 +2013,16 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
             revision: None,
         });
     }
+    // The player saw this move already. The stored rows must give the same one.
+    if let Some(prepared) = prepared
+        && (prepared.parent != to_parent.filter(|_| placed)
+            || !lines
+                .iter()
+                .map(|line| (line.item, line.before, line.after))
+                .eq(prepared.lines.iter().copied()))
+    {
+        return refuse(LoopMoveRefusal::Stale);
+    }
     let operation = if source == SourceKind::Ground && matches!(target, Target::Ground(_)) {
         OPERATION_MOVE
     } else if matches!(source, SourceKind::Ground | SourceKind::Corpse) {
@@ -1964,9 +2080,11 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
             "INSERT INTO game_item_loop_move_lines (transaction_id, line_ordinal, item_instance_id, \
                     definition_family, definition_production_key, definition_revision_ref, \
                     from_kind, to_kind, to_parent_item_instance_id, to_capacity, \
-                    to_spatial_position, quantity_before, quantity_after, state_revision_before) \
+                    to_spatial_position, quantity_before, quantity_after, state_revision_before, \
+                    equipment_slot, equipment_revision_before) \
              VALUES (encode($1,'hex')::uuid, $2, encode($3,'hex')::uuid, $4, $5, $6, $7, $8, \
-                     encode($9,'hex')::uuid, $10, $11, $12, $13, $14::text::numeric(20,0))",
+                     encode($9,'hex')::uuid, $10, $11, $12, $13, $14::text::numeric(20,0), \
+                     $15, $16::text::numeric(20,0))",
         )
         .bind(transaction_id.as_slice())
         .bind(i16::try_from(index + 1).map_err(|_| DurabilityError::InvalidStoredState)?)
@@ -1982,6 +2100,8 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         .bind(i64::from(line.before))
         .bind(i64::from(line.after))
         .bind(line.revision.map(|revision| revision.to_string()))
+        .bind(equipment.as_ref().map(|(slot, _)| i16::from(*slot)))
+        .bind(equipment.as_ref().map(|(_, revision)| revision.as_str()))
         .execute(&mut **tx)
         .await?;
     }
@@ -2001,8 +2121,19 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     }
 
     // Custody: the source leaves its location when it moves whole.
-    if !partial {
+    if let Some((slot, revision)) = equipment {
+        super::character_equipment::detach_drag_source(
+            tx,
+            character,
+            request.item,
+            slot,
+            transaction_id,
+            &revision,
+        )
+        .await?;
+    } else if !partial {
         let delete: &'static str = match source {
+            SourceKind::Equipment => return Err(DurabilityError::InvalidStoredState.into()),
             SourceKind::Main => {
                 "DELETE FROM game_item_container_entries \
                   WHERE item_instance_id = encode($1,'hex')::uuid"
@@ -2090,7 +2221,9 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
             Target::Ground(ground) => {
                 write_loop_ground(
                     tx,
-                    ground_authority.as_ref().ok_or(DurabilityError::InvalidStoredState)?,
+                    ground_authority
+                        .as_ref()
+                        .ok_or(DurabilityError::InvalidStoredState)?,
                     placed_item,
                     ground,
                 )
@@ -2138,6 +2271,21 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     })
     .execute(&mut **tx)
     .await?;
+    let ground_fluid = if let LoopDestination::Ground(destination) = &request.destination
+        && request.pickup_cell.as_ref() != Some(&destination.spatial_position)
+        && quantity == 1
+    {
+        sqlx::query_scalar::<_, i16>(
+            "SELECT fluid_subtype FROM game_item_fluid_states WHERE item_instance_id=encode($1,'hex')::uuid",
+        )
+        .bind(request.item.as_slice())
+        .fetch_optional(&mut **tx)
+        .await?
+        .and_then(|subtype| u8::try_from(subtype).ok())
+        .map(|subtype| (definition.production_key, subtype))
+    } else {
+        None
+    };
     Ok(LoopMoveReceipt {
         transaction_id,
         event_id,
@@ -2145,6 +2293,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         replayed: false,
         floor_effect: None,
         teleport_landing,
+        ground_fluid,
     })
 }
 
@@ -2264,7 +2413,7 @@ impl DurabilityRoot {
         let node = node.clone();
         let fence = *fence;
         let mut context = (permit, content, mint, destination);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn().await?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let (permit, content, mint, destination) = *context;
@@ -2438,7 +2587,8 @@ impl DurabilityRoot {
         let record = recovery
             .record_for(self)
             .map_err(|_| not_committed(DurabilityError::Unavailable))?;
-        self.charge_map_item_mint_work_unit(record.clone(), candidate)
+        let pass = self
+            .charge_map_item_mint_work_units(record.clone(), &mut [&mut *candidate])
             .await
             .map_err(MapItemLoopDropError::NotCommitted)?;
         let command = candidate.request().command;
@@ -2449,9 +2599,7 @@ impl DurabilityRoot {
             (permit, content, &*candidate, hops, current),
             &mut commit_possible,
         );
-        let result = self
-            .try_issue_semantic_pass()
-            .map_err(not_committed)?
+        let result = pass
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let (inputs, commit_possible) = context;
@@ -2472,7 +2620,7 @@ impl DurabilityRoot {
                         sqlx::query("SET CONSTRAINTS ALL DEFERRED")
                             .execute(&mut **tx)
                             .await?;
-                        let intent = move_intent(fence.character_id, &request, slot, hops)?;
+                        let intent = move_intent(fence.character_id, &request, slot, hops, None)?;
                         lock_loop_command(&mut tx, command).await?;
                         if let Some(replay) =
                             committed_loop_move(&mut tx, command, fence.character_id, &intent)
@@ -2496,6 +2644,9 @@ impl DurabilityRoot {
                             None,
                             false,
                             hops,
+                            None,
+                            None,
+                            None,
                         )
                         .await
                     }
@@ -2535,6 +2686,43 @@ impl DurabilityRoot {
             Err(error) if commit_possible => Err(MapItemLoopDropError::CommitUncertain(error)),
             Err(error) => Err(not_committed(error)),
         }
+    }
+
+    /// Detach the exact equipped source in the same transaction as its loop destination.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "binds both custody locations and current authority"
+    )]
+    pub async fn commit_equipped_item_loop_move<C: ItemLoopContent>(
+        &self,
+        permit: &SpellLanePermit,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: &CurrentCharacterItemFence,
+        command: CommandRef,
+        content: &C,
+        request: LoopMoveRequest,
+        (equipped_slot, slot): (u8, Option<u32>),
+        hops: &[Vec<u8>],
+        current: Option<&GroundMoveCommitCheck<'_>>,
+    ) -> Result<Result<LoopMoveReceipt, LoopMoveRefusal>, DurabilityError> {
+        self.commit_loop_with_source(
+            Some(permit),
+            recovery,
+            node,
+            fence,
+            command,
+            content,
+            request,
+            None,
+            None,
+            slot,
+            hops,
+            current,
+            None,
+            Some(equipped_slot),
+        )
+        .await
     }
 
     /// Commit a qualified Ground route and its last admissible position in one transaction.
@@ -2628,6 +2816,32 @@ impl DurabilityRoot {
         reprove: Option<&(dyn Fn() -> Result<bool, DurabilityError> + Sync)>,
     ) -> std::result::Result<std::result::Result<LoopMoveReceipt, LoopMoveRefusal>, DurabilityError>
     {
+        self.commit_loop_with_source(
+            permit, recovery, node, fence, command, content, request, depot, house, slot, hops,
+            current, reprove, None,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn commit_loop_with_source<C: ItemLoopContent>(
+        &self,
+        permit: Option<&SpellLanePermit>,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: &CurrentCharacterItemFence,
+        command: CommandRef,
+        content: &C,
+        request: LoopMoveRequest,
+        depot: Option<DepotMove>,
+        house: Option<house::HouseLoopContext>,
+        slot: Option<u32>,
+        hops: &[Vec<u8>],
+        current: Option<&GroundMoveCommitCheck<'_>>,
+        reprove: Option<&(dyn Fn() -> Result<bool, DurabilityError> + Sync)>,
+        equipped_slot: Option<u8>,
+    ) -> std::result::Result<std::result::Result<LoopMoveReceipt, LoopMoveRefusal>, DurabilityError>
+    {
         if house.is_none()
             && let Some(permit) = permit
         {
@@ -2639,7 +2853,12 @@ impl DurabilityRoot {
         let node = node.clone();
         let fence = *fence;
         let mut context = (permit, content, hops, current, reprove);
-        self.try_issue_semantic_pass()?
+        if matches!(request.destination, LoopDestination::Ground(_)) {
+            // A drop asks whether a quest item breaks. The first read parses the embedded quest
+            // documents, so it runs here and not inside the pass deadline.
+            let _ = oteryn_gameplay_quests::quest::reward_callbacks::embedded_callbacks();
+        }
+        self.issue_semantic_pass_in_turn().await?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let (permit, content, hops, current, reprove) = *context;
@@ -2670,6 +2889,9 @@ impl DurabilityRoot {
                                     if let Some(slot) = slot {
                                         intent["slot"]=json!(slot);
                                     }
+                                    if let Some(from) = equipped_slot {
+                                        intent["equipped_slot"] = json!(from);
+                                    }
                                     serde_json::to_vec(&intent)
                                 }
                                     .map_err(|_| DurabilityError::InvalidStoredState)?
@@ -2681,7 +2903,7 @@ impl DurabilityRoot {
                                     }
                                     serde_json::to_vec(&intent).map_err(|_| DurabilityError::InvalidStoredState)?
                                 }
-                                None => move_intent(fence.character_id, &request, slot, hops)?,
+                                None => move_intent(fence.character_id, &request, slot, hops, equipped_slot)?,
                             }};
                             lock_loop_command(&mut tx, command).await?;
                             if let Some(replay) =
@@ -2692,7 +2914,7 @@ impl DurabilityRoot {
                             }
                             let receipt = apply_loop_move_with_source_policy(
                                 &mut tx, permit, &record, &node, &fence, command, content,
-                                &request, &intent, depot, None, None, house.as_ref(), false, hops,
+                                &request, &intent, depot, None, None, house.as_ref(), false, hops, equipped_slot, None, None,
                             )
                             .await?;
                             if let Some((slot, access)) = slot.zip(depot) {
@@ -2772,7 +2994,8 @@ impl DurabilityRoot {
         let record = recovery
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
@@ -2807,20 +3030,22 @@ impl DurabilityRoot {
             .await
             .checkout_outcome()
         {
-            super::CheckoutOutcome::Acquired((replay, _)) => Ok(replay),
+            super::CheckoutOutcome::Acquired((replay, ..)) => Ok(replay),
             super::CheckoutOutcome::Busy(busy) => Err(DurabilityError::HolderBusy(busy)),
             super::CheckoutOutcome::Failed(error) => Err(error),
         }
     }
 
     /// A committed move can also identify the materialized corpse whose current
-    /// custody its owner must publish before acknowledging a retry.
+    /// custody its owner must publish before acknowledging a retry. A capture's
+    /// MINT receipt also belongs to command 9; its exact source claim lets the
+    /// map owner finish publishing an uncertain pickup.
     pub async fn read_item_loop_move_receipt_with_corpse(
         &self,
         recovery: &ReconciledCharacterAuthority<'_, '_>,
         character_id: CharacterId,
         command: CommandRef,
-    ) -> super::CheckoutResult<(LoopMoveReplay, Option<[u8; 16]>)> {
+    ) -> super::CheckoutResult<(LoopMoveReplay, Option<[u8; 16]>, Option<String>, bool)> {
         let Ok(record) = recovery.record_for(self) else {
             return super::CheckoutResult::from_outcome(super::CheckoutOutcome::Failed(
                 DurabilityError::Unavailable,
@@ -2840,10 +3065,13 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &record).await?;
-                    // An attempt in flight holds this lock, so `Absent` proves none is.
+                    // Both pickup and ordinary movement hold the command lock through COMMIT.
                     lock_loop_command(&mut tx, command).await?;
                     let row = sqlx::query(
                         "SELECT r.character_id::text,
+                            (EXISTS(SELECT 1 FROM game_parchment_removals p
+                                    WHERE p.move_transaction_id=r.transaction_id AND p.reset_at>statement_timestamp())
+                            ) AS map_trigger,
                             CASE WHEN r.scope_kind=2
                                 THEN convert_from(r.intent, 'UTF8')::jsonb ? 'house'
                                 ELSE false
@@ -2874,7 +3102,7 @@ impl DurabilityRoot {
                     let row = match row {
                         Some(row) => Some(row),
                         None => sqlx::query(
-                            "SELECT character_id::text, false AS named_house, NULL::text AS corpse_item_instance_id
+                            "SELECT character_id::text, false AS named_house, false AS map_trigger, NULL::text AS corpse_item_instance_id
                                FROM game_depot_search_retrieve_receipts
                               WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric
                                 AND found AND retrieved>0 AND CASE WHEN octet_length(request)=16
@@ -2885,18 +3113,35 @@ impl DurabilityRoot {
                         .fetch_optional(&mut *tx)
                         .await?,
                     };
-                    let replay = match row {
-                        None => (LoopMoveReplay::Absent, None),
-                        Some(row) => {
+                    let captures: Vec<(sqlx::types::Uuid, String)> = sqlx::query_as(
+                        "SELECT character_id, claim_production_key FROM game_reward_claim_mint_receipts
+                          WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric
+                            AND claim_production_key LIKE 'oteryn:capture-pickup/%'",
+                    )
+                    .bind(command.game_session_id().as_bytes().as_slice())
+                    .bind(command.command_id().get().to_string())
+                    .fetch_all(&mut *tx)
+                    .await?;
+                    let replay = match (row, captures.as_slice()) {
+                        (None, []) => (LoopMoveReplay::Absent, None, None, false),
+                        (None, [(owner, claim)]) => {
+                            if owner.as_bytes() == character_id.as_bytes() {
+                                (LoopMoveReplay::Moved, None, Some(claim.clone()), false)
+                            } else {
+                                (LoopMoveReplay::Conflicting, None, None, false)
+                            }
+                        }
+                        (Some(row), []) => {
                             if !row.try_get::<bool, _>("named_house")?
                                 && uuid_text(row.try_get("character_id")?)? == *character_id.as_bytes()
                             {
                                 let corpse = row.try_get::<Option<String>, _>("corpse_item_instance_id")?;
-                                (LoopMoveReplay::Moved, corpse.as_deref().map(uuid_text).transpose()?)
+                                (LoopMoveReplay::Moved, corpse.as_deref().map(uuid_text).transpose()?, None, row.try_get("map_trigger")?)
                             } else {
-                                (LoopMoveReplay::Conflicting, None)
+                                (LoopMoveReplay::Conflicting, None, None, false)
                             }
                         }
+                        _ => (LoopMoveReplay::Conflicting, None, None, false),
                     };
                     super::db::commit_semantic_read(tx, deadline).await?;
                     Ok(replay)
@@ -2918,7 +3163,8 @@ impl DurabilityRoot {
         let record = recovery
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
@@ -2985,6 +3231,7 @@ impl DurabilityRoot {
                             },
                             entries,
                             fluids,
+                            capacity_override: None,
                         }))
                     }
                     .await;
@@ -3013,7 +3260,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let world = fence.runtime_scope.world_id();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
@@ -3046,7 +3294,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let world = fence.runtime_scope.world_id();
         let (scope_kind, channel, instance) = ground_scope_columns(fence.runtime_scope);
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &record).await?;
@@ -3106,7 +3354,7 @@ impl DurabilityRoot {
                         AND (g.spatial_position,g.map_revision,g.content_revision,g.native_room_placement_context) \
                             = ($5,$6,$7,$8) \
                         AND (game_item_loop_drop_ref(g.corpse_ref) \
-                             OR game_monster_item_push_ground_current(i.item_instance_id) OR game_item_loop_map_mint_source(i.item_instance_id) OR game_item_action_ground_source(i.item_instance_id) OR game_item_map_harvest_source(i.item_instance_id)) \
+                             OR game_monster_item_push_ground_current(i.item_instance_id) OR game_item_loop_map_mint_source(i.item_instance_id) OR game_item_action_ground_source(i.item_instance_id) OR game_item_map_harvest_source(i.item_instance_id) OR game_item_quest_floor_reward_source(i.item_instance_id)) \
                       FOR SHARE OF i, target",
                 )
                 .bind(root.as_slice()).bind(world.as_bytes().as_slice())
@@ -3134,6 +3382,7 @@ impl DurabilityRoot {
                             parent: path.get(1).copied(),
                             entries,
                             fluids,
+                            capacity_override: None,
                         })
                     }
                 };
@@ -3182,7 +3431,7 @@ impl DurabilityRoot {
     ) -> std::result::Result<Vec<LoopGroundItem>, DurabilityError> {
         let world = scope.world_id();
         let (scope_kind, channel, instance) = ground_scope_columns(scope);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn().await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = if synchronize_sculpture {
@@ -3210,7 +3459,7 @@ impl DurabilityRoot {
                                     i.minted_transaction_id::text, \
                                     g.runtime_scope_ownership_generation::text, g.spatial_position, \
                                     g.corpse_ref, g.map_revision, g.content_revision, \
-                                    g.native_room_placement_context, g.stack_ordinal, cr.item_instance_id IS NOT NULL AS native_corpse, (sa.transaction_id IS NOT NULL OR game_monster_item_push_ground_current(i.item_instance_id)) AS source_native_ground, game_item_plain_corpse_source(i.item_instance_id) AS source_plain_corpse, \
+                                    g.native_room_placement_context, g.stack_ordinal, cr.item_instance_id IS NOT NULL AS native_corpse, COALESCE(cr.loot_table_family='PlayerDeath',false) AS player_corpse, (sa.transaction_id IS NOT NULL OR game_monster_item_push_ground_current(i.item_instance_id)) AS source_native_ground, game_item_plain_corpse_source(i.item_instance_id) AS source_plain_corpse, \
                                     CASE WHEN ef.transaction_id IS NOT NULL THEN false WHEN fl.expires_at_unix_ms IS NOT NULL OR fc.item_instance_id IS NOT NULL OR (fl.definition_production_key='oteryn:item.tibia.i2126' AND (fl.definition_family,fl.definition_production_key,fl.definition_revision)=(i.definition_family,i.definition_production_key,i.definition_revision_ref)) THEN COALESCE(fc.blocks_movement,fl.blocks_movement) END AS field_blocks_movement, \
                                     CASE WHEN ef.transaction_id IS NOT NULL THEN false WHEN fl.expires_at_unix_ms IS NOT NULL OR fc.item_instance_id IS NOT NULL OR (fl.definition_production_key='oteryn:item.tibia.i2126' AND (fl.definition_family,fl.definition_production_key,fl.definition_revision)=(i.definition_family,i.definition_production_key,i.definition_revision_ref)) THEN COALESCE(fc.blocks_projectile,fl.blocks_projectile) END AS field_blocks_projectile \
                                FROM game_item_ground_locations g \
@@ -3241,11 +3490,15 @@ impl DurabilityRoot {
                               WHERE g.world_id = encode($1,'hex')::uuid \
                                 AND g.scope_kind=$4 AND g.channel_id IS NOT DISTINCT FROM encode($2,'hex')::uuid AND g.instance_id IS NOT DISTINCT FROM encode($5,'hex')::uuid AND i.lifecycle = 1 \
                                 AND (ef.transaction_id IS NOT NULL OR cr.item_instance_id IS NOT NULL OR game_item_loop_drop_ref(g.corpse_ref) \
-                                     OR game_monster_item_push_ground_current(i.item_instance_id) OR game_item_loop_map_mint_source(i.item_instance_id) OR game_item_action_ground_source(i.item_instance_id) OR game_item_map_harvest_source(i.item_instance_id) OR game_item_plain_corpse_source(i.item_instance_id) \
+                                     OR game_monster_item_push_ground_current(i.item_instance_id) OR game_item_loop_map_mint_source(i.item_instance_id) OR game_item_action_ground_source(i.item_instance_id) OR game_item_map_harvest_source(i.item_instance_id) OR game_item_quest_floor_reward_source(i.item_instance_id) OR game_item_plain_corpse_source(i.item_instance_id) \
                                      OR sa.transaction_id IS NOT NULL \
                                      OR (fl.transaction_id IS NOT NULL AND (fl.expires_at_unix_ms IS NOT NULL OR fc.item_instance_id IS NOT NULL OR (fl.definition_production_key='oteryn:item.tibia.i2126' AND (fl.definition_family,fl.definition_production_key,fl.definition_revision)=(i.definition_family,i.definition_production_key,i.definition_revision_ref))))) \
                               ORDER BY g.stack_ordinal, i.item_instance_id \
-                              LIMIT $3",
+                              LIMIT ($3 + (SELECT count(*) FROM game_item_ground_locations player
+                                  JOIN game_item_mint_receipts receipt USING(item_instance_id)
+                                  WHERE (player.world_id,player.scope_kind,player.channel_id,player.instance_id)
+                                    IS NOT DISTINCT FROM (encode($1,'hex')::uuid,$4,encode($2,'hex')::uuid,encode($5,'hex')::uuid)
+                                    AND receipt.loot_table_family='PlayerDeath' AND receipt.loot_purpose_key='CORPSE_MATERIALIZATION'))",
                         )
                         .bind(world.as_bytes().as_slice())
                         .bind(channel.map(|id| id.to_vec()))
@@ -3262,6 +3515,7 @@ impl DurabilityRoot {
                             let item_instance_id = uuid_text(row.try_get("item_instance_id")?)?;
                             Ok(LoopGroundItem {
                                 native_corpse: row.try_get("native_corpse")?,
+                                player_corpse: row.try_get("player_corpse")?,
                                 source_native_ground: row.try_get("source_native_ground")?,
                                 source_plain_corpse: row.try_get("source_plain_corpse")?,
                                 field_collision:row.try_get::<Option<bool>,_>("field_blocks_movement")?.zip(row.try_get("field_blocks_projectile")?),
@@ -3298,10 +3552,12 @@ impl DurabilityRoot {
                         })
                         .fetch_all(&mut *tx)
                         .await?;
-                    if i64::try_from(rows.len()) == Ok(bound + 1) {
+                    let items = rows.into_iter().collect::<Result<Vec<_>, _>>()?;
+                    // Player corpses are outside the Channel drop, field and corpse caps.
+                    let capped = items.iter().filter(|item| !item.player_corpse).count();
+                    if i64::try_from(capped).map_or(true, |count| count > bound) {
                         return Err(DurabilityError::InvalidStoredState);
                     }
-                    let items = rows.into_iter().collect::<Result<Vec<_>, _>>()?;
                     super::db::commit_semantic_read(tx, deadline).await?;
                     Ok(items)
                 })

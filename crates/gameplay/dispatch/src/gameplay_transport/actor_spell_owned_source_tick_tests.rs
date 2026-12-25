@@ -842,3 +842,151 @@ fn elite_creature_poison_tick_scales_damage_from_historical_provenance() -> Resu
     assert_eq!(receipt.damage, 17);
     Ok(())
 }
+
+#[test]
+fn later_field_entry_ruse_dodge_keeps_the_first_hit() -> Result<(), &'static str> {
+    use super::actor_movement::creature_field_step_tests::{contact, ready};
+
+    let (runtime, mut states, _, actor, session) = ready();
+    let mut field = contact(&runtime);
+    let immediate = |key, element, amount| {
+        ConditionDefinition::new_damage_schedule(
+            key,
+            1,
+            element,
+            DamageSchedule::Fixed {
+                delayed: false,
+                segments: vec![DamageSegment {
+                    count: 3,
+                    interval_ms: 1_000,
+                    amount,
+                }],
+            },
+        )
+        .ok_or("field condition")
+    };
+    let first = immediate("test.field.first", DotElement::Poison, 10)?;
+    field.definition = immediate("test.field.second", DotElement::Fire, 40)?;
+    field.element = Some(DotElement::Fire);
+    let state = states.get_mut(&runtime, actor, session).ok_or("player")?;
+    let health = state.vitals().health;
+    let mut offence = state.equipped_offence();
+    offence.armor_tier = 10;
+    state.install_equipped_offence(offence);
+    let now = (0..1_024)
+        .find(|now| {
+            let occurrence = format!("field-entry:{}:{now}", field.source);
+            let dodges = |index| {
+                crate::spell::actor_conditions::ruse_dodges(
+                    &runtime,
+                    actor,
+                    state,
+                    occurrence.as_bytes(),
+                    index,
+                )
+            };
+            !dodges(0) && dodges(1)
+        })
+        .ok_or("a landed hit followed by a dodge")?;
+    let root = GameplayDecisionRoot::from_bytes(field.content);
+    *state = state
+        .stage_source_player_conditions(
+            field.source.clone(),
+            &[first],
+            &[],
+            &ApplicationFacts {
+                now,
+                base_speed: 1,
+                mana_shield_capacity: 0,
+                target_reentry_protected: false,
+                source_reentry_protected: false,
+                target_is_player: true,
+                decision_root: &root,
+                occurrence: DecisionOccurrenceId::from_bytes([115; 16]),
+            },
+        )
+        .ok_or("first application pending at the field timestamp")?;
+
+    let prepared = states
+        .prepare_non_player_field_contact(
+            &runtime,
+            actor,
+            session,
+            now,
+            crate::foundation::MovementLocalPosition {
+                x: 1,
+                y: 0,
+                floor: 7,
+            },
+            field,
+        )
+        .map_err(|_| "field contact")?;
+    assert_eq!(prepared.next.vitals().health, health - 10);
+    assert_eq!(prepared.next.owned_conditions().instances().len(), 2);
+    Ok(())
+}
+
+#[test]
+fn field_entry_ruse_moves_without_installing_condition() -> Result<(), &'static str> {
+    use super::actor_movement::creature_field_step_tests::{contact, ready};
+
+    for origin in [
+        NonPlayerFieldOrigin::Creature,
+        NonPlayerFieldOrigin::Environment,
+    ] {
+        let (mut runtime, mut states, room, actor, session) = ready();
+        let mut field = contact(&runtime);
+        if matches!(origin, NonPlayerFieldOrigin::Environment) {
+            field.source = "environment:field:owner-component-fixture".into();
+        }
+        field.origin = origin;
+        let state = states.get_mut(&runtime, actor, session).ok_or("player")?;
+        let health = state.vitals().health;
+        let mut offence = state.equipped_offence();
+        offence.armor_tier = 10;
+        state.install_equipped_offence(offence);
+        let now = (0..1_024)
+            .find(|now| {
+                let occurrence = format!("field-entry:{}:{now}", field.source);
+                crate::spell::actor_conditions::ruse_dodges(
+                    &runtime,
+                    actor,
+                    state,
+                    occurrence.as_bytes(),
+                    0,
+                )
+            })
+            .ok_or("a dodged field occurrence")?;
+
+        states
+            .step_with_non_player_field_contact(
+                &mut runtime,
+                room.movement_cells(),
+                actor,
+                session,
+                now,
+                crate::movement::CardinalStep::East,
+                &std::collections::BTreeSet::new(),
+                None,
+                None,
+                Some(field),
+                &|| now,
+            )
+            .map_err(|_| "field step")?;
+
+        let next = states
+            .get(&runtime, actor, session)
+            .ok_or("player after step")?;
+        assert_eq!(next.vitals().health, health, "{origin:?}");
+        assert!(next.owned_conditions().instances().is_empty(), "{origin:?}");
+        assert_eq!(
+            runtime
+                .read_actor_position(actor)
+                .map_err(|_| "position")?
+                .position()
+                .x,
+            1,
+        );
+    }
+    Ok(())
+}

@@ -17,6 +17,8 @@ use std::{collections::HashMap, sync::Mutex};
 mod classification_tests;
 #[path = "player_trade/command.rs"]
 mod command;
+#[path = "player_trade/interruption.rs"]
+mod interruption;
 #[path = "player_trade/observation.rs"]
 mod observation;
 #[path = "player_trade/ports.rs"]
@@ -138,6 +140,18 @@ struct Live {
     inventory_changed: bool,
     rate: Rate,
 }
+impl Live {
+    fn matches_admitted(&self, admitted: &AdmittedSession) -> bool {
+        Some(self.actor) == admitted.runtime_actor
+            && self.admitted.game_session_id == admitted.game_session_id
+            && self.admitted.item_fence == admitted.item_fence
+            && self.admitted.controller == admitted.controller
+            && self.admitted.continuity.connection_generation
+                == admitted.continuity.connection_generation
+            && self.admitted.continuity.selected_capabilities
+                == admitted.continuity.selected_capabilities
+    }
+}
 #[derive(Default, Clone)]
 struct Rate {
     window_ms: u64,
@@ -207,6 +221,18 @@ impl Book {
     }
     fn record(&self, session: GameSessionId) -> Option<Record> {
         self.record_ref(session).cloned()
+    }
+    fn matches_accept_snapshot(&self, prior: &Record, lives: &[Live; 2]) -> bool {
+        self.record_ref(prior.sessions[0]).is_some_and(|current| {
+            current.sessions == prior.sessions
+                && current.commands == prior.commands
+                && current.id == prior.id
+                && current.accepts == prior.accepts
+                && current.staged == prior.staged
+                && current.request.is_none()
+        }) && lives.iter().all(|then| {
+            self.live.get(&then.admitted.game_session_id).is_some_and(|now| now.matches_admitted(&then.admitted))
+        })
     }
     fn publish(&mut self, record: &Record) -> Option<()> {
         if record
@@ -315,6 +341,21 @@ impl Drop for SwitchTradeHold<'_> {
     }
 }
 impl TradeBook {
+    pub(super) fn permits_nonconsuming_use(
+        &self,
+        session: GameSessionId,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        item: [u8; 16],
+    ) -> bool {
+        let Ok(book) = self.0.lock() else {
+            return false;
+        };
+        book.live.get(&session).is_none_or(|live| live.admitted.item_fence == Some(fence))
+            && book.record_ref(session).is_none_or(|record| {
+                record.request.is_none() && !record.reserves(item)
+            })
+    }
+
     pub(super) fn hold_for_switch(
         &self,
         session: GameSessionId,
@@ -545,6 +586,20 @@ impl TradeBook {
         }
         false
     }
+    /// A hit must leave a pending exchange and any offered inputs untouched.
+    pub(super) fn allows_combat_write(
+        &self,
+        session: GameSessionId,
+        items: impl IntoIterator<Item = [u8; 16]>,
+    ) -> bool {
+        self.0.lock().is_ok_and(|book| {
+            !book.switching.contains(&session)
+                && book.record_ref(session).is_none_or(|record| {
+                    record.request.is_none() && !items.into_iter().any(|item| record.reserves(item))
+                })
+        })
+    }
+
     /// chsw §8: an open direct trade of `session` (a poisoned book counts as open).
     pub(super) fn open(&self, session: GameSessionId) -> bool {
         self.0
@@ -564,6 +619,12 @@ impl TradeBook {
             let _ = book.close(&record, ResultCode::Cancelled);
         }
     }
+    #[cfg(test)]
+    pub(super) fn remove_live_for_test(&self, session: GameSessionId) -> Option<()> {
+        self.0.lock().ok()?.live.remove(&session)?;
+        Some(())
+    }
+
     pub(super) fn forget(&self, session: GameSessionId) {
         self.cancel(session);
         if let Ok(mut book) = self.0.lock()

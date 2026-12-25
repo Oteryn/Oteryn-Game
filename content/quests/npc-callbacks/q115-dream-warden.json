@@ -1,0 +1,307 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/roshamuul/dream-warden/waters-of-life",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/roshamuul/dream-warden/private-investigator",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/roshamuul/dream-warden/mend-broken-dreams",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/roshamuul/dream-warden/ancient-dreams",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/roshamuul/dream-warden/base-outfit",
+      "quest": "oteryn:quest.outfit_and_addon_quests",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?oldid=377767"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/q115-ancient-dreams",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "npc": "oteryn:npc.morax",
+      "keywords": [
+        "ancient"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/ancient-dreams",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i20047",
+          "count": 3
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "These ancient dreams will help rebuild the city."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "I still need your help with that task."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/q115-dream-warden-base",
+      "quest": "oteryn:quest.outfit_and_addon_quests",
+      "npc": "oteryn:npc.eruaran",
+      "keywords": [
+        "base"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/base-outfit",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": {
+        "outfit": "oteryn:outfit.dream_warden",
+        "addons": 0
+      },
+      "achievement": null,
+      "reply": [
+        "You have earned the Dream Warden outfit."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?oldid=377767"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/waters-of-life",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/private-investigator",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/mend-broken-dreams",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/ancient-dreams",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "requires_premium": true,
+      "forbids_outfits": [
+        "oteryn:outfit.dream_warden"
+      ],
+      "requires_raid_reset": {
+        "raid_key": "raid:roshamuul.gaz_haragoth_opening"
+      },
+      "failure_reply": [
+        "Finish helping Morax and the Dream Butterfly, then return after the first defeat of Gaz'Haragoth and the following server save."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/q115-mend-broken-dreams",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "npc": "oteryn:npc.dream_butterfly",
+      "keywords": [
+        "free"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/mend-broken-dreams",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Three dreams set free. Thank you."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/face-1",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/face-2",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/face-3",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "I still need your help with that task."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/q115-private-investigator",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "npc": "oteryn:npc.morax",
+      "keywords": [
+        "tea"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/private-investigator",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i20094",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i20190",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i20189",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "That tea has finally woken me up."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/spring-water",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "I still need your help with that task."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/q115-waters-of-life",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "npc": "oteryn:npc.morax",
+      "keywords": [
+        "guardian"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/waters-of-life",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The waters can flow again. Thank you."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/cistern-entrance",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/cistern-exit",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "I still need your help with that task."
+      ]
+    }
+  ]
+}

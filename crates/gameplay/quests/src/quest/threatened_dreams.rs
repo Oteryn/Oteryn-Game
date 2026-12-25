@@ -1,48 +1,190 @@
 //! Crystal 201189f Threatened Dreams conversation decisions, consumed by the NPC caller.
+use super::mechanic_tables::{self, Key, List, leaked, leaked_rows};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
+const LIGHT_PREFIX: &str = "oteryn:quest-callback/authored-threatened-dreams/light-";
+const QUEST: &str = "oteryn:quest.threatened_dreams_quest";
+
+/// A light of the three vessels: the empty and the filled one, and what fills the empty one.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct LightVessel {
+    #[serde(deserialize_with = "leaked")]
+    light: Key,
+    #[serde(deserialize_with = "leaked")]
+    pub(super) empty: Key,
+    #[serde(deserialize_with = "leaked")]
+    pub(super) filled: Key,
+    night: bool,
+    cue: u16,
+    #[serde(deserialize_with = "leaked_rows")]
+    pub(super) fillings: &'static [LightFilling],
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct LightFilling {
+    #[serde(deserialize_with = "leaked")]
+    pub(super) callback: Key,
+    #[serde(deserialize_with = "leaked")]
+    pub(super) replacement: Key,
+}
+
+fn light_vessel(callback_key: &str) -> Option<&'static LightVessel> {
+    let light = callback_key.strip_prefix(LIGHT_PREFIX)?.split_once('-')?.0;
+    mechanic_tables::get()
+        .light_vessels
+        .iter()
+        .find(|vessel| vessel.light == light)
+}
+
+pub fn light_needs_night(callback: &super::world_callbacks::Callback) -> Option<bool> {
+    if callback.quest != QUEST || !callback.requires_world_admission {
+        return None;
+    }
+    let vessel = light_vessel(&callback.key)?;
+    let item = callback.item_on_target.as_ref()?.item.as_str();
+    (item == vessel.empty || item == vessel.filled).then_some(vessel.night)
+}
+
+pub fn is_light_use(callback: &super::world_callbacks::Callback) -> bool {
+    light_needs_night(callback).is_some()
+}
+
 pub const ALKESTIOS: &str = "oteryn:npc.alkestios";
+pub const KROAZUR_ENTRY: &str = "oteryn:quest-callback/threatened-dreams-kroazur-entry";
 pub const ANIMALS: &str =
     "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission01/troubled_animals";
 pub const QUESTLINE: &str = "oteryn:quest-progress/quest/u11_40/threatened_dreams/quest_line";
-pub const NPCS: &[&str] = &[
-    ALKESTIOS,
-    "oteryn:npc.ikassis",
-    "oteryn:npc.ghostly_wolf",
-    "oteryn:npc.a_swan",
-    "oteryn:npc.chief_grarkharok",
-    "oteryn:npc.aurita",
-    "oteryn:npc.taegen",
-    "oteryn:npc.valindara",
-    "oteryn:npc.tired_tree",
-    "oteryn:npc.grumpy_stone",
-    "oteryn:npc.maelyrra",
-    "oteryn:npc.dancing_fairy",
-    "oteryn:npc.tooth_fairy",
-];
+pub fn npcs() -> &'static [&'static str] {
+    mechanic_tables::get().list(List::ThreatenedDreamsNpcs)
+}
 const BASE: &str = "oteryn:quest-progress/quest/u11_40/threatened_dreams/";
 const COUPLE: &str = "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission03_1";
 const COUPLE_PROGRESS: &str =
     "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple";
 const NIGHTMARE: &str = "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders";
+pub const NIGHTMARE_REPORT: &str =
+    "oteryn:quest-transition/threatened-dreams/maelyrra-nightmares-report";
+pub const NIGHTMARE_KILL_COUNTS: [&str; 2] = [
+    "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/enfeebled_count",
+    "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/frazzlemaws_count",
+];
+const KROAZUR_KILL: &str =
+    "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/kroazur_kill";
 const FAIRIES: &str =
     "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairies_counter";
 const MOON_MIRROR: &str =
     "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/dark_moon_mirror";
 
-// Only new source declarations use -1. Historical qualified initial values are
-// preserved; no stored zero is migrated. Crystal player.cpp:1341-1349.
-const SOURCE_UNSET_TRACKS: &[&str] = &[
-    COUPLE_PROGRESS,
-    MOON_MIRROR,
-    "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission01/poacher_chest",
-    "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone1",
-    "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone2",
-    "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone3",
-    "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone4",
-    "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone5",
-];
+/// Crystal music.lua:50–61 retains the played panpipes while awarding the notes.
+pub(super) fn retains_panpipes(callback: &super::world_callbacks::Callback) -> bool {
+    callback.key == "oteryn:quest-callback/authored-threatened-dreams/play-lake-panpipes"
+        && callback.quest == "oteryn:quest.threatened_dreams_quest"
+        && callback.item_on_target.as_ref().is_some_and(|tool| {
+            tool.item == "oteryn:item.tibia.i2953"
+                && tool.count == 1
+                && tool.reusable
+                && tool.selected_instance
+                && tool.replacement.is_none()
+                && tool.target_replacement.is_none()
+                && !tool.target_remove
+                && tool.alternatives.is_empty()
+                && tool.ingredients.is_empty()
+        })
+}
+
+/// Crystal's three vessels fill only from their own World gathering areas.
+pub(super) fn fills_light_vessel(callback: &super::world_callbacks::Callback) -> bool {
+    let Some(tool) = &callback.item_on_target else {
+        return false;
+    };
+    let Some((vessel, filling)) = mechanic_tables::get()
+        .light_vessels
+        .iter()
+        .flat_map(|vessel| vessel.fillings.iter().map(move |filling| (vessel, filling)))
+        .find(|(_, filling)| filling.callback == callback.key)
+    else {
+        return false;
+    };
+    callback.quest == "oteryn:quest.threatened_dreams_quest"
+        && tool.item == vessel.empty
+        && tool.replacement.as_deref() == Some(filling.replacement)
+        && tool.count == 1
+        && tool.selected_instance
+        && !tool.reusable
+        && tool.target_replacement.is_none()
+        && !tool.target_remove
+        && tool.alternatives.is_empty()
+        && tool.ingredients.is_empty()
+}
+
+/// The source reports a previously released fairy without changing its state.
+pub(super) fn repeats_fairy_release(callback: &super::world_callbacks::Callback) -> bool {
+    use super::world_callbacks::CallbackEffects;
+    let Some(number) = callback
+        .key
+        .strip_prefix("oteryn:quest-callback/authored-threatened-dreams/fairy-release-")
+        .and_then(|suffix| suffix.strip_suffix("-repeat"))
+    else {
+        return false;
+    };
+    matches!(number, "1" | "2" | "3" | "4" | "5")
+        && callback.quest == "oteryn:quest.threatened_dreams_quest"
+        && !callback.requires_world_admission
+        && callback.success_message.is_some()
+        && callback
+            .selector
+            .native
+            .as_ref()
+            .zip(callback.effects.magic.as_ref())
+            .is_some_and(|(native, magic)| {
+                native.appearance == 25796
+                    && native.ordinal == 1
+                    && magic.position == Some(native.position)
+                    && magic.effect == 170
+            })
+        && callback.effects
+            == CallbackEffects {
+                magic: callback.effects.magic.clone(),
+                ..CallbackEffects::default()
+            }
+            .into()
+}
+
+/// Applying stored light produces its source effect at the acting player.
+pub(super) fn light_charge_cue(callback: &super::world_callbacks::Callback, cue: u16) -> bool {
+    use super::reward_callbacks::{StateCondition, StateMutation};
+    let Some(vessel) = light_vessel(&callback.key) else {
+        return false;
+    };
+    let Some(tool) = &callback.item_on_target else {
+        return false;
+    };
+    let mut operations = callback.operations();
+    callback.quest == "oteryn:quest.threatened_dreams_quest"
+        && callback.requires_world_admission
+        && callback.selector.native.is_some()
+        && tool.selected_instance
+        && tool.item == vessel.filled
+        && cue == vessel.cue
+        && matches!((operations.next(), operations.next()), (Some(operation), None)
+            if matches!(operation.from, StateCondition::Between { minimum: 1, maximum: 1 }
+                | StateCondition::Between { minimum: 2, maximum: 5 })
+                && operation.effect == (StateMutation::Add { value: -1 }))
+}
+
+/// Crystal maelyrra.lua:94–100 sums the two species and requires Kroazur separately.
+pub fn nightmare_report_ready(tracks: &BTreeMap<String, i64>) -> bool {
+    let observed = |key: &str| tracks.get(key).copied().unwrap_or_default();
+    observed(KROAZUR_KILL) >= 1
+        && NIGHTMARE_KILL_COUNTS
+            .iter()
+            .map(|track| i128::from(observed(track)))
+            .sum::<i128>()
+            >= 200
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Topic {
@@ -64,7 +206,7 @@ pub fn choose(
     topic: Option<Topic>,
     tracks: &BTreeMap<String, i64>,
 ) -> Option<Choice> {
-    let npc = *NPCS.iter().find(|key| **key == npc)?;
+    let npc = *npcs().iter().find(|key| **key == npc)?;
     // Source npc_handler.lua:446-451 consumes registered KeywordHandler/Focus
     // messages before this default callback. Captured lore remains source-only:
     // interception must preserve the old topic and cannot manufacture a writer.
@@ -76,13 +218,12 @@ pub fn choose(
         return None;
     }
     let topic = topic.filter(|current| current.npc == npc);
+    let unset = mechanic_tables::get().list(List::ThreatenedDreamsUnset);
     let value = |key: &str| {
         tracks.get(key).copied().unwrap_or_else(|| {
-            if SOURCE_UNSET_TRACKS.contains(&key) {
-                -1
-            } else {
-                0
-            }
+            // Only new source declarations use -1. Historical qualified initial values are
+            // preserved; no stored zero is migrated. Crystal player.cpp:1341-1349.
+            if unset.contains(&key) { -1 } else { 0 }
         })
     };
     let animals = value(ANIMALS);
@@ -326,9 +467,8 @@ pub fn choose(
             }
         }
         "oteryn:npc.maelyrra" => {
-            // Crystal npc/maelyrra.lua:61-170. Deferred sum/item/final reward
-            // predicates require the excluded owners; no success text or flag
-            // substitutes for them (PR2844 ANSWER6589521017, point5).
+            // Crystal npc/maelyrra.lua:61–170. The Character writer rechecks
+            // the combined kill count and Kroazur's flag for the hunt report.
             let nightmare = value(NIGHTMARE);
             if contains(text, "mission") {
                 return Some(match nightmare {
@@ -353,20 +493,8 @@ pub fn choose(
                     if nightmare == 2 {
                         return Some(answer(102, 3, None));
                     }
-                    let enfeebled = value(
-                        "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/enfeebled_count",
-                    );
-                    let frazzlemaws = value(
-                        "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/frazzlemaws_count",
-                    );
-                    let kroazur = value(
-                        "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/kroazur_kill",
-                    );
-                    if nightmare == 1
-                        && kroazur >= 1
-                        && i128::from(enfeebled) + i128::from(frazzlemaws) >= 200
-                    {
-                        return None;
+                    if nightmare == 1 && nightmare_report_ready(tracks) {
+                        return Some(answer(98, 3, Some(NIGHTMARE_REPORT)));
                     }
                     return Some(answer(105, 0, None));
                 }
@@ -432,8 +560,8 @@ pub fn choose(
             }
         }
         "oteryn:npc.tooth_fairy" => {
-            // npc/tooth_fairy.lua:69-130. The earlier mission block has a level
-            // guard and inventory effects. Keep the whole combined input held.
+            // The fenced reward owner handles the item exchanges from
+            // npc/tooth_fairy.lua:69-130. The older dialogue can still resume an offer.
             if contains(text, "mission") {
                 return None;
             }
@@ -458,7 +586,7 @@ pub fn choose(
                     return Some(answer(116, 2, None));
                 }
             }
-            // yes/topic2 consumes six species and mints a reward; never split.
+            // The six-item hand-in belongs to the fenced reward owner.
         }
         _ => return None,
     }
@@ -600,8 +728,9 @@ fn source_state(revision: &str) -> Result<super::loader::LoweredQuestState, Stri
     .map_err(|e| format!("{e:?}"))
 }
 
-pub(super) fn animal_transitions() -> Result<Vec<super::QuestTransition>, String> {
+pub(super) fn shared_transitions() -> Result<Vec<super::QuestTransition>, String> {
     let source = source_state("threatened-dreams-owner")?;
+    let shared = mechanic_tables::get().list(List::ThreatenedDreamsShared);
     Ok(source
         .catalogue()
         .transitions
@@ -611,6 +740,7 @@ pub(super) fn animal_transitions() -> Result<Vec<super::QuestTransition>, String
                 .effects
                 .iter()
                 .any(|effect| effect.track == ANIMALS)
+                || shared.contains(&transition.key.as_str())
         })
         .cloned()
         .collect())
@@ -996,7 +1126,7 @@ mod tests {
     }
 
     #[test]
-    fn threatened_expansion_does_not_claim_held_inventory_or_sum_kill_completion()
+    fn threatened_expansion_reports_the_nightmare_hunt_and_defers_held_inventory()
     -> Result<(), String> {
         let npc = "oteryn:npc.maelyrra";
         let tracks=BTreeMap::from([
@@ -1005,7 +1135,12 @@ mod tests {
             ("oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/frazzlemaws_count".into(),50),
             ("oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/kroazur_kill".into(),1),
         ]);
-        for step in [2, 7, 8] {
+        let report =
+            choose(npc, "yes", Some(Topic { npc, step: 2 }), &tracks).ok_or("nightmare report")?;
+        assert_eq!(report.branches, [98]);
+        assert_eq!(report.transition, Some(NIGHTMARE_REPORT));
+        assert_eq!(report.topic, Some(Topic { npc, step: 3 }));
+        for step in [7, 8] {
             assert!(
                 choose(npc, "yes", Some(Topic { npc, step }), &tracks).is_none(),
                 "no atomic source guard or inventory owner for this completion"

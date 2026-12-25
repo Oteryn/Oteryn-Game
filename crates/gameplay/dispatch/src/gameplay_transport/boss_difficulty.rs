@@ -56,20 +56,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             Ok(Some(reply)) => {
                 if let Ok(wire::Request::Start { context, .. }) = wire::decode_request(payload)
-                    && let Ok((wire::Reply::Window { boss_key, .. }, _)) =
+                    && let Ok((wire::Reply::Window { boss_key, selected_difficulty, .. }, _)) =
                         wire::decode_reply_with_pity(&reply)
                 {
-                    let Ok(key) =
-                        oteryn_protocol_oteryn::boss_encounter::encode_boss_key(&boss_key)
-                    else {
-                        return GuildReply::Rejected;
+                    let selected_world = if boss_key
+                        == crate::durability::quest_world_callback::phosphorus_world::KEY
+                    {
+                        self.use_selected_phosphorus_lever(
+                            admitted, command_id, context, selected_difficulty,
+                        ).await
+                    } else {
+                        None
                     };
-                    let Some((status, _)) =
-                        self.boss_activity_start(admitted, command_id, &key).await
-                    else {
-                        return GuildReply::Unavailable;
+                    let accepted = match selected_world {
+                        Some(accepted) => accepted,
+                        None => {
+                            let Ok(key) =
+                                oteryn_protocol_oteryn::boss_encounter::encode_boss_key(&boss_key)
+                            else {
+                                return GuildReply::Rejected;
+                            };
+                            let Some((status, _)) =
+                                self.boss_activity_start(admitted, command_id, &key).await
+                            else {
+                                return GuildReply::Unavailable;
+                            };
+                            status == crate::foundation::CommandStatus::Accepted
+                        }
                     };
-                    let outcome = if status == crate::foundation::CommandStatus::Accepted {
+                    let outcome = if accepted {
                         wire::Reply::Closed { context }
                     } else {
                         wire::Reply::Refused {

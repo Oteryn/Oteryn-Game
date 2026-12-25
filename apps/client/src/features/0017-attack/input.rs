@@ -127,6 +127,7 @@ impl PlayLink {
     pub fn battle_request(&self, action: Action) {
         let mut mailbox = lock(&self.mailbox);
         if mailbox.properties.pvp_expert.pending {
+            mailbox.battle.feedback = Some(tr!("Waiting for the server"));
             return;
         }
         if let Some(command) = battle::request(&mut mailbox.battle, action) {
@@ -185,6 +186,10 @@ mod review_regressions {
             oteryn_client_runtime::attack::FightMode::Defensive,
         ));
         assert!(commands.try_recv().is_err());
+        assert_eq!(
+            lock(&link.mailbox).battle.feedback,
+            Some(tr!("Waiting for the server"))
+        );
         {
             let mut mailbox = lock(&link.mailbox);
             mailbox.properties.pvp_expert.pending = false;
@@ -195,6 +200,20 @@ mod review_regressions {
         assert!(matches!(commands.try_recv(), Ok(PlayCommand::Battle(_))));
         link.pvp_expert_request(oteryn_client_ui::pvp_expert::Intent::Apply);
         assert!(commands.try_recv().is_err());
+        let mut mailbox = lock(&link.mailbox);
+        assert_eq!(
+            mailbox.properties.pvp_expert.feedback,
+            tr!("Waiting for the server")
+        );
+        let command = mailbox.battle.pending_command;
+        mailbox.battle_feedback(
+            crate::combat_input::CombatReport::Modes(oteryn_session::AttackIntentDisposition::Ok),
+            command,
+        );
+        assert_eq!(
+            mailbox.properties.pvp_expert.feedback, "",
+            "the wait ends with the request it waited for"
+        );
     }
 }
 

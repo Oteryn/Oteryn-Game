@@ -69,6 +69,9 @@ pub async fn read_world_party_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemAuthority,
 ) -> Result<PartySnapshot> {
+    if let Some(party) = authority.kept_party() {
+        return Ok(party);
+    }
     let (world, _) = owner(tx, authority).await?;
     let character = authority.character_id_bytes();
     observe_world_party(tx, world, character).await
@@ -133,7 +136,9 @@ pub async fn read_world_party_for_scope_actor_in_transaction(
     read_world_party_for_presence_in_transaction(tx, root, scope, &presence).await
 }
 
-async fn read_world_party_for_presence_in_transaction(
+/// Physical presence was sampled from the Channel owner before this transaction; the caller
+/// proves it again (`CurrentPartyPresence::matches_current`) before it uses the membership.
+pub async fn read_world_party_for_presence_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     root: &super::DurabilityRoot,
     scope: &super::spell_item_transaction::SpellItemScopeAuthority,
@@ -160,6 +165,27 @@ pub async fn read_world_party_views_for_scope_in_transaction(
     scope: &super::spell_item_transaction::SpellItemScopeAuthority,
     runtime: &crate::foundation::ChannelRuntimeV1,
 ) -> Result<Vec<PartySnapshot>> {
+    read_world_party_views(tx, root, scope, runtime, true).await
+}
+
+/// A disconnected body can remain positioned during an encounter. It cannot
+/// supply current party evidence or keep the encounter's damage turn blocked.
+pub async fn read_world_party_views_for_death_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &super::DurabilityRoot,
+    scope: &super::spell_item_transaction::SpellItemScopeAuthority,
+    runtime: &crate::foundation::ChannelRuntimeV1,
+) -> Result<Vec<PartySnapshot>> {
+    read_world_party_views(tx, root, scope, runtime, false).await
+}
+
+async fn read_world_party_views(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &super::DurabilityRoot,
+    scope: &super::spell_item_transaction::SpellItemScopeAuthority,
+    runtime: &crate::foundation::ChannelRuntimeV1,
+    complete_census_required: bool,
+) -> Result<Vec<PartySnapshot>> {
     super::spell_item_transaction::check_scope_transaction(tx, scope).await?;
     if scope.runtime_scope() != runtime.binding().runtime_scope()
         || scope.generation() != runtime.binding().scope_generation().get()
@@ -173,8 +199,13 @@ pub async fn read_world_party_views_for_scope_in_transaction(
     for (actor, _, session) in census {
         let Some(session) = session else { continue };
         let character = super::admission_journal::party_target_binding::current_colocated_party_character_for_scope_in_transaction(
-            tx, root, scope, runtime, actor, session).await?
-            .ok_or(reject("party refresh current actor"))?;
+            tx, root, scope, runtime, actor, session).await?;
+        let Some(character) = character else {
+            if complete_census_required {
+                return Err(reject("party refresh current actor"));
+            }
+            continue;
+        };
         if !characters.insert(character) {
             return Err(reject("party refresh duplicate Character"));
         }
@@ -187,7 +218,7 @@ pub async fn read_world_party_views_for_scope_in_transaction(
     observe_world_party_batch(tx, world, characters.into_iter().collect()).await
 }
 
-async fn observe_world_party_batch(
+pub(super) async fn observe_world_party_batch(
     tx: &mut Transaction<'_, Postgres>,
     world: [u8; 16],
     characters: Vec<[u8; 16]>,
@@ -315,7 +346,7 @@ pub(super) async fn observe_world_party(
         });
     };
     let party = uuid(row.try_get("party_id")?)?;
-    let rows=sqlx::query("SELECT m.character_id::text,m.seq::text,m.presence_revision::text,m.presence_state,m.presence_channel_id::text FROM game_party_members m WHERE party_id=encode($1,'hex')::uuid ORDER BY seq FOR SHARE")
+    let rows=sqlx::query("SELECT m.character_id::text,m.seq::text,m.presence_revision::text,m.presence_state,m.presence_channel_id::text FROM game_party_members m WHERE party_id=encode($1,'hex')::uuid ORDER BY m.seq FOR SHARE")
   .bind(party.as_slice()).fetch_all(&mut **tx).await?;
     if rows.len() > 50 {
         return Err(reject("party size50"));
@@ -633,6 +664,7 @@ async fn apply_world_party_command_inner(
                         let seq:String=sqlx::query_scalar("UPDATE game_parties SET next_seq=next_seq+1,revision=revision+1 WHERE party_id=encode($1,'hex')::uuid RETURNING (next_seq-1)::text").bind(id.as_slice()).fetch_one(&mut **tx).await?;
                         sqlx::query("INSERT INTO game_party_invitations(party_id,invitee,seq,expires_at) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,clock_timestamp()+interval '300 seconds') ON CONFLICT(party_id,invitee) DO UPDATE SET expires_at=clock_timestamp()+interval '300 seconds'")
        .bind(id.as_slice()).bind(target.as_slice()).bind(seq).execute(&mut **tx).await?;
+                        notices::enqueue(tx, id, target, oteryn_protocol_oteryn::party::PartyMembershipChange::Invited).await?;
                     }
                 }
             }
@@ -1051,7 +1083,8 @@ impl super::DurabilityRoot {
             .map_err(|_| reject("party cleanup recovery authority"))?;
         let node = node.clone();
         let mut context = permit;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, permit| {
                 Box::pin(async move {
                     let mut tx = super::spell_item_transaction::begin_spell_owner_transaction(
@@ -1089,7 +1122,7 @@ impl super::DurabilityRoot {
             .record_for(self)
             .map_err(|_| super::DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
                 super::character_authority::assert_recovery_fence(&mut tx, &record).await?;
@@ -1134,6 +1167,33 @@ impl super::DurabilityRoot {
         }).await
     }
 
+    /// Advisory, single-statement membership snapshot for a committed loot notice.
+    /// No World writer lock: the caller revalidates the local actor before publication.
+    pub async fn read_party_loot_roster(
+        &self,
+        world: crate::foundation::WorldId,
+        character: crate::foundation::CharacterId,
+    ) -> Result<PartySnapshot> {
+        self.issue_semantic_pass_in_turn()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
+                    let mut snapshots = observe_world_party_batch(
+                        &mut tx,
+                        *world.as_bytes(),
+                        vec![*character.as_bytes()],
+                    )
+                    .await
+                    .map_err(|_| super::DurabilityError::Unavailable)?;
+                    super::db::commit_semantic_read(tx, deadline).await?;
+                    snapshots.pop().ok_or(super::DurabilityError::InvalidStoredState)
+                })
+            })
+            .await
+            .map_err(SpellItemError::from)
+    }
+
     /// Complete current Channel-census source pass for node refresh/revision checks.
     /// The membership batch and its source authority stay inside one native transaction.
     pub async fn read_current_world_party_views(
@@ -1150,7 +1210,8 @@ impl super::DurabilityRoot {
         let scope = runtime.binding().runtime_scope();
         let generation = runtime.binding().scope_generation().get();
         let mut context = (self, runtime, permit);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let (root, runtime, permit) = context;
@@ -1208,7 +1269,8 @@ impl super::DurabilityRoot {
         let scope = binding.runtime_scope();
         let generation = binding.scope_generation().get();
         let mut context = (self, permit, presence);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let (root, permit, presence) = context;
@@ -1278,7 +1340,8 @@ impl super::DurabilityRoot {
             .map_err(|_| reject("party offline recovery authority"))?;
         let node = node.clone();
         let mut context = permit;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, permit| {
                 Box::pin(async move {
                     let mut tx = super::spell_item_transaction::begin_spell_owner_transaction(

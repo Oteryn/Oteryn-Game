@@ -5,8 +5,8 @@
 //!    accepted exact item text, including the server-computed look-distance description.
 //! 3. Send LOOK for a non-existent carried-item handle; expect an accepted reply containing the
 //!    fact-free `NotAvailable` refusal, proving the negative path does not disclose item facts.
-//! 4. After acquiring a readable sign, book/document, and spellbook by ordinary play, LOOK at
-//!    each real handle; expect exact authored sign/book text and the vocation-filtered spell list
+//! 4. Buy a spellbook before walking to an authored readable placement. LOOK at the readable
+//!    and the carried spellbook; expect exact authored text and the vocation-filtered spell list
 //!    grouped by level (words, name, and fixed or percentage mana cost).
 //! 5. Log out normally, obtain a genuinely fresh admission, LOOK at the same durable carried
 //!    items again, and require byte-identical book/document and spellbook content.
@@ -87,7 +87,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
 
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-    let world = load_world(bytes.clone(), &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
+    let world = load_world(
+        bytes.clone(),
+        &pin,
+        WorldId::decode(&clients.world)?,
+        ChannelId::decode(&clients.channel)?,
+    )?;
+    // Buy before the reading walk, which can take the character underground.
+    let spellbook = provisioning::item_reference(&provisioning::item_index()?, 3059)?;
+    super::full_row_i14::acquire(&mut client, world, 3059, 1)
+        .await
+        .map_err(|error| {
+            verdict::context(format!("step=spellbook-purchase observed={error}"), error)
+        })?;
     let start = tile(client.world_spatial().actor_position)?;
     let mut readable = Vec::new();
     oteryn_world_bundle::bundle::visit(&bytes, |_, sector| {
@@ -98,9 +110,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             if start.x.abs_diff(tile.x) > 160 || start.y.abs_diff(tile.y) > 160 {
                 continue;
             }
-            let at = TilePos { x: tile.x, y: tile.y, floor: sector.floor };
+            let at = TilePos {
+                x: tile.x,
+                y: tile.y,
+                floor: sector.floor,
+            };
             for (ordinal, item) in tile.items.iter().filter(|item| item.depth == 0).enumerate() {
-                if let Some(text) = item.attrs.text.as_ref().filter(|text| !text.is_empty() && text.len() <= 256)
+                if let Some(text) = item
+                    .attrs
+                    .text
+                    .as_ref()
+                    .filter(|text| !text.is_empty() && text.len() <= 256)
                     && let Ok(ordinal) = u8::try_from(ordinal)
                     && let Some(key) = crate::map::view::placement_key(at, ordinal)
                 {
@@ -113,19 +133,43 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let distance = |a: TilePos, b: TilePos| {
         (a.floor == b.floor).then(|| a.x.abs_diff(b.x).max(a.y.abs_diff(b.y)))
     };
-    let (at, key, text, path) = readable.into_iter().find_map(|(at, key, text)| {
-        let path = route(world, start, |pos| distance(pos, at) == Some(1))?;
-        Some((at, key, text, path))
-    }).ok_or("step=map-reading missing=reachable-authored-text-placement")?;
+    let mut approaches = std::collections::BTreeMap::new();
+    for (index, (at, _, _)) in readable.iter().enumerate() {
+        for x in at.x.saturating_sub(1)..=at.x.saturating_add(1) {
+            for y in at.y.saturating_sub(1)..=at.y.saturating_add(1) {
+                let approach = TilePos {
+                    x,
+                    y,
+                    floor: at.floor,
+                };
+                if distance(approach, *at) == Some(1) {
+                    approaches.entry(approach).or_insert(index);
+                }
+            }
+        }
+    }
+    let path = route(world, start, |pos| approaches.contains_key(&pos))
+        .ok_or("step=map-reading missing=reachable-authored-text-placement")?;
+    evidence(&format!("I03_CHECK near-map-reading walk_steps={}", path.len()));
+    walk(&mut client, world, &path).await?;
+    let arrived = tile(client.world_spatial().actor_position)?;
+    let (at, key, text) = approaches
+        .get(&arrived)
+        .and_then(|index| readable.get(*index))
+        .ok_or("step=map-reading missing=authored-text-at-arrival")?;
+    let at = *at;
     let mut placement = world.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
-    let target = wire::ItemLookTarget::WorldObject(oteryn_protocol_oteryn::world_object::WorldObjectTarget {
-        placement,
-        expected_revision: 0,
-    });
-    walk(&mut client, world, &path).await?;
+    let target = wire::ItemLookTarget::WorldObject(
+        oteryn_protocol_oteryn::world_object::WorldObjectTarget {
+            placement,
+            expected_revision: 0,
+        },
+    );
     let near = look(&mut client, target.clone()).await?;
-    if near.0 != CommandStatus::Accepted || !matches!(&near.1, wire::ItemLookResult::Text(value) if reading_matches(value, &text)) {
+    if near.0 != CommandStatus::Accepted
+        || !matches!(&near.1, wire::ItemLookResult::Text(value) if reading_matches(value, text))
+    {
         return Err(format!("step=near-map-reading position={at:?} observed={near:?}").into());
     }
     let close = tile(client.world_spatial().actor_position)?;
@@ -133,23 +177,27 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .ok_or("step=far-map-reading missing=route-to-five-tile-reading-distance")?;
     walk(&mut client, world, &far_path).await?;
     let far = look(&mut client, target.clone()).await?;
-    if far.0 != CommandStatus::Accepted || !matches!(&far.1, wire::ItemLookResult::Text(value) if value.contains("\nYou are too far away to read it") && !value.contains("\nYou read: ")) {
+    if far.0 != CommandStatus::Accepted
+        || !matches!(&far.1, wire::ItemLookResult::Text(value) if value.contains("\nYou are too far away to read it") && !value.contains("\nYou read: "))
+    {
         return Err(format!("step=far-map-reading position={at:?} observed={far:?}").into());
     }
-    let spellbook = provisioning::item_reference(&provisioning::item_index()?, 3059)?;
-    super::full_row_i14::acquire(&mut client, world, 3059, 1).await
-        .map_err(|error| verdict::context(format!("step=spellbook-purchase observed={error}"), error))?;
     let handle = carried_handle(&client, spellbook)?;
     let expected = expected_spellbook(&mut client).await?;
     let book = look(&mut client, wire::ItemLookTarget::Item(handle)).await?;
-    if book.0 != CommandStatus::Accepted || !matches!(&book.1, wire::ItemLookResult::Text(value) if spellbook_matches(value, &expected)) {
+    if book.0 != CommandStatus::Accepted
+        || !matches!(&book.1, wire::ItemLookResult::Text(value) if spellbook_matches(value, &expected))
+    {
         return Err(format!("step=spellbook-look observed={book:?}").into());
     }
     let from = tile(client.world_spatial().actor_position)?;
-    let back = route(world, from, |pos| pos == close).ok_or("step=relog-map-reading missing=return-route")?;
+    let back = route(world, from, |pos| pos == close)
+        .ok_or("step=relog-map-reading missing=return-route")?;
     walk(&mut client, world, &back).await?;
     let session = client.join_snapshot().game_session_id;
-    if client.session_mut().logout().await?.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+    if client.session_mut().logout().await?.result
+        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    {
         return Err("step=relog-map-reading observed=logout-refused".into());
     }
     drop(client);
@@ -161,27 +209,44 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if look(&mut fresh, wire::ItemLookTarget::Item(handle)).await? != book {
         return Err("step=relog-spellbook observed=spell-list-changed".into());
     }
-    evidence(&format!("I03_CHECK map-reading-and-spellbook near-far-relog PASS position={at:?}"));
-    if fresh.session_mut().logout().await?.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+    evidence(&format!(
+        "I03_CHECK map-reading-and-spellbook near-far-relog PASS position={at:?}"
+    ));
+    if fresh.session_mut().logout().await?.result
+        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    {
         return Err("step=relog-spellbook observed=final-logout-refused".into());
     }
     Err("step=carried-document missing=ordinary-written-document-acquisition-and-relog-comparison owner=crates/gameplay/dispatch/src/gameplay_transport/item_look.rs:565".into())
 }
 
-fn carried_handle(client: &DevClientSession, definition: std::num::NonZeroU32) -> TestResult<NonZeroU64> {
-    client.inventory()
-        .and_then(|inventory| inventory.entries.iter().find(|entry| entry.item_definition_ref == definition))
+fn carried_handle(
+    client: &DevClientSession,
+    definition: std::num::NonZeroU32,
+) -> TestResult<NonZeroU64> {
+    client
+        .inventory()
+        .and_then(|inventory| {
+            inventory
+                .entries
+                .iter()
+                .find(|entry| entry.item_definition_ref == definition)
+        })
         .map(|entry| entry.handle)
         .ok_or_else(|| "step=spellbook-look observed=missing-carried-handle".into())
 }
 
 fn reading_matches(value: &str, authored: &str) -> bool {
-    value.split_once("\nYou read: ").is_some_and(|(_, text)| text == authored)
+    value
+        .split_once("\nYou read: ")
+        .is_some_and(|(_, text)| text == authored)
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients)))
+            .await;
     let evidence_text = match result {
         Ok(Ok(())) => None,
         Ok(Err(error)) => Some(error.to_string()),
@@ -205,33 +270,58 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     ));
 }
 
-
 async fn expected_spellbook(client: &mut DevClientSession) -> TestResult<String> {
     use crate::spell::{Carrier, ManaCost, Vocation};
     use oteryn_protocol_oteryn::cyclopedia_character as cyclopedia;
     use std::fmt::Write as _;
 
     let request = [cyclopedia::CharacterTab::GeneralStats as u8, 0, 0, 1];
-    let reply = client.session_mut().gated_command(cyclopedia::CAPABILITY_CYCLOPEDIA_CHARACTER_V1, 388, &request).await?;
+    let reply = client
+        .session_mut()
+        .gated_command(
+            cyclopedia::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+            388,
+            &request,
+        )
+        .await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("step=spellbook-vocation observed={:?}", reply.status).into());
     }
     let vocation_id = general_stats::validate(&reply.payload, general_stats::selected(client))?
         .ok_or("step=spellbook-vocation missing=served-vocation-id")?;
     let vocation = [
-        "none", "druid", "elder_druid", "sorcerer", "master_sorcerer", "knight",
-        "elite_knight", "paladin", "royal_paladin", "monk", "exalted_monk",
-    ].into_iter().find(|key| cyclopedia::vocation_id(key) == Some(vocation_id))
-        .and_then(Vocation::from_key).ok_or("step=spellbook-vocation observed=unknown-vocation-id")?;
+        "none",
+        "druid",
+        "elder_druid",
+        "sorcerer",
+        "master_sorcerer",
+        "knight",
+        "elite_knight",
+        "paladin",
+        "royal_paladin",
+        "monk",
+        "exalted_monk",
+    ]
+    .into_iter()
+    .find(|key| cyclopedia::vocation_id(key) == Some(vocation_id))
+    .and_then(Vocation::from_key)
+    .ok_or("step=spellbook-vocation observed=unknown-vocation-id")?;
 
     let catalogue = native_spell_book()?;
-    let mut entries: Vec<_> = catalogue.spells.iter().enumerate()
-        .filter(|(index, spell)| !catalogue.inactive_aliases.contains(index)
-            && spell.level > 0 && spell.vocations.contains(&vocation))
+    let mut entries: Vec<_> = catalogue
+        .spells
+        .iter()
+        .enumerate()
+        .filter(|(index, spell)| {
+            !catalogue.inactive_aliases.contains(index)
+                && spell.level > 0
+                && spell.vocations.contains(&vocation)
+        })
         .filter_map(|(_, spell)| match &spell.carrier {
             Carrier::Instant { words, .. } => Some((spell, words)),
             Carrier::Rune { .. } => None,
-        }).collect();
+        })
+        .collect();
     entries.sort_by_key(|(spell, _)| spell.level);
     let mut expected = String::new();
     let mut level = None;
@@ -263,16 +353,27 @@ mod tests {
     fn review_second_spellbook_rejects_truncated_wrong_and_incomplete_lists() {
         let expected = "Spells for Level 8\n  alpha - A : 20\n  beta - B : 50%\n\n";
         assert!(spellbook_matches(expected, expected));
-        assert!(!spellbook_matches("Spells for Level 8\n  alpha - A : 20\n\n", expected));
+        assert!(!spellbook_matches(
+            "Spells for Level 8\n  alpha - A : 20\n\n",
+            expected
+        ));
         assert!(!spellbook_matches(&expected.replace("50%", "50"), expected));
-        assert!(!spellbook_matches(&expected.replace("beta", "gamma"), expected));
+        assert!(!spellbook_matches(
+            &expected.replace("beta", "gamma"),
+            expected
+        ));
     }
-
 
     #[test]
     fn authored_reading_requires_complete_text() {
-        assert!(reading_matches("You see a sign.\nYou read: North\nEast", "North\nEast"));
-        assert!(!reading_matches("You see a sign.\nYou read: North", "North\nEast"));
+        assert!(reading_matches(
+            "You see a sign.\nYou read: North\nEast",
+            "North\nEast"
+        ));
+        assert!(!reading_matches(
+            "You see a sign.\nYou read: North",
+            "North\nEast"
+        ));
         assert!(!reading_matches("You see North\nEast", "North\nEast"));
     }
 

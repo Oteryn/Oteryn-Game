@@ -4,6 +4,9 @@ pub(super) mod packet;
 #[path = "item_cosmetics/stock.rs"]
 pub(super) mod stock;
 
+#[path = "item_cosmetics/stock_drop.rs"]
+mod stock_drop;
+
 use super::fixture::{Harness, debug, id, run};
 
 use super::{Dependencies, TestResult, prepare_current_session};
@@ -20,6 +23,10 @@ use oteryn_protocol_oteryn::world_object::{
 
 pub(super) fn run_all(ground: bool, afflicted: bool, case: Option<positive::Case>) -> TestResult {
     run_configuration(ground, afflicted, case, false, None)
+}
+
+pub(super) fn run_doll_drop() -> TestResult {
+    run_configuration(false, false, Some(positive::Case::DollDrop), true, None)
 }
 
 pub(super) fn run_stock_random_outfit() -> TestResult {
@@ -105,9 +112,11 @@ pub(super) fn scenario(
 ) -> TestResult {
     let key = match case {
         Some(positive::Case::AlphaBox) => "oteryn:item.tibia.i50063",
+        Some(positive::Case::HellBox) => "oteryn:item.tibia.i50062",
         Some(positive::Case::Gloothomotive | positive::Case::GloothomotiveLostAck) => {
             "oteryn:item.tibia.i37397"
         }
+        Some(positive::Case::NimbusBottle) => "oteryn:item.tibia.i54651",
         Some(positive::Case::Glider { .. }) => "oteryn:item.tibia.i21897",
         Some(
             positive::Case::Parts
@@ -355,7 +364,11 @@ pub(super) fn scenario(
         if case.is_some_and(|case| {
             !matches!(
                 case,
-                positive::Case::Pegasus | positive::Case::AlphaBox | positive::Case::Gloothomotive
+                positive::Case::Pegasus
+                    | positive::Case::AlphaBox
+                    | positive::Case::HellBox
+                    | positive::Case::Gloothomotive
+                    | positive::Case::NimbusBottle
             )
         }) {
             owner.premium_coordinator = Some(&coordinator);
@@ -418,8 +431,8 @@ pub(super) fn scenario(
                 ("oteryn:item.tibia.i16254", 1),
                 (key, 1),
             ],
-            Some(positive::Case::Pegasus) => vec![(key, 1); 2],
-            Some(positive::Case::AlphaBox) => vec![(key, 2)],
+            Some(positive::Case::Pegasus | positive::Case::NimbusBottle) => vec![(key, 1); 2],
+            Some(positive::Case::AlphaBox | positive::Case::HellBox) => vec![(key, 2)],
             Some(positive::Case::Gloothomotive | positive::Case::GloothomotiveLostAck) => {
                 vec![
                     (key, 1),

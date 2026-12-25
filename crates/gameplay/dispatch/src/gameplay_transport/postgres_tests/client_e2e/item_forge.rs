@@ -163,6 +163,8 @@ pub(super) async fn exercise_refusal(
                 wire::RefusalReason::ItemsNotMatching.encode().to_vec()
             )
         );
+        cooldown_refusal_stays_terminal(h, owner, admitted).await?;
+        rolled_back_reservation_settles_original_on_resume(h, owner, admitted).await?;
     } else {
         assert_eq!(
             count(h, "SELECT count(*) FROM game_forge_reservations").await?,
@@ -226,12 +228,7 @@ async fn sequenced_reply(
     Ok((result.status, result.payload.to_vec()))
 }
 
-pub(super) async fn exercise(
-    h: &Harness,
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    fault: Option<(ForgeCommitPhase, bool)>,
-) -> TestResult {
+async fn seed_dust(h: &Harness) -> TestResult {
     // Seed only the resource precondition, using the native Forge fixture's chain shape.
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
@@ -247,6 +244,145 @@ pub(super) async fn exercise(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    Ok(())
+}
+
+async fn cooldown_refusal_stays_terminal(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    use super::super::item_forge_fixtures::support::cooldown_elapsed;
+
+    seed_dust(h).await?;
+    cooldown_elapsed(h).await?;
+    let first = wire::Request {
+        operation: wire::Operation::DustLimit,
+        occurrence: id(115),
+        first_item: None,
+        second_item: None,
+        boost: false,
+        protect: false,
+        history_limit: 0,
+    };
+    let command = admitted.continuity.next_command_id;
+    assert_eq!(
+        sequenced_reply(owner, admitted, command, first).await?.0,
+        CommandStatus::Accepted,
+    );
+    // Keep the cooldown active even if the test runner is descheduled between commands.
+    assert_eq!(
+        sqlx::query(
+            "UPDATE game_forge_cooldowns SET next_action_at=next_action_at+60000 \
+             WHERE character_id=$1",
+        )
+        .bind(sqlx::types::Uuid::from_bytes(id(41)))
+        .execute(&h.pool)
+        .await?
+        .rows_affected(),
+        1,
+    );
+    let refused = wire::Request { occurrence: id(116), ..first };
+    let cooldown = wire::RefusalReason::Cooldown.encode().to_vec();
+    assert_eq!(
+        sequenced_reply(owner, admitted, command + 1, refused).await?,
+        (CommandStatus::Rejected, cooldown.clone()),
+    );
+    assert_eq!(
+        sequenced_reply(owner, admitted, command + 1, refused).await?,
+        (CommandStatus::DuplicateReplay, cooldown.clone()),
+    );
+    cooldown_elapsed(h).await?;
+    assert_eq!(
+        sequenced_reply(owner, admitted, command + 2, refused).await?,
+        (CommandStatus::Rejected, cooldown),
+    );
+    let fresh = wire::Request { occurrence: id(117), ..first };
+    assert_eq!(
+        sequenced_reply(owner, admitted, command + 3, fresh).await?.0,
+        CommandStatus::Accepted,
+    );
+    assert_eq!(
+        count(h, "SELECT count(*) FROM game_forge_operations WHERE applied").await?,
+        2,
+    );
+    Ok(())
+}
+
+async fn rolled_back_reservation_settles_original_on_resume(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    use crate::gameplay_transport::item_forge;
+    use super::super::item_forge_fixtures::support::cooldown_elapsed;
+
+    cooldown_elapsed(h).await?;
+    let request = wire::Request {
+        operation: wire::Operation::DustLimit,
+        occurrence: id(118),
+        first_item: None,
+        second_item: None,
+        boost: false,
+        protect: false,
+        history_limit: 0,
+    };
+    let id = admitted.continuity.next_command_id;
+    let (result, lost) = crate::durability::DurabilityRoot::with_forge_reservation_commit_loss(
+        sequenced_reply(owner, admitted, id, request),
+    )
+    .await;
+    assert!(lost, "the reservation must reach the COMMIT boundary");
+    assert!(result.is_err(), "an unknown COMMIT must leave the ordinal pending");
+    let ledger = owner.session_commands().ok_or("session ingress")?;
+    let reference = crate::foundation::CommandRef::new(
+        admitted.game_session_id,
+        crate::foundation::CommandId::new(id)?,
+    );
+    assert!(ledger.pending_reconciliation(reference));
+    h.root.await_ready().await?;
+
+    let reservations = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM game_forge_reservations WHERE occurrence_id=$1",
+    );
+    let occurrence = sqlx::types::Uuid::from_bytes(request.occurrence);
+    assert_eq!(reservations.bind(occurrence).fetch_one(&h.pool).await?, 0);
+    let mut lost = *admitted;
+    lost.runtime_actor = None;
+    item_forge::recover_pending(owner, &lost)
+        .await
+        .ok_or("recover original Forge command with no reservation")?;
+    ledger.recover_trade_continuity(admitted).ok_or("recovered continuity")?;
+    assert!(ledger.resumable(admitted));
+    let expected = item_forge::refusal_detail(admitted, wire::RefusalReason::Busy)
+        .unwrap_or_default();
+    assert_eq!(
+        sequenced_reply(owner, admitted, id, request).await?,
+        (CommandStatus::DuplicateReplay, expected),
+    );
+    assert_eq!(
+        sequenced_reply(owner, admitted, id + 1, request).await?.0,
+        CommandStatus::Accepted,
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM game_forge_operations WHERE occurrence_id=$1 AND applied",
+        )
+        .bind(occurrence)
+        .fetch_one(&h.pool)
+        .await?,
+        1,
+    );
+    Ok(())
+}
+
+pub(super) async fn exercise(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    fault: Option<(ForgeCommitPhase, bool)>,
+) -> TestResult {
+    seed_dust(h).await?;
     if let Some((ForgeCommitPhase::History, fail_read)) = fault {
         let request = wire::Request {
             operation: wire::Operation::QueryHistory,
@@ -399,6 +535,9 @@ pub(super) async fn exercise(
             }
         ),
     );
+    if fault.is_none() {
+        rolled_back_reservation_settles_original_on_resume(h, owner, admitted).await?;
+    }
     if fault == Some((ForgeCommitPhase::Effects, true)) {
         verify_replay_after_live_gates(h, owner, *admitted, request, &replay).await?;
     }

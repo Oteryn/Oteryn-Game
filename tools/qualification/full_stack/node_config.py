@@ -10,7 +10,7 @@ def quote(value):
 
 def base_documents(base, uid, pg_port, game_port, world, channel, content, installed_at, endpoint, *,
                    listener_host="127.0.0.1", database_ip="127.0.0.1", required_capabilities=()):
-    def database(role, directory):
+    def database(role, directory, slot):
         return f'''[database]
 transport_ip = {quote(database_ip)}
 port = {pg_port}
@@ -19,6 +19,7 @@ database = "oteryn_node_boot"
 username = "{role}"
 password_file = {quote(directory / 'pg-password')}
 root_ca_file = {quote(directory / 'db-ca.pem')}
+holder_slot = {slot}
 '''
 
     character = f'''[character]
@@ -40,7 +41,7 @@ world_id = {quote(world)}
 channel_id = {quote(channel)}
 assignment_wait_ms = 120000
 preproduction_actor_capacity = 131072
-{database('fse_runtime', secrets)}{character}[control]
+{database('fse_runtime', secrets, 0)}{character}[control]
 socket_path = {quote(base / 'run/control.sock')}
 [audit_collector]
 directory = {quote(base / 'audit')}
@@ -80,7 +81,7 @@ s2_authorization_file = {quote(base / 'state/s2.json')}
     ops = f'''[operator]
 state_directory = {quote(base / 'state')}
 service_uid = {uid}
-{database('fse_control', base / 'ops')}{character}'''
+{database('fse_control', base / 'ops', 1)}{character}'''
     return node, ops
 
 

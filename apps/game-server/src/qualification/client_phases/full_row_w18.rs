@@ -29,7 +29,8 @@ use sqlx::Connection;
 
 const TOWN_KEY: &str = "oteryn:content.area.city.thais";
 const OWNED_HOUSE: &str = "oteryn:content.house.alai_flats_flat_03";
-const FIXTURE_CHARACTER: usize = 1;
+// The remaining rows in this shard exercise the second packet character.
+const FIXTURE_CHARACTER: usize = 0;
 const PODIUM_KEY: &str = "oteryn:item.tibia.i42367";
 const PODIUM_NAME: &str = "podium of tenacity";
 const DISPLAY_KEY: &str = "oteryn:creature.rat";
@@ -130,20 +131,32 @@ async fn prepare_settled_house(
             WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid
             ORDER BY activation_sequence DESC LIMIT 1
          ), property AS (
-            INSERT INTO game_house_properties(world_id,house_key,kind,state,rent_gold,content_digest,
+            INSERT INTO game_house_properties AS current_property(world_id,house_key,kind,state,rent_gold,content_digest,
                 owner_character_id,owner_account_id,acquisition_receipt_ref,paid_until)
             SELECT a.world_id,$3,'private_house',3,$4,a.server_artifact_digest,
                 c.character_id,c.account_id,game_character_uuid_v7(),statement_timestamp()+interval '30 days'
             FROM activation a JOIN game_character_roots c USING(world_id)
             WHERE c.character_id=encode($5,'hex')::uuid
-            ON CONFLICT (world_id,house_key) DO NOTHING RETURNING *
+            ON CONFLICT (world_id,house_key) DO UPDATE SET
+                state=EXCLUDED.state, owner_character_id=EXCLUDED.owner_character_id,
+                owner_account_id=EXCLUDED.owner_account_id, acquisition_receipt_ref=EXCLUDED.acquisition_receipt_ref,
+                paid_until=EXCLUDED.paid_until, ownership_generation=current_property.ownership_generation+1,
+                revision=current_property.revision+1
+            WHERE current_property.state=1 AND current_property.kind=EXCLUDED.kind
+              AND current_property.rent_gold=EXCLUDED.rent_gold AND current_property.content_digest=EXCLUDED.content_digest
+            RETURNING *
          ), slot AS (
             INSERT INTO game_account_housing_slots(account_id,world_id,house_key)
             SELECT owner_account_id,world_id,house_key FROM property
          )
-         INSERT INTO game_house_ownership(world_id,house_key,owner_character_id,ownership_revision,acquisition_receipt_ref)
+         INSERT INTO game_house_ownership AS current_owner(world_id,house_key,owner_character_id,ownership_revision,acquisition_receipt_ref)
          SELECT world_id,house_key,owner_character_id,ownership_generation,acquisition_receipt_ref
-         FROM property",
+         FROM property
+         ON CONFLICT (world_id,house_key) DO UPDATE SET
+             owner_character_id=EXCLUDED.owner_character_id, ownership_revision=EXCLUDED.ownership_revision,
+             acquisition_receipt_ref=EXCLUDED.acquisition_receipt_ref
+         WHERE current_owner.owner_character_id IS NULL
+           AND current_owner.ownership_revision+1=EXCLUDED.ownership_revision",
     )
     .bind(world.as_slice())
     .bind(channel.as_slice())
@@ -264,6 +277,35 @@ async fn assign_fixture_house(clients: &SeamClients<'_>) -> TestResult {
     Ok(())
 }
 
+async fn place_fixture_at_entrance(clients: &SeamClients<'_>, at: TilePos) -> TestResult {
+    // Let the real logout owner create the position's world and content pins.
+    let mut staging = connect_character(clients, 0xc7, FIXTURE_CHARACTER).await?;
+    let reply = staging.session_mut().logout().await?;
+    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("W18 entrance fixture logout observed={reply:?}").into());
+    }
+    drop(staging);
+    wait_character_released(clients, FIXTURE_CHARACTER).await?;
+
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let saved = sqlx::query(
+        "UPDATE game_character_last_positions
+         SET tile_x=$1, tile_y=$2, tile_floor=$3, write_sequence=write_sequence+1
+         WHERE character_id=encode($4,'hex')::uuid AND world_id=encode($5,'hex')::uuid",
+    )
+    .bind(i32::from(at.x))
+    .bind(i32::from(at.y))
+    .bind(-i16::from(at.floor))
+    .bind(clients.characters[FIXTURE_CHARACTER].as_slice())
+    .bind(clients.world.as_slice())
+    .execute(&mut database)
+    .await?;
+    if saved.rows_affected() != 1 {
+        return Err("W18 entrance fixture has no saved position after terminal logout".into());
+    }
+    Ok(())
+}
+
 async fn enter_house(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -279,8 +321,7 @@ async fn enter_house(
         house: house.to_owned(),
     })
     .map_err(|error| format!("step-2 transfer encoding: {error:?}"))?;
-    let response = client.session_mut().gated_command(
-        transfer::CAPABILITY_HOUSE_TRANSFER_V1,
+    let response = super::character_prep::command_unless_busy(client, transfer::CAPABILITY_HOUSE_TRANSFER_V1,
         transfer::COMMAND_TYPE_HOUSE_TRANSFER,
         &payload,
     ).await?;
@@ -360,12 +401,32 @@ async fn furniture_action(
     use oteryn_protocol_oteryn::house_wrap as wrap;
     let handles = client.selected_capabilities().contains(&wrap::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1);
     let query = wrap::encode_catalogue_query(0).ok_or("step-3 furniture catalogue request")?;
-    let response = client.session_mut()
-        .gated_command(wrap::CAPABILITY_HOUSE_FURNITURE_WRAP_V1, wrap::COMMAND_WRAP, &query)
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let response = loop {
+        let response = super::character_prep::command_unless_busy(
+            client,
+            wrap::CAPABILITY_HOUSE_FURNITURE_WRAP_V1,
+            wrap::COMMAND_WRAP,
+            &query,
+        )
         .await?;
-    if response.status != CommandStatus::Accepted {
-        return Err(format!("step-3 furniture catalogue status={:?}", response.status).into());
-    }
+        if response.status == CommandStatus::Accepted {
+            break response;
+        }
+        let refusal = wrap::Reply::decode(&response.payload);
+        // STALE asks the player to open the list again. Every other refusal is an answer.
+        if refusal != Some(wrap::Reply::Refused(wrap::Refusal::Stale))
+            || tokio::time::Instant::now() >= deadline
+        {
+            return Err(format!(
+                "step-3 furniture catalogue status={:?} refusal={refusal:?} payload={:?}",
+                response.status, response.payload
+            )
+            .into());
+        }
+        evidence("W18_RETRY step=3 furniture-catalogue refusal=Stale");
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     let (catalogue, item_handles) = if handles {
         wrap::Catalogue::decode_with_handles(&response.payload).ok_or("step-3 furniture catalogue with handles")?
     } else {
@@ -384,8 +445,7 @@ async fn furniture_action(
     } else {
         request.encode()
     };
-    let response = client.session_mut()
-        .gated_command(wrap::CAPABILITY_HOUSE_FURNITURE_WRAP_V1, wrap::COMMAND_WRAP, &payload)
+    let response = super::character_prep::command_unless_busy(client, wrap::CAPABILITY_HOUSE_FURNITURE_WRAP_V1, wrap::COMMAND_WRAP, &payload)
         .await?;
     let outcome = wrap::Reply::decode(&response.payload);
     if response.status != CommandStatus::Accepted || outcome != Some(wrap::Reply::Committed(expected_revision)) {
@@ -400,8 +460,7 @@ async fn podium_command(
     payload: &[u8],
 ) -> TestResult<Vec<u8>> {
     use oteryn_protocol_oteryn::house_podium as podium;
-    let response = client.session_mut()
-        .gated_command(podium::CAPABILITY_HOUSE_PODIUM_V1, command, payload)
+    let response = super::character_prep::command_unless_busy(client, podium::CAPABILITY_HOUSE_PODIUM_V1, command, payload)
         .await?;
     if response.status != CommandStatus::Accepted {
         return Err(format!("podium command {command} status={:?}", response.status).into());
@@ -460,6 +519,21 @@ async fn change_display(client: &mut DevClientSession, item: [u8; 16]) -> TestRe
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    // A Bestiary entry needs the character's progression, which a new character lacks.
+    character_prep::declare_seeded(
+        "W18.full",
+        "level-100-sorcerer,completed-rat-bestiary-entry",
+        "a podium shows only a completed creature, and 250 rat kills do not fit the row",
+    );
+    let owner =
+        character_prep::dedicated_character(clients, "NODE_BOOT_C02_SORCERER_ACCOUNT").await?;
+    let (accounts, characters) = owner.replace_slot(clients, FIXTURE_CHARACTER)?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    character_prep::prepare_build(clients, FIXTURE_CHARACTER, 100, "sorcerer").await?;
     let auction_keys = prepare_open_auctions(clients).await?;
     let (entrance, stock, rent) = authored_owned_house()?;
     prepare_settled_house(
@@ -484,7 +558,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         stock,
     )
     .await?;
+    // A podium shows only a creature whose Bestiary entry the owner has completed.
+    super::full_row_p01::charm_fixture::complete(clients, FIXTURE_CHARACTER, DISPLAY_KEY).await?;
+    place_fixture_at_entrance(clients, entrance).await?;
     let mut client = connect_character(clients, 0xc8, FIXTURE_CHARACTER).await?;
+    let admitted = tile(client.world_spatial().actor_position)?;
+    if admitted != entrance {
+        return Err(format!("W18 admission restored {admitted:?}, expected entrance {entrance:?}").into());
+    }
     if !client
         .selected_capabilities()
         .contains(&house_wire::CAPABILITY_HOUSE_V1)
@@ -532,7 +613,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         let (item, revision) = furniture_action(&mut client, &kit, house_wrap::Action::Unwrap, Some(item), stock).await?;
         evidence(&format!("W18_CHECK step=3 furnished_podium item_revision={revision}"));
         let expected = change_display(&mut client, item).await?;
-        let (logout, detail, _, _) = logout_retrying_busy(&mut client).await?;
+        let (logout, detail, _, _) = logout_once(&mut client).await?;
         if logout != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
             return Err(format!("step-6 logout observed={detail}").into());
         }
@@ -545,7 +626,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         if podium_projection(&fresh, &after)?.as_ref() != Some(&expected) {
             return Err("step-6 fresh admission did not retain the podium display".into());
         }
-        let (logout, detail, _, _) = logout_retrying_busy(&mut fresh).await?;
+        let (logout, detail, _, _) = fixture_logout_retrying_busy(&mut fresh).await?;
         if logout != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
             return Err(format!("step-6 final logout observed={detail}").into());
         }
@@ -612,7 +693,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn w18_fixture_opens_auction_for_boot_admitted_vacant_property() -> TestResult {
+    fn w18_fixture_prepares_auctions_and_ownership_for_boot_admitted_properties() -> TestResult {
         use crate::bestiary_postgres_harness::{self as fixture, Harness};
 
         let Some(admin) = fixture::configured_admin() else {
@@ -644,14 +725,17 @@ mod tests {
                         .bind(digest.as_slice())
                         .execute(&h.pool)
                         .await?;
-                        let keys = ["oteryn:content.house.alai_flats_flat_01".into(),
+                        let keys: [String; 2] = ["oteryn:content.house.alai_flats_flat_01".into(),
                                     "oteryn:content.house.alai_flats_flat_02".into()];
                         let rents = [100_i64, 200];
+                        let (_, stock, rent) = authored_owned_house()?;
+                        let admitted_keys = [keys[0].clone(), OWNED_HOUSE.to_owned()];
                         sqlx::query(
                             "WITH admitted AS (
                                  INSERT INTO game_house_properties
                                     (world_id,house_key,kind,rent_gold,content_digest)
-                                 VALUES (encode($1,'hex')::uuid,$2,'private_house',$3,$4)
+                                 SELECT encode($1,'hex')::uuid,house_key,'private_house',rent,$4
+                                 FROM unnest($2::text[],$3::bigint[]) AS house(house_key,rent)
                                  RETURNING world_id,house_key,ownership_generation
                              )
                              INSERT INTO game_house_ownership
@@ -660,8 +744,8 @@ mod tests {
                              FROM admitted",
                         )
                         .bind(world.as_slice())
-                        .bind(&keys[0])
-                        .bind(rents[0])
+                        .bind(admitted_keys.as_slice())
+                        .bind([rents[0], rent].as_slice())
                         .bind(digest.as_slice())
                         .execute(&h.pool)
                         .await?;
@@ -679,13 +763,14 @@ mod tests {
                         .await?;
                         assert_eq!(open_keys, keys);
                         let character = fixture::id(fixture::CHARACTER);
-                        let (_, stock, rent) = authored_owned_house()?;
+                        prepare_settled_house(&mut connection, &world, &channel, &character, rent).await?;
                         prepare_settled_house(&mut connection, &world, &channel, &character, rent).await?;
                         let settled: bool = sqlx::query_scalar(
                             "SELECT EXISTS (
                                 SELECT 1 FROM game_house_properties p JOIN game_house_ownership o USING (world_id,house_key)
                                 WHERE p.world_id=encode($1,'hex')::uuid AND p.house_key=$2
                                   AND p.state=3 AND o.owner_character_id=encode($3,'hex')::uuid
+                                  AND p.ownership_generation=2 AND o.ownership_revision=2
                             )",
                         )
                         .bind(world.as_slice())

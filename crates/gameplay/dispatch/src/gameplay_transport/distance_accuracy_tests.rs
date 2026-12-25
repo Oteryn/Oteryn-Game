@@ -38,6 +38,7 @@ fn distance_accuracy_adds_fifty_only_below_level_twenty() {
         ]
         .into_iter()
         .map(|(slot, production_key)| EquippedItem {
+            wear: None,
             tier: 0,
             slot,
             item_instance_id: uuid(slot),
@@ -116,7 +117,6 @@ fn distance_accuracy_adds_fifty_only_below_level_twenty() {
                 item_key: Some(equipment.items[0].definition.production_key.clone()),
                 ranged: Some(loadout.clone()),
                 content_digest: native.source_digest(),
-                read_at: at(T0),
             },
             swing: Swing {
                 target,

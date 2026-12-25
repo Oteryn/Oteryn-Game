@@ -185,21 +185,31 @@ fn scene_relocations_reject_unedited_duplicate_and_changed_landings() -> Result<
     let source = include_str!("../../../../../../content/quests/authored-world-callbacks.json");
     let valid: serde_json::Value =
         serde_json::from_str(source).map_err(|error| error.to_string())?;
-    parse_with_provenance(source, true)?;
+    let callbacks = parse_with_provenance(source, true)?;
     let index = valid["callbacks"]
         .as_array()
         .ok_or("callbacks")?
         .iter()
         .position(|callback| callback["key"] == "oteryn:quest-callback/authored-life-ring-bridge")
         .ok_or("bridge")?;
-    for case in 0..4 {
+    let scene = callbacks[index]
+        .effects
+        .scene
+        .as_ref()
+        .ok_or("bridge scene")?;
+    assert_eq!(
+        scene.relocations[0].occupants,
+        SceneRelocationOccupants::Top
+    );
+    for case in 0..5 {
         let mut bad = valid.clone();
         let relocation = &mut bad["callbacks"][index]["effects"]["scene"]["relocations"][0];
         match case {
             0 => relocation["from"][1] = relocation["from"][0].clone(),
             1 => relocation["to"] = relocation["from"][0].clone(),
             2 => relocation["from"][0]["x"] = 1.into(),
-            _ => relocation["to"]["floor"] = (-11).into(),
+            3 => relocation["to"]["floor"] = (-11).into(),
+            _ => relocation["occupants"] = "nearest".into(),
         }
         assert!(
             parse_with_provenance(&bad.to_string(), true).is_err(),
@@ -242,5 +252,182 @@ fn authored_scene_progress_and_evacuation_keep_other_effect_guards() -> Result<(
             "invalid bounded scene {case}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn beregar_fenced_scenes_load_with_material_debits_and_exact_native_selectors() -> Result<(), String>
+{
+    let callbacks = load()?;
+    let find = |label: &str| {
+        callbacks
+            .iter()
+            .find(|callback| {
+                callback.quest == "oteryn:quest.the_hidden_city_of_beregar_quest"
+                    && callback.key.ends_with(label)
+            })
+            .ok_or_else(|| format!("missing Beregar callback {label}"))
+    };
+    for label in ["bridge-foundation", "bridge-rails"] {
+        let callback = find(label)?;
+        assert_eq!(callback.trigger, Trigger::Use);
+        assert!(callback.has_fenced_scene());
+        assert!(
+            callback
+                .item_on_target
+                .as_ref()
+                .is_some_and(|tool| { tool.reusable && tool.selected_instance })
+        );
+        assert!(callback.effects.carried_inputs.len() >= 2);
+        assert!(gated_binding(callback)?.is_some());
+        let mut unfenced = callback.clone();
+        unfenced.requires_world_admission = false;
+        assert!(!effects::valid(&unfenced));
+    }
+    let collapse = find("bridge-crossing")?;
+    let evacuation = &collapse
+        .effects
+        .scene
+        .as_ref()
+        .ok_or("collapse scene")?
+        .evacuate_open;
+    assert!(matches!(evacuation.as_slice(), [movement] if movement.all));
+    assert!(collapse.teleport.is_some());
+
+    let maze = find("/wagon-maze")?
+        .remote_teleport
+        .as_ref()
+        .ok_or("maze routes")?;
+    let last = maze.alternatives.last().ok_or("maze exit")?;
+    assert!(
+        maze.select_destination(|position, appearance| {
+            (position, appearance) == (last.position, last.appearance)
+        })
+        .is_none()
+    );
+    assert_eq!(
+        maze.select_destination(|position, appearance| {
+            (position, appearance) == (last.position, last.appearance)
+                || last
+                    .all
+                    .iter()
+                    .any(|guard| (position, appearance) == (guard.position, guard.appearance))
+        }),
+        Some(last.destination)
+    );
+    assert_eq!(maze.select_destination(|_, _| true), Some(maze.destination));
+
+    for label in [
+        "/gap",
+        "/tunnel",
+        "/elevator-50092",
+        "/elevator-50093",
+        "/discover-ore-wagon",
+    ] {
+        let route = find(label)?;
+        assert_eq!(route.trigger, Trigger::StepIn);
+        assert!(route.selector.position.is_some() && route.selector.appearance.is_some());
+    }
+    Ok(())
+}
+
+#[test]
+fn beregar_railway_preserves_preexisting_quest_saves() -> Result<(), String> {
+    let quest = "oteryn:quest.the_hidden_city_of_beregar_quest";
+    let loaded = super::super::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    let active = catalogue
+        .definition_hash(quest)
+        .ok_or("Beregar definition")?;
+    // The published definitions before the railway, with it, and before the mug wait fix.
+    for pin in [
+        b"13ef7e3cc56507083244f2bb908c697dedecf33824e781bc6ddf39bcfe94f74a",
+        b"70e24d0a3e8e76818595565d0d70a6240fbe5d3e289702ae81bb2150768f1397",
+        b"6ba94a7185882e44da42213cd0c4ada6630f9ca4060106776cedc0065cb63094",
+    ] {
+        let prior = super::super::published_quest_pins::hash(pin);
+        assert_ne!(prior, active);
+        assert!(super::super::npc_rules::legacy_defaults(catalogue, quest, &prior).is_some());
+    }
+    Ok(())
+}
+
+#[test]
+fn outlaw_camp_power_scenes_require_distinct_cells_and_a_guarded_conversion() -> Result<(), String>
+{
+    let callbacks = load()?;
+    let find = |name: &str| {
+        callbacks
+            .iter()
+            .find(|callback| callback.key.ends_with(name))
+            .ok_or_else(|| format!("missing Outlaw Camp {name}"))
+    };
+    let transfer = find("/outlaw-camp-power-switch")?;
+    let mut scene = transfer
+        .effects
+        .scene
+        .clone()
+        .ok_or("missing transfer scene")?;
+    let movement = scene.ground_move.as_mut().ok_or("missing ring movement")?;
+    assert_ne!(movement.from.floor, movement.to.floor);
+    let landing = movement.to;
+    movement.to = movement.from;
+    assert!(!super::scene::valid_scene(transfer, &scene));
+
+    let burn = find("/outlaw-camp-power-burn")?;
+    let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    assert!(loaded.catalogue().transition(&burn.key).is_some());
+    let scene = burn.effects.scene.as_ref().ok_or("missing burn scene")?;
+    assert!(scene.ground_conversion);
+    assert_eq!(burn.offerings[0].position, landing);
+    assert!(
+        scene
+            .open
+            .iter()
+            .any(|edit| edit.position == landing && edit.create == Some(2118))
+    );
+    let mut unguarded = burn.clone();
+    unguarded.world_requirements.clear();
+    assert!(!super::scene::valid_scene(&unguarded, scene));
+    Ok(())
+}
+
+#[test]
+fn demon_helmet_scene_loads_all_access_callbacks() -> Result<(), String> {
+    let callbacks = load()?;
+    let callbacks: Vec<_> = callbacks
+        .iter()
+        .filter(|row| row.key.starts_with("oteryn:quest-callback/demon-helmet-"))
+        .collect();
+    assert_eq!(callbacks.len(), 3);
+    let mut opening = callbacks
+        .iter()
+        .copied()
+        .find(|row| row.trigger == Trigger::StepIn)
+        .ok_or("wall opening")?
+        .clone();
+    let scene = opening.effects.scene.as_mut().ok_or("wall scene")?;
+    assert_eq!(scene.player_pads.len(), 2);
+    scene.player_pads[1] = scene.player_pads[0];
+    assert!(validate_callbacks(&[opening]).is_err());
+
+    let lever = callbacks
+        .iter()
+        .find(|row| row.trigger == Trigger::Use)
+        .ok_or("lever")?;
+    assert_eq!(lever.selector.unique, Some(30007));
+    assert!(lever.selector.native.is_some());
+    assert!(
+        lever
+            .effects
+            .scene
+            .as_ref()
+            .ok_or("lever scene")?
+            .open
+            .iter()
+            .any(|edit| edit.destination.is_some())
+    );
     Ok(())
 }

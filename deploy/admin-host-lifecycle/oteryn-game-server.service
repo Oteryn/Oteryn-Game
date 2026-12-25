@@ -1,0 +1,39 @@
+[Unit]
+Description=Oteryn Game node (staging, controlled by ADM-03)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+User=oteryn-game
+Group=oteryn-game
+# The node opens its inputs without following links, so the selections are
+# mounted at fixed paths. Each start resolves the links again.
+TemporaryFileSystem=/run/oteryn-node:ro,mode=0755
+BindReadOnlyPaths=/srv/oteryn/node/activation/current:/run/oteryn-node/release
+BindReadOnlyPaths=/srv/oteryn/node/activation/nodespec:/run/oteryn-node/nodespec
+# The node accepts a secret only from its own user. The staged ones are root-owned.
+RuntimeDirectory=oteryn-game-server
+RuntimeDirectoryMode=0700
+ExecStartPre=+/usr/bin/install -m 0400 -o oteryn-game -g oteryn-game -t /run/oteryn-game-server /srv/oteryn/node/activation/launch/authorization.json /srv/oteryn/node/activation/certificate/chain.pem /srv/oteryn/node/activation/certificate/key.pem
+Environment=OTERYN_NATIVE_GAMEPLAY_MANIFEST=/run/oteryn-node/release/gameplay/content/spells.manifest.json
+ExecStart=/bin/sh -euc 'npc=$$(cat /run/oteryn-node/release/npc-data/PROJECT_SHA256); exec /run/oteryn-node/release/bin/oteryn-game-server serve --config /run/oteryn-node/nodespec/node.toml --npc-data-project /run/oteryn-node/release/npc-data/content/world --npc-data-sha256 "$$npc"'
+StateDirectory=oteryn-game-server
+StateDirectoryMode=0700
+UMask=0077
+KillMode=control-group
+Restart=no
+TimeoutStartSec=30
+# A stop saves the unsaved play first: at most 15 seconds for the item actions and 3 for the
+# positions (`background_save` in `[database]` of node.toml, on unless it is false).
+TimeoutStopSec=30
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectSystem=strict
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

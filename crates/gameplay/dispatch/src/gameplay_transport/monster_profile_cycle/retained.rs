@@ -272,8 +272,11 @@ pub(in crate::gameplay_transport) struct ProfilePassSnapshot {
 #[derive(Debug, Default)]
 pub(in crate::gameplay_transport) struct ProfilePassOwner {
     pending: Option<Arc<PendingProfilePass>>,
+    pub(super) memory: super::memory_turn::MemoryTurnState,
     #[cfg(test)]
     pause_after_physical: Option<(usize, Arc<tokio::sync::Notify>)>,
+    #[cfg(test)]
+    pause_before_native: Option<(Option<&'static str>, Arc<tokio::sync::Notify>)>,
     #[cfg(test)]
     pub(in crate::gameplay_transport) ghulosh_profile_return_pause:
         Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>,
@@ -346,6 +349,32 @@ impl ProfilePassOwner {
                 .map(|retained| (retained.proposal.clone(), retained.soul_war.is_some()))
                 .collect(),
         })
+    }
+
+    /// Pause at the native prelude, or at the native consumer of a selected ability.
+    #[cfg(test)]
+    #[allow(
+        dead_code,
+        reason = "the PostgreSQL refusal case is mounted in one shard"
+    )]
+    pub(in crate::gameplay_transport) fn pause_before_native_for_test(
+        &mut self,
+        ability: Option<&'static str>,
+    ) -> Arc<tokio::sync::Notify> {
+        let ready = Arc::new(tokio::sync::Notify::new());
+        self.pause_before_native = Some((ability, Arc::clone(&ready)));
+        ready
+    }
+    #[cfg(test)]
+    fn take_native_pause(&mut self, ability: Option<&str>) -> bool {
+        let Some((_, ready)) = self
+            .pause_before_native
+            .take_if(|(expected, _)| *expected == ability)
+        else {
+            return false;
+        };
+        ready.notify_one();
+        true
     }
 
     #[cfg(test)]
@@ -448,6 +477,13 @@ pub(in crate::gameplay_transport) async fn resume_one_due(
             }
         }
         Cursor::Prelude(Consumer::Native) | Cursor::Proposal(_, Consumer::Native) => {
+            #[cfg(test)]
+            if states
+                .native_profile_pass
+                .take_native_pause(current.first().map(|p| p.ability.key.as_str()))
+            {
+                std::future::pending::<()>().await;
+            }
             if let Some(active) = owner.active_generation {
                 let callbacks = states.native_callbacks.clone();
                 callbacks
@@ -481,6 +517,7 @@ pub(in crate::gameplay_transport) async fn resume_one_due(
                 execution_now,
                 owner.imported_charms,
                 native_health_names,
+                owner.bundle_map(),
             )
             .await?;
         }

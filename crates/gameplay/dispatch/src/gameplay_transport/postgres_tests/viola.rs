@@ -215,15 +215,51 @@ fn scenario(nested: bool) -> TestResult {
                 .contains("first")
         );
         say(&mut owner, &admitted, npc, 14, "mission").await?;
-        say(&mut owner, &admitted, npc, 15, "yes").await?;
+        if !nested {
+            use crate::gameplay_transport::{fixture_checkout, npc_command::VIOLA_CONFIRMATION_FENCE};
+            use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
+            use std::sync::Arc;
+            use tokio::sync::Notify;
+
+            owner.clock_origin = owner
+                .clock_origin
+                .checked_sub(std::time::Duration::from_secs(2))
+                .ok_or("clock")?;
+            let barrier = Arc::new((Notify::new(), Notify::new()));
+            let confirmation = owner.npc_talk(
+                deps.actor,
+                crate::gameplay_transport::connection::UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id: 15,
+                    item_fence: Some(fence.item_fence()),
+                },
+                NpcTalkIntent { npc_actor: npc, text: "yes".into() },
+            );
+            let mut confirmation = std::pin::pin!(VIOLA_CONFIRMATION_FENCE.scope(
+                Arc::clone(&barrier),
+                crate::durability::DurabilityRoot::with_holder_owner(confirmation),
+            ));
+            tokio::select! {
+                _ = &mut confirmation => return Err("Viola skipped the confirmation fence".into()),
+                reached = tokio::time::timeout(std::time::Duration::from_secs(5), barrier.0.notified()) => reached?,
+            }
+            let held = fixture_checkout(h.root.checkout_semantic_pass())?;
+            barrier.1.notify_one();
+            let refused = tokio::time::timeout(std::time::Duration::from_secs(5), confirmation).await?;
+            assert_eq!(refused.disposition, NpcIntentDisposition::RateLimited);
+            assert!(!refused.unknown);
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        }
+        assert!(say(&mut owner, &admitted, npc, 16, "yes").await?.join(" ").contains("Thank you!"));
+
         assert!(
-            say(&mut owner, &admitted, npc, 16, "mission")
+            say(&mut owner, &admitted, npc, 17, "mission")
                 .await?
                 .join(" ")
                 .contains("Did you find")
         );
         assert!(
-            say(&mut owner, &admitted, npc, 17, "yes")
+            say(&mut owner, &admitted, npc, 18, "yes")
                 .await?
                 .join(" ")
                 .contains("Have you found")
@@ -584,6 +620,7 @@ async fn burden(
     };
     let request = RewardClaimMintRequest {
         additional_items: Vec::new(),
+        cooldown_hours: None,
         backpack_outputs: false,
         command: reference(fence.game_session_id, 200 + index)?,
         claim: TypedDefinitionRef {

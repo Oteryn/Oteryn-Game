@@ -26,6 +26,10 @@ pub(crate) mod http_fixture;
 mod adm_g18_migrations;
 mod incident;
 
+mod market_cancel;
+
+mod staff;
+
 pub const PREFIX: &str = "/internal/v1/admin-control";
 const RESULT_RETRY_CAPACITY: usize = 32;
 
@@ -245,6 +249,13 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     }
     fn operations(&self) -> BTreeSet<String> {
         let mut operations = advertised();
+        operations.retain(|name| {
+            !staff::needs_revision_two(name)
+                || (self.config.negotiate_wire_versions
+                    && self.config.environment_trust.is_some()
+                    && self.policy.operations.contains_key(name))
+        });
+        operations.extend(crate::read::activity::catalog_registration());
         let deletion_status = Operation::CharacterDeletionStatusGet.name();
         if self
             .policy
@@ -296,13 +307,29 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         {
             operations.insert(Operation::DbMigrationsApply.name().into());
         }
+        operations.extend(crate::read::adm_g12::available(
+            &self.config,
+            &self.policy,
+            self.read_pool.is_some(),
+        ));
         if let Some(route) = &self.config.node_admin {
             operations.extend(
                 ACTIVE_NODE_OPERATIONS
                     .iter()
                     .filter(|op| {
-                        (!matches!(op, Operation::PlayerGmGrant | Operation::PlayerStatsSet)
-                            || self.config.environment_trust.is_some())
+                        (!matches!(
+                            op,
+                            Operation::GuildDisband
+                                | Operation::GuildMemberRemove
+                                | Operation::GuildRename
+                                | Operation::HouseEvict
+                                | Operation::HouseReset
+                                | Operation::HouseTransfer
+                                | Operation::MarketOfferCancel
+                                | Operation::WorldMaintenanceControl
+                                | Operation::PlayerGmGrant
+                                | Operation::PlayerStatsSet
+                        ) || self.config.environment_trust.is_some())
                             && self
                                 .policy
                                 .operations
@@ -322,14 +349,32 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         let advertised_pairs = || {
             self.operation_pairs()
                 .filter(|pair| pair.operation != Operation::CharacterRescueTeleport.name())
+                .filter(|pair| {
+                    let Some(op) = Operation::parse(&pair.operation) else {
+                        return false;
+                    };
+                    // Retain the account-ban catalogue entry for historical receipts.
+                    !op.is_sanction_write()
+                        || op.is_staff_write()
+                        || op == Operation::SanctionBanAccount
+                        || self.policy.operations.get(op.name()).is_some_and(|rule| {
+                            self.config
+                                .worlds
+                                .iter()
+                                .any(|world| rule.worlds.contains(world))
+                        })
+                })
         };
         let legacy = WireVersions {
-            operations: advertised_pairs().filter(Self::legacy_pair).collect(),
+            operations: advertised_pairs()
+                .filter(Self::legacy_pair)
+                .filter(|pair| !staff::needs_revision_two(&pair.operation))
+                .collect(),
             result_schema_revisions: [ResultSchemaRevision::V1.number()].into(),
         };
         let mut body = json!({
             "agent_id":self.config.agent_id, "build_revision":self.config.build_revision,
-            "catalog_digest":digest(&schemas().map_err(|_| E::AdmInternal)?).map_err(|_| E::AdmInternal)?,
+            "catalog_digest":crate::read::activity::catalog_digest()?,
             "operations":legacy.operations,
             "worlds":self.config.worlds,"nodes":self.config.nodes,"owner_epoch":self.config.owner_epoch,"clock":self.clock_text()?
         });
@@ -426,6 +471,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         now: i64,
         delivery_evidence: &mut DeliveryEvidence,
     ) -> Result<String, FinishError> {
+        crate::read::activity::check_registration(op, r.operation_version)?;
         // Step 4 is atomic across agents/restarts; a failed later check still burns the nonce.
         let nonce_seen =
             !tokio::time::timeout(DATABASE_REPLY_BUDGET, self.store.claim_nonce(&r.nonce, now))
@@ -570,7 +616,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             .map_err(|_| E::AdmInternal)?
         };
         let replay_digest = match op {
-            op if retains_adm4_result(op) => {
+            op if retains_adm4_result(op)
+                || crate::read::activity::handles(op, r.operation_version) =>
+            {
                 digest(&(replay_digest, r.dry_run)).map_err(|_| E::AdmInternal)?
             }
             Operation::AnalyticsQuery if r.params["query_id"] == "top_wealth" => {
@@ -589,6 +637,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             .as_ref()
             .is_some_and(|world| !self.config.worlds.contains(world))
             || (self.config.environment_trust.is_some()
+                && !self.config.nodes.is_empty()
                 && r.target
                     .node_id
                     .as_ref()
@@ -599,6 +648,20 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
 
         let expires = crate::policy::timestamp(&r.expires_at).ok_or(E::AdmExpired)?;
         let deadline = tokio::time::Instant::now() + self.clock.until(expires);
+        // Before the journal, so a Node that was replaced is refused without an attempt.
+        tokio::time::timeout_at(
+            deadline,
+            crate::read::check_live_node(
+                op,
+                &r.target,
+                &self.config,
+                &self.policy,
+                self.read_pool.as_ref(),
+                deadline,
+            ),
+        )
+        .await
+        .map_err(|_| E::AdmExpired)??;
         if r.kind == Kind::Command {
             *delivery_evidence = if self.journal(r, &replay_digest, deadline).await? {
                 DeliveryEvidence::LegacyJournal
@@ -648,7 +711,14 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 }
                 return Ok((response, false));
             }
-            let result = if retains_adm4_result(op) {
+            let result = if crate::read::activity::handles(op, r.operation_version) && r.dry_run {
+                crate::read::activity::validate_request(
+                    op,
+                    r,
+                    &crate::read::scoped_worlds(op, &r.target, &self.config, &self.policy)?,
+                )?;
+                None
+            } else if retains_adm4_result(op) {
                 None
             } else {
                 Some(
@@ -689,13 +759,26 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         let finished = if retains_adm4_result(op) {
             let worlds = crate::read::scoped_worlds(op, &r.target, &self.config, &self.policy)
                 .map_err(FinishError::NotIssued)?;
+            let mut nodes = self.config.nodes.clone();
+            if nodes.is_empty()
+                && op == Operation::OpsAlertsAck
+                && let Some(pool) = &self.read_pool
+            {
+                nodes = tokio::time::timeout_at(
+                    deadline,
+                    crate::read::live_nodes(&worlds, pool, deadline),
+                )
+                .await
+                .map_err(|_| FinishError::NotIssued(E::AdmExpired))?
+                .map_err(FinishError::NotIssued)?;
+            }
             let commit = crate::store::CommandCommit {
                 request: r,
                 replay_digest: &params_digest,
                 response: &response,
                 worlds: &worlds,
                 world_inventory: &self.config.worlds,
-                nodes: &self.config.nodes,
+                nodes: &nodes,
                 signing_key: &self.signing_key,
                 now,
                 deadline,
@@ -767,11 +850,14 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 .world_id
                 .as_ref()
                 .is_some_and(|id| id != &route.world_id)
-            || request
-                .target
-                .node_id
-                .as_ref()
-                .is_some_and(|id| id != &route.node_id)
+            // Without a fixed list, `check_live_node` has matched the Node already,
+            // and the node itself refuses a request for another Node.
+            || (!self.config.nodes.is_empty()
+                && request
+                    .target
+                    .node_id
+                    .as_ref()
+                    .is_some_and(|id| id != &route.node_id))
         {
             return Err(FinishError::NotIssued(E::AdmTargetNotFound));
         }
@@ -792,6 +878,11 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                     response.signature =
                         sign(&response, &self.signing_key).map_err(|_| E::AdmInternal)?;
                     return Ok(response);
+                }
+                Outcome::MarketCancelPreview(receipt) => {
+                    return self
+                        .market_preview_response(request, *receipt)
+                        .map_err(Into::into);
                 }
                 Outcome::KickPreview {
                     generation,
@@ -825,7 +916,10 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     ) -> Result<Response, FinishError> {
         let metadata = oteryn_admin_contracts::adm_g10::result_metadata(&receipt.result)
             .map(|(event, revision)| (event.to_owned(), revision.to_owned()));
-        let result = (!request.dry_run || op.is_item_correction()).then(|| receipt.result.into());
+        let result = (!request.dry_run
+            || op.is_item_correction()
+            || op == Operation::WorldMaintenanceControl)
+            .then(|| receipt.result.into());
         let mut response = self.response(request, Ok(result))?;
         response.request_id = receipt.request_id;
         response.game_ledger_id = Some(receipt.ledger_id);
@@ -990,6 +1084,11 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         match Operation::parse(operation) {
             Some(Operation::PlayerKick) => &[2],
             Some(Operation::AdminLedgerQuery) => &[1, 2],
+            Some(Operation::AnalyticsQuery)
+                if crate::read::activity::query_registration().is_some() =>
+            {
+                &[1, 2]
+            }
             Some(Operation::PlayerInventoryGet)
                 if self.config.environment_trust.is_some()
                     && self.config.node_admin.as_ref().is_some_and(|route| {
@@ -1037,6 +1136,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     }
 
     fn require_operation_version(&self, op: Operation, version: u32) -> Result<Operation, E> {
+        if op.is_staff_write() && self.result_schema_revision()? != ResultSchemaRevision::V2 {
+            return Err(E::AdmUnknownOperation);
+        }
         if op == Operation::AdminLedgerQuery
             && version == 2
             && self.result_schema_revision()? != ResultSchemaRevision::V2
@@ -1196,6 +1298,14 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             None => serde_json::to_value(response).map_err(|_| E::AdmInternal)?,
         };
         let revision = self.result_schema_revision()?;
+        if ResultSchemaRevision::from_envelope(&body).map_err(|_| E::AdmInvalidParams)?
+            == ResultSchemaRevision::V2
+        {
+            revision
+                .decode(body.clone(), &self.signing_key.verifying_key())
+                .map_err(|_| E::AdmInvalidParams)?;
+            return Ok(body);
+        }
         if close_read_body(op, &mut body) {
             if self.config.environment_trust.is_some() || revision == ResultSchemaRevision::V2 {
                 return Err(E::AdmInvalidParams);
@@ -1227,10 +1337,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         trust.contains(self.clock.now())
             && body["agent_id"] == self.config.agent_id
             && delivery_ids_match(request, body)
-            && body["completed_at"]
-                .as_str()
-                .and_then(crate::policy::timestamp)
-                .is_some_and(|completed| trust.contains(completed))
+            && staff::receipt_time(request, revision, body).is_some_and(|time| trust.contains(time))
             && body["signature"]
                 .as_str()
                 .is_some_and(|sig| verify_signature(body, sig, &trust.public_key).is_ok())
@@ -1564,6 +1671,13 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             (EffectLedgerStatus::Committed, Some(EffectLedgerReceipt::Agent(receipt))) => {
                 Ok((**receipt).clone())
             }
+            (EffectLedgerStatus::Committed, Some(EffectLedgerReceipt::RevisionTwo(receipt))) => {
+                receipt.response().map_err(|_| E::AdmTargetUnavailable)
+            }
+            (
+                EffectLedgerStatus::Committed,
+                Some(EffectLedgerReceipt::MarketCancelPreview(receipt)),
+            ) => self.market_preview_response(request, (**receipt).clone()),
             (EffectLedgerStatus::Committed, Some(EffectLedgerReceipt::Node(receipt))) => {
                 let op = Operation::parse(&request.operation).ok_or(E::AdmUnknownOperation)?;
                 self.node_response(op, request, (**receipt).clone())

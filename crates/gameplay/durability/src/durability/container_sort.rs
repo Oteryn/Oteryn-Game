@@ -121,7 +121,7 @@ async fn reorder<C: ContainerSortContent>(
          ), tree AS ( \
            SELECT e.*,1 AS depth FROM edges e WHERE parent_item_instance_id=encode($1,'hex')::uuid \
            UNION ALL SELECT e.*,t.depth+1 FROM edges e JOIN tree t ON e.parent_item_instance_id=t.item_instance_id WHERE t.depth<$2 \
-         ) SELECT item_instance_id::text,parent_item_instance_id::text,placement_ordinal::text,nested,depth FROM tree ORDER BY item_instance_id LIMIT $3"
+         ) SELECT item_instance_id::text,parent_item_instance_id::text,placement_ordinal::text,nested,depth FROM tree ORDER BY tree.item_instance_id LIMIT $3"
     )
     .bind(target.as_slice())
     // Fetch one row beyond each accepted bound so an oversized tree is
@@ -431,10 +431,10 @@ pub(super) async fn place_at_depot_slot(
     .await
 }
 
-fn request_intent(target: [u8; 16], request: Request) -> Vec<u8> {
+fn request_intent(target: [u8; 16], request: Request) -> Option<Vec<u8>> {
     let mut intent = target.to_vec();
-    intent.extend(request.encode());
-    intent
+    intent.extend(request.encode()?);
+    Some(intent)
 }
 async fn receipt(
     tx: &mut Transaction<'_, Postgres>,
@@ -449,7 +449,7 @@ async fn receipt(
         let intent: Vec<u8> = row.try_get("intent")?;
         Ok(
             uuid_text(row.try_get("character_id")?)? == *character.as_bytes()
-                && intent.get(16..) == Some(request.encode().as_slice())
+                && intent.get(16..) == request.encode().as_ref().map(<[u8; 4]>::as_slice)
                 && target.is_none_or(|id| intent.get(..16) == Some(id.as_slice())),
         )
     })
@@ -470,7 +470,8 @@ impl DurabilityRoot {
         let record = recovery
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx =
@@ -511,9 +512,12 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let fence = *fence;
-        let intent = request_intent(target, request);
+        // The wire decoder admits only encodable requests.
+        let intent =
+            request_intent(target, request).ok_or(DurabilityError::InvalidStoredState)?;
         let mut context = content;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, content| {
                 Box::pin(async move {
                     let mut tx =

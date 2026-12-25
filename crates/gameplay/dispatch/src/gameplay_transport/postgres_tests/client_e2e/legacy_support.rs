@@ -19,8 +19,10 @@ pub(super) enum Case {
     Add0146,
     BrowseField,
     DailyBoost,
+    DailyBoostAfterRelog,
     DepotDetail,
     DepotSearch,
+    DepotSearchRollback,
     E01,
     E02,
     E03,
@@ -162,11 +164,18 @@ fn body(case: Case, admin: String) -> TestResult {
         } else {
             Harness::create_with_admission_seed(admin, "client_e2e", true, false).await?
         };
-        prepare_current_session(&h).await?;
-        let recovery = if matches!(case, Case::P22c) {
-            Some(super::super::house_transfer_fixtures::RecoverySource::start(&h).await?)
+        let recovery = if matches!(case, Case::DailyBoostAfterRelog) {
+            let recovery = super::super::house_transfer_fixtures::RecoverySource::start(&h).await?;
+            super::super::house_transfer_fixtures::prepare_owned_session(&h).await?;
+            Some(recovery)
         } else {
-            None
+            prepare_current_session(&h).await?;
+            // Both cases resume a lost session, which needs current source evidence.
+            if matches!(case, Case::P22c | Case::DepotSearchRollback) {
+                Some(super::super::house_transfer_fixtures::RecoverySource::start(&h).await?)
+            } else {
+                None
+            }
         };
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
@@ -530,7 +539,7 @@ fn body(case: Case, admin: String) -> TestResult {
             SpellPremiumCoordinator, purchase_fixture,
         };
         let market_premium = matches!(case, Case::E05 | Case::E06);
-        let premium = if market_premium || matches!(case, Case::P14 | Case::P21) {
+        let premium = if market_premium || matches!(case, Case::P14 | Case::P21 | Case::S14a) {
             let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
             h.root
                 .latch_premium_activation(
@@ -583,7 +592,7 @@ fn body(case: Case, admin: String) -> TestResult {
         if market_premium {
             owner.admit_premium(id(40), deps.admitted.game_session_id);
             owner
-                .admit_promotion(deps.admitted.game_session_id)
+                .admit_promotion(deps.admitted.game_session_id, deps.admitted.item_fence)
                 .await
                 .map_err(debug)?;
             assert!(
@@ -603,6 +612,7 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::Add0012
                 | Case::Add0066
                 | Case::DailyBoost
+                | Case::DailyBoostAfterRelog
                 | Case::P09
                 | Case::P10
                 | Case::P14
@@ -666,7 +676,8 @@ fn body(case: Case, admin: String) -> TestResult {
             ));
         }
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&h.pool).await?;
-        if matches!(case, Case::E10 | Case::Store) {
+        // E11 gifts coins under STORE_V1, which is offered only with a Store peer.
+        if matches!(case, Case::E10 | Case::E11 | Case::Store) {
             owner.store = Some(super::super::store_fixtures::platform(
                 admitted.world_id.as_bytes(),
             ));
@@ -678,7 +689,7 @@ fn body(case: Case, admin: String) -> TestResult {
             owner.admit_loop_training(&mut admitted).await;
         }
         if matches!(case, Case::E11) {
-            owner.store = Some(super::e11::platform(&h).await?);
+            owner.coins = Some(super::e11::platform(&h).await?);
         }
         if matches!(case, Case::P04 | Case::P05) {
             let lowered =
@@ -691,6 +702,8 @@ fn body(case: Case, admin: String) -> TestResult {
             owner.refresh_quest_session(admitted.game_session_id, true).await;
         }
         if matches!(case, Case::S14a) {
+            // Only a Premium leader may advertise a team.
+            owner.admit_premium(id(40), admitted.game_session_id);
             owner.admit_progression_session(&mut admitted).await;
             owner.admit_loop_training(&mut admitted).await;
         }
@@ -728,8 +741,10 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::Add0083 => 83,
             Case::Add0146 => 146,
             Case::BrowseField => 230,
-            Case::DailyBoost => 151,
-            Case::DepotDetail | Case::DepotSearch | Case::E08 => {
+            Case::DailyBoost | Case::DailyBoostAfterRelog => {
+                wire::daily_boost::CAPABILITY_DAILY_BOOST_V1
+            }
+            Case::DepotDetail | Case::DepotSearch | Case::DepotSearchRollback | Case::E08 => {
                 wire::depot_search::CAPABILITY_DEPOT_SEARCH_V1
             }
             Case::E01 | Case::E02 => wire::npc_service::CAPABILITY_NPC_SERVICE_V1,
@@ -808,6 +823,9 @@ fn body(case: Case, admin: String) -> TestResult {
         } else {
             vec![capability]
         };
+        if matches!(case, Case::DailyBoostAfterRelog) {
+            supported.push(wire::house_transfer::CAPABILITY_HOUSE_TRANSFER_V1);
+        }
         if matches!(case, Case::S08) {
             supported.push(wire::refusal_detail::CAPABILITY_COMMAND_REFUSAL_DETAIL_V1);
         }
@@ -921,8 +939,11 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::Add0146 => super::add0146::exercise(&h, &owner, admitted).await?,
             Case::BrowseField => super::browse_field::exercise(&h, &owner, &mut admitted).await?,
             Case::DailyBoost => super::daily_boost::exercise(&h, &owner, &mut admitted).await?,
+            Case::DailyBoostAfterRelog => super::daily_boost::exercise_relog(&owner, admitted).await?,
             Case::DepotDetail => super::depot_search::detail(&h, &owner, &mut admitted).await?,
-            Case::DepotSearch => super::depot_search::exercise(&h, &owner, &mut admitted).await?,
+            Case::DepotSearch | Case::DepotSearchRollback => {
+                super::depot_search::exercise(&h, &owner, &mut admitted, matches!(case, Case::DepotSearchRollback)).await?
+            }
             Case::E01 => super::e01::exercise(&h, &owner, admitted).await?,
             Case::E02 => super::e02::exercise(&h, &owner, admitted).await?,
             Case::E03 => super::e03::exercise(&h, &owner, admitted).await?,
@@ -1040,7 +1061,7 @@ async fn seed_values(h: &Harness) -> TestResult {
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+    sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
         .execute(&mut *tx)
         .await?;
     let uuid = |n| crate::durability::item_fee_burn::test_support::uuid(n);

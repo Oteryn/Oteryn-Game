@@ -9,6 +9,7 @@ pub enum ForgeCreature {
 
 pub const FIENDISH_RESPAWN_SECONDS: u16 = 270;
 pub const FIENDISH_SIMULTANEOUS_MAX: u8 = 3;
+pub const OVERLOAD_FIENDISH_SIMULTANEOUS_MAX: u8 = FIENDISH_SIMULTANEOUS_MAX * 2;
 pub const INFLUENCED_SIMULTANEOUS_MAX: u16 = 300;
 pub const SHARED_XP_RANGE_XY: u16 = 30;
 pub const FIENDISH_RESPAWN_MICROS: u64 = FIENDISH_RESPAWN_SECONDS as u64 * 1_000_000;
@@ -31,7 +32,7 @@ pub struct FiendishTickPlan {
     pub next_tick_micros: u64,
 }
 
-/// Select enough eligible live spawns to restore the pinned three-fiend population. Existing
+/// Select enough eligible live spawns to restore the configured fiend population. Existing
 /// fiends are retained first and candidates are then ordered by a deterministic per-tick draw, so
 /// replicas produce the same plan without random or wall-clock authority.
 #[must_use]
@@ -40,6 +41,27 @@ pub fn plan_fiendish_tick(
     world_seed: u64,
     existing: &[u64],
     candidates: &[ForgeSpawnCandidate],
+    population_cap: u8,
+) -> FiendishTickPlan {
+    plan_with_draw(now_micros, existing, candidates, population_cap, |id| {
+        Sha256::new()
+            .chain_update(b"FORGECREATURE/fiend-selection/v1")
+            .chain_update(world_seed.to_be_bytes())
+            .chain_update(now_micros.to_be_bytes())
+            .chain_update(id.to_be_bytes())
+            .finalize()
+            .into()
+    })
+}
+
+/// The plan over `draw`, which runs at most once per candidate and never for a full population:
+/// the tick runs on the serving task over every live spawn of the Channel.
+fn plan_with_draw(
+    now_micros: u64,
+    existing: &[u64],
+    candidates: &[ForgeSpawnCandidate],
+    population_cap: u8,
+    mut draw: impl FnMut(u64) -> [u8; 32],
 ) -> FiendishTickPlan {
     let mut selected: Vec<u64> = existing
         .iter()
@@ -52,25 +74,22 @@ pub fn plan_fiendish_tick(
         .collect();
     selected.sort_unstable();
     selected.dedup();
-    selected.truncate(usize::from(FIENDISH_SIMULTANEOUS_MAX));
+    selected.truncate(usize::from(population_cap));
 
-    let mut eligible: Vec<u64> = candidates
-        .iter()
-        .filter(|c| c.eligible && c.alive && !selected.contains(&c.spawn_identity))
-        .map(|c| c.spawn_identity)
-        .collect();
-    eligible.sort_unstable_by_key(|id| {
-        let draw: [u8; 32] = Sha256::new()
-            .chain_update(b"FORGECREATURE/fiend-selection/v1")
-            .chain_update(world_seed.to_be_bytes())
-            .chain_update(now_micros.to_be_bytes())
-            .chain_update(id.to_be_bytes())
-            .finalize()
-            .into();
-        (draw, *id)
-    });
-    let missing = usize::from(FIENDISH_SIMULTANEOUS_MAX).saturating_sub(selected.len());
-    selected.extend(eligible.into_iter().take(missing));
+    let missing = usize::from(population_cap).saturating_sub(selected.len());
+    if missing > 0 {
+        let mut drawn: Vec<([u8; 32], u64)> = candidates
+            .iter()
+            .filter(|c| c.eligible && c.alive && !selected.contains(&c.spawn_identity))
+            .map(|c| (draw(c.spawn_identity), c.spawn_identity))
+            .collect();
+        if drawn.len() > missing {
+            drawn.select_nth_unstable(missing);
+            drawn.truncate(missing);
+        }
+        drawn.sort_unstable();
+        selected.extend(drawn.into_iter().map(|(_, id)| id));
+    }
     FiendishTickPlan {
         selected,
         next_tick_micros: now_micros.saturating_add(FIENDISH_RESPAWN_MICROS),
@@ -134,6 +153,13 @@ impl ForgeCreature {
     #[must_use]
     pub fn experience(self, base: i64) -> Option<i64> {
         base.checked_mul(self.experience_multiplier() as i64)
+    }
+
+    /// News 8634 and 8947 award +50% of base XP per Sinister Embrace stack.
+    #[must_use]
+    pub fn overload_experience(self, base: i64) -> Option<i64> {
+        let factor = 2 + i128::from(self.reward_stacks());
+        i64::try_from(i128::from(base) * factor / 2).ok()
     }
 
     /// One through three dust per reward stack; randomness belongs to the simulation owner.
@@ -223,17 +249,69 @@ mod tests {
                 alive: spawn_identity != 7,
             })
             .collect();
-        let plan = super::plan_fiendish_tick(9, 3, &[2, 7, 99], &candidates);
+        let plan = super::plan_fiendish_tick(
+            9,
+            3,
+            &[2, 7, 99],
+            &candidates,
+            super::FIENDISH_SIMULTANEOUS_MAX,
+        );
         assert_eq!(plan.selected, vec![2, 4, 1]);
         assert_eq!(
             plan,
-            super::plan_fiendish_tick(9, 3, &[2, 7, 99], &candidates)
+            super::plan_fiendish_tick(
+                9,
+                3,
+                &[2, 7, 99],
+                &candidates,
+                super::FIENDISH_SIMULTANEOUS_MAX
+            )
         );
         assert_eq!(
-            super::plan_fiendish_tick(10, 3, &[2, 7, 99], &candidates).selected,
+            super::plan_fiendish_tick(
+                10,
+                3,
+                &[2, 7, 99],
+                &candidates,
+                super::FIENDISH_SIMULTANEOUS_MAX
+            )
+            .selected,
             vec![2, 5, 4]
         );
         assert_eq!(plan.next_tick_micros, 9 + FIENDISH_RESPAWN_MICROS);
+    }
+
+    #[test]
+    fn tick_draws_each_candidate_once_and_none_for_a_full_population() {
+        use super::ForgeSpawnCandidate;
+        let candidates: Vec<_> = (1..=500)
+            .map(|spawn_identity| ForgeSpawnCandidate {
+                spawn_identity,
+                eligible: true,
+                alive: true,
+            })
+            .collect();
+        let draw = |id: u64| {
+            let mut bytes = [0; 32];
+            bytes[..8].copy_from_slice(&id.wrapping_mul(0x9E37_79B9_7F4A_7C15).to_be_bytes());
+            bytes
+        };
+        let mut draws = 0;
+        let plan = super::plan_with_draw(9, &[7], &candidates, 3, |id| {
+            draws += 1;
+            draw(id)
+        });
+        assert_eq!(draws, 499);
+        let mut expected: Vec<u64> = (1..=500).filter(|id| *id != 7).collect();
+        expected.sort_by_key(|id| (draw(*id), *id));
+        assert_eq!(plan.selected, [7, expected[0], expected[1]]);
+
+        draws = 0;
+        let full = super::plan_with_draw(9, &[7, 8, 9], &candidates, 3, |id| {
+            draws += 1;
+            draw(id)
+        });
+        assert_eq!((draws, full.selected), (0, vec![7, 8, 9]));
     }
 
     #[test]
@@ -245,12 +323,36 @@ mod tests {
             alive: true,
         }];
         assert_eq!(
-            super::plan_fiendish_tick(u64::MAX, 0, &[], &candidates).selected,
+            super::plan_fiendish_tick(
+                u64::MAX,
+                0,
+                &[],
+                &candidates,
+                super::FIENDISH_SIMULTANEOUS_MAX
+            )
+            .selected,
             [8]
         );
         assert_eq!(
-            super::plan_fiendish_tick(u64::MAX, 0, &[], &candidates).next_tick_micros,
+            super::plan_fiendish_tick(
+                u64::MAX,
+                0,
+                &[],
+                &candidates,
+                super::FIENDISH_SIMULTANEOUS_MAX
+            )
+            .next_tick_micros,
             u64::MAX
         );
     }
+}
+
+#[test]
+fn dated_overload_adds_half_base_xp_per_stack() {
+    assert_eq!(ForgeCreature::Fiendish.overload_experience(100), Some(850));
+    assert_eq!(
+        ForgeCreature::Influenced(3).overload_experience(101),
+        Some(252)
+    );
+    assert_eq!(ForgeCreature::Fiendish.overload_experience(i64::MAX), None);
 }

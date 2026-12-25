@@ -37,7 +37,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| Error::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
@@ -45,7 +46,7 @@ impl DurabilityRoot {
                     lock_admission_relations(&mut tx).await?;
                     lock_command(&mut tx, fence.character_id, request.cause).await?;
                     let result = state::replay(&mut tx, fence, &request, &binding).await;
-                    tx.commit(deadline).await?;
+                    tx.commit_read(deadline).await?;
                     Ok(result)
                 })
             })
@@ -80,7 +81,7 @@ impl DurabilityRoot {
         request: TaskBoardCommand,
         catalogue: Arc<TaskBoardCatalogue>,
         permit: Option<&SpellLanePermit>,
-        expansion_delivery: Option<String>,
+        expansion_delivery: Option<expansion::ExpansionDelivery>,
     ) -> Result<TaskBoardCommit, Error> {
         if (request.action == TaskBoardAction::GrantExpansion) != expansion_delivery.is_some() {
             return Err(Error::AuthorityRejected);
@@ -89,7 +90,13 @@ impl DurabilityRoot {
             return Err(Error::InvalidInput);
         }
         match (&request.action, request.cause) {
-            (_, QuestCause::SourceThink(_) | QuestCause::SourceStep(_)) => {
+            (
+                _,
+                QuestCause::SourceThink(_)
+                | QuestCause::SourceStep(_)
+                | QuestCause::MonsterStep(_)
+                | QuestCause::GroundAdd(_),
+            ) => {
                 return Err(Error::AuthorityRejected);
             }
             (TaskBoardAction::CreditKill { .. }, QuestCause::CreatureDeath(_)) => {}
@@ -122,13 +129,20 @@ impl DurabilityRoot {
             .map_err(|_| Error::AuthorityRejected)?;
         let node = node.clone();
         let mut context = permit;
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, permit| Box::pin(async move {
+        let pass = match prepared.pass {
+            Some(pass) => pass,
+            None => self.issue_semantic_pass_in_turn().await?.last(),
+        };
+        pass.run_with_context(&mut context, move |holder, deadline, permit| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
             lock_command(&mut tx, fence.character_id, request.cause).await?;
             match state::replay(&mut tx, fence, &request, &binding).await {
-                Ok(Some(previous)) => { tx.commit(deadline).await?; return Ok(Ok(previous)); }
+                Ok(Some(previous)) => {
+                    return Ok(super::super::db::commit_semantic_read(tx.into_inner(), deadline)
+                        .await.map(|()| previous).map_err(Error::TaskBoardReadFailed));
+                }
                 Ok(None) => {}
                 Err(error) => return Ok(Err(error)),
             }
@@ -141,8 +155,11 @@ impl DurabilityRoot {
                 return Ok(Err(Error::RespawnPending));
             }
             if let Some(delivery) = &expansion_delivery {
-                match expansion::replay(&mut tx, fence, delivery).await {
-                    Ok(Some(previous)) => { tx.commit(deadline).await?; return Ok(Ok(previous)); }
+                match expansion::replay(&mut tx, fence, &delivery.reference).await {
+                    Ok(Some(previous)) => {
+                        return Ok(super::super::db::commit_semantic_read(tx.into_inner(), deadline)
+                            .await.map(|()| previous).map_err(Error::TaskBoardReadFailed));
+                    }
                     Ok(None) => {}
                     Err(error) => return Ok(Err(error)),
                 }
@@ -178,12 +195,11 @@ impl DurabilityRoot {
             let applied = if inactive_kill {
                 Ok(TaskBoardEffects::default())
             } else {
-                let gold = super::fee::available_gold(&mut tx, fence, &catalogue).await?;
                 let has_vocation: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_build_state WHERE character_id=encode($1,'hex')::uuid AND vocation<>$2)")
                     .bind(fence.character_id.as_bytes().as_slice()).bind(super::super::character_build::NO_VOCATION)
                     .fetch_one(&mut **tx).await?;
                 let ctx = TaskBoardContext { level: view.level, now_unix_seconds: view.database_now,
-                    period: view.period, reset_day: view.daily_reset_day, creatures: &catalogue.creatures, available_gold: gold,
+                    period: view.period, reset_day: view.daily_reset_day, creatures: &catalogue.creatures,
                     reroll_tokens: view.reroll_tokens, has_vocation };
                 let seed: Vec<u8> = sqlx::query_scalar("SELECT uuid_send(game_character_uuid_v7())")
                     .fetch_one(&mut **tx).await?;
@@ -208,7 +224,7 @@ impl DurabilityRoot {
             state::update_tracks(&mut view);
             let changed = view.data != before.data || view.balances != before.balances
                 || effects.experience != 0 || !effects.consume_items.is_empty()
-                || !effects.grant_items.is_empty() || effects.gold_cost != 0
+                || !effects.grant_items.is_empty()
                 || effects.reroll_tokens_spent != 0 || effects.reroll_tokens_granted != 0;
             let changes = if changed {
                 let changes = state::plan_changes(&before, &mut view)?;
@@ -236,6 +252,9 @@ impl DurabilityRoot {
                 tx.commit(deadline).await?;
                 return Ok(Ok(outcome));
             }
+            // The Store service guards (4119) match rows by the top-level transaction id, so the
+            // delivery rows below must not be written inside the savepoint.
+            sqlx::query("RELEASE SAVEPOINT task_board_effects").execute(&mut **tx).await?;
             view.reroll_tokens = view.reroll_tokens.checked_sub(u64::from(effects.reroll_tokens_spent))
                 .and_then(|value| value.checked_add(u64::from(effects.reroll_tokens_granted)))
                 .ok_or(DurabilityError::InvalidStoredState)?;
@@ -253,9 +272,14 @@ impl DurabilityRoot {
             }
             let outcome = TaskBoardCommit { view, refusal: None, transition, replayed: false };
             if let Some(delivery) = &expansion_delivery {
-                expansion::record(&mut tx, fence, &request, delivery).await?;
+                expansion::record(&mut tx, fence, &request, &delivery.reference).await?;
             }
             state::record(&mut tx, fence, &request, &binding, &outcome, Some(&effects)).await?;
+            if let Some(store) = expansion_delivery.as_ref().and_then(|delivery| delivery.store.as_ref())
+                && super::super::store::services::settle_service(&mut tx, &recovery, store, true).await?.is_err()
+            {
+                return Ok(Err(Error::ConflictingOccurrence));
+            }
             super::achievements::award_completed_tasks(
                 &mut tx, fence.character_id, request.cause, &before.data, &outcome.view.data, &effects,
             ).await?;

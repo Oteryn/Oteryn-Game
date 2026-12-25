@@ -48,8 +48,7 @@ impl DurabilityRoot {
         })).await?
     }
 
-    /// HOUSE-1a backend pass. A VACANT anchor cannot open an auction; D1383's
-    /// qualified catalogue and runtime acceptance remain separate activation gates.
+    /// Fund a bid and open the auction atomically for a qualified vacant property.
     pub async fn house_bid<G: PremiumGateOwner>(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -62,7 +61,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| HouseOwnershipError::AuthorityRejected)?;
         let character = fence.character_id;
-        let account=self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
+        let account=self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             let text: String=sqlx::query_scalar("SELECT account_id::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
                 .bind(character.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
@@ -118,7 +117,8 @@ impl DurabilityRoot {
             .map_err(|_| HouseOwnershipError::AuthorityRejected)?;
         let auction = request.auction;
         let accounts = self
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -131,10 +131,15 @@ impl DurabilityRoot {
                 })
             })
             .await?;
+        if request.step > 0 {
+            return run(
+                self, None, &recovery, node, Work::Settle(request), &accounts, &BTreeSet::new(),
+            ).await;
+        }
         let captured = accounts.clone();
         let root = self.clone();
         let node = node.clone();
-        gate.with_premium_batch_gate(&accounts, move |statuses, tx| {
+        gate.with_house_auction_premium_gate(&accounts, move |statuses, tx| {
             Box::pin(async move {
                 if statuses.len() != captured.len() {
                     return Err(HouseOwnershipError::AuthorityRejected);
@@ -179,7 +184,8 @@ async fn run(
     let node = node.clone();
     let accounts = accounts.to_vec();
     let allowed = allowed.clone();
-    root.try_issue_semantic_pass()?
+    root.issue_semantic_pass_in_turn()
+        .await?
         .run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;

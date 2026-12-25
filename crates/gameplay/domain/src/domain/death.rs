@@ -34,11 +34,13 @@ pub fn calculate_death_build_loss<S: DeathBuildState>(
         families,
         experience_before,
         experience_lost,
-        |family, next| formula.required(before.vocation(), family, next),
+        |family, next| {
+            formula.stored_required(before.legacy_mana(), before.vocation(), family, next)
+        },
     )?;
     let mut skills = [(0, 0); 7];
     skills.copy_from_slice(&families[1..]);
-    S::from_death_families(before.vocation(), families[0], skills)
+    S::from_death_families(before.vocation(), families[0], skills, before.legacy_mana())
         .ok_or(DeathBuildLossError::InvalidBuild)
 }
 

@@ -50,6 +50,23 @@
     "carpet": false
   },
   {
+    "key": "oteryn:service.travel.appaloosa/thais",
+    "keyword": "transport",
+    "aliases": [
+      "thais"
+    ],
+    "price": 125,
+    "premium": false,
+    "x": 32449,
+    "y": 32226,
+    "floor": 7,
+    "postman": false,
+    "held": false,
+    "carpet": false,
+    "native_addition": true,
+    "world_change": "horse_station/stabled"
+  },
+  {
     "key": "oteryn:service.travel.brodrosch/cormaya",
     "keyword": "cormaya",
     "price": 160,
@@ -191,13 +208,13 @@
   {
     "key": "oteryn:service.travel.captain_bluebear/targuna",
     "keyword": "targuna",
-    "price": 110,
+    "price": 5000,
     "premium": false,
     "x": 31974,
     "y": 31893,
     "floor": 6,
-    "postman": true,
-    "held": true,
+    "postman": false,
+    "held": false,
     "carpet": false,
     "native_addition": true
   },
@@ -392,6 +409,19 @@
     "postman": true,
     "held": false,
     "carpet": false
+  },
+  {
+    "key": "oteryn:service.travel.captain_fearless/darashia",
+    "keyword": "darashia",
+    "price": 60,
+    "premium": false,
+    "x": 33289,
+    "y": 32481,
+    "floor": 6,
+    "postman": true,
+    "held": false,
+    "carpet": false,
+    "native_addition": true
   },
   {
     "key": "oteryn:service.travel.captain_fearless/edron",
@@ -699,6 +729,21 @@
     "carpet": false
   },
   {
+    "key": "oteryn:service.travel.captain_indigo/thais",
+    "keyword": "thais",
+    "aliases": ["passage", "sail"],
+    "price": 5000,
+    "premium": false,
+    "x": 32312,
+    "y": 32208,
+    "floor": 6,
+    "postman": false,
+    "held": false,
+    "carpet": false,
+    "crystal_callback": true,
+    "native_addition": true
+  },
+  {
     "key": "oteryn:service.travel.captain_jack/tibia",
     "keyword": "tibia",
     "price": 0,
@@ -743,14 +788,15 @@
     "key": "oteryn:service.travel.captain_max/yalahar",
     "keyword": "yalahar",
     "price": 400,
-    "premium": true,
+    "premium": false,
     "x": 32804,
     "y": 31270,
     "floor": 6,
-    "postman": true,
-    "held": true,
+    "postman": false,
+    "held": false,
     "carpet": false,
-    "native_addition": true
+    "native_addition": true,
+    "quest_gate": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/the_way_to_yalahar"
   },
   {
     "key": "oteryn:service.travel.captain_max_calassa/liberty_bay",
@@ -1110,7 +1156,7 @@
     "y": 32480,
     "floor": 6,
     "postman": true,
-    "held": true,
+    "held": false,
     "carpet": false
   },
   {
@@ -1122,7 +1168,7 @@
     "y": 31764,
     "floor": 6,
     "postman": true,
-    "held": true,
+    "held": false,
     "carpet": false
   },
   {
@@ -1134,7 +1180,7 @@
     "y": 32892,
     "floor": 6,
     "postman": true,
-    "held": true,
+    "held": false,
     "carpet": false
   },
   {
@@ -1146,7 +1192,7 @@
     "y": 32784,
     "floor": 6,
     "postman": true,
-    "held": true,
+    "held": false,
     "carpet": false
   },
   {
@@ -1175,7 +1221,7 @@
     "y": 32022,
     "floor": 6,
     "postman": true,
-    "held": true,
+    "held": false,
     "carpet": false
   },
   {
@@ -2564,10 +2610,9 @@
     "y": 31957,
     "floor": 15,
     "postman": true,
-    "held": true,
+    "held": false,
     "carpet": false,
     "world_changes": [
-      "awash",
       "steamship"
     ]
   },
@@ -2595,10 +2640,11 @@
     "y": 32036,
     "floor": 14,
     "postman": true,
-    "held": true,
+    "held": false,
     "carpet": false,
     "world_changes": [
-      "awash"
+      "awash",
+      "steamship"
     ]
   },
   {
@@ -2746,13 +2792,14 @@
     "key": "oteryn:service.travel.kendra_thais/nostalgia",
     "keyword": "nostalgia",
     "price": 180,
-    "premium": true,
+    "premium": false,
     "x": 33494,
     "y": 31059,
     "floor": 7,
     "postman": true,
-    "held": true,
-    "carpet": false
+    "held": false,
+    "carpet": false,
+    "world_changes": ["tibia_anniversary"]
   },
   {
     "key": "oteryn:service.travel.lorek/banuta",
@@ -3084,6 +3131,23 @@
     "postman": false,
     "held": false,
     "carpet": false
+  },
+  {
+    "key": "oteryn:service.travel.palomino/venore",
+    "keyword": "transport",
+    "aliases": [
+      "venore"
+    ],
+    "price": 125,
+    "premium": false,
+    "x": 32850,
+    "y": 32124,
+    "floor": 7,
+    "postman": false,
+    "held": false,
+    "carpet": false,
+    "native_addition": true,
+    "world_change": "horse_station/stabled"
   },
   {
     "key": "oteryn:service.travel.pemaret/edron",

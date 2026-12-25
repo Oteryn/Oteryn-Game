@@ -80,19 +80,24 @@ class NativeEntries(unittest.TestCase):
             )
 
     def test_task_board_entries_preserve_requirements_and_never_complete(self):
-        for slug, quest, level in [
-            ("falconer", "oteryn:quest.falconer_outfits_quest", 100),
-            ("feral-trappers", "oteryn:quest.feral_trappers_quest", 0),
-        ]:
-            bound = source.build_task_board(slug)["quests"][0]
-            self.assertEqual(bound["quest"], quest)
-            self.assertEqual(bound["admission"], {"minimum_level": level})
-            self.assertEqual(len(bound["stages"]), 1)
-            stage = bound["stages"][0]
-            self.assertFalse(stage["completes"])
-            self.assertEqual(stage["trigger"]["kind"], "task_board_use")
-            self.assertEqual(stage["trigger"]["usage"]["programme"], "weekly")
-            self.assertEqual(stage["trigger"]["usage"]["storage"][0]["set"], 1)
+        for slug, quest, level in [('falconer', 'oteryn:quest.falconer_outfits_quest', 100), ('feral-trappers', 'oteryn:quest.feral_trappers_quest', 0)]:
+            bound = source.build_task_board(slug)['quests'][0]
+            self.assertEqual(bound['quest'], quest)
+            self.assertEqual(bound['admission'], {'minimum_level':level})
+            self.assertEqual(len(bound['stages']), 2 if slug == 'feral-trappers' else 1)
+            stage = bound['stages'][0]
+            self.assertFalse(stage['completes'])
+            self.assertEqual(stage['trigger']['kind'], 'task_board_use')
+            self.assertEqual(stage['trigger']['usage']['programme'], 'weekly')
+            self.assertEqual(stage['trigger']['usage']['storage'][0]['set'], 1)
+            if slug == 'feral-trappers':
+                hunt = bound['stages'][1]
+                self.assertFalse(hunt['completes'])
+                self.assertEqual(hunt['trigger']['kind'], 'kill')
+                counter = hunt['trigger']['counter']
+                self.assertEqual(counter['creature'], 'oteryn:creature.crocodile')
+                self.assertEqual((counter['gate_value'], counter['maximum'],
+                                  counter['advance_gate_to']), (1, 25, 2))
 
     def test_dead_archer_entry_is_exact_and_cannot_complete_or_grant(self):
         document = source.build()
@@ -133,6 +138,19 @@ class NativeEntries(unittest.TestCase):
             stage["trigger"]["collection"]["items"],
             [{"item": "oteryn:item.tibia.i2969", "count": 1, "key_number": 5010}],
         )
+
+    def test_black_knight_villa_lock_records_progress_with_the_same_key(self):
+        binding = source.build_black_knight()
+        retained = json.loads(
+            (source.ROOT / "content/quests/authored-bindings/qmech-m01c-black-knight.json").read_text()
+        )
+        self.assertEqual(binding, retained)
+        quest = binding["quests"][0]
+        door = quest["stages"][1]["trigger"]["usage"]
+        self.assertEqual(door["key_number"], 5010)
+        self.assertEqual(door["storage"], [
+            {"track": quest["tracks"][0]["key"], "minimum": 1, "maximum": 1, "set": 2}
+        ])
 
     def test_grimvale_requires_five_harvested_blossoms_and_premium(self):
         quest = source.build_grimvale()["quests"][0]

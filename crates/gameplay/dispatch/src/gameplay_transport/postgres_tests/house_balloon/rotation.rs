@@ -18,6 +18,12 @@ pub(super) async fn scenario(
         _ => return Err("not rotation case".into()),
     };
     let old_custody = custody(h).await?;
+    let before_graph = if matches!(case, Case::Decoration(34278, _)) {
+        stock_cupboard(owner, admitted).await?;
+        Some(cupboard_graph(h).await?)
+    } else {
+        None
+    };
     let (next, query, _) = exchange(owner, admitted, 1, rotation::Request::Query(0)).await?;
     admitted = next;
     let rotation::Reply::Catalogue(catalogue) = query else {
@@ -156,6 +162,14 @@ pub(super) async fn scenario(
     assert_eq!(replay.disposition, UseDisposition::Committed);
     assert!(!replay.fresh);
     assert_eq!(item(h).await?, after);
+    if let Some((mut root, edges)) = before_graph {
+        root["definition_production_key"] = after["definition_production_key"].clone();
+        assert_eq!(
+            cupboard_graph(h).await?,
+            (root, edges),
+            "rotation and replay preserve the capacity, child edges and reclaim provenance"
+        );
+    }
     if matches!(case, Case::Decoration(2358, _)) {
         instance_receipts(owner, h, admitted).await?;
     }
@@ -185,10 +199,10 @@ async fn instance_receipts(
 ) -> TestResult {
     use super::super::item_mutation_receipt::{fail_recovery_read, recover, reserve};
     use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::command_write::with_lost_use_ack;
     use crate::gameplay_transport::item_rotate::{Target, execute};
     use crate::gameplay_transport::item_view::ItemKey;
     use oteryn_protocol_oteryn::{item_rotate, world_object};
-    use std::{future::Future, task::Poll};
     let request = rotation::Request::Rotate(rotation::Target::Item {
         item: id(71),
         expected_revision: 2,
@@ -198,27 +212,26 @@ async fn instance_receipts(
         admitted.game_session_id,
         CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
     );
-    let fence = admitted.item_fence;
     let before = super::scenario::receipts(h).await?;
     let commands = [(rotation::COMMAND, wire)];
-    tokio::time::timeout(std::time::Duration::from_secs(30), async {
-        let mut serving = std::pin::pin!(super::super::store_fixtures::serve(owner, &mut admitted, &commands));
-        let finished = std::future::poll_fn(|cx| match serving.as_mut().poll(cx) {
-            Poll::Ready(reply) => Poll::Ready(Some(reply)),
-            Poll::Pending if owner.states.command_ingress.pending_use_receipt(reference.game_session_id(), fence).is_none() => {
-                Poll::Ready(None)
-            }
-            Poll::Pending => Poll::Pending,
-        }).await;
-        if let Some(reply) = finished {
-            return Err(format!("House rotation ended before receipt binding: {reply:?}").into());
-        }
-        let (replies, committed) = crate::durability::with_stalled_commit_response(serving).await;
-        assert!(committed, "the actual rotation writer must commit");
-        assert!(replies?.is_empty(), "the original rotation must stay pending for receipt recovery");
-        Ok::<_, Box<dyn std::error::Error>>(())
-    }).await??;
-    assert_eq!(super::scenario::receipts(h).await?, before + 1);
+    let replies = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        with_lost_use_ack(super::super::store_fixtures::serve(
+            owner,
+            &mut admitted,
+            &commands,
+        )),
+    )
+    .await??;
+    assert_eq!(
+        super::scenario::receipts(h).await?,
+        before + 1,
+        "the actual rotation writer must commit"
+    );
+    assert!(
+        replies.is_empty(),
+        "the original rotation must stay pending for receipt recovery"
+    );
     fail_recovery_read(owner, &admitted, reference).await?;
     let (admitted, payload) = recover(owner, admitted, reference).await?;
     assert_eq!(
@@ -253,6 +266,62 @@ async fn instance_receipts(
         UseDisposition::Committed
     );
     Ok(())
+}
+
+async fn stock_cupboard(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    use crate::gameplay_transport::connection::UseCommand;
+    use crate::gameplay_transport::item_move::{LoopMove, LoopMoveResult, LoopTarget};
+    use crate::gameplay_transport::item_view::ItemKey;
+
+    let actor = admitted.runtime_actor.ok_or("House actor")?;
+    for (child, parent, command_id) in [(72, 71, 100), (73, 72, 101)] {
+        assert_eq!(
+            owner
+                .move_loop_item(
+                    actor,
+                    UseCommand {
+                        game_session_id: admitted.game_session_id,
+                        command_id,
+                        item_fence: admitted.item_fence,
+                    },
+                    LoopMove {
+                        item: ItemKey::Instance(id(child)),
+                        count: None,
+                        target: LoopTarget::Container(ItemKey::Instance(id(parent))),
+                        slot: None,
+                    },
+                )
+                .await,
+            LoopMoveResult::Committed
+        );
+    }
+    Ok(())
+}
+
+async fn cupboard_graph(h: &Harness) -> TestResult<(Value, Vec<Value>)> {
+    let root: Value = sqlx::query_scalar(
+        "SELECT to_jsonb(r) FROM game_house_container_roots r
+         WHERE item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(71).as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    let edges: Vec<Value> = sqlx::query_scalar(
+        "SELECT jsonb_build_object('edge',to_jsonb(n),'item',to_jsonb(i),'reclaim',to_jsonb(p))
+         FROM game_item_nested_entries n JOIN game_item_instances i USING(item_instance_id,world_id)
+         JOIN game_house_nested_reclaim_provenance p USING(item_instance_id,world_id)
+         WHERE n.item_instance_id IN (encode($1,'hex')::uuid,encode($2,'hex')::uuid)
+         ORDER BY n.item_instance_id",
+    )
+    .bind(id(72).as_slice())
+    .bind(id(73).as_slice())
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(edges.len(), 2);
+    Ok((root, edges))
 }
 
 async fn exchange(

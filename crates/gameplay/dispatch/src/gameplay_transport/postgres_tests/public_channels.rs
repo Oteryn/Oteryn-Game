@@ -11,6 +11,9 @@ use sqlx::Row;
 use std::{sync::Arc, time::Duration};
 use tokio::{io::AsyncWriteExt, sync::Mutex};
 
+#[path = "public_channels/world_spam_mute_relog.rs"]
+mod world_spam_mute_relog;
+
 #[test]
 fn public_channels_postgres_control_roles_help_mutation_replay_and_revocation() -> TestResult {
     let Some(admin) = fixture::configured_admin() else { return Ok(()); };
@@ -141,6 +144,35 @@ async fn command(owner: &ComposedFreshAdmission<'_, '_, '_>, admitted: &mut Admi
     result
 }
 
+/// A busy holder at the Help receipt read is waited for. A chat command is not parked, so
+/// giving up here ends the moderator's connection.
+async fn busy_holder_keeps_the_help_receipt(h: &Harness, owner: &ComposedFreshAdmission<'_, '_, '_>,
+    moderator: AdmittedSession, command_id: u64, intent: &ChatIntent) -> TestResult
+{
+    use crate::gameplay_transport::logout::{DURABILITY_RETRY_BARRIER, RetryBarrier};
+    h.root.await_ready().await?;
+    let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass()).map_err(debug)?;
+    let barrier = RetryBarrier::default();
+    let reply = tokio::time::timeout(Duration::from_secs(5), async {
+        let read = DURABILITY_RETRY_BARRIER.scope(
+            ("help_channel_receipt", std::cell::Cell::new(Some(barrier.clone()))),
+            owner.public_chat_preflight(moderator, command_id, intent),
+        );
+        tokio::pin!(read);
+        tokio::select! {
+            reply = &mut read => return Err::<_, Box<dyn std::error::Error>>(
+                format!("the receipt read gave up on a busy holder: {reply:?}").into()),
+            () = barrier.0.notified() => {}
+        }
+        drop(held);
+        barrier.1.notify_one();
+        Ok(read.await)
+    }).await??;
+    assert_eq!(reply, Some(Some(chat::ChatIntentResult { disposition: ChatDisposition::NotAllowed, wait_seconds: 0 })));
+    eprintln!("HELP_RECEIPT_BUSY_HOLDER_POSTGRES_COMPLETED");
+    Ok(())
+}
+
 fn help(text: impl Into<String>) -> ChatIntent { ChatIntent::Room { room: ChatRoom::Help, text:text.into() } }
 
 async fn scenario(h: &Harness) -> TestResult {
@@ -245,13 +277,8 @@ async fn scenario(h: &Harness) -> TestResult {
     runtime_cannot_issue_roles(h,moderator).await?;
     assert_eq!(issue_role(h,moderator,0,2,2,false,90).await?,1);
     assert!(issue_role(h,moderator,0,4,4,true,95).await.is_err());
-    let ring = crate::chat::relay::RelayKeyRing::new(vec![crate::chat::relay::RelayKey::new(1,0,[1;32])]).map_err(debug)?;
-    let relay = crate::gameplay_transport::chat_relay::ChatRelay::new(ring,id(WORLD),
-        h.root.chat_relay_connect_options().ok_or("relay endpoint")?).map_err(debug)?;
     let micros: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000000)::bigint")
         .fetch_one(&h.pool).await?;
-    let relay = Arc::new(relay);
-    owner.states.chat.install_relay(relay.clone());
     for (index,a) in admitted.iter_mut().enumerate() {
         let supported: &[u32] = if index==2 { &[6,7,80] } else { &[6,7,80,259] };
         a.continuity.selected_capabilities = SelectedCapabilities::select(
@@ -263,6 +290,50 @@ async fn scenario(h: &Harness) -> TestResult {
         owner.chat_admit(a.runtime_actor.ok_or("actor")?,a.game_session_id).await;
         owner.public_chat_admit(*a,ChatRoomSet::default()).await;
     }
+    command(
+        &owner,
+        &mut admitted[0],
+        &[(
+            ChatIntent::OpenRoom(ChatRoom::World),
+            ChatDisposition::ChatUnavailable,
+        )],
+        false,
+    )
+    .await?;
+
+    // The same checked loader used by the serving owner reads the World key file.
+    use std::os::unix::fs::DirBuilderExt;
+    let directory = std::env::temp_dir().join(format!("oteryn-world-relay-{}", std::process::id()));
+    std::fs::DirBuilder::new().mode(0o700).create(&directory)?;
+    let keys = directory.join("chat-relay.keys");
+    let configured: TestResult<_> = (|| {
+        use base64::Engine as _;
+        let owner = crate::secure_file::effective_uid();
+        let parent = crate::secure_file::open_state_directory(&directory, owner).map_err(debug)?;
+        let content = format!(
+            "1 0 {}\n",
+            base64::engine::general_purpose::STANDARD.encode([1; 32])
+        );
+        crate::secure_file::create_exclusive(&parent, "chat-relay.keys", None, content.as_bytes())
+            .map_err(debug)?;
+        crate::gameplay_transport::chat_relay::configured(
+            id(WORLD),
+            (h.root.chat_relay_connect_options(), h.root.slot_member()),
+            Some(&keys),
+        )
+        .ok_or_else(|| "configured World relay missing".into())
+    })();
+    std::fs::remove_dir_all(&directory)?;
+    let relay = Arc::new(configured?);
+    owner.states.chat.install_relay(relay.clone());
+    command(
+        &owner,
+        &mut admitted[0],
+        &[(ChatIntent::OpenRoom(ChatRoom::World), ChatDisposition::Ok)],
+        false,
+    )
+    .await?;
+
     assert!(owner.states.chat.public_room_list(admitted[0].game_session_id).contains(ChatRoom::Tutor));
     assert!(!owner.states.chat.public_room_list(admitted[0].game_session_id).contains(ChatRoom::Gamemaster));
     assert!(owner.states.chat.public_room_list(admitted[0].game_session_id).contains(ChatRoom::AdvertisingRookgaard));
@@ -362,6 +433,7 @@ async fn scenario(h: &Harness) -> TestResult {
         .bind(target.as_slice()).execute(&h.pool).await?;
     assert_eq!(owner.public_chat_preflight(admitted[0],902,&help(format!("!mute {target_name}"))).await,
         Some(Some(chat::ChatIntentResult {disposition:ChatDisposition::NotAllowed,wait_seconds:0})));
+    busy_holder_keeps_the_help_receipt(h,&owner,admitted[0],902,&help(format!("!mute {target_name}"))).await?;
     assert_eq!(sqlx::query_scalar::<_,i64>("SELECT speech_until_ms FROM game_chat_help_mutes WHERE character_id=encode($1,'hex')::uuid")
         .bind(target.as_slice()).fetch_one(&h.pool).await?,0);
     let pending_id = admitted[0].continuity.next_command_id;

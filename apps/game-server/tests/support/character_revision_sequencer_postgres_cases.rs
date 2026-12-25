@@ -137,6 +137,15 @@ fn fixture_result<T>(
     }
 }
 
+pub(crate) fn clone_database_name(name: &str, suffix: &str) -> String {
+    const PREFIX: &str = "crs_";
+    const POSTGRES_IDENTIFIER_BYTES: usize = 63;
+    // Reserve room for the entire per-clone suffix before adding the fixture tag.
+    let tag_bytes = POSTGRES_IDENTIFIER_BYTES - PREFIX.len() - 1 - suffix.len();
+    let tag = &name[..name.floor_char_boundary(tag_bytes)];
+    format!("{PREFIX}{tag}_{suffix}")
+}
+
 struct Database {
     admin_url: String,
     name: String,
@@ -145,16 +154,15 @@ struct Database {
 
 impl Database {
     async fn create(admin_url: String, name: &str) -> TestResult<Self> {
-        Self::create_from(admin_url, name, None).await
+        Self::create_from(admin_url, name, None, false).await
     }
 
     async fn create_from(
         admin_url: String,
         name: &str,
         template: Option<&str>,
+        before_type2_activation: bool,
     ) -> TestResult<Self> {
-        const PREFIX: &str = "crs_";
-        const POSTGRES_IDENTIFIER_BYTES: usize = 63;
         if !admin_url.starts_with("postgresql://oteryn_test_admin:")
             || !admin_url.rsplit_once('@').is_some_and(|(_, host)| {
                 host.strip_prefix("127.0.0.1:")
@@ -177,10 +185,7 @@ impl Database {
             oteryn_gameplay_durability::CANONICAL_POSTGRES_SERVER_VERSION_NUM,
             "canonical target is PostgreSQL 18.6"
         );
-        // Reserve room for the entire per-clone suffix before adding the fixture tag.
-        let tag_bytes = POSTGRES_IDENTIFIER_BYTES - PREFIX.len() - 1 - suffix.len();
-        let tag = &name[..name.floor_char_boundary(tag_bytes)];
-        let name = format!("{PREFIX}{tag}_{suffix}");
+        let name = clone_database_name(name, &suffix);
         let template = match template {
             Some(template) => template.to_owned(),
             // No tokio timer here: several suites run with paused tokio time, where a timer
@@ -205,10 +210,17 @@ impl Database {
                 .await?;
             admin.close().await?;
             let mut connection = sqlx::PgConnection::connect(&database.url).await?;
-            // The clone already has every migration; retain checksum/ledger validation.
-            oteryn_gameplay_durability::GAME_MIGRATOR
-                .run(&mut connection)
+            if before_type2_activation {
+                oteryn_gameplay_durability::migrate_before_type2_activation_for_test(
+                    &mut connection,
+                )
                 .await?;
+            } else {
+                // The clone already has every migration; retain checksum/ledger validation.
+                oteryn_gameplay_durability::GAME_MIGRATOR
+                    .run(&mut connection)
+                    .await?;
+            }
             Self::refresh_migration_seeds(&mut connection).await?;
             let public_connect: bool = sqlx::query_scalar(
                 "SELECT EXISTS(SELECT 1 FROM pg_database d, \
@@ -460,6 +472,23 @@ impl Harness {
         )
         .await
     }
+    #[allow(dead_code, reason = "used by the Postman transition case")]
+    pub(super) async fn create_before_type2_activation(
+        admin: String,
+        tag: &str,
+        initialized: bool,
+        seed_session: bool,
+    ) -> TestResult<Self> {
+        let database = Database::create_from(admin, tag, Some("template0"), true).await?;
+        Self::create_on_database(
+            database,
+            initialized,
+            seed_session,
+            CreationFixture::Historical,
+            "starter-1",
+        )
+        .await
+    }
     #[allow(
         dead_code,
         reason = "C19b native dispatch scenarios create a root under the new interpretation"
@@ -516,7 +545,7 @@ impl Harness {
         if admin != template.0.admin_url {
             return Err("migration template belongs to another PostgreSQL cluster".into());
         }
-        let database = Database::create_from(admin, tag, Some(&template.0.name)).await?;
+        let database = Database::create_from(admin, tag, Some(&template.0.name), false).await?;
         Self::create_on_database(
             database,
             false,

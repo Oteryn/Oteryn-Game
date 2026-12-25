@@ -62,7 +62,7 @@ fn srv6_hero_title_real_npc_final_report_atomic_and_replay() -> TestResult {
             assert_eq!(award.level_after,award.level_before);
             let mut tx=h.pool.begin().await?;
             sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
-            sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,5,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
+            sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,5,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid ON CONFLICT(character_id,track_key) DO UPDATE SET value=EXCLUDED.value,committed_character_revision=EXCLUDED.committed_character_revision")
                 .bind(id(41).as_slice()).bind(MISSION).bind(QUEST).execute(&mut *tx).await?;
             tx.commit().await?;
             owner.refresh_quest_session(admitted.game_session_id,false).await;

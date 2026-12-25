@@ -175,7 +175,7 @@ impl DurabilityRoot {
                     let state = timed::load_timed_state(&mut tx, &item)
                         .await
                         .map_err(as_storage)?;
-                    tx.commit(deadline).await?;
+                    tx.commit_read(deadline).await?;
                     Ok(Ok(state))
                 })
             })
@@ -198,9 +198,10 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
+                    super::db::lock_session_writers(&mut tx, session).await?;
                     match receipt(&mut tx, session, transaction, binding).await {
                         Ok(value) => {
-                            tx.commit(deadline).await?;
+                            tx.commit_read(deadline).await?;
                             Ok(Ok(value))
                         }
                         Err(TimedWriteError::Unavailable(error)) => Err(error),

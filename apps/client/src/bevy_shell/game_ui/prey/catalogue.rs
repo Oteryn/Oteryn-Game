@@ -68,7 +68,7 @@ pub(super) fn project(
                     Name::new(format!("prey.catalogue.{}", species.key)),
                     source::text(species.name, source::font(skin.font.clone(), false)),
                 ))
-                .insert(Pickable::default())
+                .try_insert(Pickable::default())
                 .observe(choose)
                 .id();
             commands.entity(root).add_child(opt);
@@ -84,7 +84,7 @@ pub(super) fn project(
                         Choice::Page(page),
                         source::text(caption, source::font(skin.font.clone(), false)),
                     ))
-                    .insert(Pickable::default())
+                    .try_insert(Pickable::default())
                     .observe(choose)
                     .id();
                 commands.entity(root).add_child(opt);

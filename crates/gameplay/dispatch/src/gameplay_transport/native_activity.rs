@@ -130,6 +130,17 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         let destination = attempt.destination.clone();
         let source_view = self.runtime_view(&source);
         let destination_view = self.runtime_view(&destination);
+        // Before the lanes and the slots, because the save of the list needs them.
+        let leavers: Vec<_> = attempt
+            .request
+            .participants
+            .iter()
+            .map(|participant| participant.source)
+            .collect();
+        let leaving = source_view
+            .leave_list(leavers, super::list_end::LEFT_WITHIN)
+            .await
+            .ok_or(Stage("finish_list_save"))?;
         // Shared-XP settlement acquires its lane before recipient revisions.
         // Both scope lanes must precede every participant slot here as well.
         let source_first = ScopeKey::new(source.scope, source.generation)
@@ -269,8 +280,11 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             }
         }
         #[cfg(test)]
-        if attempt.soulpit.is_some() && srx3_faults::take_after_soulpit_commit() {
-            return Err(Stage("soulpit_after_commit"));
+        if (attempt.soulpit.is_some() && srx3_faults::take_after_soulpit_commit())
+            || (attempt.request.activity_key == super::boss_activity::HERALD_BOSS
+                && srx3_faults::take_after_herald_commit())
+        {
+            return Err(Stage("source_after_commit"));
         }
         if attempt
             .boss_pad_prefix
@@ -412,6 +426,8 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 .await;
             connections.push((old, next));
         }
+        // The source sessions are over. A later error is tried again with an empty list.
+        leaving.released();
         if attempt.soulpit.is_some() && destination_view.rooms().gate_wire_position().is_some_and(|room|
             room.pinned_activity_source_room() == Some(crate::content::bosses::activity_template::PinnedActivitySourceRoom::Soulpit)) {
             destination_view.activate_soulpit_obelisk().await.map_err(|_| Stage("soulpit_obelisk"))?;
@@ -477,6 +493,18 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 .committed_entry(&mut runtime, now_us, elapsed_ms)
                 .map_err(|_| Stage("soul_war_committed_entry"))?;
         }
+        if attempt.request.activity_key == super::boss_activity::HERALD_BOSS {
+            // Scope handoff clears old party projections. Seed the new scope
+            // before the first player can deliver a lethal hit there.
+            let permit = if source_first {
+                &_second_lane
+            } else {
+                &_first_lane
+            };
+            Box::pin(destination_view.seed_herald_party_views(permit, &connections))
+                .await
+                .map_err(|()| NativeActivityError::Stage("herald_party_views"))?;
+        }
         let result = NativeActivityOutcome::Committed(NativeActivityCommit {
             handoff_id: attempt.request.handoff_id,
             deadline_unix_ms: attempt
@@ -488,6 +516,34 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         });
         attempt.outcome = Some(result.clone());
         Ok(result)
+    }
+
+    async fn seed_herald_party_views(
+        &self,
+        permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+        connections: &[(AdmittedSession, AdmittedSession)],
+    ) -> Result<(), ()> {
+        let mut runtime = self.runtime.lock().await;
+        let views = self
+            .root
+            .read_current_world_party_views(permit, self.character, self.holder, &runtime)
+            .await
+            .map_err(|_| ())?;
+        for (_, participant) in connections {
+            let character = participant.item_fence.ok_or(())?.character_id;
+            let view = views
+                .iter()
+                .find(|view| &view.character == character.as_bytes())
+                .ok_or(())?;
+            runtime
+                .project_world_party(
+                    participant.runtime_actor.ok_or(())?,
+                    participant.game_session_id,
+                    view.clone(),
+                )
+                .map_err(|_| ())?;
+        }
+        Ok(())
     }
 }
 
@@ -551,7 +607,7 @@ pub(super) fn boss_room_native_ready(
                     definition.boss_position.floor,
                 )
             && runtime.companion_snapshot(*actor).is_ok_and(|snapshot| {
-                snapshot.state.policy.definition_key == definition.boss_creature_key
+                runtime.activity_boss_ready(&snapshot, &definition.boss_creature_key)
             })
     })
 }
@@ -595,6 +651,16 @@ pub(in crate::gameplay_transport) mod srx3_faults {
     pub(in crate::gameplay_transport) fn stop_after_soulpit_commit_once() {
         AFTER_SOULPIT_COMMIT.set(true);
     }
+    thread_local! { static AFTER_HERALD_COMMIT: Cell<bool> = const { Cell::new(false) }; }
+
+    pub(in crate::gameplay_transport) fn stop_after_herald_commit_once() {
+        AFTER_HERALD_COMMIT.set(true);
+    }
+
+    pub(super) fn take_after_herald_commit() -> bool {
+        AFTER_HERALD_COMMIT.replace(false)
+    }
+
     pub(super) fn take_after_soulpit_commit() -> bool {
         AFTER_SOULPIT_COMMIT.replace(false)
     }

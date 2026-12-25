@@ -23,7 +23,21 @@ fn browse_field_postgres_seek_sees_items_beyond_map_stack_cut() -> TestResult {
 }
 
 #[test]
+fn browse_field_postgres_fresh_open_lists_physical_stack_lowest_first() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    run_case(Case::StackOrder)
+}
+
+#[test]
 fn browse_field_postgres_distant_open_walks_and_retries_with_floor_and_path_refusals() -> TestResult
 {
     run_case(Case::Autowalk)
+}
+
+#[test]
+fn browse_field_postgres_retries_cancelled_ground_overlay_read() -> TestResult {
+    run_case(Case::RetryGroundRead)
 }

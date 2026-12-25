@@ -3,21 +3,39 @@ use super::classic_quests_fixtures::{install, progress, talk};
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1};
+use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
-    FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
+    ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority, ResumeAttempt, UseCommand,
 };
-use oteryn_gameplay_quests::quest::{dark_trails as quest, world_callbacks::Position};
+use crate::gameplay_transport::quest_log::QuestLogLines;
+use oteryn_gameplay_quests::quest::{
+    dark_trails as quest,
+    log::{
+        QuestJournal, QuestLogCatalogue, QuestLogContent, QuestLogKind, QuestLogMission,
+        QuestLogQuest,
+    },
+    world_callbacks::Position,
+};
 use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
+use oteryn_protocol_oteryn::zones_nologout::{CAPABILITY_ZONES_NOLOGOUT_V1, ServerMessage};
 
 #[test]
 fn dark_trails_npc_flow_commits_once_and_fences_conversation_topics() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("dark-trails-npc", scenario)
+    super::kill_reward_e2e_fixtures::scenario_thread::run("dark-trails-npc", || scenario(false))
 }
 
-fn scenario() -> TestResult {
+#[test]
+fn dark_trails_lost_ack_recovers_before_resume_admission() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("dark-trails-resume", || scenario(true))
+}
+
+fn scenario(reconnect: bool) -> TestResult {
     let trigger = Position {
         x: 33294,
         y: 31677,
@@ -32,7 +50,14 @@ fn scenario() -> TestResult {
     run(async |admin| {
         let h = Harness::create_with_admission_seed(admin, "quest_world_callbacks", false, false)
             .await?;
-        prepare_current_session(&h).await?;
+        let recovery = if reconnect {
+            let recovery = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
+            super::house_transfer_fixtures::prepare_owned_session(&h).await?;
+            Some(recovery)
+        } else {
+            prepare_current_session(&h).await?;
+            None
+        };
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -87,15 +112,46 @@ fn scenario() -> TestResult {
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let mut owner = deps.owner(&h, &authority);
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+        }
         owner.active_generation = Some(generation);
         owner.movement_cells = (&cells).into();
-        owner.quest_catalogue = Some(std::sync::Arc::new(
-            oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
-                .map_err(debug)?
-                .catalogue()
-                .clone(),
-        ));
+        let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(debug)?;
+        let mission01 = format!("{}mission01", quest::TRACK_PREFIX);
+        let mission02 = format!("{}mission02", quest::TRACK_PREFIX);
+        let journal = QuestLogCatalogue::new(
+            lowered.catalogue(),
+            vec![QuestLogQuest {
+                key: quest::QUEST.into(),
+                title: "Dark Trails".into(),
+                kind: QuestLogKind::Storyline,
+                shown_in_quest_log: true,
+                start: Some((mission01.clone(), 1)),
+                hide_when_completed: false,
+                missions: [("Assistance", &mission01), ("Investigation", &mission02)]
+                    .into_iter()
+                    .map(|(name, track)| QuestLogMission {
+                        name: name.into(),
+                        track: track.clone(),
+                        start_value: 1,
+                        end_value: 2,
+                        journal: QuestJournal::None,
+                    })
+                    .collect(),
+            }],
+        )
+        .map_err(debug)?;
+        owner.quest_log_content = QuestLogLines::new(QuestLogContent::new(journal, vec![]));
+        owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
         let mut admitted = deps.admitted;
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[16, CAPABILITY_ZONES_NOLOGOUT_V1],
+        )
+        .ok_or("quest notice capabilities")?;
+        assert!(owner.server_messages_joined(admitted));
         admitted.first_entry = FirstEntryOutcome::Positioned;
         let fence = owner
             .current_quest_fence(admitted.game_session_id)
@@ -197,10 +253,15 @@ fn scenario() -> TestResult {
             )
             .await;
         assert_eq!(refused.disposition, NpcIntentDisposition::Rejected);
+        let original = if reconnect {
+            admitted.continuity.next_command_id
+        } else {
+            3010
+        };
         owner
             .states
             .npc_conversations
-            .fixture_interrupt_quest_dialogue_commit(admitted.game_session_id, 3010)?;
+            .fixture_interrupt_quest_dialogue_commit(admitted.game_session_id, original)?;
         let fence = owner
             .current_quest_fence(admitted.game_session_id)
             .await
@@ -208,7 +269,7 @@ fn scenario() -> TestResult {
             .ok_or("fence")?;
         let command = UseCommand {
             game_session_id: admitted.game_session_id,
-            command_id: 3010,
+            command_id: original,
             item_fence: Some(fence.item_fence()),
         };
         owner.clock_origin = owner
@@ -216,6 +277,27 @@ fn scenario() -> TestResult {
             .checked_sub(std::time::Duration::from_secs(2))
             .ok_or("clock")?;
         let actor = admitted.runtime_actor.ok_or("actor")?;
+        let ingress = &owner.states.command_ingress;
+        let command_stream = if reconnect {
+            use crate::gameplay_transport::session_ingress::{CommandAction, SessionCommandStream};
+            ingress.admit(admitted.game_session_id);
+            let mut stream =
+                SessionCommandStream::open(Some(ingress), &admitted).ok_or("original stream")?;
+            assert!(matches!(
+                stream
+                    .begin(
+                        original,
+                        admitted.continuity.connection_generation,
+                        admitted.continuity.server_sequence,
+                        false
+                    )
+                    .map_err(debug)?,
+                CommandAction::Execute
+            ));
+            Some(stream)
+        } else {
+            None
+        };
         let lost = owner
             .npc_talk(
                 actor,
@@ -227,6 +309,45 @@ fn scenario() -> TestResult {
             )
             .await;
         assert!(lost.unknown && lost.conversation.is_none());
+        drop(command_stream);
+        assert!(owner.take_server_notice(admitted).is_none());
+        if reconnect {
+            owner.server_messages_left(admitted);
+            assert_eq!(
+                owner
+                    .lose_control(admitted, std::time::Duration::ZERO, None)
+                    .await,
+                ControlLossResult::Recorded
+            );
+            let token = super::house_transfer_fixtures::RecoverySource::token(2)?;
+            let resumed = owner
+                .resume(ResumeAttempt {
+                    game_session_id: admitted.game_session_id,
+                    recovery_material: token.as_bytes(),
+                    transport: crate::foundation::AuthenticatedTransportRefV1::decode(&[2; 16])
+                        .map_err(debug)?,
+                    last_applied_server_sequence: admitted.continuity.server_sequence,
+                    supported_capabilities: admitted.continuity.selected_capabilities.as_slice(),
+                })
+                .await
+                .map_err(debug)?;
+            assert_eq!(resumed.continuity.connection_generation, 2);
+            assert_eq!(resumed.continuity.next_command_id, original + 1);
+            assert!(owner.server_messages_joined(resumed));
+            assert_eq!(
+                owner
+                    .take_server_notice(resumed)
+                    .map(|notice| notice.message),
+                Some(ServerMessage::Advance(
+                    "Your questlog has been updated.".into()
+                ))
+            );
+            assert!(owner.take_server_notice(resumed).is_none());
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         assert!(
             owner
                 .resume_npc_bank(
@@ -251,7 +372,20 @@ fn scenario() -> TestResult {
             book.replies["ezebeth-start"].lines
         );
         assert!(owner.resume_npc_bank(actor, command).await.is_none());
-        let mission01 = format!("{}mission01", quest::TRACK_PREFIX);
+        // Model a compatible rollout by retaining an earlier quest pin while the
+        // Character progression, writer and journal all use the active content revision.
+        let mut save = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role = replica")
+            .execute(&mut *save)
+            .await?;
+        let character = fence.character_id.as_bytes().as_slice();
+        let state = sqlx::query("UPDATE game_character_quest_states SET pinned_content_revision='content-main-era' WHERE quest_key=$1 AND character_id=encode($2,'hex')::uuid")
+            .bind(quest::QUEST).bind(character).execute(&mut *save).await?;
+        let receipt = sqlx::query("UPDATE game_character_quest_receipts SET pinned_content_revision='content-main-era' WHERE quest_key=$1 AND character_id=encode($2,'hex')::uuid")
+            .bind(quest::QUEST).bind(character).execute(&mut *save).await?;
+        assert_eq!(state.rows_affected(), 1);
+        assert_eq!(receipt.rows_affected(), 1);
+        save.commit().await?;
         assert_eq!(
             progress(&owner, &admitted, &authority, &mission01).await?,
             1
@@ -270,19 +404,19 @@ fn scenario() -> TestResult {
             2
         );
         assert_eq!(
-            progress(
-                &owner,
-                &admitted,
-                &authority,
-                &format!("{}mission02", quest::TRACK_PREFIX)
-            )
-            .await?,
+            progress(&owner, &admitted, &authority, &mission02).await?,
             1
         );
         talk(&mut owner, &admitted, beggar, 3016, "yes").await?;
         let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE transition_key LIKE 'oteryn:quest-transition/dark-trails/%'")
             .fetch_one(&h.pool).await?;
         assert_eq!(count, 2, "exactly the two source mutations");
+        let retained_pin: String = sqlx::query_scalar(
+            "SELECT pinned_content_revision FROM game_character_quest_receipts WHERE transition_key=$1",
+        )
+        .bind(quest::transition_key("beggar-report"))
+        .fetch_one(&h.pool).await?;
+        assert_eq!(retained_pin, "content-main-era");
         // The second adapter uses the same caller, with a separate context.
         talk(&mut owner, &admitted, rapanaio, 3020, "hi").await?;
         talk(&mut owner, &admitted, rapanaio, 3021, "yes").await?;

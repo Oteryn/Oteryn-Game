@@ -1,0 +1,71 @@
+{
+  "quest": "oteryn:quest.the_first_dragon_quest",
+  "rules": [
+    {
+      "creature": "oteryn:creature.dragon",
+      "define_transition": true,
+      "effects": [
+        {
+          "add": 1,
+          "default": -1,
+          "from": {
+            "kind": "lt",
+            "value": 200
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/dragon_counter"
+        },
+        {
+          "add": 0,
+          "default": 0,
+          "from": {
+            "kind": "eq",
+            "value": 1
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/questline"
+        }
+      ],
+      "epoch_tracks": [
+        "oteryn:quest-progress/quest/u11_02/the_first_dragon/questline"
+      ],
+      "room": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/creaturescripts_kill_dragon.lua:1-13"
+      ],
+      "top_damage_party": true,
+      "transition": "oteryn:quest-transition/first-dragon/power"
+    },
+    {
+      "creature": "oteryn:creature.the_first_dragon",
+      "define_transition": true,
+      "effects": [
+        {
+          "default": -1,
+          "from": {
+            "kind": "any"
+          },
+          "raise_to": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/feathers"
+        }
+      ],
+      "reward_destination": {
+        "floor": -13,
+        "x": 33617,
+        "y": 31020
+      },
+      "room": [
+        33603,
+        31009,
+        33631,
+        31037,
+        -14
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/creaturescripts_death_first_dragon.lua:21-30"
+      ],
+      "transition": "oteryn:quest-transition/first-dragon/source-victory"
+    }
+  ],
+  "runtime_enabled": true,
+  "schema": 1,
+  "tracks": []
+}

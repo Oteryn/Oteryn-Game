@@ -55,11 +55,18 @@ pub(in crate::gameplay_transport) enum HouseJoinStage {
 }
 
 #[derive(Default)]
+struct EntryRefusal {
+    cause: Option<(&'static str, String)>,
+    primary: bool,
+}
+
+#[derive(Default)]
 pub(in crate::gameplay_transport) struct JoinRecovery {
     pub(super) fast_acceptance:
         std::sync::Mutex<Option<super::fast_reconnect_exchange::AcceptanceReplay>>,
     fresh_selection: std::sync::Mutex<Option<SelectedCapabilities>>,
     pending: std::sync::Mutex<Option<Box<UnpublishedJoin>>>,
+    entry_refusal: std::sync::Mutex<EntryRefusal>,
     holder_preference: std::sync::Mutex<Option<crate::durability::ForegroundDemand>>,
     published: std::sync::atomic::AtomicBool,
     failed: std::sync::atomic::AtomicBool,
@@ -88,6 +95,35 @@ impl JoinRecovery {
     pub(in crate::gameplay_transport) fn published(&self) -> bool {
         self.published.load(std::sync::atomic::Ordering::Relaxed)
     }
+}
+
+pub(in crate::gameplay_transport) fn retain_entry_refusal(
+    stage: &'static str,
+    cause: impl std::fmt::Display,
+) {
+    let _ = JOIN_RECOVERY.try_with(|join| {
+        if let Ok(mut refusal) = join.entry_refusal.lock()
+            && !refusal.primary
+        {
+            refusal.cause = Some((stage, cause.to_string()));
+        }
+    });
+}
+
+// Later participants can fail because first entry already left no playable actor.
+pub(in crate::gameplay_transport) fn retain_primary_entry_refusal() {
+    let _ = JOIN_RECOVERY.try_with(|join| {
+        if let Ok(mut refusal) = join.entry_refusal.lock() {
+            refusal.primary = refusal.cause.is_some();
+        }
+    });
+}
+
+pub(super) fn take_entry_refusal() -> Option<(&'static str, String)> {
+    JOIN_RECOVERY
+        .try_with(|join| std::mem::take(&mut *join.entry_refusal.lock().ok()?).cause)
+        .ok()
+        .flatten()
 }
 
 /// Keep the connection's foreground preference until its initial snapshot is published.

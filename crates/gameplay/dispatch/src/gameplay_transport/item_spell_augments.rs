@@ -115,16 +115,28 @@ pub(super) fn cooldown(
     Ok(())
 }
 
+pub(super) fn world_event_leech(runtime: &crate::foundation::ChannelRuntimeV1) -> (u16, u16) {
+    if runtime.world_event_leech_active(super::npc_trade_command::unix_ms_now()) {
+        (300, 100)
+    } else {
+        (0, 0)
+    }
+}
+
 pub(super) fn leech(
     owned: &OwnedCastFacts,
     spell: &SpellDefinition,
     before: &PlayerSpellState,
     now: SemanticTimeMicros,
+    world: (u16, u16),
 ) -> (u32, u32) {
     // Equipment leeches on ordinary damage spells
     // even when this spell has no spell-specific leech augment.
     let base = before.equipped_offence();
-    let mut rates = (u32::from(base.life_leech), u32::from(base.mana_leech));
+    let mut rates = (
+        u32::from(base.life_leech) + u32::from(world.0),
+        u32::from(base.mana_leech) + u32::from(world.1),
+    );
     if let Some(effects) = owned.current_wheel_effects(now.get()) {
         rates.0 = rates
             .0
@@ -518,7 +530,7 @@ mod tests {
                 next.cooldowns.groups, groups,
                 "gem reduces the individual timer only"
             );
-            assert_eq!(leech(&owned, &spell, &next, now), rates);
+            assert_eq!(leech(&owned, &spell, &next, now, (0, 0)), rates);
             assert_eq!(
                 anchor.cooldown_deadlines,
                 next.cooldowns.canonical_deadlines()

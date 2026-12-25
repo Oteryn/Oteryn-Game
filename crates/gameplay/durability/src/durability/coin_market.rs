@@ -52,6 +52,8 @@ impl Identity {
 pub struct Pending {
     pub operation: String,
     pub request: PlatformRequest,
+    reservation_attempt: Option<String>,
+    refund_due: bool,
 }
 impl DurabilityRoot {
     pub fn coin_owner(
@@ -84,7 +86,7 @@ impl CoinOwner {
         let node = self.node.clone();
         let fence = self.fence;
         let world = self.world;
-        self.root.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move{
+        self.root.issue_semantic_pass_in_turn().await?.run(move |holder,deadline|Box::pin(async move{
    let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;lock_admission_relations(&mut tx).await?;
    let identity=if let Some(fence)=fence {
     let account=assert_session_fence(&mut tx,&fence,&node).await?.map_err(|_|invalid())?;
@@ -108,11 +110,56 @@ impl CoinOwner {
         self.run(move |tx, id| Box::pin(async move { prepare::execute(tx, id, request).await }))
             .await
     }
-    pub async fn pending(&self) -> Result<Vec<Pending>> {
-        self.run(|tx,id|Box::pin(async move{
-  let rows=sqlx::query("SELECT operation_id::text,kind,account_id::text,seller::text,buyer::text,reservation_id::text,amount,price FROM game_coin_operations WHERE world_id=$1::uuid AND phase=0 AND next_attempt<=clock_timestamp() ORDER BY created_at,operation_id LIMIT 8").bind(&id.world).fetch_all(tx).await?;
-  rows.into_iter().map(|r|pending_of(&r)).collect()
- })).await
+    pub async fn pending(&self) -> Result<Option<Pending>> {
+        let pending = self.run(|tx, id| {
+            Box::pin(async move {
+                let row = sqlx::query(
+                    "SELECT operation_id::text,kind,account_id::text,seller::text,buyer::text,
+                        reservation_id::text,amount,price,phase
+                   FROM game_coin_operations
+                  WHERE world_id=$1::uuid AND next_attempt<=clock_timestamp()
+                    AND (phase=0 OR (phase=2 AND kind='reserve' AND held_gold>0))
+                  ORDER BY next_attempt,created_at,game_coin_operations.operation_id LIMIT 1",
+                )
+                .bind(&id.world)
+                .fetch_optional(&mut *tx)
+                .await?;
+                let Some(row) = row else {
+                    return Ok(None);
+                };
+                let mut pending = pending_of(&row)?;
+                // Every attempt moves behind work already due, even if the worker
+                // crashes or committing the receipt (or local refund) fails.
+                pending.reservation_attempt = sqlx::query_scalar(
+                    "WITH attempt AS (SELECT CASE WHEN $2 THEN game_character_uuid_v7() END AS token)
+                     UPDATE game_coin_operations
+                        SET next_attempt=clock_timestamp()+interval '10 seconds',
+                            attempts=attempts+CASE WHEN phase=0 THEN 1 ELSE 0 END,
+                            reservation_attempts=CASE
+                                WHEN token IS NULL THEN reservation_attempts
+                                WHEN reservation_attempts IS NOT NULL THEN array_append(reservation_attempts, token) END
+                       FROM attempt WHERE operation_id=$1::uuid RETURNING token::text",
+                )
+                .bind(&pending.operation)
+                .bind(!pending.refund_due && matches!(pending.request, PlatformRequest::Reserve { .. }))
+                .fetch_one(tx)
+                .await?;
+                Ok(Some(pending))
+            })
+        }).await?;
+        match pending {
+            Some(p) if p.refund_due => {
+                self.refund_fee(p.operation).await?;
+                Ok(None)
+            }
+            other => Ok(other),
+        }
+    }
+    async fn refund_fee(&self, operation: String) -> Result<()> {
+        self.run(move |tx, id| {
+            Box::pin(async move { finish::refund_fee(tx, &id.world, &operation).await })
+        })
+        .await
     }
     pub async fn finish(&self, operation: String, proof: ReceiptProof) -> Result<()> {
         self.run(move |tx, id| {
@@ -120,11 +167,89 @@ impl CoinOwner {
         })
         .await
     }
-    pub async fn failure(&self, operation: String, code: String) -> Result<()> {
-        self.run(move |tx,id|Box::pin(async move{
-  if code.len()>64{return Err(invalid());}
-  sqlx::query("UPDATE game_coin_operations SET last_error=$3,next_attempt=clock_timestamp()+interval '5 seconds' WHERE operation_id=$1::uuid AND world_id=$2::uuid AND phase=0").bind(operation).bind(id.world).bind(code).execute(tx).await?;Ok(())
- })).await
+    /// A decoded Platform reply: it answered this attempt and committed nothing.
+    pub async fn failure(&self, pending: Pending, code: String) -> Result<()> {
+        self.record_failure(pending, code, true).await
+    }
+    /// No decoded reply: the attempt may still commit, so only a receipt can end it.
+    pub async fn unacknowledged(&self, pending: Pending) -> Result<()> {
+        self.record_failure(pending, "unavailable".into(), false)
+            .await
+    }
+    async fn record_failure(&self, pending: Pending, code: String, decoded: bool) -> Result<()> {
+        let refund = self
+            .run(move |tx, id| {
+                Box::pin(async move {
+                    if code.len() > 64 {
+                        return Err(invalid());
+                    }
+                    // No decoded refusal commits a mutation; only 409/422 are final.
+                    // A decoded 503 retires its attempt but keeps the intent retrying.
+                    let refused = matches!(
+                        code.as_str(),
+                        "insufficient_transferable"
+                            | "account_inactive"
+                            | "transfer_blocked"
+                            | "unknown_account"
+                            | "idempotency_conflict"
+                            | "invalid"
+                    );
+                    // Only the responding attempt can be retired. A transport failure
+                    // permanently requires an exact receipt, even across worker restarts.
+                    let row = sqlx::query(
+                        "UPDATE game_coin_operations
+                        SET last_error=$3, next_attempt=clock_timestamp()+interval '5 seconds',
+                            reservation_attempts=CASE
+                              WHEN $4::uuid IS NULL THEN reservation_attempts
+                              WHEN $5 THEN array_remove(reservation_attempts,$4::uuid) END
+                      WHERE operation_id=$1::uuid AND world_id=$2::uuid AND phase=0
+                        AND ($4::uuid IS NULL OR reservation_attempts IS NULL
+                             OR $4::uuid=ANY(reservation_attempts))
+                      RETURNING kind, cardinality(reservation_attempts)=0 AS idle",
+                    )
+                    .bind(&pending.operation)
+                    .bind(&id.world)
+                    .bind(code)
+                    .bind(&pending.reservation_attempt)
+                    .bind(decoded)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    let Some(row) = row else {
+                        return Ok(None);
+                    };
+                    if !refused
+                        || pending.reservation_attempt.is_none()
+                        || row.try_get::<Option<bool>, _>("idle")? != Some(true)
+                    {
+                        return Ok(None);
+                    }
+                    let sell = row.try_get::<&str, _>("kind")? == "reserve";
+                    sqlx::query(
+                        "UPDATE game_coin_operations SET phase=$2 WHERE operation_id=$1::uuid",
+                    )
+                    .bind(&pending.operation)
+                    .bind(if sell { 2_i16 } else { 1_i16 })
+                    .execute(&mut *tx)
+                    .await?;
+                    if sell {
+                        sqlx::query(
+                            "UPDATE game_coin_market_offers SET state=3,remaining=0
+                                  WHERE offer_id=$1::uuid AND state=0",
+                        )
+                        .bind(&pending.operation)
+                        .execute(tx)
+                        .await?;
+                    }
+                    Ok(sell.then_some(pending.operation))
+                })
+            })
+            .await?;
+        // Commit the refusal before attempting the credit. A full bank or crash
+        // leaves only a local fee refund due, never another Platform reservation.
+        if let Some(operation) = refund {
+            self.refund_fee(operation).await?;
+        }
+        Ok(())
     }
     pub async fn tick(&self) -> Result<()> {
         self.run(|tx, id| Box::pin(async move { jobs::tick(tx, &id.world).await }))
@@ -150,8 +275,18 @@ impl CoinOwner {
   let receipt=r.try_get::<Option<String>,_>("canonical_receipt")?.map(|s|serde_json::from_str::<Value>(&s).map_err(|_|invalid())).transpose()?;
   let viewer=id.account()?.to_owned();
   let receipt=receipt.map(|value|public_receipt(value,&viewer));
-  Ok(json!({"result":"ok","operation":r.try_get::<String,_>("operation_id")?,"kind":r.try_get::<String,_>("kind")?,"amount":r.try_get::<i64,_>("amount")?,"price":r.try_get::<i64,_>("price")?,"pending":r.try_get::<i16,_>("phase")?!=1,"error":r.try_get::<String,_>("last_error")?,"receipt":receipt}))
+  let phase=r.try_get::<i16,_>("phase")?;let error=r.try_get::<String,_>("last_error")?;
+  Ok(json!({"result":settled_result(phase,&error),"operation":r.try_get::<String,_>("operation_id")?,"kind":r.try_get::<String,_>("kind")?,"amount":r.try_get::<i64,_>("amount")?,"price":r.try_get::<i64,_>("price")?,"pending":phase!=1,"error":error,"receipt":receipt}))
  })).await
+    }
+}
+/// The reply result of an operation: one that a final Platform refusal closed reports
+/// that refusal, so the client does not show it as confirmed.
+fn settled_result(phase: i16, error: &str) -> &str {
+    if phase == 1 && !error.is_empty() {
+        error
+    } else {
+        "ok"
     }
 }
 fn pending_of(r: &sqlx::postgres::PgRow) -> Result<Pending> {
@@ -184,7 +319,12 @@ fn pending_of(r: &sqlx::postgres::PgRow) -> Result<Pending> {
         },
         _ => return Err(invalid()),
     };
-    Ok(Pending { operation, request })
+    Ok(Pending {
+        operation,
+        request,
+        reservation_attempt: None,
+        refund_due: r.try_get::<i16, _>("phase")? == 2,
+    })
 }
 fn uuid(bytes: &[u8]) -> Result<String> {
     if bytes.len() != 16 {
@@ -258,7 +398,7 @@ async fn view_page(tx: &mut PgConnection, id: Identity, own: bool, page: i64) ->
     let rows=rows.iter().take(100).map(|r|Ok(json!({"offer":r.try_get::<String,_>("offer_id")?,"name":r.try_get::<String,_>("name")?,"side":if r.try_get::<i16,_>("side")?==1{"buy"}else{"sell"},"amount":r.try_get::<i64,_>("amount")?,"remaining":r.try_get::<i64,_>("remaining")?,"price":r.try_get::<i64,_>("price")?,"state":r.try_get::<i16,_>("state")?,"expires":r.try_get::<i64,_>("expires")?}))).collect::<Result<Vec<_>>>()?;
     let mut recent = Vec::new();
     if own {
-        for r in sqlx::query("SELECT operation_id::text,kind,amount,phase,last_error FROM game_coin_operations WHERE account_id=$1::uuid AND world_id=$2::uuid ORDER BY created_at DESC,operation_id DESC LIMIT 100").bind(id.account()?).bind(&id.world).fetch_all(&mut *tx).await?{recent.push(json!({"operation":r.try_get::<String,_>("operation_id")?,"kind":r.try_get::<String,_>("kind")?,"amount":r.try_get::<i64,_>("amount")?,"pending":r.try_get::<i16,_>("phase")?!=1,"error":r.try_get::<String,_>("last_error")?}));}
+        for r in sqlx::query("SELECT operation_id::text,kind,amount,phase,last_error FROM game_coin_operations WHERE account_id=$1::uuid AND world_id=$2::uuid ORDER BY created_at DESC,game_coin_operations.operation_id DESC LIMIT 100").bind(id.account()?).bind(&id.world).fetch_all(&mut *tx).await?{recent.push(json!({"operation":r.try_get::<String,_>("operation_id")?,"kind":r.try_get::<String,_>("kind")?,"amount":r.try_get::<i64,_>("amount")?,"pending":r.try_get::<i16,_>("phase")?!=1,"error":r.try_get::<String,_>("last_error")?}));}
     }
     Ok(json!({"result":"ok","offers":rows,"next_offer_cursor":next,"recent_operations":recent}))
 }

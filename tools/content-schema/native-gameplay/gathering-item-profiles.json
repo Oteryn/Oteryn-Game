@@ -63,11 +63,11 @@
       "inputs": [
         {
           "path": "content/items/definitions/items-33000-33499.json",
-          "sha256": "f637ed128df792197eec9de1ffca7985ed2021865ba74784a8ed816575cb8e3d"
+          "sha256": "9cc8f2fe8ae9e80606fe11f996b46a065aa4f379220fd01282700c17f8ddaa65"
         },
         {
           "path": "imports/tibiawiki/facts/items-stats.json",
-          "sha256": "2f1ab4dc56b5ad26ba89e8da69b544fc8606b49e3d86e3047ae3cb9032840eee"
+          "sha256": "7d49f94e6834c9fb958f3606a700e80cc103385b4497c6ddacbf8d3c8d029c38"
         }
       ]
     }

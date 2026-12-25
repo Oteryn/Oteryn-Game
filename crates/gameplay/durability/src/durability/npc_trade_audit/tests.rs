@@ -60,6 +60,7 @@ fn burn(
 ) -> OneItemNpcTradeLineV1 {
     OneItemNpcTradeLineV1 {
         source_equipment_slot: None,
+        source_parent_item_instance_id: None,
         kind,
         before: Some(state(item, definition.clone(), before)),
         after: Some(state(item, definition, after)),
@@ -76,6 +77,7 @@ fn mint_line(
 ) -> OneItemNpcTradeLineV1 {
     OneItemNpcTradeLineV1 {
         source_equipment_slot: None,
+        source_parent_item_instance_id: None,
         kind,
         before: None,
         after: Some(state(item, definition, quantity)),
@@ -85,6 +87,7 @@ fn mint_line(
 
 fn trade(side: u32, quantity: u32, unit_price: u64) -> OneItemNpcTradeV1 {
     OneItemNpcTradeV1 {
+        item_currency: None,
         shopping_bag: None,
         include_equipped: false,
         fluid_subtype: None,
@@ -1344,6 +1347,128 @@ fn packed_buy_budget_covers_two_full_bags_and_payment() {
             check_npc_trade_usage(SIDE_BUY, false, false, false, false, (true, true), &usage),
             Ok(()),
             "packed payment shape {burns}/{change}/{bank}"
+        );
+    }
+}
+
+/// The line message of a server without the source bag.
+#[derive(Clone, PartialEq, Message)]
+struct LineWithoutBag {
+    #[prost(uint32, tag = "1")]
+    kind: u32,
+    #[prost(message, optional, tag = "2")]
+    before: Option<OneItemStateV1>,
+    #[prost(message, optional, tag = "3")]
+    after: Option<OneItemStateV1>,
+    #[prost(uint64, tag = "4")]
+    placement_ordinal: u64,
+    #[prost(uint32, optional, tag = "5")]
+    source_equipment_slot: Option<u32>,
+}
+
+#[test]
+fn a_line_of_the_backpack_keeps_its_exact_bytes() {
+    let mut worn = burn(LINE_ITEM_BURN, 12, sword("s"), 9, 1, 0);
+    worn.source_equipment_slot = Some(10);
+    let lines = [buy().lines, sell().lines, sell_all().lines, vec![worn]].concat();
+    for line in lines {
+        let old = LineWithoutBag {
+            kind: line.kind,
+            before: line.before.clone(),
+            after: line.after.clone(),
+            placement_ordinal: line.placement_ordinal,
+            source_equipment_slot: line.source_equipment_slot,
+        };
+        let wire = line.encode_to_vec();
+        assert_eq!(wire, old.encode_to_vec());
+        assert_eq!(LineWithoutBag::decode(wire.as_slice()).unwrap(), old);
+        assert_eq!(
+            OneItemNpcTradeLineV1::decode(old.encode_to_vec().as_slice()).unwrap(),
+            line
+        );
+    }
+}
+
+#[test]
+fn a_sale_out_of_bags_names_each_bag_and_orders_its_stacks_inside_it() {
+    // Ordinals 5 and 3 of the backpack, then 9 and 2 of a bag and 7 of another one.
+    let bag = |line: OneItemNpcTradeLineV1, tag: u8| OneItemNpcTradeLineV1 {
+        source_parent_item_instance_id: Some(uuid(tag)),
+        ..line
+    };
+    let nested = || {
+        let mut value = sell_all();
+        value.lines.splice(
+            1..1,
+            [
+                bag(burn(LINE_ITEM_BURN, 12, sword("s"), 9, 1, 0), 60),
+                bag(burn(LINE_ITEM_BURN, 13, sword("s"), 2, 1, 0), 60),
+                bag(burn(LINE_ITEM_BURN, 14, sword("s"), 7, 1, 0), 61),
+            ],
+        );
+        value.quantity += 3;
+        value.total_gold_units += 297;
+        value.minted_gold_units += 297;
+        // 10,890: 1 crystal, 8 platinum, 90 gold.
+        for (line, quantity) in value.lines[5..].iter_mut().zip([1, 8, 90]) {
+            line.after.as_mut().unwrap().quantity = quantity;
+        }
+        value
+    };
+    let value = nested();
+    let wire = encode_npc_trade_event(identity(), value.clone(), Type2EventTuple::V1).unwrap();
+    assert_eq!(decode_npc_trade_envelope(&wire).unwrap().1, value);
+
+    // The same burns as one sale that keeps units of its last stack.
+    let mut partial = nested();
+    partial.sell_all = false;
+    partial.lines[4].after = Some(state(11, sword("s"), 1));
+    partial.quantity -= 1;
+    partial.total_gold_units -= 99;
+    partial.minted_gold_units -= 99;
+    // 10,791: 1 crystal, 7 platinum, 91 gold.
+    for (line, quantity) in partial.lines[6..].iter_mut().zip([7, 91]) {
+        line.after.as_mut().unwrap().quantity = quantity;
+    }
+    encode_npc_trade_event(identity(), partial, Type2EventTuple::V1).unwrap();
+
+    // A single stack of a bag, above every entry the coins could follow.
+    let mut single = sell();
+    single.lines[0].placement_ordinal = u64::MAX;
+    single.lines[0].source_parent_item_instance_id = Some(uuid(60));
+    encode_npc_trade_event(identity(), single, Type2EventTuple::V1).unwrap();
+
+    let mut cases: Vec<(&str, OneItemNpcTradeV1)> = Vec::new();
+    let mut value = nested();
+    value.lines.swap(1, 2);
+    cases.push(("stacks of one bag out of display order", value));
+    let mut value = nested();
+    value.lines[2].source_parent_item_instance_id = None;
+    value.lines[2].placement_ordinal = 8;
+    cases.push(("a backpack stack out of display order", value));
+    let mut value = nested();
+    value.lines[1].source_parent_item_instance_id = Some(value.backpack_item_instance_id.clone());
+    cases.push(("the backpack as a bag", value));
+    let mut value = nested();
+    value.lines[1].source_parent_item_instance_id = Some(uuid(13));
+    cases.push(("a sold item as the bag", value));
+    let mut value = nested();
+    value.lines[1].source_parent_item_instance_id = Some(Vec::new());
+    cases.push(("an empty bag identity", value));
+    let mut value = nested();
+    value.lines[5].source_parent_item_instance_id = Some(uuid(60));
+    cases.push(("a coin placed in a bag", value));
+    let mut value = nested();
+    value.include_equipped = true;
+    value.lines[1].source_equipment_slot = Some(10);
+    cases.push(("a worn item in a bag", value));
+    let mut value = buy();
+    value.lines[0].source_parent_item_instance_id = Some(uuid(60));
+    cases.push(("a coin paid out of a bag", value));
+    for (name, value) in cases {
+        assert!(
+            encode_npc_trade_event(identity(), value, Type2EventTuple::V1).is_err(),
+            "{name}"
         );
     }
 }

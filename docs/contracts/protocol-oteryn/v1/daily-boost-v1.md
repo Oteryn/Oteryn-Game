@@ -83,8 +83,8 @@ contains `reset_epoch` (u64), `effective_from` and `effective_until` (i64 Unix
 milliseconds), and `creature` and `boss`. Each race publishes `key`, `name`
 and `artwork`, with artwork fields `kind` (`outfit` or `item`) and
 `look_type` (positive u32 source appearance reference). The interval starts
-at active reset activation and ends at the next scheduled Europe/Berlin 06:00
-server save. Game reads the World owner's committed choice and resolves
+at active reset activation and ends at the next scheduled Europe/Berlin 10:00
+Server Save (owner decision, 2026-12-15). Game reads the World owner's committed choice and resolves
 presentation using the endpoint's loaded native catalogue. During retirement
 or if the selection or presentation is unavailable, `boost` is null.
 

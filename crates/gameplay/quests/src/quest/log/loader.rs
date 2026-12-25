@@ -6,12 +6,12 @@ use serde::Deserialize;
 use super::super::loader::LoweredQuestState;
 use super::journal_source::{Journal, track};
 use super::source_texts::SourceTexts;
+
+#[path = "entry_journals.rs"]
+mod entry_journals;
 use super::{
     QuestJournal, QuestLogCatalogue, QuestLogContent, QuestLogKind, QuestLogMission, QuestLogQuest,
 };
-
-const APE_CITY: &str = "oteryn:quest.the_ape_city_quest";
-const APE_CITY_STAGE: &str = "oteryn:quest-progress/chosen/ape-city/stage";
 
 const QUESTS: &str = include_str!(
     "../../../../../../tools/content-schema/quest-authoring/samples/questlog/quests.json"
@@ -77,10 +77,15 @@ struct Mission {
 
 /// Load the merged journal sources without adding tracks, writers or content pins.
 pub fn load_embedded_quest_log(lowered: &LoweredQuestState) -> Result<LoadedQuestLog, String> {
-    parse(QUESTS, TEXTS, lowered)
+    parse(QUESTS, TEXTS, crate::r4_entries::R4_JOURNALS, lowered)
 }
 
-fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<LoadedQuestLog, String> {
+fn parse(
+    quests: &str,
+    texts: &str,
+    journals: &[(&str, &str)],
+    lowered: &LoweredQuestState,
+) -> Result<LoadedQuestLog, String> {
     let document: Document = serde_json::from_str(quests).map_err(|e| e.to_string())?;
     let texts = SourceTexts::parse(texts)?;
     let mut entries = Vec::new();
@@ -99,14 +104,7 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
             "script_only" => QuestLogKind::ScriptOnly,
             _ => return Err("unknown journal quest kind".into()),
         };
-        let ape_city_stage = key == APE_CITY
-            && lowered
-                .catalogue()
-                .track(APE_CITY_STAGE)
-                .is_some_and(|track| track.quest == key && track.min == 0 && track.max == 15);
-        let start = if ape_city_stage {
-            Some((APE_CITY_STAGE.into(), 1))
-        } else if key == super::super::grizzly_adams::QUEST {
+        let start = if key == super::super::grizzly_adams::QUEST {
             // The generic source export left this quest's start unbound. Crystal
             // grizzly_adams.lua:412-416 explicitly opens QuestLogEntry at zero on join.
             Some((
@@ -133,10 +131,6 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         }
         let mut missions = Vec::new();
         for mission in quest.missions {
-            if ape_city_stage && mission.key == "hairycles_missions" {
-                missions.push(ape_city_mission(mission.name));
-                continue;
-            }
             if key == super::super::grizzly_adams::QUEST
                 && let Some(native) = super::super::grizzly_adams::journal(
                     &mission.name,
@@ -148,9 +142,17 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
                 missions.push(native);
                 continue;
             }
-            let binding = track(lowered, &mission.progress);
+            // The donor labels this line as the second addon and gives it
+            // Atrad's 1–2 text, but points it at Vescu's 1–9 potion track.
+            let mission_progress = match (key.as_str(), mission.key.as_str()) {
+                ("oteryn:quest.outfit_and_addon_quests", "assassin_addon_the_red_death") => {
+                    "canary:quest-progress/quest/u7_8/assassin_outfits/assassin_second_addon"
+                }
+                _ => &mission.progress,
+            };
+            let binding = track(lowered, mission_progress);
             let journal = mission.journal.lower(lowered, &texts)?;
-            let (Some(track), Some(mut journal)) = (binding, journal) else {
+            let (Some(track), Some(journal)) = (binding, journal) else {
                 exclusions.push(QuestLogExclusion {
                     quest: key.clone(),
                     mission: Some(mission.key),
@@ -158,19 +160,10 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
                 });
                 continue;
             };
-            let mut start_value = mission.start_value;
-            if track == "oteryn:quest-progress/quest/u8_1/tibia_tales/aritos_task" {
-                // The sealed cave blocks the peace negotiation. Keep the later
-                // journal stages for characters who already reached them.
-                start_value = 2;
-                if let QuestJournal::PerStage(stages) = &mut journal {
-                    stages.remove(&1);
-                }
-            }
             missions.push(QuestLogMission {
                 name: mission.name,
                 track,
-                start_value,
+                start_value: mission.start_value,
                 end_value: mission.end_value,
                 journal,
             });
@@ -185,30 +178,19 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
             missions,
         });
     }
-    entries.retain(|entry| entry.key != super::super::monk_shrines::QUEST);
-    entries.push(super::super::monk_shrines::journal());
-    if let Some(journal) = drift_watch_journal(lowered) {
-        entries.push(journal);
-    }
-    entries.retain(|entry| entry.key != super::super::kill_objectives::QUEST);
-    entries.push(super::super::kill_objectives::journal());
-    if let Some(journal) = blind_the_enemy_journal(lowered) {
-        entries.retain(|entry| entry.key != journal.key);
-        entries.push(journal);
-    }
-    entries.extend(courtyard_sightline_journal(lowered));
-    if let Some(journal) = make_believe_journal(lowered) {
-        entries.push(journal);
-    }
-    if let Some(journal) = lantern_standard_journal(lowered) {
-        entries.push(journal);
-    }
-    if let Some(journal) = quarry_survey_journal(lowered) {
-        entries.push(journal);
-    }
-    entries.extend(windward_survey_journal(lowered));
     super::super::world_change_journals::append_journals(&mut entries)?;
-    let catalogue = QuestLogCatalogue::new(lowered.catalogue(), entries)
+    append_chest_journals(lowered.catalogue(), &mut entries)?;
+    let journal = measuring_tibia_journal()?;
+    if lowered
+        .catalogue()
+        .track(&journal.missions[0].track)
+        .is_some()
+    {
+        entries.push(journal);
+    }
+    let rules =
+        entry_journals::append(journals, lowered.catalogue(), &mut entries, &mut exclusions)?;
+    let catalogue = QuestLogCatalogue::with_rules(lowered.catalogue(), entries, rules)
         .map_err(|e| format!("journal catalogue: {e:?}"))?;
     Ok(LoadedQuestLog {
         content: QuestLogContent::new(catalogue, Vec::new()),
@@ -216,278 +198,228 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     })
 }
 
-fn lantern_standard_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
-    let track = lowered
-        .catalogue()
-        .track("oteryn:quest-progress/lantern-standard/stage")?;
-    Some(QuestLogQuest {
-        key: track.quest.clone(),
-        title: "The Lantern Standard".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((track.key.clone(), 1)),
-        hide_when_completed: false,
-        missions: vec![QuestLogMission {
-            name: "Clear the signal yard".into(),
-            track: track.key.clone(),
-            start_value: 1,
-            end_value: 3,
-            journal: QuestJournal::PerStage(
-                [
-                    (
-                        1,
-                        "Inspect the yard four paces west and one south of Zella.",
-                    ),
-                    (2, "The yard is clear. Return to Zella and say report."),
-                    (3, "Zella signed the signal book for the next watch."),
-                ]
-                .into_iter()
-                .map(|(value, text)| (value, super::JournalText::Text(text.into())))
-                .collect(),
-            ),
-        }],
-    })
-}
-
-fn quarry_survey_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
-    let track = lowered
-        .catalogue()
-        .track("oteryn:quest-progress/quarry-survey/stage")?;
-    Some(QuestLogQuest {
-        key: track.quest.clone(),
-        title: "Quarry Survey".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((track.key.clone(), 1)),
-        hide_when_completed: false,
-        missions: vec![QuestLogMission {
-            name: "Inspect the quarry floor".into(),
-            track: track.key.clone(),
-            start_value: 1,
-            end_value: 3,
-            journal: QuestJournal::PerStage(
-                [
-                    (
-                        1,
-                        "Enter the quarry below the Warrens and inspect the floor.",
-                    ),
-                    (
-                        2,
-                        "Report the fresh spoil to Neris Vale. Say quarry report.",
-                    ),
-                    (3, "Neris logged the fresh spoil in the survey ledger."),
-                ]
-                .into_iter()
-                .map(|(value, text)| (value, super::JournalText::Text(text.into())))
-                .collect(),
-            ),
-        }],
-    })
-}
-
-fn windward_survey_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
-    let track = lowered
-        .catalogue()
-        .track("oteryn:quest-progress/windward-survey/stage")?;
-    Some(QuestLogQuest {
-        key: track.quest.clone(),
-        title: "Windward Survey".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((track.key.clone(), 1)),
-        hide_when_completed: false,
-        missions: vec![QuestLogMission {
-            name: "Check the survey room floor".into(),
-            track: track.key.clone(),
-            start_value: 1,
-            end_value: 3,
-            journal: QuestJournal::PerStage(
-                [
-                    (1, "Enter the Windward Survey Room and check the floor one pace north of the entrance."),
-                    (2, "Use the north wall to return and say windward report to Onfroi during the day."),
-                    (3, "Onfroi logged the floor check in the survey ledger."),
-                ]
-                .into_iter()
-                .map(|(value, text)| (value, super::JournalText::Text(text.into())))
-                .collect(),
-            ),
-        }],
-    })
-}
-
-fn courtyard_sightline_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
-    let track = lowered
-        .catalogue()
-        .track("oteryn:quest-progress/courtyard-sightline/stage")?;
-    Some(QuestLogQuest {
-        key: track.quest.clone(),
-        title: "A Line in the Paving".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((track.key.clone(), 1)),
-        hide_when_completed: false,
-        missions: vec![QuestLogMission {
-            name: "Read the mason's marks".into(),
-            track: track.key.clone(),
-            start_value: 1,
-            end_value: 2,
-            journal: QuestJournal::PerStage([
-                (1, super::JournalText::Text("Follow the mark three paces south and inspect the northeast corner of the sundial.".into())),
-                (2, super::JournalText::Text("I found the second notch on the rim. The paving preserves the line the masons used to set the dial.".into())),
-            ].into()),
-        }],
-    })
-}
-
-fn make_believe_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+fn measuring_tibia_journal() -> Result<QuestLogQuest, String> {
     use super::JournalText;
 
-    let track = lowered
-        .catalogue()
-        .track("oteryn:quest-progress/make-believe/story")?;
-    // The briefing gives directions, not a guarantee that the landing is clear.
-    let briefing = "In Venore, look for the storehouse passage one step northwest of Wayland.";
-    let end_value = track.max.checked_add(1)?;
-    Some(QuestLogQuest {
-        key: track.quest.clone(),
-        title: "Make Believe".into(),
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct SurveyJournal {
+        quest: String,
+        title: String,
+        track: String,
+        stages: [String; 4],
+    }
+    let source: SurveyJournal = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/missions/measuring-tibia-journal.json"
+    ))
+    .map_err(|error| error.to_string())?;
+    Ok(QuestLogQuest {
+        key: source.quest,
+        title: source.title,
         kind: QuestLogKind::Storyline,
         shown_in_quest_log: true,
-        start: Some((track.key.clone(), 1)),
+        start: Some((source.track.clone(), 1)),
         hide_when_completed: false,
         missions: vec![QuestLogMission {
-            name: "Passage to Thalassara".into(),
-            track: track.key.clone(),
-            start_value: 1,
-            end_value,
-            journal: QuestJournal::PerStage(
-                [
-                    (
-                        1,
-                        "Ask Wayland about infiltration to hear the Venore storehouse briefing.",
-                    ),
-                    (2, briefing),
-                    (3, briefing),
-                ]
-                .into_iter()
-                .map(|(value, text)| (value, JournalText::Text(text.into())))
-                .collect(),
-            ),
-        }],
-    })
-}
-
-fn drift_watch_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
-    let track = lowered
-        .catalogue()
-        .track("oteryn:quest-progress/drift-watch/phase")?;
-    Some(QuestLogQuest {
-        key: track.quest.clone(),
-        title: "Drift Watch".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((track.key.clone(), 1)),
-        hide_when_completed: false,
-        missions: vec![QuestLogMission {
-            name: "Watch the rat trail".into(),
-            track: track.key.clone(),
-            start_value: 1,
-            end_value: 3,
-            journal: QuestJournal::PerStage(
-                [
-                    (1, "Use Neris Vale's wooden whistle on a live rat south of her post."),
-                    (2, "The rat turned toward the bank. Return to Neris Vale and say survey report."),
-                    (3, "Neris Vale recorded your observation and paid you 12 gold."),
-                ]
-                .into_iter()
-                .map(|(value, text)| (value, super::JournalText::Text(text.into())))
-                .collect(),
-            ),
-        }],
-    })
-}
-
-fn blind_the_enemy_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
-    use super::JournalText;
-    let key = "oteryn:quest.to_blind_the_enemy_quest";
-    let mission = "oteryn:quest-progress/to-blind-the-enemy/mission";
-    lowered.catalogue().track(mission)?;
-    Some(QuestLogQuest {
-        key: key.into(),
-        title: "To Blind the Enemy Quest".into(),
-        kind: QuestLogKind::Storyline,
-        shown_in_quest_log: true,
-        start: Some((mission.into(), 1)),
-        hide_when_completed: false,
-        missions: vec![QuestLogMission {
-            name: "To Blind the Enemy".into(),
-            track: mission.into(),
+            name: "Charos's Surveys".into(),
+            track: source.track,
             start_value: 1,
             end_value: 4,
             journal: QuestJournal::PerStage(
-                [
-                    (
-                        1,
-                        "Take Eroth's mirror to the top of Elvenbane's central tower.",
-                    ),
-                    (2, "Use the mirror on the scrying ball."),
-                    (
-                        3,
-                        "Recover the four tower treasures and report back to Eroth.",
-                    ),
-                    (4, "You blinded the enemy and received Eroth's reward."),
-                ]
-                .into_iter()
-                .map(|(value, text)| (value, JournalText::Text(text.into())))
-                .collect(),
+                (1..=4).zip(source.stages.map(JournalText::Text)).collect(),
             ),
         }],
     })
-}
-
-fn ape_city_mission(name: String) -> QuestLogMission {
-    use super::{JournalText, QuestJournal};
-
-    // The playable route uses its own stage numbers and tasks. In particular,
-    // Hairycles asks for a banana and parchment where the donor journal describes
-    // alternate tasks, so these entries describe the stages that actually commit.
-    let entries = [
-        (1, "Find a banana for Hairycles."),
-        (2, "Bring the banana to Hairycles."),
-        (3, "Ask Hairycles for your next mission."),
-        (4, "Recover the old parchment for Hairycles."),
-        (5, "Bring the parchment to Hairycles."),
-        (6, "Decipher the signs for Hairycles."),
-        (7, "Recover a hair from the holy ape."),
-        (8, "Bring the holy ape hair to Hairycles."),
-        (9, "Ask Hairycles about the catacombs."),
-        (10, "Take the Snake Destroyer into Banuta."),
-        (
-            11,
-            "Use the Snake Destroyer on the amphorae and enter the deeper catacombs.",
-        ),
-        (12, "Set the six levers and open the catacombs gate."),
-        (13, "Destroy the snake statue beyond the gate."),
-        (14, "Report back to Hairycles."),
-        (
-            15,
-            "You completed Hairycles' missions and earned the shaman outfit.",
-        ),
-    ];
-    QuestLogMission {
-        name,
-        track: APE_CITY_STAGE.into(),
-        start_value: 1,
-        end_value: 15,
-        journal: QuestJournal::PerStage(
-            entries
-                .into_iter()
-                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
-                .collect(),
-        ),
-    }
 }
 
 #[cfg(test)]
 #[path = "loader_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[test]
+fn cartography_survey_counts_each_landmark_once_and_requires_full_report() -> Result<(), String> {
+    use std::collections::BTreeMap;
+    const QUEST: &str = "oteryn:quest.authored.cartography_101_quest";
+    const COUNT: &str = "oteryn:quest-progress/cartography-101/surveyed";
+    let lowered = super::super::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = lowered.catalogue();
+    let rewards = super::super::reward_callbacks::offered_for(catalogue)?;
+    let assignment = rewards
+        .iter()
+        .find(|c| c.quest == QUEST && c.key.ends_with("/assign"))
+        .ok_or("Rotem assignment")?;
+    let report = rewards
+        .iter()
+        .find(|c| c.quest == QUEST && c.completes)
+        .ok_or("Rotem report")?;
+    let transition = |key| {
+        catalogue
+            .transition(key)
+            .ok_or_else(|| format!("missing {key}"))
+    };
+    let finish = transition(&report.key)?;
+    let mut tracks = BTreeMap::new();
+    let callbacks = super::super::world_callbacks::load()?;
+    let landmarks: Vec<_> = callbacks.iter().filter(|c| c.quest == QUEST).collect();
+    let count = catalogue.track(COUNT).ok_or("surveyed track")?;
+    assert_eq!(
+        landmarks.len(),
+        usize::try_from(count.max).map_err(|e| e.to_string())?
+    );
+    assert_eq!(
+        report.achievement.as_deref(),
+        Some("oteryn:achievement/cartography_101")
+    );
+    assert!(
+        catalogue
+            .evaluate(transition(&landmarks[0].key)?, &tracks, 0)
+            .is_err()
+    );
+    for change in catalogue
+        .evaluate(transition(&assignment.key)?, &tracks, 0)
+        .map_err(|e| format!("assignment: {e:?}"))?
+    {
+        tracks.insert(change.track, change.after);
+    }
+    struct Facts<'a>(&'a BTreeMap<String, i64>);
+    impl super::QuestLogFacts for Facts<'_> {
+        fn track_value(&self, key: &str) -> Option<i64> {
+            self.0.get(key).copied()
+        }
+        fn quest_state(&self, quest: &str) -> Option<super::QuestLogState<'_>> {
+            (quest == QUEST).then_some(super::QuestLogState {
+                pinned_content_revision: "content-1",
+                completed: false,
+            })
+        }
+    }
+    let log = load_embedded_quest_log(&lowered)?;
+    let index = log
+        .content
+        .active()
+        .quests()
+        .iter()
+        .position(|quest| quest.key == QUEST)
+        .ok_or("Cartography journal")?;
+    let index = u32::try_from(index).map_err(|e| e.to_string())?;
+    let percent = |tracks: &BTreeMap<String, i64>, expected| {
+        log.content.line(&Facts(tracks), index).is_some_and(|line| {
+            line.missions[0]
+                .text
+                .contains(&format!("progress: {expected}%."))
+        })
+    };
+    assert!(percent(&tracks, 0));
+    for (index, callback) in landmarks.iter().rev().enumerate() {
+        assert!(catalogue.evaluate(finish, &tracks, 0).is_err());
+        let rule = transition(&callback.key)?;
+        assert!(
+            callback
+                .item_on_target
+                .as_ref()
+                .is_some_and(|tool| tool.selected_instance && tool.reusable)
+        );
+        let [minimum, maximum] = callback
+            .effects
+            .direct_use_area
+            .ok_or("Cartography survey area")?;
+        let anchor = callback
+            .selector
+            .position
+            .ok_or("Cartography landmark position")?;
+        assert!(callback.admits_direct_use(anchor));
+        assert!(callback.admits_direct_use(minimum) && callback.admits_direct_use(maximum));
+        assert!(
+            !callback.admits_direct_use(super::super::world_callbacks::Position {
+                x: maximum.x + 1,
+                ..maximum
+            })
+        );
+        for change in catalogue
+            .evaluate(rule, &tracks, 0)
+            .map_err(|e| format!("survey: {e:?}"))?
+        {
+            tracks.insert(change.track, change.after);
+        }
+        if index == landmarks.len() / 2 - 1 {
+            assert!(percent(&tracks, 50));
+        }
+        assert!(catalogue.evaluate(rule, &tracks, 0).is_err());
+    }
+    assert_eq!(tracks.get(COUNT), Some(&count.max));
+    assert!(catalogue.evaluate(finish, &tracks, 0).is_ok());
+    assert!(percent(&tracks, 100));
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChestJourney {
+    quest: String,
+    title: String,
+    missions: Vec<ChestMission>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChestMission {
+    name: String,
+    track: String,
+    goal: i64,
+    text: String,
+}
+
+fn append_chest_journals(
+    state: &super::super::QuestStateCatalogue,
+    entries: &mut Vec<QuestLogQuest>,
+) -> Result<(), String> {
+    let journeys: Vec<ChestJourney> = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/chest-journey-journals.json"
+    ))
+    .map_err(|error| error.to_string())?;
+    let mut registered = std::collections::BTreeSet::new();
+    for journey in journeys {
+        if !registered.insert(journey.quest.clone())
+            || journey.missions.iter().any(|mission| mission.goal < 1)
+        {
+            return Err("duplicate chest journey or invalid mission goal".into());
+        }
+        let start = journey
+            .missions
+            .first()
+            .ok_or("chest journey has no entry mission")?
+            .track
+            .clone();
+        if journey.missions.iter().any(|mission| {
+            state.track(&mission.track).is_none()
+                && state
+                    .completion_tracks(&journey.quest)
+                    .any(|track| track == mission.track)
+        }) {
+            continue;
+        }
+        entries.retain(|entry| entry.key != journey.quest);
+        entries.push(QuestLogQuest {
+            key: journey.quest,
+            title: journey.title,
+            kind: QuestLogKind::Storyline,
+            start: Some((start, 1)),
+            shown_in_quest_log: true,
+            hide_when_completed: false,
+            missions: journey
+                .missions
+                .into_iter()
+                .map(|mission| QuestLogMission {
+                    name: mission.name,
+                    track: mission.track,
+                    start_value: 1,
+                    end_value: mission.goal,
+                    journal: QuestJournal::Fixed(super::JournalText::Text(mission.text)),
+                })
+                .collect(),
+        });
+    }
+    Ok(())
+}

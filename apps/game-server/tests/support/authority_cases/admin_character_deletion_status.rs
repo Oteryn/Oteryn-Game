@@ -104,6 +104,8 @@ async fn deletion_status_cases(database: &Database) -> TestResult {
         .bind(now)
         .execute(&pool)
         .await?;
+    // The next service decision rejects a projection revision ahead of its clock.
+    // Drive both clocks from the fixture so committed revisions stay readable.
     sqlx::raw_sql(
         "GRANT SELECT ON deletion_test_clock TO oteryn_game_runtime;
         CREATE OR REPLACE FUNCTION game_character_service_now() RETURNS bigint LANGUAGE sql STABLE
@@ -157,6 +159,7 @@ async fn deletion_status_cases(database: &Database) -> TestResult {
             let raw = CharacterCommandIntentV2::from_fields(fields)
                 .and_then(|intent| intent.encode())
                 .map_err(|error| format!("{error:?}"))?;
+            root.await_ready().await?;
             let result = root
                 .decide_character_service(
                     authority,
@@ -168,7 +171,7 @@ async fn deletion_status_cases(database: &Database) -> TestResult {
                 .await;
             assert!(
                 matches!(&result, Decision::Publish { result_code, .. } if result_code == "CHAR_CMD_OK"),
-                "{result:?}"
+                "{command} ({operation}): {result:?}"
             );
             Ok::<_, Box<dyn std::error::Error>>(())
         }
@@ -318,10 +321,15 @@ build_revision="test-build"
         serde_json::to_value(still_pending)?["result"]["lifecycle"],
         "DELETION_PENDING"
     );
-    assert!(
-        root.finalize_character_service_deletion(&authority, &node)
-            .await?
-    );
+    let finalization_time = deadline
+        + native_admission_source::character_services_v2::MAX_INTENT_TTL_SECONDS as i64;
+    sqlx::query("UPDATE deletion_test_clock SET value=$1")
+        .bind(finalization_time)
+        .execute(&pool)
+        .await?;
+    let page = root.finalize_character_service_deletion_page(&authority, &node, None, &Default::default()).await?;
+    assert_eq!(page.finalized, 1);
+    assert_eq!(page.failed, 0);
     let terminal_request = request(62, 37)?;
     let terminal = agent
         .process(&terminal_request)
@@ -330,7 +338,7 @@ build_revision="test-build"
     let body = serde_json::to_value(&terminal)?;
     assert_eq!(body["result"]["lifecycle"], "DELETED");
     assert_eq!(body["result"]["tombstone_ref"], uuid(id(37)));
-    assert_eq!(body["result"]["finalized_at"], deadline.to_string());
+    assert_eq!(body["result"]["finalized_at"], finalization_time.to_string());
 
     let retained: Value = sqlx::query_scalar(
         "SELECT i.result FROM admin_idempotency i JOIN admin_command_ledger l

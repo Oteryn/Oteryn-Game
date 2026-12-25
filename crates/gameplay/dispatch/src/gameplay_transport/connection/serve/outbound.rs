@@ -1,4 +1,4 @@
-//! Terminalize and send the result before ordered domain updates and relocation.
+//! Retain command outcomes and publish their results and ordered domain updates.
 
 use super::*;
 use crate::gameplay_transport::session_ingress::{RetainedLook, RetainedReply};
@@ -175,7 +175,7 @@ async fn authorize_retained_command(
         return Ok(false);
     };
     authority
-        .reauthorize_retained_reply(admitted, binding.target, &badges)
+        .reauthorize_retained_reply(admitted, binding.target, binding.profile, &badges)
         .await
         .map_err(|_| ServeEnd::Disconnected)
 }
@@ -202,8 +202,12 @@ pub(super) async fn replay(
         && decode_wire_envelope(&frame)
             .and_then(|envelope| oteryn_protocol_oteryn::decode_command_result(envelope.payload()))
             .is_ok_and(|reply| reply.payload == HouseTransferRefusal::CapabilityRequired.encode());
+    // A reconciled NPC outcome belongs to its original command ID. A replacement of
+    // any other type, selected or not, replays that outcome and never runs.
+    let npc_original =
+        binding.command_type == oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TALK_INTENT;
     let frame = if house_transfer_capability_refusal
-        || (retry_selected
+        || ((retry_selected || npc_original)
             && selected.command_selected(binding.command_type)
             && authorize_retained_command(authority, *admitted, retained, &frame, look_views)
                 .await?)
@@ -295,9 +299,54 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    Box::pin(finish_inner(
+    let game_session_id = session.admitted.game_session_id;
+    let settles = commits_cast(&dispatch, || authority.take_rune_cast(game_session_id))
+        .then_some(game_session_id);
+    let publication = Box::pin(finish_inner(
         stream, authority, session, command, dispatch, batch, outcome,
-    ))
+    ));
+    Box::pin(async move {
+        let published = publication.await;
+        // The kills of a committed cast settle behind its result, also when the client is gone.
+        if let Some(game_session_id) = settles {
+            authority.settle_cast_rewards(game_session_id).await;
+        }
+        published
+    })
+}
+
+/// A committed rune answers as a committed item use; `rune` tells it from a potion or a door.
+fn commits_cast(dispatch: &Dispatch, rune: impl FnOnce() -> bool) -> bool {
+    use oteryn_protocol_oteryn::actor_spell::SpellCastDisposition;
+    match dispatch {
+        Dispatch::Spell(cast)
+        | Dispatch::ParameterSpell(cast, _)
+        | Dispatch::Chat(_, Some(cast)) => cast.disposition == SpellCastDisposition::Cast,
+        Dispatch::Use(used) => {
+            used.disposition == oteryn_protocol_oteryn::world_object::UseDisposition::Committed
+                && rune()
+        }
+        _ => false,
+    }
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod commits_cast_tests {
+    use super::*;
+    use oteryn_protocol_oteryn::world_object::UseDisposition;
+
+    #[test]
+    fn only_a_committed_rune_settles_kills_after_an_item_use() {
+        let used = |disposition| {
+            Dispatch::Use(UseOutcome {
+                disposition,
+                ..UseOutcome::rejected()
+            })
+        };
+        assert!(commits_cast(&used(UseDisposition::Committed), || true));
+        assert!(!commits_cast(&used(UseDisposition::Committed), || false));
+        assert!(!commits_cast(&used(UseDisposition::Exhausted), || true));
+    }
 }
 
 async fn finish_inner<S, A>(
@@ -307,13 +356,13 @@ async fn finish_inner<S, A>(
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
     dispatch: Dispatch,
     batch: (Vec<Vec<u8>>, Vec<u8>),
-    outcome: CommandOutcome,
+    mut outcome: CommandOutcome,
 ) -> Result<(), ServeEnd>
 where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    let (cooldown_frames, result) = batch;
+    let (mut cooldown_frames, mut result) = batch;
     let retained_look = match &dispatch {
         Dispatch::Look(look, _, Some(target)) if matches!(look.result, ItemLookResult::Text(_)) => {
             Some(RetainedLook {
@@ -331,7 +380,7 @@ where
         })
         .is_none()
     {
-        return Err(ServeEnd::Disconnected);
+        return Err(command::disconnected("outbound.finish.terminalize", "none"));
     }
     session.admitted.continuity.next_command_id = session.commands.next_command_id();
     if matches!(dispatch, Dispatch::Depot(_))
@@ -340,6 +389,56 @@ where
         // Carry reserved display ordinals across resume, even if writing the reply fails.
         session.admitted.continuity.item_view = view.continuity();
     }
+    let mut result_sequence = result::next_sequence(session)?;
+    let mut relocation_seq = None;
+    if command.command_type == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
+        && outcome.npc_relocation.is_some()
+        && authority
+            .current_activity_connection(session.admitted)
+            .game_session_id
+            == session.admitted.game_session_id
+    {
+        // Retain the committed semantic result before awaiting the spatial and map
+        // writes. Replay encodes that result at the resumed stream's next sequence
+        // after its snapshot. The original reply gets its live sequence below.
+        let published = Box::pin(async {
+            cooldowns::write_batch(stream, &cooldown_frames, None).await?;
+            emit_command_relocation(stream, authority, session, outcome.npc_relocation.take()).await
+        })
+        .await;
+        cooldown_frames.clear();
+        if let Err(end) = published {
+            // Preserve the retained result's reservation even if the first
+            // relocation frame failed. Resume still owns the committed command.
+            session.sequence = session.sequence.max(result_sequence);
+            session.admitted.continuity.server_sequence = session.sequence;
+            return Err(end);
+        }
+        relocation_seq = Some(session.sequence);
+        result_sequence = result::next_sequence(session)?;
+        let payload = decode_wire_envelope(&result)
+            .and_then(|envelope| oteryn_protocol_oteryn::decode_command_result(envelope.payload()))
+            .map_err(|_| ServeEnd::Disconnected)?;
+        result = encode_command_result(
+            session.generation,
+            result_sequence,
+            command.command_id,
+            payload.status,
+            payload.payload,
+        )
+        .map_err(|_| ServeEnd::Disconnected)?;
+    }
+    session.sequence = result_sequence;
+    #[cfg(feature = "qualification-clock")]
+    if matches!(dispatch, Dispatch::Logout(LogoutResult::Accepted)) {
+        step_clock_trace::logout_released(
+            session.admitted,
+            command.command_id,
+            outcome.logout_release,
+            result_sequence,
+        );
+    }
+    session.admitted.continuity.server_sequence = session.sequence;
     if matches!(
         dispatch,
         Dispatch::Logout(LogoutResult::Accepted)
@@ -372,6 +471,23 @@ where
         return Err(ServeEnd::LoggedOut);
     }
     cooldowns::write_batch(stream, &cooldown_frames, Some(&result)).await?;
+    if matches!(&dispatch, Dispatch::Reply(CommandStatus::Accepted, _)) {
+        use oteryn_protocol_oteryn::cyclopedia_tracker::{
+            COMMAND_TYPE_BESTIARY_TRACKER, COMMAND_TYPE_BOSSTIARY_TRACKER,
+        };
+        // A direct reply supersedes any older snapshot held during a busy pass.
+        match command.command_type {
+            COMMAND_TYPE_BESTIARY_TRACKER => session.pending_cyclopedia_trackers[0] = None,
+            COMMAND_TYPE_BOSSTIARY_TRACKER => session.pending_cyclopedia_trackers[1] = None,
+            _ => {}
+        }
+    }
+    if let Some(relocation_seq) = relocation_seq {
+        operator_event(&format!(
+            "event=use_relocation_published command_id={} relocation_seq={relocation_seq} use_result_seq={result_sequence}",
+            command.command_id,
+        ));
+    }
     // Native movement can commit an activity return and retire this actor.
     // Send its command result first; the serve loop then crosses the existing
     // scope barrier before observing any destination-owned state.
@@ -381,6 +497,10 @@ where
         != session.admitted.game_session_id
     {
         return Ok(());
+    }
+    if outcome.refresh_capacity {
+        session.inventory_capacity_refresh_at = None;
+        inventory_capacity::refresh(stream, authority, session).await?;
     }
     if matches!(dispatch, Dispatch::Logout(_) | Dispatch::NoLogout) {
         if outcome.second_logout {
@@ -392,7 +512,10 @@ where
             .await);
         }
         if outcome.lost_while_logging_out {
-            return Err(ServeEnd::Disconnected);
+            return Err(command::disconnected(
+                "outbound.finish.logout_peer",
+                "peer_lost",
+            ));
         }
     }
     // The result encoder moved the reply payload into the frame. Restore the
@@ -467,6 +590,7 @@ where
             | Dispatch::NpcTrade(..)
             | Dispatch::NpcShop(..)
             | Dispatch::Reply(crate::foundation::CommandStatus::Accepted, _)
+            | Dispatch::TaskBoardDelivery(_)
     );
     let committed_store_claim = matches!(
         &dispatch,
@@ -505,7 +629,7 @@ where
                 text,
             )
             .await
-            .ok_or(ServeEnd::Disconnected)?;
+            .ok_or_else(|| command::disconnected("outbound.emit.logout_notice", "none"))?;
         }
         Dispatch::Step(outcome, _) => {
             effects::step(stream, authority, session, outcome).await?;
@@ -521,12 +645,18 @@ where
                 let Some((delta_sequence, frame)) =
                     item_view_delta(session.generation, session.sequence, &delta)
                 else {
-                    return Err(ServeEnd::Disconnected);
+                    return Err(command::disconnected(
+                        "outbound.emit.batch_item_delta",
+                        "none",
+                    ));
                 };
                 session.sequence = delta_sequence;
                 session.admitted.continuity.server_sequence = session.sequence;
-                if write_frame(stream, &frame).await.is_err() {
-                    return Err(ServeEnd::Disconnected);
+                if let Err(error) = write_frame(stream, &frame).await {
+                    return Err(command::disconnected(
+                        "outbound.emit.write_batch_item_delta",
+                        format_args!("{:?}", error.kind()),
+                    ));
                 }
             }
         }
@@ -536,19 +666,25 @@ where
             let Some((delta_sequence, frame)) =
                 item_view_delta(session.generation, session.sequence, &delta)
             else {
-                return Err(ServeEnd::Disconnected);
+                return Err(command::disconnected("outbound.emit.item_delta", "none"));
             };
             session.sequence = delta_sequence;
             session.admitted.continuity.server_sequence = session.sequence;
-            if write_frame(stream, &frame).await.is_err() {
-                return Err(ServeEnd::Disconnected);
+            if let Err(error) = write_frame(stream, &frame).await {
+                return Err(command::disconnected(
+                    "outbound.emit.write_item_delta",
+                    format_args!("{:?}", error.kind()),
+                ));
             }
         }
         Dispatch::Stash(reply) => {
             stash_delta(stream, session, &reply).await?;
             if reply.outcome == oteryn_protocol_oteryn::stash::StashOutcome::Committed {
                 let Some(view) = session.item_view.as_mut() else {
-                    return Err(ServeEnd::Disconnected);
+                    return Err(command::disconnected(
+                        "outbound.emit.stash_item_view",
+                        "none",
+                    ));
                 };
                 if item_use_view_refresh::refresh(
                     stream,
@@ -562,7 +698,7 @@ where
                 .await
                 .is_none()
                 {
-                    return Err(ServeEnd::Disconnected);
+                    return Err(command::disconnected("outbound.emit.stash_refresh", "none"));
                 }
             }
         }
@@ -572,7 +708,10 @@ where
                 oteryn_protocol_oteryn::container_batch::Reply::Committed(_)
             ) {
                 let Some(view) = session.item_view.as_mut() else {
-                    return Err(ServeEnd::Disconnected);
+                    return Err(command::disconnected(
+                        "outbound.emit.carried_batch_item_view",
+                        "none",
+                    ));
                 };
                 if item_use_view_refresh::refresh(
                     stream,
@@ -586,14 +725,20 @@ where
                 .await
                 .is_none()
                 {
-                    return Err(ServeEnd::Disconnected);
+                    return Err(command::disconnected(
+                        "outbound.emit.carried_batch_refresh",
+                        "none",
+                    ));
                 }
             }
         }
         Dispatch::Depot(reply) => {
             if reply.outcome == oteryn_protocol_oteryn::depot::DepotOutcome::Moved {
                 let Some(view) = session.item_view.as_mut() else {
-                    return Err(ServeEnd::Disconnected);
+                    return Err(command::disconnected(
+                        "outbound.emit.depot_item_view",
+                        "none",
+                    ));
                 };
                 if item_use_view_refresh::refresh(
                     stream,
@@ -607,7 +752,7 @@ where
                 .await
                 .is_none()
                 {
-                    return Err(ServeEnd::Disconnected);
+                    return Err(command::disconnected("outbound.emit.depot_refresh", "none"));
                 }
             }
         }
@@ -632,7 +777,10 @@ where
                 session.inventory_capacity_refresh_at = None;
             }
             let Some(view) = session.item_view.as_mut() else {
-                return Err(ServeEnd::Disconnected);
+                return Err(command::disconnected(
+                    "outbound.emit.reply_item_view",
+                    "none",
+                ));
             };
             if item_use_view_refresh::refresh(
                 stream,
@@ -646,13 +794,34 @@ where
             .await
             .is_none()
             {
-                return Err(ServeEnd::Disconnected);
+                return Err(command::disconnected("outbound.emit.reply_refresh", "none"));
             }
         }
         Dispatch::Reply(CommandStatus::Accepted, _)
             if forge::changes_inventory(command)
                 || command.command_type
                     == oteryn_protocol_oteryn::quick_loot::COMMAND_TYPE_QUICK_LOOT_DISTRIBUTE =>
+        {
+            session.inventory_capacity_refresh_at = None;
+            forge::refresh(stream, authority, session).await?;
+        }
+        // A placed or cleared imbuement took its materials and gold from the backpack.
+        Dispatch::Reply(CommandStatus::Accepted, payload)
+            if session.item_view.is_some() && forge::imbuement_committed(command, &payload) =>
+        {
+            session.inventory_capacity_refresh_at = None;
+            forge::refresh(stream, authority, session).await?;
+        }
+        // A Quick Loot that moved at least one item changes the open backpack
+        // views and carried capacity, as an explicit item move does.
+        Dispatch::Reply(CommandStatus::Accepted, payload)
+            if matches!(
+                command.command_type,
+                oteryn_protocol_oteryn::quick_loot::COMMAND_TYPE_QUICK_LOOT
+                    | oteryn_protocol_oteryn::quick_loot::COMMAND_TYPE_QUICK_LOOT_V2
+            ) && session.item_view.is_some()
+                && oteryn_protocol_oteryn::quick_loot::decode_quick_loot_result(&payload)
+                    .is_ok_and(|result| result.items.iter().any(|item| item.accepted)) =>
         {
             session.inventory_capacity_refresh_at = None;
             forge::refresh(stream, authority, session).await?;
@@ -669,11 +838,11 @@ where
             let next = session
                 .market_revision
                 .checked_add(1)
-                .ok_or(ServeEnd::Disconnected)?;
+                .ok_or_else(|| command::disconnected("outbound.emit.market_revision", "none"))?;
             let sequence = session
                 .sequence
                 .checked_add(1)
-                .ok_or(ServeEnd::Disconnected)?;
+                .ok_or_else(|| command::disconnected("outbound.emit.market_sequence", "none"))?;
             let frame = encode_state_delta(
                 session.generation,
                 sequence,
@@ -683,33 +852,51 @@ where
                 1,
                 &payload,
             )
-            .map_err(|_| ServeEnd::Disconnected)?;
+            .map_err(|error| {
+                command::disconnected(
+                    "outbound.emit.encode_market_delta",
+                    format_args!("{error:?}"),
+                )
+            })?;
             session.market_revision = next;
             session.sequence = sequence;
             session.admitted.continuity.server_sequence = sequence;
-            write_frame(stream, &frame)
-                .await
-                .map_err(|_| ServeEnd::Disconnected)?;
+            write_frame(stream, &frame).await.map_err(|error| {
+                command::disconnected(
+                    "outbound.emit.write_market_delta",
+                    format_args!("{:?}", error.kind()),
+                )
+            })?;
         }
         Dispatch::QuestLog(domain) => {
             let Some((delta_sequence, frame)) =
                 quest_log_delta(session.generation, session.sequence, &domain)
             else {
-                return Err(ServeEnd::Disconnected);
+                return Err(command::disconnected(
+                    "outbound.emit.quest_log_delta",
+                    "none",
+                ));
             };
             session.sequence = delta_sequence;
             session.admitted.continuity.server_sequence = session.sequence;
-            if write_frame(stream, &frame).await.is_err() {
-                return Err(ServeEnd::Disconnected);
+            if let Err(error) = write_frame(stream, &frame).await {
+                return Err(command::disconnected(
+                    "outbound.emit.write_quest_log",
+                    format_args!("{:?}", error.kind()),
+                ));
             }
         }
         // CHAT-WIRE-1: the lines reach the hearers' domain 12 on their own ticks. CHAT-2B: an
         // opened or closed room follows the result as one domain 12 delta type 2.
         Dispatch::Chat(_, spell) => {
+            use oteryn_protocol_oteryn::chat::{
+                ChatIntent, decode_chat_intent, private_channel::PrivateChannelIntent,
+            };
             if let Some(outcome) = spell {
                 effects::spell(stream, authority, session, outcome).await?;
             }
-            if let Some(rooms) = authority.chat_rooms_changed_bound(session.admitted).await {
+            let rooms = authority.chat_rooms_changed_bound(session.admitted).await;
+            if let Some(rooms) = rooms {
                 let Some((delta_sequence, frame, chat_revision)) = chat_delta(
                     session.generation,
                     session.sequence,
@@ -717,16 +904,32 @@ where
                     DELTA_TYPE_CHAT_ROOMS_V1,
                     &encode_chat_rooms(rooms),
                 ) else {
-                    return Err(ServeEnd::Disconnected);
+                    return Err(command::disconnected(
+                        "outbound.emit.chat_rooms_delta",
+                        "none",
+                    ));
                 };
                 session.sequence = delta_sequence;
                 session.admitted.continuity.server_sequence = session.sequence;
                 session.admitted.continuity.chat_revision = chat_revision;
-                if write_frame(stream, &frame).await.is_err() {
-                    return Err(ServeEnd::Disconnected);
+                if let Err(error) = write_frame(stream, &frame).await {
+                    return Err(command::disconnected(
+                        "outbound.emit.write_chat_rooms",
+                        format_args!("{:?}", error.kind()),
+                    ));
                 }
             }
-            refresh::channel_list(stream, authority, session).await?;
+            // Speech has no private-channel list result. A list read can wait on
+            // other participants' World lock, so leave it to the refresh cadence.
+            if rooms.is_some()
+                || matches!(
+                    decode_chat_intent(command.payload),
+                    Ok(ChatIntent::PrivateChannel(intent))
+                        if !matches!(intent, PrivateChannelIntent::Say { .. })
+                )
+            {
+                refresh::channel_list(stream, authority, session).await?;
+            }
         }
         // NPC-CMD-1a: the whole domain 7 payload, then the domain 8 window (NPC-CMD-1b-read),
         // follow the result, to the speaker alone.
@@ -744,8 +947,11 @@ where
         Dispatch::Npc(_, update, _) => {
             effects::npc(authority, stream, session, command.command_id, update).await?;
         }
-        Dispatch::Attack(_) => {
-            pvp_expert::refresh(stream, authority, session).await?;
+        Dispatch::Attack(disposition) => {
+            let expert_set = disposition == AttackIntentDisposition::Ok
+                && command.command_type
+                    == oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT;
+            pvp_expert::refresh(stream, authority, session, expert_set).await?;
             // The changed target or modes reach domain 10 right after the result.
             let Some(state) = authority
                 .observe_combat_state(session.actor, session.admitted.game_session_id)
@@ -753,20 +959,10 @@ where
             else {
                 return Ok(());
             };
-            let Some(change) = session.admitted.continuity.combat.delta(
-                session.generation,
-                session.sequence,
-                state,
-            ) else {
-                return Err(ServeEnd::Disconnected);
-            };
-            if let Some((delta_sequence, frame)) = change {
-                session.sequence = delta_sequence;
-                session.admitted.continuity.server_sequence = session.sequence;
-                if write_frame(stream, &frame).await.is_err() {
-                    return Err(ServeEnd::Disconnected);
-                }
-            }
+            let cancel = command.command_type
+                == oteryn_protocol_oteryn::attack::COMMAND_TYPE_ATTACK_TARGET_INTENT
+                && matches!(decode_attack_target_intent(command.payload), Ok(None));
+            refresh::publish_combat(stream, authority, session, state, !cancel).await?;
         }
         Dispatch::Guild(_) if command.command_type == 73 && command.payload.first() == Some(&4) => {
             if let Some(view) = session.item_view.as_mut()
@@ -782,7 +978,10 @@ where
                 .await
                 .is_none()
             {
-                return Err(ServeEnd::Disconnected);
+                return Err(command::disconnected(
+                    "outbound.emit.guild_inventory_refresh",
+                    "none",
+                ));
             }
         }
         Dispatch::UseItem(_, None)
@@ -793,6 +992,7 @@ where
         | Dispatch::Highscores(_)
         | Dispatch::Guild(_)
         | Dispatch::Reply(..)
+        | Dispatch::TaskBoardDelivery(_)
         | Dispatch::ServerModal(_)
         | Dispatch::Vip(_)
         | Dispatch::Appearance(_)
@@ -821,11 +1021,36 @@ where
     }
     refresh::sounds(stream, authority, session).await?;
     player_trade::refresh(stream, authority, session).await?;
-    cyclopedia_tracker::refresh(stream, authority, session).await?;
+    if !session.selected_capabilities.domain_selected(
+        oteryn_protocol_oteryn::cyclopedia_tracker::STATE_DOMAIN_CYCLOPEDIA_TRACKER,
+    ) {
+        cyclopedia_tracker::collect(authority, session).await;
+    }
     native_cues::refresh(stream, authority, session).await?;
     if training_logged_out {
         return Err(ServeEnd::LoggedOut);
     }
+    if npc_relocation.is_some() {
+        Box::pin(emit_command_relocation(
+            stream,
+            authority,
+            session,
+            npc_relocation,
+        ))
+        .await?;
+    }
+    if observe_achievements {
+        achievement_notices::refresh(stream, authority, session).await?;
+    }
+    Ok(())
+}
+
+async fn emit_command_relocation<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+    npc_relocation: Option<WorldSpatialObservation>,
+) -> Result<(), ServeEnd> {
     if newhaven_travel_transport::emit_relocation(
         stream,
         authority,
@@ -844,10 +1069,10 @@ where
     .await
     .is_none()
     {
-        return Err(ServeEnd::Disconnected);
+        return Err(command::disconnected("outbound.emit.relocation", "none"));
     }
-    if observe_achievements {
-        achievement_notices::refresh(stream, authority, session).await?;
+    if let Some(observation) = npc_relocation {
+        session.own_spatial = observation;
     }
     Ok(())
 }

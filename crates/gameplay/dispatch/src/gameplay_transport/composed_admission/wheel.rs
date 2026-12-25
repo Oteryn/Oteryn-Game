@@ -1,4 +1,8 @@
 use super::*;
+use crate::domain::CharacterId;
+use oteryn_gameplay_progression::wheel::WHEEL_LEVEL_OFFSET;
+
+mod house;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Installs the current Wheel maxima in the live vitals owner. Re-reading current actor
@@ -12,7 +16,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
-    pub(super) async fn refresh_wheel_vitals_for_transport(
+    pub(in crate::gameplay_transport) async fn refresh_wheel_vitals_for_transport(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
@@ -21,45 +25,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Without a current allocation there are no Wheel effects to qualify. In particular,
         // observing vitals must not take the root's sole holder away from death reconciliation.
         // Still apply zero bonuses below so a removed/stale allocation clears old maxima.
-        let current_allocation = self
-            .states
-            .wheel_sessions
-            .lock()
-            .ok()
-            .is_some_and(|sessions| {
-                sessions
-                    .get(&session)
-                    .and_then(Option::as_ref)
-                    .is_some_and(|allocation| allocation.current)
-            });
-        // Allocation checks this session's Premium owner too. The spell state's Premium
-        // cache can still be unset at entry or stale until the next spell-access refresh.
-        let premium = if current_allocation {
-            // Install the same owner-qualified promotion and conservative Premium deadline
-            // that spell casts use. A bool-only gate cannot authorize later combat reads.
-            self.refresh_and_apply_spell_access_for_transport(actor, session, None, generation)
+        let (promoted, premium) = if self.wheel_has_current_allocation(session) {
+            // Qualify both facts before changing live vitals. A failed owner read leaves the
+            // published state intact so join, cadence or a status recovery can try again.
+            let Some(eligibility) = self
+                .refresh_wheel_spell_access(actor, session, generation)
                 .await
-                .premium_gate()
-                .premium_current()
-        } else {
-            false
-        };
-        // Promotion is a separate permanent Character fact. Buying it does not replace
-        // the base vocation stored in the build or in the live spell state.
-        let promoted = current_allocation
-            && match self.current_quest_fence(session).await {
-                Ok(Some(fence))
-                    if generation.is_none_or(|generation| {
-                        generation == fence.connection_generation.get()
-                    }) =>
-                {
-                    self.root
-                        .read_promotion_for_session(self.character, self.holder, fence.item_fence())
-                        .await
-                        .unwrap_or(false)
-                }
-                _ => false,
+            else {
+                return false;
             };
+            eligibility
+        } else {
+            (false, false)
+        };
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         if generation.is_some_and(|generation| {
@@ -67,9 +45,127 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }) {
             return false;
         }
-        let Some(state) = states.get(&runtime, actor, session) else {
+        let Some(state) = states.get_mut(&runtime, actor, session) else {
             return false;
         };
+        let premium = premium && state.hunting_premium_current(self.owner_now().get());
+        let bonuses = self.state_wheel_bonuses(state, session, promoted, premium);
+        if state
+            .apply_wheel_maximum_bonus(bonuses.max_health, bonuses.max_mana)
+            .is_err()
+        {
+            return false;
+        }
+        state.install_wheel_effects_at(bonuses, self.owner_now().get());
+        true
+    }
+
+    /// Read qualified Wheel bonuses before restoring a cold actor's pools. The admission
+    /// caller revalidates the Character revision and current custody after these reads.
+    /// Normal Wheel admission still owns reset, initialization and session publication.
+    pub(in crate::gameplay_transport) async fn admission_wheel_vital_bonuses(
+        &self,
+        character: CharacterId,
+        account: Option<[u8; 16]>,
+        vocation: &str,
+        level: u32,
+    ) -> Option<(u32, u32)> {
+        self.read_admission_wheel_vital_bonuses(character, account, vocation, level, false)
+            .await
+            .unwrap_or_default()
+    }
+
+    pub(super) async fn read_admission_wheel_vital_bonuses(
+        &self,
+        character: CharacterId,
+        account: Option<[u8; 16]>,
+        vocation: &str,
+        level: u32,
+        first_entry: bool,
+    ) -> Result<Option<(u32, u32)>, AdmissionRefusal> {
+        use AdmissionRefusal::Unavailable;
+        let (Some(ruleset), Some(account)) = (&self.wheel_ruleset, account) else {
+            return Ok(None);
+        };
+        let wait_for_premium = first_entry && self.premium.pulls_enabled();
+        if level <= WHEEL_LEVEL_OFFSET
+            || (!wait_for_premium && !self.premium_gate(account).await.premium_current())
+        {
+            return Ok(None);
+        }
+        let (allocation, atelier) = if first_entry {
+            let wheel = self
+                .root
+                .read_login_wheel(self.character, character, std::sync::Arc::clone(ruleset))
+                .await
+                .map_err(|_| Unavailable)?;
+            let Some(wheel) = wheel else {
+                return Ok(None);
+            };
+            (wheel.allocation, wheel.atelier)
+        } else {
+            let promoted = self
+                .root
+                .read_character_promotion(self.character, character)
+                .await
+                .map_err(|_| Unavailable)?;
+            if !promoted {
+                return Ok(None);
+            }
+            let allocation = self
+                .root
+                .read_character_wheel(self.character, character, std::sync::Arc::clone(ruleset))
+                .await
+                .map_err(|_| Unavailable)?;
+            if !allocation.current {
+                return Ok(None);
+            }
+            // Other restores keep their existing best-effort projection.
+            let atelier = self
+                .root
+                .read_character_atelier(self.character, character)
+                .await
+                .unwrap_or_default();
+            (allocation, atelier)
+        };
+        let bonuses = super::super::spell_access_facts::project_wheel_effects(
+            &allocation,
+            atelier.as_ref(),
+            vocation,
+            level,
+            true,
+        )
+        .ok_or(Unavailable)?;
+        if wait_for_premium
+            && (bonuses.max_health != 0 || bonuses.max_mana != 0)
+            && !self.await_wheel_premium(account).await
+        {
+            return Ok(None);
+        }
+        Ok(Some((bonuses.max_health, bonuses.max_mana)))
+    }
+
+    async fn await_wheel_premium(&self, account: [u8; 16]) -> bool {
+        let Some(coordinator) = self.premium_coordinator else {
+            return false;
+        };
+        // First entry bounds this wait with its deadline. Observe the existing puller
+        // without holding the spell lane or treating a pending snapshot as Free.
+        loop {
+            if let Some(current) = coordinator.restoration_premium_current(account).await {
+                return current;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    fn state_wheel_bonuses(
+        &self,
+        state: &crate::spell::cast::PlayerSpellState,
+        session: GameSessionId,
+        promoted: bool,
+        premium: bool,
+    ) -> oteryn_gameplay_progression::wheel_effects::WheelStatBonuses {
         let facts = state.character_facts();
         let vocation = match facts.vocation {
             crate::spell::Vocation::None => "none",
@@ -84,20 +180,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             crate::spell::Vocation::Monk => "monk",
             crate::spell::Vocation::ExaltedMonk => "exalted_monk",
         };
-        let bonuses = self
-            .wheel_stat_bonuses(session, vocation, facts.level, promoted, premium)
-            .unwrap_or_default();
-        states
-            .get_mut(&runtime, actor, session)
-            .is_some_and(|state| {
-                if state
-                    .apply_wheel_maximum_bonus(bonuses.max_health, bonuses.max_mana)
-                    .is_err()
-                {
-                    return false;
-                }
-                state.install_wheel_effects(bonuses);
-                true
+        self.wheel_stat_bonuses(session, vocation, facts.level, promoted, premium)
+            .unwrap_or_default()
+    }
+
+    pub(in crate::gameplay_transport) fn wheel_has_current_allocation(
+        &self,
+        session: GameSessionId,
+    ) -> bool {
+        self.states
+            .wheel_sessions
+            .lock()
+            .ok()
+            .is_some_and(|sessions| {
+                sessions
+                    .get(&session)
+                    .and_then(Option::as_ref)
+                    .is_some_and(|allocation| allocation.current)
             })
     }
 
@@ -141,16 +240,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             &self.wheel_ruleset,
             self.premium_coordinator,
         ) {
-            let _ = self
-                .execute_gem_atelier(
-                    session,
-                    super::super::atelier::GemBuildCommand::Atelier(
-                        crate::durability::character_atelier::AtelierRequest::initialize(
-                            fence.character_id,
-                        ),
-                    ),
-                )
-                .await;
+            let _ = self.initialize_atelier_session(fence.item_fence()).await;
         }
         let atelier = self
             .root

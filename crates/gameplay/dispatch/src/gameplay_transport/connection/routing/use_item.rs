@@ -8,9 +8,44 @@ use super::super::{
     decode_use_intent_target,
 };
 use super::Dispatch;
+#[path = "use_item/carried.rs"]
+mod carried;
+#[path = "use_item/from_memory.rs"]
+mod from_memory;
 use oteryn_protocol_oteryn::ClientCommandView;
+use oteryn_protocol_oteryn::imbuement::CAPABILITY_IMBUE_V1;
+use oteryn_protocol_oteryn::world_object::UseDisposition;
 
 use crate::gameplay_transport::{PendingCommand, ReceiptReadFailure, WriteState};
+
+#[track_caller]
+fn log_unresolved(stage: &str, reason: &str, command_id: u64) {
+    transport::operator_event(&unresolved_event(
+        stage,
+        reason,
+        command_id,
+        std::panic::Location::caller(),
+    ));
+}
+
+fn unresolved_event(
+    stage: &str,
+    reason: &str,
+    command_id: u64,
+    source: &std::panic::Location<'_>,
+) -> String {
+    format!("event=use_command_unresolved stage={stage} reason={reason} command_id={command_id} source={source}")
+}
+
+/// The time of an owner ended and its future is dropped. Whether it sent a write is not for this
+/// route to say: the state stays unknown. The wait counts as refused, so an attempt whose passes
+/// all ended as reads (`checkout_refusal_ended_attempt`) is parked and tried again, and one that
+/// was cancelled inside a pass or had committed stays unknown.
+fn after_timeout(issued_unknown: WriteState) -> WriteState {
+    crate::durability::note_refused_lane_wait();
+    issued_unknown
+}
+
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     authority: &A,
@@ -28,7 +63,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     let issued_unknown = WriteState::IssuedUnknown(original);
     let read_failed = WriteState::ReceiptReadFailed(ReceiptReadFailure::Unavailable);
     let decoded = decode_use_intent_target(
-        admitted.continuity.selected_capabilities.as_slice(),
+        &admitted.continuity.selected_capabilities.to_vec(),
         command.payload,
     );
     let ledger = authority.session_commands();
@@ -41,6 +76,22 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         ledger
             .remember_use_wire(reference, command.payload)
             .ok_or(not_issued)?;
+    }
+    if let Some(answer) = Box::pin(from_memory::answer(
+        authority,
+        actor,
+        admitted,
+        command,
+        decoded.as_ref().ok(),
+        (
+            item_view.as_ref(),
+            container_views.as_ref(),
+            visibility.as_ref(),
+        ),
+    ))
+    .await?
+    {
+        return Ok(answer);
     }
     if let Ok(UseIntent {
         target: UseTarget::WorldObject(target),
@@ -55,6 +106,62 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         && let Some(outcome) = authority.use_multi_training_statue(*admitted, target).await
     {
         return Ok(Dispatch::Use(outcome));
+    }
+    // Removed gem actions, including retired melee weapon enchanting, are definite
+    // refusals. They need no unrelated receipt or write lane.
+    if admitted
+        .continuity
+        .selected_capabilities
+        .contains(CAPABILITY_ITEM_USE_V1)
+        && let Ok(intent) = &decoded
+        && let UseTarget::Item(handle) = intent.target
+        && let Some(view) = item_view.as_ref()
+        && let Some(source) = view.resolve(handle)
+        && let Some(definition) = view.backpack_definition(&source)
+        && (authority
+            .legacy_gem_use_is_unusable(
+                actor,
+                definition,
+                intent,
+                match intent.use_with_map_item {
+                    Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Item(handle)) => {
+                        view.resolve(handle)
+                    }
+                    _ => None,
+                },
+            )
+            .await
+            || if let Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Item(handle)) =
+                intent.use_with_map_item
+                && let Some(target) = view
+                    .resolve(handle)
+                    .and_then(|target| view.backpack_definition(&target))
+            {
+                authority.legacy_weapon_enchanting(definition, target).await
+            } else {
+                false
+            })
+    {
+        let available = authority
+            .player_trade_item_available(
+                actor,
+                UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id: command.command_id,
+                    item_fence: admitted.item_fence,
+                },
+                Some(source),
+            )
+            .await
+            .unwrap_or(false);
+        return Ok(Dispatch::Use(UseOutcome {
+            disposition: if available {
+                oteryn_protocol_oteryn::world_object::UseDisposition::NothingToUse
+            } else {
+                oteryn_protocol_oteryn::world_object::UseDisposition::Rejected
+            },
+            ..UseOutcome::rejected()
+        }));
     }
     // A harvest can have sent its durable write before an opaque error or timeout.
     if let Ok(UseIntent {
@@ -76,42 +183,100 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             ),
         )
         .await
-        .map_err(|_| issued_unknown)?
+        .inspect_err(|_| log_unresolved("event_world_object", "deadline", command.command_id))
+        .map_err(|_| after_timeout(issued_unknown))?
+        .inspect_err(|_| log_unresolved("event_world_object", "owner_error", command.command_id))
         .map_err(|()| issued_unknown)?
     {
         return Ok(Dispatch::Use(outcome));
     }
-    // A plain spatial USE opens a corpse through the read-only item view.
-    // The carried-item receipt and rune probes have no source for this handle.
     if let Ok(UseIntent {
         target: UseTarget::Item(handle),
         use_with: None,
         use_with_map_item: None,
         use_with_position: None,
     }) = &decoded
-        && admitted
-            .continuity
-            .selected_capabilities
-            .contains(CAPABILITY_ITEM_USE_V1)
-        && let Some(view) = item_view.as_mut()
-        && let Some(key @ ItemKey::Entity(_)) = view.resolve(*handle)
+        && let Some(key) = item_view.as_ref().and_then(|view| match view.resolve(*handle)? {
+            key @ ItemKey::Entity(_) => Some(key),
+            _ => view.table().resolve_on_map(*handle),
+        })
+        && let Some(outcome) = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            authority.use_cult_quest_corpse(actor, UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: command.command_id,
+                item_fence: admitted.item_fence,
+            }, key, command.payload),
+        )
+        .await
+        .inspect_err(|_| log_unresolved("cult_quest_corpse", "deadline", command.command_id))
+        .map_err(|_| after_timeout(issued_unknown))?
+        .inspect_err(|_| log_unresolved("cult_quest_corpse", "owner_error", command.command_id))
+        .map_err(|()| issued_unknown)?
     {
+        return Ok(Dispatch::Use(outcome));
+    }
+    // A published corpse uses the read-only corpse owner, including in an activity
+    // Instance. Unresolved handles still reach the carried-item receipt probes.
+    let carried_use = admitted
+        .continuity
+        .selected_capabilities
+        .contains(CAPABILITY_ITEM_USE_V1);
+    if let Ok(intent @ UseIntent {
+        target: UseTarget::Item(handle),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    }) = &decoded
+        && let Some(view) = item_view.as_mut()
+        && let Some(key @ ItemKey::Entity(identity)) = view.resolve(*handle)
+        && (visibility
+            .as_ref()
+            .is_some_and(|shown| shown.shows_corpse(identity))
+            || carried_use)
+    {
+        let use_command = UseCommand {
+            game_session_id: admitted.game_session_id,
+            command_id: command.command_id,
+            item_fence: admitted.item_fence,
+        };
+        if authority
+            .player_trade_item_available(actor, use_command, Some(key))
+            .await
+            != Some(true)
+        {
+            return Ok(Dispatch::Use(UseOutcome::rejected()));
+        }
+        // Sessions that previously reached the map owner still give its direct
+        // encounter action precedence over opening the ordinary container view.
+        if !carried_use
+            && let Some(outcome) = tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                authority.use_map_item(actor, *admitted, use_command, key, intent.clone()),
+            )
+            .await
+            .map_err(|_| after_timeout(issued_unknown))?
+            .map_err(|()| match transport::current_write() {
+                WriteState::NotIssued => read_failed,
+                write => write,
+            })?
+        {
+            return Ok(Dispatch::Use(outcome));
+        }
         let Some(observation) = authority.observe_item_target(actor, key).await else {
             return Ok(Dispatch::UseItem(OpenDecision::StaleState, None));
         };
         let opened = view.open(key, observation);
         admitted.continuity.item_view = view.continuity();
-        let (decision, delta) = opened.map_err(|_| read_failed)?;
+        let (decision, delta) = opened
+            .inspect_err(|_| log_unresolved("corpse_open", "projection_error", command.command_id))
+            .map_err(|_| read_failed)?;
         return Ok(Dispatch::UseItem(decision, delta));
     }
     if admitted
         .continuity
         .selected_capabilities
         .contains(CAPABILITY_ITEM_USE_V1)
-        // Cube receipts belong to Channel sessions. A named-House handoff has
-        // its own session and must reach its owner after the shared trade check.
-        && !admitted.item_fence.is_some_and(|fence| matches!(fence.runtime_scope,
-            crate::foundation::RuntimeScopeRefV1::Instance { .. }))
         && let Ok(intent) = &decoded
         && intent.use_with.is_none()
         && intent.use_with_map_item.is_none()
@@ -121,47 +286,96 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             UseTarget::Item(_) | UseTarget::ItemByDefinition(_)
         )
     {
-        // A committed Cube may have consumed the last source unit. Probe its
-        // receipt even if the original handle no longer resolves.
-        let source = match intent.target {
-            UseTarget::Item(handle) => item_view.as_ref().and_then(|view| view.resolve(handle)),
-            _ => None,
-        };
         let use_command = UseCommand {
             game_session_id: admitted.game_session_id,
             command_id: command.command_id,
             item_fence: admitted.item_fence,
         };
-        let receipt = ledger.zip(reference);
-        if let Some((ledger, reference)) = receipt {
-            ledger.set_use_receipt(
-                reference,
-                Some(transport::session_ingress::UseReceipt::Drome),
-            );
-        }
-        let timed = tokio::time::timeout(
-            std::time::Duration::from_secs(10),
-            authority.use_drome_cube(actor, use_command, intent.clone(), source),
-        )
-        .await;
-        // Drop the cancelled owner future and its guards before reading its gate.
-        let outcome = match timed {
-            Ok(outcome) => outcome,
-            Err(_) => authority.drome_use_after_timeout(actor, use_command).await,
+        // A committed Stamina Extension may have consumed the last source unit.
+        // Probe its receipt even if the original handle no longer resolves.
+        let source = match intent.target {
+            UseTarget::Item(handle) => item_view.as_ref().and_then(|view| view.resolve(handle)),
+            _ => None,
         };
-        match outcome {
-            Ok(Some(outcome)) => return Ok(Dispatch::Use(outcome)),
-            Ok(None) => {
-                if let Some((ledger, reference)) = receipt {
-                    ledger.set_use_receipt(reference, None);
+        if let UseTarget::Item(handle) = intent.target
+            && source.is_none()
+            && let Some(outcome) = tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                authority.replay_stamina_extension_handle(actor, use_command, handle),
+            )
+            .await
+            .map_err(|_| after_timeout(issued_unknown))?
+            .map_err(|_| issued_unknown)?
+        {
+            return Ok(Dispatch::Use(outcome));
+        }
+        let definition = match intent.target {
+            UseTarget::ItemByDefinition(definition) => Some(definition),
+            _ => source.and_then(|key| {
+                item_view.as_ref().and_then(|view| view.projected_definition(key))
+                    .or_else(|| container_views.as_ref().and_then(|views| views.projected_definition(key)))
+            }),
+        };
+        // The Cube and Kooldown preflights use Channel custody. Named-House
+        // item uses continue to the House owner after the shared trade check.
+        if !admitted.item_fence.is_some_and(|fence| {
+            matches!(
+                fence.runtime_scope,
+                crate::foundation::RuntimeScopeRefV1::Instance { .. }
+            )
+        }) && match definition {
+            Some(definition) => authority.drome_use_candidate(definition).await,
+            None => true,
+        } {
+            let receipt = ledger.zip(reference);
+            if let Some((ledger, reference)) = receipt {
+                ledger.set_use_receipt(
+                    reference,
+                    Some(transport::session_ingress::UseReceipt::Drome),
+                );
+            }
+            let timed = tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                authority.use_drome_cube(actor, use_command, intent.clone(), source),
+            )
+            .await;
+            // Drop the cancelled owner future and its guards before reading its gate.
+            let outcome = match timed {
+                Ok(outcome) => outcome,
+                Err(_) => authority.drome_use_after_timeout(actor, use_command).await,
+            };
+            match outcome {
+                Ok(Some(outcome)) => return Ok(Dispatch::Use(outcome)),
+                Ok(None) => {
+                    if let Some((ledger, reference)) = receipt {
+                        ledger.set_use_receipt(reference, None);
+                    }
+                }
+                Err(()) => {
+                    log_unresolved("drome_cube_receipt", "owner_error_or_deadline", command.command_id);
+                    // The owner cannot prove whether this occurrence reached the writer.
+                    return Err(issued_unknown);
                 }
             }
-            Err(()) => {
-                transport::operator_event("drome_cube_use failed: owner_unavailable_or_deadline");
-                // The owner cannot prove whether this occurrence reached the writer.
-                return Err(issued_unknown);
-            }
         }
+    }
+    if let Ok(intent) = &decoded
+        && admitted.item_fence.is_some_and(|fence| {
+            matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Channel { .. })
+        })
+        && let Some(outcome) = transport::house_destroy::dispatch_channel_bar_use(
+            authority,
+            actor,
+            UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: command.command_id,
+                item_fence: admitted.item_fence,
+            },
+            intent,
+            item_view.as_ref(),
+        ).await
+    {
+        return Ok(Dispatch::Use(outcome));
     }
     if let Ok(intent) = &decoded {
         let source = match intent.target {
@@ -202,7 +416,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         && admitted
             .continuity
             .selected_capabilities
-            .contains(oteryn_protocol_oteryn::server_modal::CAPABILITY_SERVER_MODAL_V1)
+            .contains(oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1)
         && admitted
             .continuity
             .selected_capabilities
@@ -213,8 +427,12 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             _ => None,
         };
         if let Some(outcome) = authority
-            .server_modal_offer_bed(*admitted, intent.target.clone(), resolved)
+            .server_modal_offer_bed(*admitted, command.command_id, intent.target.clone(), resolved)
             .await
+            .map_err(|_| match transport::current_write() {
+                WriteState::NotIssued => read_failed,
+                write => write,
+            })?
         {
             return Ok(Dispatch::Use(outcome));
         }
@@ -222,7 +440,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     // Direct corpse USE reaches the encounter before any container view opens.
     // Other map items retain their existing item-use capability gate.
     // A ladder timeout can arrive after a movement-triggered quest write was sent.
-    if let Ok(UseIntent {
+    if let Ok(intent @ UseIntent {
         target: UseTarget::Item(handle),
         use_with: None,
         use_with_map_item: None,
@@ -243,16 +461,49 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             std::time::Duration::from_secs(10),
             authority.use_map_item(
                 actor,
+                *admitted,
                 UseCommand {
                     game_session_id: admitted.game_session_id,
                     command_id: command.command_id,
                     item_fence: admitted.item_fence,
                 },
                 key,
+                intent.clone(),
             ),
         )
         .await
-        .map_err(|_| issued_unknown)?
+        .map_err(|_| after_timeout(issued_unknown))?
+        .map_err(|()| match transport::current_write() {
+            WriteState::NotIssued => read_failed,
+            write => write,
+        })?
+    {
+        return Ok(Dispatch::Use(outcome));
+    }
+    if let Ok(UseIntent {
+        target: UseTarget::Item(handle),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    }) = &decoded
+        && let Some(target) = item_view
+            .as_ref()
+            .and_then(|view| view.table().resolve_ground_use(*handle))
+        && let Some(outcome) = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            authority.use_quest_corpse(
+                actor,
+                UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id: command.command_id,
+                    item_fence: admitted.item_fence,
+                },
+                target,
+            ),
+        )
+        .await
+        .map_err(|_| after_timeout(issued_unknown))?
+        .map_err(|()| issued_unknown)?
     {
         return Ok(Dispatch::Use(outcome));
     }
@@ -286,7 +537,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             _ => None,
         };
         let event =
-            Box::pin(authority.use_event_item(
+            Box::pin(authority.use_event_item_with_binding(
                 actor,
                 UseCommand {
                     game_session_id: admitted.game_session_id,
@@ -295,6 +546,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 },
                 intent.clone(),
                 source,
+                match intent.target {
+                    UseTarget::Item(handle) => admitted.continuity.item_view.plain_use_binding(command.command_id, handle),
+                    _ => None,
+                },
                 intent.use_with.is_none_or(|target| {
                     visibility.as_ref().is_some_and(|view| view.shows(target))
                 }),
@@ -311,8 +566,33 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         } else {
             tokio::time::timeout(std::time::Duration::from_secs(10), event)
                 .await
-                .map_err(|_| issued_unknown)?
-        }?;
+                .inspect_err(|_| log_unresolved("event_item", "deadline", command.command_id))
+                .map_err(|_| after_timeout(issued_unknown))?
+        };
+        let outcome = outcome.inspect_err(|_| {
+            log_unresolved("event_item", "owner_error", command.command_id);
+        });
+        let outcome = match outcome {
+            // An unrelated receipt that cannot be read issued nothing. A plain backpack
+            // food or potion has its own writer and custody check, so it stays usable.
+            Err(failure @ WriteState::ReceiptReadFailed(_)) => {
+                match carried::plain_backpack_consumable(
+                    authority,
+                    actor,
+                    admitted,
+                    command.command_id,
+                    intent,
+                    item_view.as_ref(),
+                    issued_unknown,
+                )
+                .await?
+                {
+                    Some(outcome) => return Ok(Dispatch::Use(outcome)),
+                    None => return Err(failure),
+                }
+            }
+            outcome => outcome?,
+        };
         if let Some(outcome) = outcome {
             return Ok(Dispatch::Use(outcome));
         }
@@ -343,7 +623,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             ),
         )
         .await
-        .map_err(|_| issued_unknown)?
+        .inspect_err(|_| log_unresolved("mount_machine", "deadline", command.command_id))
+        .map_err(|_| after_timeout(issued_unknown))?
+        .inspect_err(|_| log_unresolved("mount_machine", "owner_error", command.command_id))
         .map_err(|()| issued_unknown)?
         {
             return Ok(Dispatch::Use(outcome));
@@ -376,7 +658,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             ),
         )
         .await
-        .map_err(|_| issued_unknown)?
+        .inspect_err(|_| log_unresolved("soul_war_source", "deadline", command.command_id))
+        .map_err(|_| after_timeout(issued_unknown))?
+        .inspect_err(|_| log_unresolved("soul_war_source", "owner_error", command.command_id))
         .map_err(|()| issued_unknown)?
         {
             return Ok(Dispatch::Use(outcome));
@@ -385,8 +669,8 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     if let Ok(intent) = &decoded
         && (intent.use_with.is_some()
             || intent.use_with_map_item.is_some()
-            || (intent.use_with_position.is_none()
-                && matches!(intent.target, UseTarget::ItemByDefinition(_))))
+            || intent.use_with_position.is_some()
+            || matches!(intent.target, UseTarget::ItemByDefinition(_)))
     {
         let source = match intent.target {
             UseTarget::Item(handle) => item_view.as_ref().and_then(|v| v.resolve(handle)),
@@ -401,6 +685,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         // Probe the quest receipt before fresh handle/custody admission. A
         // committed sample remains replayable after either handle disappears.
         // An opaque failure can follow a sent quest-tool commit.
+        let before = transport::current_write();
         if transport::cosmetic_item_use::quest_targets::probes(intent)
             && let Some(outcome) = tokio::time::timeout(
                 std::time::Duration::from_secs(10),
@@ -418,8 +703,14 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 ),
             )
             .await
-            .map_err(|_| issued_unknown)?
-            .map_err(|()| issued_unknown)?
+            .inspect_err(|_| log_unresolved("quest_tool", "deadline", command.command_id))
+            .map_err(|_| after_timeout(issued_unknown))?
+            .inspect_err(|_| log_unresolved("quest_tool", "owner_error", command.command_id))
+            // The owner records a receipt it could not read before its first write.
+            .map_err(|()| match transport::current_write() {
+                failure @ WriteState::ReceiptReadFailed(_) if before.is_not_issued() => failure,
+                _ => issued_unknown,
+            })?
         {
             return Ok(Dispatch::Use(outcome));
         }
@@ -459,7 +750,14 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 }
                 // Other target arms can lose a taming or quest commit acknowledgement,
                 // and a timeout can interrupt the base-object callback while it commits.
-                Ok(Err(())) | Err(_) => return Err(issued_unknown),
+                Ok(Err(())) => {
+                    log_unresolved("mount_taming", "owner_error", command.command_id);
+                    return Err(issued_unknown);
+                }
+                Err(_) => {
+                    log_unresolved("mount_taming", "deadline", command.command_id);
+                    return Err(after_timeout(issued_unknown));
+                }
             }
         }
     }
@@ -482,7 +780,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     && let Some(outcome)=tokio::time::timeout(std::time::Duration::from_secs(10),
                         authority.use_dispenser_action(actor,UseCommand{game_session_id:admitted.game_session_id,
                             command_id:command.command_id,item_fence:admitted.item_fence},intent.clone(),source,target))
-                        .await.map_err(|_| issued_unknown)?.map_err(|()| issued_unknown)? {
+                        .await.map_err(|_| after_timeout(issued_unknown))?.map_err(|()| issued_unknown)? {
                     return Ok(Dispatch::Use(outcome));
                 }
                 // Carried targets otherwise enter the pick owner directly. Probe W07
@@ -496,7 +794,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                             command_id: command.command_id, item_fence: admitted.item_fence },
                         intent.clone(), source, target,
                     ),
-                ).await.map_err(|_| issued_unknown)?.map_err(|()| issued_unknown)? {
+                ).await.map_err(|_| after_timeout(issued_unknown))?.map_err(|()| issued_unknown)? {
                     return Ok(Dispatch::Use(outcome));
                 }
                 // A projected instance can be House furniture. Give its owner the
@@ -647,8 +945,17 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     None => return Err(issued_unknown),
                 }
             }
+            // Plain USE on a published spatial item belongs to the object opener below.
             Ok(intent) if transport::rune_use_bridge::routes(
-                &intent, &admitted.continuity.selected_capabilities,
+                authority, &intent, &admitted.continuity.selected_capabilities,
+                item_view.as_ref(), container_views.as_ref(),
+            ).await && !matches!(
+                &intent,
+                UseIntent { target: UseTarget::Item(handle), use_with: None, use_with_position: None, .. }
+                    if matches!(
+                        item_view.as_ref().and_then(|view| view.resolve(*handle)),
+                        Some(ItemKey::Entity(_))
+                    )
             ) => match transport::rune_use_bridge::dispatch(
                 authority, actor,
                 UseCommand {
@@ -660,7 +967,6 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 &admitted.continuity.selected_capabilities,
             ).await {
                 Some(outcome) => {
-                    // Plain carried USE can fall through this bridge to a scroll.
                     if authority.item_use_pending(actor, admitted.game_session_id).await {
                         return Err(issued_unknown);
                     }
@@ -708,130 +1014,32 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 use_with_map_item: None,
                 use_with_position: None,
             }) => {
-                let key = item_view.as_ref().and_then(|view| view.resolve(handle));
-                // BAGS-WIRE-1: with capability 14 a container in reach opens in a new view,
-                // and one out of reach is TOO_FAR; anything else takes the corpse path.
-                let container = match (key, &*container_views) {
-                    (Some(key), Some(_)) => authority.observe_container_with_house_capacity(actor, admitted.item_fence, key, admitted.continuity.selected_capabilities.contains(oteryn_protocol_oteryn::container_tree::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2)).await,
-                    _ => None,
-                };
-                let carried_entry = matches!(container, Some(ContainerObservation::NotAContainer));
-                let container = container.filter(|observation| {
-                    matches!(
-                        observation,
-                        ContainerObservation::Container { .. } | ContainerObservation::TooFar
-                    )
-                });
-                // BAGS-USE-1: a carried entry of an open view can be used under capability
-                // 15. The owner revalidates custody before PREPARE; equipped sources fail closed.
-                let consumable = container.is_none()
-                    && matches!(key, Some(ItemKey::Instance(_)))
-                    && admitted
-                        .continuity
-                        .selected_capabilities
-                        .contains(CAPABILITY_ITEM_USE_V1)
-                    && item_view
-                        .as_ref()
-                        .zip(key)
-                        .is_some_and(|(view, key)| view.is_backpack_entry(&key)
-                            || (carried_entry && !view.is_main_backpack(&key)
-                                && view.equipped_slot(&key).is_none()));
-                let observation = match key.filter(|_| container.is_none() && !consumable) {
-                    Some(key) => authority.observe_item_target(actor, key).await,
-                    None => None,
-                };
-                match (item_view.as_mut(), key, observation) {
-                    (_, Some(key), _) if consumable => {
-                        // The consumable writer may have sent a commit before its timeout or lost ACK.
-                        let outcome = tokio::time::timeout(
-                            std::time::Duration::from_secs(10),
-                            authority.use_item_completion(
-                                actor,
-                                UseCommand {
-                                    game_session_id: admitted.game_session_id,
-                                    command_id: command.command_id,
-                                    item_fence: admitted.item_fence,
-                                },
-                                key,
-                            ),
-                        ).await.map_err(|_| issued_unknown)?.ok_or(issued_unknown)?;
-                        if authority.item_use_pending(actor, admitted.game_session_id).await { return Err(issued_unknown); }
-                        Dispatch::Use(outcome)
+                return carried::open_or_use(
+                    authority, actor, admitted, command.command_id, handle,
+                    carried::CarriedViews {
+                        item_view,
+                        container_views,
                     },
-                    (Some(view), Some(key), _) if container.is_some() => {
-                        let views = container_views.as_mut().ok_or(not_issued)?;
-                        let opened = views.apply(view, PendingOpen::new_view(key), container);
-                        admitted.continuity.item_view = view.continuity();
-                        let Ok((outcome, delta)) = opened else {
-                            return Err(read_failed);
-                        };
-                        Dispatch::UseItem(
-                            match outcome {
-                                ContainerViewOutcome::Opened => OpenDecision::Open,
-                                ContainerViewOutcome::TooFar => OpenDecision::TooFar,
-                                ContainerViewOutcome::Stale | ContainerViewOutcome::Closed => {
-                                    OpenDecision::StaleState
-                                }
-                                ContainerViewOutcome::NotAContainer
-                                | ContainerViewOutcome::TooManyViews => {
-                                    OpenDecision::NothingToUse
-                                }
-                            },
-                            delta,
-                        )
-                    }
-                    (Some(view), Some(key), Some(observation)) => {
-                        let opened = view.open(key, observation);
-                        admitted.continuity.item_view = view.continuity();
-                        let Ok((decision, delta)) = opened else {
-                            return Err(read_failed);
-                        };
-                        Dispatch::UseItem(decision, delta)
-                    }
-                    _ => Dispatch::UseItem(OpenDecision::StaleState, None),
-                }
+                    issued_unknown,
+                ).await;
+
             }
             Ok(UseIntent {
                 target: UseTarget::WorldObject(target),
                 use_with: None,
                 use_with_map_item: None,
                 use_with_position: None,
-            }) => Dispatch::Use(
-                authority
-                    .use_object(
-                        actor,
-                        UseCommand {
-                            game_session_id: admitted.game_session_id,
-                            command_id: command.command_id,
-                            item_fence: admitted.item_fence,
-                        },
-                        target,
-                    )
-                    .await,
-            ),
+            }) => {
+                return carried::use_world_object(authority, actor, admitted, command.command_id, target).await;
+            }
             Err(_) => Dispatch::Use(UseOutcome::rejected()),
         }
     })
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
-mod fluid_routing_tests {
-    #[test]
-    fn donor_generic_fluid_handler_runs_after_specific_map_handlers() -> Result<(), String> {
-        let route = include_str!("use_item.rs");
-        let fluid = route.find(".use_fluid_on_map(");
-        let imbuement = route.find(".use_imbuement_item(");
-        let key = route.find(".use_key_on_door(");
-        assert!(
-            fluid.is_some() && imbuement.is_some() && key.is_some(),
-            "handlers present"
-        );
-        assert!(imbuement < fluid, "imbuement handler before fluid");
-        assert!(key < fluid, "key handler before fluid");
-        super::tests::run_fluid_fallback_case()
-    }
-}
-
-#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "use_item/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+include!("use_item/test_support.rs");

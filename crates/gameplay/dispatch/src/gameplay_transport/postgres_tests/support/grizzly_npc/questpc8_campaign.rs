@@ -1,6 +1,8 @@
+use super::super::killing_in_the_name_of_journey_fixtures::{journal_at, relog};
 use super::*;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use std::cell::Cell;
+use std::time::Duration;
 
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, MovementLocalPosition};
 
@@ -82,7 +84,7 @@ pub(super) async fn exercise(
         .read_actor_position(admitted.runtime_actor.ok_or("hunter")?)
         .map_err(debug)?
         .position();
-    let mut command = 2;
+    let mut command = admitted.continuity.next_command_id - 1;
     let (race, _) = crate::content::canonical_bestiary_difficulties(
         super::super::character_title_sources_fixtures::source_limits(),
     )?
@@ -112,6 +114,7 @@ pub(super) async fn exercise(
         say(owner, admitted, npc, &mut command, &["hi", "campaign"]).await?;
         assert_eq!(experience(h).await?, initial_experience);
         assert_eq!(campaign_receipts(h).await?, 0);
+        journal_at(owner, admitted, journal, 1).await?;
     }
 
     let round = match part {
@@ -132,14 +135,15 @@ pub(super) async fn exercise(
                 );
                 assert_eq!(source.required, if task == 1 { 300 } else { 150 });
                 let kills = if part == Part::Journey && repetition > 0 {
-                    // A repeat must reset the same character's counter. Set up
-                    // the penultimate checkpoint and earn the last credit live.
+                    // A repeat resets the same character's counter. SecondRound and
+                    // ThirdRound earn the whole repeat hunts live; here the last kill
+                    // is live, so that the journey fits its time limit.
                     assert_eq!(
                         value(owner, authority, quest::KILL_COUNTER_BASE + task).await?,
                         0
                     );
-                    seed_prior_hunt(h, owner, admitted, task, repetition, source.required - 1)
-                        .await?;
+                    let earlier = source.required - 1;
+                    seed_prior_hunt(h, owner, admitted, task, repetition, earlier).await?;
                     1
                 } else {
                     u32::try_from(source.required)?
@@ -187,8 +191,17 @@ pub(super) async fn exercise(
                 seed_prior_hunt(h, owner, admitted, task, repetition, source.required).await?;
                 say(owner, admitted, npc, &mut command, &["hi", "tasks"]).await?;
             }
-            if repetition == 0 {
+            let hunt_phase = if task == 1 { 2 } else { 5 };
+            if part == Part::Journey && repetition == 0 {
+                journal_at(owner, admitted, journal, hunt_phase).await?;
+            }
+            // A repeat turn-in re-arms a reported boss, so the completion journal needs
+            // the boss hunted and reported after every round.
+            if repetition == 0 || matches!(part, Part::HydraCompletion | Part::Journey) {
                 defeat_boss(owner, admitted, h, authority, boss, &mut command, verify).await?;
+                if part == Part::Journey && repetition == 0 {
+                    journal_at(owner, admitted, journal, hunt_phase + 1).await?;
+                }
                 teleport(owner, admitted, origin).await?;
                 say(owner, admitted, npc, &mut command, &["hi", "report"]).await?;
                 if verify {
@@ -196,6 +209,10 @@ pub(super) async fn exercise(
                         value(owner, authority, quest::boss(boss).ok_or("boss")?.storage).await?,
                         3
                     );
+                }
+                if part == Part::Journey {
+                    let phase = if repetition == 0 && task == 1 { 4 } else { 6 };
+                    journal_at(owner, admitted, journal, phase).await?;
                 }
             }
         }
@@ -227,6 +244,8 @@ pub(super) async fn exercise(
         }
     }
 
+    journal_at(owner, admitted, journal, 7).await?;
+
     // Level 130 is an external eligibility condition. Establish it with the
     // actual XP owner, never by changing a stored level or bypassing the guard.
     level_130(owner, admitted).await?;
@@ -248,9 +267,8 @@ pub(super) async fn exercise(
         .map_err(debug)?;
     let race = hydra.race.as_ref().ok_or("Hydra Bestiary race")?;
     assert_eq!(race.kill_thresholds(), [50, 500, 1000]);
-    let checkpoint_award =
-        hydra_experience(h, owner, admitted, hydra.xp_amount.get()).await?
-            * i64::from(HYDRA_CHECKPOINT);
+    let checkpoint_award = hydra_experience(h, owner, admitted, hydra.xp_amount.get()).await?
+        * i64::from(HYDRA_CHECKPOINT);
     let checkpoint_experience = experience(h).await? + checkpoint_award;
     let binding = owner
         .progression_binding(admitted.game_session_id)
@@ -284,8 +302,14 @@ pub(super) async fn exercise(
             checkpoint_award,
         )
         .await?;
-        assert_hydra_checkpoint(h, race, HYDRA_CHECKPOINT, checkpoint_experience, checkpoint_level)
-            .await?;
+        assert_hydra_checkpoint(
+            h,
+            race,
+            HYDRA_CHECKPOINT,
+            checkpoint_experience,
+            checkpoint_level,
+        )
+        .await?;
         owner
             .refresh_quest_session(admitted.game_session_id, false)
             .await;
@@ -312,14 +336,23 @@ pub(super) async fn exercise(
         let campaign_count: i64 = sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2")
             .bind(id(41).as_slice()).bind(quest::campaign::COUNT).fetch_one(&h.pool).await?;
         assert_eq!(campaign_count, checkpoint);
-        assert_hydra_checkpoint(h, race, HYDRA_CHECKPOINT, checkpoint_experience, checkpoint_level)
-            .await?;
+        assert_hydra_checkpoint(
+            h,
+            race,
+            HYDRA_CHECKPOINT,
+            checkpoint_experience,
+            checkpoint_level,
+        )
+        .await?;
         return Ok(());
     }
     assert_eq!(value(owner, authority, hydra_kill_track).await?, 650);
     let bestiary_kills = bestiary_kills(h, race.key()).await?;
     assert_eq!(bestiary_kills, HYDRA_TOTAL);
-    assert_eq!(oteryn_gameplay_progression::bestiary::bestiary_stage(race, bestiary_kills).get(), 2);
+    assert_eq!(
+        oteryn_gameplay_progression::bestiary::bestiary_stage(race, bestiary_kills).get(),
+        2
+    );
     let milestone: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_character_bestiary_kill_receipts
          WHERE character_id=encode($1,'hex')::uuid AND race_key=$2
@@ -331,11 +364,13 @@ pub(super) async fn exercise(
     .await?;
     assert_eq!(milestone, 1);
     journal_count(owner, admitted, journal, "Hydras", 650).await?;
+    journal_at(owner, admitted, journal, 8).await?;
     eprintln!("HUNTING_CAMPAIGN hydras=650 journal_verified=true");
     let before_xp = experience(h).await?;
     say(owner, admitted, npc, &mut command, &["hi", "tasks"]).await?;
     assert_eq!(experience(h).await? - before_xp, 30_000);
     defeat_boss(owner, admitted, h, authority, 19, &mut command, true).await?;
+    journal_at(owner, admitted, journal, 9).await?;
     teleport(owner, admitted, origin).await?;
     say(owner, admitted, npc, &mut command, &["hi", "report"]).await?;
     assert_eq!(
@@ -343,6 +378,7 @@ pub(super) async fn exercise(
         3
     );
     assert_eq!(value(owner, authority, quest::POINTS_STORAGE).await?, 18);
+    journal_at(owner, admitted, journal, 10).await?;
     let before: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
     let before_xp = experience(h).await?;
     // An extra report does not earn another achievement or another boss reward.
@@ -402,6 +438,7 @@ pub(super) async fn exercise(
     let completed: bool = sqlx::query_scalar("SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2")
         .bind(id(41).as_slice()).bind(quest::QUEST).fetch_one(&h.pool).await?;
     assert!(completed);
+    journal_at(owner, admitted, journal, 11).await?;
     say(owner, admitted, npc, &mut command, &["hi", "campaign"]).await?;
     assert_eq!(
         experience(h).await? - before_campaign_xp,
@@ -427,6 +464,9 @@ pub(super) async fn exercise(
         receipts, 1,
         "fresh-command replay cannot mint currency twice"
     );
+    if part == Part::Journey {
+        relog(owner, *admitted, npc, h, journal).await?;
+    }
     Ok(())
 }
 
@@ -489,7 +529,10 @@ async fn assert_hydra_checkpoint(
 ) -> TestResult {
     let bestiary_kills = bestiary_kills(h, race.key()).await?;
     assert_eq!(bestiary_kills, kills);
-    assert_eq!(oteryn_gameplay_progression::bestiary::bestiary_stage(race, bestiary_kills).get(), 1);
+    assert_eq!(
+        oteryn_gameplay_progression::bestiary::bestiary_stage(race, bestiary_kills).get(),
+        1
+    );
     let progression: (i64, i64) = sqlx::query_as(
         "SELECT total_experience,level FROM game_character_progression_state
          WHERE character_id=encode($1,'hex')::uuid",
@@ -513,7 +556,7 @@ async fn seed_prior_hunt(
     // reset COUNT to 0. Repeat hunts leave the chosen campaign unchanged.
     // Real completions and boss reports leave repeat counts 1/2/3 for both tasks,
     // 4/8/12 points and phase 6 (7 after promotion). Snapper and Deathbine reach
-    // storage 3 in round one; the next round makes their portals available again.
+    // storage 3 after each report. Repeat turn-ins make their portals available again.
     let (phase, occurrence) = if task == 1 { (2, 0) } else { (5, 1) };
     let mut tracks = vec![(quest::storage_track(quest::KILL_COUNTER_BASE + task), kills)];
     if repetition == 0 {
@@ -637,7 +680,8 @@ async fn hunt_with_decay(
         refresh_hunter(owner, admitted, actor).await;
     }
     // Leave room for bosses and other live Ground corpses in the same scope.
-    const CORPSE_BATCH: usize = crate::durability::item_decay_retire::COMBAT01_CORPSES_PER_SCOPE / 4;
+    const CORPSE_BATCH: usize =
+        crate::durability::item_decay_retire::COMBAT01_CORPSES_PER_SCOPE / 4;
     let mut corpses = Vec::with_capacity(CORPSE_BATCH);
     for index in 0..count {
         let target = {
@@ -700,7 +744,8 @@ async fn hunt_with_decay(
             // and retirement owners between these accelerated fixture kills.
             corpses.push(corpse);
             if corpses.len() == CORPSE_BATCH || index + 1 == count {
-                super::super::corpse_decay_fixtures::retire_hunted_corpses(owner, h, &corpses).await?;
+                super::super::corpse_decay_fixtures::retire_hunted_corpses(owner, h, &corpses)
+                    .await?;
                 corpses.clear();
             }
         }
@@ -720,19 +765,18 @@ pub(in super::super) async fn lethal(
     drain_lethal(owner, admitted).await
 }
 
-async fn drain_lethal(
+pub(in super::super) async fn drain_lethal(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
 ) -> TestResult {
     let mut outcome = owner.drain_kill_rewards(admitted.game_session_id).await;
-    for _ in 1..8 {
-        if outcome == DrainOutcome::Drained {
-            break;
-        }
-        // A deferred pass keeps the original death queued. Restore the test
-        // holder if the pass retired it, then drain that same death.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while outcome != DrainOutcome::Drained && tokio::time::Instant::now() < deadline {
+        // A deferred pass keeps the original death queued: another task can hold the holder for
+        // as long as its transaction takes. Restore the test holder if the pass retired it, then
+        // drain that same death.
         owner.root.await_ready().await?;
-        tokio::task::yield_now().await;
+        tokio::time::sleep(Duration::from_millis(20)).await;
         outcome = owner.drain_kill_rewards(admitted.game_session_id).await;
     }
     assert_eq!(outcome, DrainOutcome::Drained);
@@ -920,11 +964,18 @@ async fn defeat_boss(
     }
     // Finish this boss's decay separately from later accelerated hunts. Its
     // authored deadline can arrive during a long run of the campaign.
-    let corpse = owner.runtime.lock().await.bound_corpse(target.corpse_identity());
+    let corpse = owner
+        .runtime
+        .lock()
+        .await
+        .bound_corpse(target.corpse_identity());
     if let Some(corpse) = corpse {
         super::super::corpse_decay_fixtures::retire_hunted_corpse(
-            owner, h, corpse.item.item_instance_id,
-        ).await?;
+            owner,
+            h,
+            corpse.item.item_instance_id,
+        )
+        .await?;
     }
     Ok(())
 }
@@ -934,7 +985,10 @@ async fn teleport(
     admitted: &AdmittedSession,
     destination: MovementLocalPosition,
 ) -> TestResult {
-    let _permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
+    let _permit = owner
+        .optional_spell_lane_permit()
+        .await
+        .ok_or("spell lane")?;
     let map = owner.bundle_map().ok_or("map")?;
     let mut runtime = owner.runtime.lock().await;
     let actor = admitted.runtime_actor.ok_or("hunter")?;

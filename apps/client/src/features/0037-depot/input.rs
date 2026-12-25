@@ -3,7 +3,7 @@ use crate::play::{
     PlayLink,
     mailbox::{Mailbox, lock},
 };
-use oteryn_client_ui::depot::{Intent, open_key, request_in_mode};
+use oteryn_client_ui::depot::{Intent, open_key, request_in_mode, uses_cross_town};
 use oteryn_input_actions::NormalizedInputEvent;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -32,9 +32,7 @@ pub(in crate::play) fn enqueue(
     let Some((command, slot)) = request_in_mode(&mut mailbox.depot, intent, manual_sort) else {
         return;
     };
-    let cross_town = mailbox.depot.cross_town_selected
-        && command.town.is_some()
-        && (matches!(intent, Intent::BrowseTown(_)) || mailbox.depot.cross_town_active);
+    let cross_town = uses_cross_town(&mailbox.depot, intent, command);
     let command = if cross_town {
         use oteryn_session::{
             CAPABILITY_DEPOT_V1, COMMAND_TYPE_DEPOT_INTENT, DepotRequest, encode_depot_request,

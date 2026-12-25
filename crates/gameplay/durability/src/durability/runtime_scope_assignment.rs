@@ -751,7 +751,10 @@ impl DurabilityRoot {
         scope: RuntimeScopeRefV1,
     ) -> Result<Option<RuntimeScopeAssignment>, AssignmentError> {
         let key = assignment_scope_key(scope);
-        self.try_issue_semantic_pass()?
+        // History validation can wait on the writer row. Leave time for a
+        // foreground command or logout release to recover the shared holder.
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(500);
+        self.try_issue_semantic_pass_by(deadline)?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -813,6 +816,36 @@ impl DurabilityRoot {
     }
 }
 
+async fn lock_current_activation(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+    channel: ChannelId,
+    sequence: u64,
+) -> Result<bool, DurabilityError> {
+    // Serialize with game_content_record_activation until the guard commits.
+    // A separate statement sees any issuer that committed while we waited.
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock_shared(hashtextextended(\
+         'oteryn:content-activation:' || encode($1::bytea,'hex')::uuid::text \
+         || ':' || encode($2::bytea,'hex')::uuid::text, 0))",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(channel.as_bytes().as_slice())
+    .execute(&mut **tx)
+    .await?;
+    Ok(sqlx::query_scalar(
+        "SELECT max(activation_sequence) IS NOT DISTINCT FROM $3::text::numeric \
+         FROM game_content_activations \
+         WHERE world_id = encode($1::bytea,'hex')::uuid \
+           AND channel_id = encode($2::bytea,'hex')::uuid",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(channel.as_bytes().as_slice())
+    .bind(sequence.to_string())
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
 impl DurabilityRoot {
     /// Runtime readiness publication for an assigned Channel or activity scope. The caller
     /// proves it is the exact current holder incarnation; the proof, the guard
@@ -823,6 +856,20 @@ impl DurabilityRoot {
         proof: &NodeIncarnationProof,
         publication: &AdmissionAuthorityPublicationV1,
     ) -> Result<GuardPublicationDisposition, AssignmentError> {
+        self.publish_runtime_readiness_for_activation(proof, publication, None)
+            .await?
+            .ok_or(AssignmentError::InvalidInput)
+    }
+
+    /// Pin Channel boot to the generation actually activated by this node.
+    /// A missing or superseded issuance returns `None` without writing a guard.
+    /// Withdrawals must remain possible even after the issuer advances.
+    pub async fn publish_runtime_readiness_for_activation(
+        &self,
+        proof: &NodeIncarnationProof,
+        publication: &AdmissionAuthorityPublicationV1,
+        expected_sequence: Option<u64>,
+    ) -> Result<Option<GuardPublicationDisposition>, AssignmentError> {
         let [change] = publication.changes() else {
             return Err(AssignmentError::InvalidInput);
         };
@@ -834,11 +881,29 @@ impl DurabilityRoot {
         let proof = proof.clone();
         let publication = publication.clone();
         let store = AdmissionGuardStore::from_root(self.clone());
-        self.try_issue_semantic_pass()?
+        match self.checkout_semantic_pass().checkout_outcome() {
+            super::CheckoutOutcome::Acquired(pass) => pass,
+            super::CheckoutOutcome::Busy(busy) => {
+                return Err(DurabilityError::HolderBusy(busy).into());
+            }
+            super::CheckoutOutcome::Failed(error) => return Err(error.into()),
+        }
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     lock_admission_relations(&mut tx).await?;
+                    if let Some(sequence) = expected_sequence {
+                        let Some(channel) = scope.channel_id() else {
+                            return Ok(Err(AssignmentError::InvalidInput));
+                        };
+                        let current = lock_current_activation(
+                            &mut tx, scope.world_id(), channel, sequence,
+                        ).await?;
+                        if !current {
+                            commit_semantic_read(tx, deadline).await?;
+                            return Ok(Ok(None));
+                        }
+                    }
                     let attested: bool = sqlx::query_scalar(
                         "SELECT game_runtime_attest_readiness($1, encode($2, 'hex')::uuid, \
                                 $3::text::numeric(20,0), $4)",
@@ -888,7 +953,7 @@ impl DurabilityRoot {
                     .execute(&mut *tx)
                     .await?;
                     commit_semantic_transaction(tx, deadline).await?;
-                    Ok(Ok(disposition))
+                    Ok(Ok(Some(disposition)))
                 })
             })
             .await?

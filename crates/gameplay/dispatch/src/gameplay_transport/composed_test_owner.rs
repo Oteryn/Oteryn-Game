@@ -42,6 +42,7 @@ pub(super) fn test_rooms<'a>(
 impl<'a, 'f, 's> ComposedTestOwner<'a, 'f, 's> {
     pub fn build(self) -> ComposedFreshAdmission<'a, 'f, 's> {
         ComposedFreshAdmission {
+            analytics_spool: None,
             proficiency_catalogue: None,
             server_motd: "",
             reset_epoch: 0,
@@ -84,6 +85,7 @@ impl<'a, 'f, 's> ComposedTestOwner<'a, 'f, 's> {
                 self.channel_id,
             ),
             store: None,
+            coins: None,
             store_purchases: Default::default(),
             activity_runtimes: Default::default(),
         }

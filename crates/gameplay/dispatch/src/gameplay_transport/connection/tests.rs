@@ -5,6 +5,9 @@ mod buffered_step_recovery;
 #[path = "tests/capability_tests.rs"]
 mod capability_tests;
 
+#[path = "tests/chat_burst.rs"]
+mod chat_burst;
+
 #[path = "tests/command_gate.rs"]
 mod command_gate;
 
@@ -25,6 +28,12 @@ mod integrity;
 
 #[path = "tests/inventory_capacity_reread.rs"]
 mod inventory_capacity_reread;
+
+#[path = "tests/liveness_handoff.rs"]
+mod liveness_handoff;
+
+#[path = "tests/quick_loot_backpack_refresh.rs"]
+mod quick_loot_backpack_refresh;
 
 #[path = "tests/sidecar_header.rs"]
 mod sidecar_header;

@@ -42,11 +42,16 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_type2_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             lock_admission_relations(&mut tx).await?;
-            if let Err(e)=assert_gameplay_fence(&mut tx,&fence,&node).await? {return Ok(Err(e));}
+            let current = if matches!(request, BossSlotRequest::Query) {
+                super::super::character_progression::assert_item_only_fence(&mut tx,&fence.item_fence(),&node).await?
+            } else {
+                assert_gameplay_fence(&mut tx,&fence,&node).await?
+            };
+            if let Err(e)=current {return Ok(Err(e));}
             let retained:Option<(Vec<u8>,Vec<u8>)>=sqlx::query_as("SELECT request,reply FROM game_character_boss_slot_operations WHERE character_id=encode($1,'hex')::uuid AND occurrence_id=encode($2,'hex')::uuid")
                 .bind(fence.character_id.as_bytes().as_slice()).bind(occurrence.as_slice()).fetch_optional(&mut **tx).await?;
             if let Some((before,reply))=retained {
@@ -90,7 +95,7 @@ impl DurabilityRoot {
             let mut paid=0;
             match &request {
                 BossSlotRequest::Detailed(_)=>return Ok(Err(CharacterProgressionError::InvalidInput)),
-                BossSlotRequest::Query=>{tx.commit(deadline).await?;return Ok(Ok(reply));}
+                BossSlotRequest::Query=>{commit_semantic_read(tx.into_inner(),deadline).await?;return Ok(Ok(reply));}
                 BossSlotRequest::Equip {slot,boss}=>{
                     let at=usize::from(*slot-1);
                     reply.status=if !slot_unlocked(*slot,points,prowess) || boss==&boosted || !qualifies(boss) {1}
@@ -116,7 +121,7 @@ impl DurabilityRoot {
                 .bind(fence.character_id.as_bytes().as_slice()).bind(after).execute(&mut **tx).await?;
             if paid>0 {
                 let Some(fee)=fee else {return Ok(Err(CharacterProgressionError::InvalidInput));};
-                let burn=FeeBurnRequest {cause:FeeBurnCause::BosstiarySlot {occurrence},fee_gold_units:paid,transaction_id:fee.transaction_id,event_id:fee.event_id,occurred_at_unix_ms:fee.occurred_at_unix_ms,server_build_id:"oteryn-game-server".into(),change:fee.change};
+                let burn=FeeBurnRequest {cause:FeeBurnCause::BosstiarySlot {occurrence},fee_gold_units:paid,transaction_id:fee.transaction_id,event_id:fee.event_id,occurred_at_unix_ms:fee.occurred_at_unix_ms,server_build_id:crate::durability::character_authority::SERVER_BUILD_ID.into(),change:fee.change};
                 match burn_fee_in_transaction(&mut tx,&fence,&burn).await {
                     Ok(crate::durability::item_fee_burn::FeeBurnOutcome::Burned(_))=>(),
                     Ok(_)=>return Err(DurabilityError::InvalidStoredState),
@@ -155,7 +160,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             lock_admission_relations(&mut tx).await?;

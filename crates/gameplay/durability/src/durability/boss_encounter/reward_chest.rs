@@ -47,8 +47,7 @@ pub struct BossRewardDeath {
 
 /// The existing reward-boss projection admits at most 1,000 selected Item entries.
 pub const BOSS_REWARD_ITEMS_MAX: usize = 1_000;
-/// The native combat owner retains at most sixteen Character damage shares per creature.
-pub const BOSS_REWARD_PARTICIPANTS_MAX: usize = 16;
+pub use oteryn_gameplay_encounter_rules::boss::reward_chest::BOSS_REWARD_PARTICIPANTS_MAX;
 /// Incoming hits and healing can involve every member of the native fifty-character group.
 pub const BOSS_REWARD_CONTRIBUTORS_MAX: usize = 50;
 
@@ -86,6 +85,7 @@ pub struct BossDeathAtomicPlan {
     pub boss_key: String,
     pub minted_at_unix_ms: u64,
     pub rewards: Option<BossRewardDeath>,
+    pub phosphorus_difficulty: Option<([u8; 16], u8)>,
 }
 impl From<BossRewardDeath> for BossDeathAtomicPlan {
     fn from(rewards: BossRewardDeath) -> Self {
@@ -94,6 +94,7 @@ impl From<BossRewardDeath> for BossDeathAtomicPlan {
             boss_key: rewards.boss_key.clone(),
             minted_at_unix_ms: rewards.minted_at_unix_ms,
             rewards: Some(rewards),
+            phosphorus_difficulty: None,
         }
     }
 }

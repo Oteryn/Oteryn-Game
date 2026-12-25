@@ -70,34 +70,89 @@ def generate():
     }
 
 
+def colours_greetings(document):
+    contacts = {"oteryn:npc." + name for name in ("friedolin", "nathaniel", "paulette")}
+    authored = json.loads(Path(__file__).with_name("chosen-route-rewards.json").read_text())
+    retained = [row for row in document["npcs"] if row["npc"] not in contacts]
+    new = [row for row in authored["greetings"] if row["npc"] in contacts]
+    return {**document, "npcs": retained + new}
+
+
+def refresh_colours(document):
+    """Refresh the Colours family in the published, composed callback set."""
+    quest = "oteryn:quest.authored.the_colours_of_magic"
+    authored = json.loads(Path(__file__).with_name("chosen-route-rewards.json").read_text())
+    for section in ("callbacks", "tracks"):
+        new = [row for row in authored[section] if row["quest"] == quest]
+        existing = document[section]
+        index = next(i for i, row in enumerate(existing) if row["quest"] == quest)
+        document[section] = (
+            existing[:index] + new
+            + [row for row in existing[index:] if row["quest"] != quest]
+        )
+    return document
+
+
+def refresh_trader(generated):
+    """Refresh the trader rows alongside later owners of the chosen shards."""
+    track = "oteryn:quest-progress/chosen/travelling-trader/stage"
+    for name, field in (
+        ("content/quests/chosen-reward-callbacks.json", "callbacks"),
+        ("content/quests/chosen-reward-offers.json", "offers"),
+    ):
+        document = json.loads((ROOT / name).read_text())
+
+        def trader(row):
+            return any(gate["track"] == track for gate in row["storage"])
+
+        rows = document[field]
+        positions = [i for i, row in enumerate(rows) if trader(row)]
+        if not positions or positions != list(range(positions[0], positions[-1] + 1)):
+            raise ValueError(f"non-contiguous trader rows in {name}")
+        rows[positions[0]:positions[-1] + 1] = [
+            row for row in generated[name][field] if trader(row)
+        ]
+        yield name, document
+
+
 if __name__ == "__main__":
     import sys
-    outputs = generate()
-    if "--wrath" in sys.argv:
-        # Other programmes in the shared registry have independent authors.
+    if "--colours" in sys.argv:
         name = "content/quests/chosen-reward-callbacks.json"
-        document = json.loads((ROOT / name).read_text())
-        prefix = "oteryn:quest-reward/chosen/wrath/"
-        rows = document["callbacks"]
-        owned = {row["key"]: row for row in outputs[name]["callbacks"] if row["key"].startswith(prefix)}
-        for i, row in enumerate(rows):
-            if row["key"] in owned:
-                rows[i] = owned.pop(row["key"])
-        rows.extend(owned.values())
         greetings = "content/dialogues/quests/chosen-reward-greetings.json"
-        offers = "content/quests/chosen-reward-offers.json"
-        offer_document = json.loads((ROOT / offers).read_text())
-        for offer in outputs[offers]["offers"]:
-            if offer["npc"] == "oteryn:npc.zizzle":
-                rows = offer_document["offers"]
-                for index, row in enumerate(rows):
-                    if (row["npc"], row["topic"], row["keywords"]) == (offer["npc"], offer["topic"], offer["keywords"]):
-                        rows[index] = offer
-                        break
-                else:
-                    index = next((i for i, row in enumerate(rows) if row["npc"] == "oteryn:npc.elane"), len(rows))
-                    rows.insert(index, offer)
-        outputs = {name: document, greetings: outputs[greetings], offers: offer_document}
+        outputs = {
+            name: refresh_colours(json.loads((ROOT / name).read_text())),
+            greetings: colours_greetings(json.loads((ROOT / greetings).read_text())),
+        }
+    else:
+        outputs = generate()
+        if "--wrath" in sys.argv:
+            # Other programmes in the shared registry have independent authors.
+            name = "content/quests/chosen-reward-callbacks.json"
+            document = json.loads((ROOT / name).read_text())
+            prefix = "oteryn:quest-reward/chosen/wrath/"
+            rows = document["callbacks"]
+            owned = {row["key"]: row for row in outputs[name]["callbacks"] if row["key"].startswith(prefix)}
+            for i, row in enumerate(rows):
+                if row["key"] in owned:
+                    rows[i] = owned.pop(row["key"])
+            rows.extend(owned.values())
+            greetings = "content/dialogues/quests/chosen-reward-greetings.json"
+            offers = "content/quests/chosen-reward-offers.json"
+            offer_document = json.loads((ROOT / offers).read_text())
+            for offer in outputs[offers]["offers"]:
+                if offer["npc"] == "oteryn:npc.zizzle":
+                    rows = offer_document["offers"]
+                    for index, row in enumerate(rows):
+                        if (row["npc"], row["topic"], row["keywords"]) == (offer["npc"], offer["topic"], offer["keywords"]):
+                            rows[index] = offer
+                            break
+                    else:
+                        index = next((i for i, row in enumerate(rows) if row["npc"] == "oteryn:npc.elane"), len(rows))
+                        rows.insert(index, offer)
+            outputs = {name: document, greetings: outputs[greetings], offers: offer_document}
+        if "--trader" in sys.argv:
+            outputs = dict(refresh_trader(outputs))
     for name, data in outputs.items():
         raw = json.dumps(data, indent=2) + "\n"
         path = ROOT / name

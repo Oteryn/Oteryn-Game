@@ -88,6 +88,7 @@ fn worst_value_text(decision: u32, emission: u32) -> PresentationEvent {
                 value: u64::MAX,
                 color: PresentationColor::MayaBlue,
             }),
+            perfect_shot: false,
         },
     )
 }
@@ -127,6 +128,7 @@ fn every_kind() -> Vec<PresentationEvent> {
                     color: PresentationColor::Red,
                 },
                 secondary: None,
+                perfect_shot: false,
             },
         ),
         event(
@@ -194,8 +196,9 @@ fn events_round_trip_and_the_largest_event_is_within_its_bound() {
 
 #[test]
 fn a_full_batch_round_trips_within_its_bound() {
-    let full: Vec<PresentationEvent> = (1..=MAX_PRESENTATION_EVENTS)
-        .map(|index| worst_value_text(u32::try_from(index).expect("index"), u32::MAX))
+    let first_max_width = u32::MAX - u32::try_from(MAX_PRESENTATION_EVENTS - 1).expect("count");
+    let full: Vec<PresentationEvent> = (first_max_width..=u32::MAX)
+        .map(|decision| worst_value_text(decision, u32::MAX))
         .collect();
     let bytes = encode_presentation_batch(&full).expect("encode");
     assert!(bytes.len() <= MAX_PRESENTATION_BATCH_BYTES);
@@ -319,6 +322,7 @@ fn malformed_events_fail_closed() {
                     color: PresentationColor::PastelRed,
                 },
                 secondary: None,
+                perfect_shot: false,
             },
         ),
         event(
@@ -337,6 +341,7 @@ fn malformed_events_fail_closed() {
                     value: 0,
                     color: PresentationColor::Purple,
                 }),
+                perfect_shot: false,
             },
         ),
         event(
@@ -929,3 +934,25 @@ fn registry_binds_the_presentation_wire_ids_and_limits() -> Result<(), Box<dyn s
 #[cfg(test)]
 #[path = "presentation_fuzz_tests.rs"]
 mod fuzz_tests;
+
+#[test]
+fn perfect_shot_value_text_accepts_the_allocated_marker() -> WireResult<()> {
+    let event = worst_value_text(u32::MAX, u32::MAX);
+    let (_, mut body) = encode_kind(&event.kind);
+    body.extend([0x38, 1]);
+    let kind = decode_kind(6, &body)?;
+    assert!(matches!(
+        kind,
+        PresentationEventKind::ValueText {
+            perfect_shot: true,
+            ..
+        }
+    ));
+    let marked = PresentationEvent { kind, ..event };
+    let encoded = encode_presentation_batch(&[marked])?;
+    assert_eq!(encoded.len(), MAX_PRESENTATION_EVENT_BYTES);
+    assert_eq!(decode_presentation_batch(&encoded)?, [marked]);
+    body.extend([0x38, 1]);
+    assert!(decode_kind(6, &body).is_err());
+    Ok(())
+}

@@ -69,6 +69,8 @@ pub fn channel_request(panel: &mut ChatPanel) -> Option<ChatIntent> {
             text,
         },
         ChannelTab::Guild => return crate::chat_guild_room::request(panel),
+        // Guest speech is no `ChatIntent`: `chat_guild_guest::request` takes it first.
+        ChannelTab::GuildGuest(_) => return None,
         ChannelTab::Room(room) => ChatIntent::Room { room, text },
         ChannelTab::Private(channel_id) => ChatIntent::PrivateChannel(
             oteryn_client_runtime::chat_private_channel::PrivateChannelIntent::Say {
@@ -86,22 +88,31 @@ pub fn channel_request(panel: &mut ChatPanel) -> Option<ChatIntent> {
     Some(intent)
 }
 
-// Inline commands take precedence over the selected destination, including auto-sent hotkeys.
-fn inline_request(panel: &mut ChatPanel) -> Option<Option<ChatIntent>> {
-    let original = panel.text.as_str();
-    let speech = [
+fn inline_speech(text: &str) -> Option<ChatSpeechMode> {
+    [
         ("#w ", ChatSpeechMode::Whisper),
         ("#y ", ChatSpeechMode::Yell),
         ("#s ", ChatSpeechMode::Say),
     ]
     .into_iter()
     .find(|(prefix, _)| {
-        original
-            .get(..3)
+        text.get(..3)
             .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
-    });
+    })
+    .map(|(_, mode)| mode)
+}
+
+/// Whether the text names its own destination instead of the selected channel.
+pub fn inline_text(text: &str) -> bool {
+    inline_speech(text).is_some() || text.starts_with(['*', '@'])
+}
+
+// Inline commands take precedence over the selected destination, including auto-sent hotkeys.
+fn inline_request(panel: &mut ChatPanel) -> Option<Option<ChatIntent>> {
+    let original = panel.text.as_str();
+    let speech = inline_speech(original);
     let mut retained = String::new();
-    let intent = if let Some((_, mode)) = speech {
+    let intent = if let Some(mode) = speech {
         ChatIntent::Say {
             mode,
             text: original[3..].trim_start().into(),
@@ -264,8 +275,14 @@ pub fn close_current(
             }
             command
         }
+        ChannelTab::Guild => {
+            chat.console.close_current();
+            chat.guild_open = false;
+            chat.guild_motd_notice = None;
+            None
+        }
         ChannelTab::Conversation(_)
-        | ChannelTab::Guild
+        | ChannelTab::GuildGuest(_)
         | ChannelTab::Loot
         | ChannelTab::ServerLog
         | ChannelTab::Npc => {

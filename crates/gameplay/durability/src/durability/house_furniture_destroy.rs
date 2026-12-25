@@ -80,7 +80,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -125,7 +126,7 @@ impl DurabilityRoot {
         session: crate::foundation::GameSessionId,
         command: u64,
     ) -> Result<Option<HouseDestroyObservation>, DurabilityError> {
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             let row: Option<ObservationRow> = sqlx::query_as(
                 "SELECT s.definition_family,s.definition_production_key,s.definition_revision_ref,t.definition_family,t.definition_production_key,t.definition_revision_ref,t.state_revision::text,p.acl_revision::text FROM game_item_instances s CROSS JOIN game_item_instances t JOIN game_house_properties p ON p.world_id=t.world_id AND p.house_key=$2 WHERE s.item_instance_id=encode($3,'hex')::uuid AND t.item_instance_id=encode($4,'hex')::uuid AND s.world_id=encode($1,'hex')::uuid AND t.world_id=s.world_id AND (EXISTS(SELECT 1 FROM game_item_house_interior_locations h WHERE h.item_instance_id=t.item_instance_id AND h.world_id=p.world_id AND h.house_key=p.house_key) OR EXISTS(SELECT 1 FROM game_house_furniture_destroy_receipts r WHERE r.game_session_id=encode($5,'hex')::uuid AND r.command_id=$6::text::numeric AND r.target=t.item_instance_id AND r.source=s.item_instance_id))")
@@ -154,7 +155,7 @@ impl DurabilityRoot {
             return Ok(HouseDestroyOutcome::Stale);
         }
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             lock_admission_relations(&mut tx).await?;
             if !prove_current_incarnation(&mut tx, &node).await? {
@@ -218,7 +219,8 @@ impl DurabilityRoot {
     pub async fn observe_due_house_furniture(&self, house: &HouseId) -> Result<bool, DurabilityError> {
         let world = *house.world_id().as_bytes();
         let house_key = house.house_key().to_owned();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_observation_transaction(holder, deadline).await?;
@@ -270,7 +272,7 @@ impl DurabilityRoot {
             return Ok(0);
         }
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             if periodic {
                 super::db::try_lock_admission_relations(&mut tx).await?;

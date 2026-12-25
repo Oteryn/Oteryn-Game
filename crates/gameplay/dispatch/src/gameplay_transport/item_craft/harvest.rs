@@ -26,6 +26,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         target: &WorldObjectTarget,
     ) -> Result<Option<UseOutcome>, ()> {
+        // An authored door has its own USE owner and cannot have a harvest receipt.
+        if self.bundle_map().is_some_and(|map| {
+            target
+                .placement
+                .strip_prefix(map.overlay.base().digest().as_slice())
+                .and_then(|key| <[u8; 8]>::try_from(key).ok())
+                .is_some_and(|key| map.facts.doors().contains(u64::from_be_bytes(key)))
+        }) {
+            return Ok(None);
+        }
         let intent = UseIntent {
             target: UseTarget::WorldObject(target.clone()),
             use_with: None,
@@ -85,13 +95,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             intent: encode_item_use_intent(intent).map_err(|_| ())?,
             operand: None,
         };
-        let permit = match self.spell_lane_permit().await {
-            Ok(permit) => permit,
-            Err(error) => {
-                super::super::command_write::record_prewrite_read_error(&error);
-                return Ok(Some(outcome(UseDisposition::Rejected)));
-            }
-        };
         let retry = AdmissionRetryBudget::for_command(self.root);
         let weights = NativeItemWeights(native).with_suspended_imbuements(self, None);
         #[cfg(test)]
@@ -99,54 +102,76 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.wait().await;
             barrier.wait().await;
         }
-        match retry
-            .retry_command_guard(async || {
-                self.root
-                    .harvest_map_item(
-                        &permit,
-                        self.character,
-                        self.holder,
-                        fence,
-                        request.clone(),
-                        native,
-                        &weights,
-                    )
-                    .await
-            })
+        // Only an object that is or was harvestable can have a receipt.
+        let harvestable = match &target {
+            Target::Object(target) => target
+                .placement
+                .strip_prefix(map.overlay.base().digest().as_slice())
+                .and_then(|key| <[u8; 8]>::try_from(key).ok())
+                .is_none_or(|key| may_have_been_harvested(map, u64::from_be_bytes(key))),
+            Target::Handle(Some(ItemKey::MapBase { placement_key, .. })) => {
+                may_have_been_harvested(map, *placement_key)
+            }
+            Target::Handle(_) => true,
+        };
+        if !harvestable {
+            return Ok(None);
+        }
+        let has_receipt = match self
+            .root
+            .map_harvest_receipt_exists(request.command, retry.deadline)
             .await
         {
-            Ok(Some(result)) => {
-                drop(permit);
-                if result.disposition == UseDisposition::Committed {
-                    self.refresh_terrain_tools().await;
-                }
-                return Ok(Some(outcome(result.disposition)));
-            }
-            Ok(None) => {}
+            Ok(exists) => exists,
             Err(error) => {
                 super::super::command_write::record_prewrite_read_error(&error);
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
+        };
+        if has_receipt {
+            let permit = match self.spell_lane_permit().await {
+                Ok(permit) => permit,
+                Err(error) => {
+                    super::super::command_write::record_prewrite_read_error(&error);
+                    return Ok(Some(outcome(UseDisposition::Rejected)));
+                }
+            };
+            match retry
+                .retry_command_guard(async || {
+                    self.root
+                        .harvest_map_item(
+                            &permit,
+                            self.character,
+                            self.holder,
+                            fence,
+                            request.clone(),
+                            native,
+                            &weights,
+                        )
+                        .await
+                })
+                .await
+            {
+                Ok(Some(result)) => {
+                    drop(permit);
+                    if result.disposition == UseDisposition::Committed {
+                        self.refresh_terrain_tools().await;
+                    }
+                    return Ok(Some(outcome(result.disposition)));
+                }
+                Ok(None) => (),
+                Err(error) => {
+                    super::super::command_write::record_prewrite_read_error(&error);
+                    return Ok(Some(outcome(UseDisposition::Rejected)));
+                }
+            }
         }
-        #[cfg(test)]
-        if let Ok(barrier) = HARVEST_OPERAND_BARRIER.try_with(std::sync::Arc::clone) {
-            barrier.wait().await;
-            barrier.wait().await;
-        }
-        let operand = {
+        let (operand, actor_position) = {
             let (runtime, states) = crate::gameplay_transport::lock_runtime_and_spell_states(
                 &self.runtime,
                 &self.states.spell_states,
             )
             .await;
-            if !runtime
-                .player_control_facts(actor, command.game_session_id)
-                .is_ok_and(|facts| facts.control_loss.is_none())
-                || states.is_dead(actor)
-                || pinned_index(&runtime, self.active_generation).is_none()
-            {
-                return Ok(Some(outcome(UseDisposition::Rejected)));
-            }
             let facts = map.facts.pinned();
             let source = super::super::world_map::MapViewSource {
                 overlay: &map.overlay,
@@ -226,27 +251,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if plan.is_none() && !watch {
                 return Ok(None);
             }
-            if !watch && !states.spell_idle(&runtime, actor, command.game_session_id) {
+            if !runtime
+                .player_control_facts(actor, command.game_session_id)
+                .is_ok_and(|facts| facts.control_loss.is_none())
+                || states.is_dead(actor)
+                || pinned_index(&runtime, self.active_generation).is_none()
+            {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
-            // This route probes ordinary world USE before its actual owner.
-            // Only a matching harvest can invalidate an open Trade.
-            if !watch
-                && !self
-                    .states
-                    .player_trades
-                    .physical(command.game_session_id, None)
-            {
+            if !watch && !states.spell_idle(&runtime, actor, command.game_session_id) {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
             if watch {
                 // A static clock only publishes feedback. It has no harvest receipt.
                 self.mark_use_receipt(command, None);
             }
-            let Ok(actor_at) = runtime.read_actor_position(actor) else {
+            let Ok(actor_position) = runtime.read_actor_position(actor) else {
                 return Ok(Some(UseOutcome::rejected()));
             };
-            let actor_at = actor_at.position();
+            let actor_at = actor_position.position();
             if actor_at.floor != -i16::from(pos.floor)
                 || actor_at.x.abs_diff(i32::from(pos.x)) > 1
                 || actor_at.y.abs_diff(i32::from(pos.y)) > 1
@@ -287,7 +310,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(Some(UseOutcome::rejected()));
             };
             let actor_pos = TilePos { x, y, floor };
-            MapHarvestOperand {
+            let operand = MapHarvestOperand {
                 scope: TerrainScope {
                     map_revision: crate::map::overlay::map_revision(map.overlay.base()),
                     content_generation: native.source_digest(),
@@ -302,8 +325,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 },
                 actor_position: spatial(actor_pos),
                 source_position: spatial(pos),
+            };
+            (operand, actor_position)
+        };
+        let permit = match self.spell_lane_permit().await {
+            Ok(permit) => permit,
+            Err(error) => {
+                super::super::command_write::record_prewrite_read_error(&error);
+                return Ok(Some(outcome(UseDisposition::Rejected)));
             }
         };
+        {
+            let (runtime, states) = crate::gameplay_transport::lock_runtime_and_spell_states(
+                &self.runtime,
+                &self.states.spell_states,
+            )
+            .await;
+            if runtime.read_actor_position(actor).ok() != Some(actor_position)
+                || !runtime
+                    .player_control_facts(actor, command.game_session_id)
+                    .is_ok_and(|facts| facts.control_loss.is_none())
+                || !states.spell_idle(&runtime, actor, command.game_session_id)
+                || states.is_dead(actor)
+                || !self
+                    .states
+                    .player_trades
+                    .physical(command.game_session_id, None)
+            {
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+        }
         request.operand = Some(operand);
         if !self.bind_use_receipt_owner(command, Some(UseReceipt::Harvest)) {
             return Ok(Some(outcome(UseDisposition::Rejected)));
@@ -324,11 +375,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout) => {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
-            Err(DurabilityError::HolderBusy(busy)) => {
+            Ok(None) => return Err(()),
+            Err(error) => {
+                // A refused checkout issued nothing; any other failure may have.
+                let busy = super::super::checkout_outcome(&error).ok_or(())?;
                 super::super::park_command(busy);
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
-            Ok(None) | Err(_) => return Err(()),
         };
         drop(permit);
         if result.disposition == UseDisposition::Committed {
@@ -337,6 +390,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         Ok(Some(outcome(result.disposition)))
     }
+}
+
+/// Whether a harvest receipt can name this base object: it is harvestable now, or something has
+/// changed it since the map was loaded. An unknown object is answered with yes.
+fn may_have_been_harvested(map: &crate::map::boot::BundleMap, key: u64) -> bool {
+    use view::MapFacts;
+    if map.facts.object_revision(key) != 0 {
+        return true;
+    }
+    let Some((pos, ordinal)) = view::placement_of(key) else {
+        return true;
+    };
+    map.overlay
+        .base()
+        .tile(pos.x, pos.y, pos.floor)
+        .and_then(|tile| {
+            let (id, _) = tile
+                .ids()
+                .iter()
+                .zip(tile.depths())
+                .filter(|(_, depth)| **depth == 0)
+                .nth(usize::from(ordinal))?;
+            map.facts.base_entry(pos, ordinal, *id)
+        })
+        .is_none_or(|entry| {
+            fishing::map_harvest(entry.appearance_id, 1).is_some()
+                || super::super::novelty_item_use::is_watch_id(entry.appearance_id)
+        })
 }
 
 fn spatial(pos: TilePos) -> Vec<u8> {

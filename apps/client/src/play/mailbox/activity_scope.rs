@@ -64,10 +64,12 @@ impl Mailbox {
         self.chat.pending = false;
         self.quest_pending = false;
         self.quest_automatic_pending = false;
+        self.quest_legacy_lookup = None;
         self.quest.pending_query = None;
         self.quest.pending_missions = None;
+        self.quest.mission_removals.clear();
         self.animus.pending = Default::default();
-        self.arena.pending = Default::default();
+        self.arena.request_dropped();
         self.boss_capture = Default::default();
         self.boss_encounter.pending = Default::default();
         self.boss_encounter.pending_catalogue = None;

@@ -104,6 +104,7 @@ pub(super) async fn execute(
         Ok(prepared) => prepared,
         // A busy root issued no semantic pass; no new VIP write has started.
         Err(error) if error.is_holder_unavailable() => {
+            super::command_write::record_prewrite_read_error(&error);
             let detail = if admitted
                 .continuity
                 .selected_capabilities
@@ -122,8 +123,7 @@ pub(super) async fn execute(
     };
     let reference = CommandRef::new(admitted.game_session_id, CommandId::new(command).ok()?);
     let ingress = &owner.states.command_ingress;
-    if !is_query
-        && matches!(&prepared, VipPrepared::Fresh(_))
+    if matches!(&prepared, VipPrepared::Fresh(_))
         && ingress.pending(reference)
         && ingress
             .bind_use_receipt(
@@ -196,14 +196,15 @@ pub(super) async fn execute(
                 return refused();
             }
         }
-        VipPrepared::Fresh(write) => match write.commit(PremiumStatus::NotCurrent, None).await {
-            Ok(result) => result,
-            Err(_) if is_query => {
-                super::command_write::record_read_failed();
-                return refused();
+        VipPrepared::Fresh(write) => {
+            let commit = write.commit(PremiumStatus::NotCurrent, None);
+            #[cfg(test)]
+            let commit = super::world_event::stall_commit(&STALL_WRITE_COMMIT, commit);
+            match commit.await {
+                Ok(result) => result,
+                Err(error) => return write_failure(&error),
             }
-            Err(error) => return write_failure(&error),
-        },
+        }
     };
     finish(owner, operation, &result)
 }
@@ -242,17 +243,7 @@ fn finish(owner: &ComposedFreshAdmission<'_, '_, '_>, operation: Operation, resu
     if !operation.is_query() && !operation.is_account() && result.get("code").and_then(Value::as_u64) == Some(1) {
         owner.states.chat.vip.invalidate();
     }
-    wire::encode_result(
-        u8::try_from(result.get("code")?.as_u64()?).ok()?,
-        result.get("revision")?.as_u64()?,
-        result.get("number")?.as_u64()?,
-        u8::try_from(result.get("wait")?.as_u64()?).ok()?,
-        &result
-            .get("view")
-            .map(serde_json::Value::to_string)
-            .unwrap_or_default(),
-    )
-    .ok()
+    crate::durability::vip::encode_receipt(result)
 }
 
 fn log_premium_refusal(
@@ -286,4 +277,9 @@ fn log_premium_refusal(
             .field("snapshot_age_ms", FieldValue::U64(age))
             .field("pull_error", FieldValue::Token(pull_error.unwrap_or("none"))),
     );
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static STALL_WRITE_COMMIT: std::cell::Cell<bool>;
 }

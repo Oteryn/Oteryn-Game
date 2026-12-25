@@ -15,6 +15,7 @@ enum AppearanceRead {
     Ready,
     Busy,
     InFlight,
+    Slow,
 }
 
 struct AppearanceChannel {
@@ -181,6 +182,10 @@ impl FreshAdmissionAuthority for AppearanceChannel {
                 .ok_or(ObservationError::Unavailable),
             AppearanceRead::InFlight if !periodic => std::future::pending().await,
             AppearanceRead::Busy | AppearanceRead::InFlight => Err(ObservationError::HolderBusy),
+            AppearanceRead::Slow => {
+                self.calls.set(self.calls.get() + 1);
+                Err(ObservationError::SlowReads)
+            }
         }
     }
 }
@@ -220,6 +225,132 @@ fn busy_names_keep_committed_step_and_published_identity() -> TestResult {
 #[test]
 fn busy_names_alone_keep_committed_step_and_defer_new_player() -> TestResult {
     committed_step_during_busy_projection(true, AppearanceRead::Ready)
+}
+
+#[test]
+fn externally_committed_movement_reaches_mover_and_viewers_during_busy_projection() -> TestResult {
+    use oteryn_protocol_oteryn::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2;
+    use oteryn_protocol_oteryn::world_spatial_entities::{
+        EntityFields, decode_world_spatial_entities_delta_with_fields,
+    };
+    run(async {
+        let mut peer = creature([9; 16], at(102, 100), 1);
+        peer.kind = VisibleKind::Player;
+        let authority = AppearanceChannel {
+            channel: Channel::new(vec![peer]),
+            outcome: None,
+            revision: Cell::new(1),
+            calls: Cell::new(0),
+            defer_input: false,
+            appearance_read: Cell::new(AppearanceRead::Ready),
+            names_busy: Cell::new(false),
+        };
+        let offers = crate::gameplay_transport::appearance_change::offer::offered(
+            BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            true,
+        );
+        let selected = [6, 25, CAPABILITY_WORLD_SPATIAL_ENTITIES_V2];
+        let mut admitted = session(&[6], SessionContinuity::FRESH);
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(&offers, &selected).ok_or("capabilities")?;
+
+        assert!(
+            admitted
+                .continuity
+                .selected_capabilities
+                .contains(CAPABILITY_WORLD_SPATIAL_ENTITIES_V2)
+        );
+
+        let (mut client, mut server) = tokio::io::duplex(1 << 16);
+        let serving = async {
+            serve_admitted(&mut server, admitted, &authority, IDLE_LIVENESS).await;
+            drop(server);
+            TestResult::Ok(())
+        };
+        let observing = async {
+            while decode_wire_envelope(&read_one(&mut client).await?)?.message_type()
+                != MessageType::SnapshotCommit
+            {}
+            authority.names_busy.set(true);
+            authority.appearance_read.set(AppearanceRead::Busy);
+            authority.channel.own.set(at(108, 101));
+            authority.channel.others.borrow_mut()[0] = ChannelEntity {
+                position: at(109, 101),
+                revision: 2,
+                ..peer
+            };
+            let frame = read_one(&mut client).await?;
+            let delta = decode_state_delta(decode_wire_envelope(&frame)?.payload())?;
+            assert_eq!(delta.domain_id, STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY);
+            let (spatial, _) = decode_world_spatial_entities_delta_with_fields(
+                delta.payload,
+                EntityFields::selected(&selected),
+            )
+            .map_err(|error| format!("{error:?}"))?;
+            assert_eq!(spatial.actor_position, at(108, 101));
+            assert!(spatial.update.iter().any(|entity| {
+                entity.entity.identity == peer.identity && entity.position == at(109, 101)
+            }));
+            client.shutdown().await?;
+            TestResult::Ok(())
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            tokio::try_join!(serving, observing)
+        })
+        .await??;
+        Ok(())
+    })
+}
+
+/// A few slow refreshes keep the view. Storage that stays slow ends the session as a lost read.
+#[test]
+fn slow_appearance_refreshes_are_deferred_only_up_to_their_limit() -> TestResult {
+    run(async {
+        let authority = AppearanceChannel {
+            channel: Channel::new(Vec::new()),
+            outcome: None,
+            revision: Cell::new(1),
+            calls: Cell::new(0),
+            defer_input: false,
+            appearance_read: Cell::new(AppearanceRead::Ready),
+            names_busy: Cell::new(false),
+        };
+        let mut admitted = session(&[6], SessionContinuity::FRESH);
+        let offers = crate::gameplay_transport::appearance_change::offer::offered(
+            BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            true,
+        );
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(&offers, &[6, 25]).ok_or("capabilities")?;
+        let (mut client, mut server) = tokio::io::duplex(1 << 16);
+        let serving = async {
+            serve_admitted(&mut server, admitted, &authority, IDLE_LIVENESS).await;
+            drop(server);
+            TestResult::Ok(())
+        };
+        let observing = async {
+            while decode_wire_envelope(&read_one(&mut client).await?)?.message_type()
+                != MessageType::SnapshotCommit
+            {}
+            authority.appearance_read.set(AppearanceRead::Slow);
+            while authority.calls.get() < 4 {
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
+            // One finished refresh starts the count again.
+            authority.appearance_read.set(AppearanceRead::Ready);
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            authority.calls.set(0);
+            authority.appearance_read.set(AppearanceRead::Slow);
+            while read_one(&mut client).await.is_ok() {}
+            TestResult::Ok(())
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            tokio::try_join!(serving, observing)
+        })
+        .await??;
+        assert_eq!(authority.calls.get(), 5);
+        Ok(())
+    })
 }
 
 fn committed_step_during_busy_projection(
@@ -630,6 +761,7 @@ fn qualification_session_decodes_served_visibility_and_guarded_step() -> TestRes
                         .ok_or("qualification capability selection")?;
                 assert_eq!(selected.as_slice(), spatial);
                 let mut admitted = session(&[6], SessionContinuity::FRESH);
+                admitted.continuity.house_input_pending = Some(true);
                 admitted.continuity.selected_capabilities = selected;
                 let (mut server, client) = tokio::io::duplex(256 * 1024);
                 let serving = async {

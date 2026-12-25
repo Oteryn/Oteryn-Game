@@ -36,11 +36,20 @@ pub(super) async fn dispatch(
         let Ok(request) = wire::decode_request(payload) else { return GuildReply::Rejected; };
         request
     };
-    let Some(current) =
-        super::super::character_gameplay_fence::current(owner, admitted.game_session_id, false)
-            .await
-    else {
-        return GuildReply::Rejected;
+    let budget = AdmissionRetryBudget::for_command(owner.root);
+    let current = match budget
+        .retry_durability("bestiary_session", || {
+            super::super::character_gameplay_fence::current_once(
+                owner,
+                admitted.game_session_id,
+                false,
+            )
+        })
+        .await
+    {
+        Ok(Some(current)) => current,
+        Err(error) if error.is_holder_unavailable() => return super::busy_reply(),
+        _ => return GuildReply::Rejected,
     };
     if Some(current.item_fence()) != admitted.item_fence {
         return GuildReply::Rejected;
@@ -91,12 +100,31 @@ pub(super) async fn dispatch(
         return catalogue.and_then(|catalogue| quick_loot::Page { catalogue, references }.encode().ok())
             .map_or(GuildReply::Rejected, GuildReply::Payload);
     }
-    let Some(page) = project(native, request) else { return GuildReply::Rejected; };
-    if include_animus_xp {
-        let Ok(masteries) = owner.root.read_current_animus_masteries(
-            owner.character, owner.holder, current.item_fence(),
-        ).await else {
+    let Some(mut page) = project(native, request) else { return GuildReply::Rejected; };
+    let tracker_detail = wire::requests_tracker_detail(payload);
+    if tracker_detail {
+        let Some(race) = super::canonical_races()
+            .and_then(|races| races.get(usize::from(request.race - 1)))
+        else {
             return GuildReply::Rejected;
+        };
+        let [card] = page.cards.as_mut_slice() else {
+            return GuildReply::Rejected;
+        };
+        card.tracker_key = Some(race.key().into());
+    }
+    if include_animus_xp {
+        let masteries = match budget.retry_durability("bestiary_animus", || async {
+            match owner.root.read_current_animus_masteries(
+                owner.character, owner.holder, current.item_fence(),
+            ).await {
+                Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(error)) => Err(error),
+                result => Ok(result),
+            }
+        }).await {
+            Ok(Ok(masteries)) => masteries,
+            Err(error) if error.is_holder_unavailable() => return super::busy_reply(),
+            _ => return GuildReply::Rejected,
         };
         let Some(races) = super::canonical_races() else { return GuildReply::Rejected; };
         let bonus = crate::combat::animus_mastery_bonus_basis_points(masteries.len());
@@ -109,7 +137,7 @@ pub(super) async fn dispatch(
             .and_then(|bonuses| wire::encode_animus_xp_page(&page, &bonuses).ok())
             .map_or(GuildReply::Rejected, GuildReply::Payload);
     }
-    if payload.len() == 8 {
+    if payload.len() == 8 || tracker_detail {
         owner.echo_warden_bestiary_page(admitted, page).await
     } else {
         wire::encode_page(&page).map_or(GuildReply::Rejected, GuildReply::Payload)
@@ -136,7 +164,7 @@ fn card(native: &NativeGameplayState, race: &BestiaryRace, ordinal: u16) -> Opti
         .policies()
         .iter()
         .find(|p| p.definition_key == race.key())?;
-    Some(Card { echo_warden_completed: None,
+    Some(Card { echo_warden_completed: None, tracker_key: None,
         outfit_look_type: policy.outfit_look_type,
         object_look_type: policy.object_look_type,
         race: ordinal,

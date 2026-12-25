@@ -270,7 +270,8 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
 
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -295,14 +296,13 @@ impl DurabilityRoot {
             .await?
     }
 
-    /// D88: give a bootstrap-only Character (CharacterRevision one without
-    /// typed state) its initial progression, level 1 and total experience 0,
+    /// D88: give a Character with only creation and optional pre-admission
+    /// deletion transitions its initial progression, level 1 and total experience 0,
     /// exactly once.  Fenced exactly like `commit_character_experience`
     /// (recovery fence, admission relation locks, FND-04 session/lease/scope,
     /// current scope assignment and node incarnation, locked root at the
-    /// expected revision) in the same transaction as the write.  The 0009
-    /// triggers admit this row at revision one without a receipt, so the
-    /// CharacterRevision does not advance.  An existing row is never
+    /// expected revision) in the same transaction as the write. Initialization
+    /// uses the locked root revision. An existing row is never
     /// overwritten or regressed: the same binding (context, policy and reward
     /// revisions) is an idempotent no-op that returns the stored state, any
     /// other binding fails closed.  The stored state is the constant D88
@@ -320,7 +320,8 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
 
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -347,7 +348,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -375,7 +377,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -403,17 +406,51 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         character_id: CharacterId,
     ) -> Result<Option<CharacterProgressionState>> {
+        self.read_progression_state(authority, character_id, None)
+            .await
+    }
+
+    /// A missing row returns Ok(None) only when admission may attempt initialization.
+    /// The writer rechecks eligibility under the fenced root lock.
+    pub async fn read_character_progression_for_binding(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterGameplayFence,
+    ) -> Result<Option<CharacterProgressionState>> {
+        self.read_progression_state(
+            authority,
+            fence.character_id,
+            Some(fence.expected_character_revision),
+        )
+        .await
+    }
+
+    async fn read_progression_state(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character_id: CharacterId,
+        initialization_revision: Option<CharacterRevision>,
+    ) -> Result<Option<CharacterProgressionState>> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     let state = read_current_progression(&mut tx, character_id).await?;
+                    let outcome = if state.is_none()
+                        && let Some(revision) = initialization_revision
+                        && !initialization::eligible(&mut tx, character_id, revision.get()).await?
+                    {
+                        Err(CharacterProgressionError::MissingProgressionState)
+                    } else {
+                        Ok(state)
+                    };
                     commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(state))
+                    Ok(outcome)
                 })
             })
             .await?
@@ -596,6 +633,18 @@ pub(super) async fn assert_detached_runtime_scope_fence(
     check_runtime_scope_fence(tx, scope, generation, node, true, false).await
 }
 
+/// Whether the scope is this node's now, for an advisory copy on a read connection.
+/// It takes no lock, so what it proves may end before the copy is used: a writer
+/// always proves its own fence.
+pub(super) async fn observe_runtime_scope_fence(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    scope: RuntimeScopeRefV1,
+    generation: ScopeOwnershipGeneration,
+    node: &NodeIncarnationProof,
+) -> std::result::Result<bool, DurabilityError> {
+    check_runtime_scope_fence(tx, scope, generation, node, false, false).await
+}
+
 async fn check_runtime_scope_fence(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     scope: RuntimeScopeRefV1,
@@ -687,6 +736,19 @@ pub(super) async fn assert_gameplay_fence(
     std::result::Result<FencedCharacterRoot, CharacterProgressionError>,
     DurabilityError,
 > {
+    assert_gameplay_fence_with_account(tx, fence, node)
+        .await
+        .map(|result| result.map(|(root, _)| root))
+}
+
+pub(super) async fn assert_gameplay_fence_with_account(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: &CurrentCharacterGameplayFence,
+    node: &NodeIncarnationProof,
+) -> std::result::Result<
+    std::result::Result<(FencedCharacterRoot, String), CharacterProgressionError>,
+    DurabilityError,
+> {
     check_fenced_root(
         tx,
         &fence.item_fence(),
@@ -708,7 +770,9 @@ pub(super) async fn assert_item_only_fence(
     std::result::Result<FencedCharacterRoot, CharacterProgressionError>,
     DurabilityError,
 > {
-    check_fenced_root(tx, fence, None, node, CharacterRootLock::Update).await
+    check_fenced_root(tx, fence, None, node, CharacterRootLock::Update)
+        .await
+        .map(|result| result.map(|(root, _)| root))
 }
 
 /// The identical item fence with a non-key root lock. Market updates no root
@@ -722,7 +786,9 @@ pub(super) async fn assert_market_item_fence(
     std::result::Result<FencedCharacterRoot, CharacterProgressionError>,
     DurabilityError,
 > {
-    check_fenced_root(tx, fence, None, node, CharacterRootLock::NoKeyUpdate).await
+    check_fenced_root(tx, fence, None, node, CharacterRootLock::NoKeyUpdate)
+        .await
+        .map(|result| result.map(|(root, _)| root))
 }
 
 /// Check the same gameplay revision and authority for a committed result.
@@ -747,7 +813,9 @@ pub(super) async fn observe_fenced_root(
     std::result::Result<FencedCharacterRoot, CharacterProgressionError>,
     DurabilityError,
 > {
-    check_fenced_root(tx, fence, expected_revision, node, CharacterRootLock::Observe).await
+    check_fenced_root(tx, fence, expected_revision, node, CharacterRootLock::Observe)
+        .await
+        .map(|result| result.map(|(root, _)| root))
 }
 
 /// Reuse the item fence predicates as of a read-only database snapshot.
@@ -759,7 +827,9 @@ pub(super) async fn observe_item_only_fence(
     std::result::Result<FencedCharacterRoot, CharacterProgressionError>,
     DurabilityError,
 > {
-    check_fenced_root(tx, fence, None, node, CharacterRootLock::Observe).await
+    check_fenced_root(tx, fence, None, node, CharacterRootLock::Observe)
+        .await
+        .map(|result| result.map(|(root, _)| root))
 }
 
 #[derive(Clone, Copy)]
@@ -776,7 +846,7 @@ async fn check_fenced_root(
     node: &NodeIncarnationProof,
     lock: CharacterRootLock,
 ) -> std::result::Result<
-    std::result::Result<FencedCharacterRoot, CharacterProgressionError>,
+    std::result::Result<(FencedCharacterRoot, String), CharacterProgressionError>,
     DurabilityError,
 > {
     let account_text = match check_session_fence(tx, fence, node, !matches!(lock, CharacterRootLock::Observe)).await? {
@@ -844,12 +914,12 @@ async fn check_fenced_root(
     {
         return Ok(Err(CharacterProgressionError::ProgressionContextMismatch));
     }
-    Ok(Ok(FencedCharacterRoot {
+    Ok(Ok((FencedCharacterRoot {
         revision: root_revision,
         profile_revision: root.try_get("profile_revision")?,
         ruleset_revision: root.try_get("ruleset_revision")?,
         content_revision: root.try_get("content_revision")?,
-    }))
+    }, account_text)))
 }
 
 fn validate_initialization<const N: usize>(
@@ -1044,7 +1114,7 @@ pub(super) fn decode_receipt(
     })
 }
 
-fn decode_state(
+pub(super) fn decode_state(
     row: &sqlx::postgres::PgRow,
     character_id: CharacterId,
 ) -> std::result::Result<CharacterProgressionState, DurabilityError> {

@@ -7,7 +7,7 @@ use oteryn_client_runtime::{
 };
 use sha2::{Digest, Sha256};
 use std::{
-    io::{self, Read, Write},
+    io::{self, Read},
     path::{Path, PathBuf},
 };
 
@@ -46,11 +46,22 @@ impl Record {
     }
 
     fn load(&self) -> Option<Confirmation> {
-        let read = || -> io::Result<Confirmation> {
-            let mut bytes = Vec::new();
-            std::fs::File::open(&self.0)?
-                .take(32_769)
-                .read_to_end(&mut bytes)?;
+        self.read().unwrap_or_else(|error| {
+            eprintln!("Store: could not read the pending confirmation: {error}");
+            None
+        })
+    }
+
+    /// An error means the file could not be read, so it can still hold a sent purchase and is
+    /// kept. Only readable contents that are no confirmation are discarded.
+    fn read(&self) -> io::Result<Option<Confirmation>> {
+        let mut bytes = Vec::new();
+        match std::fs::File::open(&self.0) {
+            Ok(file) => file.take(32_769).read_to_end(&mut bytes)?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let decode = || -> io::Result<Confirmation> {
             if bytes.len() > 32_768 {
                 return Err(io::Error::other("oversized confirmation"));
             }
@@ -63,15 +74,12 @@ impl Record {
             }
             Ok(record)
         };
-        match read() {
-            Ok(record) => Some(record),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-            Err(error) => {
-                eprintln!("Store: discarding unreadable pending confirmation: {error}");
+        Ok(decode()
+            .inspect_err(|error| {
+                eprintln!("Store: discarding invalid pending confirmation: {error}");
                 let _ = std::fs::remove_file(&self.0);
-                None
-            }
-        }
+            })
+            .ok())
     }
 
     fn save(&self, command: &ServerMechanicCommand) -> io::Result<()> {
@@ -86,7 +94,7 @@ impl Record {
             .write(true)
             .open(self.0.with_extension("lock"))?;
         guard.lock()?;
-        if let Some(original) = self.load() {
+        if let Some(original) = self.read()? {
             return if original.kind == command.command_type && original.bytes == command.payload {
                 Ok(())
             } else {
@@ -103,11 +111,7 @@ impl Record {
             digest: Sha256::digest(&command.payload).to_vec(),
         };
         let bytes = serde_json::to_vec(&record).map_err(io::Error::other)?;
-        let temporary = self.0.with_extension("tmp");
-        let mut file = std::fs::File::create(&temporary)?;
-        file.write_all(&bytes)?;
-        file.sync_all()?;
-        std::fs::rename(temporary, &self.0)
+        crate::atomic_file::publish_durable(&self.0, &bytes)
     }
 
     pub(crate) fn clear_completed(&self, expected: &[u8]) {
@@ -182,6 +186,17 @@ impl crate::play::mailbox::Mailbox {
                 restored.kind == COMMAND_TYPE_HIRELING_STORE_SELECTION;
             // Keep the exact original bytes; no quote or offer is reconstructed.
             self.store.confirmed_purchase = Some(restored.bytes);
+            self.store.purchase_unsent = false;
+        }
+    }
+
+    /// Releases a new purchase that was not retained, and so was never sent. A purchase sent
+    /// before stays locked: only its exact retry can settle it.
+    fn release_unsent_purchase(&mut self) {
+        self.store.pending = false;
+        if std::mem::take(&mut self.store.purchase_unsent) {
+            self.store.confirmed_purchase = None;
+            self.restore_store_confirmation();
         }
     }
 }
@@ -197,9 +212,10 @@ impl Outbox {
         let mut mailbox = lock(&self.0);
         let Some(record) = &mailbox.connection.store_receipt else {
             if !mailbox.connection.store_receipt_required {
+                mailbox.store.purchase_unsent = false;
                 return true;
             }
-            mailbox.store.pending = false;
+            mailbox.release_unsent_purchase();
             mailbox.store.feedback = Some(
                 "Could not retain the Store confirmation. Check local storage before purchasing."
                     .into(),
@@ -207,11 +223,12 @@ impl Outbox {
             return false;
         };
         if let Err(error) = record.save(command) {
-            mailbox.store.pending = false;
+            mailbox.release_unsent_purchase();
             mailbox.store.feedback =
                 Some(format!("Could not retain the Store confirmation: {error}"));
             return false;
         }
+        mailbox.store.purchase_unsent = false;
         true
     }
 }
@@ -648,6 +665,49 @@ mod tests {
     }
 
     #[test]
+    fn hunting_checkout_replays_exact_confirmation_after_restart()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let directory = tempfile::tempdir()?;
+        let record = Record::at(directory.path(), "server", "character");
+        let mut id = [1; 16];
+        id[6] = 0x70;
+        id[8] = 0x80;
+        let original = ServerMechanicCommand {
+            capability: wire::CAPABILITY_STORE_V1,
+            command_type: wire::COMMAND_TYPE_STORE_PURCHASE,
+            payload: wire::encode_purchase_request(&wire::StorePurchaseRequest {
+                purchase_request_id: id,
+                offer_key: "store:xp-boost-1".into(),
+                catalog_revision: "store-r1".into(),
+                price: 30,
+                currency: "TIBIA_COIN".into(),
+                requested_name: None,
+            })
+            .map_err(|error| io::Error::other(format!("{error:?}")))?,
+        };
+
+        let (link, _, outbox) = crate::play::play_channel();
+        lock(&link.mailbox).connection.store_receipt = Some(record.clone());
+        assert!(outbox.retain_store_confirmation(&original));
+        drop((link, outbox));
+
+        let (restarted, _, outbox) = crate::play::play_channel();
+        lock(&restarted.mailbox).connection.store_receipt = Some(record.clone());
+        outbox.store_initialize(true, false);
+        let retry = {
+            let mut mailbox = lock(&restarted.mailbox);
+            mailbox.store.purchase_confirmed = true;
+            oteryn_client_ui::store::purchase(&mut mailbox.store)
+                .ok_or("restored hunting checkout")?
+        };
+        assert_eq!(retry, original);
+        assert!(outbox.retain_store_confirmation(&retry));
+        record.clear_completed(&retry.payload);
+        assert!(record.load().is_none());
+        Ok(())
+    }
+
+    #[test]
     fn fresh_entry_restores_exact_confirmation_and_corrupt_record_is_discarded()
     -> Result<(), Box<dyn std::error::Error>> {
         let directory =
@@ -713,6 +773,155 @@ mod tests {
                 .is_none()
         );
         std::fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    fn receipt_config(
+        directory: &Path,
+    ) -> Result<crate::NativeLoginConfig, Box<dyn std::error::Error>> {
+        let mut config = crate::NativeLoginConfig::from_env(|name| match name {
+            "OTERYN_PLATFORM_URL" | "OTERYN_GATEWAY_URL" | "OTERYN_OAUTH_CLIENT_ID" => {
+                Some("invalid".into())
+            }
+            _ => None,
+        })?
+        .ok_or("native config")?;
+        config.preference_path = Some(directory.join("preferences.json"));
+        Ok(config)
+    }
+
+    type Client = (
+        PlayLink,
+        tokio::sync::mpsc::UnboundedReceiver<crate::combat_input::PlayCommand>,
+        Outbox,
+    );
+
+    fn receipt_client(config: &crate::NativeLoginConfig) -> Client {
+        let (link, commands, outbox) = crate::play::play_channel();
+        link.configure_store_receipt(Some(config), "character");
+        outbox.store_initialize(true, false);
+        lock(&link.mailbox).store.browser.page = Some(exercise_offer_page());
+        (link, commands, outbox)
+    }
+
+    fn confirm_axe(
+        (link, commands, _): &mut Client,
+    ) -> Result<ServerMechanicCommand, Box<dyn std::error::Error>> {
+        assert!(link.store_select_product(0));
+        let quote = oteryn_client_ui::store::confirmation_quote(&link.store_panel())
+            .ok_or("purchase quote")?;
+        assert!(link.store_confirm_purchase(&quote, "", "", ""));
+        match commands.try_recv()? {
+            crate::combat_input::PlayCommand::ServerMechanic(command) => Ok(command),
+            other => Err(format!("purchase command, got {other:?}").into()),
+        }
+    }
+
+    /// Nothing reached the server, so the Store must not stay locked on that purchase.
+    #[test]
+    fn crv10_unsent_purchase_is_released_when_it_cannot_be_retained()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let directory = tempfile::tempdir()?;
+        let storage = directory.path().join("storage");
+        std::fs::write(&storage, b"a file where the directory belongs")?;
+        let config = receipt_config(&storage)?;
+        let mut client = receipt_client(&config);
+        let refused = confirm_axe(&mut client)?;
+        assert!(!client.2.retain_store_confirmation(&refused));
+        let panel = client.0.store_panel();
+        assert!(!panel.pending);
+        assert!(panel.confirmed_purchase.is_none());
+        assert!(
+            panel
+                .feedback
+                .is_some_and(|text| text.starts_with("Could not retain the Store confirmation"))
+        );
+
+        std::fs::remove_file(&storage)?;
+        let retained = confirm_axe(&mut client)?;
+        assert!(client.2.retain_store_confirmation(&retained));
+        assert_eq!(
+            client.0.store_panel().confirmed_purchase,
+            Some(retained.payload)
+        );
+        Ok(())
+    }
+
+    /// A purchase that may have reached the server keeps its lock when a retry cannot be retained.
+    #[test]
+    fn crv10_sent_purchase_stays_locked_when_its_retry_cannot_be_retained()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use oteryn_client_runtime::server_mechanic::{CommandStatus, ServerMechanicResponse};
+        let directory = tempfile::tempdir()?;
+        let storage = directory.path().join("storage");
+        let config = receipt_config(&storage)?;
+        let mut client = receipt_client(&config);
+        let sent = confirm_axe(&mut client)?;
+        assert!(client.2.retain_store_confirmation(&sent));
+        client.2.store_result(&ServerMechanicResponse {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Rejected,
+            payload: Vec::new(),
+        });
+        std::fs::remove_dir_all(&storage)?;
+        std::fs::write(&storage, b"a file where the directory belongs")?;
+        let retry = {
+            let mut mailbox = lock(&client.0.mailbox);
+            mailbox.store.purchase_confirmed = true;
+            oteryn_client_ui::store::purchase(&mut mailbox.store).ok_or("retry")?
+        };
+        assert_eq!(retry, sent);
+        assert!(!client.2.retain_store_confirmation(&retry));
+        assert_eq!(
+            client.0.store_panel().confirmed_purchase,
+            Some(sent.payload)
+        );
+        Ok(())
+    }
+
+    /// Only a record that was read and found invalid may be discarded.
+    #[cfg(unix)]
+    #[test]
+    fn crv10_transient_read_error_keeps_the_saved_confirmation()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let directory = tempfile::tempdir()?;
+        let config = receipt_config(directory.path())?;
+        let mut first = receipt_client(&config);
+        let original = confirm_axe(&mut first)?;
+        assert!(first.2.retain_store_confirmation(&original));
+        drop(first);
+
+        // A directory at the record path opens but cannot be read.
+        let record = Record::at(directory.path(), &config.gateway_url, "character");
+        let aside = directory.path().join("aside.json");
+        let blocker = directory.path().join("blocker");
+        std::fs::rename(&record.0, &aside)?;
+        std::fs::create_dir(&blocker)?;
+        std::os::unix::fs::symlink(&blocker, &record.0)?;
+        let mut blocked = receipt_client(&config);
+        assert!(
+            std::fs::symlink_metadata(&record.0).is_ok(),
+            "an unreadable record was deleted"
+        );
+        let second = confirm_axe(&mut blocked)?;
+        assert_ne!(second.payload, original.payload);
+        assert!(!blocked.2.retain_store_confirmation(&second));
+
+        std::fs::remove_file(&record.0)?;
+        std::fs::rename(&aside, &record.0)?;
+        let fresh = receipt_client(&config);
+        assert_eq!(
+            fresh.0.store_panel().confirmed_purchase.as_ref(),
+            Some(&original.payload)
+        );
+        // The running client meets the original on its next attempt and offers only that one.
+        let third = confirm_axe(&mut blocked)?;
+        assert!(!blocked.2.retain_store_confirmation(&third));
+        assert_eq!(
+            blocked.0.store_panel().confirmed_purchase,
+            Some(original.payload)
+        );
         Ok(())
     }
 }

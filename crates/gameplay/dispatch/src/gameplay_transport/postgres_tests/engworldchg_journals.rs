@@ -1,6 +1,8 @@
 //! Real native STEP, credited deaths and survey USE complete personal journals once.
+use super::engworldchg_journals_fixtures::{
+    kill_actor, live_creatures, scene, step, use_marker, value,
+};
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
-use super::engworldchg_journals_fixtures::{kill_actor, live_creatures, scene, step, use_marker, value};
 
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
@@ -47,6 +49,25 @@ fn hive_born_earned_scent_and_western_checkpoint_through_dispatch() -> TestResul
     scenario("hive_born", "eastern-inner", "western-inner", "crawler", 10)
 }
 
+#[test]
+fn insectoid_outfits_earned_war_experience_unlocks_native_claims_once() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario(
+        "insectoid_outfits",
+        "eastern-inner",
+        "western-inner",
+        "crawler",
+        10,
+    )
+}
+
+#[test]
+fn fire_from_the_earth_spell_batch_deaths_notify_once_across_replay() -> TestResult {
+    scenario("fire_spell_batch", "volcano", "volcano", "dragon", 2)
+}
+
 fn scenario(
     program: &'static str,
     entry_name: &'static str,
@@ -58,7 +79,27 @@ fn scenario(
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("engworldchg-journal", move || {
+        let outfits = program == "insectoid_outfits";
+        let spell_batch = program == "fire_spell_batch";
+        let program = match program {
+            "insectoid_outfits" => "hive_born",
+            "fire_spell_batch" => "fire_from_the_earth",
+            _ => program,
+        };
         let callbacks = oteryn_gameplay_quests::quest::world_callbacks::load()?;
+        let outfit = if outfits {
+            Some(
+                callbacks
+                    .iter()
+                    .find(|callback| {
+                        callback.quest
+                            == oteryn_gameplay_quests::quest::hive_access::INSECTOID_QUEST
+                    })
+                    .ok_or("insectoid claim")?,
+            )
+        } else {
+            None
+        };
         let find = |name| {
             callbacks
                 .iter()
@@ -69,7 +110,7 @@ fn scenario(
         let entry_callback = find(entry_name)?;
         let final_callback = find(final_name)?;
         let entry = entry_callback.selector.position.ok_or("entry")?;
-        let world = scene(&entry_callback, &final_callback)?;
+        let world = scene(&entry_callback, &final_callback, outfit)?;
         run(async move |admin| {
             let started = std::time::Instant::now();
             let h = Harness::create_with_admission_seed(admin, "engworldchg_journal", false, false)
@@ -249,6 +290,21 @@ fn scenario(
             native
                 .install_companion_policies(&mut *owner.runtime.lock().await)
                 .map_err(debug)?;
+            if spell_batch {
+                let result = super::engworldchg_fire::spell_batch_notices(
+                    &owner,
+                    &mut admitted,
+                    &h,
+                    &entry_callback,
+                )
+                .await;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                let cleanup = h.cleanup().await;
+                result?;
+                return cleanup;
+            }
             let phase = format!("oteryn:quest-progress/world-change-journal/{program}/phase");
             let kills = format!("oteryn:quest-progress/world-change-journal/{program}/kills");
             let mut journal_command_override = None;
@@ -276,7 +332,8 @@ fn scenario(
                     .await?,
                 );
             } else if program == "hive_born" {
-                journal_command_override = Some(hive_journey(&mut owner, &mut admitted, &h).await?);
+                journal_command_override =
+                    Some(hive_journey(&mut owner, &mut admitted, &h, outfit).await?);
             } else if program == "insectoid_invasion" {
                 exercise_incursion(&mut owner, &mut admitted, &h, &authority).await?;
             } else if program == "kingsday" {
@@ -698,6 +755,7 @@ async fn hive_journey(
     owner: &mut crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut super::AdmittedSession,
     h: &Harness,
+    outfit: Option<&oteryn_gameplay_quests::quest::world_callbacks::Callback>,
 ) -> TestResult<u64> {
     use super::{qengine_kill_stories_fixtures::move_actor, qengine_rewards_fixtures::talk};
     use crate::durability::{DB_PASS_DEADLINE, world_event::changes};
@@ -715,7 +773,9 @@ async fn hive_journey(
     let world_changes = |epoch| async move {
         tokio::time::timeout(DB_PASS_DEADLINE, async {
             let mut tx = h.pool.begin().await?;
-            let day = changes::load(&mut tx, world, epoch).await?.ok_or("world changes")?;
+            let day = changes::load(&mut tx, world, epoch)
+                .await?
+                .ok_or("world changes")?;
             tx.commit().await?;
             Ok::<_, Box<dyn std::error::Error>>(day)
         })
@@ -732,10 +792,7 @@ async fn hive_journey(
         .bind(world.as_bytes().as_slice())
         .execute(&h.pool)
         .await?;
-    assert_eq!(
-        world_changes(1).await?.counter_stages[kind.index()],
-        1
-    );
+    assert_eq!(world_changes(1).await?.counter_stages[kind.index()], 1);
     // The rest of the World has earned enough first-stage actions to open the east.
     sqlx::query("UPDATE game_world_change_counters SET state=jsonb_set(state,'{counts,0}','200') WHERE change_key='hive_born'")
         .execute(&h.pool).await?;
@@ -797,10 +854,19 @@ async fn hive_journey(
         let mut corpses = Vec::with_capacity(9);
         for _ in 0..9 {
             let target = super::qengine_kill_stories_fixtures::queue_death(
-                owner, admitted, "oteryn:creature.kollos", serial,
-            ).await?;
+                owner,
+                admitted,
+                "oteryn:creature.kollos",
+                serial,
+            )
+            .await?;
             super::qengine_kill_stories_fixtures::drain_deaths(owner, admitted, &[target]).await?;
-            let corpse = owner.runtime.lock().await.visible_corpses().into_iter()
+            let corpse = owner
+                .runtime
+                .lock()
+                .await
+                .visible_corpses()
+                .into_iter()
                 .find(|corpse| corpse.identity == target.corpse_identity())
                 .ok_or("Kollos corpse after its native death")?;
             corpses.push(corpse.item.item_instance_id);
@@ -809,7 +875,9 @@ async fn hive_journey(
         super::corpse_decay_fixtures::retire_hunted_corpses(owner, h, &corpses).await?;
         assert_eq!(value(h, shared_world_progress::BINDINGS[4].track).await?, 9);
         // Run the quest-copy refresh that the connection owner schedules after a kill.
-        owner.refresh_quest_session(admitted.game_session_id, false).await;
+        owner
+            .refresh_quest_session(admitted.game_session_id, false)
+            .await;
         assert_eq!(
             talk(owner, admitted, orockle, serial, "report").await?,
             NpcIntentDisposition::Ok
@@ -834,7 +902,11 @@ async fn hive_journey(
         (binding.track.into(), binding.required)
     });
     super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
-        h, owner, admitted, &objectives, 91,
+        h,
+        owner,
+        admitted,
+        &objectives,
+        91,
     )
     .await?;
     for task in [4, 5] {
@@ -845,7 +917,9 @@ async fn hive_journey(
     }
     assert_eq!(value(h, hive_access::FAVOUR).await?, 50);
     assert_eq!(value(h, hive_access::PURCHASED).await?, 0);
-    owner.refresh_quest_session(admitted.game_session_id, false).await;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
     // Each sequence stays on one wire connection and within the NPC talk rate limit.
     let earned = hive_access::favour_reward(4) + hive_access::favour_reward(5);
     let set_hive_stage = |stage: i32| async move {
@@ -1034,5 +1108,225 @@ async fn hive_journey(
     assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_character_quest_receipts WHERE transition_key='oteryn:quest-callback/worldchg-m31/hive_born/western-inner' AND completes")
         .fetch_one(&h.pool).await?, 1);
     assert_eq!(h.root.active_world_event_epoch(world).await?, Some(3));
-    Ok(command + 9)
+    if let Some(outfit) = outfit {
+        exercise_outfit_claims(owner, admitted, h, outfit, orockle, serial + 11).await
+    } else {
+        Ok(command + 9)
+    }
+}
+
+async fn exercise_outfit_claims(
+    owner: &mut crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut super::AdmittedSession,
+    h: &Harness,
+    outfit: &oteryn_gameplay_quests::quest::world_callbacks::Callback,
+    orockle: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+    mut serial: u64,
+) -> TestResult<u64> {
+    use super::{
+        engworldchg_journals_fixtures::use_marker_at_depth,
+        qengine_kill_stories_fixtures::{death, move_actor},
+        qengine_rewards_fixtures::talk,
+    };
+    use crate::foundation::MovementLocalPosition;
+    use oteryn_gameplay_quests::quest::{hive_access, shared_world_progress};
+    use oteryn_protocol_oteryn::{npc_service::NpcIntentDisposition, world_object::UseDisposition};
+
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let position = outfit.selector.position.ok_or("costume room")?;
+    let ordinal = u8::try_from(outfit.selector.ordinal.ok_or("remains ordinal")?)?;
+    let room = MovementLocalPosition {
+        x: i32::from(position.x) + 1,
+        y: i32::from(position.y),
+        floor: i16::from(position.floor.unsigned_abs()),
+    };
+    let report = &shared_world_progress::BINDINGS[4];
+    let points = hive_access::favour_reward(4);
+    // The claim gate counts every Hive task turn-in, not only the repeated report.
+    let mut war_exp = 0;
+    for (transition, reward) in hive_access::war_experience_sources() {
+        let earned: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_character_quest_receipts
+             WHERE quest_key=$1 AND transition_key=$2 AND cause_kind='command'",
+        )
+        .bind(shared_world_progress::HIVE_QUEST)
+        .bind(transition)
+        .fetch_one(&h.pool)
+        .await?;
+        war_exp += earned * reward;
+    }
+    let war_exp_start = war_exp;
+    let leftover = value(h, hive_access::FAVOUR).await?;
+    assert_eq!(
+        leftover,
+        hive_access::favour_reward(4) + hive_access::favour_reward(5),
+        "buying scent spent fifty Favour and left the conversation's two turn-ins"
+    );
+
+    // The wire conversation above accepted "kollos" and never reported it.
+    let kollos_active = shared_world_progress::ACTIVE_TRACKS[4];
+    assert_eq!(value(h, kollos_active).await?, 1);
+    let mut mission_open = true;
+    let mut seeded = 0;
+    for stage in 0..3 {
+        let key = format!("oteryn:quest-callback/hive-insectoid-claim-{stage}");
+        let required = hive_access::costume_claim_requirement(&key).ok_or("claim threshold")?;
+        // Most turn-ins are saved progress; the last two of each claim are played.
+        let rows = (required - 2 * points - war_exp) / points;
+        assert!(rows > 0, "{key} has turn-ins to save");
+        seed_war_turn_ins(h, report.key, seeded, rows, points).await?;
+        seeded += rows;
+        war_exp += rows * points;
+        while war_exp < required {
+            if war_exp + points == required {
+                move_actor(owner, actor, room).await?;
+                let command = admitted.continuity.next_command_id;
+                assert_eq!(
+                    use_marker_at_depth(owner, admitted, outfit, command, ordinal).await?,
+                    UseDisposition::Rejected
+                );
+            }
+            move_actor(
+                owner,
+                actor,
+                MovementLocalPosition {
+                    x: 33449,
+                    y: 31309,
+                    floor: 7,
+                },
+            )
+            .await?;
+            // The costume room is out of Orockle's range, so the walk back
+            // opens a new conversation before the next task.
+            assert_eq!(
+                talk(owner, admitted, orockle, serial, "hi").await?,
+                NpcIntentDisposition::Ok
+            );
+            serial += 1;
+            if !std::mem::take(&mut mission_open) {
+                assert_eq!(value(h, kollos_active).await?, 0);
+                assert_eq!(
+                    talk(owner, admitted, orockle, serial, "kollos").await?,
+                    NpcIntentDisposition::Ok
+                );
+                serial += 1;
+            }
+            for _ in 0..report.required {
+                death(owner, admitted, "oteryn:creature.kollos", serial).await?;
+                serial += 1;
+            }
+            owner
+                .refresh_quest_session(admitted.game_session_id, false)
+                .await;
+            assert_eq!(
+                talk(owner, admitted, orockle, serial, "report").await?,
+                NpcIntentDisposition::Ok
+            );
+            serial += 1;
+            war_exp += points;
+        }
+        move_actor(owner, actor, room).await?;
+        let command = admitted.continuity.next_command_id;
+        assert_eq!(
+            use_marker_at_depth(owner, admitted, outfit, command, ordinal).await?,
+            UseDisposition::Committed
+        );
+        let (unlocks, bane, receipt): (i64, i64, i64) = sqlx::query_as(
+            "SELECT
+                (SELECT count(*) FROM game_account_appearance_unlocks
+                 WHERE unlock_key LIKE 'oteryn:outfit.insectoid/quest-grant/%'),
+                (SELECT count(*) FROM game_account_achievements
+                 WHERE achievement_key='oteryn:achievement/bane_of_the_hive'),
+                (SELECT count(*) FROM game_character_quest_receipts
+                 WHERE quest_key=$1 AND transition_key=$2)",
+        )
+        .bind(hive_access::INSECTOID_QUEST)
+        .bind(key)
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(
+            (unlocks, bane, receipt),
+            (stage + 1, i64::from(stage == 2), 1)
+        );
+    }
+
+    let command = admitted.continuity.next_command_id;
+    assert_eq!(
+        use_marker_at_depth(owner, admitted, outfit, command, ordinal).await?,
+        UseDisposition::Rejected
+    );
+    let completed: bool =
+        sqlx::query_scalar("SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE quest_key=$1")
+            .bind(hive_access::INSECTOID_QUEST)
+            .fetch_one(&h.pool)
+            .await?;
+    assert!(completed);
+    // Claims check the lifetime total without spending Favour.
+    assert_eq!(
+        value(h, hive_access::FAVOUR).await?,
+        leftover + war_exp - war_exp_start
+    );
+    Ok(admitted.continuity.next_command_id)
+}
+
+/// Save `rows` further copies of one committed Orockle turn-in, with their Favour.
+async fn seed_war_turn_ins(
+    h: &Harness,
+    transition: &str,
+    seeded: i64,
+    rows: i64,
+    points: i64,
+) -> TestResult {
+    use oteryn_gameplay_quests::quest::{hive_access, shared_world_progress};
+
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    // The saved turn-ins extend the Character's revision chain, which must stay without a gap.
+    let inserted = sqlx::query(
+        "WITH turn_in AS (
+             SELECT * FROM game_character_quest_receipts
+              WHERE quest_key=$1 AND transition_key=$2 AND cause_kind='command'
+                AND cause_ordinal<1000000
+              LIMIT 1
+         ), root AS (
+             UPDATE game_character_roots c SET character_revision=c.character_revision+$4::bigint
+               FROM turn_in WHERE c.character_id=turn_in.character_id
+             RETURNING c.character_id, c.character_revision-$4::bigint AS revision
+         ), state AS (
+             UPDATE game_character_progression_state p
+                SET character_revision=p.character_revision+$4::bigint
+               FROM root WHERE p.character_id=root.character_id
+             RETURNING p.*
+         )
+         INSERT INTO game_character_quest_receipts
+         SELECT (jsonb_populate_record(NULL::game_character_quest_receipts,
+             to_jsonb(r) || jsonb_build_object(
+                 'cause_ordinal', 1000000 + $3::bigint + n,
+                 'original_character_revision', root.revision + n - 1,
+                 'committed_character_revision', root.revision + n,
+                 'level_before', s.level, 'level_after', s.level,
+                 'experience_before', s.total_experience,
+                 'experience_after', s.total_experience,
+                 'created_xact_id', pg_current_xact_id()::text))).*
+           FROM turn_in r JOIN root USING (character_id) JOIN state s USING (character_id),
+                generate_series(1, $4::bigint) n",
+    )
+    .bind(shared_world_progress::HIVE_QUEST)
+    .bind(transition)
+    .bind(seeded)
+    .bind(rows)
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(inserted.rows_affected(), u64::try_from(rows)?);
+    let favour =
+        sqlx::query("UPDATE game_character_quest_tracks SET value=value+$2 WHERE track_key=$1")
+            .bind(hive_access::FAVOUR)
+            .bind(rows * points)
+            .execute(&mut *tx)
+            .await?;
+    assert_eq!(favour.rows_affected(), 1);
+    tx.commit().await?;
+    Ok(())
 }

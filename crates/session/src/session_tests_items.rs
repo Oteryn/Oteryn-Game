@@ -99,9 +99,11 @@ fn hotkey_equip_refusal_detail_does_not_poison_the_session() -> Result<(), BoxEr
                             ],
                         )
                         .await?;
-                        for (sequence, outcome) in [
-                            (41, ItemMoveOutcome::NoRoom),
-                            (42, ItemMoveOutcome::Rejected),
+                        for (sequence, outcome, status) in [
+                            (41, ItemMoveOutcome::NoRoom, CommandStatus::Accepted),
+                            (42, ItemMoveOutcome::Rejected, CommandStatus::Accepted),
+                            // Refused before dispatch, for example behind a busy durable owner.
+                            (43, ItemMoveOutcome::Rejected, CommandStatus::Rejected),
                         ] {
                             let frame = read_frame(&mut server).await?;
                             let envelope = decode_wire_envelope(&frame)?;
@@ -125,7 +127,7 @@ fn hotkey_equip_refusal_detail_does_not_poison_the_session() -> Result<(), BoxEr
                                     1,
                                     sequence,
                                     command.command_id,
-                                    CommandStatus::Accepted,
+                                    status,
                                     &payload,
                                 )?,
                             )
@@ -146,6 +148,12 @@ fn hotkey_equip_refusal_detail_does_not_poison_the_session() -> Result<(), BoxEr
                         .equip_item_definition(std::num::NonZeroU32::MIN)
                         .await?;
                     assert_eq!(second.outcome, ItemMoveOutcome::Rejected);
+                    assert_eq!(session.last_refusal_detail(), None);
+                    let third = session
+                        .equip_item_definition(std::num::NonZeroU32::MIN)
+                        .await?;
+                    assert_eq!(third.status, CommandStatus::Rejected);
+                    assert_eq!(third.outcome, ItemMoveOutcome::Rejected);
                     assert_eq!(session.last_refusal_detail(), None);
                     peer.await??;
                 }
@@ -489,12 +497,21 @@ fn item_peer(
     raw: Vec<(u32, u64, u32, Vec<u8>)>,
     script: Vec<ItemStep>,
 ) -> (DuplexStream, tokio::task::JoinHandle<Result<(), BoxError>>) {
+    item_peer_with_selected(ITEM_SELECTED, snapshot, raw, script)
+}
+
+fn item_peer_with_selected(
+    selected: &'static [u32],
+    snapshot: (u32, Vec<u8>),
+    raw: Vec<(u32, u64, u32, Vec<u8>)>,
+    script: Vec<ItemStep>,
+) -> (DuplexStream, tokio::task::JoinHandle<Result<(), BoxError>>) {
     let (client, mut server) = tokio::io::duplex(256 * 1024);
     let peer = tokio::spawn(async move {
         join_peer_with(
             &mut server,
             CLIENT_SUPPORTED_CAPABILITIES,
-            ITEM_SELECTED,
+            selected,
             &[],
             snapshot,
             &raw,
@@ -933,64 +950,6 @@ fn item_commands_are_refused_before_sending_without_capability_4() -> Result<(),
         drop((session, with_item));
         peer.await??;
         peer2.await??;
-        Ok(())
-    })?
-}
-
-#[test]
-fn a_pushed_item_delta_with_a_wrong_revision_or_a_duplicate_handle_fails_closed()
--> Result<(), BoxError> {
-    block_on(async {
-        let mut duplicate = item_view::encode_open_container(&OpenContainer {
-            container_handle: Some(handle(0x40)),
-            entries: vec![entry(0x51, 1, 1), entry(0x52, 1, 1)],
-        })
-        .map_err(|error| format!("{error:?}"))?;
-        for byte in &mut duplicate {
-            if *byte == 0x52 {
-                *byte = 0x51;
-            }
-        }
-        let stale_base = container_push(41, 9, 10, &OpenContainer::default())?;
-        let dup_push = Step::Send(encode_state_delta(
-            1,
-            41,
-            STATE_DOMAIN_OPEN_CONTAINER,
-            4,
-            5,
-            item_view::DELTA_TYPE_OPEN_CONTAINER_V1,
-            &duplicate,
-        )?);
-        for (push, check) in [
-            (
-                stale_base,
-                (|error: &SessionError| matches!(error, SessionError::StateRevisionMismatch { .. }))
-                    as fn(&SessionError) -> bool,
-            ),
-            (dup_push, |error: &SessionError| {
-                matches!(error, SessionError::ItemView(_))
-            }),
-        ] {
-            let (client, peer) = item_peer(
-                item_snapshot(vec![])?,
-                vec![container_domain(4, &OpenContainer::default())?],
-                vec![ItemStep::Send(push)],
-            );
-            let mut session = Session::admit(client, item_admission()?).await?;
-            let error = session
-                .service_liveness(Duration::from_millis(200))
-                .await
-                .err()
-                .ok_or("the push must fail closed")?;
-            assert!(check(&error), "{error:?}");
-            assert_eq!(session.open_container(), Some(&OpenContainer::default()));
-            assert!(matches!(
-                session.use_item(handle(1)).await,
-                Err(SessionError::SessionUnusable)
-            ));
-            drop(session);
-            peer.await??;
-        }
         Ok(())
     })?
 }

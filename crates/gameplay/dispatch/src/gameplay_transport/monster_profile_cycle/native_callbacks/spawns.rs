@@ -538,17 +538,13 @@ impl NativeSpawns {
             if self.owner.is_none() {
                 self.owner = Some(CallbackSpawnOwner::new_current(runtime).map_err(|_| ())?);
             }
-            self.owner
-                .as_mut()
-                .ok_or(())?
-                .schedule_current(
-                    runtime,
-                    stamp,
-                    &source,
-                    proposal,
-                    SemanticTimeMicros::from_micros(now),
-                )
-                .map_err(|_| ())?;
+            super::callback_scheduled(self.owner.as_mut().ok_or(())?.schedule_current(
+                runtime,
+                stamp,
+                &source,
+                proposal,
+                SemanticTimeMicros::from_micros(now),
+            ))?;
         }
         let Some(owner) = self.owner.as_ref() else {
             return Ok(());

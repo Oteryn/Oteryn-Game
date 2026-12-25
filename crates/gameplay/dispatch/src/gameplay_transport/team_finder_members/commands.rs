@@ -55,6 +55,10 @@ impl Intent {
         matches!(self, Self::Browse(_) | Self::Applicants(_))
     }
 
+    fn needs_premium(self) -> bool {
+        !matches!(self, Self::Browse(_) | Self::Member { request: false, .. })
+    }
+
     fn accepts(self) -> bool {
         matches!(
             self,
@@ -120,11 +124,10 @@ pub(in crate::gameplay_transport) async fn execute(
     let actor = admitted.runtime_actor?;
     let command = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
     let permit = crate::gameplay_transport::flag_lane_checkout(owner.try_spell_lane_permit().await.checkout_outcome())?;
-    let pass = crate::gameplay_transport::flag_lane_checkout(owner.root.checkout_semantic_pass().checkout_outcome())?;
+    #[cfg(test)]
+    let _ = super::RUNTIME_WAIT.try_with(|notify| notify.notify_one());
     let runtime = owner.runtime.lock().await;
     if !actor_is_current(&runtime, admitted) {
-        drop(runtime);
-        let _ = pass.run(|_, _| Box::pin(async { Ok(()) })).await;
         return Some((false, Vec::new()));
     }
     let reserved = intent.accepts() && runtime.assert_actor_spell_unreserved(actor).is_err();
@@ -144,6 +147,7 @@ pub(in crate::gameplay_transport) async fn execute(
     hash.update(command_type.to_be_bytes());
     hash.update(payload);
     let binding = hash.finalize().into();
+    let pass = crate::gameplay_transport::flag_lane_checkout(owner.root.checkout_semantic_pass().checkout_outcome())?;
     let mut context = (owner, runtime.as_deref());
     let outcome = pass.run_with_context(&mut context, move |holder, deadline, context| {
         Box::pin(async move {
@@ -156,16 +160,22 @@ pub(in crate::gameplay_transport) async fn execute(
                 item_tx::observe_spell_item_replay(&mut tx, owner.root, owner.character, owner.holder, &fence, command)
                     .await.map_err(|_| DurabilityError::Unavailable)?;
                 crate::durability::party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
-                return Ok(DatabaseResult::Mutation(receipt));
+                return Ok((DatabaseResult::Mutation(receipt), None));
             }
             let authority = item_tx::assert_spell_item_authority_in_transaction(
                 &mut tx, &permit, owner.root, owner.character, owner.holder, &fence, command, binding,
             ).await.map_err(|_| DurabilityError::Unavailable)?;
-            let result = if !intent.query()
-                && let Some(receipt) = team_finder::replay_in_transaction(&mut tx, &authority)
+            let receipt = if intent.query() {
+                None
+            } else {
+                team_finder::replay_in_transaction(&mut tx, &authority)
                     .await.map_err(|_| DurabilityError::Unavailable)?
-            {
+            };
+            let result = if let Some(receipt) = receipt {
                 DatabaseResult::Mutation(receipt)
+            } else if intent.needs_premium()
+                && !owner.team_finder_premium_current(admitted.game_session_id) {
+                DatabaseResult::Mutation(rejected())
             } else if reserved {
                 // A retained result wins over a later transient spell reservation.
                 DatabaseResult::Mutation(rejected())
@@ -173,10 +183,14 @@ pub(in crate::gameplay_transport) async fn execute(
                 let limit = i64::try_from(MAX_PAGE_ENTRIES + 1)
                     .map_err(|_| DurabilityError::Unavailable)?;
                 match intent {
-                    Intent::Browse(_) => DatabaseResult::Browse(
-                        team_finder::browse_in_transaction(&mut tx, &authority, target.map(|t| t.character), limit)
-                            .await.map_err(|_| DurabilityError::Unavailable)?,
-                    ),
+                    Intent::Browse(_) => {
+                        let rows = team_finder::browse_in_transaction(
+                            &mut tx, &authority, target.map(|t| t.character), limit,
+                            || owner.team_finder_premium_current(admitted.game_session_id)
+                                .then(|| owner.team_finder_premium_accounts()),
+                        ).await.map_err(|_| DurabilityError::Unavailable)?;
+                        rows.map_or_else(|| DatabaseResult::Mutation(rejected()), DatabaseResult::Browse)
+                    },
                     Intent::Applicants(_) => {
                         let (listing, occupied, rows) = team_finder::applicants_in_transaction(
                             &mut tx, &authority, target.map(|t| t.character), limit,
@@ -184,7 +198,9 @@ pub(in crate::gameplay_transport) async fn execute(
                         DatabaseResult::Applicants(listing, occupied, rows)
                     }
                     Intent::Member { request, .. } => DatabaseResult::Mutation(if let Some(target) = target {
-                        team_finder::apply_member_in_transaction(&mut tx, &authority, target, request)
+                        team_finder::apply_member_in_transaction(&mut tx, &authority, target, request,
+                            || owner.team_finder_premium_current(target.session),
+                        )
                             .await.map_err(|_| DurabilityError::Unavailable)?
                     } else { rejected() }),
                     Intent::Leader { status, .. } => DatabaseResult::Mutation(if let Some(target) = target {
@@ -193,41 +209,61 @@ pub(in crate::gameplay_transport) async fn execute(
                                 &mut tx, owner.root, &authority, runtime, actor, target_actor, session,
                             ).await?
                         } else { None };
-                        team_finder::apply_leader_member_in_transaction(&mut tx, &authority, target, status, visible.as_ref())
-                            .await.map_err(|_| DurabilityError::Unavailable)?
+                        if owner.team_finder_premium_current(admitted.game_session_id) {
+                            team_finder::apply_leader_member_in_transaction(&mut tx, &authority, target, status, visible.as_ref())
+                                .await.map_err(|_| DurabilityError::Unavailable)?
+                        } else {
+                            rejected()
+                        }
                     } else { rejected() }),
                 }
             };
-            crate::durability::party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
-            Ok(result)
+            let notice = member_notice(&result, intent, target);
+            if matches!(&result, DatabaseResult::Mutation(receipt) if !receipt.replayed) {
+                owner.states.command_ingress.remember_team_finder_notice(admitted, command_id, notice.clone());
+            }
+            crate::gameplay_transport::team_finder_leader::commit(tx, deadline, command_id).await?;
+            Ok((result, notice))
         })
     }).await.ok()?;
-    if let DatabaseResult::Mutation(receipt) = &outcome
-        && receipt.accepted
-        && !receipt.replayed
-        && let Some(target) = target
+    let (outcome, notice) = outcome;
+    if let Some(notice) = owner.states.command_ingress.take_team_finder_notice(admitted, command_id).or(notice)
+        && matches!(&outcome, DatabaseResult::Mutation(receipt) if receipt.accepted)
     {
-        let hub = &owner.states.server_messages;
-        let peer_text = intent.feedback().unwrap_or("A request to join your team was withdrawn.");
-        let notified = receipt.changed
-            && hub.send_team_finder(target.session, target.connection_generation, peer_text);
-        if receipt.changed {
-            let actor_text = match intent {
-                Intent::Member { request: true, .. } => "Your request to join the team was sent.",
-                Intent::Member { request: false, .. } => "Your request to join the team was withdrawn.",
-                _ => "The team application was updated.",
-            };
-            hub.send_team_finder(
-                admitted.game_session_id,
-                admitted.continuity.connection_generation,
-                actor_text,
-            );
-        }
-        if !notified && let (Some(session), Some(text)) = (receipt.notify_session, intent.feedback()) {
-            owner.states.chat.push_party_spell_feedback(session, text);
-        }
+        notice.publish(owner, admitted);
     }
     project(view, admitted, outcome)
+}
+
+fn member_notice(
+    outcome: &DatabaseResult,
+    intent: Intent,
+    target: Option<team_finder::Target>,
+) -> Option<crate::gameplay_transport::team_finder_leader::TeamFinderNotice> {
+    use crate::gameplay_transport::team_finder_leader::TeamFinderNotice;
+    let DatabaseResult::Mutation(receipt) = outcome else {
+        return None;
+    };
+    let target = target.filter(|_| receipt.accepted && !receipt.replayed)?;
+    let legacy = receipt.notify_session.zip(intent.feedback());
+    if !receipt.changed && legacy.is_none() {
+        return None;
+    }
+    let actor_text = if receipt.changed {
+        match intent {
+            Intent::Member { request: true, .. } => "Your request to join the team was sent.",
+            Intent::Member { request: false, .. } => "Your request to join the team was withdrawn.",
+            _ => "The team application was updated.",
+        }
+    } else {
+        ""
+    };
+    Some(TeamFinderNotice {
+        actor_text,
+        peer_text: intent.feedback().unwrap_or("A request to join your team was withdrawn."),
+        peers: receipt.changed.then_some(target).into_iter().collect(),
+        legacy,
+    })
 }
 
 fn rejected() -> team_finder::MutationOutcome {

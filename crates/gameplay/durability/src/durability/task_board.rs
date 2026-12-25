@@ -19,7 +19,6 @@ mod catalogue;
 mod custody;
 mod entitlements;
 mod expansion;
-mod fee;
 mod mint;
 mod progression;
 mod soulseal_catalogue;
@@ -31,6 +30,7 @@ pub(crate) use soulseal_debit::spend_soulseals_in_transaction;
 mod talisman;
 mod writer;
 pub use entitlements::read_promotion_points_in_transaction;
+pub(super) use talisman::observe_board;
 pub use talisman::{
     BountyTalismanSnapshot, read_talisman_in_item_transaction, read_talisman_in_transaction,
 };
@@ -96,9 +96,6 @@ pub struct TaskBoardCommand {
     /// Original bounded command bytes, not a semantic re-encoding. This distinguishes
     /// legacy/full query representations sharing command 89 and a CommandRef.
     pub payload_binding: Vec<u8>,
-    /// Qualified current coin/backpack facts from the existing item-content owner.
-    /// They are not client input and do not replace the original wire-byte binding.
-    pub fee_change: Option<super::item_fee_burn::FeeChangeFacts>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

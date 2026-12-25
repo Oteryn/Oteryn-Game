@@ -72,17 +72,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         }
+        // A plain read issues nothing, so a busy holder is asked again for a bounded time.
+        let budget = super::AdmissionRetryBudget::for_command(self.root);
         let result = if let Some(page) = catalogue_page {
-            self.root
-                .read_boss_catalogue_page(self.character, self.holder, fence, page)
+            budget
+                .retry_durability("boss_catalogue", || {
+                    self.root.read_boss_catalogue_page(
+                        self.character,
+                        self.holder,
+                        fence,
+                        page.clone(),
+                    )
+                })
                 .await
         } else if kind == wire::COMMAND_TYPE_BOSS_REWARD_OPEN {
-            self.root
-                .read_boss_reward_chest_page(self.character, self.holder, fence, payload)
+            budget
+                .retry_durability("boss_reward_chest", || {
+                    self.root.read_boss_reward_chest_page(
+                        self.character,
+                        self.holder,
+                        fence,
+                        payload,
+                    )
+                })
                 .await
         } else {
-            self.root
-                .read_boss_cooldown_list(self.character, self.holder, fence, payload)
+            budget
+                .retry_durability("boss_cooldowns", || {
+                    self.root
+                        .read_boss_cooldown_list(self.character, self.holder, fence, payload)
+                })
                 .await
         };
         match result {
@@ -147,10 +166,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) else {
             return GuildReply::Rejected;
         };
-        let Some(fence) =
-            super::character_gameplay_fence::current(self, admitted.game_session_id, false).await
-        else {
-            return GuildReply::Rejected;
+        let retry = super::AdmissionRetryBudget::for_command(self.root);
+        let fence = match retry
+            .retry_command_guard(async || {
+                super::character_gameplay_fence::current_once(self, admitted.game_session_id, false)
+                    .await
+            })
+            .await
+        {
+            Ok(Some(fence)) => fence,
+            Ok(None) => return GuildReply::Rejected,
+            Err(_) => return GuildReply::Unavailable,
         };
         if expected != fence.item_fence()
             || expected.game_session_id != admitted.game_session_id
@@ -160,13 +186,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let derive =
             |tag: &[u8]| super::npc_trade_command::derived(tag, admitted.game_session_id, id);
-        let backpack = match self
-            .root
-            .read_character_backpack(self.character, fence.character_id)
-            .await
-        {
-            Ok(v) => v,
-            Err(_) => return GuildReply::Unavailable,
+        let action = match &request {
+            BossSlotRequest::Detailed(inner) => inner.as_ref(),
+            plain => plain,
+        };
+        let querying = matches!(action, BossSlotRequest::Query);
+        let removing = matches!(action, BossSlotRequest::Remove { .. });
+        let backpack = if removing {
+            match self
+                .root
+                .read_character_backpack(self.character, fence.character_id)
+                .await
+            {
+                Ok(backpack) => backpack,
+                Err(_) => return GuildReply::Unavailable,
+            }
+        } else {
+            None
         };
         let fee = {
             let runtime = self.runtime.lock().await;
@@ -181,43 +217,65 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return GuildReply::Rejected;
             }
-            super::charm_progression::fee_change(
-                self,
-                &runtime,
-                backpack.as_ref(),
-                [derive(b"boss-slot:change:0"), derive(b"boss-slot:change:1")],
-            )
-            .map(|change| crate::durability::charm_state::CharmRemoveFee {
-                transaction_id: derive(b"boss-slot:fee"),
-                event_id: derive(b"boss-slot:event"),
-                occurred_at_unix_ms: super::npc_trade_command::unix_ms_now(),
-                change,
-            })
+            if removing {
+                super::charm_progression::fee_change(
+                    self,
+                    &runtime,
+                    backpack.as_ref(),
+                    [derive(b"boss-slot:change:0"), derive(b"boss-slot:change:1")],
+                )
+                .map(|change| crate::durability::charm_state::CharmRemoveFee {
+                    transaction_id: derive(b"boss-slot:fee"),
+                    event_id: derive(b"boss-slot:event"),
+                    occurred_at_unix_ms: super::npc_trade_command::unix_ms_now(),
+                    change,
+                })
+            } else {
+                None
+            }
         };
         let Some(catalogue) = super::charm_progression::canonical_bosses() else {
             return GuildReply::Unavailable;
         };
-        let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
-        let Ok(revision) = slot.cursor(self.root, self.character).await else {
-            return GuildReply::Unavailable;
-        };
-        let fence = crate::durability::character_progression::CurrentCharacterGameplayFence {
-            expected_character_revision: revision,
-            ..fence
-        };
-        match self
-            .root
-            .bosstiary_slots(
+        let mut revision_slot = None;
+        let mut fence = fence;
+        if !querying {
+            let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
+            let Ok(revision) = slot.cursor(self.root, self.character).await else {
+                return GuildReply::Unavailable;
+            };
+            fence.expected_character_revision = revision;
+            revision_slot = Some(slot);
+        }
+        let occurrence = derive(b"boss-slot:occurrence");
+        let execute = |request, fee| {
+            self.root.bosstiary_slots(
                 self.character,
                 self.holder,
                 fence,
-                derive(b"boss-slot:occurrence"),
+                occurrence,
                 request,
                 catalogue.to_vec(),
                 fee,
             )
-            .await
-        {
+        };
+        let result = if querying {
+            use crate::durability::character_progression::CharacterProgressionError;
+            match retry
+                .retry_command_guard(async || match execute(request.clone(), None).await {
+                    Err(CharacterProgressionError::Unavailable(error)) => Err(error),
+                    result => Ok(result),
+                })
+                .await
+            {
+                Ok(result) => result,
+                Err(_) => return GuildReply::Unavailable,
+            }
+        } else {
+            execute(request, fee).await
+        };
+        drop(revision_slot);
+        match result {
             Ok(reply) => reply
                 .encode()
                 .map_or(GuildReply::Unavailable, GuildReply::Payload),
@@ -331,7 +389,10 @@ mod slot_loot_tests {
         // The bosstiary bonus rolls every equipment entry again: 96 entries, refused whole.
         super::apply_slot_loot_bonus(&mut table, 100, death, |_| true);
         let entries = direct(&table).map_err(|_| "bounded plan")?;
-        assert!(entries > GAMEITEM01_CORPSE_CONTAINER_ENTRIES_MAX, "{entries}");
+        assert!(
+            entries > GAMEITEM01_CORPSE_CONTAINER_ENTRIES_MAX,
+            "{entries}"
+        );
         assert_eq!(
             check_corpse_container_capacity(entries),
             Err(CombatResourceLimitError::CorpseContainerEntriesExceeded)

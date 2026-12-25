@@ -12,6 +12,13 @@ use std::sync::Arc;
 
 pub(in crate::gameplay_transport) mod teleport;
 
+#[derive(Clone, Copy)]
+pub(super) struct DialogueDamage {
+    amount: u32,
+    tutorial_hint: Option<u8>,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+}
+
 type Context = (u64, u64, String);
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Conversation {
@@ -28,9 +35,10 @@ pub(super) enum Pending {
         character: CharacterId,
         request: NpcProgramRequest,
         intent: NpcTalkIntent,
-        next: Conversation,
+        next: Box<Conversation>,
         fallback_lines: Vec<String>,
         teleport: bool,
+        damage: Option<DialogueDamage>,
         supersedes_topic: bool,
     },
 }
@@ -56,6 +64,7 @@ pub(super) struct CommitStep {
     fallback_lines: Vec<String>,
     teleport: Option<oteryn_gameplay_quests::quest::npc_rules::NpcRulePosition>,
     magic: usize,
+    damage: Option<DialogueDamage>,
     supersedes_topic: bool,
 }
 
@@ -100,46 +109,75 @@ pub(super) async fn inventory(
     actor: ExactActorRef,
     command: UseCommand,
     intent: &NpcTalkIntent,
-) -> Option<npc_program::NpcProgramInventory> {
+) -> Result<Option<npc_program::NpcProgramInventory>, NpcReadRefusal> {
     let npc = {
         let runtime = admission.runtime.lock().await;
-        let npc =
-            service_context::live_npc(&runtime, actor, command.game_session_id, intent.npc_actor)?;
-        let source = NpcRuleCatalog::runtime()
-            .ok()?
-            .admitted_for_npc(&npc.key, admission.quest_catalogue.as_ref()?)
-            .ok()??;
-        if !npc_program::inventory_prefetch_required(&npc.key, &source) {
-            return None;
+        let Some(npc) =
+            service_context::live_npc(&runtime, actor, command.game_session_id, intent.npc_actor)
+        else {
+            return Ok(None);
+        };
+        let Some(catalogue) = admission.quest_catalogue.as_ref() else {
+            return Ok(None);
+        };
+        let Some(source) = NpcRuleCatalog::runtime()
+            .map_err(|_| NpcReadRefusal::Unavailable)?
+            .admitted_for_npc(&npc.key, catalogue)
+            .map_err(|_| NpcReadRefusal::Unavailable)?
+        else {
+            return Ok(None);
+        };
+        // A recipe topic compares custody for any word, so an open topic there still reads.
+        let recipe_topic = npc.key == oteryn_gameplay_quests::quest::hot_cuisine::NPC
+            && admission
+                .states
+                .npc_conversations
+                .sessions
+                .lock()
+                .map_err(|_| NpcReadRefusal::Unavailable)?
+                .get(&command.game_session_id)
+                .is_some_and(|state| matches!(&state.catalogue, Some(Pending::Topic(_))));
+        if !npc_program::inventory_prefetch_required(&npc.key, &source)
+            || !(recipe_topic || source.needs_custody(&npc.key, &intent.text))
+        {
+            return Ok(None);
         }
         npc.key.clone()
     };
-    let expected = command.item_fence?;
-    let fence = admission
-        .current_quest_fence(command.game_session_id)
-        .await
-        .ok()??;
+    // A command without an item fence has no snapshot, as before; prepare
+    // refuses only when its rule needs the inventory.
+    let Some(expected) = command.item_fence else {
+        return Ok(None);
+    };
+    let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let fence = read_npc_quest_fence(admission, command, &budget).await?;
     if fence.item_fence() != expected {
-        return None;
+        return Err(NpcReadRefusal::Stale);
     }
-    let catalogue = admission.quest_catalogue.as_ref()?;
-    let native = admission.active_generation?.native_gameplay()?;
-    admission
-        .root
-        .read_current_npc_program_inventory(
-            admission.character,
-            admission.holder,
-            fence,
-            CommandRef::new(
-                command.game_session_id,
-                CommandId::new(command.command_id).ok()?,
-            ),
-            &npc,
-            catalogue,
-            &super::super::item_ref_admission::NativeItemWeights(native).for_admission(admission),
-        )
-        .await
-        .ok()
+    let catalogue = admission
+        .quest_catalogue
+        .as_ref()
+        .ok_or(NpcReadRefusal::Unavailable)?;
+    let native = admission
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .ok_or(NpcReadRefusal::Unavailable)?;
+    let reference = CommandRef::new(
+        command.game_session_id,
+        CommandId::new(command.command_id).map_err(|_| NpcReadRefusal::Stale)?,
+    );
+    let weights =
+        super::super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
+    budget.retry_command_guard(async || {
+        npc_read_attempt(admission.root.read_current_npc_program_inventory(
+            admission.character, admission.holder, fence, reference, &npc, catalogue, &weights,
+        ).await, progression_read_error)
+    }).await.map_err(NpcReadRefusal::Durability)?
+        .map(Some).map_err(|error| match error {
+            crate::durability::character_progression::CharacterProgressionError::AuthorityRejected =>
+                NpcReadRefusal::Stale,
+            _ => NpcReadRefusal::Unavailable,
+        })
 }
 
 pub(super) async fn appearance(
@@ -147,59 +185,145 @@ pub(super) async fn appearance(
     actor: ExactActorRef,
     command: UseCommand,
     intent: &NpcTalkIntent,
-) -> Option<(std::collections::BTreeMap<u16, u8>, u8)> {
-    use crate::domain::appearance::{AppearanceContent, Sex};
+) -> Result<Option<(std::collections::BTreeMap<u16, u8>, u8)>, NpcReadRefusal> {
     let needs = {
         let runtime = admission.runtime.lock().await;
         // A greeting establishes engagement later in talk_in. This prefetch is
         // read-only; prepare rechecks the engaged NPC before using the snapshot.
-        let npc =
-            service_context::live_npc(&runtime, actor, command.game_session_id, intent.npc_actor)?;
+        let Some(npc) =
+            service_context::live_npc(&runtime, actor, command.game_session_id, intent.npc_actor)
+        else {
+            return Ok(None);
+        };
         NpcRuleCatalog::runtime()
-            .ok()?
-            .programs()
-            .iter()
-            .flat_map(|program| &program.document.rules)
-            .filter(|rule| rule.npc == npc.key)
-            .any(|rule| {
-                rule.guards.iter().any(|guard| {
-                    matches!(
-                        guard,
-                        oteryn_gameplay_quests::quest::npc_rules::NpcRuleGuard::Outfit { .. }
-                            | oteryn_gameplay_quests::quest::npc_rules::NpcRuleGuard::Sex { .. }
-                    )
-                }) || rule.effects.iter().any(|effect| {
-                    matches!(
-                        effect,
-                        NpcRuleEffect::Outfit { .. } | NpcRuleEffect::OutfitAddon { .. }
-                    )
-                })
-            })
+            .map_err(|_| NpcReadRefusal::Unavailable)?
+            .needs_appearance(&npc.key, &intent.text)
     };
     if !needs {
-        return Some((Default::default(), 0));
+        return Ok(Some((Default::default(), 0)));
     }
-    let (_, content) = admission.appearance_context()?;
+    let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let (outfits, sex) = read_appearance(admission, command, &budget).await?;
+    Ok(Some((
+        outfits,
+        match sex {
+            crate::domain::appearance::Sex::Female => 0,
+            crate::domain::appearance::Sex::Male => 1,
+        },
+    )))
+}
+
+pub(super) async fn read_appearance(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    command: UseCommand,
+    budget: &super::super::AdmissionRetryBudget<'_>,
+) -> Result<
+    (
+        std::collections::BTreeMap<u16, u8>,
+        crate::domain::appearance::Sex,
+    ),
+    NpcReadRefusal,
+> {
+    use crate::domain::appearance::AppearanceContent;
+    use crate::durability::character_appearance::AppearanceWriteError;
+    let (_, content) = admission
+        .appearance_context()
+        .ok_or(NpcReadRefusal::Unavailable)?;
+    let fence = budget
+        .retry_command_guard(async || {
+            super::super::character_gameplay_fence::current_once(
+                admission,
+                command.game_session_id,
+                false,
+            )
+            .await
+        })
+        .await
+        .map_err(NpcReadRefusal::Durability)?
+        .ok_or(NpcReadRefusal::Stale)?;
+    if command
+        .item_fence
+        .is_some_and(|expected| expected != fence.item_fence())
+    {
+        return Err(NpcReadRefusal::Stale);
+    }
+    let state = budget
+        .retry_command_guard(async || {
+            npc_read_attempt(
+                admission
+                    .root
+                    .read_current_character_appearance_state(
+                        admission.character,
+                        admission.holder,
+                        fence,
+                        content.earned_grant_keys(),
+                    )
+                    .await,
+                |error| match error {
+                    AppearanceWriteError::Unavailable(error) => Some(error),
+                    AppearanceWriteError::Fence(error) => progression_read_error(error),
+                    _ => None,
+                },
+            )
+        })
+        .await
+        .map_err(NpcReadRefusal::Durability)?
+        .map_err(|error| match error {
+            AppearanceWriteError::Unavailable(error)
+            | AppearanceWriteError::Fence(
+                crate::durability::character_progression::CharacterProgressionError::Unavailable(
+                    error,
+                ),
+            ) => NpcReadRefusal::Durability(error),
+            AppearanceWriteError::Fence(_) => NpcReadRefusal::Stale,
+            _ => NpcReadRefusal::Unavailable,
+        })?;
+    Ok((
+        crate::durability::character_appearance::npc_outfits::snapshot(&content, &state.earned),
+        state.sex,
+    ))
+}
+
+pub(super) async fn discovery(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+    intent: &NpcTalkIntent,
+) -> Option<(CharacterId, std::collections::BTreeSet<u32>)> {
+    {
+        let runtime = admission.runtime.lock().await;
+        let npc =
+            service_context::live_npc(&runtime, actor, command.game_session_id, intent.npc_actor)?;
+        let source = NpcRuleCatalog::runtime()
+            .ok()?
+            .admitted_for_npc(&npc.key, admission.quest_catalogue.as_ref()?)
+            .ok()??;
+        if !source.needs_cyclopedia(&npc.key, &intent.text) {
+            return None;
+        }
+    }
     let fence =
         super::super::character_gameplay_fence::current(admission, command.game_session_id, false)
             .await?;
-    let state = admission
-        .root
-        .read_current_character_appearance_state(
-            admission.character,
-            admission.holder,
-            fence,
-            content.earned_grant_keys(),
-        )
+    if Some(fence.item_fence()) != command.item_fence {
+        return None;
+    }
+    let membership = admission.npc_cyclopedia_membership()?;
+    let mut slot = admission
+        .revision_sequencer
+        .acquire(fence.character_id)
+        .await;
+    let mut fence = fence;
+    fence.expected_character_revision = slot
+        .cursor(admission.root, admission.character)
         .await
         .ok()?;
-    Some((
-        crate::durability::character_appearance::npc_outfits::snapshot(&content, &state.earned),
-        match state.sex {
-            Sex::Female => 0,
-            Sex::Male => 1,
-        },
-    ))
+    let areas = admission
+        .root
+        .read_npc_cyclopedia_areas(admission.character, admission.holder, fence, &membership)
+        .await
+        .ok()?;
+    Some((fence.character_id, areas))
 }
 
 #[allow(
@@ -216,6 +340,7 @@ pub(super) fn prepare(
     stag_beaks: Option<&crate::durability::stag_beaks::StagBeakPreview>,
     appearance: Option<&(std::collections::BTreeMap<u16, u8>, u8)>,
     inventory: Option<&npc_program::NpcProgramInventory>,
+    discovery: Option<(CharacterId, std::collections::BTreeSet<u32>)>,
 ) -> Option<Step> {
     let context = admission.states.npc_conversations.current_npc(
         &admission.states.chat,
@@ -310,6 +435,11 @@ pub(super) fn prepare(
         message: intent.text.clone(),
         topic: if greeting {
             0
+        } else if matches!(
+            context.2.as_str(),
+            "oteryn:npc.rapanaio" | "oteryn:npc.scutty"
+        ) {
+            i32::from(state.quest_dialogue.topic(&context).number)
         } else if context.2 == super::isle_of_evil::BOAT {
             // The authored Isle dialogue owns the seven preceding confirmations.
             i32::from(state.quest_dialogue.topic(&context).number)
@@ -327,7 +457,7 @@ pub(super) fn prepare(
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
         .and_then(|d| i64::try_from(d.as_secs()).ok())?;
-    let eligibility = if source
+    let mut eligibility = if source
         .programs()
         .iter()
         .flat_map(|program| &program.document.rules)
@@ -359,6 +489,7 @@ pub(super) fn prepare(
         npc_program::NpcEligibility {
             level: facts.level,
             vocation: format!("oteryn:vocation.{vocation}"),
+            completed_areas: None,
             premium_current: admission
                 .session_account(command.game_session_id)
                 .zip(admission.premium_coordinator)
@@ -369,6 +500,11 @@ pub(super) fn prepare(
     } else {
         npc_program::NpcEligibility::default()
     };
+    eligibility.completed_areas = discovery
+        .filter(|(character, _)| {
+            Some(*character) == command.item_fence.map(|fence| fence.character_id)
+        })
+        .map(|(_, areas)| areas);
     let Some(appearance) = appearance else {
         return Some(Step::Refused);
     };
@@ -385,18 +521,26 @@ pub(super) fn prepare(
     } else {
         None
     };
-    let teleport =
-        npc_program::teleport::preview_teleport(&request, &tracks, catalogue, now, &eligibility)
-            .ok()
-            .flatten();
+    let teleport = npc_program::teleport::preview_teleport_with_inventory(
+        &request,
+        &tracks,
+        catalogue,
+        now,
+        &eligibility,
+        inventory,
+    )
+    .ok()
+    .flatten();
     if teleport.as_ref().is_some_and(|p| {
         !matches!(
             p.source.quest.as_str(),
             "oteryn:quest.in_service_of_yalahar_quest"
                 | "oteryn:quest.the_ape_city_quest"
                 | oteryn_gameplay_quests::quest::isle_of_evil::QUEST
+                | "oteryn:quest.the_hunt_for_the_sea_serpent"
                 | "oteryn:quest.the_paradox_tower_quest"
                 | "oteryn:quest.wrath_of_the_emperor_quest"
+                | oteryn_gameplay_quests::quest::npc_rules::teleport::ANNUAL_AUTUMN_VINTAGE
         )
     }) {
         return Some(Step::Refused);
@@ -464,12 +608,7 @@ pub(super) fn prepare(
             NpcRuleEffect::SetTopic { .. } | NpcRuleEffect::EndConversation { .. }
         )
     });
-    if teleport.is_none()
-        && !has_track_mutation
-        && !plan.completes
-        && request.npc != "oteryn:npc.pemaret"
-        && !needs_inventory
-    {
+    if teleport.is_none() && !has_track_mutation && !plan.completes && !needs_inventory {
         let end = plan
             .effects
             .iter()
@@ -498,6 +637,21 @@ pub(super) fn prepare(
             supersedes_topic,
         })));
     }
+    let damage = plan.effects.iter().find_map(|effect| match effect {
+        NpcRuleEffect::DamagePlayer {
+            amount,
+            tutorial_hint,
+        } => Some((*amount, *tutorial_hint)),
+        _ => None,
+    });
+    let damage = match damage {
+        Some((amount, tutorial_hint)) => Some(DialogueDamage {
+            amount,
+            tutorial_hint,
+            fence: command.item_fence?,
+        }),
+        None => None,
+    };
     request.transition_key = plan.selected_rule_keys.first()?.clone();
     let fallback_lines = if greeting && plan.reply.is_empty() {
         ordinary
@@ -515,6 +669,7 @@ pub(super) fn prepare(
         request,
         fallback_lines,
         supersedes_topic,
+        damage,
         magic: teleport.as_ref().map_or(0, |p| p.magic.len()),
         teleport: teleport.map(|p| p.destination),
     })))
@@ -622,6 +777,65 @@ fn install_success(
     true
 }
 
+// Consume the exact pending dialogue before applying its live effect. Both
+// fresh completion and receipt reconciliation share this publication path.
+async fn publish_success(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    command: UseCommand,
+    next: &Conversation,
+    topic: Option<Conversation>,
+    supersedes_topic: bool,
+    damage: Option<DialogueDamage>,
+) -> bool {
+    let install = || install_success(admission, command, &next.context, topic, supersedes_topic);
+    let Some(damage) = damage else {
+        return install();
+    };
+    let session = command.game_session_id;
+    // The programme is committed. An owner in use is waited for: ending the session here
+    // would answer a finished talk with an unknown outcome.
+    let deadline = super::super::AdmissionRetryBudget::for_command(admission.root).deadline;
+    let (runtime, mut states) = loop {
+        let (runtime, states) = super::super::lock_runtime_and_spell_states(
+            &admission.runtime,
+            &admission.states.spell_states,
+        )
+        .await;
+        if command.item_fence != Some(damage.fence)
+            || !runtime
+                .bound_attacker_lease(next.actor, session)
+                .is_ok_and(|lease| {
+                    lease.character_id().as_bytes() == damage.fence.character_id.as_bytes()
+                        && lease.generation() == damage.fence.character_lease_generation
+                })
+        {
+            return install();
+        }
+        if states.spell_idle(&runtime, next.actor, session) {
+            break (runtime, states);
+        }
+        drop(states);
+        drop(runtime);
+        if tokio::time::Instant::now() >= deadline {
+            return false;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    };
+    if !install() {
+        return false;
+    }
+    if !states.is_dead(next.actor) && states.get(&runtime, next.actor, session).is_some() {
+        states.apply_npc_dialogue_damage(&runtime, next.actor, session, damage.amount);
+        if let Some(hint) = damage.tutorial_hint {
+            admission.states.tutorial_sessions.notice(
+                session,
+                oteryn_protocol_oteryn::tutorial_notices::TutorialNotice::Hint(hint),
+            );
+        }
+    }
+    true
+}
+
 pub(super) async fn apply(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -642,6 +856,7 @@ pub(super) async fn apply(
         fallback_lines,
         teleport,
         magic,
+        damage,
         supersedes_topic,
     } = match step {
         Step::Reply(step) => {
@@ -712,16 +927,31 @@ pub(super) async fn apply(
     else {
         return rejected();
     };
+    let membership = NpcRuleCatalog::runtime()
+        .ok()
+        .is_some_and(|source| source.needs_cyclopedia(&request.npc, &request.message))
+        .then(|| admission.npc_cyclopedia_membership())
+        .flatten();
     // Acquire the physical item lane before the revision cursor and SQL transaction.
-    let Some(item_permit) = admission.optional_spell_lane_permit().await else {
-        return unknown();
+    let item_permit = match admission.queued_spell_lane().await {
+        Ok(permit) => permit,
+        // Nothing of this command is pending yet, so a busy lane refuses it.
+        Err(error) => {
+            return super::NpcReadRefusal::Durability(error).reply(
+                &intent,
+                command,
+                "catalogue_lane",
+            );
+        }
     };
     let mut slot = admission
         .revision_sequencer
         .acquire(item_fence.character_id)
         .await;
-    let Ok(Some(fence)) = admission.current_quest_fence(command.game_session_id).await else {
-        return unknown();
+    let holder_budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let fence = match super::read_npc_quest_fence(admission, command, &holder_budget).await {
+        Ok(fence) => fence,
+        Err(error) => return error.reply(&intent, command, "catalogue_fence"),
     };
     if fence.item_fence() != item_fence {
         return rejected();
@@ -732,6 +962,10 @@ pub(super) async fn apply(
             return rejected();
         };
         if states.is_dead(actor)
+            || (damage.is_some()
+                && states
+                    .get(&runtime, actor, command.game_session_id)
+                    .is_none())
             || !states.spell_idle(&runtime, actor, command.game_session_id)
             || admission.states.npc_conversations.current_npc(
                 &admission.states.chat,
@@ -776,9 +1010,10 @@ pub(super) async fn apply(
             character: fence.character_id,
             request: request.clone(),
             intent: intent.clone(),
-            next: next.clone(),
+            next: Box::new(next.clone()),
             fallback_lines: fallback_lines.clone(),
             teleport: teleport.is_some(),
+            damage,
             supersedes_topic,
         });
     }
@@ -806,7 +1041,9 @@ pub(super) async fn apply(
             install(admission, command.game_session_id, None);
             return rejected();
         }
-        return resume(admission, command).await.unwrap_or_else(unknown);
+        return resume(admission, command, None)
+            .await
+            .unwrap_or_else(unknown);
     }
     let moves_items = (request.npc == "oteryn:npc.pemaret"
         && request.transition_key.ends_with("/deliver"))
@@ -834,7 +1071,8 @@ pub(super) async fn apply(
                     }
                 },
             )
-            .for_admission(admission),
+            .for_admission(admission)
+            .with_cyclopedia(membership),
             &admission.premium_coordinator,
         )
         .await;
@@ -849,6 +1087,10 @@ pub(super) async fn apply(
                         | QuestTransitionOutcome::AlreadyCommitted(_)
                 ) =>
         {
+            #[cfg(test)]
+            if super::drops_quest_npc_ack(command) {
+                return unknown();
+            }
             if !commit.magic_effects.is_empty() {
                 let runtime = admission.runtime.lock().await;
                 if runtime
@@ -872,16 +1114,19 @@ pub(super) async fn apply(
                     }
                 }
             }
-            if !install_success(
+            if !publish_success(
                 admission,
                 command,
-                &next.context,
+                &next,
                 (!commit.end_conversation).then_some(Conversation {
                     topic: commit.next_topic,
                     ..next.clone()
                 }),
                 supersedes_topic,
-            ) {
+                damage.filter(|_| !commit.read_only),
+            )
+            .await
+            {
                 return unknown();
             }
             admission
@@ -911,6 +1156,16 @@ pub(super) async fn apply(
             response
         }
         Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
+            error,
+        )) if error.is_holder_unavailable() => super::busy(
+            admission,
+            command,
+            &intent,
+            error,
+            "catalogue_commit",
+            |state| state.catalogue = previous.map(Pending::Topic),
+        ),
+        Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
             _,
         )) => unknown(),
         _ => {
@@ -923,6 +1178,7 @@ pub(super) async fn apply(
 pub(in crate::gameplay_transport) async fn resume(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     command: UseCommand,
+    lost_actor: Option<ExactActorRef>,
 ) -> Option<NpcTalkOutcome> {
     let pending = admission
         .states
@@ -940,12 +1196,15 @@ pub(in crate::gameplay_transport) async fn resume(
         next,
         fallback_lines,
         teleport,
+        damage,
         supersedes_topic,
     } = pending
     else {
         return None;
     };
-    if request.command
+    let next = *next;
+    let original = request.command;
+    if original
         != CommandRef::new(
             command.game_session_id,
             CommandId::new(command.command_id).ok()?,
@@ -960,23 +1219,25 @@ pub(in crate::gameplay_transport) async fn resume(
         .lock()
         .ok()?
         .get(&command.game_session_id)
-        .is_some_and(|h| matches!(h.route, super::super::newhaven_travel::Departure::Quest(_)));
+        .is_some_and(|held| {
+            held.slot.is_held()
+                && held.frozen.command == original
+                && matches!(
+                    held.route,
+                    super::super::newhaven_travel::Departure::Quest(_)
+                )
+        });
     if quest_hold {
-        match admission
+        if lost_actor.is_some() {
+            // Control-loss reconciliation owns any outstanding placement.
+            return Some(super::held_quest_npc());
+        }
+        if admission
             .reconcile_newhaven_travel(next.actor, command.game_session_id)
             .await
+            .is_none()
         {
-            None => {
-                return Some(NpcTalkOutcome {
-                    unknown: true,
-                    ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
-                });
-            }
-            Some(false) => admission
-                .states
-                .newhaven_travel
-                .forget(command.game_session_id),
-            Some(true) => {}
+            return Some(super::held_quest_npc());
         }
     }
     let moves_items = (request.npc == "oteryn:npc.pemaret"
@@ -984,68 +1245,121 @@ pub(in crate::gameplay_transport) async fn resume(
         || request.npc == "oteryn:npc.tereban"
             && (request.transition_key.ends_with("-deliver")
                 || request.transition_key.ends_with("/mission-complete"));
-    Some(
-        match admission
+    let result = if lost_actor.is_some() {
+        admission
             .root
             .reconcile_npc_program(admission.character, character, request)
             .await
-        {
-            Ok(Some(commit)) => {
-                let engaged = !teleport
-                    || admission.states.chat.engaged(command.game_session_id)
-                        == Some(next.npc_actor);
-                if !install_success(
-                    admission,
-                    command,
-                    &next.context,
-                    (!commit.end_conversation && engaged).then_some(Conversation {
-                        topic: commit.next_topic,
-                        ..next.clone()
-                    }),
-                    supersedes_topic,
-                ) {
-                    return Some(NpcTalkOutcome {
-                        unknown: true,
-                        ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
-                    });
-                }
-                admission
-                    .refresh_quest_session(command.game_session_id, false)
-                    .await;
-                let mut response = response(
+    } else {
+        // Only the receipt is missing, so a busy holder is waited for with its own window.
+        super::super::with_fresh_command_window(async {
+            super::super::AdmissionRetryBudget::for_command(admission.root)
+                .retry_command_guard(async || {
+                    npc_read_attempt(
+                        admission
+                            .root
+                            .reconcile_npc_program(admission.character, character, request.clone())
+                            .await,
+                        progression_read_error,
+                    )
+                })
+                .await
+        })
+        .await
+        .unwrap_or_else(|error| {
+            Err(
+                crate::durability::character_progression::CharacterProgressionError::Unavailable(
+                    error,
+                ),
+            )
+        })
+    };
+    if let Some(actor) = lost_actor {
+        let Ok(commit) = result else {
+            return Some(super::held_quest_npc());
+        };
+        let runtime = super::lock_lost_quest_npc_after_read(admission).await;
+        if !super::complete_lost_quest_npc(
+            admission,
+            &runtime,
+            actor,
+            command,
+            original,
+            super::QuestNpcRecovery::Catalogue,
+            commit.is_some(),
+        ) {
+            return Some(super::held_quest_npc());
+        }
+        return Some(if let Some(commit) = commit {
+            if let QuestTransitionOutcome::Committed(receipt)
+            | QuestTransitionOutcome::AlreadyCommitted(receipt) = commit.transition
+            {
+                admission.recover_quest_progress_notice(command.game_session_id, &receipt);
+            }
+            NpcTalkOutcome::only(NpcIntentDisposition::Ok)
+        } else {
+            NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
+        });
+    }
+    Some(match result {
+        Ok(Some(commit)) => {
+            let engaged = !teleport
+                || admission.states.chat.engaged(command.game_session_id) == Some(next.npc_actor);
+            if !publish_success(
+                admission,
+                command,
+                &next,
+                (!commit.end_conversation && engaged).then_some(Conversation {
+                    topic: commit.next_topic,
+                    ..next.clone()
+                }),
+                supersedes_topic,
+                damage.filter(|_| !commit.read_only),
+            )
+            .await
+            {
+                return Some(NpcTalkOutcome {
+                    unknown: true,
+                    ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
+                });
+            }
+            admission
+                .refresh_quest_session(command.game_session_id, false)
+                .await;
+            let mut response = response(
+                admission,
+                command.game_session_id,
+                &intent,
+                if commit.reply.is_empty() {
+                    fallback_lines
+                } else {
+                    commit.reply
+                },
+            );
+            response.inventory_changed = commit.inventory_changed || moves_items;
+            if commit.end_conversation || !engaged {
+                end_response(
                     admission,
                     command.game_session_id,
-                    &intent,
-                    if commit.reply.is_empty() {
-                        fallback_lines
-                    } else {
-                        commit.reply
-                    },
+                    next.npc_actor,
+                    commit.end_delay_ms,
+                    &mut response,
                 );
-                response.inventory_changed = commit.inventory_changed || moves_items;
-                if commit.end_conversation || !engaged {
-                    end_response(
-                        admission,
-                        command.game_session_id,
-                        next.npc_actor,
-                        commit.end_delay_ms,
-                        &mut response,
-                    );
-                }
-                response
             }
-            Ok(None) => {
-                install(admission, command.game_session_id, None);
-                NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
-            }
-            Err(_) => NpcTalkOutcome {
-                unknown: true,
-                ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
-            },
+            response
+        }
+        Ok(None) => {
+            install(admission, command.game_session_id, None);
+            NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
+        }
+        Err(_) => NpcTalkOutcome {
+            unknown: true,
+            ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
         },
-    )
+    })
 }
 
+#[derive(Clone)]
 pub(super) struct DelayedEnd {
     npc_actor: ExactActorRef,
     generation: u64,

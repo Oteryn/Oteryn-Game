@@ -7,6 +7,16 @@ use super::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{future::Future, pin::Pin, time::Duration};
+#[path = "store_prey_v2.rs"]
+pub mod prey_v2;
+#[cfg(test)]
+#[path = "store_prey_v2_tests.rs"]
+mod prey_v2_tests;
+#[path = "store_service.rs"]
+pub mod service;
+#[cfg(test)]
+#[path = "store_service_tests.rs"]
+mod service_tests;
 #[path = "store_wire.rs"]
 mod wire;
 
@@ -34,6 +44,7 @@ pub(crate) const fn response_bytes_max(op: Operation) -> Option<usize> {
             DISPLAY_RESPONSE_BYTES
         }
         Operation::PurchaseStoreOfferV1 => PURCHASE_RESPONSE_BYTES,
+        Operation::StorePreyV2(route) => route.response_bytes(),
         Operation::ListPendingStoreOperationsV1 => LIST_RESPONSE_BYTES,
         Operation::ReadStoreOperationIntentV1 => INTENT_RESPONSE_BYTES,
         Operation::PublishStoreDeliveryReceiptV1 => RECEIPT_RESPONSE_BYTES,
@@ -51,6 +62,9 @@ pub enum ProtocolError {
     Oversized,
     Conflict,
     NotFound,
+    /// Platform refunded the unit of this DELIVER or REVOKE_UNCLAIMED, so Game
+    /// must never apply it.
+    Refunded,
     Transport,
     RateLimited(Duration),
 }
@@ -141,6 +155,9 @@ pub struct DeliveryIntent {
     pub product_version: String,
     pub unit_kind: String,
     pub order_id: Option<String>,
+    pub purchase_request_id: Option<String>,
+    pub character_id: Option<String>,
+    pub world_id: Option<String>,
     pub delivery_operation_id: Option<String>,
     pub catalog_revision: Option<String>,
     pub offer_key: Option<String>,
@@ -155,6 +172,12 @@ pub struct DeliveryIntent {
     pub issued_at_source: String,
     #[serde(skip)]
     pub binding_digest: String,
+}
+/// A listed operation. A service has its own decision path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StoreOperation {
+    Service(Box<service::ServiceIntent>),
+    Other(Box<DeliveryIntent>),
 }
 fn digest(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
@@ -289,6 +312,15 @@ pub trait StoreTransport: Send {
         operation: Operation,
         body: &'a str,
     ) -> BoxFuture<'a, Result<Vec<u8>, TransportFailure>>;
+
+    fn exchange_prey_evidence<'a>(
+        &'a mut self,
+        _route: prey_v2::Route,
+        _body: &'a str,
+        _evidence: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<u8>, TransportFailure>> {
+        Box::pin(async { Err(TransportFailure::InvalidResponse) })
+    }
 }
 
 pub struct MtlsStoreTransport {
@@ -329,6 +361,38 @@ impl StoreTransport for MtlsStoreTransport {
             classify_response(operation, status, raw, retry_after)
         })
     }
+
+    fn exchange_prey_evidence<'a>(
+        &'a mut self,
+        route: prey_v2::Route,
+        body: &'a str,
+        evidence: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<u8>, TransportFailure>> {
+        Box::pin(async move {
+            let mut permit = self
+                .capacity
+                .try_queue()
+                .map_err(|_| TransportFailure::Unavailable)?;
+            permit
+                .try_activate()
+                .map_err(|_| TransportFailure::Unavailable)?;
+            let (status, raw, retry_after) = http1_mtls::exchange_prey_store_evidence(
+                &self.descriptor,
+                route,
+                body,
+                &mut permit,
+                evidence,
+            )
+            .await
+            .map_err(|error| match error {
+                SourceError::InvalidInput
+                | SourceError::CapacityExceeded
+                | SourceError::OversizedOk => TransportFailure::InvalidResponse,
+                _ => TransportFailure::Unavailable,
+            })?;
+            classify_response(Operation::StorePreyV2(route), status, raw, retry_after)
+        })
+    }
 }
 
 fn classify_response(
@@ -337,6 +401,10 @@ fn classify_response(
     raw: Vec<u8>,
     retry_after: Option<Duration>,
 ) -> Result<Vec<u8>, TransportFailure> {
+    if let Operation::StorePreyV2(route) = operation {
+        route.response_body(status, &raw, retry_after)?;
+        return Ok(raw);
+    }
     match status {
         200 => Ok(raw),
         404 if raw.is_empty()
@@ -353,7 +421,9 @@ fn classify_response(
         409 if raw.is_empty()
             && matches!(
                 operation,
-                Operation::PurchaseStoreOfferV1 | Operation::PublishStoreDeliveryReceiptV1
+                Operation::PurchaseStoreOfferV1
+                    | Operation::PublishStoreDeliveryReceiptV1
+                    | Operation::ReadStoreOperationIntentV1
             ) =>
         {
             Err(TransportFailure::Conflict)
@@ -362,11 +432,14 @@ fn classify_response(
             .map(TransportFailure::RateLimited)
             .unwrap_or(TransportFailure::InvalidResponse)),
         503 if raw.is_empty() => Err(TransportFailure::Unavailable),
+        // A gateway in front of Platform answered.
+        502 | 504 => Err(TransportFailure::Unavailable),
         _ => Err(TransportFailure::InvalidResponse),
     }
 }
 
 pub struct StoreClient {
+    prey_v2: Option<prey_v2::Client>,
     coins: Option<crate::coins::CoinClient>,
     transport: Box<dyn StoreTransport>,
     source_authority: String,
@@ -376,15 +449,33 @@ impl StoreClient {
         Self {
             transport,
             source_authority,
+            prey_v2: None,
             coins: None,
         }
     }
+    pub fn with_prey_v2(mut self, prey_v2: Option<prey_v2::Client>) -> Self {
+        self.prey_v2 = prey_v2;
+        self
+    }
+
+    pub fn prey_v2(&mut self) -> Option<&mut prey_v2::Client> {
+        self.prey_v2.as_mut()
+    }
+
+    pub fn take_prey_v2(&mut self) -> Option<prey_v2::Client> {
+        self.prey_v2.take()
+    }
+
     pub fn with_coins(mut self, coins: Option<crate::coins::CoinClient>) -> Self {
         self.coins = coins;
         self
     }
     pub fn coins(&mut self) -> Option<&mut crate::coins::CoinClient> {
         self.coins.as_mut()
+    }
+    /// The authority that signs every receipt of this client.
+    pub fn source_authority(&self) -> &str {
+        &self.source_authority
     }
     async fn request(&mut self, op: Operation, body: String) -> Result<Vec<u8>, ProtocolError> {
         self.transport
@@ -454,21 +545,69 @@ impl StoreClient {
         ordered(&entries, cursor)?;
         Ok(page)
     }
+    async fn read_intent_bytes(
+        &mut self,
+        kind: OperationKind,
+        id: &str,
+    ) -> Result<Vec<u8>, ProtocolError> {
+        let body = self.body("read-request", serde_json::json!({"issuer_authority":wire::ISSUER,"operation_kind":kind,"operation_id":id}), READ_REQUEST_BYTES)?;
+        self.request(Operation::ReadStoreOperationIntentV1, body)
+            .await
+            .map_err(|error| match error {
+                ProtocolError::Conflict
+                    if matches!(
+                        kind,
+                        OperationKind::Deliver | OperationKind::RevokeUnclaimed
+                    ) =>
+                {
+                    ProtocolError::Refunded
+                }
+                ProtocolError::Conflict => ProtocolError::Malformed,
+                error => error,
+            })
+    }
+
+    /// Read a listed operation of any unit kind.
+    pub async fn read_operation(
+        &mut self,
+        kind: OperationKind,
+        id: &str,
+    ) -> Result<StoreOperation, ProtocolError> {
+        let raw = self.read_intent_bytes(kind, id).await?;
+        let intent = decode_intent(&raw)?;
+        if intent.operation_id != id || intent.operation_kind != kind {
+            return Err(ProtocolError::Malformed);
+        }
+        if intent.unit_kind == "SERVICE" {
+            return service::ServiceIntent::new(intent, raw)
+                .map(|service| StoreOperation::Service(Box::new(service)));
+        }
+        Ok(StoreOperation::Other(Box::new(intent)))
+    }
+
+    /// Read an operation that is not a service. Only a stored service decision may
+    /// answer a service, so a path that does not know the kind leaves it pending.
     pub async fn read_intent(
         &mut self,
         kind: OperationKind,
         id: &str,
     ) -> Result<DeliveryIntent, ProtocolError> {
-        let body = self.body("read-request", serde_json::json!({"issuer_authority":wire::ISSUER,"operation_kind":kind,"operation_id":id}), READ_REQUEST_BYTES)?;
-        let intent = decode_intent(
-            &self
-                .request(Operation::ReadStoreOperationIntentV1, body)
-                .await?,
-        )?;
-        if intent.operation_id != id || intent.operation_kind != kind {
-            return Err(ProtocolError::Malformed);
+        match self.read_operation(kind, id).await? {
+            StoreOperation::Other(intent) => Ok(*intent),
+            StoreOperation::Service(_) => Err(ProtocolError::UnknownResult),
         }
-        Ok(intent)
+    }
+
+    /// Read a listed operation as a service. `None` is another unit kind.
+    pub async fn read_service(
+        &mut self,
+        kind: OperationKind,
+        id: &str,
+    ) -> Result<Option<service::ServiceIntent>, ProtocolError> {
+        Ok(match self.read_operation(kind, id).await? {
+            StoreOperation::Service(intent) => Some(*intent),
+            StoreOperation::Other(_) => None,
+        })
     }
 
     /// Resolve the exact immutable intent named by this reconciliation row.
@@ -604,7 +743,9 @@ impl StoreClient {
         request: &PurchaseStoreOffer,
         expected_unit_kind: &str,
     ) -> Result<PurchaseResult, ProtocolError> {
-        if !matches!(expected_unit_kind, "PREMIUM_TIME" | "COSMETIC" | "ITEM") {
+        if !matches!(expected_unit_kind, "PREMIUM_TIME" | "COSMETIC" | "ITEM")
+            && (expected_unit_kind != "SERVICE" || request.quantity != 1)
+        {
             return Err(ProtocolError::InvalidInput);
         }
         let body = self

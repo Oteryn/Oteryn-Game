@@ -260,7 +260,7 @@ pub(super) fn build(
     }
     let missions = scroll(commands, right, false, 1);
     if key.tab == Tab::Spells {
-        commands.entity(missions).insert(Node {
+        commands.entity(missions).try_insert(Node {
             display: Display::None,
             ..default()
         });
@@ -271,7 +271,7 @@ pub(super) fn build(
             source::text("", source::font(skin.font.clone(), false)),
             Detail,
         ))
-        .insert((
+        .try_insert((
             TextLayout::default(),
             Node {
                 width: percent(100.),
@@ -287,7 +287,7 @@ pub(super) fn build(
                 source::text("", source::font(skin.font.clone(), false)),
                 Tracker,
             ))
-            .insert((
+            .try_insert((
                 TextLayout::default(),
                 Node {
                     width: percent(100.),
@@ -331,7 +331,7 @@ pub(super) fn build(
             source::text("", source::font(skin.font.clone(), false)),
             Status,
         ))
-        .insert(TextLayout::default())
+        .try_insert(TextLayout::default())
         .id();
     commands.entity(root).add_child(status);
     if key.tab == Tab::Spells {
@@ -340,7 +340,7 @@ pub(super) fn build(
                 source::text("", source::font(skin.font.clone(), false)),
                 Validation,
             ))
-            .insert(TextLayout::default())
+            .try_insert(TextLayout::default())
             .id();
         commands.entity(root).add_child(validation);
     }
@@ -428,14 +428,14 @@ pub(super) fn rows(
             .observe(activate)
             .id();
         if row.selected {
-            commands.entity(button).insert(Checked);
+            commands.entity(button).try_insert(Checked);
         }
         let label = commands
             .spawn(source::text(
                 &row.label,
                 source::font(skin.font.clone(), false),
             ))
-            .insert((
+            .try_insert((
                 TextLayout::default(),
                 Node {
                     width: percent(100.),
@@ -461,7 +461,7 @@ fn action(
             source::button(skin.buttons.clone(), width),
             Action { key, kind },
         ))
-        .insert(Node {
+        .try_insert(Node {
             width: px(width),
             max_width: percent(100.),
             height: px(20.),

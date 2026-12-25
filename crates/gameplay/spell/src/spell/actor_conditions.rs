@@ -3,6 +3,7 @@
 mod item_actions;
 pub use item_actions::{
     stage_item_costume, stage_item_health_loss, stage_quest_disguise, stage_quest_disguise_for,
+    stage_timed_outfit,
 };
 
 use super::cast::PlayerSpellState;
@@ -10,10 +11,12 @@ use super::combat_batch::{AvatarState, OwnerCombatChange};
 use super::executable_catalog::EffectProfile;
 use oteryn_gameplay_domain::domain::condition::ConditionType;
 use oteryn_gameplay_domain::domain::condition::ConditionValues;
+use oteryn_gameplay_domain::domain::condition::ConflictKey;
 use oteryn_gameplay_foundation::foundation::condition::ApplicationFacts;
 use oteryn_gameplay_foundation::foundation::condition::ConditionDefinition;
 use oteryn_gameplay_foundation::foundation::condition::ConditionSourceKind;
 use oteryn_gameplay_foundation::foundation::condition::ConditionTick;
+use oteryn_gameplay_foundation::foundation::condition::FOOD_REGENERATION_CAP_MS;
 use oteryn_gameplay_foundation::foundation::condition::TickFacts;
 use oteryn_gameplay_foundation::foundation::condition::TickKind;
 use oteryn_protocol_oteryn::actor_spell::SpellCastDisposition;
@@ -98,6 +101,7 @@ pub fn supports_condition_change(change: &OwnerCombatChange) -> bool {
 fn apply_avatar_conditions(
     state: &mut PlayerSpellState,
     avatar: &AvatarState,
+    selection: Option<oteryn_gameplay_domain::domain::appearance::AppearanceSelection<String>>,
     now: u64,
 ) -> Result<(), SpellCastDisposition> {
     let duration_ms = avatar
@@ -120,18 +124,19 @@ fn apply_avatar_conditions(
         now,
         0,
     )?;
-    apply_definition_at(
-        state,
-        definition(
-            "spell.avatar.outfit",
-            ConditionValues::Outfit {
-                duration_ms,
-                look_type: avatar.outfit_look_type,
-            },
-        )?,
-        now,
-        0,
-    )
+    let mut outfit = definition(
+        "spell.avatar.outfit",
+        ConditionValues::Outfit {
+            duration_ms,
+            look_type: avatar.outfit_look_type,
+        },
+    )?;
+    if let Some(selection) = selection {
+        outfit = outfit
+            .with_appearance(selection)
+            .ok_or(SpellCastDisposition::Rejected)?;
+    }
+    apply_definition_at(state, outfit, now, 0)
 }
 
 pub fn avatar_active(state: &PlayerSpellState, now: u64) -> bool {
@@ -154,13 +159,14 @@ pub fn avatar_active(state: &PlayerSpellState, now: u64) -> bool {
 pub fn stage_forge_avatar(
     state: &PlayerSpellState,
     avatar: &AvatarState,
+    selection: Option<oteryn_gameplay_domain::domain::appearance::AppearanceSelection<String>>,
     now: u64,
 ) -> Result<PlayerSpellState, SpellCastDisposition> {
     if avatar_active(state, now) || !state.conditions.accepts_time(now) || state.health == 0 {
         return rejected();
     }
     let mut next = state.clone();
-    apply_avatar_conditions(&mut next, avatar, now)?;
+    apply_avatar_conditions(&mut next, avatar, selection, now)?;
     next.advance_batch_revision()?;
     Ok(next)
 }
@@ -173,7 +179,7 @@ pub fn apply_combat_change(
     let mut staged = state.clone();
     match change {
         OwnerCombatChange::Avatar(v) => {
-            apply_avatar_conditions(&mut staged, v, now_us(now_ms)?)?;
+            apply_avatar_conditions(&mut staged, v, None, now_us(now_ms)?)?;
         }
         OwnerCombatChange::ManaShield(v) => {
             if v.capacity == 0 || v.capacity > staged.facts.max_mana {
@@ -560,7 +566,7 @@ pub fn tick(
     now_ms: u64,
     facts: TickFacts,
 ) -> Result<Vec<ConditionTick<String>>, SpellCastDisposition> {
-    tick_inner(state, now_ms, facts, true)
+    tick_inner(state, now_us(now_ms)?, facts, true)
 }
 /// Run just this regeneration's ticks and expiry, leaving the other actor clocks alone.
 pub fn tick_spell_regeneration(
@@ -610,11 +616,10 @@ fn apply_spell_regeneration_pulse(state: &mut PlayerSpellState, health_gain: u32
 
 fn tick_inner(
     state: &mut PlayerSpellState,
-    now_ms: u64,
+    now: u64,
     facts: TickFacts,
     damage: bool,
 ) -> Result<Vec<ConditionTick<String>>, SpellCastDisposition> {
-    let now = now_us(now_ms)?;
     if !state.conditions.accepts_time(now)
         || state.health > state.facts.max_health
         || state.mana > state.facts.max_mana
@@ -622,13 +627,13 @@ fn tick_inner(
         return rejected();
     }
     let mut staged = state.clone();
-    super::food_regeneration::step_due(&mut staged, now, facts.in_protection_zone);
+    // Regeneration schedules its next credit from the sampled millisecond.
+    let regeneration_now = now - now % 1_000;
+    super::food_regeneration::step_due(&mut staged, regeneration_now, facts.in_protection_zone);
     let mut combat = Vec::new();
-    let ticks = if damage {
-        staged.conditions.take_due(now, facts)
-    } else {
-        staged.conditions.take_due_non_damage(now, facts)
-    };
+    let ticks = staged
+        .conditions
+        .take_due_in_player_pass(now, facts, damage);
     for tick in ticks {
         match tick.kind {
             TickKind::SpellRegeneration {
@@ -645,7 +650,7 @@ fn tick_inner(
                 suppressed: _,
             } => {
                 // The food condition owns saturation duration. The always-on clock above owns
-                // the single health/mana credit for this periodic dispatch occurrence.
+                // health and mana credits for completed regeneration periods.
             }
             // Retain the generic refusal handling; NIGHT-W1 #1 permits agony in PZ.
             TickKind::Agony { refused: true, .. } => {}
@@ -693,15 +698,26 @@ pub(super) fn restore_bed_food(
         .restore_bed_food_duration(remaining_ms, now_us(now_ms).ok()?)
 }
 
-/// FOOD-REGEN-1: eating food adds `regeneration_seconds` to the fed time (cap 1,200 s).
-/// A full fed time or an unrepresentable food is refused and leaves the state unchanged.
+/// Crystal foods.lua:144–150: the 1,200-second threshold applies only while fed.
+/// A zero-second meal checks fullness without creating or changing a condition.
 pub fn eat_food(
     state: &mut PlayerSpellState,
     regeneration_seconds: u16,
     now_ms: u64,
 ) -> Result<(), SpellCastDisposition> {
     if regeneration_seconds == 0 {
-        return rejected();
+        let now = now_us(now_ms)?;
+        let remaining_ms = state
+            .conditions
+            .active_at(ConflictKey::FoodRegeneration, now)
+            .and_then(|food| food.remaining_duration_ms(now))
+            .and_then(|duration| u32::try_from(duration).ok())
+            .unwrap_or(0);
+        return if remaining_ms >= FOOD_REGENERATION_CAP_MS {
+            rejected()
+        } else {
+            Ok(())
+        };
     }
     let added_ms = u32::from(regeneration_seconds) * 1_000;
     let mut staged = state.clone();
@@ -831,7 +847,10 @@ pub fn ruse_dodges_at(
 ) -> bool {
     use sha2::{Digest, Sha256};
     let gear = state.equipped_offence();
-    if gear.armor_tier == 0 {
+    let bonus = oteryn_gameplay_foundation::scheduled_events::current_rates()
+        .overload_profile
+        .map_or(0, |event| event.ruse_permyriad());
+    if gear.armor_tier == 0 && bonus == 0 {
         return false;
     }
     let hash = Sha256::new()
@@ -847,7 +866,7 @@ pub fn ruse_dodges_at(
         "forge.ruse",
         ordinal,
     )
-    .is_ok_and(|entropy| gear.ruse_succeeds(super::uniform_draw(entropy, 0, 10_000) as u64))
+    .is_ok_and(|entropy| gear.ruse_with_bonus(entropy, bonus))
 }
 
 /// Read-only staging reports the admitted post-mitigation health component before shield/Gift.
@@ -1027,6 +1046,36 @@ pub fn stage_preprocessed_player_hit(
     )
 }
 
+/// Native reflection reaches combatChangeHealth with ORIGIN_NONE after block
+/// and Defense Prey. Both components have already been mitigated.
+pub fn stage_reflected_player_hit(
+    state: &PlayerSpellState,
+    primary: u32,
+    secondary: u32,
+    now: u64,
+) -> Result<
+    (
+        PlayerSpellState,
+        crate::ability::creature_bite::FlooredDamage,
+        u32,
+    ),
+    SpellCastDisposition,
+> {
+    let total = primary
+        .checked_add(secondary)
+        .ok_or(SpellCastDisposition::Rejected)?;
+    stage_hit_with_gate(
+        state,
+        total,
+        now,
+        true,
+        true,
+        Some((primary, secondary)),
+        HitDelivery::Reflected,
+    )
+    .map(|(next, damage, breakdown)| (next, damage, breakdown.primary_applied))
+}
+
 /// Stages one qualified split hit and returns its applied primary health damage.
 pub fn stage_preprocessed_player_components(
     state: &PlayerSpellState,
@@ -1127,6 +1176,7 @@ pub fn stage_agony_hit(
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum HitDelivery {
     Ordinary,
+    Reflected,
     DirectHealth,
     Undefined,
 }
@@ -1239,7 +1289,7 @@ fn stage_hit_with_gate(
     let mut next = state.clone();
     let direct_health = delivery == HitDelivery::DirectHealth;
     let mut remaining = magnitude;
-    let mut primary_remaining = 0;
+    let mut primary_remaining = components.map_or(0, |(primary, _)| primary);
     if mitigated
         && !preprocessed
         && let Some(attributes) = next.conditions.active_at(ConflictKey::Attributes, now)
@@ -1257,7 +1307,7 @@ fn stage_hit_with_gate(
             .checked_sub(u32::try_from(removed).map_err(|_| SpellCastDisposition::Rejected)?)
             .ok_or(SpellCastDisposition::Rejected)?;
     }
-    if mitigated {
+    if mitigated && delivery != HitDelivery::Reflected {
         // Crystal game.cpp:8045-8060 truncates Combat Mastery and Virtue independently
         // for each component, before the single shield/health/Gift occurrence.
         let reduction = state.virtue_party_bonuses(now).damage_reduction.min(100);
@@ -1273,6 +1323,8 @@ fn stage_hit_with_gate(
         } else {
             reduce(remaining)
         };
+    }
+    if mitigated {
         if components.is_some() {
             primary_remaining = state
                 .after_drome_incoming_bonus(primary_remaining, now)
@@ -1324,6 +1376,7 @@ fn stage_hit_with_gate(
     let damage = crate::ability::creature_bite::floor_creature_damage(next.health, remaining);
     next.health = damage.health_after;
     if next.health == 0 {
+        next.clear_wheel_gift_battle(now);
         clear_on_lifecycle(&mut next);
     }
     if next != *state {
@@ -1996,7 +2049,7 @@ fn stage_cycle(
         next.tick(now).map_err(|_| SpellCastDisposition::Rejected)?;
     }
     let combat_ticks = if let Some(facts) = facts {
-        tick_inner(&mut next, now.get() / 1000, facts, damage)?
+        tick_inner(&mut next, now.get(), facts, damage)?
     } else {
         next.conditions
             .expire_non_ticking_checked(now.get())
@@ -2118,7 +2171,7 @@ impl PlayerSpellState {
         if !self.conditions.accepts_time(now_us) {
             return rejected();
         }
-        Ok(self.equipped_invisible || self.conditions.invisible_at(now_us))
+        Ok(self.equipped_invisible(now_us) || self.conditions.invisible_at(now_us))
     }
 }
 
@@ -2146,7 +2199,8 @@ impl OwnedSkillAdjustments {
     }
 
     fn adjust(
-        base: u32,
+        loyalty_level: u32,
+        trained_level: u32,
         native: i32,
         imbuement: u32,
         modifier: Option<oteryn_gameplay_domain::domain::condition::attributes::AttributeModifier>,
@@ -2159,17 +2213,28 @@ impl OwnedSkillAdjustments {
                 if !(1..=100).contains(&percent) {
                     return None;
                 }
-                i128::from(base) * (i128::from(percent) - 100) / 100
+                i128::from(trained_level) * (i128::from(percent) - 100) / 100
             }
         };
         u32::try_from(
-            (i128::from(base) + i128::from(native) + i128::from(imbuement) + source).max(0),
+            (i128::from(loyalty_level) + i128::from(native) + i128::from(imbuement) + source)
+                .max(0),
         )
         .ok()
     }
     pub fn adjust_magic_level(self, base: u32) -> Option<u32> {
+        self.adjust_projected_magic_level(base, base)
+    }
+
+    /// Apply the condition delta from trained magic to the loyalty-adjusted level.
+    pub fn adjust_projected_magic_level(
+        self,
+        loyalty_level: u32,
+        trained_level: u32,
+    ) -> Option<u32> {
         Self::adjust(
-            base,
+            loyalty_level,
+            trained_level,
             self.native.magic_level,
             self.imbuement_skills[7],
             self.source.magic_points,
@@ -2180,6 +2245,16 @@ impl OwnedSkillAdjustments {
         self.adjust_skill(base, 5)
     }
     pub fn adjust_skill(self, base: u32, index: usize) -> Option<u32> {
+        self.adjust_projected_skill(base, base, index)
+    }
+
+    /// Apply condition and stance deltas from the trained skill to the loyalty-adjusted level.
+    pub fn adjust_projected_skill(
+        self,
+        loyalty_level: u32,
+        trained_level: u32,
+        index: usize,
+    ) -> Option<u32> {
         let (native, modifier) = match index {
             0 => (self.native.fist, None),
             1..=3 => (self.native.melee, self.source.melee),
@@ -2189,10 +2264,10 @@ impl OwnedSkillAdjustments {
             _ => return None,
         };
         let imbuement = self.imbuement_skills[index];
-        let value = Self::adjust(base, native, imbuement, modifier)?
+        let value = Self::adjust(loyalty_level, trained_level, native, imbuement, modifier)?
             .checked_add(self.wheel_skills[index])?;
         if index == 0 {
-            value.checked_add(base.checked_mul(self.justice_percent)? / 100)
+            value.checked_add(trained_level.checked_mul(self.justice_percent)? / 100)
         } else {
             Some(value)
         }
@@ -2380,11 +2455,11 @@ mod source_attribute_projection_tests {
         assert_eq!(state.owned_effective_magic_level(0), Ok(0));
         let before = state.clone();
         assert_eq!(
-            OwnedSkillAdjustments::adjust(u32::MAX, 0, 0, Some(M::Add(1))),
+            OwnedSkillAdjustments::adjust(u32::MAX, u32::MAX, 0, 0, Some(M::Add(1))),
             None
         );
         assert_eq!(
-            OwnedSkillAdjustments::adjust(10, 0, 0, Some(M::PercentOfBase(101))),
+            OwnedSkillAdjustments::adjust(10, 10, 0, 0, Some(M::PercentOfBase(101))),
             None
         );
         assert_eq!(state, before);

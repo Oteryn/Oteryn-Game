@@ -70,7 +70,7 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        Ok(self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        Ok(self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             let owned: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_prey_expansions WHERE character_id=encode($1,'hex')::uuid)")
@@ -79,4 +79,17 @@ impl DurabilityRoot {
             Ok::<_, DurabilityError>(owned)
         })).await?)
     }
+}
+
+/// Apply the offline Store slot-3 decision using the same permanent unlock table
+/// that Prey reads. The database requires this operation's same-transaction proof.
+pub(super) async fn grant_permanent_store_slot(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    operation: &str,
+) -> Result<(), DurabilityError> {
+    sqlx::query("SELECT game_store_prey_grant_slot($1::text::uuid)")
+        .bind(operation)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
 }

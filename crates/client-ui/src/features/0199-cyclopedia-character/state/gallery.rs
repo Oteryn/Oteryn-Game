@@ -102,6 +102,10 @@ pub(super) fn request(p: &mut CyclopediaCharacterPanel, intent: Intent) -> Optio
         ),
         Intent::GallerySource(source) if p.gallery.owned_selected => (0, source),
         Intent::GallerySource(_) => return None,
+        Intent::GalleryRefresh => (
+            p.gallery.page.as_ref().map_or(0, |page| page.offset),
+            p.gallery.outfit_source,
+        ),
         _ => (0, None),
     };
     request_page(p, offset, outfit_source)

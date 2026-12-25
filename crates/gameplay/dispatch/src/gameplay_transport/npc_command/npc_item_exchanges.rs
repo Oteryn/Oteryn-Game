@@ -99,6 +99,7 @@ pub(super) async fn talk(
     // Exact durable replay precedes the live NPC, inventory and conversation. A removed
     // source or ended dialogue cannot make a committed exchange run a second time.
     if (yes || fish_replay)
+        && !super::first_dispatch(admission, command)
         && let Some(fence) = command.item_fence
     {
         let Ok(budget) =
@@ -153,7 +154,9 @@ pub(super) async fn talk(
     // before touching ordinary conversation state; unmatched text falls through.
     // New Sinatuki hand-ins use the quest reward transaction, while the
     // receipt read above keeps already committed fixed exchanges replayable.
+    use oteryn_gameplay_quests::quest::pick_quest;
     let mut confirmed = false;
+    let mut pick_quest_exchange = false;
     let step = if let Some(recipe) = recipe {
         Some(quest_dialogue::prepare(
             admission,
@@ -161,7 +164,7 @@ pub(super) async fn talk(
             command,
             intent,
             &runtime,
-            |context, topic, fresh, _| {
+            |context, topic, fresh, tracks| {
                 if context.2 != recipe.npc {
                     return None;
                 }
@@ -177,6 +180,8 @@ pub(super) async fn talk(
                     && yes
                 {
                     confirmed = true;
+                    pick_quest_exchange =
+                        recipe.npc == PICK_RECIPE.npc && tracks.get(pick_quest::TRACK) == Some(&2);
                     (Some(recipe.success), 0)
                 } else if !fresh
                     && topic.number == 1
@@ -188,7 +193,7 @@ pub(super) async fn talk(
                     return None;
                 };
                 Some(quest_dialogue::Choice {
-                    transition: None,
+                    transition: pick_quest_exchange.then(|| pick_quest::EXCHANGE.to_owned()),
                     next_topic: Some(quest_dialogue::Topic {
                         number: next,
                         value: (next == 1).then(|| recipe.output.to_owned()),
@@ -246,6 +251,10 @@ pub(super) async fn talk(
     {
         return Some(rejected());
     }
+    if pick_quest_exchange {
+        drop(permit);
+        return Some(quest_dialogue::apply(admission, actor, command, intent.clone(), step?).await);
+    }
     let Some(native) = admission
         .active_generation
         .and_then(crate::content::ActiveGeneration::native_gameplay)
@@ -283,7 +292,14 @@ pub(super) async fn talk(
             Err(_) => return Some(rejected()),
         },
         Ok(None) => return Some(rejected()),
-        Err(_) => return Some(unknown()),
+        Err(crate::durability::item_transfer::ItemTransferError::Unavailable(error)) => {
+            return Some(super::NpcReadRefusal::Durability(error).reply(
+                intent,
+                command,
+                "npc_exchange_backpack",
+            ));
+        }
+        Err(_) => return Some(rejected()),
     };
     {
         let runtime = admission.runtime.lock().await;
@@ -386,6 +402,10 @@ pub(super) async fn talk(
             outcome.inventory_changed = true;
             Some(outcome)
         }
+        // The step that ends the offer runs only after the commit, so the offer stays open.
+        Err(NpcTradeError::Unavailable(error)) if error.is_holder_unavailable() => Some(
+            super::NpcReadRefusal::Durability(error).reply(intent, command, "npc_exchange_commit"),
+        ),
         Err(NpcTradeError::Unavailable(_)) => Some(unknown()),
         Err(_) => Some(rejected()),
     }

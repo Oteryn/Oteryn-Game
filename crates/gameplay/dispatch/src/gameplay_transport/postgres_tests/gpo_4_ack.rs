@@ -1,6 +1,8 @@
 use super::fixture::{Harness, debug, id, run};
 use super::{TestResult, prepare_current_session};
-use crate::durability::platform_streams::{PageOutcome, SecurityRevocation, StreamPage};
+use crate::durability::platform_streams::{
+    PageOutcome, SecurityRevocation, SecurityRevocationGap, StreamPage,
+};
 use crate::durability::{DurabilityError, with_stalled_commit_response};
 use crate::foundation::GameSessionId;
 
@@ -44,9 +46,15 @@ async fn check_ack(h: &Harness) -> TestResult {
         cause: 1,
         effective_at_ms: 1_700_000_000_000,
     };
+    // A ban covers only the grants issued up to its effective time.
+    let banned_at_ms: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint")
+            .fetch_one(&h.pool)
+            .await?;
     let sanction = SecurityRevocation {
         revocation_id: id(211),
         cause: 3,
+        effective_at_ms: banned_at_ms,
         ..first.clone()
     };
     let apply = |after: Option<&str>, items, next: Option<&str>| {
@@ -98,15 +106,32 @@ async fn check_ack(h: &Harness) -> TestResult {
     );
     assert!(!h.root.security_session_revoked(session).await?);
     assert_eq!(
-        apply(Some("v1:1"), vec![sanction.clone()], Some("v1:3")).await?,
+        apply(Some("v1:1"), vec![sanction.clone()], Some("v1:2")).await?,
         PageOutcome::Superseded
     );
-    for next in [None, Some("v1:2"), Some("v1:1"), Some("v1:0")] {
+    for next in [None, Some("v1:0")] {
         assert_eq!(
             apply(Some("v1:2"), vec![sanction.clone()], next).await?,
             PageOutcome::InvalidSecurityRevocationPage
         );
     }
+    for (next, received) in [("v1:4", 4), ("v1:2", 2), ("v1:1", 1)] {
+        assert_eq!(
+            apply(Some("v1:2"), vec![sanction.clone()], Some(next)).await?,
+            PageOutcome::SecurityRevocationGap(SecurityRevocationGap {
+                after: 2,
+                expected: 3,
+                received,
+            })
+        );
+    }
+    assert!(h.root.security_revocation_receipted(first.clone()).await?);
+    assert!(
+        !h.root
+            .security_revocation_receipted(sanction.clone())
+            .await?,
+        "a refused page leaves no receipt"
+    );
     let checkpoint: (Option<String>, i64, Option<i32>, Option<i32>) = sqlx::query_as(
         "SELECT stream_cursor,pages,revocation_applied,revocation_replayed
          FROM game_platform_stream_cursors WHERE stream=3",

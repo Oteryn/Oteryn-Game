@@ -84,7 +84,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let (Some(used), Some(target_item)) = (find(source), find(target)) else {
             return Ok(None);
         };
-        let callbacks = reward_callbacks::load_for(catalogue).map_err(|_| ())?;
+        let callbacks = reward_callbacks::resolved_callbacks(catalogue).map_err(|_| ())?;
         let bound = callbacks
             .iter()
             .filter(|c| {
@@ -93,7 +93,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .collect::<Vec<_>>();
         if bound.is_empty() {
-            return Ok(None);
+            return self
+                .use_carried_target_transform(
+                    actor,
+                    command,
+                    (source, &used.definition.production_key),
+                    (target, &target_item.definition.production_key),
+                    encoded,
+                    catalogue,
+                )
+                .await;
         }
         let physical = || {
             self.states

@@ -22,7 +22,7 @@ pub(super) fn render(
         widgets::action_button(commands, skins, parent, "Inspect Character Wheel", enabled);
     commands
         .entity(button)
-        .insert(Submit(key))
+        .try_insert(Submit(key))
         .observe(activate);
 }
 

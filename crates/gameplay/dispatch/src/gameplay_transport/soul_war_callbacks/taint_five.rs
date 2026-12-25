@@ -148,7 +148,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let facts=crate::durability::quest_state::soul_war::read_current_soul_war_taints_in_transaction(
                 &mut tx,owner.root,&authority,runtime,&[(actor,session)]).await?;
             let Some(fact)=facts.first() else{return Ok(None);};
-            let proof=QualifiedFifthTaint{binding:taints::binding(runtime),actor,session,now,geometry:*geometry,count:fact.count,revision:states.get(runtime,actor,session).ok_or(crate::durability::DurabilityError::Unavailable)?.revision()};
+            let proof=QualifiedFifthTaint{binding:taints::binding(runtime),actor,session,now,geometry:*geometry,count:fact.count_at_use(),revision:states.get(runtime,actor,session).ok_or(crate::durability::DurabilityError::Unavailable)?.revision()};
             // A failed read/transaction cannot publish partial HP or mana.
             check_scope_transaction(&mut tx,&authority).await.map_err(|_|crate::durability::DurabilityError::Unavailable)?;
             tx.rollback().await?;

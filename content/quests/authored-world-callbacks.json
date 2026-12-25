@@ -17,9 +17,9 @@
         "ordinal": 0
       },
       "teleport": {
-        "x": 34010,
-        "y": 32476,
-        "floor": -6
+        "x": 32949,
+        "y": 32103,
+        "floor": -7
       },
       "lever": null,
       "reversible": false,
@@ -28,7 +28,7 @@
         {
           "track": "oteryn:quest-progress/make-believe/story",
           "minimum": 2,
-          "maximum": 3,
+          "maximum": 2,
           "set": 2,
           "read_only": true
         }
@@ -40,7 +40,9 @@
       "return_on_failure": true,
       "failure_message": "Speak to Wayland Smythers about infiltration before using this passage.",
       "sources": [
-        "oteryn-authored:make-believe:storehouse-access-fallback",
+        "oteryn-authored:make-believe:venore-stone-storehouse",
+        "content/world/placements/region-z07-x128-y125.b3",
+        "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Talked_to_Weyland",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wayland_smythers.lua:67-75",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_corsarah.lua:61-62",
         "https://tibia.fandom.com/wiki/Make_Believe_Quest/Spoiler#Access_to_Thalassara"
@@ -153,7 +155,7 @@
           "y": 31522,
           "floor": -11
         },
-        "unique": null,
+        "unique": 6283,
         "action": null,
         "appearance": 1983,
         "ordinal": 1
@@ -174,35 +176,7 @@
         }
       ],
       "premium_required": true,
-      "completes": true,
-      "effects": {
-        "item_reward": {
-          "item": "oteryn:item.tibia.i2867",
-          "count": 1,
-          "contents": [
-            {
-              "item": "oteryn:item.tibia.i3035",
-              "count": 13
-            },
-            {
-              "item": "oteryn:item.tibia.i3003",
-              "count": 1
-            },
-            {
-              "item": "oteryn:item.tibia.i3457",
-              "count": 1
-            },
-            {
-              "item": "oteryn:item.tibia.i268",
-              "count": 1
-            },
-            {
-              "item": "oteryn:item.tibia.i239",
-              "count": 2
-            }
-          ]
-        }
-      }
+      "completes": true
     },
     {
       "quest": "oteryn:quest.tinder_box_quest_chyllfroest",
@@ -249,11 +223,12 @@
       "teleport": null,
       "offerings": [],
       "return_on_failure": false,
-      "failure_message": null,
+      "failure_message": "The pile of bones is empty.",
       "sources": [
         "oteryn-authored:chosen-recipe:tinder-box:quest-r1",
         "https://tibia.fandom.com/index.php?curid=76272&oldid=800663",
-        "Crystal9f5a72c6 tinder_box_quest_chyllfroest/actions_reward.lua: item20357 UID3263; native summit exact ordinal documented in CONTRACT-NOTES.md"
+        "Crystal9f5a72c6 tinder_box_quest_chyllfroest/actions_reward.lua: item20357 UID3263; native summit exact ordinal documented in CONTRACT-NOTES.md",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/tinder_box_quest_chyllfroest/actions_reward.lua:3-22"
       ],
       "key": "oteryn:quest-callback/authored-tinder-box-bones",
       "trigger": "use",
@@ -272,7 +247,7 @@
         {
           "track": "oteryn:quest-progress/chosen/tinder-box/stage",
           "minimum": 1,
-          "maximum": 1,
+          "maximum": 3,
           "set": 3
         }
       ],
@@ -283,8 +258,31 @@
           "item": "oteryn:item.tibia.i20357",
           "count": 1,
           "contents": []
+        },
+        "annual_window": {
+          "start": [
+            4,
+            1
+          ],
+          "end": [
+            5,
+            1
+          ]
+        },
+        "item_reward_cycle": "oteryn:quest-progress/chosen/tinder-box/claimed-at"
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/chosen/tinder-box/claimed-at",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72001
+          },
+          "effect": {
+            "kind": "set_now"
+          }
         }
-      }
+      ]
     },
     {
       "quest": "oteryn:quest.authored.voodoo_doll_quest",
@@ -705,6 +703,234 @@
       }
     },
     {
+      "key": "oteryn:quest-callback/authored-krailos-floating-green-flask",
+      "quest": "oteryn:quest.krailos_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33516,
+            "y": 31592,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 22658
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "storage": [],
+      "offerings": [],
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/krailos/floating-green-flask/used-at",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 86400
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22649",
+          "count": 1,
+          "contents": []
+        }
+      },
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:krailos-floating-green-flask:daily-shark-teeth-r1",
+        "https://tibia.fandom.com/index.php?curid=77305&oldid=1115584",
+        "https://tibia.fandom.com/index.php?oldid=1115585",
+        "https://tibia.fandom.com/index.php?curid=77019&oldid=1050820",
+        "Floating green flask (appearance 22658) on the water tile at 33516,31592,7 off the north coast of Krailos in the source B3 map (content/world/placements/region-z07-x130-y123.b3)."
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-dark-trails-ritual-site-33418",
+      "quest": "oteryn:quest.dark_trails_quest",
+      "trigger": "step_in",
+      "actor_kind": "player",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33418,
+            "y": 32108,
+            "floor": -10
+          },
+          "appearance": 599,
+          "ordinal": 0
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission04",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission05",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requires_world_admission": true,
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "A strange ritual has taken place here. Report about it to the Gloot Brothers.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dark_trails/movements_necrometer_tile_access.lua:9-11",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:736-742",
+        "oteryn-authored:dark-trails:ritual-tiles:region-z10-x130-y125.b3"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-dark-trails-ritual-site-33419",
+      "quest": "oteryn:quest.dark_trails_quest",
+      "trigger": "step_in",
+      "actor_kind": "player",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33419,
+            "y": 32108,
+            "floor": -10
+          },
+          "appearance": 599,
+          "ordinal": 0
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission04",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission05",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requires_world_admission": true,
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "A strange ritual has taken place here. Report about it to the Gloot Brothers.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dark_trails/movements_necrometer_tile_access.lua:9-11",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:736-742",
+        "oteryn-authored:dark-trails:ritual-tiles:region-z10-x130-y125.b3"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-dark-trails-quandon-corpse",
+      "quest": "oteryn:quest.dark_trails_quest",
+      "trigger": "use",
+      "actor_kind": "player",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33574,
+            "y": 31952,
+            "floor": -6
+          },
+          "appearance": 21123,
+          "ordinal": 5
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission14",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "requires_world_admission": true,
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "Quandon has been murdered! You should report to Sholley about it!.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dark_trails/actions_corpse.lua:3-6",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/corpse.lua:76-79",
+        "oteryn-authored:dark-trails:quandon-corpse:region-z06-x131-y124.b3"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-machinery-war-plans",
+      "quest": "oteryn:quest.machinery_of_war_quest",
+      "trigger": "use",
+      "actor_kind": "player",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32824,
+            "y": 31689,
+            "floor": -9
+          },
+          "appearance": 2602,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/m07/machinery_of_war/war_plans",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "requires_world_admission": true,
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "Report the orcs' plans to Baxter.",
+      "sources": [
+        "oteryn-authored:machinery-of-war:blackboard:region-z09-x128-y123.b3",
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Machinery_of_War_Quest/Spoiler#Task_3:_War_plans"
+      ]
+    },
+    {
       "quest": "oteryn:quest.authored.mastermind_potion_quest",
       "lever": null,
       "reversible": false,
@@ -1123,7 +1349,8 @@
                 "x": 32409,
                 "y": 32231,
                 "floor": -10
-              }
+              },
+              "occupants": "top"
             }
           ]
         }
@@ -1299,9 +1526,22 @@
         "unique": null,
         "action": null,
         "appearance": null,
-        "ordinal": 0
+        "ordinal": 0,
+        "position_aliases": [
+          {
+            "x": 32574,
+            "y": 32197,
+            "floor": -14
+          }
+        ]
       },
       "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/magic_sword/entry",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        },
         {
           "track": "oteryn:quest-progress/chosen/magic_sword/stage",
           "minimum": -1,
@@ -1366,153 +1606,17 @@
           "minimum": -1,
           "maximum": -1,
           "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/magic_sword/passage",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
         }
       ],
       "premium_required": false,
       "completes": false,
       "minimum_level": 100
-    },
-    {
-      "quest": "oteryn:quest.authored.magic_sword_quest",
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": null,
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
-      "sources": [
-        "oteryn-authored:chosen-recipe:magic-sword:quest-r1",
-        "https://tibia.fandom.com/index.php?curid=95154&oldid=875253",
-        "https://tibia.fandom.com/index.php?curid=95159&oldid=1023479",
-        "Conservative archival restoration: native southern Mintwallin hole432/ladder1948, lower fire corridor and unbound two-chest bank32577/32578,32193,z15. Historical north/south roles map to the ordered western/eastern surviving caches. Existing Mad Mage and Ghoul Room claims unchanged; see qlane-meta/questpc8/CONTRACT-NOTES.md."
-      ],
-      "key": "oteryn:quest-callback/authored-magic-sword-north",
-      "trigger": "use",
-      "selector": {
-        "position": {
-          "x": 32577,
-          "y": 32193,
-          "floor": -15
-        },
-        "unique": null,
-        "action": null,
-        "appearance": 2472,
-        "ordinal": 1
-      },
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/chosen/magic_sword/stage",
-          "minimum": 2,
-          "maximum": 2,
-          "set": 3
-        },
-        {
-          "track": "oteryn:quest-progress/chosen/magic_sword/upper",
-          "minimum": 2,
-          "maximum": 2,
-          "set": 2,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/chosen/magic_sword/lower",
-          "minimum": 4,
-          "maximum": 4,
-          "set": 4,
-          "preserve": true
-        }
-      ],
-      "premium_required": false,
-      "completes": false,
-      "minimum_level": 100,
-      "effects": {
-        "item_reward": {
-          "item": "oteryn:item.tibia.i651",
-          "count": 1,
-          "contents": [],
-          "backpack_outputs": [
-            {
-              "item": "oteryn:item.tibia.i3388",
-              "count": 1
-            },
-            {
-              "item": "oteryn:item.tibia.i3389",
-              "count": 1
-            }
-          ]
-        }
-      }
-    },
-    {
-      "quest": "oteryn:quest.authored.magic_sword_quest",
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": null,
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
-      "sources": [
-        "oteryn-authored:chosen-recipe:magic-sword:quest-r1",
-        "https://tibia.fandom.com/index.php?curid=95154&oldid=875253",
-        "https://tibia.fandom.com/index.php?curid=95159&oldid=1023479",
-        "Conservative archival restoration: native southern Mintwallin hole432/ladder1948, lower fire corridor and unbound two-chest bank32577/32578,32193,z15. Historical north/south roles map to the ordered western/eastern surviving caches. Existing Mad Mage and Ghoul Room claims unchanged; see qlane-meta/questpc8/CONTRACT-NOTES.md."
-      ],
-      "key": "oteryn:quest-callback/authored-magic-sword-south",
-      "trigger": "use",
-      "selector": {
-        "position": {
-          "x": 32578,
-          "y": 32193,
-          "floor": -15
-        },
-        "unique": null,
-        "action": null,
-        "appearance": 2472,
-        "ordinal": 1
-      },
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/chosen/magic_sword/stage",
-          "minimum": 3,
-          "maximum": 3,
-          "set": 4
-        },
-        {
-          "track": "oteryn:quest-progress/chosen/magic_sword/upper",
-          "minimum": 2,
-          "maximum": 2,
-          "set": 2,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/chosen/magic_sword/lower",
-          "minimum": 4,
-          "maximum": 4,
-          "set": 4,
-          "preserve": true
-        }
-      ],
-      "premium_required": false,
-      "completes": true,
-      "minimum_level": 100,
-      "effects": {
-        "item_reward": {
-          "item": "oteryn:item.tibia.i3288",
-          "count": 1,
-          "contents": [],
-          "backpack_outputs": [
-            {
-              "item": "oteryn:item.tibia.i3388",
-              "count": 1
-            },
-            {
-              "item": "oteryn:item.tibia.i3389",
-              "count": 1
-            }
-          ]
-        }
-      }
     },
     {
       "quest": "oteryn:quest.authored.torch_quest",
@@ -6098,6 +6202,925 @@
       },
       "storage": [],
       "return_on_failure": false
+    },
+    {
+      "key": "oteryn:quest-callback/authored-nomads-ham-explore",
+      "quest": "oteryn:quest.authored.nomads_mini_world_change",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33202,
+          "y": 32613,
+          "floor": -7
+        },
+        "unique": null,
+        "action": 65495,
+        "appearance": 231
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/nomads_mini/stage",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:nomads/northeast_ancient_ruins_tomb; Oteryn/Oteryn-Game@ee09ac3592fa0ce5b794cc3c97d542bd7f6a7e34:content/encounters/world-changes/variants.json; https://tibia.fandom.com/index.php?curid=76252&oldid=1128611; Crystal9f5a72:data-global/world/world-monster.xml:45684,46164-46169,46786,46791 SHA256 0f034cccf3e52cbc9e628ce2c581267c37b0d3904b0921c76cae2955d82e8657; Crystal201189f:data-global/world/world.otbm SHA256 c0549a4c94e1706861252a6cd7db7a3545cdd2f96259f405c5481e45d02a3f85",
+        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:d68856be8054fc1d14d77347165623579a5b627e208adfbfb7b84a0faf11b1e7",
+        "oteryn:source-map:content/world/placements/region-z07-x129-y127.b3:sha256:eeb94318074066fe60d0c8ef5c325bff9501613b3f8b6480e923a83180e9c7c6"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/nomads_mini/stage": -1
+      },
+      "premium_required": true,
+      "world_change": "nomads/northeast_ancient_ruins_tomb"
+    },
+    {
+      "key": "oteryn:quest-callback/authored-nomads-ham-cache",
+      "quest": "oteryn:quest.authored.nomads_mini_world_change",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33202,
+          "y": 32614,
+          "floor": -7
+        },
+        "unique": null,
+        "action": 65495,
+        "appearance": 2472
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/nomads_mini/stage",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:nomads/northeast_ancient_ruins_tomb; Oteryn/Oteryn-Game@ee09ac3592fa0ce5b794cc3c97d542bd7f6a7e34:content/encounters/world-changes/variants.json; https://tibia.fandom.com/index.php?curid=76252&oldid=1128611; Crystal9f5a72:data-global/world/world-monster.xml:45684,46164-46169,46786,46791 SHA256 0f034cccf3e52cbc9e628ce2c581267c37b0d3904b0921c76cae2955d82e8657; Crystal201189f:data-global/world/world.otbm SHA256 c0549a4c94e1706861252a6cd7db7a3545cdd2f96259f405c5481e45d02a3f85",
+        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:d68856be8054fc1d14d77347165623579a5b627e208adfbfb7b84a0faf11b1e7",
+        "oteryn:source-map:content/world/placements/region-z07-x129-y127.b3:sha256:eeb94318074066fe60d0c8ef5c325bff9501613b3f8b6480e923a83180e9c7c6"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/nomads_mini/stage": -1
+      },
+      "premium_required": true,
+      "world_change": "nomads/northeast_ancient_ruins_tomb",
+      "item_reward": {
+        "item": "oteryn:item.tibia.i3582",
+        "count": 10,
+        "contents": []
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-nomads-fish-explore",
+      "quest": "oteryn:quest.authored.nomads_mini_world_change",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33220,
+          "y": 32579,
+          "floor": -7
+        },
+        "unique": null,
+        "action": 65495,
+        "appearance": 231
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/nomads_mini/stage",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:nomads/northeast_shadow_tomb; Oteryn/Oteryn-Game@ee09ac3592fa0ce5b794cc3c97d542bd7f6a7e34:content/encounters/world-changes/variants.json; https://tibia.fandom.com/index.php?curid=76252&oldid=1128611; Crystal9f5a72:data-global/world/world-monster.xml:45684,46164-46169,46786,46791 SHA256 0f034cccf3e52cbc9e628ce2c581267c37b0d3904b0921c76cae2955d82e8657; Crystal201189f:data-global/world/world.otbm SHA256 c0549a4c94e1706861252a6cd7db7a3545cdd2f96259f405c5481e45d02a3f85",
+        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:d68856be8054fc1d14d77347165623579a5b627e208adfbfb7b84a0faf11b1e7",
+        "oteryn:source-map:content/world/placements/region-z07-x129-y127.b3:sha256:eeb94318074066fe60d0c8ef5c325bff9501613b3f8b6480e923a83180e9c7c6"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/nomads_mini/stage": -1
+      },
+      "premium_required": true,
+      "world_change": "nomads/northeast_shadow_tomb"
+    },
+    {
+      "key": "oteryn:quest-callback/authored-nomads-fish-cache",
+      "quest": "oteryn:quest.authored.nomads_mini_world_change",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33220,
+          "y": 32580,
+          "floor": -7
+        },
+        "unique": null,
+        "action": 65495,
+        "appearance": 2472
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/nomads_mini/stage",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:nomads/northeast_shadow_tomb; Oteryn/Oteryn-Game@ee09ac3592fa0ce5b794cc3c97d542bd7f6a7e34:content/encounters/world-changes/variants.json; https://tibia.fandom.com/index.php?curid=76252&oldid=1128611; Crystal9f5a72:data-global/world/world-monster.xml:45684,46164-46169,46786,46791 SHA256 0f034cccf3e52cbc9e628ce2c581267c37b0d3904b0921c76cae2955d82e8657; Crystal201189f:data-global/world/world.otbm SHA256 c0549a4c94e1706861252a6cd7db7a3545cdd2f96259f405c5481e45d02a3f85",
+        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:d68856be8054fc1d14d77347165623579a5b627e208adfbfb7b84a0faf11b1e7",
+        "oteryn:source-map:content/world/placements/region-z07-x129-y127.b3:sha256:eeb94318074066fe60d0c8ef5c325bff9501613b3f8b6480e923a83180e9c7c6"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/nomads_mini/stage": -1
+      },
+      "premium_required": true,
+      "world_change": "nomads/northeast_shadow_tomb",
+      "item_reward": {
+        "item": "oteryn:item.tibia.i3578",
+        "count": 50,
+        "contents": []
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-nomads-fur-bag-explore",
+      "quest": "oteryn:quest.authored.nomads_mini_world_change",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33141,
+          "y": 32657,
+          "floor": -7
+        },
+        "unique": null,
+        "action": 65495,
+        "appearance": 231
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/nomads_mini/stage",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:nomads/south_ancient_ruins_tomb; Oteryn/Oteryn-Game@ee09ac3592fa0ce5b794cc3c97d542bd7f6a7e34:content/encounters/world-changes/variants.json; https://tibia.fandom.com/index.php?curid=76252&oldid=1128611; Crystal9f5a72:data-global/world/world-monster.xml:45684,46164-46169,46786,46791 SHA256 0f034cccf3e52cbc9e628ce2c581267c37b0d3904b0921c76cae2955d82e8657; Crystal201189f:data-global/world/world.otbm SHA256 c0549a4c94e1706861252a6cd7db7a3545cdd2f96259f405c5481e45d02a3f85",
+        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:d68856be8054fc1d14d77347165623579a5b627e208adfbfb7b84a0faf11b1e7",
+        "oteryn:source-map:content/world/placements/region-z07-x129-y127.b3:sha256:eeb94318074066fe60d0c8ef5c325bff9501613b3f8b6480e923a83180e9c7c6"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/nomads_mini/stage": -1
+      },
+      "premium_required": true,
+      "world_change": "nomads/south_ancient_ruins_tomb"
+    },
+    {
+      "key": "oteryn:quest-callback/authored-nomads-fur-bag-cache",
+      "quest": "oteryn:quest.authored.nomads_mini_world_change",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33141,
+          "y": 32658,
+          "floor": -7
+        },
+        "unique": null,
+        "action": 65495,
+        "appearance": 2472
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/nomads_mini/stage",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:nomads/south_ancient_ruins_tomb; Oteryn/Oteryn-Game@ee09ac3592fa0ce5b794cc3c97d542bd7f6a7e34:content/encounters/world-changes/variants.json; https://tibia.fandom.com/index.php?curid=76252&oldid=1128611; Crystal9f5a72:data-global/world/world-monster.xml:45684,46164-46169,46786,46791 SHA256 0f034cccf3e52cbc9e628ce2c581267c37b0d3904b0921c76cae2955d82e8657; Crystal201189f:data-global/world/world.otbm SHA256 c0549a4c94e1706861252a6cd7db7a3545cdd2f96259f405c5481e45d02a3f85",
+        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:d68856be8054fc1d14d77347165623579a5b627e208adfbfb7b84a0faf11b1e7",
+        "oteryn:source-map:content/world/placements/region-z07-x129-y127.b3:sha256:eeb94318074066fe60d0c8ef5c325bff9501613b3f8b6480e923a83180e9c7c6"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/nomads_mini/stage": -1
+      },
+      "premium_required": true,
+      "world_change": "nomads/south_ancient_ruins_tomb",
+      "item_reward": {
+        "item": "oteryn:item.tibia.i7343",
+        "count": 1,
+        "contents": [],
+        "backpack_outputs": [
+          {
+            "item": "oteryn:item.tibia.i3032",
+            "count": 3
+          },
+          {
+            "item": "oteryn:item.tibia.i3027",
+            "count": 1
+          },
+          {
+            "item": "oteryn:item.tibia.i9057",
+            "count": 1
+          },
+          {
+            "item": "oteryn:item.tibia.i3054",
+            "count": 1
+          }
+        ]
+      },
+      "achievements": [
+        "oteryn:achievement/chest_robber"
+      ],
+      "completes": true
+    },
+    {
+      "key": "oteryn:quest-callback/authored-q115-tea-cup",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33682,
+          "y": 32264,
+          "floor": -9
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 20186
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/tea-cup",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:q115-dream-warden/roshamuul-milestones",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/dream-warden/tea-cup": 0
+      },
+      "item_reward": {
+        "item": "oteryn:item.tibia.i20094",
+        "count": 1,
+        "contents": []
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-q115-tea-leaves",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33601,
+          "y": 32390,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 20186
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/tea-leaves",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:q115-dream-warden/roshamuul-milestones",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/dream-warden/tea-leaves": 0
+      },
+      "item_reward": {
+        "item": "oteryn:item.tibia.i20190",
+        "count": 1,
+        "contents": []
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-q115-tea-spoon",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33663,
+          "y": 32421,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 20186
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/tea-spoon",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:q115-dream-warden/roshamuul-milestones",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/dream-warden/tea-spoon": 0
+      },
+      "item_reward": {
+        "item": "oteryn:item.tibia.i20189",
+        "count": 1,
+        "contents": []
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-q115-spring-water",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33733,
+          "y": 32286,
+          "floor": -6
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/spring-water",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:q115-dream-warden/roshamuul-milestones",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/dream-warden/spring-water": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-q115-face-1",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33585,
+          "y": 32348,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 20032
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/face-1",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:q115-dream-warden/roshamuul-milestones",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/dream-warden/face-1": 0
+      },
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i20029",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-q115-face-2",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33593,
+          "y": 32374,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 20044
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/face-2",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:q115-dream-warden/roshamuul-milestones",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/dream-warden/face-2": 0
+      },
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i20029",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-q115-face-3",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33659,
+          "y": 32387,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 20041
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/face-3",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:q115-dream-warden/roshamuul-milestones",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/dream-warden/face-3": 0
+      },
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i20029",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-q115-trace-1",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33678,
+          "y": 32349,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 20051
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/trace-1",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:q115-dream-warden/roshamuul-milestones",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/dream-warden/trace-1": 0
+      },
+      "item_reward": {
+        "item": "oteryn:item.tibia.i20047",
+        "count": 1,
+        "contents": []
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-q115-trace-2",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33698,
+          "y": 32351,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 20051
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/trace-2",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:q115-dream-warden/roshamuul-milestones",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/dream-warden/trace-2": 0
+      },
+      "item_reward": {
+        "item": "oteryn:item.tibia.i20047",
+        "count": 1,
+        "contents": []
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-q115-trace-3",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33708,
+          "y": 32349,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 20051
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/trace-3",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:q115-dream-warden/roshamuul-milestones",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/dream-warden/trace-3": 0
+      },
+      "item_reward": {
+        "item": "oteryn:item.tibia.i20047",
+        "count": 1,
+        "contents": []
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-q115-cistern-entrance",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33666,
+          "y": 32273,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/cistern-entrance",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:q115-dream-warden/roshamuul-milestones",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/dream-warden/cistern-entrance": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-q115-cistern-exit",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33676,
+          "y": 32305,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/cistern-exit",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:q115-dream-warden/roshamuul-milestones",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/dream-warden/cistern-exit": 0
+      }
     }
   ]
 }

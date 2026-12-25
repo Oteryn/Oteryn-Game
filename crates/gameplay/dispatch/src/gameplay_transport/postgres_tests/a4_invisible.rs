@@ -11,13 +11,15 @@ use crate::durability::character_build::{
 use crate::foundation::{
     ChannelContentPin, CharacterId, CharacterLease, GameSessionId, MovementLocalPosition, WorldId,
 };
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+use crate::gameplay_transport::{AutoWalkTarget, connection::FreshAdmissionAuthority};
 use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
 };
 use oteryn_gameplay_domain::domain::condition::ConflictKey;
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent, SpellTarget};
+use oteryn_protocol_oteryn::creature_push::{CreaturePushDisposition, CreaturePushIntent};
+use oteryn_protocol_oteryn::world_spatial::StepDisposition;
 
 #[path = "client_e2e/c17b.rs"]
 mod c17b;
@@ -29,10 +31,22 @@ fn a4_invisible_postgres_real_dispatch() -> TestResult {
 
 #[test]
 fn a4_invisible_postgres_other_player_cannot_see_or_target_caster() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     invisibility_case::<true>(false)
 }
 
+#[test]
+fn a4_invisible_postgres_other_player_cannot_see_status_on_nologout_tile() -> TestResult {
+    invisibility_case_on_tile::<true>(false, true)
+}
+
 fn invisibility_case<const WITH_OBSERVER: bool>(client: bool) -> TestResult {
+    invisibility_case_on_tile::<WITH_OBSERVER>(client, false)
+}
+
+fn invisibility_case_on_tile<const WITH_OBSERVER: bool>(client: bool, no_logout: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -55,7 +69,7 @@ fn invisibility_case<const WITH_OBSERVER: bool>(client: bool) -> TestResult {
                 .await
                 .map_err(debug)?;
             let world = WorldId::decode(&id(42)).map_err(debug)?;
-            let source = include_bytes!(
+            let source: &[u8] = include_bytes!(
                 "../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
             );
             let (controller, pin) = if WITH_OBSERVER {
@@ -118,7 +132,22 @@ fn invisibility_case<const WITH_OBSERVER: bool>(client: bool) -> TestResult {
             let premium =
                 SpellPremiumCoordinator::new(consumer, Some(clock), None, Some(h.root.clone()));
             deps.combat_room = Some(room.clone());
+            // Only the pinned source world qualifies, and none of its tiles is NOLOGOUT.
+            let flagged_cells = if no_logout {
+                let caster_cell = crate::content::LogicalCell { x: 2, y: 11, z: -7 };
+                let cells = room.movement_cells().clone();
+                Some(
+                    cells
+                        .with_no_logout_tile_for_test(caster_cell)
+                        .ok_or("caster source tile")?,
+                )
+            } else {
+                None
+            };
             let mut owner = deps.owner(&h, &authority);
+            if let Some(cells) = flagged_cells.as_ref() {
+                owner.movement_cells = cells.into();
+            }
             owner.active_generation = Some(active);
             owner.premium_coordinator = Some(&premium);
             owner.admit_premium(id(40), session);
@@ -165,6 +194,16 @@ fn invisibility_case<const WITH_OBSERVER: bool>(client: bool) -> TestResult {
                     .map_err(debug)?;
             }
             sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&h.pool).await?;
+            if WITH_OBSERVER {
+                // A forced step on source ground reads the pushed player's persisted equipment.
+                sqlx::query(
+                    "INSERT INTO game_character_equipment_state(character_id,revision)
+                     VALUES(encode($1,'hex')::uuid,1)",
+                )
+                .bind(id(101).as_slice())
+                .execute(&h.pool)
+                .await?;
+            }
             sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
             sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&h.pool).await?;
             let spell = (1..=u32::try_from(native.spell_book().source_len())?)
@@ -228,8 +267,26 @@ fn invisibility_case<const WITH_OBSERVER: bool>(client: bool) -> TestResult {
                     .and_then(|bytes| PlayerStatus::decode(&bytes))
                     .ok_or("visible player status")?;
                 assert_eq!(visible.presence, PlayerPresence::Online);
-                assert!(!visible.no_logout, "the pinned caster tile permits logout");
-                Some((reader, target, view))
+                assert_eq!(
+                    visible.no_logout, no_logout,
+                    "visible status reflects the pinned caster tile"
+                );
+                let caster_at = deps.runtime.lock().await.read_actor_position(actor).map_err(debug)?;
+                let at = caster_at.position();
+                super::autowalk_fixtures::place(
+                    &owner,
+                    reader,
+                    MovementLocalPosition { x: at.x - 2, ..at },
+                )
+                .await?;
+                let mut follow = owner
+                    .item_walk_route(observer, reader.game_session_id, AutoWalkTarget::Follow(target))
+                    .await
+                    .map_err(|_| "path to visible caster")?
+                    .ok_or("visible caster can be followed")?;
+                assert_eq!(follow.follow, Some((actor, caster_at)));
+                let direction = follow.steps.pop_front().ok_or("queued follow step")?;
+                Some((reader, target, view, follow, direction))
             } else {
                 None
             };
@@ -283,7 +340,7 @@ fn invisibility_case<const WITH_OBSERVER: bool>(client: bool) -> TestResult {
             assert!(!conditions.invisible_at(start + 200_000_000));
             drop(states);
             drop(runtime);
-            if let Some((reader, target, view)) = status_view {
+            if let Some((reader, target, view, follow, direction)) = status_view {
                 assert!(
                     crate::gameplay_transport::connection::regression_player_status(
                         &owner, reader, target, &view,
@@ -291,6 +348,72 @@ fn invisibility_case<const WITH_OBSERVER: bool>(client: bool) -> TestResult {
                     .await
                     .is_none(),
                     "a published incarnation cannot reveal a newly invisible player's status",
+                );
+                let follower = reader.runtime_actor.ok_or("follower")?;
+                let observer_session = reader.game_session_id;
+                let can_follow = owner
+                    .item_walk_route(follower, observer_session, AutoWalkTarget::Follow(target))
+                    .await
+                    .map_err(|_| "hidden target must be absent from the route lookup")?
+                    .is_some();
+                let (step, duration, current) = owner
+                    .item_walk_step(follower, observer_session, follow.expected, direction, follow.follow)
+                    .await;
+                let after_follow = deps.runtime.lock().await.read_actor_position(follower).map_err(debug)?;
+                let caster_at = deps.runtime.lock().await.read_actor_position(actor).map_err(debug)?;
+                let at = caster_at.position();
+                super::autowalk_fixtures::place(
+                    &owner,
+                    reader,
+                    MovementLocalPosition { x: at.x - 1, ..at },
+                )
+                .await?;
+                let destination = {
+                    let runtime = deps.runtime.lock().await;
+                    owner
+                        .wire_observation(&runtime, MovementLocalPosition { x: at.x + 1, ..at })
+                        .ok_or("adjacent push destination")?
+                        .actor_position
+                };
+                let push = owner
+                    .push_creature(follower, observer_session, CreaturePushIntent { target, destination })
+                    .await;
+                assert_eq!(
+                    (can_follow, step.disposition, duration, current, after_follow, push),
+                    (false, StepDisposition::Rejected, None, None, follow.expected, CreaturePushDisposition::NotPossible),
+                    "invisibility removes the published target from new FOLLOW, queued FOLLOW and PUSH",
+                );
+                assert_eq!(
+                    deps.runtime.lock().await.read_actor_position(actor).map_err(debug)?,
+                    caster_at,
+                    "the hidden caster's position must not change",
+                );
+
+                let landing = MovementLocalPosition { x: at.x - 2, ..at };
+                let destination = {
+                    let runtime = deps.runtime.lock().await;
+                    owner
+                        .wire_observation(&runtime, landing)
+                        .ok_or("visible player's push destination")?
+                        .actor_position
+                };
+                let push = owner
+                    .push_creature(actor, session, CreaturePushIntent {
+                        target: oteryn_protocol_oteryn::appearance::EntityRef {
+                            identity: follower.placement_identity(),
+                            generation: follower.actor_local_generation(),
+                        },
+                        destination,
+                    })
+                    .await;
+                assert_eq!(
+                    push,
+                    CreaturePushDisposition::Moved,
+                    "an invisible pusher can see and push a visible player",
+                );
+                assert_eq!(
+                    deps.runtime.lock().await.read_actor_position(follower).map_err(debug)?.position(),
+                    landing,
                 );
             }
             if let Some(observer) = observer {

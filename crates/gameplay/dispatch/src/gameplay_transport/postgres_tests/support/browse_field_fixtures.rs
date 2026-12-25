@@ -23,7 +23,9 @@ pub(super) enum Case {
     Nested,
     Navigation,
     Paging,
+    RetryGroundRead,
     Autowalk,
+    StackOrder,
 }
 
 pub(super) fn run_case(case: Case) -> TestResult {
@@ -46,6 +48,8 @@ pub(super) fn run_with_client(
         eprintln!("BROWSE_FIELD POSTGRES_CASE_SKIPPED: admin URL is absent");
         return Ok(());
     }
+    // Boot loads this catalogue; here the first carried drop would parse it inside its held pass.
+    oteryn_gameplay_quests::quest::reward_callbacks::embedded_callbacks()?;
     // The real connection/composed owner has the same stack requirement as
     // the neighbouring item-loop and container-view dispatch cases.
     std::thread::Builder::new()

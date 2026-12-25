@@ -92,7 +92,7 @@ pub(super) fn panel(
             &dialog.message,
             source::font(skin.font.clone(), false),
         ))
-        .insert((
+        .try_insert((
             TextLayout::default(),
             Node {
                 width: percent(100.),
@@ -114,7 +114,7 @@ pub(super) fn panel(
         );
         let caption = commands
             .spawn(source::button_caption(label, skin.font.clone()))
-            .insert(TextLayout::default())
+            .try_insert(TextLayout::default())
             .id();
         commands.entity(choice).add_child(caption);
         first = first.or(Some(choice));
@@ -203,7 +203,7 @@ pub(super) fn panel(
             source::text("", source::font(skin.font.clone(), false)),
             Feedback,
         ))
-        .insert(TextLayout::default())
+        .try_insert(TextLayout::default())
         .id();
     commands.entity(panel).add_child(feedback);
     let footer = commands
@@ -245,7 +245,7 @@ fn action(
             source::button(skin.buttons.clone(), width),
             Action { key, kind },
         ))
-        .insert(Node {
+        .try_insert(Node {
             width: px(width),
             max_width: percent(100.),
             min_height: px(20.),

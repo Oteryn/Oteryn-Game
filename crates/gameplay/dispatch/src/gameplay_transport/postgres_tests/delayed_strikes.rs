@@ -9,7 +9,9 @@ use crate::durability::character_progression::{
     ExperienceAwardRequest, ExperienceRewardOccurrence,
 };
 use crate::foundation::{ChannelContentPin, CharacterLease, WorldId};
-use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::capabilities::{
+    BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
+};
 use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
 use crate::gameplay_transport::item_fence_of;
 use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
@@ -36,21 +38,56 @@ const RAT_HEALTH: i64 = 100_000;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Case {
+    Empowerment,
+    ShieldBash,
     Echo,
     EchoCorners,
     EchoHeldTarget,
     EchoSelfOrigin,
     Grenade,
     GrenadeBlocked,
-    GrenadeHeld { position_cast: bool },
+    GrenadeFacing { negotiated: bool },
+    GrenadeHeld { distance: i32, position_cast: bool },
     GrenadeSelfOrigin,
+    GrenadeTargetTile,
     Pz,
     StageZero,
     Outburst(u8),
     MonkBond { cue: &'static str, targeted: bool },
     Logout,
     DepartedTarget,
+    Lethal { retire_slot_before_mint: bool },
     QueuedOrder,
+}
+
+#[test]
+fn divine_empowerment_dispatch_mints_and_expires_the_owned_field() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario(Plan {
+        tag: "divine_empowerment",
+        vocation: "paladin",
+        experience: 30_000_000_000,
+        weapon: "oteryn:item.tibia.i3277",
+        spells: &[("candidate:spell/divine_empowerment", 0, 500)],
+        case: Case::Empowerment,
+    })
+}
+
+#[test]
+fn shield_bash_dispatch_hits_and_weakens_only_the_adjacent_target() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario(Plan {
+        tag: "shield_bash",
+        vocation: "knight",
+        experience: 6_000_000,
+        weapon: "oteryn:item.tibia.i3420",
+        spells: &[("candidate:spell/shield_bash", 18, 30)],
+        case: Case::ShieldBash,
+    })
 }
 
 #[test]
@@ -102,20 +139,45 @@ fn delayed_strikes_postgres_grenade_rejects_solid_endpoint_without_cost_marker_o
 }
 
 #[test]
-fn delayed_strikes_postgres_grenade_hotkey_uses_caster_and_position_cast_uses_aim() -> TestResult {
+fn delayed_strikes_postgres_grenade_facing_legacy() -> TestResult {
     grenade(
-        Case::GrenadeHeld { position_cast: true },
+        Case::GrenadeFacing { negotiated: false },
+        "grenade_facing_legacy",
+    )
+}
+
+#[test]
+fn delayed_strikes_postgres_grenade_facing_negotiated() -> TestResult {
+    grenade(
+        Case::GrenadeFacing { negotiated: true },
+        "grenade_facing_mode",
+    )
+}
+
+#[test]
+fn delayed_strikes_postgres_grenade_resolves_held_target_and_cursor() -> TestResult {
+    grenade(
+        Case::GrenadeHeld { distance: 6, position_cast: true },
         "delayed_grenade_aim",
     )?;
     grenade(
-        Case::GrenadeHeld { position_cast: false },
-        "delayed_grenade_hotkey",
+        Case::GrenadeHeld { distance: 4, position_cast: false },
+        "delayed_grenade_held_in_range",
+    )?;
+    grenade(
+        Case::GrenadeHeld { distance: 5, position_cast: false },
+        "delayed_grenade_held_out_of_range",
     )
 }
 
 #[test]
 fn delayed_strikes_postgres_grenade_self_origin_places_caster_timer() -> TestResult {
     grenade(Case::GrenadeSelfOrigin, "grenade_self_origin")
+}
+
+#[test]
+fn delayed_strikes_postgres_grenade_stays_on_the_selected_targets_tile() -> TestResult {
+    grenade(Case::GrenadeTargetTile, "delayed_grenade_target")
 }
 
 fn grenade(case: Case, tag: &'static str) -> TestResult {
@@ -211,6 +273,36 @@ fn delayed_strikes_postgres_departed_target_does_not_block_timer_lane() -> TestR
 }
 
 #[test]
+fn delayed_strikes_postgres_lethal_damage_precedes_removal_and_corpse() -> TestResult {
+    scenario(Plan {
+        tag: "delayed_lethal",
+        vocation: "sorcerer",
+        experience: 30_000_000,
+        weapon: "oteryn:item.tibia.i3277",
+        spells: &[("candidate:spell/death_echo", 120, 150)],
+        case: Case::Lethal { retire_slot_before_mint: false },
+    })
+}
+
+#[test]
+fn delayed_strikes_postgres_lethal_keeps_retired_actor_visible_until_corpse_mint() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+        scenario_inner(admin, Plan {
+            tag: "delayed_lethal_retired",
+            vocation: "sorcerer",
+            experience: 30_000_000,
+            weapon: "oteryn:item.tibia.i3277",
+            spells: &[("candidate:spell/death_echo", 120, 150)],
+            case: Case::Lethal { retire_slot_before_mint: true },
+        }).await
+    })
+}
+
+#[test]
 fn delayed_strikes_postgres_overlapping_callbacks_follow_lane_order() -> TestResult {
     scenario(Plan {
         tag: "delayed_order",
@@ -226,9 +318,9 @@ fn delayed_strikes_postgres_overlapping_callbacks_follow_lane_order() -> TestRes
 }
 
 fn scenario(plan: Plan) -> TestResult {
-    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
-    }
+    };
     let started = std::time::Instant::now();
     let result = std::thread::Builder::new()
         .stack_size(128 << 20)
@@ -247,7 +339,7 @@ fn scenario(plan: Plan) -> TestResult {
     result
 }
 
-async fn assert_monk_bond_cue(
+async fn assert_cast_impact(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
     deps: &Dependencies,
     position: crate::foundation::MovementLocalPosition,
@@ -264,7 +356,7 @@ async fn assert_monk_bond_cue(
     assert!(
         cues.iter().any(|cue| cue.event.position == position
             && cue.event.source_binding == format!("canary.appearance:effect/{expected}")),
-        "Earth impact at the target: {cues:?}"
+        "Expected impact at the target: {cues:?}"
     );
     Ok(())
 }
@@ -305,12 +397,21 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
                 },
             )
             .ok_or("PZ room")?
+    } else if matches!(plan.case, Case::Lethal { .. }) {
+        let map = crate::map::spell_tiles::tests::movement_arena::world();
+        let cells = map.movement_cells(entry.movement_cells()).map_err(debug)?;
+        entry.bundle_view(
+            cells,
+            map.frame_binding_digest(world),
+            map.map_revision_digest(),
+            crate::content::NativeEntryStart { x: 100, y: 100, floor: 7 },
+        ).ok_or("lethal strike visibility room")?
     } else {
         entry
     };
     // Reuse crosshair_spells' open combat tile; the imported entry is a PZ.
     let start = match plan.case {
-        Case::Pz => room.entry_start(),
+        Case::Pz | Case::Lethal { .. } => room.entry_start(),
         Case::EchoCorners => crate::content::NativeEntryStart {
             x: 1,
             y: 13,
@@ -327,15 +428,16 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             y: -10,
             floor: -7,
         },
-        Case::GrenadeHeld { .. } | Case::GrenadeSelfOrigin => crate::content::NativeEntryStart {
+        Case::GrenadeFacing { .. }
+        | Case::GrenadeHeld { .. }
+        | Case::GrenadeSelfOrigin
+        | Case::GrenadeTargetTile => crate::content::NativeEntryStart {
             // Thalom has clear ground six cells east.
             x: -10,
             y: -9,
             floor: -7,
         },
         _ => crate::content::NativeEntryStart {
-            // The outer Takedown row is four tiles east. Start one tile west
-            // so its target stands on open ground at (5, 11), before the wall.
             x: if plan.tag == "monk_takedown" { 1 } else { 2 },
             y: 11,
             floor: -7,
@@ -376,10 +478,19 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
         room.map_revision_digest(),
         (start.x, start.y, start.floor),
     );
+    let frame_digest = if matches!(plan.case, Case::Lethal { .. }) {
+        room.frame_binding().digest()
+    } else {
+        pin.frame_binding().digest()
+    };
     // Live spawns reserve half of these small fixtures' slots for players.
     let capacity = match plan.case {
         Case::EchoCorners => 12,
-        Case::EchoHeldTarget | Case::EchoSelfOrigin => 6,
+        Case::EchoHeldTarget
+        | Case::EchoSelfOrigin
+        | Case::GrenadeTargetTile
+        | Case::ShieldBash => 6,
+        Case::MonkBond { .. } if plan.tag == "monk_takedown" => 6,
         _ => 3,
     };
     let mut deps = Dependencies::with_content_and_capacity(
@@ -463,10 +574,13 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
         plan.case,
         Case::Grenade
             | Case::GrenadeBlocked
+            | Case::GrenadeFacing { .. }
             | Case::GrenadeHeld { .. }
             | Case::GrenadeSelfOrigin
+            | Case::GrenadeTargetTile
             | Case::Pz
             | Case::Outburst(_)
+            | Case::Empowerment
     ) {
         let mut purchase = super::atelier_fixtures::fixture::prepare(&h).await?;
         if plan.vocation == "monk" {
@@ -488,13 +602,14 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             crate::durability::npc_purchase::PurchaseOutcome::Committed(_)
         ), "promotion outcome: {promoted:?}");
         let mut points = [0; 36];
+        let domain = if plan.case == Case::Empowerment { "blue" } else { "red" };
         for (i, slot) in data.wheel()["topology"]
             .as_array()
             .ok_or("topology")?
             .iter()
             .enumerate()
         {
-            if slot["domain"] == "red" {
+            if slot["domain"] == domain {
                 points[i] = u16::try_from(slot["capacity"].as_u64().ok_or("capacity")?)?;
             }
         }
@@ -577,10 +692,12 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             .position();
         let offset_x = match plan.case {
             Case::EchoCorners | Case::EchoHeldTarget | Case::EchoSelfOrigin => -1,
-            Case::GrenadeHeld { .. } | Case::GrenadeSelfOrigin => 6,
+            Case::GrenadeFacing { .. } => 4,
+            Case::GrenadeHeld { distance, .. } => distance,
+            Case::GrenadeSelfOrigin => 6,
+            Case::GrenadeTargetTile => 4,
             _ => match plan.tag {
-                "monk_flurry" => 3,
-                "monk_takedown" => 4,
+                "monk_flurry" | "monk_takedown" => 2,
                 _ => 1,
             },
         };
@@ -618,6 +735,16 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
         if matches!(plan.case, Case::EchoHeldTarget | Case::EchoSelfOrigin) {
             spawns.push((p.x + 3, p.y, p.floor));
         }
+        if plan.case == Case::GrenadeTargetTile {
+            // A witness beside the planted tile proves where the blast lands.
+            spawns.push((primary.x + 1, primary.y, primary.floor));
+        }
+        if plan.case == Case::ShieldBash {
+            spawns.push((p.x + 2, p.y, p.floor));
+        }
+        if plan.tag == "monk_takedown" {
+            spawns.push((p.x + 1, p.y, p.floor));
+        }
         runtime
             .realize_activation_spawns(vec![(
                 spawns,
@@ -641,9 +768,11 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
                         generation: row.generation,
                     },
                 ));
-            } else if plan.case == Case::EchoCorners {
+            } else if matches!(plan.case, Case::EchoCorners | Case::GrenadeTargetTile)
+                || plan.tag == "monk_takedown"
+            {
                 corners.push((row.actor, at));
-            } else if matches!(plan.case, Case::EchoHeldTarget | Case::EchoSelfOrigin) {
+            } else if matches!(plan.case, Case::EchoHeldTarget | Case::EchoSelfOrigin | Case::ShieldBash) {
                 held_target = Some((
                     row.actor,
                     oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
@@ -678,7 +807,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             .bind(id(112).as_slice()).bind(id(42).as_slice()).bind(plan.weapon).execute(&mut *tx).await?;
         // Slot 5 is the weapon hand the attack formulas read.
         sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$4,encode($3,'hex')::uuid,encode($3,'hex')::uuid)")
-            .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(id(112).as_slice()).bind(5_i16).execute(&mut *tx).await?;
+            .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(id(112).as_slice()).bind(if plan.case == Case::ShieldBash { 6_i16 } else { 5_i16 }).execute(&mut *tx).await?;
         // Combat mode 1 is Attack; the attack formulas refuse an unknown mode.
         sqlx::query("UPDATE game_character_equipment_state SET combat_mode=1 WHERE character_id=encode($1,'hex')::uuid")
             .bind(id(41).as_slice())
@@ -687,7 +816,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
         tx.commit().await?;
     }
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
-    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&h.pool).await?;
+    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(frame_digest.as_slice()).execute(&h.pool).await?;
     h.root
         .initialize_familiar_group(&authority, &h.node, current_fence(&owner, session).await?)
         .await
@@ -724,6 +853,10 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             owner.select_attack_target(actor, session, 9, Some(entity)).await,
             oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
         );
+    }
+    if matches!(plan.case, Case::Lethal { .. }) {
+        super::item_look_fixtures::seed_main_backpack(&h, &[]).await?;
+        owner.states.test_owner_time.store(owner.owner_now().get() + 1, std::sync::atomic::Ordering::Relaxed);
     }
     for (index, (key, _, mana)) in plan.spells.iter().enumerate() {
         let spell = (1..=deps.spells.source_len())
@@ -773,25 +906,41 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             .ok_or("before vitals")?
             .1
             .mana;
-        if matches!(
+        let hold_target = matches!(
             plan.case,
-            Case::GrenadeBlocked | Case::GrenadeHeld { .. } | Case::GrenadeSelfOrigin
-        ) {
+            Case::GrenadeFacing { .. }
+                | Case::GrenadeHeld { .. }
+                | Case::GrenadeSelfOrigin
+                | Case::GrenadeTargetTile
+        );
+        if plan.case == Case::GrenadeBlocked || hold_target {
             let caster = crate::foundation::MovementLocalPosition {
                 x: start.x,
                 y: start.y,
                 floor: start.floor,
             };
             let mut commands = Vec::new();
-            if matches!(plan.case, Case::GrenadeHeld { .. } | Case::GrenadeSelfOrigin) {
+            let negotiated = plan.case == (Case::GrenadeFacing { negotiated: true });
+            if hold_target {
                 commands.push((
                     attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
                     attack::encode_attack_target_intent(Some(&target_ref)).map_err(debug)?,
                 ));
                 if plan.case != Case::GrenadeSelfOrigin {
-                    admitted.continuity.selected_capabilities =
+                    admitted.continuity.selected_capabilities = if negotiated {
+                        SelectedCapabilities::select(
+                            BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                            &[6, 7, 17, actor_spell::CAPABILITY_SPELL_AIM_MODE_V1],
+                        )
+                    } else {
                         SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7, 17])
-                            .ok_or("attack capabilities")?;
+                    }
+                    .ok_or("attack and aim capabilities")?;
+                    assert_eq!(
+                        admitted.continuity.selected_capabilities
+                            .contains(actor_spell::CAPABILITY_SPELL_AIM_MODE_V1),
+                        negotiated,
+                    );
                 }
             }
             let blocked = crate::foundation::MovementLocalPosition {
@@ -807,7 +956,11 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             };
             let (intent_target, expected_marker) = match plan.case {
                 Case::GrenadeBlocked => (wire_position(blocked), None),
-                Case::GrenadeHeld { position_cast: true } => {
+                Case::GrenadeFacing { .. } => (actor_spell::SpellTarget::None, Some(caster)),
+                Case::GrenadeHeld { position_cast: false, distance: 4 } => {
+                    (actor_spell::SpellTarget::AttackTarget, Some(position))
+                }
+                Case::GrenadeHeld { position_cast: true, .. } => {
                     let aimed = crate::foundation::MovementLocalPosition {
                         // Aim within Divine Grenade's four-tile range, with the rat still held at six.
                         x: caster.x + 4,
@@ -816,24 +969,33 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
                     (wire_position(aimed), Some(aimed))
                 }
                 Case::GrenadeSelfOrigin => (actor_spell::SpellTarget::SelfOrigin, Some(caster)),
+                Case::GrenadeTargetTile => (actor_spell::SpellTarget::AttackTarget, Some(position)),
                 _ => (actor_spell::SpellTarget::AttackTarget, Some(caster)),
             };
-            commands.push((
-                actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
-                actor_spell::encode_spell_cast_intent(&actor_spell::SpellCastIntent {
-                    spell,
-                    target: intent_target,
-                    aim_at_target: intent_target == actor_spell::SpellTarget::AttackTarget,
-                }),
-            ));
+            let intent = actor_spell::SpellCastIntent {
+                spell,
+                target: intent_target,
+                aim_at_target: intent_target == actor_spell::SpellTarget::AttackTarget,
+            };
+            let payload = if negotiated {
+                actor_spell::encode_aimed_spell_cast_intent(&actor_spell::AimedSpellCastIntent {
+                    intent,
+                    aim_mode: Some(actor_spell::SpellAimMode::Facing),
+                })
+                .map_err(debug)?
+            } else {
+                actor_spell::encode_spell_cast_intent(&intent)
+            };
+            commands.push((actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT, payload));
             let (results, _) =
                 super::parameter_spell_fixtures::exchange(&owner, &mut admitted, &commands, false, false)
                     .await?;
-            if results.len() == 2 {
+            assert_eq!(results.len(), commands.len());
+            if hold_target {
                 assert_eq!(
                     attack::decode_attack_intent_result(&results[0].1).map_err(debug)?,
                     attack::AttackIntentDisposition::Ok,
-                    "the monster six tiles away is held"
+                    "the monster is held"
                 );
             }
             let disposition = actor_spell::decode_spell_cast_result(
@@ -863,8 +1025,18 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
                 .ok_or("presentation owner")?
                 .take_for_current_publisher(&runtime)
                 .map_err(debug)?;
-            assert_eq!(markers.len(), usize::from(expected_marker.is_some()));
+            // A committed cast shows its marker, then the caster's spell words.
+            assert_eq!(
+                markers.len(),
+                2 * usize::from(expected_marker.is_some()),
+                "{markers:?}"
+            );
             if let Some(expected) = expected_marker {
+                assert_eq!(
+                    markers[1].event.cue,
+                    crate::gameplay_transport::spell_presentations::Cue::SpellWords(spell)
+                );
+                assert_eq!(markers[1].event.actor, Some(actor));
                 assert_eq!(
                     markers[0].event.source_binding,
                     "canary.appearance:effect/divine_grenade"
@@ -875,9 +1047,70 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
                 states.spell_timers.as_ref().map_or(0, |t| t.payloads.len()),
                 usize::from(expected_marker.is_some())
             );
+            drop(states);
+            drop(runtime);
+            if plan.case == Case::GrenadeTargetTile {
+                let &[(witness, _)] = corners.as_slice() else {
+                    return Err("expected one rat beside the planted marker".into());
+                };
+                let health = u64::try_from(RAT_HEALTH)?;
+                {
+                    // The selected rat walks away after the grenade is planted.
+                    let mut runtime = deps.runtime.lock().await;
+                    let context = runtime.encounter_position_context();
+                    let (carrier, continuity) = runtime.encounter_parts_mut();
+                    let old = carrier.read_position(continuity, target.0).map_err(debug)?;
+                    carrier
+                        .compare_commit_position(
+                            continuity,
+                            old,
+                            context,
+                            crate::domain::carrier_values::LocalPosition {
+                                x: position.x - 3,
+                                y: position.y,
+                                floor: position.floor,
+                            },
+                        )
+                        .map_err(debug)?;
+                }
+                owner.clock_origin = owner
+                    .clock_origin
+                    .checked_sub(Duration::from_secs(2))
+                    .ok_or("clock")?;
+                let early = owner.drain_native_ai_timers().await.map_err(debug)?;
+                assert!(early.receipts.is_empty(), "no detonation before three seconds");
+                assert_eq!(
+                    deps.runtime.lock().await.live_creature_health(witness),
+                    Some(health)
+                );
+                owner.clock_origin = owner
+                    .clock_origin
+                    .checked_sub(Duration::from_millis(1100))
+                    .ok_or("clock")?;
+                let due = owner.drain_native_ai_timers().await.map_err(debug)?;
+                assert!(due.blocked.is_none());
+                assert_eq!(due.receipts.len(), 1);
+                let runtime = deps.runtime.lock().await;
+                assert_eq!(
+                    runtime.live_creature_health(target),
+                    Some(health),
+                    "the grenade does not follow the selected rat"
+                );
+                assert!(
+                    runtime
+                        .live_creature_health(witness)
+                        .is_some_and(|hp| hp < health),
+                    "the blast hits a creature beside the original tile"
+                );
+            }
             continue;
         }
-        if let Case::Outburst(charges) = plan.case {
+        let harmony_charges = match plan.case {
+            Case::Outburst(charges) => Some(charges),
+            Case::MonkBond { .. } if plan.tag == "monk_takedown" => Some(3),
+            _ => None,
+        };
+        if let Some(charges) = harmony_charges {
             let runtime = deps.runtime.lock().await;
             let mut states = owner.states.spell_states.lock().await;
             let monk = states
@@ -932,6 +1165,19 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
                 );
             }
         }
+        if plan.case == Case::ShieldBash {
+            let refused = owner.complete_actor_spell(actor, session, 2, actor_spell::SpellCastIntent {
+                spell,
+                target: actor_spell::SpellTarget::Position(actor_spell::SpellTargetPosition {
+                    x: position.x + 1,
+                    y: position.y,
+                    floor: position.floor,
+                }),
+                aim_at_target: false,
+            }).await.ok_or("out-of-reach Bash")?;
+            assert_eq!(refused.disposition, actor_spell::SpellCastDisposition::TargetIllegal);
+            assert_eq!(owner.observe_actor_vitals(actor, session).await.ok_or("unchanged mana")?.1.mana, before);
+        }
         let disposition = if plan.case == Case::EchoSelfOrigin {
             let command = (
                 actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
@@ -961,7 +1207,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
                         spell,
                         target: if matches!(plan.case, Case::MonkBond { targeted: true, .. }) {
                             actor_spell::SpellTarget::AttackTarget
-                        } else if matches!(plan.case, Case::Outburst(_) | Case::MonkBond { .. } | Case::EchoHeldTarget) {
+                        } else if matches!(plan.case, Case::Outburst(_) | Case::MonkBond { .. } | Case::EchoHeldTarget | Case::Empowerment) {
                             actor_spell::SpellTarget::None
                         } else {
                             actor_spell::SpellTarget::Position(actor_spell::SpellTargetPosition {
@@ -1014,6 +1260,36 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             actor_spell::SpellCastDisposition::Cast,
             "{key}"
         );
+        if plan.case == Case::Empowerment {
+            let after = owner.observe_actor_vitals(actor, session).await.ok_or("after cast")?.1;
+            assert_eq!(i64::from(before - after.mana), *mana);
+            {
+                let runtime = deps.runtime.lock().await;
+                let states = owner.states.spell_states.lock().await;
+                let state = states.get(&runtime, actor, session).ok_or("caster")?;
+                let now = owner.owner_now().get();
+                assert_eq!(state.divine_empowerment_percent(actor, now), 12);
+                assert_eq!(state.divine_empowerment_percent(actor, now + 5_000_000), 0);
+            }
+            assert_known_field_lifetime(&h, &owner, session).await?;
+            continue;
+        }
+        if plan.case == Case::ShieldBash {
+            let after = owner.observe_actor_vitals(actor, session).await.ok_or("after Bash")?.1;
+            assert_eq!(i64::from(before - after.mana), *mana);
+            let runtime = deps.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            let (other, _) = held_target.ok_or("second creature")?;
+            assert!(runtime.live_creature_health(target).ok_or("target HP")? < u64::try_from(RAT_HEALTH)?);
+            assert_eq!(runtime.live_creature_health(other), Some(u64::try_from(RAT_HEALTH)?));
+            let now = owner.owner_now().get();
+            assert_eq!(states.shield_slam_debuff(target, now).ok_or("bash debuff")?.reduce(40), 20);
+            assert!(states.shield_slam_debuff(other, now).is_none());
+            drop((runtime, states));
+            assert_cast_impact(&owner, &deps, position, "bash").await?;
+
+            continue;
+        }
         if let Some((held, _)) = held_target {
             assert_eq!(
                 deps.runtime.lock().await.live_creature_health(held),
@@ -1044,7 +1320,18 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             .ok_or("rat survives")?;
         if let Case::MonkBond { cue, .. } = plan.case {
             assert!(hit < u64::try_from(RAT_HEALTH)?, "bonded attack hits a Physical-immune target");
-            assert_monk_bond_cue(&owner, &deps, position, cue).await?;
+            if matches!(plan.tag, "monk_flurry" | "monk_takedown") {
+                let after = owner.observe_actor_vitals(actor, session).await.ok_or("after monk cast")?.1;
+                assert_eq!(after.harmony, u32::from(plan.tag == "monk_flurry"));
+            }
+            if plan.tag == "monk_takedown" {
+                let [(inner, _)] = corners.as_slice() else {
+                    return Err("inner Takedown target".into());
+                };
+                assert!(deps.runtime.lock().await.live_creature_health(*inner)
+                    .ok_or("inner target HP")? < u64::try_from(RAT_HEALTH)?);
+            }
+            assert_cast_impact(&owner, &deps, position, cue).await?;
             let costs: i64 = sqlx::query_scalar("SELECT count(*) FROM game_spell_item_receipts")
                 .fetch_one(&h.pool)
                 .await?;
@@ -1052,7 +1339,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             continue;
         }
         if plan.weapon == "oteryn:item.tibia.i50167" {
-            assert_monk_bond_cue(&owner, &deps, position, "green_energyshock").await?;
+            assert_cast_impact(&owner, &deps, position, "green_energyshock").await?;
         }
         if plan.case == Case::Grenade {
             assert_eq!(hit, u64::try_from(RAT_HEALTH)?, "marker does no damage");
@@ -1065,7 +1352,13 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
                     .ok_or("presentation owner")?
                     .take_for_current_publisher(&runtime)
                     .map_err(debug)?;
-                assert_eq!(cues.len(), 1);
+                // The marker, then the caster's spell words.
+                assert_eq!(cues.len(), 2, "{cues:?}");
+                assert_eq!(
+                    cues[1].event.cue,
+                    crate::gameplay_transport::spell_presentations::Cue::SpellWords(spell)
+                );
+                assert_eq!(cues[1].event.actor, Some(actor));
                 assert_eq!(
                     cues[0].event.source_binding,
                     "canary.appearance:effect/divine_grenade"
@@ -1293,7 +1586,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             let state = states.get_mut(&runtime, actor, session).ok_or("caster")?;
             assert_eq!(
                 state.cooldowns.spells.get(*key).map(|ready| ready.get() - cast_at),
-                Some(16_000_000),
+                Some(14_000_000),
                 "paid grade-three cooldown"
             );
             // Make the live range clearly distinguishable from the planted range,
@@ -1332,6 +1625,26 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
                     },
                 )
                 .map_err(debug)?;
+        }
+        if let Case::Lethal { retire_slot_before_mint } = plan.case {
+            deps.runtime
+                .lock()
+                .await
+                .set_test_creature_health(target, 1)
+                .map_err(debug)?;
+            lethal_wire(&owner, admitted, target, position, retire_slot_before_mint).await?;
+            if retire_slot_before_mint {
+                let item = owner.runtime.lock().await
+                    .bound_corpse(target.corpse_identity()).ok_or("published corpse")?
+                    .item.item_instance_id;
+                let mints: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM game_item_mint_receipts
+                      WHERE item_instance_id=encode($1,'hex')::uuid
+                        AND loot_purpose_key='CORPSE_MATERIALIZATION' AND materialized_at IS NOT NULL",
+                ).bind(item.as_slice()).fetch_one(&h.pool).await?;
+                assert_eq!(mints, 1, "the wire corpse is backed by exactly one durable mint");
+            }
+            continue;
         }
         let expected_echo = if plan.case == Case::Echo {
             let runtime = deps.runtime.lock().await;
@@ -1445,12 +1758,12 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             assert!(echo < hit, "delayed strike damages live area");
         }
         if plan.weapon == "oteryn:item.tibia.i50167" {
-            assert_monk_bond_cue(&owner, &deps, position, "green_energyshock").await?;
+            assert_cast_impact(&owner, &deps, position, "green_energyshock").await?;
         }
         if plan.case == Case::Grenade {
             assert!(
-                hit - echo >= 4000,
-                "fresh 1000 magic levels contribute 8000 minimum raw damage before mitigation, got {} HP loss",
+                hit - echo < 4000,
+                "post-plant magic levels must not increase raw damage, got {} HP loss",
                 hit - echo
             );
         }
@@ -1508,4 +1821,290 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
     drop(authority);
     drop(seal);
     h.cleanup().await
+}
+
+async fn assert_known_field_lifetime(
+    h: &Harness,
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    session: crate::foundation::GameSessionId,
+) -> TestResult {
+    let lifetimes: Vec<i64> = sqlx::query_scalar(
+        "SELECT l.expires_at_unix_ms-r.occurred_at_unix_ms
+           FROM game_spell_item_lines l JOIN game_spell_item_receipts r USING(transaction_id)
+           JOIN game_item_ground_locations g USING(item_instance_id)
+          WHERE r.game_session_id=encode($1,'hex')::uuid AND l.operation_kind=1
+            AND l.definition_production_key='oteryn:item.tibia.i40450'",
+    )
+    .bind(session.as_bytes().as_slice())
+    .fetch_all(&h.pool)
+    .await?;
+    assert!(!lifetimes.is_empty() && lifetimes.len() <= 9);
+    assert!(lifetimes.iter().all(|lifetime| *lifetime == 5000));
+
+    // Advance only the fixture's recorded expiry. The real item owner performs the removal.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "UPDATE game_spell_item_lines l SET expires_at_unix_ms=1
+           FROM game_spell_item_receipts r WHERE l.transaction_id=r.transaction_id
+            AND r.game_session_id=encode($1,'hex')::uuid AND l.operation_kind=1
+            AND l.definition_production_key='oteryn:item.tibia.i40450'",
+    )
+    .bind(session.as_bytes().as_slice())
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    owner
+        .states
+        .spell_states
+        .lock()
+        .await
+        .next_item_deadline_pass_us = 0;
+    owner.root.await_ready().await?;
+    owner.drain_source_item_deadlines().await;
+    let remaining: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_spell_item_lines l JOIN game_spell_item_receipts r USING(transaction_id)
+           JOIN game_item_ground_locations g USING(item_instance_id)
+          WHERE r.game_session_id=encode($1,'hex')::uuid AND l.operation_kind=1
+            AND l.definition_production_key='oteryn:item.tibia.i40450'",
+    ).bind(session.as_bytes().as_slice()).fetch_one(&h.pool).await?;
+    assert_eq!(remaining, 0);
+    Ok(())
+}
+
+async fn lethal_wire(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: crate::gameplay_transport::connection::AdmittedSession,
+    target: crate::foundation::ExactActorRef,
+    position: crate::foundation::MovementLocalPosition,
+    retire_slot_before_mint: bool,
+) -> TestResult {
+    use super::fixture::join_two;
+    use super::item_look_fixtures::read_frame;
+    use crate::foundation::{MessageType, decode_wire_envelope};
+    use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
+    use oteryn_protocol_oteryn::{
+        decode_state_delta, presentation, world_spatial_entities as spatial,
+    };
+
+    let offers = crate::gameplay_transport::native_cue_offer::offered(
+        owner.offered_capabilities(),
+        owner.native_map_cue_source_frame().await.is_some(),
+    );
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        &offers,
+        &[4, 6, 7, 18, presentation::CAPABILITY_PRESENTATION_V1],
+    )
+    .ok_or("death observation capabilities")?;
+    assert!(
+        admitted
+            .continuity
+            .selected_capabilities
+            .contains(presentation::CAPABILITY_PRESENTATION_V1)
+    );
+    let corpse_identity = target.corpse_identity();
+    let target_ref = spatial::EntityRef {
+        identity: target.placement_identity(),
+        generation: target.actor_local_generation(),
+    };
+    let at = {
+        let runtime = owner.runtime.lock().await;
+        owner
+            .wire_position_frame(&runtime)
+            .and_then(|frame| frame.project(position))
+            .ok_or("death position")?
+    };
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async {
+        let _ = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+        drop(server);
+    };
+    let observer = async {
+        loop {
+            let bytes = read_frame(&mut client).await?;
+            if decode_wire_envelope(&bytes).map_err(debug)?.message_type()
+                == MessageType::SnapshotCommit
+            {
+                break;
+            }
+        }
+        owner.states.test_owner_time.store(
+            owner.owner_now().get() + 1_100_001,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        // The joining connection shares the owners with this drain. A drain that meets it
+        // refuses as StaleOwner or returns empty and leaves the strike due for the next
+        // cadence, exactly as the production callers do.
+        let report = loop {
+            match owner.drain_native_ai_timers().await {
+                Ok(report) if !report.receipts.is_empty() => break report,
+                Ok(report) => assert!(
+                    report.blocked.is_none() && report.dropped.is_empty(),
+                    "pending strike must commit: {report:?}"
+                ),
+                Err(crate::spell::delayed_execution::Error::StaleOwner) => {}
+                Err(error) => return Err(debug(error)),
+            }
+            assert_eq!(
+                owner
+                    .states
+                    .spell_states
+                    .lock()
+                    .await
+                    .spell_timers
+                    .as_ref()
+                    .map_or(0, |timers| timers.payloads.len()),
+                1,
+                "a refused drain keeps the strike pending"
+            );
+            tokio::task::yield_now().await;
+        };
+        assert_eq!(report.receipts.len(), 1, "pending strike must commit");
+        assert!(report.receipts[0].batch.effects.iter().any(|effect| {
+            effect.target == target
+                && effect
+                    .health
+                    .is_some_and(|health| health.health_before == 1 && health.health_after == 0)
+        }));
+        if retire_slot_before_mint {
+            {
+                let mut runtime = owner.runtime.lock().await;
+                assert!(runtime.bound_corpse(corpse_identity).is_none());
+                runtime.remove_test_actor(target).map_err(debug)?;
+                assert!(runtime.read_actor_position(target).is_err());
+            }
+            let frame = owner.observe_channel_entities(admitted.runtime_actor.ok_or("caster")?)
+                .await.ok_or("pending death frame")?;
+            assert!(frame.entities.iter().any(|entity| {
+                entity.identity == target_ref.identity && entity.position == at
+                    && entity.kind == crate::gameplay_transport::world_spatial::VisibleKind::PendingDeath
+            }), "the exact Rat must stay in the frame while its corpse is unminted");
+        }
+        // The combat cadence of the served connection drains the same queue. A drain that meets
+        // its head in flight is deferred and tried again, as that cadence does.
+        while owner.drain_kill_rewards(admitted.game_session_id).await
+            != crate::gameplay_transport::kill_reward::DrainOutcome::Drained
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let selected = admitted.continuity.selected_capabilities;
+        // The production presentation outbox drains in order. A sound recorded after the
+        // removal marks that the reader has passed any duplicate in that outbox. Recorded
+        // earlier, it could take the sequence between the damage and the removal.
+        const END_CUE: u16 = 1;
+        let mut damage_sequence: Option<u64> = None;
+        let mut shown_dead = false;
+        let mut removed = false;
+        let mut passed_outbox = false;
+        loop {
+            let bytes = read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&bytes).map_err(debug)?;
+            if envelope.message_type() != MessageType::StateDelta {
+                continue;
+            }
+            let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+            if delta.domain_id == presentation::STATE_DOMAIN_WORLD_PRESENTATION {
+                for event in
+                    presentation::decode_presentation_batch(delta.payload).map_err(debug)?
+                {
+                    if matches!(event.kind, presentation::PresentationEventKind::Sound { cue_id, .. } if cue_id == u32::from(END_CUE))
+                    {
+                        passed_outbox = true;
+                    }
+                    if let presentation::PresentationEventKind::ValueText {
+                        target,
+                        position,
+                        primary,
+                        ..
+                    } = event.kind
+                        && target == target_ref
+                    {
+                        assert!(
+                            damage_sequence.is_none(),
+                            "the lethal strike must publish once"
+                        );
+                        assert_eq!(
+                            (position, primary.value, primary.color),
+                            (at, 1, presentation::PresentationColor::DarkRed)
+                        );
+                        damage_sequence = Some(envelope.server_sequence());
+                    }
+                }
+            }
+            if delta.domain_id
+                == oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY
+            {
+                let spatial = spatial::decode_world_spatial_delta_view(
+                    selected.as_slice(),
+                    delta.delta_type,
+                    delta.payload,
+                )
+                .map_err(debug)?;
+                let spatial::WorldSpatialDeltaView::Entities(change) = spatial else {
+                    continue;
+                };
+                // The creature stays at no health until its corpse is minted; that one update
+                // may take the sequence between the damage and the removal.
+                if change.update.iter().any(|entry| {
+                    entry.entity == target_ref
+                        && matches!(
+                            entry.detail,
+                            spatial::EntityDetail::Actor {
+                                health_percent: 0,
+                                ..
+                            } | spatial::EntityDetail::ActorWithIcons {
+                                health_percent: 0,
+                                ..
+                            }
+                        )
+                }) {
+                    assert!(!shown_dead, "the dead creature must be shown once");
+                    shown_dead = true;
+                    if damage_sequence.and_then(|sequence| sequence.checked_add(1))
+                        == Some(envelope.server_sequence())
+                    {
+                        damage_sequence = Some(envelope.server_sequence());
+                    }
+                }
+                if change.leave.contains(&target_ref) {
+                    assert_eq!(
+                        damage_sequence.and_then(|sequence| sequence.checked_add(1)),
+                        Some(envelope.server_sequence()),
+                        "the exact final damage must immediately precede the removal"
+                    );
+                    assert!(
+                        change
+                            .enter
+                            .iter()
+                            .any(|entry| entry.kind == spatial::EntityKind::Corpse
+                                && entry.entity.identity == corpse_identity
+                                && entry.position == at),
+                        "the corpse must enter in the removal delta"
+                    );
+                    removed = true;
+                    {
+                        let runtime = owner.runtime.lock().await;
+                        owner.states.spell_states.lock().await.sounds.record(
+                            &runtime,
+                            admitted.runtime_actor.ok_or("caster")?,
+                            position,
+                            END_CUE,
+                            0,
+                        );
+                    }
+                }
+            }
+            if removed && passed_outbox {
+                break;
+            }
+        }
+        drop(client);
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    tokio::time::timeout(IDLE_LIVENESS.interval, async {
+        join_two(serving, observer).await.1
+    })
+    .await?
 }

@@ -97,7 +97,7 @@ impl super::super::DurabilityRoot {
         let guards = AdmissionGuardStore::from_root(self.clone());
         let admissions =
             super::super::fresh_admission::FreshAdmissionStore::from_root(self.clone());
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn().await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -184,9 +184,9 @@ impl super::super::DurabilityRoot {
                     .bind(fence.character_id.as_bytes().as_slice())
                     .bind(&after)
                     .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
-                    .bind(SourceBossLever::CourtWarlock.boss())
+                    .bind(SourceBossLever::CourtWarlock.boss_key())
                     .bind(SourceBossLever::CourtWarlock.creature())
-                    .bind(SourceBossLever::Arbaziloth.boss())
+                    .bind(SourceBossLever::Arbaziloth.boss_key())
                     .bind(SourceBossLever::Arbaziloth.creature())
                     .fetch_all(&mut *tx)
                     .await?;
@@ -292,7 +292,7 @@ impl super::super::DurabilityRoot {
         let guards = AdmissionGuardStore::from_root(self.clone());
         let admissions =
             super::super::fresh_admission::FreshAdmissionStore::from_root(self.clone());
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;

@@ -69,7 +69,7 @@ impl RottenFlameUse {
         }
         let movement = runtime.read_actor_position(actor).ok()?;
         let selected = reader.selected()?;
-        let (flavor, source) = flames::FLAMES
+        let (flavor, source) = flames::flames()
             .iter()
             .enumerate()
             .find(|(_, source)| source.inactive == selected.0)?;
@@ -485,7 +485,8 @@ impl DurabilityRoot {
     ) -> Result<PreparedBakEssences> {
         let input = input.clone();
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx =
@@ -536,7 +537,7 @@ pub(super) async fn admit(
     if input.no_change.get().is_some() {
         return Ok(false);
     }
-    let source = flames::FLAMES
+    let source = flames::flames()
         .get(usize::from(input.flavor))
         .ok_or(DurabilityError::InvalidStoredState)?;
     let value:Option<i64>=sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2 FOR UPDATE")

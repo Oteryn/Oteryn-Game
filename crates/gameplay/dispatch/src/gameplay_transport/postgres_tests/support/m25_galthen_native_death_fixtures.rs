@@ -172,6 +172,23 @@ pub(super) async fn exercise(
         .install_companion_policies(&mut *owner.runtime.lock().await)
         .map_err(debug)?;
     let mitmah = "oteryn:creature.mitmah_vanguard";
+    if name.ends_with("-ancient-aucar") {
+        let grants = || sqlx::query_as::<_, (i64, i64)>(
+            "SELECT count(*) FILTER (WHERE unlock_key='oteryn:outfit.ancient_aucar/quest-grant/2'),
+                    count(*) FILTER (WHERE unlock_key IN ('oteryn:outfit.ancient_aucar/quest-grant/0',
+                                                          'oteryn:outfit.ancient_aucar/quest-grant/1'))
+             FROM game_account_appearance_unlock_receipts",
+        ).fetch_one(&h.pool);
+        death(owner, admitted, mitmah, 60000).await?;
+        assert_eq!(grants().await?, (0, 0), "the unqualified death earns no outfit grant");
+        predecessor(owner, admitted, "s7", 60001).await?;
+        death(owner, admitted, mitmah, 60002).await?;
+        assert_eq!(value(h, "s8").await?, 1);
+        assert_eq!(grants().await?, (1, 0), "only the second addon is earned");
+        death(owner, admitted, mitmah, 60003).await?;
+        assert_eq!(grants().await?, (1, 0), "a later death keeps the original receipt");
+        return Ok(());
+    }
     if name.ends_with("-xp") || name.ends_with("-departed") {
         return assert_mitmah_award_after_reward_settlement(
             owner,
@@ -538,7 +555,8 @@ async fn serve_idle_successor(
     use crate::gameplay_transport::{
         GameplayListenerConfig, GameplaySeamOwners, composed_test_owner::empty_test_rooms,
         quest_log::QuestLogLines,
-        serve_gameplay, source_item_cycle::SOURCE_OWNER_SWEEP_COMPLETE,
+        serve_gameplay, serving::SHARED_LOGIN_DATA_READY,
+        source_item_cycle::SOURCE_OWNER_SWEEP_COMPLETE,
     };
     use std::time::Duration;
 
@@ -550,7 +568,9 @@ async fn serve_idle_successor(
     let quest_log = QuestLogLines::new(journal.content).ok_or("quest log line bounds")?;
     let stop = oteryn_foundation::CancellationToken::new();
     let swept = Arc::new(tokio::sync::Notify::new());
-    let mut serving = Box::pin(
+    let login_data = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut serving = Box::pin(SHARED_LOGIN_DATA_READY.scope(
+        Arc::clone(&login_data),
         SOURCE_OWNER_SWEEP_COMPLETE.scope(
             Arc::clone(&swept),
             serve_gameplay(
@@ -566,16 +586,20 @@ async fn serve_idle_successor(
                     max_connections: 1,
                     max_handshake_units: 1,
                     entry_deadline: Duration::from_secs(1),
+                    handshake_deadline: Duration::from_secs(1),
                 },
                 GameplaySeamOwners {
+                    analytics_spool: None,
                     premium_client: None,
                     platform_enforcement_enabled: false,
+                    chat_relay_keys_file: None,
                     cast: None,
                     activity_templates: &[],
                     soulpit_template: None,
                     gameplay_idle_policy: Default::default(),
                     store_purchases: Default::default(),
                     store: None,
+                    coins: None,
                     emit: owner.emit,
                     root: owner.root,
                     character: owner.character,
@@ -586,6 +610,7 @@ async fn serve_idle_successor(
                     premium_only: false,
                     required_capabilities: Arc::clone(&owner.required_capabilities),
                     runtime: &runtime,
+                    revision_sequencer: Default::default(),
                     movement_cells: &owner.movement_cells,
                     door: &owner.door,
                     chest: owner.chest,
@@ -602,12 +627,13 @@ async fn serve_idle_successor(
                         .ok_or("Mitmah quest catalogue")?,
                     quest_log_content: &quest_log,
                     last_position_flush: None,
+                    background_save: true,
                 },
                 &stop,
                 None,
             ),
         ),
-    );
+    ));
     for _ in 0..2 {
         tokio::time::timeout(Duration::from_secs(15), async {
             tokio::select! {
@@ -616,6 +642,10 @@ async fn serve_idle_successor(
             }
         }).await??;
     }
+    assert!(
+        login_data.load(std::sync::atomic::Ordering::Acquire),
+        "an idle node builds the shared login data before its first login"
+    );
     assert_eq!(
         museum_grant_count(h).await?,
         1,

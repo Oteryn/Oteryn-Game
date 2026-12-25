@@ -25,6 +25,18 @@ pub(super) struct Snapshot {
     active: usize,
     lists: Vec<BattleListPreferences>,
     menu: bool,
+    entries: Vec<(RowKey, Entity)>,
+}
+/// Everything a row bakes in at spawn. An unchanged row is kept across rebuilds, so a click
+/// or keyboard focus on it survives creatures entering, leaving and reordering.
+#[derive(PartialEq)]
+struct RowKey {
+    generation: u64,
+    group: usize,
+    target: EntityRef,
+    kind: oteryn_session::EntityKind,
+    name: String,
+    live_status: (bool, bool),
 }
 /// Whether the battle list menu is open.
 #[derive(Resource, Default)]
@@ -100,6 +112,27 @@ fn press(
         state.held[index] = true;
         state.chord |= state.held.iter().all(|held| *held);
     }
+}
+/// A pointer press focuses the row. Without this, a later Space or Enter would attack or fire
+/// the armed rune again; Tab focus is not touched.
+fn drop_row_focus(row: Entity, focus: Option<ResMut<bevy::input_focus::InputFocus>>) {
+    if let Some(mut focus) = focus
+        && focus.get() == Some(row)
+    {
+        focus.clear();
+    }
+}
+fn release(
+    event: On<bevy::picking::events::PointerRelease>,
+    focus: Option<ResMut<bevy::input_focus::InputFocus>>,
+) {
+    drop_row_focus(event.entity, focus);
+}
+fn drag_end(
+    event: On<bevy::picking::events::PointerDragEnd>,
+    focus: Option<ResMut<bevy::input_focus::InputFocus>>,
+) {
+    drop_row_focus(event.entity, focus);
 }
 fn click(
     event: On<PointerClick>,
@@ -202,9 +235,11 @@ pub(super) fn project(
     mut health: Query<(&HealthFill, &mut Node, &mut BackgroundColor)>,
     mut feedback: Query<&mut Text, With<Feedback>>,
     mut frames: Query<(&TargetFrame, &mut BorderColor)>,
+    children: Query<&Children>,
 ) {
     let Some(play) = &owner.play else {
         if shown.generation.take().is_some() {
+            shown.entries.clear();
             commands.entity(regions.battle).despawn_children();
         }
         return;
@@ -237,7 +272,7 @@ pub(super) fn project(
             _ => continue,
         };
         if disabled && !was_disabled {
-            commands.entity(entity).insert(InteractionDisabled);
+            commands.entity(entity).try_insert(InteractionDisabled);
         } else if !disabled && was_disabled {
             commands.entity(entity).remove::<InteractionDisabled>();
         }
@@ -316,7 +351,31 @@ pub(super) fn project(
     {
         return;
     }
-    commands.entity(regions.battle).despawn_children();
+    let keys: Vec<Vec<RowKey>> = groups
+        .iter()
+        .enumerate()
+        .map(|(group, rows)| {
+            rows.iter()
+                .map(|row| RowKey {
+                    generation,
+                    group,
+                    target: row.entity,
+                    kind: row.kind,
+                    name: name(row),
+                    live_status,
+                })
+                .collect()
+        })
+        .collect();
+    let mut previous = std::mem::take(&mut shown.entries);
+    previous.retain(|(key, _)| keys.iter().flatten().any(|next| next == key));
+    for child in children.get(regions.battle).into_iter().flatten().copied() {
+        if previous.iter().all(|(_, entry)| *entry != child) {
+            commands.entity(child).despawn();
+        }
+    }
+    // The region's children, in display order.
+    let mut order = Vec::new();
     let current = lists.get(active);
     let filters = commands
         .spawn(Node {
@@ -329,7 +388,7 @@ pub(super) fn project(
             ..default()
         })
         .id();
-    commands.entity(regions.battle).add_child(filters);
+    order.push(filters);
     let vocation_filter = |family, key, abbreviation, label| {
         (
             Command::BattleFilter(Filter::Vocation(family)),
@@ -402,7 +461,7 @@ pub(super) fn project(
         } else {
             super::super::art::fixed(&mut commands, &skins.font, key, size)
         };
-        commands.entity(slot).insert((
+        commands.entity(slot).try_insert((
             HudAction {
                 generation,
                 command,
@@ -417,7 +476,7 @@ pub(super) fn project(
         if let Some((_, label)) = caption {
             commands
                 .entity(slot)
-                .insert(bevy::input_focus::tab_navigation::TabIndex(0))
+                .try_insert(bevy::input_focus::tab_navigation::TabIndex(0))
                 .entry::<bevy::a11y::AccessibilityNode>()
                 .and_modify(move |mut node| node.set_label(label));
         }
@@ -448,7 +507,7 @@ pub(super) fn project(
                 },
             ))
             .id();
-        commands.entity(regions.battle).add_child(entries);
+        order.push(entries);
         let mut items: Vec<(Command, String)> = lists
             .iter()
             .enumerate()
@@ -471,7 +530,7 @@ pub(super) fn project(
             commands.entity(entries).add_child(entry);
         }
     }
-    for (index, group) in groups.iter().enumerate() {
+    for (index, (group, keys)) in groups.iter().zip(keys).enumerate() {
         if groups.len() > 1 {
             let header = button(
                 &mut commands,
@@ -481,19 +540,27 @@ pub(super) fn project(
                 &lists[index].name,
                 156.,
             );
-            commands.entity(regions.battle).add_child(header);
+            order.push(header);
         }
-        for row in group {
-            row_widget::spawn(
-                &mut commands,
-                &skins,
-                generation,
-                row,
-                row_disabled,
-                &panel,
-                live_status,
-                regions.battle,
-            );
+        for (row, key) in group.iter().zip(keys) {
+            let entry = previous
+                .iter()
+                .position(|(old, _)| *old == key)
+                .map(|found| previous.swap_remove(found).1)
+                .unwrap_or_else(|| {
+                    row_widget::spawn(
+                        &mut commands,
+                        &skins,
+                        generation,
+                        row,
+                        row_disabled,
+                        &panel,
+                        live_status,
+                        regions.battle,
+                    )
+                });
+            order.push(entry);
+            shown.entries.push((key, entry));
         }
     }
     let label = commands
@@ -504,9 +571,10 @@ pub(super) fn project(
                 source::font(skins.font.clone(), false),
             ),
         ))
-        .insert(TextLayout::default())
+        .try_insert(TextLayout::default())
         .id();
-    commands.entity(regions.battle).add_child(label);
+    order.push(label);
+    commands.entity(regions.battle).replace_children(&order);
     shown.generation = Some(generation);
     shown.group_lengths = lengths;
     shown.live_status = live_status;

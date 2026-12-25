@@ -6,8 +6,12 @@ use super::*;
 mod effects;
 #[path = "daily_reward/picker.rs"]
 mod picker;
+#[path = "daily_reward/promotion.rs"]
+mod promotion;
 #[path = "daily_reward/returner.rs"]
 mod returner;
+use super::targuna_tasks;
+use oteryn_gameplay_quests::quest::committed_actions::CommittedAction;
 
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::{
@@ -76,6 +80,14 @@ fn daily_claim_route_distinguishes_pending_action_control_loss_and_stale_authori
         return Ok(());
     }
     extended_daily_scenario(5)
+}
+
+#[test]
+fn targuna_daily_reward_task_credits_only_committed_claim() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    extended_daily_scenario(6)
 }
 
 async fn refusal_case(
@@ -177,8 +189,12 @@ async fn remote_case(
     harness: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
+    targuna: bool,
 ) -> TestResult {
     use crate::foundation::CommandStatus;
+    if targuna {
+        targuna_tasks::start(&harness.pool, owner, admitted).await?;
+    }
     let selected = admitted.continuity.selected_capabilities;
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
         &crate::gameplay_transport::daily_reward::offered(PRODUCTION_OFFERED_CAPABILITIES, true),
@@ -226,6 +242,9 @@ async fn remote_case(
     let values = results(&output)?;
     assert_eq!(values[0].1, CommandStatus::Rejected);
     assert!(values[1].2.ends_with(&[56, 1, 64, 2]));
+    if targuna {
+        targuna_tasks::assert_task(&harness.pool, CommittedAction::DailyReward, None).await?;
+    }
     sqlx::raw_sql("DROP TRIGGER remote_claim_fail ON game_character_daily_reward_lines; DROP FUNCTION remote_claim_fail()")
         .execute(&harness.pool).await?;
     let (_, output) = serve(
@@ -258,6 +277,9 @@ async fn remote_case(
     let tokens: i64 = sqlx::query_scalar("SELECT tokens FROM game_character_daily_reward_access WHERE character_id=encode($1,'hex')::uuid")
         .bind(id(41).as_slice()).fetch_one(&harness.pool).await?;
     assert_eq!(tokens, 1);
+    if targuna {
+        targuna_tasks::assert_task(&harness.pool, CommittedAction::DailyReward, Some(values[1].0)).await?;
+    }
     Ok(())
 }
 
@@ -267,6 +289,101 @@ fn daily_reward_details_dispatch_reports_berlin_reset_boundary() -> TestResult {
         return Ok(());
     };
     extended_daily_scenario(3)
+}
+
+#[test]
+fn shrine_without_requirement_returns_typed_refusal_keeps_session() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    extended_daily_scenario(5)
+}
+
+async fn shrine_refusal_while_holder_busy(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    use crate::foundation::{CommandStatus, MessageType, decode_wire_envelope};
+    use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use tokio::io::AsyncWriteExt;
+
+    let (mut server, mut client) = tokio::io::duplex(1 << 16);
+    let serving = async {
+        let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+        drop(server);
+        end
+    };
+    let driving = async {
+        loop {
+            let frame = read_frame(&mut client).await?;
+            if decode_wire_envelope(&frame).map_err(debug)?.message_type()
+                == MessageType::SnapshotCommit
+            {
+                break;
+            }
+        }
+        owner.root.await_ready().await?;
+        let mut holder = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready())?;
+        let command = |id, kind| {
+            oteryn_protocol_oteryn::encode_client_command(
+                admitted.continuity.connection_generation,
+                &oteryn_protocol_oteryn::ClientCommandValue {
+                    command_id: id,
+                    command_type: kind,
+                    payload: &[],
+                },
+            )
+            .map_err(debug)
+        };
+        eprintln!("PG_EXECUTED shrine_without_requirement_returns_typed_refusal_keeps_session");
+        write_frame(
+            &mut client,
+            &command(1, wire::COMMAND_TYPE_DAILY_REWARD_CLAIM)?,
+        )
+        .await?;
+        let claim = read_frame(&mut client).await?;
+        holder
+            .return_to_pool_observed_until(
+                std::time::Instant::now() + crate::durability::DB_PASS_DEADLINE,
+            )
+            .await;
+        owner.root.await_ready().await?;
+        let claim = decode_wire_envelope(&claim).map_err(debug)?;
+        assert_eq!(claim.message_type(), MessageType::CommandResult);
+        let claim =
+            oteryn_protocol_oteryn::decode_command_result(claim.payload()).map_err(debug)?;
+        assert_eq!(
+            (claim.command_id, claim.status, claim.payload),
+            (1, CommandStatus::Rejected, &[8, 4][..])
+        );
+
+        write_frame(
+            &mut client,
+            &command(2, wire::COMMAND_TYPE_DAILY_REWARD_QUERY)?,
+        )
+        .await?;
+        let query = read_frame(&mut client).await?;
+        let query = decode_wire_envelope(&query).map_err(debug)?;
+        assert_eq!(query.message_type(), MessageType::CommandResult);
+        let query =
+            oteryn_protocol_oteryn::decode_command_result(query.payload()).map_err(debug)?;
+        assert_eq!(
+            (query.command_id, query.status),
+            (2, CommandStatus::Accepted)
+        );
+        client.shutdown().await?;
+        Ok::<(), Box<dyn std::error::Error>>(())
+    };
+    let (end, driven) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        tokio::join!(serving, driving)
+    })
+    .await?;
+    driven?;
+    assert!(
+        matches!(end, ConnectionEnd::AdmittedThenDisconnected(ended) if ended.continuity.next_command_id == 3)
+    );
+    Ok(())
 }
 
 fn extended_daily_scenario(mode: u8) -> TestResult {
@@ -290,10 +407,10 @@ async fn reset_boundary_case(
     assert_eq!(&legacy[..4], b"DRD1");
     assert_eq!(&extended[..4], b"DRD2");
     assert_eq!(&extended[4..legacy.len()], &legacy[4..]);
-    // 2026-10-25 06:00 Berlin is 05:00 UTC after the DST transition.
+    // 2026-10-25 10:00 Berlin is 09:00 UTC after the DST transition.
     assert_eq!(
         &extended[legacy.len()..],
-        &1_792_904_400_000_i64.to_le_bytes()
+        &1_792_918_800_000_i64.to_le_bytes()
     );
     Ok(())
 }
@@ -455,7 +572,26 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
                 [(1, crate::foundation::CommandStatus::Rejected, Vec::new())]
             );
         }
+        if matches!(mode, promotion::MODE | promotion::LEGACY_MODE) {
+            let result = promotion::claim_promoted_day_seven(
+                &harness, &authority, &owner, &mut admitted, mode == promotion::LEGACY_MODE,
+            ).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            harness.cleanup().await?;
+            return result;
+        }
         epoch(&harness, 1).await?;
+        if mode == 5 {
+            let result = shrine_refusal_while_holder_busy(&owner, admitted).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            harness.cleanup().await?;
+            return result;
+        }
+
         if mode == 3 {
             epoch(&harness, 24).await?;
             let result = reset_boundary_case(&owner, &mut admitted).await;
@@ -465,9 +601,21 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
             harness.cleanup().await?;
             return result;
         }
-        if matches!(mode, 4 | 5) {
-            let result = if mode == 4 {
-                remote_case(&harness, &owner, &mut admitted).await
+        if mode == 6 {
+            let (server, client, frame) = {
+                let runtime = owner.runtime.lock().await;
+                let pin = runtime.content_pin();
+                (pin.server_artifact_digest(), pin.client_artifact_digest(), pin.frame_binding_digest())
+            };
+            sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)")
+                .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
+            sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, NULL, $3, $4, $5)")
+                .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(server.as_slice())
+                .bind(client.as_slice()).bind(frame.as_slice()).execute(&harness.pool).await?;
+        }
+        if matches!(mode, 4..=6) {
+            let result = if matches!(mode, 4 | 6) {
+                remote_case(&harness, &owner, &mut admitted, mode == 6).await
             } else {
                 refusal_case(&harness, &owner, &mut admitted).await
             };
@@ -781,7 +929,7 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
             "daily_xp_boost_no_longer_extends_store_timer"
         );
         // New composed owners reload the saved grant; no in-memory boost flag is carried over.
-        effects::kills_before_and_at_expiry(&harness, &authority, premium).await?;
+        effects::kills_before_and_at_expiry(&harness, &authority, premium, None).await?;
         let state: (i16, i32) =
             sqlx::query_as("SELECT lane_day,streak FROM game_character_daily_rewards")
                 .fetch_one(&harness.pool)

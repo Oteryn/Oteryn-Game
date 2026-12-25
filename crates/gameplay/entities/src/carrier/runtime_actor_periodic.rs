@@ -4,6 +4,7 @@
 type CurrentPlayerPeriodicSource<'a> =
     dyn FnMut(&ChannelRuntimeV1, ExactActorRef, u64) -> Result<Option<u32>, CarrierError> + 'a;
 
+use super::activity_boss_spawn::PeriodicDamageAttribution;
 use super::runtime_actor_companion::{CompanionSnapshot, CompanionState};
 use super::*;
 #[path = "runtime_actor_periodic/health_events.rs"]
@@ -22,10 +23,23 @@ pub struct CreatureFieldEntry {
     pub occurrence: oteryn_simulation_determinism::DecisionOccurrenceId,
 }
 
+/// One live creature of the periodic field pass, read without copying its state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CreaturePeriodicCensus {
+    pub actor: ExactActorRef,
+    pub position: MovementLocalPosition,
+    pub revision: u64,
+    /// A condition, a cleanse immunity or a committed field entry is held.
+    pub periodic: bool,
+    /// The condition clock has not passed the requested time.
+    pub accepts_time: bool,
+}
+
 #[derive(Debug)]
 pub struct PreparedCreaturePeriodicTurn {
     impacts: Vec<CreaturePeriodicImpact>,
     health_events: PeriodicHealthEvents,
+    activity_boss_forms: Option<super::activity_boss_forms::ActivityBossForms>,
     before: CompanionSnapshot,
     original_slot: Slot,
     damage_contributors: Box<DamageContributors>,
@@ -35,6 +49,8 @@ pub struct PreparedCreaturePeriodicTurn {
     stamp: RuntimeWorkStamp,
     ticks: Vec<ConditionTick<ExactActorRef>>,
     next_ordinal: u64,
+    encounter_rebirth: Option<super::encounter_access::RebirthGuard>,
+    moonsnow: super::moonsnow::Revival,
     lethal_committed: Option<Box<super::runtime_actor_conditions::CreatureCommitState>>,
     native_death: Option<super::native_source_death::SourceCreatureDeathNotice>,
 }
@@ -50,12 +66,95 @@ pub struct CreaturePeriodicReceipt {
 /// Read-only attribution of an applied periodic health effect.
 #[derive(Debug)]
 pub struct CreaturePeriodicImpact {
+    /// Index of the consumed tick in its containing receipt.
+    pub tick_index: usize,
     pub source: Option<ExactActorRef>,
     pub element: Option<oteryn_gameplay_domain::domain::condition::DotElement>,
     pub damage: u64,
     pub healing: u64,
+    /// Typed damage after the creature's defenses and before health callbacks or
+    /// overkill clipping, available only for a currently qualified player source.
+    pub player_post_block_damage: i64,
 }
 impl ChannelRuntimeV1 {
+    /// Read the exact slot without cloning its conditions or committed field entry.
+    /// An entry needs cleanup even when its initial tick was already consumed or refused.
+    pub fn has_creature_periodic_state(&self, actor: ExactActorRef) -> bool {
+        let Ok(index) = self.carrier.validate_ref(&self.continuity, actor.0) else {
+            return false;
+        };
+        matches!(
+            &self.carrier.slots[index],
+            Slot::CreatureOccupied { generation, committed, companion: Some(state), .. }
+                if *generation == actor.0.actor_local_generation.0
+                    && (committed.field_entry.is_some() || state.conditions.has_periodic_state())
+        )
+    }
+
+    /// One scan of the live creatures the periodic field owner may turn at `now_us`.
+    /// Encounter-hooked and spell-reserved actors stay with their own owners, and a
+    /// creature without a condition or field entry is only marked: its turn can change
+    /// nothing unless a field lies on its cell.
+    pub fn creature_periodic_census(&self, now_us: u64) -> Vec<CreaturePeriodicCensus> {
+        let context = self.pinned_position_context();
+        let carrier = &self.carrier;
+        let hooks = self.encounter_hooks();
+        carrier
+            .occupied
+            .iter()
+            .filter_map(|index| carrier.slots.get(usize::try_from(*index).ok()?))
+            .filter_map(|slot| {
+                let Slot::CreatureOccupied {
+                    health,
+                    committed,
+                    companion,
+                    position: Some(version),
+                    ..
+                } = slot
+                else {
+                    return None;
+                };
+                if *health <= 0 || version.context != context {
+                    return None;
+                }
+                let state = companion.as_ref()?;
+                let actor = ExactActorRef(ActorRef::from_scoped_owner_parts(
+                    carrier.runtime_scope,
+                    carrier.scope_generation,
+                    version.actor_local_id,
+                    version.actor_local_generation,
+                ));
+                if self.actor_spell_reserved(actor)
+                    || hooks.is_some_and(|hooks| hooks.contains(actor))
+                {
+                    return None;
+                }
+                Some(CreaturePeriodicCensus {
+                    actor,
+                    position: MovementLocalPosition {
+                        x: version.position.x,
+                        y: version.position.y,
+                        floor: version.position.floor,
+                    },
+                    revision: version.revision,
+                    periodic: committed.field_entry.is_some()
+                        || state.conditions.has_periodic_state(),
+                    accepts_time: state.conditions.accepts_time(now_us),
+                })
+            })
+            .collect()
+    }
+
+    /// Account for `count` creature turns with no condition, field entry or field on
+    /// the cell. Each keeps its place in the shared work order that later damage
+    /// stamps continue; no creature state is read or written.
+    pub fn pass_empty_creature_periodic_turns(&mut self, count: u64) -> Result<(), CarrierError> {
+        self.carrier.validate_current_continuity(&self.continuity)?;
+        self.owner_cycle
+            .accept_unstamped_inputs(self.binding.scope_generation, count)
+            .map_err(|_| CarrierError::WrongScope)
+    }
+
     /// Install entry once per actual position successor, before its due HP
     /// turn. Cancellation between these synchronous owner turns leaves the
     /// initial tick pending in the sole native condition store.
@@ -66,13 +165,16 @@ impl ChannelRuntimeV1 {
         field: Option<&CreatureFieldEntry>,
     ) -> Result<(), CarrierError> {
         self.assert_actor_spell_unreserved(actor)?;
-        let before = self.companion_snapshot(actor)?;
+        let view = self.companion_view_including_dead(actor)?;
+        let (health, position_revision) = (view.health, view.position.revision);
         self.owner_fence()?;
         let index = self.carrier.validate_ref(&self.continuity, actor.0)?;
         let Slot::CreatureOccupied { committed, .. } = &self.carrier.slots[index] else {
             return Err(CarrierError::NotCreature);
         };
-        if committed.field_entry_revision == Some(before.position_revision)
+        // Nearly every creature of a pass ends here, so nothing is copied before.
+        if health > 0
+            && committed.field_entry_revision == Some(position_revision)
             && match (committed.field_entry.as_ref(), field) {
                 (Some(previous), Some(current)) => {
                     previous.occurrence == current.occurrence
@@ -84,6 +186,7 @@ impl ChannelRuntimeV1 {
         {
             return Ok(());
         }
+        let before = self.companion_snapshot(actor)?;
         let mut next = before.state.clone();
         if let Some(field) = field {
             if field.source.is_some() != field.lineage.is_some() {
@@ -165,7 +268,7 @@ impl ChannelRuntimeV1 {
         now_us: u64,
         facts: TickFacts,
     ) -> Result<PreparedCreaturePeriodicTurn, CarrierError> {
-        self.stage_creature_periodic_turn_inner(actor, now_us, facts, None, &[])
+        self.stage_creature_periodic_turn_inner(actor, now_us, facts, None, &[], false)
     }
     /// Source snapshots/PlayerSpellState reads are acquired and committed in
     /// one locked Channel-owner call. This is not a detached damage capability.
@@ -182,14 +285,14 @@ impl ChannelRuntimeV1 {
             facts,
             Some(player_source),
             &[],
+            false,
         )?;
         self.commit_creature_periodic_turn(prepared)
     }
 
-    /// Same periodic owner with current all-role source-name observations. The
-    /// opaque observations carry no damage or HP authority and are revalidated
-    /// against the actual target and physical cohort before publication.
-    pub fn apply_creature_periodic_turn_with_sources_and_health_observations(
+    /// Commit one due tick before the caller qualifies the next source. The
+    /// same condition-store ordering and per-time tick budget still apply.
+    pub fn apply_next_creature_periodic_tick(
         &mut self,
         actor: ExactActorRef,
         now_us: u64,
@@ -203,8 +306,38 @@ impl ChannelRuntimeV1 {
             facts,
             Some(player_source),
             observations,
+            true,
         )?;
         self.commit_creature_periodic_turn(prepared)
+    }
+
+    fn creature_periodic_predecessor(
+        &self,
+        actor: ExactActorRef,
+        now_us: u64,
+    ) -> Result<CompanionSnapshot, CarrierError> {
+        if self.actor_spell_reserved(actor) {
+            return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
+        }
+        let before = self.companion_snapshot(actor)?;
+        if !self.accepts_source_derived_companion_policy(&before)?
+            && !self.matches_scaled_tibiadrome_policy(&before)?
+        {
+            return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
+        }
+        if self.carrier.linked_encounter_roster(actor).is_some()
+            || self
+                .encounter_hooks()
+                .is_some_and(|hooks| hooks.blocks_staged_damage(actor, Some(now_us / 1_000)))
+        {
+            return Err(
+                oteryn_gameplay_domain::domain::carrier_values::CarrierError::PositionContextMismatch,
+            );
+        }
+        if !before.state.conditions.accepts_time(now_us) {
+            return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
+        }
+        Ok(before)
     }
 
     fn stage_creature_periodic_turn_inner(
@@ -214,25 +347,12 @@ impl ChannelRuntimeV1 {
         facts: TickFacts,
         mut player_source: Option<&mut CurrentPlayerPeriodicSource<'_>>,
         observations: &[super::native_health_change::NativeHealthChangeObservation],
+        single_tick: bool,
     ) -> Result<PreparedCreaturePeriodicTurn, CarrierError> {
-        if self.actor_spell_reserved(actor) {
-            return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
-        }
-        let before = self.companion_snapshot(actor)?;
-        if !self.accepts_source_derived_companion_policy(&before)? {
-            return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
-        }
-        if self
+        let before = self.creature_periodic_predecessor(actor, now_us)?;
+        let minimum_health = self
             .encounter_hooks()
-            .is_some_and(|hooks| hooks.contains(actor))
-        {
-            return Err(
-                oteryn_gameplay_domain::domain::carrier_values::CarrierError::PositionContextMismatch,
-            );
-        }
-        if !before.state.conditions.accepts_time(now_us) {
-            return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
-        }
+            .map_or(0, |hooks| hooks.minimum_health(actor));
         let index = self.carrier.validate_ref(&self.continuity, actor.0)?;
         let Slot::CreatureOccupied {
             committed,
@@ -242,10 +362,20 @@ impl ChannelRuntimeV1 {
         else {
             return Err(CarrierError::NotCreature);
         };
-        let soulpit = match &self.carrier.slots[index] {
-            Slot::CreatureOccupied { spell_combat, .. } => spell_combat.soulpit,
-            _ => return Err(CarrierError::NotCreature),
-        };
+        let herald_immune = super::activity_boss_spawn::herald_occupies_fire_field(
+            self.binding.runtime_scope(),
+            &self.carrier.slots[index],
+        )?;
+        let (soulpit, mut encounter_rebirth, mut activity_boss_forms, mut moonsnow) =
+            match &self.carrier.slots[index] {
+                Slot::CreatureOccupied { spell_combat, .. } => (
+                    spell_combat.soulpit,
+                    spell_combat.encounter_rebirth.clone(),
+                    spell_combat.activity_boss_forms.clone(),
+                    spell_combat.moonsnow,
+                ),
+                _ => return Err(CarrierError::NotCreature),
+            };
         let ordinal = committed.next_ordinal;
         let mut contributors_after = damage_contributors.clone();
         contributors_after
@@ -257,13 +387,22 @@ impl ChannelRuntimeV1 {
             .map_err(|_| CarrierError::AllocationFailed)?;
         let stamp = self.issue_owner_work()?;
         let mut after = before.state.clone();
-        let ticks = after.conditions.take_due(now_us, facts);
+        let ticks = if single_tick {
+            after
+                .conditions
+                .take_next_due(now_us, facts)
+                .into_iter()
+                .collect()
+        } else {
+            after.conditions.take_due(now_us, facts)
+        };
         let mut impacts = Vec::new();
         let mut total = 0i64;
         let mut had_damage = false;
         let mut health_after = before.health;
         let mut health_events = PeriodicHealthEvents::new(self, actor, stamp, observations)?;
         let mut current_type = before.clone();
+        let mut lethal_periodic_player = None;
         for (tick_index, tick) in ticks.iter().enumerate() {
             match tick.kind {
                 TickKind::Damage {
@@ -273,6 +412,7 @@ impl ChannelRuntimeV1 {
                 } => {
                     let mut healing = 0;
                     let mut dealt_percent = 100;
+                    let mut player_attacker = false;
                     let mut attributed = tick.clone();
                     if let Some(source) = tick.provenance.source {
                         if let Some(lineage) = &tick.provenance.lineage
@@ -333,7 +473,9 @@ impl ChannelRuntimeV1 {
                             }
                             Err(_) => {
                                 if let Some(ref mut lookup) = player_source {
-                                    lookup(self, source, now_us)?
+                                    let percent = lookup(self, source, now_us)?;
+                                    player_attacker = percent.is_some();
+                                    percent
                                 } else if !self.borrow_exact_actor_lookup().contains(source) {
                                     None
                                 } else {
@@ -396,13 +538,14 @@ impl ChannelRuntimeV1 {
                         )?,
                         _ => 100,
                     };
-                    let damage = finish_condition_tick_with_received(
+                    let (post_block, damage) = finish_condition_tick_with_received(
                         &current_type,
                         &attributed,
                         adjusted,
                         now_us,
                         Some(received),
                     )?;
+                    let player_post_block_damage = if player_attacker { post_block } else { 0 };
                     // Source combatBlockHit heals before residual damage; each
                     // real tick caps independently, and lethal never resurrects.
                     let healing = if let Some(tag) = soulpit {
@@ -432,6 +575,33 @@ impl ChannelRuntimeV1 {
                     } else {
                         damage
                     };
+                    let damage = if herald_immune { 0 } else { damage };
+                    let damage = if minimum_health > 0 {
+                        damage.min(health_after.saturating_sub(minimum_health).max(0))
+                    } else {
+                        damage
+                    };
+                    let damage = if let Some(forms) = &mut activity_boss_forms {
+                        forms.limit_damage(health_after, damage, now_us / 1_000)
+                    } else {
+                        damage
+                    };
+                    if settle_moonsnow_periodic_damage(&mut moonsnow, &mut health_after, damage) {
+                        continue;
+                    }
+                    if let Some(rebirth) = &mut encounter_rebirth
+                        && let Some(healed) = rebirth.intercept(
+                            &self.carrier,
+                            &self.continuity,
+                            health_after,
+                            before.maximum_health,
+                            damage,
+                            now_us / 1000,
+                        )?
+                    {
+                        health_after = healed;
+                        continue;
+                    }
                     let applied = damage.min(health_after).max(0);
                     had_damage |= applied > 0;
                     if applied > 0 {
@@ -444,7 +614,7 @@ impl ChannelRuntimeV1 {
                             ),
                         );
                     }
-                    self.record_periodic_contributor(
+                    let player = self.record_periodic_contributor(
                         &mut contributors_after,
                         tick,
                         applied as u64,
@@ -453,10 +623,12 @@ impl ChannelRuntimeV1 {
                     )?;
                     if let TickKind::Damage { element, .. } = tick.kind {
                         impacts.push(CreaturePeriodicImpact {
+                            tick_index,
                             source: tick.provenance.source,
                             element: Some(element),
                             damage: u64::try_from(applied).unwrap_or(0),
                             healing: u64::try_from(healed).unwrap_or(0),
+                            player_post_block_damage,
                         });
                     }
                     health_after = health_after
@@ -469,6 +641,7 @@ impl ChannelRuntimeV1 {
                         oteryn_gameplay_domain::domain::carrier_values::CarrierError::DamageOverflow,
                     )?;
                     if health_after == 0 {
+                        lethal_periodic_player = player;
                         after.conditions.clear_on_death();
                         break;
                     }
@@ -501,6 +674,28 @@ impl ChannelRuntimeV1 {
                     } else {
                         damage
                     };
+                    let damage = if herald_immune { 0 } else { damage };
+                    let damage = if let Some(forms) = &mut activity_boss_forms {
+                        forms.limit_damage(health_after, damage, now_us / 1_000)
+                    } else {
+                        damage
+                    };
+                    if settle_moonsnow_periodic_damage(&mut moonsnow, &mut health_after, damage) {
+                        continue;
+                    }
+                    if let Some(rebirth) = &mut encounter_rebirth
+                        && let Some(healed) = rebirth.intercept(
+                            &self.carrier,
+                            &self.continuity,
+                            health_after,
+                            before.maximum_health,
+                            damage,
+                            now_us / 1000,
+                        )?
+                    {
+                        health_after = healed;
+                        continue;
+                    }
                     had_damage |= damage > 0;
                     if damage > 0 {
                         after.conditions.remove_type(
@@ -512,7 +707,7 @@ impl ChannelRuntimeV1 {
                             ),
                         );
                     }
-                    self.record_periodic_contributor(
+                    let player = self.record_periodic_contributor(
                         &mut contributors_after,
                         tick,
                         damage.min(health_after).max(0) as u64,
@@ -520,10 +715,12 @@ impl ChannelRuntimeV1 {
                         now_us,
                     )?;
                     impacts.push(CreaturePeriodicImpact {
+                        tick_index,
                         source: tick.provenance.source,
                         element: None,
                         damage: u64::try_from(damage.min(health_after).max(0)).unwrap_or(0),
                         healing: 0,
+                        player_post_block_damage: 0,
                     });
                     health_after = health_after
                         .checked_sub(damage)
@@ -535,6 +732,7 @@ impl ChannelRuntimeV1 {
                         oteryn_gameplay_domain::domain::carrier_values::CarrierError::DamageOverflow,
                     )?;
                     if health_after == 0 {
+                        lethal_periodic_player = player;
                         after.conditions.clear_on_death();
                         break;
                     }
@@ -676,9 +874,10 @@ impl ChannelRuntimeV1 {
                 Some(now_us / 1000),
                 true,
             )?;
-            let Some(Slot::CreatureOccupied { committed, .. }) = successor else {
+            let Some(Slot::CreatureOccupied { mut committed, .. }) = successor else {
                 return Err(CarrierError::PlanConflict);
             };
+            committed.lethal_periodic_player = lethal_periodic_player;
             Some(committed)
         } else {
             None
@@ -709,6 +908,7 @@ impl ChannelRuntimeV1 {
             damage_contributors,
             impacts,
             health_events,
+            activity_boss_forms,
             before,
             original_slot,
             after,
@@ -717,6 +917,8 @@ impl ChannelRuntimeV1 {
             stamp,
             ticks,
             next_ordinal,
+            encounter_rebirth,
+            moonsnow,
             lethal_committed,
             native_death,
         })
@@ -728,26 +930,27 @@ impl ChannelRuntimeV1 {
         damage: u64,
         ordinal: u64,
         now_us: u64,
-    ) -> Result<(), CarrierError> {
+    ) -> Result<Option<PeriodicDamageAttribution>, CarrierError> {
         if damage == 0 {
-            return Ok(());
+            return Ok(None);
         }
+        let last_damage_at_ms = Some(now_us / 1000);
         let identity = if let Some(lineage) = &tick.provenance.lineage {
+            let actor = tick.provenance.source.ok_or(CarrierError::PlanConflict)?;
             if lineage.source_content_digest != self.content_pin().server_artifact_digest()
-                || tick.provenance.source.is_none_or(|source| {
-                    lineage.source_actor_placement != source.placement_identity()
-                        || lineage.source_scope_generation != source.scope_generation().get()
-                })
+                || lineage.source_actor_placement != actor.placement_identity()
+                || lineage.source_scope_generation != actor.scope_generation().get()
             {
                 return Err(CarrierError::PlanConflict);
             }
-            Some((
-                CharacterId::decode(&lineage.source_character)
+            Some(PeriodicDamageAttribution {
+                character: CharacterId::decode(&lineage.source_character)
                     .map_err(|_| CarrierError::PlanConflict)?,
-                lineage.source_lease_generation,
-                GameSessionId::decode(&lineage.source_session)
+                lease_generation: lineage.source_lease_generation,
+                session: GameSessionId::decode(&lineage.source_session)
                     .map_err(|_| CarrierError::PlanConflict)?,
-            ))
+                actor,
+            })
         } else if let Some(source) = tick.provenance.source {
             let master = self
                 .companion_snapshot_including_dead(source)
@@ -767,22 +970,33 @@ impl ChannelRuntimeV1 {
                 }
             });
             player.and_then(|(actor, session)| {
-                self.bound_attacker_lease(actor, session)
-                    .ok()
-                    .map(|lease| (lease.character_id(), lease.generation(), session))
+                self.bound_attacker_lease(actor, session).ok().map(|lease| {
+                    PeriodicDamageAttribution {
+                        character: lease.character_id(),
+                        lease_generation: lease.generation(),
+                        session,
+                        actor,
+                    }
+                })
             })
         } else {
             None
         };
-        if let Some((character, lease, session)) = identity {
+        if let Some(PeriodicDamageAttribution {
+            character,
+            lease_generation: lease,
+            session,
+            ..
+        }) = identity
+        {
             let mark = match contributors.high_water(character) {
                 Some(mark) if mark.0 > lease || (mark.0 == lease && mark.1 != session) => None,
                 Some(mark) if mark.0 == lease && mark.1 == session => Some(mark),
                 _ => Some((lease, session, 0, 0)),
             };
-            contributors.record(character, damage, ordinal, mark, Some(now_us / 1000));
+            contributors.record(character, damage, ordinal, mark, last_damage_at_ms);
         }
-        Ok(())
+        Ok(identity)
     }
 
     /// One real slot mutation installs consumed store state and physical HP.
@@ -841,6 +1055,9 @@ impl ChannelRuntimeV1 {
         committed.next_ordinal = prepared.next_ordinal;
         *damage_contributors = prepared.damage_contributors;
         *health = prepared.health_after;
+        spell_combat.encounter_rebirth = prepared.encounter_rebirth;
+        spell_combat.moonsnow = prepared.moonsnow;
+        spell_combat.activity_boss_forms = prepared.activity_boss_forms;
         committed.conditions = prepared.conditions_after;
         if prepared.health_after == 0 {
             committed.conditions.die();
@@ -859,6 +1076,24 @@ impl ChannelRuntimeV1 {
             health_after: prepared.health_after,
             ticks: prepared.ticks,
         })
+    }
+}
+
+/// The armed Magnolia's first lethal DoT or agony tick revives it like a
+/// direct hit (Crystal the_moonsnow_magnolia_mechanics.lua:31-78); while the
+/// ice burst is owed every tick is cancelled.
+fn settle_moonsnow_periodic_damage(
+    revival: &mut super::moonsnow::Revival,
+    health: &mut i64,
+    damage: i64,
+) -> bool {
+    match revival.cancel_damage(damage >= *health, *health) {
+        Some((stage, restored)) => {
+            *revival = stage;
+            *health = restored;
+            true
+        }
+        None => false,
     }
 }
 
@@ -887,6 +1122,7 @@ fn finish_unattributed_condition_tick(
     now_us: u64,
 ) -> Result<i64, CarrierError> {
     finish_condition_tick_with_received(target, tick, amount, now_us, None)
+        .map(|(_, damage)| damage)
 }
 fn finish_condition_tick_with_received(
     target: &CompanionSnapshot,
@@ -894,7 +1130,7 @@ fn finish_condition_tick_with_received(
     amount: u32,
     now_us: u64,
     received_override: Option<u32>,
-) -> Result<i64, CarrierError> {
+) -> Result<(i64, i64), CarrierError> {
     use oteryn_gameplay_domain::domain::condition::{ConditionValues, ConflictKey};
     if tick.provenance.source.is_some() || tick.provenance.lineage.is_some() {
         return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
@@ -905,7 +1141,7 @@ fn finish_condition_tick_with_received(
     let key = periodic_element_key(element);
     let policy = &target.state.policy;
     if !policy.flags.attackable || policy.damage_immunities.iter().any(|v| v == key) {
-        return Ok(0);
+        return Ok((0, 0));
     }
     let mut value = i64::from(amount);
     let mut received_percent = 100;
@@ -952,10 +1188,11 @@ fn finish_condition_tick_with_received(
         }
         value = (result as i64).max(0);
     }
+    let post_block = value.max(0);
     // Canary combatChangeHealth applies the received buff again after
     // combatBlockHit; ORIGIN_CONDITION is retained through both calls.
     value = (value as f64 * f64::from(received_percent) / 100.0).trunc() as i64;
-    Ok(value.max(0))
+    Ok((post_block, value.max(0)))
 }
 
 #[cfg(test)]
@@ -1548,6 +1785,7 @@ mod tests {
                 assert_eq!(receipt.health_after, 73);
                 assert_eq!(receipt.impacts.len(), 1);
                 assert_eq!(receipt.impacts[0].damage, 0);
+                assert_eq!(receipt.impacts[0].tick_index, 0);
                 assert!(
                     runtime
                         .actor_conditions(creature, None)
@@ -1571,6 +1809,50 @@ mod tests {
             let lethal = death.committed_lethal_receipt(creature).unwrap();
             death.project_committed_lethal(lethal).unwrap();
         }
+    }
+
+    #[test]
+    fn empty_periodic_turns_preserve_work_stamps_and_the_census_marks_clock_regression() {
+        let (mut runtime, owner, session) = owner();
+        let creature = runtime
+            .create_companion(
+                owner,
+                session,
+                "rat",
+                MovementLocalPosition {
+                    x: 1,
+                    y: 0,
+                    floor: 0,
+                },
+                None,
+                None,
+                0,
+            )
+            .unwrap();
+        assert!(!runtime.has_creature_periodic_state(creature));
+        let census = runtime.creature_periodic_census(100);
+        assert_eq!(census.len(), 1, "the player is no creature");
+        assert_eq!(census[0].actor, creature);
+        assert!(!census[0].periodic && census[0].accepts_time);
+        let untouched = runtime.companion_snapshot(creature).unwrap();
+        let before = runtime.issue_owner_work().unwrap();
+        runtime.pass_empty_creature_periodic_turns(3).unwrap();
+        assert_eq!(
+            runtime.issue_owner_work().unwrap().ordinal().get(),
+            before.ordinal().get() + 4
+        );
+        assert_eq!(runtime.companion_snapshot(creature).unwrap(), untouched);
+        // A field turn at 100 moves the creature's own clock; 99 is then in its past.
+        runtime
+            .apply_creature_periodic_turn_with_sources(
+                creature,
+                100,
+                TickFacts::default(),
+                &mut |_, _, _| Ok(None),
+            )
+            .unwrap();
+        assert!(!runtime.creature_periodic_census(99)[0].accepts_time);
+        assert!(runtime.creature_periodic_census(100)[0].accepts_time);
     }
 
     #[test]
@@ -1622,6 +1904,8 @@ mod tests {
         runtime
             .commit_creature_field_entry(creature, 0, Some(&field))
             .unwrap();
+        assert!(runtime.has_creature_periodic_state(creature));
+        assert!(runtime.creature_periodic_census(0)[0].periodic);
         let original = runtime.companion_snapshot(creature).unwrap();
         let source = field.source.take();
         let lineage = field.lineage.take();
@@ -1695,6 +1979,51 @@ mod tests {
                 .unwrap();
             assert_eq!(runtime.companion_snapshot(creature).unwrap(), current);
         }
+    }
+
+    #[test]
+    fn armed_magnolia_revives_on_first_lethal_periodic_tick_and_dies_after_its_burst() {
+        let mut magnolia = policy("rat");
+        magnolia.maximum_health = 60_000;
+        let (mut runtime, owner, session) = owner_with(magnolia);
+        let creature = runtime
+            .create_companion(
+                owner,
+                session,
+                "rat",
+                MovementLocalPosition {
+                    x: 1,
+                    y: 0,
+                    floor: 0,
+                },
+                None,
+                None,
+                0,
+            )
+            .unwrap();
+        let index = runtime
+            .carrier
+            .validate_ref(&runtime.continuity, creature.0)
+            .unwrap();
+        let Slot::CreatureOccupied { spell_combat, .. } = &mut runtime.carrier.slots[index] else {
+            unreachable!()
+        };
+        spell_combat.moonsnow = super::super::moonsnow::Revival::FirstLife;
+        install_dot(&mut runtime, creature, 100_000, 3);
+        let tick = |runtime: &mut ChannelRuntimeV1, at_us| {
+            let prepared = runtime
+                .stage_creature_periodic_turn(creature, at_us, TickFacts::default())
+                .unwrap();
+            runtime.commit_creature_periodic_turn(prepared).unwrap()
+        };
+        let revived = tick(&mut runtime, 1_000_000);
+        assert_eq!(revived.health_after, super::super::moonsnow::REVIVED_HEALTH);
+        assert!(runtime.moonsnow_revival_due(creature));
+        let owed = tick(&mut runtime, 2_000_000);
+        assert_eq!(owed.health_after, super::super::moonsnow::REVIVED_HEALTH);
+        runtime.finish_moonsnow_revival(creature);
+        let lethal = tick(&mut runtime, 3_000_000);
+        assert_eq!(lethal.health_after, 0);
     }
 
     #[test]

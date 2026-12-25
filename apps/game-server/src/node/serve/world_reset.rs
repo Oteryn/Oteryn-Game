@@ -1,5 +1,6 @@
 //! Running-node planned reset composition. A failed probe cannot authorize a drain.
 use super::*;
+use crate::durability::world_reset::BundleHouseCatalogue;
 use crate::gameplay_transport::gameplay_drain::GameplayDrain;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -97,47 +98,81 @@ pub(super) fn classify_exit(
     if state.requested.load(Ordering::Acquire) {
         return Err(BootError::Readiness("World reset drain"));
     }
-    if error.is_some() {
-        return Err(BootError::Serve);
+    if let Some(error) = error {
+        return Err(BootError::GameplayServe(error));
     }
     Ok(())
 }
 
-pub(super) async fn recover_retiring(
+/// The reset and the Channel read these documents through lookups that admit nothing from an
+/// invalid one, so the boot refuses it before the first of them runs.
+pub(super) fn check_schedules() -> Result<(), boot_report::Refusal> {
+    use boot_report::Refusal;
+    oteryn_gameplay_foundation::scheduled_events::check()
+        .map_err(|error| Refusal::content("event schedule", format_args!("{error:?}")))?;
+    oteryn_gameplay_world_change::owner::timed_hatch::check()
+        .map_err(|error| Refusal::content("timed world changes", error))
+}
+
+pub(crate) async fn recover_retiring(
     root: &DurabilityRoot,
-    material: &Material,
+    config: &NodeConfig,
+    world: WorldId,
     authority: &ReconciledCharacterAuthority<'_, '_>,
     node: &NodeIncarnationProof,
+    bundle: Option<&crate::map::boot::CheckedBundle>,
 ) -> Result<u64, BootError> {
     let retiring = with_retries(
         root,
         (Step::ResetRecord, BootErrorKind::ReadinessFailed),
-        material.config.boot_pass_deadline(),
+        config.boot_pass_deadline(),
         boot_step_retryable,
         root_busy,
-        || root.retiring_world_reset(material.world),
+        || root.retiring_world_reset(world),
     )
     .await
     .map_err(|_| BootError::Readiness("World reset record"))?;
+    // The boot check ran before registration; a reset can have been published since.
+    world_cutover::check_epoch(root, config, world, bundle).await?;
     if let Some(reset) = retiring {
-        // A full bundle still has Unknown House metadata (D1246). Never use
-        // the entry-room proof to authorize retirement of a bundle World.
-        if material.config.world_bundle.is_some() {
-            return Err(BootError::Readiness("World reset House qualification"));
-        }
-        let source_manifest = std::env::var_os("OTERYN_NATIVE_GAMEPLAY_MANIFEST");
-        let target_manifest = std::env::var_os("OTERYN_WORLD_RESET_TARGET_MANIFEST")
-            .or_else(|| source_manifest.clone());
-        let source = qualify_room(material.world, source_manifest.as_deref())?;
-        let target = qualify_room(material.world, target_manifest.as_deref())?;
+        let bundle_houses = match (config.world_bundle.is_some(), bundle) {
+            (true, Some(checked)) => {
+                let (bytes, digest) = checked.encoded_bundle();
+                Some(
+                    BundleHouseCatalogue::decode(bytes, digest)
+                        .map_err(|_| BootError::Readiness("World reset House qualification"))?,
+                )
+            }
+            (false, None) => None,
+            _ => return Err(BootError::Readiness("World reset House qualification")),
+        };
+        let target = qualify_room(world, world_cutover::native_manifest(true).as_deref())?;
+        // The epoch row is the replaced content of a bundle World.
+        let source = match bundle_houses {
+            Some(_) => None,
+            None => Some(qualify_room(
+                world,
+                world_cutover::native_manifest(false).as_deref(),
+            )?),
+        };
+        // Activation rechecks every held House of the World.
+        let _boot = root.boot_pass_deadline(config.boot_pass_deadline());
         let started = std::time::Instant::now();
-        let wait_until = tokio::time::Instant::now()
-            + Duration::from_millis(material.config.scope.assignment_wait_ms);
+        let wait_until =
+            tokio::time::Instant::now() + Duration::from_millis(config.scope.assignment_wait_ms);
         loop {
-            match root
-                .finish_world_reset(authority, node, &reset, &source, &target)
-                .await
-            {
+            let finished = match (&bundle_houses, &source) {
+                (Some(catalogue), _) => {
+                    root.finish_bundle_world_reset(authority, node, &reset, &target, catalogue)
+                        .await
+                }
+                (None, Some(source)) => {
+                    root.finish_world_reset(authority, node, &reset, source, &target)
+                        .await
+                }
+                (None, None) => return Err(BootError::Readiness("World reset completion")),
+            };
+            match finished {
                 Ok(Some(epoch)) => {
                     let elapsed_ms = started.elapsed().as_millis();
                     eprintln!(
@@ -161,13 +196,13 @@ pub(super) async fn recover_retiring(
         }
     }
     Ok(root
-        .active_world_event_epoch(material.world)
+        .active_world_event_epoch(world)
         .await
         .map_err(|_| BootError::Readiness("World reset active epoch"))?
         .unwrap_or(0))
 }
 
-fn qualify_room(
+pub(super) fn qualify_room(
     world: WorldId,
     manifest: Option<&std::ffi::OsStr>,
 ) -> Result<crate::content::QualifiedNativeEntryRoom, BootError> {

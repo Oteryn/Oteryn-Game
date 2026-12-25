@@ -237,7 +237,7 @@ impl BakPublicReset {
         }
         let slots = read.reset_slots()?;
         for (i, slot) in slots.iter().enumerate() {
-            let source = flames::FLAMES.get(i / 2)?;
+            let source = flames::flames().get(i / 2)?;
             let (position, before, after) = if i % 2 == 0 {
                 (source.flame, source.active, source.inactive)
             } else {
@@ -276,7 +276,7 @@ impl BakPublicReset {
         }
         let mut results = [0_u8; 168];
         for (i, slot) in self.slots.iter().enumerate() {
-            let source = flames::FLAMES.get(i / 2)?;
+            let source = flames::flames().get(i / 2)?;
             let (before, after) = if i % 2 == 0 {
                 (source.active, source.inactive)
             } else {
@@ -311,7 +311,7 @@ impl DurabilityRoot {
     ) -> Result<PreparedBakEssences> {
         let input = *input;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
             let mut tx=super::super::super::db::begin_semantic_transaction(holder,deadline).await?;
             let origin=input.prepared.origin.ok_or(DurabilityError::InvalidStoredState)?;
             assert_origin(&mut tx,&node,origin).await?;

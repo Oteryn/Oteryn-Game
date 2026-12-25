@@ -59,6 +59,9 @@ replay_suite() {
     replay_suite -p oteryn-client || status=1
     replay_suite -p oteryn-session || status=1
     replay_suite -p oteryn-dev-client || status=1
+    if grep -q '^SEAM_EVIDENCE e2e_all scenario=S19.full status=PASS ' "$RUN/node.log"; then
+        replay_suite -p oteryn-game-server e2e_s19_observer_typing_replay || status=1
+    fi
     python3 "$ROOT/tools/qualification/e2e_all/select_replays.py" --verify-passes \
         "$RUN"/oteryn-*.log || status=1
     exit "$status"

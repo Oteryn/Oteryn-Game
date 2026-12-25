@@ -21,10 +21,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Some(());
         }
-        let revision = self
-            .root
-            .read_current_character(self.character, character)
+        let revision = super::AdmissionRetryBudget::for_root(&destination, self.root)
+            .retry_command_guard(async || {
+                match self
+                    .root
+                    .read_current_character(self.character, character)
+                    .await
+                {
+                    Err(
+                        crate::durability::character_authority::CharacterAuthorityError::Unavailable(
+                            error,
+                        ),
+                    ) => Err(error),
+                    current => Ok(current),
+                }
+            })
             .await
+            .ok()?
             .ok()?
             .revision;
         self.states
@@ -111,6 +124,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         if self.has_pending_paid_quest_callback(session)
             || self.states.dawnport_departures.held(session)
+            || self.states.guild_stone_moves.held(session)
             || self
                 .states
                 .npc_conversations
@@ -361,15 +375,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Some(Saved::of(&placed.record)),
             fence.expected_character_revision,
         );
+        self.states.last_positions.played_as(session, &fence);
     }
     /// §3.3: the durable position of a new runtime actor, read under `fence` before the
     /// first-entry owner step: a pending respawn (step 1), else the last position (steps 3 and
     /// 4). `Err` for a failed read (a storage or fence error): the actor is left unpositioned
     /// and the admission is not playable.
+    #[cfg(test)]
     pub(super) async fn read_admission_position(
         &self,
         fence: CurrentCharacterGameplayFence,
     ) -> Result<AdmissionPosition, ()> {
+        self.read_login_position(fence)
+            .await
+            .map(|read| admission_position(&read))
+    }
+
+    /// The position facts of one login in one snapshot, after the bed regeneration is settled.
+    pub(super) async fn read_login_position(
+        &self,
+        fence: CurrentCharacterGameplayFence,
+    ) -> Result<LoginPosition, ()> {
         if let Some(coordinator) = self.premium_coordinator {
             // First entry has not registered its session's Premium account yet.
             // Settle deployment delivery before borrowing the bed transaction's
@@ -384,36 +410,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .settle_bed_regen(self.character, self.holder, fence, premium)
             .await
             .map_err(|_| ())?;
-        match self
-            .root
-            .pending_respawn(self.character, self.holder, fence)
+        self.root
+            .read_login_position(self.character, self.holder, fence)
             .await
-        {
-            Ok(Some(pending)) => return Ok(AdmissionPosition::Respawn(pending)),
-            Ok(None) => {}
-            Err(error) => {
-                operator_event(&format!("pending_respawn_read_failed reason={error}"));
-                return Err(());
-            }
-        }
-        match self
-            .root
-            .read_character_last_position(self.character, self.holder, fence)
-            .await
-        {
-            Ok(Some(stored)) => Ok(AdmissionPosition::Stored(stored)),
-            Ok(None) => Ok(AdmissionPosition::FirstLogin),
-            Err(error) => {
+            .map_err(|error| {
                 operator_event(&format!("last_position_read_failed reason={error}"));
-                Err(())
-            }
-        }
+            })
     }
 
     /// §3.3 in the first-entry owner step, under the Channel-owner lock the caller holds:
     /// initialize `actor` and place it at the cell `decided` selects
     /// ([`initialize_first_entry_at`]), so every owner that reads its position after this step
     /// sees the placed cell.
+    #[cfg(test)]
     pub(super) async fn initialize_admitted_position(
         &self,
         runtime: &mut ChannelRuntimeV1,
@@ -421,45 +430,96 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         decided: &AdmissionPosition,
     ) -> Result<FirstEntryPosition, CarrierError> {
-        let pin = runtime.content_pin();
-        let pinned_digest = pin.server_artifact_digest();
-        let frame_digest = pin.frame_binding_digest();
+        self.initialize_admitted_position_from(runtime, actor, session, decided, None)
+            .await
+    }
+
+    /// [`Self::initialize_admitted_position`] for a stored row that may have been saved in
+    /// `left_house`. The House was asked first and did not take the Character back, so the row
+    /// leads to the House entrance (HOUSE-RUNTIME-0 §6.3), its fallback and then step 4.
+    pub(super) async fn initialize_admitted_position_from(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        decided: &AdmissionPosition,
+        left_house: Option<&HouseLastPosition>,
+    ) -> Result<FirstEntryPosition, CarrierError> {
+        let pinned_digest = runtime.content_pin().server_artifact_digest();
         let cells = self.movement_cells();
-        let predecessor = if matches!(decided, AdmissionPosition::Stored(stored)
-            if stored.record.world_id == self.world_id
-                && stored.record.coordinate_frame_digest != frame_digest)
-        {
-            let bundle_scope = self
-                .bundle_map()
-                .filter(|map| {
-                    map.overlay.channel_id() == Some(self.channel_id)
-                        && map.overlay.runtime_scope() == runtime.binding().runtime_scope()
-                })
-                .map(|_| cells.scope());
-            bundle_position_predecessor(pin, bundle_scope)
-        } else {
-            None
-        };
-        let input = first_entry_input(decided, self.world_id, frame_digest, predecessor, |cell| {
-            house_cell(cells, cell)
+        let input = first_entry_input(decided, self.world_id, |cell| {
+            saved_cell_refused(cells, cell)
         });
+        let left_house = left_house.filter(|_| matches!(decided, AdmissionPosition::Stored(_)));
+        let entrance = left_house.and_then(|left| self.house_entrance(left));
+        let input = if left_house.is_some() {
+            FirstEntryInput::Recorded(entrance)
+        } else {
+            input
+        };
         // A respawn's fallback is DEATH-2b's; a stored cell's fallback never lands on a house
         // tile either.
         let stored = matches!(decided, AdmissionPosition::Stored(_));
         let door = self.door.lock().await;
         let reserved = |cell| self.states.quest_callbacks.source_boss_reserves_position(cell);
         let entry_start_allowed = !reserved(runtime.respawn_position());
-        initialize_first_entry_at(runtime, actor, session, input, entry_start_allowed, |cell| {
-            !reserved(cell)
-                && respawn_cell_admissible(
-                    self.movement_cells().index(),
-                    self.movement_cells().scope(),
-                    self.world_id,
-                    pinned_digest,
-                    door.blocking_cells(),
-                    cell,
-                )
-                && !(stored && house_cell(self.movement_cells(), cell))
+        let walkable = |cell| {
+            respawn_cell_admissible(
+                self.movement_cells().index(),
+                self.movement_cells().scope(),
+                self.world_id,
+                pinned_digest,
+                door.blocking_cells(),
+                cell,
+            )
+        };
+        let entry =
+            initialize_first_entry_at(runtime, actor, session, input, entry_start_allowed, |cell| {
+                !reserved(cell)
+                    && walkable(cell)
+                    && !(stored && house_cell(self.movement_cells(), cell))
+            })?;
+        if let (AdmissionPosition::Stored(row), FirstEntryPosition::Initialized(placed)) =
+            (decided, &entry)
+        {
+            let saved = position_of(row.record.cell);
+            let placed = placed.position();
+            if (placed.x, placed.y, placed.floor) != (saved.x, saved.y, saved.floor) {
+                // The Character logs in somewhere else than they left: name the failed check.
+                operator_event(&format!(
+                    "stored_position_replaced selected={} house={} reserved={} walkable={}",
+                    matches!(input, FirstEntryInput::Recorded(_)),
+                    house_cell(cells, saved),
+                    reserved(saved),
+                    walkable(saved),
+                ));
+            }
+        }
+        if let (Some(left), FirstEntryPosition::Initialized(placed)) = (left_house, &entry) {
+            let placed = placed.position();
+            let at_entrance = entrance.is_some_and(|entrance| {
+                ChannelRuntimeV1::placement_fallback_cells(entrance).any(|cell| cell == placed)
+            });
+            if !at_entrance {
+                operator_event(&format!(
+                    "event=house_entrance_unavailable house={} known={}",
+                    left.house.house_key(),
+                    entrance.is_some(),
+                ));
+            }
+        }
+        Ok(entry)
+    }
+
+    /// The street tile a House puts a player out to, as its exit resolves it.
+    fn house_entrance(&self, left: &HouseLastPosition) -> Option<MovementLocalPosition> {
+        if self.bundle_map().is_none() {
+            return Some(position_of(left.origin));
+        }
+        super::house_query::entrance(left.house.house_key()).map(|entrance| MovementLocalPosition {
+            x: entrance.x,
+            y: entrance.y,
+            floor: entrance.floor,
         })
     }
 
@@ -488,6 +548,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             written,
             fence.expected_character_revision,
         );
+        self.states.last_positions.played_as(session, &fence);
         true
+    }
+}
+
+/// The first choice of the entry cell: the pending respawn, else the last position.
+pub(super) fn admission_position(read: &LoginPosition) -> AdmissionPosition {
+    match (&read.respawn, &read.last) {
+        (Some(pending), _) => AdmissionPosition::Respawn(pending.clone()),
+        (None, Some(stored)) => AdmissionPosition::Stored(*stored),
+        (None, None) => AdmissionPosition::FirstLogin,
     }
 }

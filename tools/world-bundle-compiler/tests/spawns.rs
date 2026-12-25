@@ -130,6 +130,7 @@ fn point(creature: &str, x: u16) -> SpawnPoint {
         direction: Direction::South,
         respawn_ms: 60_000,
         boss_policy: None,
+        owner: None,
     }
 }
 
@@ -254,6 +255,58 @@ fn points_are_admitted_dropped_or_routed_by_their_cell_and_creature() -> TestRes
     assert!(
         realize_spawns(&input(&regions, &palette, &unqualified), &Resolver).is_err(),
         "a boss without policy is invalid"
+    );
+    Ok(())
+}
+
+#[test]
+fn excluded_weighted_points_leave_admitted_world_spawns_fixed() -> TestResult {
+    let mut families = families();
+    let weighted = |name| SpawnPoint {
+        weight: std::num::NonZeroU32::new(3),
+        ..point(name, 1)
+    };
+    families.spawns.truncate(1);
+    families.spawns[0].points = vec![
+        point("rat", 1),
+        weighted("guard"),
+        point("bat", 1),
+        weighted("ghost"),
+    ];
+    let (regions, palette) = (regions()?, palette());
+    let compiled = compile(&input(&regions, &palette, &families), &Resolver)?;
+    let bundle = bundle::read(&compiled.bytes)?;
+    let admitted = &bundle.spawns.sources[0].points;
+    assert_eq!(admitted.len(), 2);
+    assert!(admitted.iter().all(|point| point.weight.is_none()));
+    assert_eq!(compiled.spawns.dropped.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn admitted_spawn_alternatives_default_an_omitted_weight_to_one() -> TestResult {
+    let mut families = families();
+    families.spawns.truncate(1);
+    families.spawns[0].points = vec![
+        point("rat", 1),
+        SpawnPoint {
+            weight: std::num::NonZeroU32::new(3),
+            ..point("bat", 1)
+        },
+    ];
+    let (regions, palette) = (regions()?, palette());
+    let compiled = compile(&input(&regions, &palette, &families), &Resolver)?;
+    let bundle = bundle::read(&compiled.bytes)?;
+    let [source] = bundle.spawns.sources.as_slice() else {
+        return Err("one weighted source".into());
+    };
+    assert_eq!(
+        source
+            .points
+            .iter()
+            .map(|point| point.weight.map(std::num::NonZeroU32::get))
+            .collect::<Vec<_>>(),
+        vec![Some(1), Some(3)]
     );
     Ok(())
 }
@@ -405,6 +458,85 @@ fn shard(points: usize, respawn_ms: u32) -> Vec<u8> {
     .into_bytes()
 }
 
+const COBRA_SCOUT: &str = "oteryn:creature.cobra_scout";
+
+fn cobra_scout_families() -> Result<Families, Error> {
+    let mut families = Families::default();
+    families.teleports.insert((5, 1, 7), (300, 40, 6));
+    families.add_creatures(
+        serde_json::json!({
+            "family": "Creature",
+            "records": [{
+                "definition": {"identity": {"key": COBRA_SCOUT}},
+                "authoring": {"profile": {
+                    "details": {
+                        "spawn_eligibility": {"period": "All"},
+                        "system_eligibility": {"reward_boss": false}
+                    },
+                    "encounters": [{
+                        "family": "Encounter",
+                        "key": "oteryn:encounter.cobra_bastion",
+                        "revision": "definition-r1"
+                    }]
+                }}
+            }]
+        })
+        .to_string()
+        .as_bytes(),
+    )?;
+    Ok(families)
+}
+
+#[test]
+fn spawn_placement_ownership_allows_world_spawn_for_encounter_creature() -> TestResult {
+    let mut families = cobra_scout_families()?;
+    let mut spawns: serde_json::Value = serde_json::from_slice(&shard(1, 60_000))?;
+    spawns["records"][0]["declaration"]["points"][0]["creature"] = COBRA_SCOUT.into();
+    spawns["records"][0]["declaration"]["points"][0]["owner"] = "World".into();
+    families.add_spawns(&serde_json::to_vec(&spawns)?)?;
+
+    let (regions, palette) = (regions()?, palette());
+    let compiled = compile(&input(&regions, &palette, &families), &Resolver)?;
+    let bundle = bundle::read(&compiled.bytes)?;
+    assert!(
+        compiled.spawns.dropped.is_empty(),
+        "{:?}",
+        compiled.spawns.dropped
+    );
+    assert_eq!(bundle.spawns.point_count(), 1);
+    let point = &bundle.spawns.sources[0].points[0];
+    assert_eq!(
+        bundle.spawns.creatures[point.creature as usize].key,
+        COBRA_SCOUT
+    );
+    assert_eq!((point.x, point.y, point.respawn_ms), (1, 1, 60_000));
+    Ok(())
+}
+
+#[test]
+fn spawn_placement_ownership_keeps_encounter_points_out_of_world_bundle() -> TestResult {
+    let mut families = cobra_scout_families()?;
+    let mut spawns: serde_json::Value = serde_json::from_slice(&shard(2, 60_000))?;
+    let points = &mut spawns["records"][0]["declaration"]["points"];
+    points[0]["creature"] = COBRA_SCOUT.into();
+    points[1]["creature"] = COBRA_SCOUT.into();
+    points[1]["cell"]["x"] = 8.into();
+    points[1]["owner"] = "Encounter".into();
+    spawns["records"][0]["declaration"]["points"][0]["owner"] = "World".into();
+    families.add_spawns(&serde_json::to_vec(&spawns)?)?;
+
+    let (regions, palette) = (regions()?, palette());
+    let compiled = compile(&input(&regions, &palette, &families), &Resolver)?;
+    let bundle = bundle::read(&compiled.bytes)?;
+    assert_eq!(bundle.spawns.point_count(), 1);
+    assert_eq!(bundle.spawns.sources[0].points[0].x, 1);
+    assert_eq!(compiled.spawns.dropped.len(), 1);
+    let dropped = &compiled.spawns.dropped[0];
+    assert_eq!(dropped.cell, (8, 1, 7));
+    assert_eq!(dropped.reason, SpawnReason::EncounterBound);
+    Ok(())
+}
+
 #[test]
 fn the_source_shard_checks_its_bounds_before_it_holds_anything() {
     let add = |points, ms| Families::default().add_spawns(&shard(points, ms));
@@ -538,8 +670,9 @@ fn boss_spawn_world_points_reach_bundle_at_fixed_cells() -> TestResult {
     }
     // Includes Shard of Corruption from world-monster.xml:190614–190616 and the
     // Crystal 201189f8 Gorga, Clavius, Adlerauge, and Michael the Stalwart points.
-    // Includes the fixed Renegade Orc at (33059, 31299, 7).
-    assert_eq!(checked, 49);
+    // Includes the fixed Renegade Orc at (33059, 31299, 7) and the seven
+    // Inquisition seal bosses.
+    assert_eq!(checked, 56);
     Ok(())
 }
 

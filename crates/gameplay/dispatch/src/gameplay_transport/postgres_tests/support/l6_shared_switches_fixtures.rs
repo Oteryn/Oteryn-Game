@@ -94,7 +94,7 @@ pub(super) async fn exercise(
     );
     assert_eq!(durable.active_count, 1);
     let mut wrong = request;
-    wrong.recipe = oteryn_gameplay_quests::quest::shared_switches::RECIPES
+    wrong.recipe = oteryn_gameplay_quests::quest::shared_switches::recipes()
         .iter()
         .find(|r| r.key != recipe)
         .ok_or("other source switch")?

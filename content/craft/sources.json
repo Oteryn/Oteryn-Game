@@ -262,6 +262,10 @@
       "fluid_container": false,
       "max_stack": 100
     },
+    "11466": {
+      "fluid_container": false,
+      "max_stack": 100
+    },
     "12557": {
       "fluid_container": false,
       "max_stack": 100
@@ -270,6 +274,10 @@
       "fluid_container": false,
       "max_stack": 100
     },
+    "12819": {
+      "fluid_container": false,
+      "max_stack": 1
+    },
     "133": {
       "fluid_container": false,
       "max_stack": 1
@@ -277,6 +285,22 @@
     "13992": {
       "fluid_container": false,
       "max_stack": 100
+    },
+    "20053": {
+      "fluid_container": false,
+      "max_stack": 1
+    },
+    "20054": {
+      "fluid_container": false,
+      "max_stack": 1
+    },
+    "20169": {
+      "fluid_container": false,
+      "max_stack": 1
+    },
+    "20170": {
+      "fluid_container": false,
+      "max_stack": 1
     },
     "22008": {
       "fluid_container": false,
@@ -558,6 +582,13 @@
       "revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
       "sha256": "7b27be26885114b198221feeaf6cf86d6cb236fb49a9105233497322d8ca602e"
     },
+    "cookie_tray_baking": {
+      "lines": 73,
+      "path": "data-global/scripts/actions/other/baking.lua",
+      "repository": "zimbadev/crystalserver",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "sha256": "d777b7ca7bfa08f2ebb89bfd4d22e52f9df8c2b2e4e6c6e0472755d7a3604883"
+    },
     "digging": {
       "lines": 1182,
       "path": "data-otservbr-global/scripts/lib/register_actions.lua",
@@ -586,6 +617,20 @@
       "revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
       "sha256": "a3113874cb38e9325d7a2a1c056dd305242baa2267ffe5c252446d4e2da4f534"
     },
+    "roshamuul_mixture": {
+      "lines": 21,
+      "path": "data-global/scripts/quests/roshamuul_quest/actions_mixture.lua",
+      "repository": "zimbadev/crystalserver",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "sha256": "71951cd4e67cf0ceedbe90dc218d6159eaefc59d374b0265bfdee40af951edc2"
+    },
+    "roshamuul_mortar": {
+      "lines": 15,
+      "path": "data-global/scripts/quests/roshamuul_quest/actions_mortar.lua",
+      "repository": "zimbadev/crystalserver",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "sha256": "06df8b396370395c7d52cee142d85a117fdfebafbed50cf2c1f84c89b6fe237c"
+    },
     "shovel": {
       "lines": 8,
       "path": "data/scripts/actions/tools/shovel.lua",
@@ -606,6 +651,13 @@
       "repository": "opentibiabr/canary",
       "revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
       "sha256": "f3ffe07cf0538c6a072cc0145e340ea9bf1a74a83601e3e7c42c6a90d03f13e4"
+    },
+    "thornfire_medusa_oil": {
+      "lines": 76,
+      "path": "data-global/scripts/quests/the_cursed_crystal/actions_MedusaOil.lua",
+      "repository": "zimbadev/crystalserver",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "sha256": "802b9f599c96f18742b57f43b00f78998328f4d5f81bd8793fb92ed20827d3f3"
     }
   }
 }

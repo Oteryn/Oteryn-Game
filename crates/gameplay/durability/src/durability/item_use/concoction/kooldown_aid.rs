@@ -67,7 +67,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemUseError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -81,6 +82,12 @@ impl DurabilityRoot {
                             }
                             Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
                         }
+                    } else {
+                        crate::durability::db::lock_session_writers(
+                            &mut tx,
+                            command.game_session_id(),
+                        )
+                        .await?;
                     }
                     let result = read_receipt(&mut tx, fence, command, &wire).await;
                     if let Err(ItemUseError::Unavailable(error)) = result {
@@ -115,7 +122,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| ItemUseError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;

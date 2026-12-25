@@ -22,7 +22,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn().await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -33,8 +33,8 @@ impl DurabilityRoot {
                     ).await? {
                         return Err(DurabilityError::Unavailable);
                     }
-                    let (changed, operation): (bool, Option<String>) = sqlx::query_as(
-                        "SELECT * FROM game_house_rent_tick(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4)",
+                    let (changed, operation, cancelled_operation): (bool, Option<String>, Option<String>) = sqlx::query_as(
+                        "SELECT r.changed,r.operation,to_jsonb(r)->>'cancelled_operation' FROM game_house_rent_tick(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4) r",
                     )
                     .bind(world_id.as_bytes().as_slice())
                     .bind(node.fact().node_id().as_bytes().as_slice())
@@ -42,9 +42,9 @@ impl DurabilityRoot {
                     .bind(node.sql_possession_secret())
                     .fetch_one(&mut *tx)
                     .await?;
-                    if let Some(operation) = operation {
+                    for operation in [cancelled_operation, operation].iter().flatten() {
                         super::house_disposition::write_disposition_audit(
-                            &mut tx, &node, scope, generation, &operation,
+                            &mut tx, &node, scope, generation, operation,
                         ).await?;
                     }
                     commit_semantic_transaction(tx, deadline).await?;

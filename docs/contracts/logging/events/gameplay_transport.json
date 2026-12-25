@@ -18,10 +18,24 @@
         "outcome",
         "attempts",
         "elapsed_ms",
-        "phase"
+        "phase",
+        "waiter",
+        "caller",
+        "held_ms"
       ],
       "codes": [],
       "note": "First-entry retry decision and pre-snapshot callback phase completion. Outcome is phase-local playable, unplayable or retries_exhausted; attempts counts actual first-entry calls (one for each callback phase); elapsed_ms covers the retry loop or named callback phase. Phase identifies the last first-entry participant or callback phase. Connection trace when available; no player identity or raw errors."
+    },
+    {
+      "event": "admission_equipment_effects_wait",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "stage",
+        "kind"
+      ],
+      "codes": [],
+      "note": "S7-1 port: first admission met a busy durability holder while publishing equipment effects and waits within its admission budget. Logged once per admission; stage names the read, kind is holder_busy. No player identity."
     },
     {
       "event": "appearance_companion_unavailable",
@@ -64,7 +78,18 @@
         "generation"
       ],
       "codes": [],
-      "note": "GCOREFIX A: one census entity skipped during appearance observation instead of failing the live connection; class is visibility, reason is entity_left_census or companion_snapshot_unavailable. Identity and generation are the opaque wire entity reference (hex), not an account or character name."
+      "note": "GCOREFIX A: one census entity skipped during appearance observation instead of failing the live connection; class is visibility, reason is entity_left_census, player_hidden, peer_appearance_unavailable, companion_snapshot_unavailable or object_look_unpinned. Identity and generation are the opaque wire entity reference (hex), not an account or character name."
+    },
+    {
+      "event": "appearance_refresh_slow",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "count",
+        "limit"
+      ],
+      "codes": [],
+      "note": "A periodic appearance refresh ran out of its window with a late read, so the last sent view stays. Count is the number in a row; at the limit the session ends as for a lost read. No player identity."
     },
     {
       "event": "arena_portal_gate_busy",
@@ -85,6 +110,33 @@
       "note": "Seeded from current server code."
     },
     {
+      "event": "attack_target_resolution",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "action",
+        "command_id",
+        "reason",
+        "target_generation",
+        "target_identity"
+      ],
+      "codes": [],
+      "note": "Typed attack target refusal or loss. Clear uses the command that selected the target; refusal uses the incoming command. The target reference is opaque."
+    },
+    {
+      "event": "auto_attack_swing_skipped",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "attacker",
+        "command_id",
+        "target",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A due held attack deferred or cleared in the Channel combat owner."
+    },
+    {
       "event": "bloodjaw_target_refused",
       "level": "warn",
       "span": false,
@@ -93,6 +145,18 @@
       ],
       "codes": [],
       "note": "Merged quest mechanics owner refusal; pending obligations are retained."
+    },
+    {
+      "event": "boss_activity_refused",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "phase",
+        "error",
+        "command_id"
+      ],
+      "codes": [],
+      "note": "S7-1 port: a boss activity command was refused after a durability or catalogue error. Phase is participant_entry, primal_catalogue or rotten_blood_catalogue; error is the typed error debug form; command_id correlates the refusal. No player identity."
     },
     {
       "event": "boss_activity_unavailable",
@@ -106,6 +170,152 @@
       "note": "#3547: boss activity command ended without a reply; stage names the closed exit site. Native handoff failures also include a fixed cause token. No player identifiers, payloads or raw errors."
     },
     {
+      "event": "c12_base_damage",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "command",
+        "target",
+        "generation",
+        "before",
+        "after",
+        "critical",
+        "element",
+        "committed",
+        "committed_hits",
+        "augment_bps",
+        "armor_blocked"
+      ],
+      "codes": [],
+      "note": "Qualification evidence for a committed spell hit; element is the element of the hit."
+    },
+    {
+      "event": "channel_background_save",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "state"
+      ],
+      "codes": [],
+      "note": "Once when a Channel starts to serve: state is on or off, as [database] background_save says."
+    },
+    {
+      "event": "channel_play_dropped",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "characters",
+        "entries",
+        "kinds",
+        "reason"
+      ],
+      "codes": [],
+      "note": "Unsaved play that PostgreSQL refused for good was taken back: counts only, kinds as kind:count, and reason malformed, session_ended, context_changed, values_changed, respawn_pending, item_changed or database. The sessions that depend on it are closed. No player identity."
+    },
+    {
+      "event": "channel_save_blocked",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "unsaved"
+      ],
+      "codes": [],
+      "note": "Nothing was sent: another writer kept one Character's revision slot for a whole attempt. Now and then is one slow writer; again and again is a caller that waits for the list while it holds the slot. Unsaved counts the waiting entries."
+    },
+    {
+      "event": "channel_save_failing",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "unsaved"
+      ],
+      "codes": [],
+      "note": "The first failed save of a row of failures. The same entries are sent again until channel_save_resumed; unsaved counts them."
+    },
+    {
+      "event": "channel_save_incomplete",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "unsaved"
+      ],
+      "codes": [],
+      "note": "The Channel stopped before its list was saved in the stop time; unsaved entries are lost."
+    },
+    {
+      "event": "channel_save_positions_late",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "Collecting the positions for a save took too long; the save goes on without the rest and the next one collects them."
+    },
+    {
+      "event": "channel_save_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "unsaved"
+      ],
+      "codes": [],
+      "note": "A save was refused and is tried again in smaller parts to find the refused entry; unsaved counts the waiting entries."
+    },
+    {
+      "event": "channel_save_resumed",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "The first save that worked after channel_save_failing."
+    },
+    {
+      "event": "channel_save_right_lost",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "Another owner has the Channel's scope: this process may not write its list any more, and its sessions are closed."
+    },
+    {
+      "event": "channel_save_training_late",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "Collecting tries, mana and hunting stamina for a save took too long; the save goes on without the rest and the next one collects them."
+    },
+    {
+      "event": "channel_saves",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "saves",
+        "entries",
+        "slowest_ms"
+      ],
+      "codes": [],
+      "note": "Summary of the ordinary background saves of one Channel since the last line: number of saves, entries in them and the slowest one."
+    },
+    {
+      "event": "channel_session_closed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "The Channel's list closes a connection: Over, its unsaved play was taken back and must be loaded again; HeldTooLong, the database was away too long; LostRight, another owner has the scope. No player identity."
+    },
+    {
+      "event": "channel_session_release_deferred",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "The release after channel_session_closed did not finish; the end of the session's grace releases it."
+    },
+    {
       "event": "charm_guard_recovered",
       "level": "warn",
       "span": false,
@@ -117,6 +327,68 @@
       ],
       "codes": [],
       "note": "Bestiary or Charm command input guard recovered within its existing budget. Session is the connection trace. Stage is house_transfer_input or activity_transfer_input. Error is the first transient durability error kind and attempts counts all attempts through recovery."
+    },
+    {
+      "event": "chat_console_levels_refused",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "error"
+      ],
+      "codes": [],
+      "note": "The level lookup of the chat console met an error other than a busy holder, which parks the command. Error is the typed authority error."
+    },
+    {
+      "event": "coin_transfer_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "cause"
+      ],
+      "codes": [],
+      "note": "A coin gift command got no reply. stage names the fixed step: coin_owner, account, detail, balance_amount, gift_review, gift_confirm, confirmed_detail or reply_encode. cause is a closed durability failure kind, invalid_amount or invalid_reply. No identifiers or amounts."
+    },
+    {
+      "event": "combat_hit_modifiers",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "critical",
+        "fatal",
+        "perfect_shot"
+      ],
+      "codes": [],
+      "note": "A committed auto-attack hit carried a critical, fatal or perfect-shot modifier. The trace is derived from the hit occurrence and target; the attacker sees the matching magic effect or feedback line."
+    },
+    {
+      "event": "chest_command_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "command_id",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A qualified chest USE refused at the guard or mint stage."
+    },
+    {
+      "event": "command_attempt_unresolved",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "command",
+        "command_id",
+        "state",
+        "passes",
+        "commits",
+        "read_commits",
+        "refused_last",
+        "latest",
+        "unproven"
+      ],
+      "codes": [],
+      "note": "A command attempt ended without a result. Command is the command type. Unproven is the source place of the first database pass that did not end as a completed read."
     },
     {
       "event": "command_guard_deferred",
@@ -166,6 +438,17 @@
       ],
       "codes": [],
       "note": "#3547: command serve ended the connection; stage is the closed exit site (retained_npc_receipt_unknown). command_type and command_id are wire numbers. No player identifiers or payloads."
+    },
+    {
+      "event": "companion_cast_refused",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "stage",
+        "cause"
+      ],
+      "codes": [],
+      "note": "A Summon or Convince cast was refused. Stage is the closed step; cause is its error, cut to 120 characters. No player identity."
     },
     {
       "event": "connection_admit_failed",
@@ -238,7 +521,7 @@
         "kind"
       ],
       "codes": [],
-      "note": "PR3106: grace-release entry or the first pending observation per stage per call. Stage is entry, activity_publish, activity_return, activity_successor, combat_hold, condition_save, death_save, familiar_save, foreground_demand, gourmet_checkpoint, item_effects, kill_rewards, monk_save, release_commit, release_fence, release_not_applicable, release_not_expired, release_settle, retire, staff_release, terminal_session, training_save or wheel_gift. Kind is absent at entry and pending otherwise. No player identifiers, payloads or raw errors."
+      "note": "PR3106: grace-release entry or the first pending observation per stage per call. Stage is entry, activity_publish, activity_return, activity_successor, combat_hold, condition_save, death_save, familiar_save, foreground_demand, gourmet_checkpoint, item_effects, kill_rewards, list_save, monk_save, release_commit, release_fence, release_not_applicable, release_not_expired, release_settle, retire, staff_release, terminal_session, training_save or wheel_gift. Kind is absent at entry and pending otherwise. No player identifiers, payloads or raw errors."
     },
     {
       "event": "control_loss_publication",
@@ -270,6 +553,49 @@
       ],
       "codes": [],
       "note": "PR3106: listener control-loss result reported only when it changes; kind is recorded, resumed_history, terminal, unknown, not_applicable or refused. No player identifiers, payloads or raw errors."
+    },
+    {
+      "event": "cooldown_publication",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "session",
+        "generation",
+        "command_id",
+        "server_sequence",
+        "commit_clock_us",
+        "publication_clock_us",
+        "cooldown_id",
+        "spell_deadline_us",
+        "group_deadline_us"
+      ],
+      "codes": [],
+      "note": "One committed cooldown slot in an outbound delta. The frame sequence identifies the delta, and exactly one deadline field identifies the kind of slot."
+    },
+    {
+      "event": "corpse_use_observation_stale",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "actor_scope_generation",
+        "scope_generation",
+        "corpse_revision"
+      ],
+      "codes": [],
+      "note": "Corpse target observation refusal. Records the command actor scope generation, the current scope generation and the corpse projection revision when available. Correlate with item_use_view_stale using the connection trace."
+    },
+    {
+      "event": "daily_reward_refused",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "phase",
+        "error",
+        "command_id"
+      ],
+      "codes": [],
+      "note": "S7-1 port: a daily reward command could not read its reward view or run its returner reward. Phase is reward_view or returner; error is the typed claim error debug form; command_id correlates the refusal. No player identity."
     },
     {
       "event": "dispenser_cask_collision_failed",
@@ -304,6 +630,20 @@
       "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Exercise-weapon training batch commit failed; kind is the failure class, outcome is deferred or disconnect. The pending occurrence and charges are retained."
     },
     {
+      "event": "exercise_training_timing",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "charges",
+        "command_id",
+        "due_owner_us",
+        "owner_us",
+        "stage"
+      ],
+      "codes": [],
+      "note": "Trace-correlated exercise timing on the server owner clock. Stage start or reuse means a successful START, with the first charge due time. Charge means one live charge counted, on the START trace and command, with its scheduled due time. Reuse_running means START refused during a run and reports its next tick. Reuse_cooldown means START refused before reuse was eligible and reports the eligibility time. Charges are remaining live charges where supplied. The envelope timestamp is emission time. No player or item identifiers."
+    },
+    {
       "event": "familiar_login_failure",
       "level": "warn",
       "span": false,
@@ -314,6 +654,24 @@
       ],
       "codes": [],
       "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Familiar restore at login failed at a stage (write, final_fence, ...); kind is the closed error kind, attempt the retry count."
+    },
+    {
+      "event": "frame_error",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "kind",
+        "closed_by",
+        "bytes_read",
+        "frame_type",
+        "frame_error",
+        "io_kind",
+        "command_type",
+        "frame_length",
+        "decode_error"
+      ],
+      "codes": [],
+      "note": "b36-fe: the frame reader or envelope decoder ended the serve. kind is eof, reset, tls_alert, length_limit, decode, unknown_frame_type or unknown; closed_by is peer_eof, peer_reset, peer_tls_alert, local_refusal or unknown; bytes_read counts the frame including its 4-byte prefix; frame_type is the envelope message_type when readable. A read failure names frame_error (bad_length, oversize, eof or io), io_kind for transport errors, command_type (the client command type, or unavailable), frame_length (the declared prefix length, or unavailable) and decode_error (the I/O error text, whitespace as underscores). No payload bytes or secrets."
     },
     {
       "event": "fresh_admission_pending",
@@ -334,7 +692,7 @@
         "scope"
       ],
       "codes": [],
-      "note": "Serving loop stops with OwnerUnavailable after the named respawn owner exits. Scope identifies the serving Channel."
+      "note": "Serving loop stops with OwnerUnavailable after the named owner exits; channel_list is the background save. Scope identifies the serving Channel."
     },
     {
       "event": "gameplay_respawn_owner_exit",
@@ -370,6 +728,17 @@
       "note": "Ordinary respawn owner accepted a same_node_successor. Scope identifies the runtime and the expected and actual fields describe the prior and successor assignments."
     },
     {
+      "event": "guild_stone_move_unfinished",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "cause"
+      ],
+      "codes": [],
+      "note": "An Adventurer's Stone or Guild exit travel left the player in place. stage is start, actor, landing, commit, install, home_landing or exit; cause is a closed token. exit with gave_up ends the bounded repeats. No player identifiers."
+    },
+    {
       "event": "hireling_food_receipt_failed",
       "level": "warn",
       "span": false,
@@ -401,6 +770,17 @@
       "note": "A foreground checkout or scoped durable read failed definitively. Site, when available, is the server call location; error is a typed failure classification. Busy checkouts use the holder FIFO."
     },
     {
+      "event": "holder_wait",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "stage",
+        "kind"
+      ],
+      "codes": [],
+      "note": "S7-1 port: a retryable periodic-lock statement failure is reported as a busy durability holder. Stage names the caller; kind is periodic_lock. No player identity."
+    },
+    {
       "event": "house_join_appearance_refused",
       "level": "info",
       "span": false,
@@ -409,6 +789,32 @@
       ],
       "codes": [],
       "note": "Join appearance preparation refused with a classified observation outcome."
+    },
+    {
+      "event": "holder_checkout_retry",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "command_id",
+        "stage",
+        "attempt",
+        "waited_ms",
+        "bound_ms",
+        "owner"
+      ],
+      "codes": [],
+      "note": "A wire logout checkout failed and the existing budget permits another attempt."
+    },
+    {
+      "event": "hotkey_equip_cooldown_started",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "command_id",
+        "cooldown_started_at_us"
+      ],
+      "codes": [],
+      "note": "Successful hotkey equipment commit. Cooldown start is the action gate's monotonic time in microseconds from the Channel owner's clock origin. Command_id is the client command id."
     },
     {
       "event": "hotkey_equip_rejected",
@@ -420,6 +826,17 @@
       ],
       "codes": [],
       "note": "PR3388: hotkey equip (command 348) rejection with the closed rejection stage that produced the existing Rejected reply; wire reply unchanged. Command_id is the client command id. No player identifiers, payloads or raw errors."
+    },
+    {
+      "event": "house_entrance_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "house",
+        "known"
+      ],
+      "codes": [],
+      "note": "A saved House did not take the Character back and its entrance could not either, so the login used the Channel entry start. House is the content key; known=false means that the current content names no entrance for it, known=true that neither the entrance nor a tile within 3 of it was free. No player identity."
     },
     {
       "event": "house_mail_receipt_failed",
@@ -452,6 +869,17 @@
       "note": "The rolled-back House transfer could not restore its original actor fence during recovery."
     },
     {
+      "event": "house_transfer_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason",
+        "source"
+      ],
+      "codes": [],
+      "note": "A House transfer command was refused before it moved the player. Reason is the wire refusal; source is the code location of the check that refused. No player identity."
+    },
+    {
       "event": "house_transfer_source_fence_lift_failed",
       "level": "warn",
       "span": false,
@@ -460,6 +888,38 @@
       ],
       "codes": [],
       "note": "The source actor fence could not be lifted after a House transfer refusal."
+    },
+    {
+      "event": "house_wrap_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "outcome",
+        "error"
+      ],
+      "codes": [],
+      "note": "Durable failure of a House furniture wrap or unwrap. Stage: lane or pass. Outcome: retried (another attempt follows), refused (nothing stored, Stale reply) or unresolved (the connection ends)."
+    },
+    {
+      "event": "inspection_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "cause"
+      ],
+      "codes": [],
+      "note": "An inspection got no answer. Cause is deadline, not_observed or the retryable read that outlived the window. No player identity."
+    },
+    {
+      "event": "item_move_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "cause"
+      ],
+      "codes": [],
+      "note": "An item move was refused. Cause is the typed refusal. No player identity."
     },
     {
       "event": "join_appearance_refused",
@@ -502,6 +962,18 @@
       "note": "Join boundary before awaiting baseline or each snapshot preparation group, encoding, or writing. held_unplayable and held_no_baseline identify admission-only holds; snapshot_flushed means all snapshot frames including commit completed write_frame and flush. live_sounds and live_movement_effects precede post-snapshot initialization; live_ready means setup completed and socket polling can start. first_entry is the current FirstEntryOutcome, including changes after initial positioning. Connection trace when available; no player identity or raw errors."
     },
     {
+      "event": "join_refused",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "phase",
+        "error",
+        "command_id"
+      ],
+      "codes": [],
+      "note": "S7-1 port: a join ended before serving. Phase is held_unplayable or prepare; error is the first-entry outcome or the serve end path; command_id is the next command id of the admitted continuity. No player identity."
+    },
+    {
       "event": "join_snapshot_summary",
       "level": "warn",
       "span": false,
@@ -531,7 +1003,7 @@
         "corpse_pinned"
       ],
       "codes": [],
-      "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Kill reward drain deferred at a stage; corpse_pinned says whether the corpse projection is still pinned."
+      "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Kill reward drain deferred at a stage, or at the source line of the settlement step whose holder stayed busy for the whole refresh turn; holder_wait, no_holder, turn_over and holder_queue_full name the end of a refresh that keeps the kill queue's holder place; corpse_pinned says whether the corpse projection is still pinned."
     },
     {
       "event": "kooldown_aid_live_effect_deferred",
@@ -564,10 +1036,48 @@
       "level": "info",
       "span": false,
       "fields": [
+        "caller",
+        "held_ms",
+        "holder_connection_generation",
+        "holder_lease_generation",
+        "holder_trace",
+        "waiter",
         "stage"
       ],
       "codes": [],
-      "note": "NBFIX: closed logout refusal stage; no account, session or authentication material."
+      "note": "Closed logout refusal stage with the connection trace in the log envelope. A release_retry_lifted summary is followed by one detail stage: release_commit_holder, release_condition_save, release_death_save, release_drome_sync, release_familiar_save, release_fence_wait, release_gourmet_checkpoint, release_item_effects, release_kill_rewards, release_list_save, release_offline_training, release_spell_training, release_timed_equipment, or release_wheel_or_monk_save. No account, session or authentication material."
+    },
+    {
+      "event": "logout_fence_exhausted",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session_gen",
+        "command_id",
+        "stage",
+        "waited_ms",
+        "attempts",
+        "bound_ms",
+        "dominant_owner"
+      ],
+      "codes": [],
+      "note": "A wire logout stage could not retry within its remaining holder budget."
+    },
+    {
+      "event": "logout_fence_recovered",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session_gen",
+        "command_id",
+        "stage",
+        "waited_ms",
+        "attempts",
+        "bound_ms",
+        "dominant_owner"
+      ],
+      "codes": [],
+      "note": "A wire logout stage succeeded after a bounded holder retry."
     },
     {
       "event": "logout_unknown",
@@ -608,6 +1118,40 @@
       "note": "Successfully encoded domain 17 map replacement (not delivery): exact encoded nonempty tile/item counts and native map origin, including whether its tile has items. Join delivery is established by snapshot_flushed. No player identity, item identity or payload."
     },
     {
+      "event": "market_command_unresolved",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "action",
+        "error",
+        "command_id"
+      ],
+      "codes": [],
+      "note": "A Market mutation ended without a receipt, so the connection is closed and the command is replayed after reconnect. Error is a kind token. No offer, item or Character identity."
+    },
+    {
+      "event": "monster_field_casts_dropped",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "count",
+        "limit"
+      ],
+      "codes": [],
+      "note": "Fields that monsters cast found the queue of the Channel full and are not placed. Count is their number since the last line, limit the queue size. At most one line per Channel in 60 seconds. No player identity."
+    },
+    {
+      "event": "monster_target_protection_started",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "kind",
+        "started_owner_us"
+      ],
+      "codes": [],
+      "note": "A fresh_login or reentry window was installed for a traced connection. The log envelope carries the server Unix timestamp in milliseconds and the connection trace. started_owner_us is the exact monotonic owner time used to set the deadline. No player or session identifiers."
+    },
+    {
       "event": "native_owner_turn",
       "level": "info",
       "span": false,
@@ -617,6 +1161,44 @@
       ],
       "codes": [],
       "note": "PR3056 test-only (cfg(test)): finite native profile boundary observations for actual pinned Primal/Bakragore rooms. Phase and class are static source tokens only; no identifiers, numeric clocks, payloads or raw errors. No production logging or authority is added."
+    },
+    {
+      "event": "npc_trade_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "cause"
+      ],
+      "codes": [],
+      "note": "The durable owner of an NPC shop trade refused it and wrote nothing. Cause is the typed refusal. A trade refused before the durable owner logs nothing. No player identity, item or amount."
+    },
+    {
+      "event": "owner_watch_replaced",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "The proof read of a Channel found another node, registration or ownership generation on its scope. The Channel takes no further step and stops. Logged once per Channel. No player identifiers."
+    },
+    {
+      "event": "owner_watch_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "error"
+      ],
+      "codes": [],
+      "note": "The once-per-second proof read of a Channel failed. Logged once per run of failures; after ten seconds without a successful read the Channel takes no step. Error is a typed failure classification. No player identifiers."
+    },
+    {
+      "event": "pale_count_ejection_skipped",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "S2 s9 train: a closed Pale Count lair could not eject one player (reason is ejection_refused or commit_refused); the evacuation skips that player and continues with the rest. No player identifiers, positions or raw errors."
     },
     {
       "event": "party_refused",
@@ -641,6 +1223,17 @@
       "note": "NBTRADE-1: a player trade offer, accept or look refused with Rejected; intent is offer, accept or look, cause names the refusal (refusal_*, durability_*, retry_budget_exhausted, native_gameplay_missing, book_poisoned, other). No player identifiers, payloads or raw errors."
     },
     {
+      "event": "prey_store_delivery_unresolved",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "operation",
+        "error"
+      ],
+      "codes": [],
+      "note": "S7-3: a Prey Store v2 outbox delivery did not resolve and stays pending for the next outbox pass. operation is the Store operation id; error is the durability error. No player identifiers or payloads."
+    },
+    {
       "event": "promotion_login_snapshot_unavailable",
       "level": "info",
       "span": false,
@@ -649,6 +1242,128 @@
       ],
       "codes": [],
       "note": "Fresh admission already committed; the promotion snapshot holder stayed busy through the bounded retry, so the session is kept with the snapshot unset. reason is busy_holder. No account or session identifiers."
+    },
+    {
+      "event": "pvp_refresh_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage"
+      ],
+      "codes": [],
+      "note": "A refresh of the live combat locks refused definitively. stage names the fixed check: stored_state, session_not_current, house_actor, house_fence, character_lease, channel_fence or connection_generation. No identifiers."
+    },
+    {
+      "event": "qualification_logout_release",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "command_id",
+        "release_committed_ns",
+        "result_server_sequence"
+      ],
+      "codes": [],
+      "note": "Disposable qualification trace. The monotonic timestamp records durable release confirmation. The server sequence identifies the encoded Accepted logout result."
+    },
+    {
+      "event": "qualification_step_moved",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "command_id",
+        "committed_ns",
+        "duration_ns",
+        "deadline_ns"
+      ],
+      "codes": [],
+      "note": "Disposable qualification trace of a committed step and its next pacing deadline."
+    },
+    {
+      "event": "qualification_step_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "command_id",
+        "received_ns",
+        "before_ns",
+        "after_ns"
+      ],
+      "codes": [],
+      "note": "Disposable qualification trace of a refused step and its pacing deadline before and after refusal."
+    },
+    {
+      "event": "qualification_taming_draw",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "A disposable node-boot taming command consumed its one-use forced draw. Connection trace when available. No player identifiers or payloads."
+    },
+    {
+      "event": "qualification_target_replan",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "command_id",
+        "server_sequence",
+        "reason"
+      ],
+      "codes": [],
+      "note": "Disposable qualification trace of a target walk replan and its reason."
+    },
+    {
+      "event": "qualification_target_step_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "command_id",
+        "server_sequence",
+        "target",
+        "direction",
+        "from_x",
+        "from_y",
+        "floor",
+        "disposition"
+      ],
+      "codes": [],
+      "note": "Disposable qualification trace of a refused target walk step, its origin cell and disposition."
+    },
+    {
+      "event": "quest_callback_resume_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "step",
+        "reason"
+      ],
+      "codes": [],
+      "note": "The quest callbacks of a joining session could not resume. Step names the callback owner; reason is refused or join_window_spent. No player identity."
+    },
+    {
+      "event": "quest_teleport_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "callback",
+        "source",
+        "destination",
+        "error"
+      ],
+      "codes": [],
+      "note": "Quest USE teleport preparation refusal with its callback key, map positions and typed movement error."
+    },
+    {
+      "event": "quick_loot_refused",
+      "level": "warn",
+      "span": false,
+      "fields": ["reason", "command_id", "server_sequence"],
+      "codes": [],
+      "note": "Typed Quick Loot owner refusal. Server sequence is the next result sequence at the time of refusal."
     },
     {
       "event": "release_deferred",
@@ -677,6 +1392,16 @@
       "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Session resume bootstrap failed in a phase (activity_scope); code is the protocol refusal code sent to the client."
     },
     {
+      "event": "reward_bag_write_unresolved",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A reward bag use ended without a known result of its durable write; reason is the durability error. No player identity."
+    },
+    {
       "event": "rotten_wave_refused",
       "level": "warn",
       "span": false,
@@ -697,6 +1422,19 @@
       "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Legacy rune use refused by a condition gate; gate is the closed gate key."
     },
     {
+      "event": "serve_command_close",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "stage",
+        "kind",
+        "command",
+        "next_command_id"
+      ],
+      "codes": [],
+      "note": "The server ended a command stream. Stage names the failure origin and kind is the error classification."
+    },
+    {
       "event": "serve_command_end",
       "level": "info",
       "span": false,
@@ -705,12 +1443,38 @@
       "note": "Seeded from current server code."
     },
     {
+      "event": "serve_disconnect",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "source",
+        "command_id",
+        "elapsed_ms",
+        "error"
+      ],
+      "codes": [],
+      "note": "Disconnect decision while executing a decoded command. Error is a kind token. Allowed source tokens: achievement_notices.deliver.emit_notice, achievement_notices.deliver.encode_delta, achievement_notices.deliver.encode_earned, achievement_notices.deliver.notification, achievement_notices.deliver.sequence_or_revision, achievement_notices.deliver.write_delta, achievement_notices.immediate.pending_notice, analyser.emit.encode_delta, analyser.emit.revision, analyser.emit.sequence, analyser.emit.write_delta, analyser.snapshot.payload, analyser.snapshot.revision, autowalk.walk.pending_activity_switch, autowalk.walk.route_timeout, autowalk.walk.step_timeout, command.bank_inventory.inventory_committed, command.bank_inventory.observe_inventory, command.execute.appearance_or_house_none, command.execute.bank_permit, command.execute.bank_unknown, command.execute.buffer_step, command.execute.no_path_notice, command.execute.quest_callback, command.execute.receipt_read, command.execute.replay_write, command.execute.result_sequence, command.execute.throttled_sequence, command.execute.training_activity, command.execute.vip_none, command.guards.input, cooldowns.frames.encode_delta, cooldowns.frames.encode_payload, cooldowns.frames.rescue_vitals, cooldowns.frames.revision, cooldowns.frames.sequence, cooldowns.snapshot.deadlines, cooldowns.snapshot.domain, cooldowns.snapshot.encode_payload, cooldowns.write_batch.flush, cooldowns.write_batch.frame_length, cooldowns.write_batch.timeout, cooldowns.write_batch.write_all, cooldowns.write_batch.write_frame, creature_push.route.timeout, cyclopedia_tracker.refresh.encode_delta, cyclopedia_tracker.refresh.encode_snapshot, cyclopedia_tracker.refresh.revision, cyclopedia_tracker.refresh.sequence, cyclopedia_tracker.refresh.write_delta, effects.item_move.item_delta, effects.item_move.map_update, effects.item_move.write_item_delta, effects.item_move.write_map, effects.npc.npc_update, effects.npc.write_npc_update, effects.npc_trade.item_delta, effects.npc_trade.npc_update, effects.npc_trade.write_item_delta, effects.npc_trade.write_npc_update, effects.spell.vitals_delta, effects.spell.write_vitals, effects.step.refresh_vitals, effects.step.spatial, effects.step.tutorial_notice, forge.refresh.inventory_refresh, forge.refresh.item_view, house_transfer.advance.podium_approach, house_transfer.advance.podium_route, house_transfer.execute.encode_result, house_transfer.execute.receipt_read, house_transfer.execute.sequence, house_transfer.execute.terminalize, house_transfer.execute.transfer, house_transfer.execute.write_result, house_transfer.finish.encode_result, house_transfer.finish.sequence, house_transfer.finish.terminalize, house_transfer.finish.write_result, house_transfer.join.actor, house_transfer.join.command_stream, house_transfer.join.encode_overlay, house_transfer.join.encode_snapshot, house_transfer.join.quick_loot, house_transfer.join.scope_ack_error, house_transfer.join.scope_ack_none, house_transfer.join.sequence, house_transfer.join.server_messages, house_transfer.join.snapshot_fence, house_transfer.join.stage_timeout, house_transfer.join.write_snapshot, house_transfer.join.write_snapshot_stopped, house_transfer.party_notices.encode, house_transfer.party_notices.write, house_transfer.podium.write_result, house_transfer.serve.actor, house_transfer.serve.bind_item_move, house_transfer.serve.bind_recovery, house_transfer.serve.buffer_step, house_transfer.serve.command_number, house_transfer.serve.command_route, house_transfer.serve.command_stream, house_transfer.serve.encode_probe, house_transfer.serve.encode_protocol_error, house_transfer.serve.encode_result, house_transfer.serve.encode_snapshot, house_transfer.serve.guard, house_transfer.serve.hireling_route, house_transfer.serve.idle_expired, house_transfer.serve.idle_expiry_error, house_transfer.serve.input_permit, house_transfer.serve.logout_peer, house_transfer.serve.logout_unknown, house_transfer.serve.packed_trade, house_transfer.serve.podium_cancel, house_transfer.serve.podium_deferred, house_transfer.serve.podium_query_cancel, house_transfer.serve.podium_walk, house_transfer.serve.replay_check, house_transfer.serve.result_sequence, house_transfer.serve.revision_cancel, house_transfer.serve.scope_ack_error, house_transfer.serve.scope_ack_none, house_transfer.serve.server_messages_drain, house_transfer.serve.server_messages_join, house_transfer.serve.snapshot_sequence, house_transfer.serve.staff_refresh, house_transfer.serve.terminalize, house_transfer.serve.transfer, house_transfer.serve.transfer_receipt, house_transfer.serve.wrap_reply, house_transfer.serve.write_probe, house_transfer.serve.write_replay, house_transfer.serve.write_snapshot, house_transfer.staff_refresh.refused, idle.tick.emit_notice, idle.tick.logout_unknown, inbound.receive_inner.account_closed, inbound.receive_inner.encode_probe, inbound.receive_inner.idle_checks_timeout, inbound.receive_inner.party_membership, inbound.receive_inner.probe_ids, inbound.receive_inner.read_frame, inbound.receive_inner.server_messages_drain, inbound.receive_inner.server_save_countdown, inbound.receive_inner.write_probe, native_cues.observation_snapshots.encode_snapshot, native_cues.refresh.actor_delta, native_cues.refresh.encode_batch, native_cues.refresh.encode_delta, native_cues.refresh.revision, native_cues.refresh.sequence, native_cues.refresh.write_actor_delta, native_cues.refresh.write_delta, native_cues.refresh_house_effects.encode_batch, native_cues.refresh_house_effects.encode_delta, native_cues.refresh_house_effects.revision, native_cues.refresh_house_effects.sequence, native_cues.refresh_house_effects.write_delta, native_cues.snapshot_observations.domain, native_cues.snapshot_observations.domain_shape, native_cues.snapshot_observations.map_cues, outbound.emit.batch_item_delta, outbound.emit.carried_batch_item_view, outbound.emit.carried_batch_refresh, outbound.emit.chat_rooms_delta, outbound.emit.combat_delta, outbound.emit.depot_item_view, outbound.emit.depot_refresh, outbound.emit.encode_market_delta, outbound.emit.encode_stash_delta, outbound.emit.encode_stash_reply, outbound.emit.guild_inventory_refresh, outbound.emit.item_delta, outbound.emit.logout_notice, outbound.emit.market_revision, outbound.emit.market_sequence, outbound.emit.quest_log_delta, outbound.emit.relocation, outbound.emit.reply_item_view, outbound.emit.reply_refresh, outbound.emit.stash_capability, outbound.emit.stash_item_view, outbound.emit.stash_refresh, outbound.emit.stash_revision, outbound.emit.stash_sequence, outbound.emit.write_batch_item_delta, outbound.emit.write_chat_rooms, outbound.emit.write_combat_delta, outbound.emit.write_item_delta, outbound.emit.write_market_delta, outbound.emit.write_quest_log, outbound.emit.write_stash_delta, outbound.finish.logout_peer, outbound.finish.terminalize, party_skull.refresh.encode_delta, party_skull.refresh.encode_icons, party_skull.refresh.encode_sidecar, party_skull.refresh.published_view, party_skull.refresh.revision, party_skull.refresh.sequence, party_skull.refresh.write_delta, player_trade.refresh.encode_delta, player_trade.refresh.encode_payload, player_trade.refresh.item_delta, player_trade.refresh.item_view, player_trade.refresh.revision_regression, player_trade.refresh.sequence, player_trade.refresh.write_delta, player_trade.refresh.write_item_delta, pvp_expert.refresh.encode_delta, pvp_expert.refresh.revision, pvp_expert.refresh.sequence, pvp_expert.refresh.write_delta, refresh.ambient_sound.encode_batch, refresh.ambient_sound.encode_delta, refresh.ambient_sound.revision, refresh.ambient_sound.sequence, refresh.ambient_sound.write_delta, refresh.channel_list.delta, refresh.channel_list.encode_list, refresh.channel_list.write_delta, refresh.channel_list_extended.delta, refresh.channel_list_extended.encode_list, refresh.channel_list_extended.encode_notice, refresh.channel_list_extended.write_delta, refresh.chase.pending_activity_switch, refresh.chase.relocation, refresh.chat.cast_revision, refresh.chat.cast_sequence, refresh.chat.chat_delta, refresh.chat.encode_cast_delta, refresh.chat.encode_chat_line, refresh.chat.write_cast_delta, refresh.chat.write_chat_delta, refresh.combat.delta, refresh.combat.write_delta, refresh.item_effects.encode_batch, refresh.item_effects.encode_delta, refresh.item_effects.revision, refresh.item_effects.sequence, refresh.item_effects.write_delta, refresh.npc.update_frames, refresh.npc.write_update, refresh.private_echoes.encode_echo, refresh.quest_log.delta, refresh.quest_log.refresh_state, refresh.quest_log.write_delta, refresh.serene.vitals_delta, refresh.serene.write_vitals, refresh.sounds.decision_ordinal, refresh.sounds.encode_batch, refresh.sounds.encode_delta, refresh.sounds.revision, refresh.sounds.sequence, refresh.sounds.write_delta, refresh.typing.delta, refresh.typing.write_delta, refresh.visibility_inner.browse_delta, refresh.visibility_inner.browse_refresh, refresh.visibility_inner.clock_delta, refresh.visibility_inner.container_refresh, refresh.visibility_inner.spatial_refresh, refresh.visibility_inner.weather_delta, refresh.visibility_inner.world_clock, refresh.visibility_inner.world_map_observation, refresh.visibility_inner.world_map_owner, refresh.visibility_inner.world_map_update, refresh.visibility_inner.write_browse_delta, refresh.visibility_inner.write_clock, refresh.visibility_inner.write_weather, refresh.visibility_inner.write_world_map, refresh.write_line.delta, refresh.write_line.line_sequence, refresh.write_line.revision, refresh.write_line.write_delta, result.encode.appearance_none, result.encode.appearance_payload, result.encode.appearance_refusal, result.encode.chat_payload, result.encode.command_result, result.encode.decode_stash, result.encode.depot_payload, result.encode.house_none, result.encode.item_move_payload, result.encode.logout_payload, result.encode.look_payload, result.encode.modal_unavailable, result.encode.no_logout_payload, result.encode.stash_payload, result.encode.stash_round_trip, result.encode.training_payload, result.encode.vip_none, route.logout.reply_unknown, sidecar.write.visibility, sidecar.write_view.encode_delta, sidecar.write_view.encode_payload, sidecar.write_view.published_view, sidecar.write_view.revision, sidecar.write_view.sequence, sidecar.write_view.write_delta, target_move.no_way.emit_notice, target_move.route.timeout, target_move.tick.timeout, use_effects.use_effects.encode_overlay, use_effects.use_effects.inventory_refresh, use_effects.use_effects.overlay_delta, use_effects.use_effects.overlay_domain, use_effects.use_effects.overlay_sequence_or_revision, use_effects.use_effects.training_handoff, use_effects.use_effects.tutorial_notice, use_effects.use_effects.vitals_delta, use_effects.use_effects.write_overlay, use_effects.use_effects.write_vitals, vip_presence.refresh.delta, vip_presence.refresh.timeout, vip_presence.refresh.write_delta."
+    },
+    {
       "event": "serve_end",
       "level": "info",
       "span": false,
       "fields": [],
       "codes": [],
       "note": "Seeded from current server code."
+    },
+    {
+      "event": "serve_read_failed",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "phase",
+        "error",
+        "os_error",
+        "command_id"
+      ],
+      "codes": [],
+      "note": "S7-1 port: a served connection failed to read its next frame. Phase is the inbound phase, error the io error kind, os_error the raw OS code when present, command_id the next command id. No player identity or frame bytes."
     },
     {
       "event": "session_durability_failed",
@@ -734,6 +1498,16 @@
       "note": "Skinning could not reconcile the current item projection. The error is a typed read failure."
     },
     {
+      "event": "skinning_unresolved",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "stage"
+      ],
+      "codes": [],
+      "note": "A USE did not become a skinning and falls through to the other USE owners. The stage is the closed set inventory, tool, ground or commit."
+    },
+    {
       "event": "soulpit_owner_pass_failed",
       "level": "warn",
       "span": false,
@@ -749,6 +1523,61 @@
       "note": "Soulpit pass failed before owner retirement. Actual fields describe the observed assignment or are unknown. Error is a bounded typed classification."
     },
     {
+      "event": "source_anomaly_transform_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "The Anomaly fell below a health step but its charged form and the sparks could not be placed, so it stays in its present form and the next check tries again. Reason is the owner's typed refusal. No player identity."
+    },
+    {
+      "event": "source_bone_capsule_heal_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A dying Bone Capsule could not heal Ragiaz. Reason is the owner's typed refusal. No player identity."
+    },
+    {
+      "event": "source_bone_capsule_teleport_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A dying Bone Capsule could not move Ragiaz to its place; the heal is still tried. Reason is the owner's typed refusal. No player identity."
+    },
+    {
+      "event": "source_callback_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "callback",
+        "outcome",
+        "error",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A detached source callback did not commit. Outcome ended gives the occurrence up; retained runs it again. Reason is the static refusal or SQLSTATE."
+    },
+    {
+      "event": "source_death_held",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "creature",
+        "callback",
+        "reason"
+      ],
+      "codes": [],
+      "note": "The head of the Channel's death queue cannot run its death event yet and stays queued. Reported once per hold; every value is a static content key or a closed reason token."
+    },
+    {
       "event": "source_death_pending",
       "level": "warn",
       "span": false,
@@ -760,12 +1589,86 @@
       "note": "PR3056 test-only diagnostic output: retained copied-death execution or ACK boundary; phase/class are closed source tokens. heart_fence absent records the existing recipient skip, not a new failure. No identifiers, payloads, SQL or raw errors. Diagnostic only; all outcomes and retained retries unchanged."
     },
     {
+      "event": "source_death_script_birth_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "creature",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A creature that a monster death script calls could not be placed. Creature is the content key and reason the owner's typed refusal. No player identity."
+    },
+    {
+      "event": "source_death_unported",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "creature",
+        "callback"
+      ],
+      "codes": [],
+      "note": "A death event has no implementation. The death completes without it. Both values are static content keys."
+    },
+    {
+      "event": "source_death_corpse_unported",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "creature",
+        "credited"
+      ],
+      "codes": [],
+      "note": "A death event that would replace or remove the corpse has no implementation. The ordinary corpse is kept. The creature is a static content key."
+    },
+    {
       "event": "spell_cast_condition_gated",
       "level": "info",
       "span": false,
       "fields": [],
       "codes": [],
       "note": "Seeded from current server code."
+    },
+    {
+      "event": "spell_cast_pending",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "exit",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A cast ended with an unknown outcome and waits for recovery. Exit names the closed site; reason is its fixed cause. No player identity."
+    },
+    {
+      "event": "spell_cast_refused_unstarted",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "exit"
+      ],
+      "codes": [],
+      "note": "A fresh cast was refused before its owner write because a lane, session or durability holder was busy; exit names the closed site. No player identity."
+    },
+    {
+      "event": "step_blocked",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "cause"
+      ],
+      "codes": [],
+      "note": "The checked movement owner refused a step for collision or protection-zone entry."
+    },
+    {
+      "event": "step_parked_pending_spell",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "kind"
+      ],
+      "codes": [],
+      "note": "A step waited its whole command budget for an earlier commit of the same actor and is repeated by the parked command; kind names the pending commit. No player identity."
     },
     {
       "event": "step_rejected_cask_collision",
@@ -818,12 +1721,38 @@
       "note": "Node boot step rejection evidence (NBROUTE, #3076)."
     },
     {
+      "event": "step_rejected_house_prepare",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage"
+      ],
+      "codes": [],
+      "note": "A House step was refused before its read; stage names the owner fact that was missing. A busy holder parks the step instead."
+    },
+    {
+      "event": "step_rejected_house_read",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "The fenced House step read failed for a reason other than a busy holder; nothing moved."
+    },
+    {
       "event": "step_rejected_lane",
       "level": "info",
       "span": false,
       "fields": [],
       "codes": [],
       "note": "Node boot step rejection evidence (NBROUTE, #3076)."
+    },
+    {
+      "event": "step_rejected_make_believe",
+      "level": "info",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "The step waits for the Make-Believe arrival of the same session."
     },
     {
       "event": "step_rejected_movement",
@@ -834,6 +1763,14 @@
       ],
       "codes": [],
       "note": "Node boot step rejection evidence (NBROUTE, #3076)."
+    },
+    {
+      "event": "step_rejected_newhaven_travel",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "A Newhaven departure holds the session, so it takes no step until the travel settles."
     },
     {
       "event": "step_rejected_operation_deadline",
@@ -857,7 +1794,7 @@
       "span": false,
       "fields": [],
       "codes": [],
-      "note": "Node boot step rejection evidence (NBROUTE, #3076)."
+      "note": "Node boot step rejection evidence (NBROUTE, #3076). Only a retained familiar logout save still refuses the step; other pending commits log step_parked_pending_spell."
     },
     {
       "event": "step_rejected_pvp_locks",
@@ -866,6 +1803,14 @@
       "fields": [],
       "codes": [],
       "note": "Node boot step rejection evidence (NBROUTE, #3076)."
+    },
+    {
+      "event": "step_rejected_read_overtaken",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "Another Channel owner changed the lane during the step's ground read; the step is read again."
     },
     {
       "event": "step_rejected_source_boss_publication",
@@ -892,6 +1837,30 @@
       "note": "Node boot step rejection evidence (NBROUTE, #3076)."
     },
     {
+      "event": "step_rejected_tutorial_fence",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "A tutorial step had no current session fence, or its read failed for a reason other than a busy holder."
+    },
+    {
+      "event": "step_rejected_tutorial_progress",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "The tutorial progress of a step on Newhaven land could not be read or settled; a busy holder parks the step instead."
+    },
+    {
+      "event": "step_rejected_tutorial_vocation",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "A retained vocation choice is pending, so the session takes no step until it settles."
+    },
+    {
       "event": "store_delivery_status",
       "level": "warn",
       "span": false,
@@ -901,6 +1870,37 @@
       ],
       "codes": [],
       "note": "Store delivery reconciliation could not read a page or confirm an operation. Operation ID is present only for operation-level diagnostics."
+    },
+    {
+      "event": "store_service_unsettled",
+      "level": "error",
+      "span": false,
+      "fields": [
+        "subject",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A paid Store service needs an operator. Subject is the operation or purchase id, or the page (receipts, purchases) that could not be read, reason a fixed code. Logged once per subject and reason in a process."
+    },
+    {
+      "event": "task_board_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "cause"
+      ],
+      "codes": [],
+      "note": "A Task Board request got no answer. Cause is quest_entry_after_commit or reply_not_encoded; the committed receipt stays recoverable. No player identity."
+    },
+    {
+      "event": "timed_swap_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "swap"
+      ],
+      "codes": [],
+      "note": "A quest callback's timed map swap could not be opened. Swap is a static content key. No player identity."
     },
     {
       "event": "transport_close",
@@ -935,6 +1935,27 @@
       ],
       "codes": [],
       "note": "The first definite frame or I/O failure on a published gameplay transport."
+    },
+    {
+      "event": "use_command_unresolved",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "reason",
+        "command_id",
+        "source"
+      ],
+      "codes": [],
+      "note": "A USE result could not be resolved by its current owner."
+    },
+    {
+      "event": "use_relocation_published",
+      "level": "info",
+      "span": false,
+      "fields": ["command_id", "relocation_seq", "use_result_seq"],
+      "codes": [],
+      "note": "Successful relocating USE writes. relocation_seq is the last sequence in the relocation publication, including negotiated map updates. use_result_seq is the following command result."
     },
     {
       "event": "vip_premium_gate_refused",

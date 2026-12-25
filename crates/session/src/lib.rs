@@ -186,6 +186,8 @@ use oteryn_protocol_oteryn::attack::{self, CAPABILITY_ATTACK_V1};
 pub use oteryn_protocol_oteryn::attack::{
     ActorCombatState, AttackIntentDisposition, ChaseMode, FightMode, FightModes,
 };
+/// Guild chat guest values (capability 656) for the guild chat consumer.
+pub use oteryn_protocol_oteryn::chat::guild_guest;
 pub use oteryn_protocol_oteryn::chat::guild_room::{GuildChatLine, GuildRoomState};
 /// Capability-80 channel list and command values used by typed client adapters.
 pub use oteryn_protocol_oteryn::chat::private_channel::{
@@ -218,7 +220,7 @@ pub use oteryn_protocol_oteryn::tutorial_vocation;
 pub use oteryn_protocol_oteryn::{
     arena, boss_difficulty, boss_rewards, character_info, cyclopedia_character, cyclopedia_tracker,
     premium_overview, weapon_proficiency, weapon_proficiency_receipt, weapon_proficiency_state,
-    zones_nologout::ServerMessage,
+    zones_nologout::{ServerMessage, ServerMessageCategory},
 };
 mod vip_presence;
 pub use oteryn_protocol_oteryn::achievement_notices::{AchievementEarned, AchievementWatermark};
@@ -349,6 +351,41 @@ pub struct GatedCommandResult {
     pub payload: Vec<u8>,
 }
 
+/// Original outbound and inbound envelopes for a correlated Highscores query.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HighscoresExchange {
+    pub game_session_id: GameSessionId,
+    pub request_frame: Vec<u8>,
+    pub previous_server_sequence: u64,
+    pub pushed_frames: Vec<Vec<u8>>,
+    pub result_frame: Vec<u8>,
+    pub error_code: u32,
+}
+
+impl GatedCommandResult {
+    /// Decodes a retained, post-admission CommandResult envelope.
+    pub fn decode_wire_frame(frame: &[u8]) -> Result<(u64, Self), SessionError> {
+        let envelope = decode_wire_envelope(frame)?;
+        envelope.validate(Direction::ServerToClient, true)?;
+        if envelope.message_type() != MessageType::CommandResult {
+            return Err(SessionError::UnexpectedMessage {
+                expected: MessageType::CommandResult,
+                actual: envelope.message_type(),
+            });
+        }
+        let reply = decode_command_result(envelope.payload())?;
+        Ok((
+            envelope.connection_generation(),
+            Self {
+                command_id: reply.command_id,
+                status: reply.status,
+                server_sequence: envelope.server_sequence(),
+                payload: reply.payload.to_vec(),
+            },
+        ))
+    }
+}
+
 /// A `StateDelta` of a selected capability's domain, payload undecoded; its revision is applied.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GatedDelta {
@@ -416,6 +453,7 @@ pub struct Session<S> {
     world_object_overlay: Vec<WorldObjectOverlayEntry>,
     join_snapshot: JoinSnapshot,
     unusable: bool,
+    command_result_pending: bool,
     logout_gate: LogoutGate,
     legacy_logout_results: bool,
     last_refusal_detail: Option<item_movement::RefusalDetail>,
@@ -438,11 +476,17 @@ pub struct Session<S> {
     container_revision: u64,
     inventory: Option<CharacterInventory>,
     inventory_npc_purchase_ids: Vec<u64>,
+    /// Purchases delivered since the client last asked, newest last.
+    delivered_npc_purchases: Vec<u64>,
     open_container: Option<OpenContainer>,
     container_views: Option<container_tree::ContainerViews>,
     /// `Some` exactly when capability 7 is selected.
     chat: Option<ChatLog>,
     vip_presence: Option<vip_presence::VipPresenceStore>,
+    /// `Some` while a qualification replay retains the next post-admission `CommandResult` frame.
+    command_result_capture: Option<Vec<u8>>,
+    /// `Some` while a qualification replay retains one Highscores exchange's frames.
+    exchange_capture: Option<HighscoresExchange>,
 }
 
 #[cfg(test)]
@@ -485,6 +529,8 @@ pub use oteryn_protocol_oteryn::stash;
 pub mod property_services;
 pub use entities::WorldEntities;
 pub use error::SessionError;
+#[cfg(feature = "test-support")]
+pub use framing::install_qualification_frame_trace;
 use framing::*;
 pub use framing::{read_frame, write_frame};
 pub use oteryn_protocol_oteryn::{

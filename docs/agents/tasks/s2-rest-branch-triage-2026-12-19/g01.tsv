@@ -1,0 +1,52 @@
+cqj-112-115	43bf770c54	ON_BASE crates/gameplay/quests/src/quest/reward_callbacks.rs:5182
+b38-w04r	7bfea306c1	ON_BASE apps/game-server/tests/support/authority_cases/raid_epoch_zero.rs:14
+b52-s18speech	fe608d3ec7	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/s18_speech.rs:97
+spawnadm	3d19400527	ON_BASE tools/world-bundle-compiler/src/compile.rs:509
+s2pkgB3	f844342dcc	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast/prepare.rs:545
+s2pkgB3	1be79cf6ef	ON_BASE crates/gameplay/spell/src/spell/native_delayed.rs:672
+n02	403f57106c	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/npc_command/premium_purchase.rs:397
+dgren	fade6dae36	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/delayed_strikes.rs:157
+cgp2-diag	30446e118c	ON_BASE apps/client/src/bevy_shell/diagnostics/tests.rs:264
+w20b	4c27b79e0b	ON_BASE crates/gameplay/durability/src/durability/fresh_admission/lifecycle.rs:295
+b49-g22busy	24d7182c23	OBSOLETE Store receipt recovery retains the issued command and uses the negotiated PaidPending refusal instead of the old Accepted code 7
+b32-p22f	4432603bf2	OBSOLETE foreground FIFO holder admission and a single periodic checkout superseded per-attempt appearance polling
+bs13	553467cf79	PORTED 5e5bd650169a70fe3521807d71144765ff4dd6ad
+bs13	0a5c90173e	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/public_channels/world_spam_mute_relog.rs:17
+bsboss	67ce7acce5	ON_BASE crates/gameplay/durability/src/durability/soulpit/entry.rs:127
+bsboss	370cd2d944	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/endgame_entry.rs:28
+b51-c12portal	9ef4602014	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/serve/inbound/portal_connection_tests.rs:71
+w13srv	2fee1ef60d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/routing/daily_boost.rs:40
+w13srv	4666cb57ae	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/connection/routing/daily_boost.rs:23
+itemshop	33a8c14a33	OBSOLETE current NPC trade windows deliberately exclude item-currency offers and reject forged gold quotes for those offers
+s2trainD-rv	678b3bb56a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/worker_liveness_coverage_allowlist.tsv:52
+s2trainD-rv	3137f87a16	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/worker_liveness_inventory.rs:602
+mkterr	86884379b9	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/e2e_mkt_lifecycle.rs:64
+mkterr	752d2940e5	OBSOLETE standalone diagnostic transcript for an old signed-successor failure superseded by the Market reconciliation coverage
+flaskov	0d001dffb5	ON_BASE apps/game-server/migrations/4324_dispenser_overflow.sql:61
+fxg	3bccda6703	ON_BASE apps/game-server/tests/support/authority_cases/runtime_gameplay_privileges.rs:6
+fxg	c5055fbfcc	OBSOLETE migration renumbering for a source migration already assigned 4244 on this base
+b46-cmb-030	a881c6e81a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/rune_use_bridge.rs:333
+b46-cmb-030	3797f194ce	PORTED 10d24f6547e629e151d089ce9330454da97ddaa5
+hacl	c58daf68c9	OBSOLETE owner dropped the House door USE ACL branch in favor of step-time enforcement
+hacl	66308cd44a	OBSOLETE owner dropped the House door USE ACL branch in favor of step-time enforcement
+qthdfx	a9dec539d4	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/threatened_dreams_journey.rs:64
+qthdfx	394e5a650a	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/threatened_dreams_journey.rs:76
+cqj-020-023	1c52f247f9	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/demona_ring_journey.rs:33
+gpo-1	4acc477f77	ON_BASE apps/game-server/src/node/admin_socket.rs:519
+gpo-1	247efb2dd7	ON_BASE apps/game-server/migrations/4148_world_maintenance_impact.sql:3
+gpo-8	4acc477f77	ON_BASE apps/game-server/src/node/admin_socket.rs:519
+wcdaily	059ccf41dd	ON_BASE apps/game-server/src/lifted_tests/auto/daily_world_variant_projection.rs:58
+wcdaily	b1bb5f4227	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/standard_fishing.rs:2733
+s2d15	8b0873838d	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/store_services.rs:22
+maptrigger	b121dbc428	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/map_item_triggers.rs:16
+maptrigger	ff90615255	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/map_item_triggers.rs:48
+b50-c16d	6090106cdd	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/activity_recovery.rs:45
+b50-c16d	7e18b02ede	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/utility_runes.rs:1252
+qj10	cadf0510b7	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/podzilla_rathleton.rs:12
+s2d12	b17f1685f0	ON_BASE apps/game-server/migrations/4251_house_auction_opening.sql:103
+s2d12	ff23e188a8	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/cyclopedia_combat.rs:89
+qj8	661a6ac410	ON_BASE crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/engenc_asura_dispatch.rs:93
+qj8	b3693b0ffc	OBSOLETE formatting-only change to an earlier Cartography guard
+cq32	2d78b6bff8	ON_BASE content/quests/npc-callbacks/unnatural-selection-journey.json:1
+xdecay	c5418e73ce	ON_BASE crates/gameplay/durability/src/durability/gap_sv2_decay_tests.rs:142
+xdecay	afc75a6c26	ON_BASE tools/content-migration/test_crystal_item_decay.py:9

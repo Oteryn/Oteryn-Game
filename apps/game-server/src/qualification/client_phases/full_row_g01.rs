@@ -100,19 +100,30 @@ pub(super) async fn prepare_owned_house(clients: &SeamClients<'_>) -> TestResult
             WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid
             ORDER BY activation_sequence DESC LIMIT 1
          ), property AS (
-            INSERT INTO game_house_properties(world_id,house_key,kind,state,rent_gold,content_digest,
+            INSERT INTO game_house_properties AS current_property(world_id,house_key,kind,state,rent_gold,content_digest,
                 owner_character_id,owner_account_id,acquisition_receipt_ref,paid_until)
             SELECT a.world_id,$3,'private_house',3,$4,a.server_artifact_digest,
                 c.character_id,c.account_id,game_character_uuid_v7(),statement_timestamp()+interval '30 days'
             FROM activation a JOIN game_character_roots c USING(world_id)
             WHERE c.character_id=encode($5,'hex')::uuid AND c.account_id=$6::text::uuid
-            ON CONFLICT (world_id,house_key) DO NOTHING RETURNING *
+            ON CONFLICT (world_id,house_key) DO UPDATE SET
+                state=EXCLUDED.state, owner_character_id=EXCLUDED.owner_character_id,
+                owner_account_id=EXCLUDED.owner_account_id, acquisition_receipt_ref=EXCLUDED.acquisition_receipt_ref,
+                paid_until=EXCLUDED.paid_until, ownership_generation=current_property.ownership_generation+1,
+                revision=current_property.revision+1
+            WHERE current_property.state=1 AND current_property.kind=EXCLUDED.kind
+              AND current_property.rent_gold=EXCLUDED.rent_gold AND current_property.content_digest=EXCLUDED.content_digest
+            RETURNING *
          ), slot AS (
             INSERT INTO game_account_housing_slots(account_id,world_id,house_key)
             SELECT owner_account_id,world_id,house_key FROM property
          )
-         INSERT INTO game_house_ownership(world_id,house_key,owner_character_id,ownership_revision,acquisition_receipt_ref)
-         SELECT world_id,house_key,owner_character_id,ownership_generation,acquisition_receipt_ref FROM property",
+         INSERT INTO game_house_ownership AS current_owner(world_id,house_key,owner_character_id,ownership_revision,acquisition_receipt_ref)
+         SELECT world_id,house_key,owner_character_id,ownership_generation,acquisition_receipt_ref FROM property
+         ON CONFLICT (world_id,house_key) DO UPDATE SET
+             owner_character_id=EXCLUDED.owner_character_id, ownership_revision=EXCLUDED.ownership_revision,
+             acquisition_receipt_ref=EXCLUDED.acquisition_receipt_ref
+         WHERE current_owner.owner_character_id IS NULL",
     )
     .bind(clients.world.as_slice())
     .bind(clients.channel.as_slice())
@@ -207,7 +218,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("step=set-guests observed=acl-revision-missing-from-catalogue".into());
     }
-    let (result, detail, _, _) = logout_retrying_busy(&mut client).await?;
+    let (result, detail, _, _) = logout_once(&mut client).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("step=logout observed={detail}").into());
     }
@@ -223,7 +234,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .iter()
         .find(|row| row.house == HOUSE && row.owned)
         .map(|row| row.acl_revision);
-    let (result, detail, _, _) = logout_retrying_busy(&mut fresh).await?;
+    let (result, detail, _, _) = fixture_logout_retrying_busy(&mut fresh).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("step=logout observed={detail}").into());
     }

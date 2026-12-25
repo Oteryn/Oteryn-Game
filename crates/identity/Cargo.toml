@@ -12,11 +12,12 @@ category = "identity"
 release-role = "production"
 
 [dependencies]
-oteryn-diagnostics = { version = "=0.1.0", path = "../diagnostics" }
 oteryn-foundation = { version = "=0.1.0", path = "../foundation" }
-oteryn-platform-contracts = { version = "=0.1.0", path = "../platform-contracts" }
 sha2.workspace = true
 tokio.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

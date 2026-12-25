@@ -31,6 +31,8 @@ pub(in crate::gameplay_transport) async fn current_revision(
     content: &NativeGameplayState,
     instance: [u8; 16],
 ) -> Result<u64, SpellItemError> {
+    #[cfg(test)]
+    crate::gameplay_transport::rune_use_bridge::test_faults::pause_rune_read().await;
     items::current_rune_instance_revision(tx, authority, rune, instance, placement, &|definition| {
         qualify_parent(content, definition)
     })
@@ -48,13 +50,26 @@ pub(super) async fn reserve(
 ) -> Result<DurableRuneUseReservation, SpellItemError> {
     let (rune, placement) =
         source_context(authority.game_session_id(), runtime, room, content, spell)?;
+    reserve_at(tx, authority, content, intent, &rune, &placement).await
+}
+
+pub(super) async fn reserve_at(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemAuthority,
+    content: &NativeGameplayState,
+    intent: &ItemSpellCastIntent,
+    rune: &QualifiedRuneDefinition,
+    placement: &crate::durability::item_mint::GroundPlacement,
+) -> Result<DurableRuneUseReservation, SpellItemError> {
+    #[cfg(test)]
+    crate::gameplay_transport::rune_use_bridge::test_faults::pause_rune_read().await;
     items::prepare_rune_instance_consumption_in_transaction(
         tx,
         authority,
-        &rune,
+        rune,
         intent.rune_item_instance,
         intent.expected_state_revision,
-        &placement,
+        placement,
         &|definition| qualify_parent(content, definition),
     )
     .await
@@ -207,6 +222,7 @@ mod tests {
             revision: 8,
             combat_mode: None,
             items: vec![crate::durability::character_equipment::EquippedItem {
+                wear: None,
                 tier: 0,
                 slot: 5,
                 item_instance_id: source.item_instance_id,

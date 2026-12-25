@@ -1,0 +1,1 @@
+{"id":800,"name":"QUICK_LOOT_V2","owner_decision":"QUICKLOOT-1","owner":"Character item transfer and quick-loot settings owners","requires":[4,98,799],"command_types":[],"state_domains":[],"extends_capability_commands":[6253],"offered":true}

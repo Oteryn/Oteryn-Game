@@ -22,7 +22,7 @@ use oteryn_gameplay_quests::quest::{
 };
 use oteryn_protocol_oteryn::{
     MessageType, decode_state_delta, decode_wire_envelope,
-    quest_log::CAPABILITY_QUEST_LOG_V1,
+    quest_log::{CAPABILITY_QUEST_LOG_V1, STATE_DOMAIN_QUEST_LOG, decode_quest_log},
     zones_nologout::{
         CAPABILITY_ZONES_NOLOGOUT_V1, STATE_DOMAIN_SERVER_MESSAGES, ServerMessage,
         decode_server_message,
@@ -143,6 +143,7 @@ fn check_notice<F: QuestLogFacts + Send + Sync + 'static>(
     before: F,
     after: F,
     notices: usize,
+    expected_tracker_text: Option<&'static str>,
 ) -> TestResult {
     let content = load_embedded_quest_log(lowered)?.content;
     let index = content
@@ -162,8 +163,13 @@ fn check_notice<F: QuestLogFacts + Send + Sync + 'static>(
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
-            let result: TestResult =
-                try_connection(admitted, source(before, 1), source(after, 2), notices);
+            let result: TestResult = try_connection(
+                admitted,
+                source(before, 1),
+                source(after, 2),
+                notices,
+                expected_tracker_text,
+            );
             result.map_err(|error| error.to_string())
         })?
         .join()
@@ -176,6 +182,7 @@ fn try_connection(
     before: QuestLogSource,
     after: QuestLogSource,
     notices: usize,
+    expected_tracker_text: Option<&'static str>,
 ) -> TestResult {
     tokio::runtime::Builder::new_current_thread()
         .enable_time()
@@ -197,6 +204,7 @@ fn try_connection(
                 observed.await?;
                 client.shutdown().await?;
                 let mut messages = Vec::new();
+                let mut tracked_apes = Vec::new();
                 loop {
                     let frame = match read_frame(&mut client).await {
                         Ok(frame) => frame,
@@ -212,7 +220,24 @@ fn try_connection(
                                     .map_err(|error| format!("{error:?}"))?,
                             );
                         }
+                        if delta.domain_id == STATE_DOMAIN_QUEST_LOG
+                            && expected_tracker_text.is_some()
+                        {
+                            let log = decode_quest_log(delta.payload)
+                                .map_err(|error| format!("{error:?}"))?;
+                            tracked_apes.extend(
+                                log.tracked
+                                    .into_iter()
+                                    .flat_map(|line| line.missions)
+                                    .filter(|mission| mission.name == "Paw and Fur: Apes"),
+                            );
+                        }
                     }
+                }
+                if let Some(expected) = expected_tracker_text {
+                    assert_eq!(tracked_apes.len(), 1);
+                    assert!(!tracked_apes[0].done);
+                    assert!(tracked_apes[0].text.contains(expected), "{tracked_apes:?}");
                 }
                 Ok::<_, Box<dyn Error>>(messages)
             };
@@ -258,10 +283,11 @@ fn quest_log_counter_notice_hive_outpost() -> TestResult {
         CopyTracks(before),
         CopyTracks(after),
         1,
+        None,
     )
 }
 
-fn check_grizzly_apes_notice(claim_campaign: bool, notices: usize) -> TestResult {
+fn check_grizzly_apes_notice(claim_campaign: bool) -> TestResult {
     let lowered = load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
     let catalogue = lowered.catalogue();
     let quest = grizzly_adams::QUEST;
@@ -290,6 +316,7 @@ fn check_grizzly_apes_notice(claim_campaign: bool, notices: usize) -> TestResult
             QuestCause::Command(CommandRef::new(session, CommandId::new(revision)?))
         };
         assert!(copy.apply(&CommittedQuestTransition {
+            reward_roll: None,
             character_id,
             cause,
             transition_key: key,
@@ -347,17 +374,18 @@ fn check_grizzly_apes_notice(claim_campaign: bool, notices: usize) -> TestResult
             claim_campaign
         );
     }
-    check_notice(&lowered, quest, before, after, notices)
+    let tracker = (!claim_campaign).then_some("kongra: 1");
+    check_notice(&lowered, quest, before, after, 0, tracker)
 }
 
 #[test]
-fn quest_log_counter_notice_grizzly_apes() -> TestResult {
-    check_grizzly_apes_notice(false, 1)
+fn quest_log_counter_notice_grizzly_apes_updates_only_the_tracker() -> TestResult {
+    check_grizzly_apes_notice(false)
 }
 
 #[test]
 fn quest_log_counter_notice_ignores_apes_after_campaign_completion() -> TestResult {
-    check_grizzly_apes_notice(true, 0)
+    check_grizzly_apes_notice(true)
 }
 
 #[test]
@@ -386,5 +414,6 @@ fn quest_log_counter_notice_ignores_capped_kill() -> TestResult {
         CopyTracks(tracks.clone()),
         CopyTracks(tracks),
         0,
+        None,
     )
 }

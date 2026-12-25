@@ -2,8 +2,11 @@
 use std::sync::Arc;
 
 use super::{
-    ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession,
+    ComposedFreshAdmission,
+    capabilities::OfferedCapability,
+    connection::AdmittedSession,
     operator_event,
+    owner_copy::{Part, Whose},
 };
 use crate::durability::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, ExperienceRewardOccurrence,
@@ -18,7 +21,7 @@ use oteryn_protocol_oteryn::task_board as wire;
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static TASK_BOARD_LOST_ACK: ();
-    pub(super) static TASK_BOARD_FEE_READ:
+    pub(super) static TASK_BOARD_BEFORE_BIND:
         (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
 }
 
@@ -35,6 +38,7 @@ pub(crate) mod soulseals;
 pub enum TaskBoardReply {
     Rejected,
     Payload(Vec<u8>),
+    Delivered(Vec<u8>),
     Unavailable,
 }
 
@@ -80,7 +84,7 @@ pub(super) fn decode_action(payload: &[u8]) -> Option<(TaskBoardAction, bool)> {
             16 => TaskBoardAction::BuyShop {
                 offer: request.selection,
             },
-            17 => TaskBoardAction::BuyTalisman,
+            17 => TaskBoardAction::RetiredTalismanPurchase,
             18 => TaskBoardAction::UpgradeTalisman { path: slot },
             19 => TaskBoardAction::SetElite { enabled: slot == 1 },
             wire::full::ACTION_CLAIM_DAILY_BOUNTY_TOKEN => TaskBoardAction::ClaimDailyBountyToken,
@@ -106,6 +110,11 @@ pub(super) fn decode_action(payload: &[u8]) -> Option<(TaskBoardAction, bool)> {
 pub(super) struct CachedCatalogue {
     native_digest: [u8; 32],
     catalogue: Arc<TaskBoardCatalogue>,
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static TASK_BOARD_REVISION_READ_COMMIT_LOSS: std::sync::Arc<std::sync::atomic::AtomicBool>;
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -273,51 +282,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return TaskBoardReply::Rejected;
         }
-        let fee_change = if action == TaskBoardAction::BuyTalisman {
-            // A failed fee pre-read stops the purchase before the writer is called.
-            let backpack = match self
-                .root
-                .read_character_backpack(self.character, fence.character_id)
-                .await
-            {
-                Ok(backpack) => backpack,
-                Err(_) => return TaskBoardReply::Rejected,
-            };
-            #[cfg(test)]
-            if let Ok((read, bind)) =
-                TASK_BOARD_FEE_READ.try_with(|(read, bind)| (Arc::clone(read), Arc::clone(bind)))
-            {
-                read.notify_one();
-                bind.notified().await;
-            }
-            let runtime = self.runtime.lock().await;
-            super::charm_progression::fee_change(
-                self,
-                &runtime,
-                backpack.as_ref(),
-                [
-                    super::npc_trade_command::derived(
-                        b"taskboard:change:platinum",
-                        admitted.game_session_id,
-                        id,
-                    ),
-                    super::npc_trade_command::derived(
-                        b"taskboard:change:gold",
-                        admitted.game_session_id,
-                        id,
-                    ),
-                ],
-            )
-        } else {
-            None
-        };
         let programme_acceptance = matches!(action, TaskBoardAction::StartWeekly { .. });
+        let delivery = matches!(action, TaskBoardAction::Deliver { .. });
         let request = TaskBoardCommand {
-            fee_change,
             cause: QuestCause::Command(CommandRef::new(admitted.game_session_id, command)),
             action,
             payload_binding: payload.to_vec(),
         };
+        #[cfg(test)]
+        if let Ok((ready, bind)) =
+            TASK_BOARD_BEFORE_BIND.try_with(|(ready, bind)| (Arc::clone(ready), Arc::clone(bind)))
+        {
+            ready.notify_one();
+            bind.notified().await;
+        }
         if !self.bind_use_receipt_owner(
             super::connection::UseCommand {
                 game_session_id: admitted.game_session_id,
@@ -328,7 +306,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) {
             return TaskBoardReply::Rejected;
         }
-        let result = match self.commit_task_board(fence, request, Some(&permit)).await {
+        let operation = self.commit_task_board(fence, request, Some(&permit));
+        #[cfg(test)]
+        let operation = async {
+            if let Ok(armed) = TASK_BOARD_REVISION_READ_COMMIT_LOSS.try_with(Clone::clone) {
+                crate::durability::with_commit_transport_loss(armed, operation).await
+            } else {
+                operation.await
+            }
+        };
+        let result = match operation.await {
             Ok(result) => result,
             Err(CharacterProgressionError::TaskBoardReadFailed(_)) => {
                 super::command_write::record_read_failed();
@@ -370,6 +357,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         })
         .await;
         if !quest_entry_committed {
+            // The close leaves the ordinal to the authenticated recovery; name why.
+            operator_event("event=task_board_unavailable cause=quest_entry_after_commit");
             return TaskBoardReply::Unavailable;
         }
         // Encode the immutable receipt view, not a new read that could change the replay response.
@@ -420,7 +409,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .ok()
             })
         };
-        encoded.map_or(TaskBoardReply::Unavailable, TaskBoardReply::Payload)
+        if encoded.is_none() {
+            operator_event("event=task_board_unavailable cause=reply_not_encoded");
+        }
+        encoded.map_or(TaskBoardReply::Unavailable, |payload| {
+            if delivery && result.refusal.is_none() {
+                TaskBoardReply::Delivered(payload)
+            } else {
+                TaskBoardReply::Payload(payload)
+            }
+        })
     }
 
     async fn commit_task_board(
@@ -445,6 +443,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None => return Err(CharacterProgressionError::InvalidInput),
         };
         let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
+        let writing = self
+            .states
+            .owner_copies
+            .writing(Whose::Session(fence.game_session_id), Part::Talisman);
         let result = slot
             .commit_task_board(
                 self.root,
@@ -456,6 +458,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 permit,
             )
             .await;
+        drop(writing);
         drop(slot);
         // Only a changed title source needs enrichment. Keep its database work on the
         // existing actor cadence, away from board queries, refusals and receipt replays.
@@ -502,7 +505,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 race: race.to_owned(),
             },
             payload_binding: Vec::new(),
-            fee_change: None,
         };
         let commit = match self.commit_task_board(fence, request, None).await {
             Ok(commit) => commit,
@@ -512,6 +514,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         };
         if commit.replayed || commit.transition.is_some() {
+            // The step may have used or ended what a kill reads: the bounty and its dust.
+            self.states.kill_copies.forget(session);
             self.refresh_quest_session(session, false).await;
         } else {
             // XP and other owners can advance the character before a no-op credit.

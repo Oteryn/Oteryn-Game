@@ -44,6 +44,7 @@ MERGE_AUTHORITY_AUDIT_PATH = ".github/workflows/merge-authority-audit.yml"
 # audit stays FULL unless it is a pin-only rotation; every other workflow is routed
 # by its exact-candidate consumers.
 GATE_WORKFLOW_PATHS = frozenset({
+    ".github/workflows/integration-shards-dispatch.yml",
     ".github/workflows/gameplay-server-seam.yml",
     ".github/workflows/node-boot-build.yml",
     ".github/workflows/node-boot-qualification.yml",
@@ -175,12 +176,9 @@ UNMODELLED_ROUTING_REASONS = {
     "mixed-or-unowned-surface",
     "unmodelled-input",
 }
-# Pull-request-only deferral for Content data. A PR whose only product-consumed
-# inputs are Content data files skips the PR Rust lanes; the Merge Queue classifies
-# the exact composed candidate without deferral and still runs Linux/PostgreSQL
-# (and Windows when routed) before integration. World bundle and Server
-# qualification selection are independent and unchanged. Rust sources, Cargo/build
-# inputs, workflows and repository controls are never deferred.
+# Content-only PRs can defer the fast Rust lanes. Integration tests use the
+# product routing decision before this deferral. Main repeats qualification
+# after merge on the composed tree.
 CONTENT_DEFERRAL_PREFIX = "content/"
 CONTENT_DEFERRED_REASON = "content-consumers-deferred-to-merge-queue"
 CONTENT_DEFERRABLE_REASONS = frozenset({
@@ -507,6 +505,7 @@ def workflow_directory_reference_is_routing_only(
         # These complete lines name fixed workflows rather than consuming the
         # directory. Exact-file references remain consumers in the caller.
         fixed_workflow_lines = (
+            b"uses: ./.github/workflows/integration-shards-dispatch.yml",
             b"uses: ./.github/workflows/rust-fast-archive.yml",
             b"|| contains(needs.scope.outputs.file_records, "
             b"'.github/workflows/native-entry-room-qualification.yml')",
@@ -1111,6 +1110,7 @@ def classify_post_merge(event, metadata) -> dict:
 
 def main() -> int:
     post_merge = False
+    integration = True
     atlas_fullworld = True
     server_qualification = True
     world_bundle = True
@@ -1153,8 +1153,12 @@ def main() -> int:
                     rust=False, windows=False, surface="control-plane",
                     reason="merge-authority-audit-pin-only",
                 )
-            # Only the pull-request gate defers Content consumers; the Merge Queue
-            # calls classify() directly and never passes defer_content_consumers.
+            # Runtime directory scans can consume Content without naming each file.
+            integration = result["rust"] or any(
+                record.get(key, "").startswith(CONTENT_DEFERRAL_PREFIX)
+                for record in files for key in ("filename", "previous_filename")
+            )
+            # Keep pre-merge integration coverage for deferred Content consumers.
             if (
                 os.environ.get("GITHUB_EVENT_NAME") == "pull_request"
                 and result.get("reason") in CONTENT_DEFERRABLE_REASONS
@@ -1180,6 +1184,7 @@ def main() -> int:
         subprocess.SubprocessError,
     ):
         result = full("classifier-or-metadata-failure")
+        integration = True
 
     health = routing_health(result)
     print(json.dumps(result | {"routing_health": health}, sort_keys=True))
@@ -1187,6 +1192,7 @@ def main() -> int:
         output.write(f"rust={str(result['rust']).lower()}\n")
         output.write(f"windows={str(result['windows']).lower()}\n")
         if not post_merge:
+            output.write(f"integration={str(integration).lower()}\n")
             output.write(f"atlas_fullworld={str(atlas_fullworld).lower()}\n")
             output.write(f"server_qualification={str(server_qualification).lower()}\n")
             output.write(f"world_bundle={str(world_bundle).lower()}\n")

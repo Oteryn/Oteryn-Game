@@ -41,7 +41,7 @@ fn request(epoch: u64, transaction: u8) -> TestResult<DailyRewardClaimRequest> {
 
 // Migration-owner fixtures provide committed history, never a runtime epoch producer.
 async fn reset(h: &Harness, epoch: u64, timestamp: &str) -> TestResult {
-    sqlx::query("INSERT INTO public.game_world_reset_history(world_id,reset_epoch,reset_day,reset_at_unix_ms,committed_at_unix_ms) SELECT encode($1,'hex')::uuid,$2::text::numeric(20,0),((t AT TIME ZONE 'Europe/Berlin')-INTERVAL '6 hours')::date-DATE '1970-01-01',floor(extract(epoch FROM t)*1000)::bigint,floor(extract(epoch FROM t)*1000)::bigint FROM (SELECT $3::text::timestamptz t) x")
+    sqlx::query("INSERT INTO public.game_world_reset_history(world_id,reset_epoch,reset_day,reset_at_unix_ms,committed_at_unix_ms) SELECT encode($1,'hex')::uuid,$2::text::numeric(20,0),game_server_save_day(t)-DATE '1970-01-01',floor(extract(epoch FROM t)*1000)::bigint,floor(extract(epoch FROM t)*1000)::bigint FROM (SELECT $3::text::timestamptz t) x")
         .bind(id(WORLD).as_slice()).bind(epoch.to_string()).bind(timestamp).execute(&h.pool).await?;
     Ok(())
 }
@@ -302,14 +302,14 @@ fn daily_reward_postgres_schema_constraints_privileges_and_dst() -> TestResult {
         // PostgreSQL's timezone database resolves both DST transitions before
         // the pure civil-day rule runs. The UTC reset hour changes with Berlin.
         for (timestamp, delta) in [
-            ("2026-03-28T04:59:59.999Z", -1_i64),
-            ("2026-03-28T05:00:00Z", 0),
-            ("2026-03-29T03:59:59.999Z", -1),
-            ("2026-03-29T04:00:00Z", 0),
-            ("2026-10-24T03:59:59.999Z", -1),
-            ("2026-10-24T04:00:00Z", 0),
-            ("2026-10-25T04:59:59.999Z", -1),
-            ("2026-10-25T05:00:00Z", 0),
+            ("2026-03-28T08:59:59.999Z", -1_i64),
+            ("2026-03-28T09:00:00Z", 0),
+            ("2026-03-29T07:59:59.999Z", -1),
+            ("2026-03-29T08:00:00Z", 0),
+            ("2026-10-24T07:59:59.999Z", -1),
+            ("2026-10-24T08:00:00Z", 0),
+            ("2026-10-25T08:59:59.999Z", -1),
+            ("2026-10-25T09:00:00Z", 0),
         ] {
             let (day, seconds): (i64, i64) = sqlx::query_as("SELECT (t::date-DATE '1970-01-01')::bigint,floor(extract(epoch FROM t::time))::bigint FROM (SELECT $1::text::timestamptz AT TIME ZONE 'Europe/Berlin' t) x")
                 .bind(timestamp).fetch_one(&h.pool).await?;
@@ -398,6 +398,68 @@ fn daily_reward_postgres_schema_constraints_privileges_and_dst() -> TestResult {
     })
 }
 
+/// The one login snapshot carries what the single reads of the same facts return.
+async fn assert_login_facts(
+    h: &harness::Harness,
+    authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+    character: crate::domain::CharacterId,
+    facts: crate::durability::login_reads::LoginFacts,
+) -> TestResult {
+    let root = &h.root;
+    let single = root
+        .read_character_cast_inputs(authority, character)
+        .await
+        .map_err(debug)?;
+    assert_eq!(facts.cast_inputs.before, single.before);
+    assert_eq!(facts.cast_inputs.after, single.after);
+    assert_eq!(facts.cast_inputs.build, single.build);
+    assert_eq!(facts.cast_inputs.progression, single.progression);
+    assert_eq!(
+        facts.known_spells,
+        root.read_character_known_spells(authority, character)
+            .await
+            .map_err(debug)?
+    );
+    assert_eq!(
+        facts.monk,
+        root.read_character_monk_state(authority, character)
+            .await
+            .map_err(debug)?
+    );
+    assert_eq!(
+        facts.stamina_minutes,
+        root.read_hunting_stamina(authority, character)
+            .await
+            .map_err(debug)?
+    );
+    assert_eq!(
+        facts.stance,
+        root.read_character_stance(authority, character)
+            .await
+            .map_err(debug)?
+    );
+    assert_eq!(
+        facts.gourmet,
+        root.read_gourmet_conditions(authority, character)
+            .await
+            .map_err(debug)?
+    );
+    assert_eq!(
+        facts.interpretation,
+        root.read_character_root_interpretation(authority, character)
+            .await
+            .map_err(debug)?
+    );
+    assert_eq!(
+        facts.conditions.is_some(),
+        root.read_character_conditions(authority, character)
+            .await
+            .map_err(debug)?
+            .is_some()
+    );
+    Ok(())
+}
+
 #[test]
 fn daily_reward_projections_expire_only_uncovered_streaks_postgres() -> TestResult {
     std::thread::Builder::new()
@@ -436,6 +498,7 @@ fn daily_reward_projections_expire_only_uncovered_streaks_postgres() -> TestResu
                     claim(h, request(epoch, 61 + u8::try_from(index)?)?).await?;
                 }
                 let saved = projection(h).await?;
+                let reads = h.root.clone().with_test_read_connections(1);
                 for (epoch, timestamp, expected, jokers) in [
                     (7, None, 7, 2),
                     (8, Some("2026-03-04T08:00:00Z"), 7, 3),
@@ -465,6 +528,15 @@ fn daily_reward_projections_expire_only_uncovered_streaks_postgres() -> TestResu
                         expected,
                         "admission at epoch {epoch}"
                     );
+                    for root in [&h.root, &reads] {
+                        let mut step = "";
+                        let facts = root
+                            .read_login_facts(&authority, fence.character_id, world, &mut step)
+                            .await
+                            .map_err(|error| format!("{step}: {error:?}"))?;
+                        assert_eq!(facts.daily_streak, expected, "login at epoch {epoch}");
+                        assert_login_facts(h, &authority, fence.character_id, facts).await?;
+                    }
                     assert_eq!(
                         projection(h).await?,
                         saved,

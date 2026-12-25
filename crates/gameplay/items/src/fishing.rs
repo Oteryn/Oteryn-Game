@@ -5,6 +5,11 @@ pub const WORM: &str = "oteryn:item.tibia.i3492";
 pub const FISH: &str = "oteryn:item.tibia.i3578";
 pub const NAIL: &str = "oteryn:item.tibia.i953";
 
+pub const DESERT_FISHING_WATER: u16 = 13989;
+pub const DESERT_FISHING_SPENT: u16 = 13988;
+pub const SANDFISH: u16 = 13992;
+/// Crystal 201189f data/items/items.xml:32065–32070.
+pub const DESERT_FISHING_RECOVERY_MS: u32 = 1_200_000;
 pub const MECHANICAL_FISHING_WATER: [u16; 13] = [
     4597, 4598, 4599, 4600, 4601, 4602, 629, 630, 631, 632, 633, 634, 21312,
 ];
@@ -64,6 +69,142 @@ pub fn is_yalahar_sewer_water(target: u16, x: u16, y: u16, floor: i8) -> bool {
         && (32736..=32854).contains(&x)
         && (31142..=31260).contains(&y)
         && floor == -8
+}
+
+/// Selects the catch and bait rules for the exact rod and water source.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WaterFishing {
+    Ordinary,
+    Ice,
+    Dirty,
+    Desert,
+    MechanicalDesert,
+    ProjectedDesert,
+    MechanicalSewer,
+    MechanicalWater,
+    /// Crystal fishing.lua: a plain rod on stinking spent water draws the
+    /// baitless weighted table and leaves the water unchanged.
+    DirtyLoot,
+    Spent,
+}
+
+/// The baitless dirty-water table draws out of 600 (CRAFT-1 C4b weights).
+pub const DIRTY_LOOT_DRAW: u32 = 600;
+
+fn dirty_water_loot(roll: u32) -> Option<u16> {
+    Some(match roll {
+        1..=3 => 281,
+        4..=26 => 12557,
+        27..=32 => 3026,
+        33..=46 => 3035,
+        47..=60 => 237,
+        61..=168 => 3119,
+        169..=276 => 3123,
+        277..=384 => 3264,
+        385..=492 => 3409,
+        493..=600 => 3578,
+        _ => return None,
+    })
+}
+
+impl WaterFishing {
+    pub fn classify(
+        tool: u16,
+        target: u16,
+        projected_desert: bool,
+        in_sewer_water: bool,
+    ) -> Option<Self> {
+        use WaterFishing::*;
+        Some(match (tool, target) {
+            (3483, DESERT_FISHING_WATER) if projected_desert => ProjectedDesert,
+            (3483 | 9306, DESERT_FISHING_SPENT | DESERT_FISHING_WATER) if projected_desert => Spent,
+            (3483, DESERT_FISHING_SPENT) => Desert,
+            (9306, DESERT_FISHING_WATER) => MechanicalDesert,
+            (3483 | 9306, 7236) => Ice,
+            (3483 | 9306, 12561..=12563) => Dirty,
+            (3483, 12560) => DirtyLoot,
+            (3483 | 9306, 12558..=12560) => Spent,
+            (9306, 4609..=4614 | 4809..=4814 | 21314) => Spent,
+            (9306, target) if in_sewer_water && MECHANICAL_FISHING_WATER.contains(&target) => {
+                MechanicalSewer
+            }
+            (9306, target) if MECHANICAL_FISHING_WATER.contains(&target) => MechanicalWater,
+            (3483, 629..=634 | 4597..=4614 | 21414) => Ordinary,
+            _ => return None,
+        })
+    }
+
+    pub fn bait(self) -> &'static str {
+        match self {
+            Self::MechanicalSewer => NAIL,
+            _ => WORM,
+        }
+    }
+
+    pub fn catch(self, target: u16, loot: u32) -> Option<GatheringAttempt> {
+        use WaterFishing::*;
+        if !(1..=100_000).contains(&loot) {
+            return None;
+        }
+        let (after, yield_item) = match self {
+            Ordinary | Spent => return None,
+            DirtyLoot => (12560, Some(dirty_water_loot(loot)?)),
+            Ice => (
+                7237,
+                Some(match loot {
+                    1..=1_000 => 7158,
+                    1_001..=4_000 => 3580,
+                    4_001..=10_000 => 7159,
+                    _ => 3578,
+                }),
+            ),
+            Dirty => (
+                target.checked_sub(3)?,
+                match loot {
+                    1..=300 => Some(12557),
+                    301..=30_000 => Some(3111),
+                    _ => None,
+                },
+            ),
+            Desert => (
+                DESERT_FISHING_WATER,
+                Some(if loot > 96_000 { SANDFISH } else { 3578 }),
+            ),
+            MechanicalDesert | ProjectedDesert => {
+                (DESERT_FISHING_SPENT, (loot <= 1_000).then_some(SANDFISH))
+            }
+            MechanicalSewer | MechanicalWater => {
+                let MechanicalSewerAttempt::Caught { after } =
+                    mechanical_sewer_attempt(target, true, true, true, 100)
+                else {
+                    return None;
+                };
+                (
+                    after,
+                    Some(if self == MechanicalSewer { 9307 } else { 3578 }),
+                )
+            }
+        };
+        Some(GatheringAttempt {
+            after: Some(after),
+            yield_item,
+            consumes_bait: self != DirtyLoot,
+        })
+    }
+
+    pub fn decay(self, target: u16) -> Vec<(u32, i64)> {
+        match self {
+            Self::Ice => vec![(7200, 900_000)],
+            Self::MechanicalDesert | Self::ProjectedDesert => vec![(
+                u32::from(DESERT_FISHING_WATER),
+                i64::from(DESERT_FISHING_RECOVERY_MS),
+            )],
+            Self::Dirty | Self::MechanicalSewer | Self::MechanicalWater => {
+                vec![(u32::from(target), 1_200_000)]
+            }
+            Self::Ordinary | Self::Desert | Self::DirtyLoot | Self::Spent => Vec::new(),
+        }
+    }
 }
 
 /// The donor target kind determines when a target is spent and where its yield belongs.
@@ -245,20 +386,21 @@ pub fn gathering_attempt(
     catch_roll: u32,
     yield_roll: u32,
 ) -> Option<GatheringAttempt> {
-    if tool == 9306 && MECHANICAL_FISHING_WATER.contains(&target) {
-        if !(1..=100_000).contains(&yield_roll) || !catches(skill, catch_roll) {
-            return None;
-        }
-        let MechanicalSewerAttempt::Caught { after } =
-            mechanical_sewer_attempt(target, true, true, true, 100)
-        else {
-            return None;
-        };
-        return Some(GatheringAttempt {
-            after: Some(after),
-            yield_item: Some(9307),
-            consumes_bait: true,
-        });
+    if let Some(mode) = WaterFishing::classify(
+        tool,
+        target,
+        tool == 3483 && target == DESERT_FISHING_WATER,
+        MECHANICAL_FISHING_WATER.contains(&target),
+    ) && matches!(
+        mode,
+        WaterFishing::ProjectedDesert
+            | WaterFishing::Dirty
+            | WaterFishing::MechanicalSewer
+            | WaterFishing::Ice
+    ) {
+        return catches(skill, catch_roll)
+            .then(|| mode.catch(target, yield_roll))
+            .flatten();
     }
     if matches!(tool, 5908 | 5942) && target == 10426 {
         if !(1..=100_000).contains(&yield_roll) {
@@ -291,21 +433,7 @@ pub fn gathering_attempt(
             yield_item: None,
             consumes_bait: false,
         },
-        GatheringTarget::FishingWater { spent_item } => {
-            if !catches(skill, catch_roll) {
-                return None;
-            }
-            GatheringAttempt {
-                after: Some(spent_item),
-                yield_item: Some(match yield_roll {
-                    1..=1_000 => 7158,
-                    1_001..=4_000 => 3580,
-                    4_001..=10_000 => 7159,
-                    _ => 3578,
-                }),
-                consumes_bait: true,
-            }
-        }
+        GatheringTarget::FishingWater { .. } => return None,
     })
 }
 
@@ -320,9 +448,9 @@ pub fn marble_inscription(item: u16, sculptor: &str) -> Option<String> {
     Some(template.replace("|PLAYERNAME|", sculptor))
 }
 
-pub const WATER: [u16; 26] = [
+pub const WATER: [u16; 27] = [
     629, 630, 631, 632, 633, 634, 4597, 4598, 4599, 4600, 4601, 4602, 4609, 4610, 4611, 4612, 4613,
-    4614, 7236, 9582, 12560, 12562, 12561, 12563, 13988, 13989,
+    4614, 7236, 9582, 12560, 12561, 12562, 12563, 13988, 13989, 21414,
 ];
 
 /// Global's chance, represented in thousandths of one percent to avoid floats.
@@ -348,12 +476,43 @@ pub fn is_water(production_key: &str) -> bool {
     production_key
         .strip_prefix("oteryn:item.tibia.i")
         .and_then(|id| id.parse::<u16>().ok())
-        .is_some_and(|id| WATER.contains(&id))
+        .is_some_and(|id| {
+            WATER.contains(&id)
+                || MECHANICAL_FISHING_WATER.contains(&id)
+                || MECHANICAL_FISHING_SPENT_WATER.contains(&id)
+        })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wcontrib_dirty_water_uses_source_yields_and_spent_tiles() {
+        for tool in [3483, 9306] {
+            for target in 12561..=12563 {
+                for (roll, item) in [
+                    (1, Some(12557)),
+                    (300, Some(12557)),
+                    (301, Some(3111)),
+                    (30_000, Some(3111)),
+                    (30_001, None),
+                    (100_000, None),
+                ] {
+                    assert_eq!(
+                        gathering_attempt(tool, target, 10, 10_000, roll),
+                        Some(GatheringAttempt {
+                            after: Some(target - 3),
+                            yield_item: item,
+                            consumes_bait: true
+                        })
+                    );
+                }
+                assert_eq!(gathering_attempt(tool, target, 10, 10_001, 1), None);
+                assert_eq!(gathering_attempt(tool, target - 3, 10, 1, 1), None);
+            }
+        }
+    }
 
     #[test]
     fn catches_uses_the_craft1_integer_percent_draw() {
@@ -788,3 +947,130 @@ mod tests {
 
 #[cfg(test)]
 mod m41_tests;
+
+#[test]
+fn desert_rod_spends_water_and_worm_only_on_success_and_sandfish_is_one_percent() {
+    for roll in [1, 1000, 1001, 100000] {
+        assert_eq!(
+            gathering_attempt(3483, 13989, 100, 1, roll),
+            Some(GatheringAttempt {
+                after: Some(13988),
+                yield_item: (roll <= 1000).then_some(13992),
+                consumes_bait: true
+            })
+        );
+    }
+    assert_eq!(gathering_attempt(3483, 13989, 10, 100000, 1), None);
+    assert_eq!(gathering_attempt(3483, 13988, 100, 1, 1), None);
+}
+#[test]
+fn fishing_sources_corpse_rolls_match_each_rods_donor_tiers() {
+    for (rod, total, expected) in [
+        (
+            3483,
+            6_000,
+            &[
+                (None, 0),
+                (Some(281), 15),
+                (Some(12557), 15),
+                (Some(7158), 24),
+                (Some(3052), 70),
+                (Some(3578), 1_080),
+            ][..],
+        ),
+        (
+            9306,
+            10_000,
+            &[
+                (None, 8_885),
+                (Some(3026), 500),
+                (Some(3029), 301),
+                (Some(3032), 201),
+                (Some(281), 51),
+                (Some(282), 51),
+                (Some(9303), 11),
+            ][..],
+        ),
+    ] {
+        for &(item, count) in expected {
+            assert_eq!(
+                (0..total)
+                    .filter(|&draw| corpse_fishing_yield(rod, draw) == item)
+                    .count(),
+                count,
+                "rod {rod} item {item:?}"
+            );
+        }
+    }
+}
+pub fn is_fishing_corpse(tool: u16, target: u16) -> bool {
+    matches!((tool, target), (3483 | 9306, 9582))
+}
+
+/// Crystal data-crystal/scripts/actions/tools/fishing.lua:3-7,17-38 and
+/// data-global/scripts/actions/other/mechanical_fishing.lua:62-71,272-295.
+pub fn corpse_fishing_yield(tool: u16, draw: u64) -> Option<u16> {
+    match tool {
+        3483 => {
+            // The donor first chooses a rarity, then an equiprobable item from that tier.
+            // Each tier is represented exactly on a common 6,000-outcome denominator.
+            let roll = usize::try_from(draw % 6000).ok()?;
+            Some(match roll {
+                0..=59 => [281, 282, 9303, 12557][roll / 15],
+                60..=179 => [3026, 3029, 3032, 7158, 7159][(roll - 60) / 24],
+                180..=599 => [3035, 3051, 3052, 3580, 236, 237][(roll - 180) / 70],
+                _ => [3119, 3123, 3264, 3409, 3578][(roll - 600) / 1080],
+            })
+        }
+        9306 => match draw % 10_000 + 1 {
+            1..=500 => Some(3026),
+            501..=801 => Some(3029),
+            802..=1002 => Some(3032),
+            1003..=1053 => Some(281),
+            1054..=1104 => Some(282),
+            1105..=1115 => Some(9303),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+#[test]
+fn authored_desert_water_uses_four_percent_sandfish_and_separate_spent_tiles() {
+    assert_eq!(
+        authored_desert_catch(3483, 13988, 10, 1, 96000).and_then(|p| p.yield_item),
+        Some(3578)
+    );
+    assert_eq!(
+        authored_desert_catch(3483, 13988, 10, 1, 96001).and_then(|p| p.yield_item),
+        Some(SANDFISH)
+    );
+    assert_eq!(
+        authored_desert_catch(9306, 13989, 10, 1, 1000).and_then(|p| p.yield_item),
+        Some(SANDFISH)
+    );
+    assert_eq!(
+        authored_desert_catch(9306, 13989, 10, 1, 1001).map(|p| p.yield_item),
+        Some(None)
+    );
+    assert!(authored_desert_catch(9306, 13988, 10, 1, 1).is_none());
+    assert!(authored_desert_catch(3483, 13989, 10, 1, 1).is_none());
+}
+
+/// Authored water uses the opposite live/spent pair from the reset-projected river.
+pub fn authored_desert_catch(
+    tool: u16,
+    target: u16,
+    skill: u16,
+    roll: u32,
+    loot: u32,
+) -> Option<GatheringAttempt> {
+    if !catches(skill, roll) || !(1..=100_000).contains(&loot) {
+        return None;
+    }
+    let mode = WaterFishing::classify(tool, target, false, false)?;
+    if !matches!(mode, WaterFishing::Desert | WaterFishing::MechanicalDesert) {
+        return None;
+    }
+    mode.catch(target, loot)
+}

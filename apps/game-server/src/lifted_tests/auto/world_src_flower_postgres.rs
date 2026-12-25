@@ -67,7 +67,7 @@ async fn exercise(h: &Harness, active_june: bool) -> TestResult {
         .map_err(debug)?;
     let world = WorldId::decode(&id(WORLD)).map_err(debug)?;
     let channel = ChannelId::decode(&id(CHANNEL)).map_err(debug)?;
-    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,'map-1',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,to_timestamp($3::double precision/1000.0),$4)").bind(world.as_bytes().as_slice()).bind([7u8;32].as_slice()).bind(if active_june {1780286400000_i64} else {1780200000000_i64}).bind(if active_june {"2026-06"} else {"2026-05"}).execute(&h.pool).await?;
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,'map-1',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,to_timestamp($3::double precision/1000.0),$4)").bind(world.as_bytes().as_slice()).bind([7u8;32].as_slice()).bind(if active_june {1780300800000_i64} else {1780214400000_i64}).bind(if active_june {"2026-06"} else {"2026-05"}).execute(&h.pool).await?;
     sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)")
         .bind(world.as_bytes().as_slice())
         .execute(&h.pool)
@@ -95,6 +95,7 @@ async fn exercise(h: &Harness, active_june: bool) -> TestResult {
             firing_id: id(81),
             global_margin_ms: 0,
             lua: None,
+            defeat_gate: None,
             calendar_window: Some(CalendarRaidScheduleCandidate {
                 window: window.ok_or("window")?.window(),
                 cadence: CalendarRaidCadence::Interval {

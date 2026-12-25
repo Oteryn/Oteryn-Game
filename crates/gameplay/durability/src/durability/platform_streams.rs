@@ -11,7 +11,7 @@ pub mod enforcement_transport;
 pub mod enforcement_wire;
 pub mod profile_b_store;
 pub mod profile_b_wire;
-mod security_revocation;
+pub(super) mod security_revocation;
 
 pub use security_revocation::{SecurityRevocationAck, security_revocation_cursor_position};
 
@@ -46,6 +46,14 @@ pub struct SanctionDecision {
     pub starts_at_ms: i64,
     pub ends_at_ms: Option<i64>,
     pub revoked: bool,
+}
+
+impl SanctionDecision {
+    /// An account-wide decision also counts before Game first sees the account: Platform streams
+    /// it once, so a skipped one would be missing when the account later enters Game.
+    fn needs_known_subject(&self) -> bool {
+        self.character_id.is_some()
+    }
 }
 
 /// One account loyalty snapshot revision.
@@ -103,7 +111,8 @@ pub struct PageCounts {
     pub applied: u32,
     pub replayed: u32,
     pub stale: u32,
-    /// Records naming an account without a Game Character, or a Character outside the account.
+    /// Sanctions naming a Character outside the account, and loyalty snapshots of an account
+    /// without a Game Character.
     pub skipped: u32,
 }
 
@@ -120,6 +129,14 @@ impl PageCounts {
     }
 }
 
+/// Positions of a refused security-revocation page (0 is the null origin).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SecurityRevocationGap {
+    pub after: i64,
+    pub expected: i64,
+    pub received: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PageOutcome {
     /// The records are projected and the cursor moved to the page's next cursor.
@@ -132,13 +149,15 @@ pub enum PageOutcome {
     SecurityRevocationNotIssued,
     /// The cursor or page size violates the native security-revocation profile.
     InvalidSecurityRevocationPage,
+    /// The page does not end at the position its record count requires; nothing was kept.
+    SecurityRevocationGap(SecurityRevocationGap),
     /// Another puller moved the cursor first; nothing of this page was kept.
     Superseded,
 }
 
-const CURSOR_SQL: &str =
-    "SELECT stream_cursor FROM game_platform_stream_cursors WHERE stream=$1 FOR UPDATE";
-const ADVANCE_SQL: &str = "UPDATE game_platform_stream_cursors SET stream_cursor=COALESCE($2,stream_cursor),pages=pages+1,advanced_at=clock_timestamp() WHERE stream=$1";
+// `replay_from_start` (migration 5202) reads as no cursor until this release commits a page.
+const CURSOR_SQL: &str = "SELECT CASE WHEN replay_from_start THEN NULL ELSE stream_cursor END FROM game_platform_stream_cursors WHERE stream=$1 FOR UPDATE";
+const ADVANCE_SQL: &str = "UPDATE game_platform_stream_cursors SET stream_cursor=COALESCE($2,CASE WHEN replay_from_start THEN NULL ELSE stream_cursor END),replay_from_start=false,pages=pages+1,advanced_at=clock_timestamp() WHERE stream=$1";
 const SUBJECT_SQL: &str =
     "SELECT game_platform_stream_subject_known(encode($1,'hex')::uuid,encode($2,'hex')::uuid)";
 const SANCTION_SQL: &str = "SELECT game_account_sanction_project(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5,$6,$7,$8,$9,$10)";
@@ -177,7 +196,8 @@ pub(crate) async fn revocation_fresh_in_transaction(
 impl DurabilityRoot {
     /// Freshness uses the same millisecond database clock as the locked controller decision.
     pub async fn security_revocation_read_fresh_now(&self) -> Result<bool, DurabilityError> {
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -193,7 +213,8 @@ impl DurabilityRoot {
         &self,
         session: crate::foundation::GameSessionId,
     ) -> Result<bool, DurabilityError> {
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -211,7 +232,7 @@ impl DurabilityRoot {
     }
     /// Last committed successful page read, including empty pages. Failed reads leave it intact.
     pub async fn security_revocation_last_read_ms(&self) -> Result<Option<i64>, DurabilityError> {
-        self.try_issue_semantic_pass()?.run(move |holder,deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline| Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             let last=sqlx::query_scalar("SELECT floor(extract(epoch FROM advanced_at)*1000)::bigint FROM game_platform_stream_cursors WHERE stream=3")
                 .fetch_one(&mut *tx).await?;
@@ -219,17 +240,24 @@ impl DurabilityRoot {
             Ok(last)
         })).await
     }
+    /// Whether Game holds the receipt of exactly this Platform revocation.
+    pub async fn security_revocation_receipted(
+        &self,
+        item: SecurityRevocation,
+    ) -> Result<bool, DurabilityError> {
+        security_revocation::receipted(self, item).await
+    }
     /// The stored resume cursor of `stream`; `None` before its first page.
     pub async fn platform_stream_cursor(
         &self,
         stream: PlatformStream,
     ) -> Result<Option<String>, DurabilityError> {
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn().await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     let cursor: Option<String> = sqlx::query_scalar(
-                        "SELECT stream_cursor FROM game_platform_stream_cursors WHERE stream=$1",
+                        "SELECT CASE WHEN replay_from_start THEN NULL ELSE stream_cursor END FROM game_platform_stream_cursors WHERE stream=$1",
                     )
                     .bind(stream.key())
                     .fetch_one(&mut *tx)
@@ -254,7 +282,8 @@ impl DurabilityRoot {
             }
             page => page,
         };
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -270,8 +299,9 @@ impl DurabilityRoot {
                     match &page {
                         StreamPage::Sanctions(items) => {
                             for item in items {
-                                if !known(&mut tx, &item.account_id, item.character_id.as_ref())
-                                    .await?
+                                if item.needs_known_subject()
+                                    && !known(&mut tx, &item.account_id, item.character_id.as_ref())
+                                        .await?
                                 {
                                     counts.skipped = counts.skipped.saturating_add(1);
                                     continue;
@@ -352,5 +382,25 @@ mod tests {
         );
         assert_eq!(PlatformStream::Sanctions.key(), 1);
         Ok(())
+    }
+
+    #[test]
+    fn only_character_sanctions_need_a_subject_game_has_seen() {
+        let decision = |kind, character_id| SanctionDecision {
+            sanction_stream_id: [1; 16],
+            decision_revision: 1,
+            account_id: [2; 16],
+            character_id,
+            kind,
+            reason_code: 9,
+            reason_text: "Insulting".into(),
+            starts_at_ms: 1_000,
+            ends_at_ms: None,
+            revoked: false,
+        };
+        assert!(!decision(4, None).needs_known_subject());
+        assert!(!decision(6, None).needs_known_subject());
+        assert!(decision(3, Some([3; 16])).needs_known_subject());
+        assert!(decision(6, Some([3; 16])).needs_known_subject());
     }
 }

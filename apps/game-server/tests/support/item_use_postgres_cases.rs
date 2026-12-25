@@ -380,13 +380,17 @@ fn food_burns_one_unit_keeps_the_stack_and_replays_without_burning_twice() -> Te
             used.use_item(&other_time).await,
             Err(ItemUseError::ConflictingCommand)
         ));
-        // The same CommandRef and fields under another server build is not the committed envelope.
+        // The same CommandRef and fields from another server build is a replay across an upgrade:
+        // it answers from the record, and the stored event keeps the build that wrote it.
         let mut other_build = food(7, 150, 3);
-        other_build.server_build_id = "oteryn-game-server/other".into();
-        assert!(matches!(
-            used.use_item(&other_build).await,
-            Err(ItemUseError::ConflictingCommand)
-        ));
+        other_build.server_build_id = "9.9.9+stable.rel.g0123456789ab".into();
+        assert_eq!(
+            used.use_item(&other_build).await.map_err(debug)?,
+            ItemUseOutcome::AlreadyCommitted {
+                shape: ItemUseShape::Burn
+            }
+        );
+        assert_eq!(used.envelopes(151).await?, envelopes);
         // A TransactionId already in the shared item outbox (another operation) is a conflict
         // rather than an integrity failure on write.
         sqlx::query(
@@ -394,8 +398,8 @@ fn food_burns_one_unit_keeps_the_stack_and_replays_without_burning_twice() -> Te
                transaction_count, event_type_id, schema_revision, retention_profile_id, \
                item_instance_id, occurred_at, expires_at, envelope, envelope_sha256, \
                publication_state) \
-             VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, 1, 2, 1, \
-               'DUR03_ONE_ITEM_DURABLE_AUDIT_RETENTION_V1', encode($3,'hex')::uuid, 1, \
+             VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, 1, 2, 2, \
+               'DUR03_ONE_ITEM_DURABLE_AUDIT_RETENTION_V2', encode($3,'hex')::uuid, 1, \
                7776000001, decode(repeat('ab',16),'hex'), \
                sha256(decode(repeat('ab',16),'hex')), 1)",
         )

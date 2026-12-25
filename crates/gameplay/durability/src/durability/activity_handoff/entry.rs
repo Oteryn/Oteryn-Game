@@ -542,6 +542,12 @@ pub(super) async fn issue_successor(
     sqlx::query("UPDATE game_durability_reconnect_attempts SET state=$2 WHERE game_session_id=encode($1,'hex')::uuid AND state IN ($3,$4)")
         .bind(source.game_session_id.as_bytes().as_slice()).bind(super::super::V2_STALE_TERMINAL)
         .bind(super::super::V2_PREPARED).bind(super::super::V2_COMMITTED).execute(&mut **tx).await?;
+    super::super::session_end::record_session_release(
+        tx,
+        source.game_session_id.as_bytes(),
+        super::super::session_end::SessionRelease::ActivityHandoff,
+    )
+    .await?;
     let changed = sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state=3,current_transport_ref=NULL,prepared_attempt_ref=NULL \
         WHERE game_session_id=encode($1,'hex')::uuid AND session_state IN (1,2)")
         .bind(source.game_session_id.as_bytes().as_slice()).execute(&mut **tx).await?;
@@ -575,7 +581,8 @@ pub(super) async fn issue_successor(
         .bind(if active {None} else {Some("1")}).bind(if active {None} else {Some(grace)}).bind(if active {None} else {Some("1")})
         .bind(initial.as_slice()).bind(if kind == 2 { Some(decision.as_slice()) } else { None })
         .bind(if kind == 1 { Some(decision.as_slice()) } else { None })
-        .bind(protection).bind(admission_generation.map(|g| g.to_string())).bind(security_revoked)
+        .bind(protection).bind(admission_generation.map(|g| g.to_string()))
+        .bind(security_revoked || terminal_security_return)
         .execute(&mut **tx).await?;
     if let Some(transport) = transport {
         sqlx::query("INSERT INTO game_durability_transport_ref_reservations(transport_ref,game_session_id,reconnect_attempt_ref,reservation_owner,fresh_replay_key,activity_handoff_id,activity_return_id) VALUES($1,encode($2,'hex')::uuid,NULL,3,NULL,encode($3,'hex')::uuid,encode($4,'hex')::uuid)")

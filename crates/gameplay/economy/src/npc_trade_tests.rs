@@ -67,7 +67,7 @@ fn plan_sell(
     capacity: usize,
     entries: &[Entry],
 ) -> Result<Plan, PlanError> {
-    super::plan_sell(&input(request), total, units, capacity, entries)
+    super::plan_sell(&input(request), total, units, capacity, entries, entries)
 }
 #[derive(Clone, Copy)]
 enum NpcTradeSide {
@@ -437,7 +437,7 @@ fn a_sell_all_burns_every_eligible_stack_whole_and_mints_their_price() {
         entry(4, 3, coin(Coin::Gold), 4),
     ];
     let value = request(NpcTradeSide::Sell, 1, 99);
-    let (plan, units) = super::plan_sell_all(&input(&value), 99, 20, &entries).unwrap();
+    let (plan, units) = super::plan_sell_all(&input(&value), 99, 20, &entries, &entries).unwrap();
     assert_eq!(units, 101);
     assert_eq!(plan.minted_gold_units, 9_999);
     assert_eq!(plan.item_instance_id, id(2));
@@ -476,24 +476,24 @@ fn a_sell_all_burns_every_eligible_stack_whole_and_mints_their_price() {
     );
     // Nothing eligible, a price over the SELL maximum and no room for the coins are refused.
     assert_eq!(
-        super::plan_sell_all(&input(&value), 99, 20, &entries[3..]).err(),
+        super::plan_sell_all(&input(&value), 99, 20, &entries[3..], &entries[3..]).err(),
         Some(PlanError::ItemNotFound)
     );
     assert_eq!(
-        super::plan_sell_all(&input(&value), 10_000, 20, &entries).err(),
+        super::plan_sell_all(&input(&value), 10_000, 20, &entries, &entries).err(),
         Some(PlanError::InvalidInput)
     );
     assert_eq!(
-        super::plan_sell_all(&input(&value), u64::MAX, 20, &entries).err(),
+        super::plan_sell_all(&input(&value), u64::MAX, 20, &entries, &entries).err(),
         Some(PlanError::InvalidInput)
     );
     assert_eq!(
-        super::plan_sell_all(&input(&value), 99, 5, &entries).err(),
+        super::plan_sell_all(&input(&value), 99, 5, &entries, &entries).err(),
         Some(PlanError::DoesNotFit)
     );
-    assert!(super::plan_sell_all(&input(&value), 99, 6, &entries).is_ok());
+    assert!(super::plan_sell_all(&input(&value), 99, 6, &entries, &entries).is_ok());
     // A price of 0 burns the stacks and mints nothing.
-    let (free, units) = super::plan_sell_all(&input(&value), 0, 20, &entries).unwrap();
+    let (free, units) = super::plan_sell_all(&input(&value), 0, 20, &entries, &entries).unwrap();
     assert_eq!(
         (units, free.minted_gold_units, free.lines.len()),
         (101, 0, 2)
@@ -518,7 +518,7 @@ fn npc_trade_bulk_buy_splits_stacks_and_sell_spans_stacks() {
     );
     assert_ne!(items[0].item_instance_id, items[1].item_instance_id);
     let entries = vec![entry(1, 2, sword(), 100), entry(2, 1, sword(), 100)];
-    let sold = super::plan_sell_for(&input(&value), 150, 150, 20, &entries).unwrap();
+    let sold = super::plan_sell_for(&input(&value), 150, 150, 20, &entries, &entries).unwrap();
     let burns: Vec<_> = sold
         .lines
         .iter()
@@ -544,4 +544,257 @@ fn npc_trade_bulk_buy_splits_stacks_and_sell_spans_stacks() {
     )
     .unwrap();
     assert_eq!(last.lines[0].placement_ordinal, u64::MAX);
+}
+
+#[test]
+fn npc_trade_bulk_quantity_and_packed_capacity_boundaries() {
+    assert_eq!(NPC_PACKED_STACKS_MAX, 40);
+    for (stacks, bags) in [(0, 0), (1, 1), (20, 1), (21, 2), (40, 2)] {
+        assert_eq!(packed_backpacks(stacks), bags);
+    }
+    for units in [101, 9_999, 10_000] {
+        assert_eq!(trade_total_for(true, units, 1), Ok(u64::from(units)));
+        assert_eq!(item_units_for(units, 1, 100, true), Ok(units));
+    }
+    for result in [
+        trade_total_for(true, 10_001, 1).map(|_| ()),
+        item_units_for(10_001, 1, 100, true).map(|_| ()),
+        item_units_for(101, 1, 100, false).map(|_| ()),
+    ] {
+        assert_eq!(result, Err(PlanError::InvalidInput));
+    }
+
+    let mut purchase = request(NpcTradeSide::Buy, 0, 0);
+    for units in [0, 10_001] {
+        assert!(matches!(
+            plan_buy_with_packaging(&input(&purchase), 0, units, 100, &[], false, true),
+            Err(PlanError::InvalidInput)
+        ));
+    }
+    assert!(matches!(
+        plan_buy_with_packaging(&input(&purchase), 0, 10_000, 0, &[], false, false),
+        Err(PlanError::DoesNotFit)
+    ));
+    for (units, slots) in [(100, 1), (2_000, 1), (2_001, 2), (4_000, 2)] {
+        assert!(
+            plan_buy_with_packaging(&input(&purchase), 0, units, slots, &[], false, true).is_ok()
+        );
+        assert!(matches!(
+            plan_buy_with_packaging(&input(&purchase), 0, units, slots - 1, &[], false, true),
+            Err(PlanError::DoesNotFit)
+        ));
+    }
+    for maximum in [0, 101] {
+        purchase.item.stack = ItemStackClass::Stackable {
+            proven_maximum: Some(maximum),
+        };
+        assert!(matches!(
+            plan_buy_with_packaging(&input(&purchase), 0, 1, 1, &[], false, true),
+            Err(PlanError::InvalidInput)
+        ));
+    }
+}
+
+#[test]
+fn npc_trade_bulk_mints_stable_distinct_uuid_items() {
+    let purchase = request(NpcTradeSide::Buy, 201, 0);
+    let plan = plan_buy_with_packaging(&input(&purchase), 0, 201, 1, &[], false, true).unwrap();
+    let mints: Vec<_> = plan
+        .lines
+        .iter()
+        .map(|line| (line.item_instance_id, line.quantity_after))
+        .collect();
+    assert_eq!(
+        mints,
+        [
+            (id(92), 100),
+            (
+                [
+                    0x7f, 0x46, 0x3b, 0xfd, 0xe3, 0xa5, 0x77, 0xd8, 0xb4, 0x6b, 0x22, 0x9f, 0x5f,
+                    0xbd, 0x74, 0xdd
+                ],
+                100
+            ),
+            (
+                [
+                    0x53, 0xeb, 0xe7, 0xe5, 0xc6, 0xa6, 0x70, 0x6d, 0x8b, 0xe6, 0xf4, 0xa7, 0x21,
+                    0x4e, 0xc7, 0x86
+                ],
+                1
+            ),
+        ]
+    );
+}
+
+#[test]
+fn npc_trade_capacity_counts_only_slots_retained_after_burn() {
+    let purchase = request(NpcTradeSide::Buy, 1, 3);
+    let payment = [entry(1, 1, coin(Coin::Gold), 3)];
+    let plan = plan_buy_with_packaging(&input(&purchase), 3, 1, 1, &payment, false, false).unwrap();
+    assert_eq!(plan.burned_gold_units, 3);
+    assert_eq!(plan.lines[0].quantity_after, 0);
+    assert_eq!(plan.lines[1].kind, NpcTradeLineKind::ItemMint);
+
+    let sale = request(NpcTradeSide::Sell, 4, 1);
+    let inventory = [entry(2, 2, sword(), 3), entry(3, 1, sword(), 2)];
+    for (units, slots, remainder) in [(4, 2, 1), (5, 1, 0)] {
+        let total = u64::from(units);
+        let plan = super::plan_sell_for(&input(&sale), total, units, slots, &inventory, &inventory)
+            .unwrap();
+        assert_eq!(
+            plan.lines
+                .iter()
+                .map(|line| line.quantity_after)
+                .collect::<Vec<_>>(),
+            [0, remainder, units]
+        );
+        assert!(matches!(
+            super::plan_sell_for(
+                &input(&sale),
+                total,
+                units,
+                slots - 1,
+                &inventory,
+                &inventory
+            ),
+            Err(PlanError::DoesNotFit)
+        ));
+    }
+}
+
+#[test]
+fn npc_trade_sell_selects_only_live_default_stacks_of_the_quoted_item() {
+    let sale = request(NpcTradeSide::Sell, 4, 1);
+    let mut dormant = entry(2, 5, sword(), 4);
+    dormant.live = false;
+    let unrelated = entry(3, 4, coin(Coin::Gold), 4);
+    let mut customized = entry(4, 3, sword(), 4);
+    customized.not_default = true;
+    let smaller = entry(5, 2, sword(), 3);
+    let mut inventory = vec![
+        dormant,
+        unrelated,
+        customized,
+        smaller,
+        entry(6, 1, sword(), 2),
+    ];
+
+    let sold = super::plan_sell_for(&input(&sale), 4, 4, 6, &inventory, &inventory).unwrap();
+    assert_eq!(
+        sold.lines
+            .iter()
+            .filter(|line| line.kind == NpcTradeLineKind::ItemBurn)
+            .map(|line| line.item_instance_id)
+            .collect::<Vec<_>>(),
+        [id(5), id(6)]
+    );
+
+    inventory[4].quantity = 4;
+    let sold = super::plan_sell_for(&input(&sale), 4, 4, 6, &inventory, &inventory).unwrap();
+    assert_eq!(sold.item_instance_id, id(6));
+    assert_eq!(sold.lines.len(), 2);
+    assert_eq!(sold.lines[0].quantity_after, 0);
+}
+
+#[test]
+fn npc_trade_sell_all_accepts_the_proceeds_ceiling_and_rejects_invalid_totals() {
+    let sale = request(NpcTradeSide::Sell, 1, 0);
+    let inventory = [entry(1, 1, sword(), 1)];
+    let (plan, units) =
+        super::plan_sell_all(&input(&sale), 1_009_999, 3, &inventory, &inventory).unwrap();
+    assert_eq!(units, 1);
+    assert_eq!(plan.minted_gold_units, 1_009_999);
+    assert!(matches!(
+        super::plan_sell_all(&input(&sale), 1_010_000, 3, &inventory, &inventory),
+        Err(PlanError::InvalidInput)
+    ));
+    let empty_stack = [entry(1, 1, sword(), 0)];
+    assert!(matches!(
+        super::plan_sell_all(&input(&sale), 1, 3, &empty_stack, &empty_stack),
+        Err(PlanError::InvalidInput)
+    ));
+}
+
+#[test]
+fn npc_trade_sale_out_of_a_bag_frees_no_entry_and_mints_after_the_backpack() {
+    let sale = request(NpcTradeSide::Sell, 1, 3);
+    // The bag (ordinal 2) holds two stacks at ordinals of its own, one above every direct entry.
+    let entries = [
+        entry(1, 3, sword(), 5),
+        entry(2, 2, coin(Coin::Gold), 1),
+        entry(3, 1, coin(Coin::Platinum), 1),
+    ];
+    let stock = [
+        entries[0].clone(),
+        entry(10, 9, sword(), 100),
+        entry(11, 4, sword(), 40),
+    ];
+    let shape = |lines: &[NpcTradeLine]| -> Vec<_> {
+        lines
+            .iter()
+            .map(|line| {
+                (
+                    line.item_instance_id,
+                    line.placement_ordinal,
+                    line.quantity_before,
+                    line.quantity_after,
+                )
+            })
+            .collect()
+    };
+    // One stack of a bag covers the count.
+    let single = super::plan_sell_for(&input(&sale), 30, 30, 4, &entries, &stock).unwrap();
+    assert_eq!(
+        shape(&single.lines),
+        [(id(10), 9, 100, 70), (id(92), 4, 0, 30)]
+    );
+    // 145 units span all three stacks. Only the direct one frees an entry.
+    let spanned = super::plan_sell_for(&input(&sale), 45, 145, 3, &entries, &stock).unwrap();
+    assert_eq!(
+        shape(&spanned.lines),
+        [
+            (id(1), 3, 5, 0),
+            (id(10), 9, 100, 0),
+            (id(11), 4, 40, 0),
+            (id(92), 4, 0, 45)
+        ]
+    );
+    assert!(matches!(
+        super::plan_sell_for(&input(&sale), 45, 145, 2, &entries, &stock),
+        Err(PlanError::DoesNotFit)
+    ));
+    assert!(matches!(
+        super::plan_sell_for(&input(&sale), 45, 146, 20, &entries, &stock),
+        Err(PlanError::ItemNotFound)
+    ));
+    assert_eq!(freed_entries(&spanned.lines, &entries), 1);
+    // The bag alone: the full backpack keeps every entry, so the coins do not fit.
+    assert!(matches!(
+        super::plan_sell_all(&input(&sale), 1, 3, &entries, &stock[1..]),
+        Err(PlanError::DoesNotFit)
+    ));
+    let (all, units) = super::plan_sell_all(&input(&sale), 1, 5, &entries, &stock[1..]).unwrap();
+    assert_eq!(units, 140);
+    assert_eq!(
+        shape(&all.lines),
+        [
+            (id(10), 9, 100, 0),
+            (id(11), 4, 40, 0),
+            (id(91), 4, 0, 1),
+            (id(92), 5, 0, 40)
+        ]
+    );
+}
+
+#[test]
+fn npc_trade_sell_all_takes_the_first_twenty_stacks() {
+    let sale = request(NpcTradeSide::Sell, 1, 1);
+    let stock: Vec<_> = (0..23_u8)
+        .map(|index| entry(100 + index, u64::from(23 - index), sword(), 1))
+        .collect();
+    let (plan, units) = super::plan_sell_all(&input(&sale), 1, 5, &[], &stock).unwrap();
+    assert_eq!(units, 20);
+    assert_eq!(plan.minted_gold_units, 20);
+    assert_eq!(plan.lines.len(), 21);
+    assert_eq!(plan.lines[19].item_instance_id, id(119));
 }

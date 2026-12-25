@@ -3,6 +3,95 @@
 use super::*;
 
 use super::poll::Next;
+use oteryn_protocol_oteryn::{read_varint, skip_field};
+use std::{fmt::Write, io};
+use tokio_rustls::rustls;
+
+fn frame_read_error_event(frames: &FrameReader, error: &io::Error) -> String {
+    let (bytes_read, body) = frames.partial_frame();
+    let tls = error
+        .get_ref()
+        .and_then(|source| source.downcast_ref::<rustls::Error>());
+    let (kind, closed_by) = match (error.kind(), tls) {
+        (_, Some(rustls::Error::AlertReceived(_))) => ("tls_alert", "peer_tls_alert"),
+        (_, Some(_)) => ("decode", "local_refusal"),
+        (io::ErrorKind::UnexpectedEof, _) => ("eof", "peer_eof"),
+        (io::ErrorKind::ConnectionReset, _) => ("reset", "peer_reset"),
+        // A full prefix without a body means the reader refused the frame length.
+        (io::ErrorKind::InvalidData, _) if bytes_read == 4 && body.is_none() => {
+            ("length_limit", "local_refusal")
+        }
+        _ => ("unknown", "unknown"),
+    };
+    let mut event = frame_error_event(kind, closed_by, bytes_read, body);
+    let (prefix, pending) = frames.pending_frame();
+    let frame_length = <[u8; 4]>::try_from(prefix).map_or_else(
+        |_| "unavailable".to_owned(),
+        |bytes| u32::from_be_bytes(bytes).to_string(),
+    );
+    let command_type = decode_wire_envelope(pending)
+        .and_then(|envelope| envelope.client_command(envelope.connection_generation()))
+        .map_or_else(
+            |_| "unavailable".to_owned(),
+            |command| command.command_type.to_string(),
+        );
+    // InvalidData alone cannot distinguish a transport error from a refused prefix.
+    match error
+        .get_ref()
+        .and_then(|cause| cause.downcast_ref::<FoundationProtocolError>())
+    {
+        Some(FoundationProtocolError::MalformedFrame) => event.push_str(" frame_error=bad_length"),
+        Some(FoundationProtocolError::FrameTooLarge) => event.push_str(" frame_error=oversize"),
+        _ if error.kind() == io::ErrorKind::UnexpectedEof => event.push_str(" frame_error=eof"),
+        _ => {
+            let _ = write!(event, " frame_error=io io_kind={:?}", error.kind());
+        }
+    }
+    let decode_error = error.to_string().replace(char::is_whitespace, "_");
+    let _ = write!(
+        event,
+        " command_type={command_type} frame_length={frame_length} decode_error={decode_error}"
+    );
+    event
+}
+
+fn frame_decode_error_event(body: &[u8], error: FoundationProtocolError) -> String {
+    let kind = match error {
+        FoundationProtocolError::UnknownMessageType => "unknown_frame_type",
+        FoundationProtocolError::BootstrapLimitExceeded
+        | FoundationProtocolError::PayloadLimitExceeded
+        | FoundationProtocolError::SnapshotLimitExceeded => "length_limit",
+        _ => "decode",
+    };
+    frame_error_event(kind, "local_refusal", 4 + body.len(), Some(body))
+}
+
+fn frame_error_event(
+    kind: &str,
+    closed_by: &str,
+    bytes_read: usize,
+    body: Option<&[u8]>,
+) -> String {
+    let mut event =
+        format!("event=frame_error kind={kind} closed_by={closed_by} bytes_read={bytes_read}");
+    if let Some(frame_type) = body.and_then(frame_type) {
+        let _ = write!(event, " frame_type={frame_type}");
+    }
+    event
+}
+
+// Read only the envelope's message_type field. The rest can be absent or truncated.
+fn frame_type(body: &[u8]) -> Option<u32> {
+    let mut cursor = 0;
+    while cursor < body.len() {
+        let key = read_varint(body, &mut cursor).ok()?;
+        if key == 8 {
+            return u32::try_from(read_varint(body, &mut cursor).ok()?).ok();
+        }
+        skip_field(body, &mut cursor, (key & 7) as u8).ok()?;
+    }
+    None
+}
 
 pub(super) struct Input {
     pub(super) frame: Vec<u8>,
@@ -29,7 +118,7 @@ where
 {
     let background = matches!(
         next,
-        Next::Serene | Next::QuestLog | Next::Chat | Next::Combat | Next::Npc
+        Next::Serene | Next::QuestLog | Next::Chat | Next::ChatLines | Next::Combat | Next::Npc
     );
     let work = start_receive_inner(stream, authority, session, next);
     if background {
@@ -114,7 +203,12 @@ where
         match command_session_matches(frame, session.admitted, session.require_session_binding) {
             Ok(false) => return Ok(None),
             Ok(true) => {}
-            Err(error) => return Err(close(stream, session.admitted, error).await),
+            Err(error) => {
+                if matches!(&next, Next::Frame(Ok(_))) {
+                    operator_event(&frame_decode_error_event(frame, error));
+                }
+                return Err(close(stream, session.admitted, error).await);
+            }
         }
     }
     let buffered_original = matches!(&next, Next::StepDue(_));
@@ -180,6 +274,14 @@ where
                     }
                 };
             }
+            Next::PartyIcons => {
+                party_skull::refresh(stream, authority, session, true).await?;
+                return Ok(None);
+            }
+            Next::PartyNotice => {
+                super::party_membership::refresh(stream, authority, session).await?;
+                return Ok(None);
+            }
             Next::Serene => {
                 refresh::serene(stream, authority, session).await?;
                 return Ok(None);
@@ -192,8 +294,16 @@ where
                 refresh::chat(stream, authority, session).await?;
                 return Ok(None);
             }
+            Next::ChatLines => {
+                refresh::chat_lines(stream, authority, session).await?;
+                return Ok(None);
+            }
             Next::Npc => {
                 refresh::npc(stream, authority, session).await?;
+                return Ok(None);
+            }
+            Next::CombatUnlock => {
+                refresh::combat_unlock(stream, authority, session).await?;
                 return Ok(None);
             }
             Next::Combat => {
@@ -270,48 +380,54 @@ where
                     None,
                 )
             }
-            Next::Frame(Err(_)) => {
-                return Err(ServeEnd::Disconnected);
+            Next::Frame(Err(error)) => {
+                use std::io::ErrorKind;
+
+                let (prefix, _) = session.frames.pending_frame();
+                operator_event(&frame_read_error_event(&session.frames, &error));
+
+                let source = error.get_ref();
+                if let Some(protocol_error) =
+                    source.and_then(|source| source.downcast_ref::<FoundationProtocolError>())
+                {
+                    return Err(close(stream, session.admitted, *protocol_error).await);
+                }
+                if error.kind() == ErrorKind::UnexpectedEof {
+                    if !prefix.is_empty() {
+                        return Err(ServeEnd::Closed(FoundationProtocolError::MalformedFrame));
+                    }
+                    // FrameReader synthesizes a bare EOF for a clean read of zero bytes.
+                    // TLS can instead report an I/O error with the close_notify diagnostic.
+                    if source.is_none() {
+                        return Err(ServeEnd::Disconnected);
+                    }
+                }
+                return Err(ServeEnd::FrameReadFailed(error.kind()));
             }
             Next::Probe => {
-                // Idle work (including the durable logout) stays within the existing database
-                // pass deadline. Timeout follows ordinary control-loss reconciliation.
-                match tokio::time::timeout(crate::durability::DB_PASS_DEADLINE, async {
-                    if authority.account_closure_check(session.admitted).await {
-                        return Err(ServeEnd::Disconnected);
-                    }
-                    idle::tick(stream, authority, session).await
-                })
-                .await
-                {
-                    Ok(result) => result?,
-                    Err(_) => return Err(ServeEnd::Disconnected),
-                }
-                let probe = match session.liveness.tick() {
-                    Ok(probe_id) => encode_liveness_probe(session.generation, probe_id),
-                    Err(LivenessEnd::ControlLost) => {
-                        return Err(ServeEnd::ControlLost("liveness_missed"));
-                    }
-                    Err(LivenessEnd::ProbesExhausted) => {
-                        return Err(ServeEnd::Disconnected);
-                    }
-                };
-                let Ok(probe) = probe else {
+                session.team_finder_lapse_retired = authority
+                    .retire_lapsed_team_finder_listing(
+                        session.admitted,
+                        session.team_finder_lapse_retired,
+                    )
+                    .await;
+                let mut probe_due = true;
+                let admitted = session.admitted;
+                let deadline = tokio::time::Instant::now() + crate::durability::DB_PASS_DEADLINE;
+                let closed = wait_with_probes(
+                    stream,
+                    session,
+                    &mut probe_due,
+                    tokio::time::timeout_at(deadline, authority.account_closure_check(admitted)),
+                )
+                .await?
+                .map_err(|_| ServeEnd::Disconnected)?;
+                if closed {
                     return Err(ServeEnd::Disconnected);
-                };
-                // A peer that does not consume even one small probe within a cadence is not
-                // in control; an unbounded write would also stall the cadence itself.
-                match tokio::time::timeout(session.policy.interval, write_frame(stream, &probe))
-                    .await
-                {
-                    Ok(Ok(())) => {}
-                    Ok(Err(_)) => {
-                        return Err(ServeEnd::Disconnected);
-                    }
-                    Err(_) => {
-                        crate::gameplay_transport::tcp_tls::record_write_timeout();
-                        return Err(ServeEnd::ControlLost("probe_write_timeout"));
-                    }
+                }
+                idle::tick(stream, authority, session, deadline, &mut probe_due).await?;
+                if probe_due {
+                    send_probe(stream, session).await?;
                 }
                 // Existing periodic display work shares the liveness cadence. No independent
                 // achievement timer or timestamp cursor is needed for committed kill/event facts.
@@ -325,9 +441,6 @@ where
                     )
                     .await
                     .ok_or(ServeEnd::Disconnected)?;
-                    super::party_membership::refresh(stream, authority, session)
-                        .await
-                        .ok_or(ServeEnd::Disconnected)?;
                     super::native_cues::refresh(stream, authority, session).await?;
                     achievement_notices::refresh(stream, authority, session).await
                 };
@@ -356,6 +469,128 @@ where
     }))
 }
 
+/// A probe carries no actor or durable data. It only uses connection-local state.
+async fn send_probe<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    session: &mut ServeState,
+) -> Result<(), ServeEnd> {
+    let probe_id = match session.liveness.tick() {
+        Ok(probe_id) => probe_id,
+        Err(LivenessEnd::ControlLost) => return Err(ServeEnd::ControlLost("liveness_missed")),
+        Err(LivenessEnd::ProbesExhausted) => return Err(ServeEnd::Disconnected),
+    };
+    let probe =
+        encode_liveness_probe(session.generation, probe_id).map_err(|_| ServeEnd::Disconnected)?;
+    match tokio::time::timeout(session.policy.interval, write_frame(stream, &probe)).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(_)) => Err(ServeEnd::Disconnected),
+        Err(_) => {
+            crate::gameplay_transport::tcp_tls::record_write_timeout();
+            Err(ServeEnd::ControlLost("probe_write_timeout"))
+        }
+    }
+}
+
+/// Service the control cadence while an owner is pending. Commands retain their
+/// arrival time and order, and reach the normal ingress only after the owner finishes.
+pub(super) async fn wait_with_probes<S, T>(
+    stream: &mut S,
+    session: &mut ServeState,
+    probe_due: &mut bool,
+    work: impl Future<Output = T>,
+) -> Result<T, ServeEnd>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let mut work = std::pin::pin!(work);
+    loop {
+        let serviced = tokio::select! {
+            biased;
+            result = &mut work => return Ok(result),
+            _ = async {
+                if !*probe_due {
+                    session.cadence.tick().await;
+                }
+            } => {
+                *probe_due = false;
+                send_probe(stream, session).await
+            },
+            frame = session.frames.next(stream),
+                if session.held.len() < MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP =>
+            {
+                hold_or_ack(stream, session, frame).await
+            }
+        };
+        if let Err(end) = serviced {
+            // A closing account may already have begun its terminal release.
+            // Give the bounded owner future its existing reconciliation window.
+            work.await;
+            return Err(end);
+        }
+    }
+}
+
+async fn hold_or_ack<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    session: &mut ServeState,
+    frame: std::io::Result<Vec<u8>>,
+) -> Result<(), ServeEnd> {
+    let frame = frame.map_err(|_| ServeEnd::Disconnected)?;
+    match decode_wire_envelope(&frame) {
+        Ok(envelope) if session.liveness.answers_previous_scope(&envelope) => {}
+        Ok(envelope) if envelope.message_type() == MessageType::LivenessAck => {
+            if let Err(error) = envelope
+                .liveness_ack(session.generation)
+                .and_then(|ack| session.liveness.ack(ack.probe_id))
+            {
+                return Err(close(stream, session.admitted, error).await);
+            }
+        }
+        _ => session.held.push_back((
+            frame,
+            session.buffered.as_ref().is_some_and(|step| step.paced),
+            tokio::time::Instant::now(),
+        )),
+    }
+    Ok(())
+}
+
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "inbound_tests.rs"]
 mod tests;
+
+#[test]
+fn frame_read_failed_logs_error_kind() {
+    let frames = FrameReader::default();
+    for (error, expected) in [
+        (
+            io::Error::from(io::ErrorKind::ConnectionReset),
+            "frame_error=io io_kind=ConnectionReset",
+        ),
+        (
+            io::Error::from(io::ErrorKind::InvalidData),
+            "frame_error=io io_kind=InvalidData",
+        ),
+        (
+            io::Error::from(io::ErrorKind::UnexpectedEof),
+            "frame_error=eof",
+        ),
+        (
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                FoundationProtocolError::MalformedFrame,
+            ),
+            "frame_error=bad_length",
+        ),
+        (
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                FoundationProtocolError::FrameTooLarge,
+            ),
+            "frame_error=oversize",
+        ),
+    ] {
+        let event = frame_read_error_event(&frames, &error);
+        assert!(event.contains(expected), "{event}");
+    }
+}

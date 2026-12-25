@@ -122,7 +122,7 @@ pub(super) async fn exercise(
     };
     questl2_passages::provision(owner, admitted, 7889, 1, 19002, witness).await?;
     pick_vase(owner, admitted).await?;
-    assert_eq!(quantity(h, 7889).await?, 0);
+    assert_eq!(quantity(h, 7889).await?, 1, "a successful pick is retained");
     assert_eq!(quantity(h, 227).await?, 1);
     assert_eq!(say!("mission"), NpcIntentDisposition::Ok);
     assert_eq!(say!("yes"), NpcIntentDisposition::Ok);
@@ -200,6 +200,11 @@ async fn pick_vase(
         .and_then(|native| native.item_index())
         .and_then(|index| index.definition_ref("Item", "oteryn:item.tibia.i7889", "definition-r1"))
         .ok_or("lock pick policy")?;
+    owner
+        .states
+        .quest_callbacks
+        .fixture_outcome_roll
+        .store(71, std::sync::atomic::Ordering::Relaxed);
     let (next, outcome, _) = super::super::item_craft_fixtures::exchange(
         owner,
         *admitted,

@@ -1,0 +1,1553 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/cartography-101/asura-palace",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32950,
+          "y": 32695,
+          "floor": -7
+        },
+        "appearance": 1019,
+        "ordinal": 0,
+        "native": {
+          "position": {
+            "x": 32950,
+            "y": 32695,
+            "floor": -7
+          },
+          "appearance": 1019,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/asura-palace",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/cartography-101/asura-palace": 0
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This landmark has already been charted or the survey is inactive.",
+      "success_message": "You chart this landmark on your map. Check your quest journal for progress.",
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
+        "BR approach anchor: 32950,32695,7"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 32948,
+            "y": 32693,
+            "floor": -7
+          },
+          {
+            "x": 32952,
+            "y": 32697,
+            "floor": -7
+          }
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cartography-101/blood-shrine",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33111,
+          "y": 31726,
+          "floor": -7
+        },
+        "appearance": 4525,
+        "ordinal": 0,
+        "native": {
+          "position": {
+            "x": 33111,
+            "y": 31726,
+            "floor": -7
+          },
+          "appearance": 4525,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/blood-shrine",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/cartography-101/blood-shrine": 0
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This landmark has already been charted or the survey is inactive.",
+      "success_message": "You chart this landmark on your map. Check your quest journal for progress.",
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
+        "BR approach anchor: 33111,31726,7"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 33109,
+            "y": 31724,
+            "floor": -7
+          },
+          {
+            "x": 33113,
+            "y": 31728,
+            "floor": -7
+          }
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cartography-101/chakoya-iceberg",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32622,
+          "y": 32585,
+          "floor": -7
+        },
+        "ordinal": 0,
+        "appearance": 6585,
+        "native": {
+          "position": {
+            "x": 32622,
+            "y": 32585,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 6585
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/chakoya-iceberg",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/cartography-101/chakoya-iceberg": 0
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This landmark has already been charted or the survey is inactive.",
+      "success_message": "You chart this landmark on your map. Check your quest journal for progress.",
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
+        "BR survey anchor: 32635,32566,9"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 32620,
+            "y": 32583,
+            "floor": -7
+          },
+          {
+            "x": 32624,
+            "y": 32587,
+            "floor": -7
+          }
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cartography-101/corym-black-market",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32267,
+          "y": 32815,
+          "floor": -11
+        },
+        "appearance": 486,
+        "ordinal": 0,
+        "native": {
+          "position": {
+            "x": 32267,
+            "y": 32815,
+            "floor": -11
+          },
+          "appearance": 486,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/corym-black-market",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/cartography-101/corym-black-market": 0
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This landmark has already been charted or the survey is inactive.",
+      "success_message": "You chart this landmark on your map. Check your quest journal for progress.",
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
+        "BR survey anchor: 32267,32815,11"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 32265,
+            "y": 32813,
+            "floor": -11
+          },
+          {
+            "x": 32269,
+            "y": 32817,
+            "floor": -11
+          }
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cartography-101/desert-scarab-lair",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33235,
+          "y": 32577,
+          "floor": -7
+        },
+        "appearance": 109,
+        "ordinal": 0,
+        "native": {
+          "position": {
+            "x": 33235,
+            "y": 32577,
+            "floor": -7
+          },
+          "appearance": 109,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/desert-scarab-lair",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/cartography-101/desert-scarab-lair": 0
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This landmark has already been charted or the survey is inactive.",
+      "success_message": "You chart this landmark on your map. Check your quest journal for progress.",
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
+        "BR approach anchor: 33235,32577,7"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 33233,
+            "y": 32575,
+            "floor": -7
+          },
+          {
+            "x": 33237,
+            "y": 32579,
+            "floor": -7
+          }
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cartography-101/dragon-caves",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33070,
+          "y": 32656,
+          "floor": -6
+        },
+        "appearance": 9701,
+        "ordinal": 0,
+        "native": {
+          "position": {
+            "x": 33070,
+            "y": 32656,
+            "floor": -6
+          },
+          "appearance": 9701,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/dragon-caves",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/cartography-101/dragon-caves": 0
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This landmark has already been charted or the survey is inactive.",
+      "success_message": "You chart this landmark on your map. Check your quest journal for progress.",
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
+        "BR survey anchor: 33070,32656,6"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 33068,
+            "y": 32654,
+            "floor": -6
+          },
+          {
+            "x": 33072,
+            "y": 32658,
+            "floor": -6
+          }
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cartography-101/dryad-gardens",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33264,
+          "y": 32013,
+          "floor": -7
+        },
+        "appearance": 109,
+        "ordinal": 0,
+        "native": {
+          "position": {
+            "x": 33264,
+            "y": 32013,
+            "floor": -7
+          },
+          "appearance": 109,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/dryad-gardens",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/cartography-101/dryad-gardens": 0
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This landmark has already been charted or the survey is inactive.",
+      "success_message": "You chart this landmark on your map. Check your quest journal for progress.",
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
+        "BR approach anchor: 33264,32013,7"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 33262,
+            "y": 32011,
+            "floor": -7
+          },
+          {
+            "x": 33266,
+            "y": 32015,
+            "floor": -7
+          }
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cartography-101/forbidden-sanctuary",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33316,
+          "y": 32673,
+          "floor": -7
+        },
+        "appearance": 231,
+        "ordinal": 0,
+        "native": {
+          "position": {
+            "x": 33316,
+            "y": 32673,
+            "floor": -7
+          },
+          "appearance": 231,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/forbidden-sanctuary",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/cartography-101/forbidden-sanctuary": 0
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This landmark has already been charted or the survey is inactive.",
+      "success_message": "You chart this landmark on your map. Check your quest journal for progress.",
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
+        "BR approach anchor: 33316,32673,7"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 33314,
+            "y": 32671,
+            "floor": -7
+          },
+          {
+            "x": 33318,
+            "y": 32675,
+            "floor": -7
+          }
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cartography-101/grimvale",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33305,
+          "y": 31719,
+          "floor": -7
+        },
+        "appearance": 4518,
+        "ordinal": 0,
+        "native": {
+          "position": {
+            "x": 33305,
+            "y": 31719,
+            "floor": -7
+          },
+          "appearance": 4518,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/grimvale",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/cartography-101/grimvale": 0
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This landmark has already been charted or the survey is inactive.",
+      "success_message": "You chart this landmark on your map. Check your quest journal for progress.",
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
+        "BR approach anchor: 33305,31719,7"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 33303,
+            "y": 31717,
+            "floor": -7
+          },
+          {
+            "x": 33307,
+            "y": 31721,
+            "floor": -7
+          }
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cartography-101/hive-outpost",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32165,
+          "y": 32834,
+          "floor": -7
+        },
+        "appearance": 12860,
+        "ordinal": 0,
+        "native": {
+          "position": {
+            "x": 32165,
+            "y": 32834,
+            "floor": -7
+          },
+          "appearance": 12860,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/hive-outpost",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/cartography-101/hive-outpost": 0
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This landmark has already been charted or the survey is inactive.",
+      "success_message": "You chart this landmark on your map. Check your quest journal for progress.",
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
+        "BR approach anchor: 32165,32834,7"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 32163,
+            "y": 32832,
+            "floor": -7
+          },
+          {
+            "x": 32167,
+            "y": 32836,
+            "floor": -7
+          }
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cartography-101/medusa-tower",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32852,
+          "y": 32814,
+          "floor": -7
+        },
+        "appearance": 1019,
+        "ordinal": 0,
+        "native": {
+          "position": {
+            "x": 32852,
+            "y": 32814,
+            "floor": -7
+          },
+          "appearance": 1019,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/medusa-tower",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/cartography-101/medusa-tower": 0
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This landmark has already been charted or the survey is inactive.",
+      "success_message": "You chart this landmark on your map. Check your quest journal for progress.",
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
+        "BR approach anchor: 32852,32814,7"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 32850,
+            "y": 32812,
+            "floor": -7
+          },
+          {
+            "x": 32854,
+            "y": 32816,
+            "floor": -7
+          }
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cartography-101/mountain-scarab-lair",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33080,
+          "y": 32547,
+          "floor": -7
+        },
+        "appearance": 231,
+        "ordinal": 0,
+        "native": {
+          "position": {
+            "x": 33080,
+            "y": 32547,
+            "floor": -7
+          },
+          "appearance": 231,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/mountain-scarab-lair",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/cartography-101/mountain-scarab-lair": 0
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This landmark has already been charted or the survey is inactive.",
+      "success_message": "You chart this landmark on your map. Check your quest journal for progress.",
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
+        "BR approach anchor: 33080,32547,7"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 33078,
+            "y": 32545,
+            "floor": -7
+          },
+          {
+            "x": 33082,
+            "y": 32549,
+            "floor": -7
+          }
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cartography-101/old-fortress",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33219,
+          "y": 31661,
+          "floor": -7
+        },
+        "appearance": 4408,
+        "ordinal": 0,
+        "native": {
+          "position": {
+            "x": 33219,
+            "y": 31661,
+            "floor": -7
+          },
+          "appearance": 4408,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/old-fortress",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/cartography-101/old-fortress": 0
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This landmark has already been charted or the survey is inactive.",
+      "success_message": "You chart this landmark on your map. Check your quest journal for progress.",
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
+        "BR approach anchor: 33219,31661,7"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 33217,
+            "y": 31659,
+            "floor": -7
+          },
+          {
+            "x": 33221,
+            "y": 31663,
+            "floor": -7
+          }
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cartography-101/quara-grotto",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32206,
+          "y": 32883,
+          "floor": -7
+        },
+        "appearance": 566,
+        "ordinal": 0,
+        "native": {
+          "position": {
+            "x": 32206,
+            "y": 32883,
+            "floor": -7
+          },
+          "appearance": 566,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/quara-grotto",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/cartography-101/quara-grotto": 0
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This landmark has already been charted or the survey is inactive.",
+      "success_message": "You chart this landmark on your map. Check your quest journal for progress.",
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
+        "BR approach anchor: 32206,32883,7"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 32204,
+            "y": 32881,
+            "floor": -7
+          },
+          {
+            "x": 32208,
+            "y": 32885,
+            "floor": -7
+          }
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cartography-101/swamp-of-lost-souls",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32709,
+          "y": 31939,
+          "floor": -7
+        },
+        "appearance": 593,
+        "ordinal": 0,
+        "native": {
+          "position": {
+            "x": 32709,
+            "y": 31939,
+            "floor": -7
+          },
+          "appearance": 593,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/swamp-of-lost-souls",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/cartography-101/swamp-of-lost-souls": 0
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This landmark has already been charted or the survey is inactive.",
+      "success_message": "You chart this landmark on your map. Check your quest journal for progress.",
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
+        "BR approach anchor: 32709,31939,7"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 32707,
+            "y": 31937,
+            "floor": -7
+          },
+          {
+            "x": 32711,
+            "y": 31941,
+            "floor": -7
+          }
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cartography-101/tiquanda-spider-caves",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32851,
+          "y": 32870,
+          "floor": -7
+        },
+        "appearance": 566,
+        "ordinal": 0,
+        "native": {
+          "position": {
+            "x": 32851,
+            "y": 32870,
+            "floor": -7
+          },
+          "appearance": 566,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/tiquanda-spider-caves",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/cartography-101/tiquanda-spider-caves": 0
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This landmark has already been charted or the survey is inactive.",
+      "success_message": "You chart this landmark on your map. Check your quest journal for progress.",
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
+        "BR approach anchor: 32851,32870,7"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 32849,
+            "y": 32868,
+            "floor": -7
+          },
+          {
+            "x": 32853,
+            "y": 32872,
+            "floor": -7
+          }
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cartography-101/treeling-witch",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33322,
+          "y": 31946,
+          "floor": -8
+        },
+        "appearance": 19271,
+        "ordinal": 0,
+        "native": {
+          "position": {
+            "x": 33322,
+            "y": 31946,
+            "floor": -8
+          },
+          "appearance": 19271,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/treeling-witch",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/cartography-101/treeling-witch": 0
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This landmark has already been charted or the survey is inactive.",
+      "success_message": "You chart this landmark on your map. Check your quest journal for progress.",
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
+        "BR survey anchor: 33322,31946,8"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 33320,
+            "y": 31944,
+            "floor": -8
+          },
+          {
+            "x": 33324,
+            "y": 31948,
+            "floor": -8
+          }
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cartography-101/water-elemental-caverns",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32678,
+          "y": 32964,
+          "floor": -7
+        },
+        "appearance": 4515,
+        "ordinal": 0,
+        "native": {
+          "position": {
+            "x": 32678,
+            "y": 32964,
+            "floor": -7
+          },
+          "appearance": 4515,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/water-elemental-caverns",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 0,
+          "maximum": 17,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/cartography-101/water-elemental-caverns": 0
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This landmark has already been charted or the survey is inactive.",
+      "success_message": "You chart this landmark on your map. Check your quest journal for progress.",
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
+        "BR approach anchor: 32678,32964,7"
+      ],
+      "effects": {
+        "direct_use_area": [
+          {
+            "x": 32676,
+            "y": 32962,
+            "floor": -7
+          },
+          {
+            "x": 32680,
+            "y": 32966,
+            "floor": -7
+          }
+        ]
+      }
+    }
+  ]
+}

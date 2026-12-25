@@ -14,6 +14,26 @@ tokio::task_local! {
     pub(super) static PARK_ON_FENCE_CONTENTION: ();
 }
 
+pub(super) async fn observe_with_retry(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    fence: Option<CurrentCharacterItemFence>,
+    key: ItemKey,
+) -> Option<ContainerObservation> {
+    // Retry after dropping the lane held by each individual observation.
+    let retry = super::AdmissionRetryBudget::for_command(admission.root);
+    loop {
+        let observed = super::without_holder_wait(async {
+            Ok(PARK_ON_FENCE_CONTENTION.scope((), observe(admission, actor, fence, key)).await)
+        }).await;
+        match observed {
+            Ok(result) => return result,
+            Err(_) if retry.retries_unavailable(super::AdmissionRefusal::Unavailable).await => {}
+            Err(_) => return None,
+        }
+    }
+}
+
 pub(super) async fn observe(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -35,7 +55,12 @@ pub(super) async fn observe(
     }
     // The lane serializes the actor's movement and Ground projection. It is not a
     // durable browse lock: each item move independently proves custody and its fence.
-    let _permit = admission.optional_spell_lane_permit().await?;
+    // A guarded attempt cannot wait for a busy holder: it is flagged for its own retry.
+    let _permit = if super::holder_wait_guarded() {
+        super::flag_lane_checkout(admission.try_spell_lane_permit().await.checkout_outcome())?
+    } else {
+        admission.optional_spell_lane_permit().await?
+    };
     if !current(admission, fence).await? {
         return Some(ContainerObservation::Gone);
     }

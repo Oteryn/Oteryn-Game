@@ -120,7 +120,13 @@ pub fn apply_result(p: &mut ItemForgePanel, r: &ServerMechanicResponse) {
                         || oteryn_client_runtime::forge_preview::resource_operation(r.operation)
                 }) || matches!(reply, super::reply::Reply::CurrentDust { .. }))
             {
-                p.resource_dialog.result(reply.clone());
+                // A history read leaves an outcome the player has not dismissed.
+                if !matches!(
+                    p.resource_dialog.content,
+                    Some(super::resource_dialog::Content::Exaltation { .. })
+                ) {
+                    p.resource_dialog.result(reply.clone());
+                }
             }
             p.decoded = Some(reply);
             p.feedback = None;
@@ -224,6 +230,8 @@ fn refusal_text(reason: RefusalReason) -> &'static str {
         RefusalReason::DustLimitChanged => {
             tr!("Your dust limit changed. Refresh your Forge resources.")
         }
+        RefusalReason::Cooldown => tr!("Wait before using the Forge again."),
+        RefusalReason::CapacityExhausted => tr!("You have reached the Forge capacity limit."),
         RefusalReason::Uncertain => {
             tr!("The Forge outcome is unconfirmed. Retry the same attempt.")
         }
@@ -308,40 +316,47 @@ mod tests {
         }
         .encode()
         .ok_or("next Forge request")?;
-        for (retried, status) in [
-            (true, CommandStatus::Rejected),
-            (true, CommandStatus::DuplicateReplay),
-            (false, CommandStatus::DuplicateReplay),
+        for reason in [
+            RefusalReason::InsufficientDust,
+            RefusalReason::Cooldown,
+            RefusalReason::CapacityExhausted,
         ] {
-            let mut panel = ItemForgePanel {
-                selected: true,
-                ..Default::default()
-            };
-            request(&mut panel, command(original.clone())).ok_or("original submit")?;
-            if retried {
+            for (retried, status) in [
+                (true, CommandStatus::Rejected),
+                (true, CommandStatus::DuplicateReplay),
+                (false, CommandStatus::DuplicateReplay),
+            ] {
+                let mut panel = ItemForgePanel {
+                    selected: true,
+                    ..Default::default()
+                };
+                request(&mut panel, command(original.clone())).ok_or("original submit")?;
+                if retried {
+                    apply_result(
+                        &mut panel,
+                        &ServerMechanicResponse {
+                            command_id: 1,
+                            status: CommandStatus::Rejected,
+                            server_sequence: 1,
+                            payload: RefusalReason::Uncertain.encode().to_vec(),
+                        },
+                    );
+                    request(&mut panel, command(original.clone()))
+                        .ok_or("same occurrence retry")?;
+                }
                 apply_result(
                     &mut panel,
                     &ServerMechanicResponse {
-                        command_id: 1,
-                        status: CommandStatus::Rejected,
-                        server_sequence: 1,
-                        payload: RefusalReason::Uncertain.encode().to_vec(),
+                        command_id: if retried { 2 } else { 1 },
+                        status,
+                        server_sequence: 2,
+                        payload: reason.encode().to_vec(),
                     },
                 );
-                request(&mut panel, command(original.clone())).ok_or("same occurrence retry")?;
+                assert_eq!(panel.retry, None);
+                assert!(!panel.retry_uncertain);
+                request(&mut panel, command(next.to_vec())).ok_or("new paid action")?;
             }
-            apply_result(
-                &mut panel,
-                &ServerMechanicResponse {
-                    command_id: if retried { 2 } else { 1 },
-                    status,
-                    server_sequence: 2,
-                    payload: RefusalReason::InsufficientDust.encode().to_vec(),
-                },
-            );
-            assert_eq!(panel.retry, None);
-            assert!(!panel.retry_uncertain);
-            request(&mut panel, command(next.to_vec())).ok_or("new paid action")?;
         }
         Ok(())
     }
@@ -392,3 +407,7 @@ mod tests {
 #[cfg(test)]
 #[path = "tests/e2e_p18.rs"]
 mod e2e_p18;
+
+#[cfg(test)]
+#[path = "tests/overlays.rs"]
+mod overlay_tests;

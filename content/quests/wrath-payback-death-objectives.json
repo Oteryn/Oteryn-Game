@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "objectives": [
+    {
+      "key": "oteryn:quest-death/authored-wrath-payback-zalamon",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "creature": "oteryn:creature.mutated_zalamon",
+      "stage": "oteryn:quest-progress/chosen/wrath/stage",
+      "stage_value": 8,
+      "counter": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission11",
+      "required": 2,
+      "minimum": {
+        "x": 33349,
+        "y": 31396,
+        "floor": -10
+      },
+      "maximum": {
+        "x": 33369,
+        "y": 31416,
+        "floor": -10
+      },
+      "sources": [
+        "oteryn-authored:wrath-payback:terminal-kill-settlement",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/wrath_of_the_emperor/creaturescripts_zalamon_kill.lua"
+      ]
+    }
+  ]
+}

@@ -123,7 +123,12 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
                         "{}{}{}",
                         mission.name,
                         if mission.done { " (completed)" } else { "" },
-                        if panel.state.mission_tracking
+                        if panel.mission_removals.contains(&quest_log::TrackedMission {
+                            quest_index: line.quest_index,
+                            mission_index: mission.mission_index,
+                        }) {
+                            " (marked for removal)"
+                        } else if panel.state.mission_tracking
                             && panel.confirmed_missions().any(|pair| {
                                 pair.quest_index == line.quest_index
                                     && pair.mission_index == mission.mission_index
@@ -166,6 +171,22 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
             .to_owned()
     } else if panel.pending_query.is_some() || panel.pending_missions.is_some() {
         "Waiting for server confirmation…".into()
+    } else if let Some(cap) = panel
+        .tracker
+        .mission_cap()
+        .filter(|_| !panel.mission_removals.is_empty())
+    {
+        let remaining = panel
+            .confirmed_missions()
+            .count()
+            .saturating_sub(panel.mission_removals.len());
+        let excess = remaining.saturating_sub(cap);
+        if excess == 0 {
+            "Applying staged removals…".into()
+        } else {
+            let plural = if excess == 1 { "" } else { "s" };
+            format!("Untrack {excess} more mission{plural} to keep {cap}.")
+        }
     } else {
         let tracked = if panel.state.mission_tracking {
             format!("{} missions tracked", panel.state.log.tracked.len())

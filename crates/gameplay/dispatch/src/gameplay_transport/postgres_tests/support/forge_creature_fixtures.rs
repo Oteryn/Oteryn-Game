@@ -6,6 +6,128 @@ use crate::foundation::{ExactActorRef, GameSessionId};
 
 use crate::gameplay_transport::ComposedFreshAdmission;
 
+pub(super) fn select_nominal_sliver_miss(
+    runtime: &mut crate::foundation::ChannelRuntimeV1,
+    rewards: &crate::content::creature_reward::CreatureRewardTable,
+) -> TestResult {
+    use oteryn_gameplay_items::loot_plan::{LootPlanDeathKey, plan_creature_loot};
+    let row = rewards.row("oteryn:creature.rat").map_err(debug)?;
+    let reference = row.loot_table_ref.as_ref().ok_or("rat loot reference")?;
+    let mut legacy = row.loot_table.clone();
+    let sliver = rewards.forge_sliver().ok_or("sliver item")?.clone();
+    legacy.entries.push(crate::combat::LootTableEntry {
+        item: sliver.item.clone(),
+        min_count: 3,
+        max_count: 3,
+        // One ppm below certainty: a full chance takes no factor and never misses.
+        probability_ppm: Some(999_999),
+        details: Default::default(),
+    });
+    // Reuse the first carrier slot until the real activation-spawn incarnation
+    // has an occurrence whose nearly certain ordinary sliver entry would miss.
+    let position = crate::foundation::MovementLocalPosition { x: 1, y: 11, floor: -7 };
+    for _ in 0..2048 {
+        let probe = runtime.admit_pinned_test_creature(position).map_err(debug)?;
+        runtime.remove_test_actor(probe).map_err(debug)?;
+        let seed = LootPlanDeathKey::new(
+            *probe.world_id().as_bytes(),
+            *probe.channel_id().ok_or("Channel")?.as_bytes(),
+            probe.scope_generation().get(),
+            probe.actor_local_id(),
+            probe.actor_local_generation() + 1,
+        );
+        let plan = plan_creature_loot(seed, reference, &legacy).map_err(debug)?;
+        if !plan.entries.iter().any(|entry| entry.item == sliver.item) {
+            return Ok(());
+        }
+    }
+    Err("no nominal sliver miss found".into())
+}
+
+/// The Gem Atelier draw of an influenced death (Crystal 201189f8
+/// `data/libs/functions/gematelier.lua`, 9%) follows the content digest, so any content change
+/// can put a gem into the corpse of one fixed incarnation. Reuse the next carrier slot, as
+/// above, until the next spawn drops none.
+pub(super) fn select_gemless_influenced_spawn(
+    runtime: &mut crate::foundation::ChannelRuntimeV1,
+    rewards: &crate::content::creature_reward::CreatureRewardTable,
+    position: crate::foundation::MovementLocalPosition,
+    recipient: [u8; 16],
+    kind: crate::domain::forge_creature::ForgeCreature,
+) -> TestResult {
+    for _ in 0..64 {
+        let probe = runtime
+            .admit_pinned_test_creature(position)
+            .map_err(debug)?;
+        runtime.remove_test_actor(probe).map_err(debug)?;
+        let death = crate::durability::boss_encounter::reward_chest::scoped_death_id(
+            runtime.binding().runtime_scope(),
+            probe.scope_generation().get(),
+            probe.actor_local_id(),
+            probe.actor_local_generation() + 1,
+        );
+        let gems = crate::gameplay_transport::gem_atelier_drops::roll(
+            rewards,
+            runtime.content_pin().server_artifact_digest(),
+            death,
+            recipient,
+            kind.into(),
+        )
+        .ok_or("influenced gem draw")?;
+        if gems.is_empty() {
+            return Ok(());
+        }
+    }
+    Err("no spawn incarnation without a gem".into())
+}
+
+/// The committed bootstrap mints random Character ids, so two recipients of one death draw the
+/// same Fiendish dust in one run of 31. Reuse the first carrier slot, as above, until the first
+/// activation spawn gives these two recipients distinct draws.
+pub(super) fn select_distinct_dust_draws(
+    runtime: &mut crate::foundation::ChannelRuntimeV1,
+    recipients: [[u8; 16]; 2],
+) -> TestResult {
+    use sha2::{Digest, Sha256};
+    let position = crate::foundation::MovementLocalPosition {
+        x: 1,
+        y: 11,
+        floor: -7,
+    };
+    let world = runtime.binding().runtime_scope().world_id();
+    let channel = runtime
+        .binding()
+        .runtime_scope()
+        .channel_id()
+        .ok_or("Channel")?;
+    let scope_generation = runtime.binding().scope_generation().get();
+    // A new carrier issues local id 1 at generation 1 first.
+    let mut spawn = (1_u32, 1_u64);
+    for _ in 0..64 {
+        let dust = recipients.map(|character| {
+            let digest = Sha256::new()
+                .chain_update(b"oteryn:forge-dust-recipient:v1")
+                .chain_update(world.as_bytes())
+                .chain_update(channel.as_bytes())
+                .chain_update(scope_generation.to_be_bytes())
+                .chain_update(spawn.0.to_be_bytes())
+                .chain_update(spawn.1.to_be_bytes())
+                .chain_update(character)
+                .finalize();
+            crate::domain::forge_creature::ForgeCreature::Fiendish.dust(digest[0])
+        });
+        if dust[0] != dust[1] {
+            return Ok(());
+        }
+        let probe = runtime
+            .admit_pinned_test_creature(position)
+            .map_err(debug)?;
+        runtime.remove_test_actor(probe).map_err(debug)?;
+        spawn = (probe.actor_local_id(), probe.actor_local_generation() + 1);
+    }
+    Err("no spawn incarnation with distinct dust draws".into())
+}
+
 pub(super) async fn prepare(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     h: &Harness,
@@ -26,7 +148,7 @@ pub(super) async fn prepare(
                 .get_mut(&runtime, *actor, *session)
                 .ok_or("player")?
                 .apply_owner_premium_transition(
-                    !matches!(case, Case::ForgeAllFree)
+                    !matches!(case, Case::ForgeAllFree | Case::ForgeSliver)
                         && (!matches!(case, Case::ForgeFree) || index == 0),
                     Some(u64::MAX),
                 )
@@ -95,35 +217,45 @@ pub(super) async fn assert_receipts(h: &Harness, case: Case) -> TestResult {
             "5 rat XP * fiendish 2x, then 30% two-vocation bonus: ceil(10 * 1.3 / 2) = 7 per member; level 1 low-level bonus: 7 * 2 = 14; Premium stamina: floor(14 * 1.5) = 21 each, 42 total"
         );
     }
-    let entries: Vec<(i64, i64, i64, i64)> = sqlx::query_as("SELECT amount,lost_amount,balance_before,balance_after FROM game_character_forge_dust_entries WHERE cause_occurrence_id<>encode($1,'hex')::uuid ORDER BY balance_before LIMIT 3")
+    if matches!(case, Case::ExaltationOverload) {
+        // The 15 stacks turn 5 base XP into 42 after flooring. The two-vocation
+        // share is 28 XP each, doubled for low level and multiplied by Premium stamina.
+        assert_eq!(awarded_xp, 168);
+    }
+    let entries: Vec<(Vec<u8>, i64, i64, i64, i64)> = sqlx::query_as("SELECT uuid_send(character_id),amount,lost_amount,balance_before,balance_after FROM game_character_forge_dust_entries WHERE cause_occurrence_id<>encode($1,'hex')::uuid ORDER BY balance_before LIMIT 3")
         .bind(id(200).as_slice()).fetch_all(&h.pool).await?;
     let expected = match case {
-        Case::ForgeAllFree => 0,
+        Case::ForgeAllFree | Case::ForgeSliver => 0,
         Case::ForgeFree | Case::ForgeIdle | Case::ForgeFar => 1,
         Case::ForgeForeign => 3,
         _ => 2,
     };
+    eprintln!("CREATURES_FORGE_POSTGRES_CASE_EXECUTED");
     assert_eq!(entries.len(), expected);
     if expected > 0 {
-        let capped = entries
-            .iter()
-            .find(|row| row.2 == 98)
-            .ok_or("capped recipient")?;
-        assert!((15..=45).contains(&capped.0));
-        assert_eq!((capped.1, capped.3), (capped.0 - 2, 100));
-        if expected >= 2 {
-            let full: Vec<_> = entries.iter().filter(|row| row.2 == 0).collect();
-            assert_eq!(full.len(), expected - 1);
-            for row in full {
-                assert_eq!((row.0, row.1, row.3), (capped.0, 0, capped.0));
-            }
+        use sha2::{Digest, Sha256};
+        let death_key: Vec<u8> = sqlx::query_scalar("SELECT death_key FROM game_party_kill_xp_receipts")
+            .fetch_one(&h.pool).await?;
+        assert_eq!(entries.iter().filter(|row| row.3 == 98).count(), 1);
+        for (character, requested, lost, before, after) in &entries {
+            let digest = Sha256::new()
+                .chain_update(b"oteryn:forge-dust-recipient:v1")
+                .chain_update(&death_key)
+                .chain_update(character)
+                .finalize();
+            let expected = i64::from(crate::domain::forge_creature::ForgeCreature::Fiendish.dust(digest[0]));
+            let credited = expected.min(100 - before);
+            assert_eq!((*requested, *lost, *after), (expected, expected - credited, before + credited), "recipient-specific draw and cap");
+        }
+        if matches!(case, Case::ForgeReplay) {
+            assert_ne!(entries[0].1, entries[1].1, "fixture exercises distinct draws");
         }
     }
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_party_kill_xp_receipts")
         .fetch_one(&h.pool)
         .await?;
     assert_eq!(count, 1, "concurrent replay retains one kill receipt");
-    assert_committed_sliver_in_corpse(h).await?;
+    assert_committed_sliver_in_corpse(&h.pool).await?;
     eprintln!(
         "FORGECREATURE POSTGRES_ASSERTIONS_COMPLETED recipients={}",
         entries.len()
@@ -131,7 +263,7 @@ pub(super) async fn assert_receipts(h: &Harness, case: Case) -> TestResult {
     Ok(())
 }
 
-pub(super) async fn assert_committed_sliver_in_corpse(h: &Harness) -> TestResult {
+pub(super) async fn assert_committed_sliver_in_corpse(pool: &sqlx::PgPool) -> TestResult {
     // materialized_at belongs to the corpse's Ground receipt. A child MINT
     // commits its own receipt and corpse entry in the same transaction.
     let slivers: Vec<(i64, i64)> = sqlx::query_as(
@@ -151,7 +283,7 @@ pub(super) async fn assert_committed_sliver_in_corpse(h: &Harness) -> TestResult
             AND corpse.materialized_at IS NOT NULL
           LIMIT 2",
     )
-    .fetch_all(&h.pool)
+    .fetch_all(pool)
     .await?;
     assert_eq!(slivers.len(), 1, "one committed sliver MINT in the corpse");
     assert!((3..=7).contains(&slivers[0].0), "pinned fiendish range");
@@ -159,8 +291,8 @@ pub(super) async fn assert_committed_sliver_in_corpse(h: &Harness) -> TestResult
     Ok(())
 }
 
-pub(super) async fn ledger(h: &Harness) -> TestResult<Vec<(Vec<u8>, i64, i64, i64, i64)>> {
-    Ok(sqlx::query_as("SELECT uuid_send(entry_id),amount,lost_amount,balance_before,balance_after FROM game_character_forge_dust_entries ORDER BY entry_id LIMIT 4").fetch_all(&h.pool).await?)
+pub(super) async fn ledger(pool: &sqlx::PgPool) -> TestResult<Vec<(Vec<u8>, i64, i64, i64, i64)>> {
+    Ok(sqlx::query_as("SELECT uuid_send(entry_id),amount,lost_amount,balance_before,balance_after FROM game_character_forge_dust_entries ORDER BY entry_id LIMIT 4").fetch_all(pool).await?)
 }
 
 pub(super) async fn assert_no_gain(h: &Harness) -> TestResult {
@@ -224,7 +356,7 @@ pub(super) async fn assert_duplex_expiry_retry(
     let sliver_cause = "SELECT draw_ordinal FROM game_item_mint_reservations WHERE loot_purpose_key='oteryn:item.tibia.i37109' ORDER BY draw_ordinal LIMIT 2";
     let first: Vec<i64> = sqlx::query_scalar(sliver_cause).fetch_all(&h.pool).await?;
     assert_eq!(first.len(), 1);
-    assert_committed_sliver_in_corpse(h).await?;
+    assert_committed_sliver_in_corpse(&h.pool).await?;
 
     sqlx::raw_sql(
         "UPDATE fiendish_clock SET at=at+interval '2 hours';
@@ -234,7 +366,7 @@ pub(super) async fn assert_duplex_expiry_retry(
     assert_eq!(owner.drain_kill_rewards(principal.session).await, DrainOutcome::Drained);
     let retried: Vec<i64> = sqlx::query_scalar(sliver_cause).fetch_all(&h.pool).await?;
     assert_eq!(retried, first, "retry reuses the committed sliver MINT cause");
-    assert_committed_sliver_in_corpse(h).await?;
+    assert_committed_sliver_in_corpse(&h.pool).await?;
     let credits: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_task_board_receipts WHERE cause_kind='creature_death'",
     ).fetch_one(&h.pool).await?;

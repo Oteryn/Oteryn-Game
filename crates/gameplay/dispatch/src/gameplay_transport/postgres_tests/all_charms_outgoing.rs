@@ -103,11 +103,6 @@ damage_cases!(
         "curse"
     ),
     (
-        all_charms_outgoing_ordinary_enflame,
-        all_charms_outgoing_native_enflame,
-        "enflame"
-    ),
-    (
         all_charms_outgoing_ordinary_divine_wrath,
         all_charms_outgoing_native_divine_wrath,
         "divine_wrath"
@@ -133,25 +128,78 @@ damage_cases!(
         "fatal_hold"
     ),
 );
-fn scenario(native_path: bool, charm: &'static str, stage: u8) -> TestResult {
+#[test]
+fn all_charms_outgoing_native_enflame_755_impact_names_exact_target_and_logs_damage() -> TestResult
+{
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    enflame_wire_case(admin, true)
+}
+
+#[test]
+fn all_charms_outgoing_ordinary_enflame_legacy_impact_is_byte_identical_and_logs_damage()
+-> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    enflame_wire_case(admin, false)
+}
+
+pub(super) fn scenario(native_path: bool, charm: &'static str, stage: u8) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(128 << 20)
         .spawn(move || {
-            run(async move |admin| scenario_inner(admin, native_path, charm, stage).await)
+            run(async move |admin| scenario_inner(admin, native_path, charm, stage, None).await)
                 .map_err(|e| e.to_string())
         })?
         .join()
         .map_err(|_| "outgoing charm thread panicked")?
         .map_err(Into::into)
 }
-async fn scenario_inner(admin: String, native_path: bool, charm: &str, stage: u8) -> TestResult {
+fn enflame_wire_case(admin: String, selected: bool) -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> Result<(), String> {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())?;
+            runtime
+                .block_on(Box::pin(scenario_inner(
+                    admin,
+                    selected,
+                    "enflame",
+                    3,
+                    Some(selected),
+                )))
+                .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "Enflame wire scenario panicked")?
+        .map_err(Into::into)
+}
+
+async fn scenario_inner(
+    admin: String,
+    native_path: bool,
+    charm: &str,
+    stage: u8,
+    wire_charm_source: Option<bool>,
+) -> TestResult {
     let h = Harness::create_with_admission_seed(admin, "all_charms_outgoing", false, false).await?;
     // Release this mechanic's temporary database even when an assertion unwinds.
     let result = {
-        let mut scenario = std::pin::pin!(scenario_with_harness(&h, native_path, charm, stage));
+        let mut scenario = std::pin::pin!(scenario_with_harness(
+            &h,
+            native_path,
+            charm,
+            stage,
+            wire_charm_source
+        ));
         std::future::poll_fn(|context| {
             match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 std::future::Future::poll(scenario.as_mut(), context)
@@ -175,16 +223,23 @@ async fn scenario_with_harness(
     native_path: bool,
     charm: &str,
     stage: u8,
+    wire_charm_source: Option<bool>,
 ) -> TestResult {
+    const ESSENCE: &str = "oteryn:creature.dragon_essence";
+    let mut essences = Vec::new();
     let race = match charm {
+        "linked_dragon_essence" => ESSENCE,
         "immune" | "cripple_immune" => "oteryn:creature.dragon",
         "fatal_hold" => "oteryn:creature.orc_spearman",
+        "fire_resisted" => "oteryn:creature.fire_elemental",
         _ => "oteryn:creature.cyclops",
     };
     let charm_key = match charm {
         "wrong_species" | "leech" | "physical_refusal" => "wound",
         "immune" => "enflame",
-        "cripple_immune" | "cripple_refusal" | "cripple_primary_kill" => "cripple",
+        "cripple_immune" | "cripple_refusal" | "cripple_primary_kill" | "fire_resisted" => {
+            "cripple"
+        }
         other => other,
     };
     prepare_current_session(h).await?;
@@ -251,7 +306,11 @@ async fn scenario_with_harness(
     let sorcerer = convert_vocation(
         formula,
         &DurableBuildState::default(),
-        if native_path { "druid" } else { "sorcerer" },
+        if native_path && !matches!(charm, "fire_resisted" | "linked_dragon_essence") {
+            "druid"
+        } else {
+            "sorcerer"
+        },
     )
     .map_err(debug)?;
     h.root
@@ -323,36 +382,76 @@ async fn scenario_with_harness(
                 y: p.y,
                 floor: p.floor,
             };
+            let mut policies = native.policies().clone();
+            if charm == "fatal_hold" {
+                // Keep the creature ordinary: the hold outlasts a Forge population tick, and a
+                // Forge classification restores full health.
+                policies =
+                    crate::content::creature_policy::CompiledCreaturePolicies::from_active_artifact(
+                        policies.source_digest(),
+                        policies
+                            .policies()
+                            .iter()
+                            .map(|policy| {
+                                let mut policy = policy.as_ref().clone();
+                                if policy.definition_key == race {
+                                    policy.forge_difficulty = None;
+                                }
+                                policy
+                            })
+                            .collect(),
+                    )
+                    .map_err(debug)?;
+            }
             runtime
-                .install_companion_policies(native.policies().clone())
+                .install_companion_policies(policies)
                 .map_err(debug)?;
             let health = runtime
                 .companion_policy(race)
                 .map_err(debug)?
                 .maximum_health;
-            runtime
-                .realize_activation_spawns(vec![(
-                    if charm == "carnage" {
-                        vec![
-                            (position.x, position.y, position.floor),
-                            (position.x, position.y + 1, position.floor),
-                            (position.x, position.y + 2, position.floor),
-                            (position.x - 1, position.y + 1, position.floor),
-                        ]
-                    } else if native_path {
-                        vec![
-                            (position.x, position.y, position.floor),
-                            (position.x + 1, position.y + 1, position.floor),
-                        ]
-                    } else {
-                        vec![(position.x, position.y, position.floor)]
-                    },
-                    60_000,
-                    5_000,
-                    race.into(),
-                    u64::try_from(health)?,
-                )])
-                .map_err(debug)?;
+            if race == ESSENCE {
+                // The player aims east. The rest of the exact roster is behind the caster.
+                let monsters =
+                    [(1, 0), (-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1)].map(|(dx, dy)| {
+                        (
+                            race,
+                            health,
+                            crate::foundation::MovementLocalPosition {
+                                x: p.x + dx,
+                                y: p.y + dy,
+                                floor: p.floor,
+                            },
+                        )
+                    });
+                essences = runtime
+                    .commit_quest_creature_wave(&monsters, None, true, || true)
+                    .map_err(debug)?;
+            } else {
+                runtime
+                    .realize_activation_spawns(vec![(
+                        if charm == "carnage" {
+                            vec![
+                                (position.x, position.y, position.floor),
+                                (position.x, position.y + 1, position.floor),
+                                (position.x, position.y + 2, position.floor),
+                                (position.x - 1, position.y + 1, position.floor),
+                            ]
+                        } else if native_path {
+                            vec![
+                                (position.x, position.y, position.floor),
+                                (position.x + 1, position.y + 1, position.floor),
+                            ]
+                        } else {
+                            vec![(position.x, position.y, position.floor)]
+                        },
+                        60_000,
+                        5_000,
+                        race.into(),
+                        u64::try_from(health)?,
+                    )])
+                    .map_err(debug)?;
+            }
             let target = runtime
                 .visible_entities()
                 .creatures
@@ -423,7 +522,10 @@ async fn scenario_with_harness(
         .await
         .map_err(debug)?;
     if matches!(charm, "leech" | "cripple_refusal") {
-        let _permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
+        let _permit = owner
+            .optional_spell_lane_permit()
+            .await
+            .ok_or("spell lane")?;
         let effects = owner
             .read_admission_effects(session)
             .await
@@ -435,6 +537,57 @@ async fn scenario_with_harness(
             .ok_or("install equipment effects")?;
     }
     let (target, position) = augment_target.ok_or("target")?;
+    let spell = (1..=deps.spells.source_len())
+        .filter_map(|i| u32::try_from(i).ok().and_then(std::num::NonZeroU32::new))
+        .find(|i| {
+            deps.spells.indexed(*i).is_some_and(|s| {
+                s.name
+                    == if matches!(charm, "fire_resisted" | "linked_dragon_essence") {
+                        // The Dragon Essence resists all ice damage.
+                        "Fire Wave"
+                    } else if native_path {
+                        "Strong Ice Wave"
+                    } else {
+                        "Energy Strike"
+                    }
+            })
+        })
+        .ok_or("spell")?;
+    let intent = actor_spell::SpellCastIntent {
+        spell,
+        target: actor_spell::SpellTarget::Position(actor_spell::SpellTargetPosition {
+            x: position.x,
+            y: position.y,
+            floor: position.floor,
+        }),
+        aim_at_target: native_path,
+    };
+    if race == ESSENCE {
+        let before = deps
+            .runtime
+            .lock()
+            .await
+            .live_creature_health(target)
+            .ok_or("Essence health")?;
+        let outcome = owner
+            .cast_spell_dispatch(actor, session, 1, intent)
+            .await
+            .ok_or("Essence cast")?;
+        assert_eq!(outcome.disposition, actor_spell::SpellCastDisposition::Cast);
+        let runtime = deps.runtime.lock().await;
+        let after = runtime
+            .live_creature_health(target)
+            .ok_or("surviving Essence")?;
+        assert!(after < before, "the selected Essence took spell damage");
+        for essence in essences {
+            assert_eq!(
+                runtime.live_creature_health(essence),
+                Some(after),
+                "exact linked HP"
+            );
+        }
+        return Ok(());
+    }
     let key =
         crate::domain::charm::CharmKey::new(format!("oteryn:charm.{charm_key}")).map_err(debug)?;
     let state = crate::durability::charm_state::CombatCharmState::new(
@@ -514,28 +667,30 @@ async fn scenario_with_harness(
         };
         assert!(states.install_charm_state(&runtime, actor, session, selected));
     }
-    let spell = (1..=deps.spells.source_len())
-        .filter_map(|i| u32::try_from(i).ok().and_then(std::num::NonZeroU32::new))
-        .find(|i| {
-            deps.spells.indexed(*i).is_some_and(|s| {
-                s.name
-                    == if native_path {
-                        "Strong Ice Wave"
-                    } else {
-                        "Energy Strike"
-                    }
-            })
-        })
-        .ok_or("spell")?;
-    let intent = actor_spell::SpellCastIntent {
-        spell,
-        target: actor_spell::SpellTarget::Position(actor_spell::SpellTargetPosition {
-            x: position.x,
-            y: position.y,
-            floor: position.floor,
-        }),
-        aim_at_target: native_path,
-    };
+    if let Some(selected) = wire_charm_source {
+        use crate::gameplay_transport::capabilities::{
+            BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
+        };
+        use oteryn_protocol_oteryn::analyser::CAPABILITY_ANALYSER_CHARM_SOURCE_V1;
+        let mut supported = vec![6, 7, 10, 617];
+        if selected {
+            supported.push(CAPABILITY_ANALYSER_CHARM_SOURCE_V1);
+        }
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &supported)
+                .ok_or("analyser negotiation")?;
+        assert_eq!(
+            admitted
+                .continuity
+                .selected_capabilities
+                .contains(CAPABILITY_ANALYSER_CHARM_SOURCE_V1),
+            selected
+        );
+        assert!(admitted.continuity.selected_capabilities.contains(617));
+        owner.chat_open(session).await;
+        assert!(owner.states.chat.knows(session));
+        assert_eq!(owner.analyser_snapshot(admitted).await, Some(false));
+    }
     if charm == "cripple_refusal" {
         // Current Premium is an independent admission transition, not spell cost.
         // Install it through its real owner before measuring this refused cast;
@@ -600,16 +755,69 @@ async fn scenario_with_harness(
         );
         return Ok(());
     }
+    if charm == "fire_resisted" {
+        assert_eq!(
+            owner
+                .combat_lock_fact(actor, session)
+                .await
+                .pve_in_fight_until,
+            None
+        );
+    }
     let outcome = owner
         .cast_spell_dispatch(actor, session, command, intent)
         .await
         .ok_or("cast pending")?;
     assert_eq!(outcome.disposition, actor_spell::SpellCastDisposition::Cast);
     let mut primary_damage = 0;
+    let mut expected_charms = Vec::new();
     let mut runtime = deps.runtime.lock().await;
     let target_facts = runtime
         .companion_snapshot_including_dead(target)
         .map_err(debug)?;
+    if charm == "fire_resisted" {
+        assert_eq!(
+            target_facts.health, target_facts.maximum_health,
+            "fire is fully resisted"
+        );
+        let batch = runtime
+            .retained_spell_batch(
+                actor,
+                crate::foundation::CharacterId::decode(&id(41)).map_err(debug)?,
+                2,
+                crate::foundation::CommandRef::new(
+                    session,
+                    crate::foundation::CommandId::new(command).map_err(debug)?,
+                ),
+            )
+            .map_err(debug)?
+            .ok_or("committed native spell batch")?;
+        let at = batch.now_us.ok_or("original native hit timestamp")?;
+        let constants =
+            crate::combat_attack::AttackConstants::checked_in().ok_or("attack rules")?;
+        let until = Some(at.checked_add(constants.in_fight_micros()).map_err(debug)?);
+        drop(runtime);
+        assert_eq!(
+            owner
+                .combat_lock_fact(actor, session)
+                .await
+                .pve_in_fight_until,
+            until
+        );
+        let replay = owner
+            .cast_spell_dispatch(actor, session, command, intent)
+            .await
+            .ok_or("resisted hit replay pending")?;
+        assert_eq!(replay.disposition, actor_spell::SpellCastDisposition::Cast);
+        assert_eq!(
+            owner
+                .combat_lock_fact(actor, session)
+                .await
+                .pve_in_fight_until,
+            until
+        );
+        return Ok(());
+    }
     if matches!(charm, "carnage" | "cripple_primary_kill") {
         assert_eq!(target_facts.health, 0, "primary kill");
     } else {
@@ -707,6 +915,18 @@ async fn scenario_with_harness(
             .iter()
             .filter(|effect| effect.sub_ordinal >= 256)
             .collect();
+        if wire_charm_source.is_some() {
+            for child in &children {
+                let loss = child
+                    .health
+                    .and_then(|health| {
+                        u32::try_from(health.health_before - health.health_after).ok()
+                    })
+                    .and_then(std::num::NonZeroU32::new)
+                    .ok_or("committed charm removed HP")?;
+                expected_charms.push((child.target, loss));
+            }
+        }
         if matches!(charm, "wrong_species" | "immune") {
             assert!(
                 children.is_empty(),
@@ -800,6 +1020,9 @@ async fn scenario_with_harness(
         .map_err(debug)?
         .health;
     drop(runtime);
+    if let Some(selected) = wire_charm_source {
+        assert_enflame_wire(&owner, admitted, selected, &expected_charms).await?;
+    }
     {
         let runtime = deps.runtime.lock().await;
         let mut states = owner.states.spell_states.lock().await;
@@ -1325,4 +1548,90 @@ fn condition_snapshot_including_dead(
         runtime.set_test_creature_health(target, 0).map_err(debug)?;
     }
     result.map_err(debug)
+}
+
+async fn assert_enflame_wire(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    selected: bool,
+    expected: &[(crate::foundation::ExactActorRef, std::num::NonZeroU32)],
+) -> TestResult {
+    use oteryn_protocol_oteryn::{
+        analyser::{
+            AnalyserFact, AnalyserImpact, AnalyserPendingQueue, decode_analyser_facts,
+            decode_enriched_analyser_facts,
+        },
+        chat::ChatLine,
+        damage_element::DamageElement,
+    };
+    assert!(!expected.is_empty());
+    let bytes = owner
+        .analyser_next(admitted)
+        .await
+        .ok_or("committed impact delta")?;
+    if selected {
+        let facts = decode_enriched_analyser_facts(&bytes, false, true).map_err(debug)?;
+        let impacts: Vec<_> = facts
+            .into_iter()
+            .filter_map(|entry| entry.charm.map(|charm| (charm, entry.fact)))
+            .collect();
+        assert_eq!(impacts.len(), expected.len());
+        for ((charm, fact), (target, value)) in impacts.into_iter().zip(expected) {
+            assert_eq!(charm.charm_key, "oteryn:charm.enflame");
+            assert_eq!(charm.target.identity, target.placement_identity());
+            assert_eq!(charm.target.generation, target.actor_local_generation());
+            assert_eq!(
+                fact,
+                AnalyserFact::Impact(AnalyserImpact::Damage {
+                    value: *value,
+                    element: DamageElement::Fire
+                })
+            );
+        }
+    } else {
+        let facts = decode_analyser_facts(&bytes).map_err(debug)?;
+        let mut old_queue = AnalyserPendingQueue::default();
+        for fact in &facts {
+            old_queue.push(fact).map_err(debug)?;
+        }
+        assert_eq!(old_queue.take_batch().as_deref(), Some(bytes.as_slice()));
+        let [(_, value)] = expected else {
+            return Err("expected one ordinary spell proc".into());
+        };
+        assert_eq!(
+            facts
+                .iter()
+                .filter(|fact| **fact
+                    == AnalyserFact::Impact(AnalyserImpact::Damage {
+                        value: *value,
+                        element: DamageElement::Fire
+                    }))
+                .count(),
+            1
+        );
+    }
+    let session = admitted.game_session_id;
+    let mut reader_budget = crate::chat::EGRESS_MAX_LINES;
+    let mut lines = Vec::new();
+    while let Some(line) = owner.chat_next_bound(admitted, &mut reader_budget).await {
+        if let ChatLine::System { text } = &line
+            && text.ends_with(" (enflame charm)")
+        {
+            lines.push(text.clone());
+        }
+        owner.chat_delivered(session).await;
+    }
+    let expected_lines: Vec<_> = expected
+        .iter()
+        .map(|(_, damage)| {
+            let points = if damage.get() == 1 {
+                "hitpoint"
+            } else {
+                "hitpoints"
+            };
+            format!("A cyclops loses {damage} {points} due to your attack. (enflame charm)")
+        })
+        .collect();
+    assert_eq!(lines, expected_lines);
+    Ok(())
 }

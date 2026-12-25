@@ -439,6 +439,55 @@ def apply_encounter_corpse_admissions(definitions, root=ROOT):
     )
 
     apply_outfit_item_admissions(definitions, root)
+    apply_verified_loot_corpses(definitions, root)
+
+
+def apply_verified_loot_corpses(definitions, root):
+    from primal_corpse_items import corpse_definition
+    from quest_corpse_profiles import XML, XML_SHA, grizzly, item_id, world_objects
+
+    # Pinned Canary items.xml, independently corroborated by Crystal 201189f8.
+    roots = {
+        286: (5, 10, 287),
+        5974: (5, 10, 4029),
+        5990: (10, 10, 4083),
+        5994: (5, 10, 4095),
+        6045: (7, 10, 4339),
+        19103: (10, 10, 19104),
+    }
+    raw = (root / XML).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != XML_SHA:
+        raise ValueError("VERIFIED_LOOT_CORPSE_XML_PIN")
+    nodes = grizzly.source.xml_index(raw)
+    worlds = world_objects(root, set(roots))
+    by_key = {row["identity"]["key"]: row for row in definitions}
+    for number, expected in roots.items():
+        definition = by_key[f"oteryn:item.tibia.i{number}"]
+        attributes = grizzly.source.attrs(nodes[number])
+        if tuple(attributes[field] for field in ("containersize", "duration", "decayto")) != tuple(
+            map(str, expected)
+        ):
+            raise ValueError(f"VERIFIED_LOOT_CORPSE_DONOR_MISMATCH:{number}")
+        world = worlds[number]
+        if (
+            item_id(definition["identity"]) != number
+            or world["provenance"]["item_pointer"] != definition["identity"]
+            or world["kind"] != {"state": "KNOWN", "value": "corpse"}
+            or world["movable"] != {"state": "KNOWN", "value": False}
+        ):
+            raise ValueError(f"VERIFIED_LOOT_CORPSE_WORLD_OBJECT:{number}")
+        capacity, duration, decay_to = expected
+        observed = corpse_definition(definition, capacity, duration * 1000, decay_to, False)
+        groups = ("physical", "stack", "container", "temporal")
+        semantics = definition.setdefault("semantics", observed["semantics"])
+        if definition["stack_class"] not in ("Unknown", "NonStackable") or any(
+            grizzly.known_conflict(semantics.get(group, grizzly.source.U), observed["semantics"][group])
+            for group in groups
+        ):
+            raise ValueError(f"VERIFIED_LOOT_CORPSE_KNOWN_FACT_CONFLICT:{number}")
+        for group in groups:
+            semantics[group] = observed["semantics"][group]
+        definition.update(materializable=True, stack_class="NonStackable")
 
 
 def item_projection_tables(item_records, authoring):
@@ -525,6 +574,12 @@ def materialize_item_tree(
     from qready1_cradle_item_profiles import extend_records as extend_cradle_references
 
     extend_cradle_references(item_records, ROOT)
+    from cook_quest_items import extend_references as extend_cook_references
+
+    extend_cook_references(item_records, ROOT)
+    from magnolia_torch import extend_references as extend_magnolia_torch
+
+    extend_magnolia_torch(item_records, ROOT)
     from cake_bridge_reference import extend_records as extend_cake_bridge_reference
 
     extend_cake_bridge_reference(item_records, ROOT)
@@ -586,6 +641,9 @@ def materialize_item_tree(
     )
 
     extend_third_quarter_references(item_records, ROOT)
+    from w4_content import extend_corpses
+
+    extend_corpses(ROOT, item_records)
     from lower_global_item_admissions import apply_admissions as apply_global_admissions
 
     if unlowered_candidates is not None:
@@ -1114,6 +1172,9 @@ def convert_tree(stage) -> int:
     from spite_global_event_rule import apply as apply_spite_global_event_rule
 
     apply_spite_global_event_rule(profiles, ROOT)
+    from w4_content import bind_corpses
+
+    bind_corpses(ROOT, profiles)
     for key, profile in profiles.items():
         if key[0] == "Creature":
             profile["profile"]["details"].setdefault("reference_level", None)
@@ -1564,7 +1625,7 @@ def convert_tree(stage) -> int:
     service_records = [
         row for row in declarations["records"] if row.get("kind") == "Service"
     ]
-    if len(service_records) != 404:
+    if len(service_records) != 420:
         raise RuntimeError(f"SERVICE_SOURCE_COUNT_MISMATCH:{len(service_records)}")
 
     service_shards: dict[str, list[str]] = {}

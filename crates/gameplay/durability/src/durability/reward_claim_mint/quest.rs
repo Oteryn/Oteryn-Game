@@ -1,6 +1,7 @@
 //! Quest exchanges borrow the existing complete backpack MINT and custody owners.
 
 use super::*;
+mod progress_requirements;
 mod questpc7_counter_claim;
 use crate::domain::appearance::{AppearanceContent, EarnedCosmetic};
 use crate::durability::account_achievement::{
@@ -11,7 +12,9 @@ use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::quest_state::QuestTransitionRequest;
 use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
 use oteryn_gameplay_quests::quest::QuestRefusal;
-use oteryn_gameplay_quests::quest::reward_callbacks::{AccountReservation, RewardCallback};
+use oteryn_gameplay_quests::quest::reward_callbacks::{
+    AccountReservation, GNOMADNESS_RIPPTOR, RewardCallback,
+};
 
 type QuestRewardResult<T> =
     std::result::Result<std::result::Result<T, QuestRefusal>, DurabilityError>;
@@ -19,6 +22,7 @@ type QuestRewardResult<T> =
 pub(crate) mod captain_stock;
 mod claim;
 mod twenty_miles_recovery;
+mod winterlight_sleighs;
 pub(crate) use claim::QuestMintClaim;
 
 pub(crate) fn prepare_achievement(
@@ -120,6 +124,7 @@ pub(crate) async fn apply(
     admission: QuestRewardAdmission<'_>,
     achievement: Option<&AchievementGrantRequest>,
     catalogue: &oteryn_gameplay_quests::quest::QuestStateCatalogue,
+    now: i64,
     reserve_primary_state: bool,
 ) -> QuestRewardResult<()> {
     let command = match request.cause {
@@ -132,6 +137,22 @@ pub(crate) async fn apply(
             command
         }
         _ => return Ok(Err(QuestRefusal::StageMismatch)),
+    };
+    let refund_eligible = if let Some(turn_in) = &callback.blessing_turn_in {
+        let character = fence.character_id.as_bytes().as_slice();
+        let all_held: bool = sqlx::query_scalar(
+            "SELECT count(*) = cardinality($2::text[]) FROM game_character_blessings
+             WHERE character_id=encode($1,'hex')::uuid AND blessing_key=ANY($2::text[])",
+        ).bind(character).bind(&turn_in.required).fetch_one(&mut **tx).await?;
+        if !all_held {
+            return Ok(Err(QuestRefusal::StageMismatch));
+        }
+        let level = sqlx::query_scalar(
+            "SELECT level FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid",
+        ).bind(character).fetch_one(&mut **tx).await?;
+        turn_in.refund_applies(level)
+    } else {
+        true
     };
     if callback.key == "oteryn:quest-reward/qc-twenty-miles-guardian-skulls-laid" {
         use oteryn_gameplay_world_change::counter::{CounterKind, CounterState};
@@ -152,6 +173,14 @@ pub(crate) async fn apply(
                 return Ok(Err(QuestRefusal::StageMismatch));
             }
         }
+    }
+    if let Some(event) = oteryn_gameplay_world_change::owner::timed_hatch::reward(
+        &callback.key,
+        &callback.quest,
+    ) && !super::super::world_event::changes::timed_hatch::claim(
+        tx, fence.runtime_scope.world_id(), fence.character_id, event, now,
+    ).await? {
+        return Ok(Err(QuestRefusal::StageMismatch));
     }
     if callback.carried_target.is_some()
         != admission
@@ -175,7 +204,7 @@ pub(crate) async fn apply(
         admission.carried_use,
     ) {
         (false, None, _) => {}
-        (true, Some(proof), Some(carried)) if callback.fresh_corpse => {
+        (true, Some(proof), carried) if callback.fresh_corpse => {
             if !proof
                 .permits_corpse(
                     tx,
@@ -293,6 +322,29 @@ pub(crate) async fn apply(
             != i64::try_from(callback.requires_completed_quests.len())
                 .map_err(|_| DurabilityError::InvalidStoredState)?
         {
+            return Ok(Err(QuestRefusal::StageMismatch));
+        }
+    }
+    if let Some(requirement) = &callback.requires_raid_reset {
+        let world = fence.runtime_scope.world_id();
+        let defeat_epoch = super::super::raid_schedule::defeat::first_defeat_epoch(
+            tx, world, &requirement.raid_key,
+        )
+        .await?;
+        let current_epoch: Option<String> = sqlx::query_scalar(
+            "SELECT reset_epoch::text FROM game_world_reset_active WHERE world_id=encode($1,'hex')::uuid",
+        )
+        .bind(world.as_bytes().as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
+        let current_epoch = current_epoch
+            .map(|epoch| epoch.parse().map_err(|_| DurabilityError::InvalidStoredState))
+            .transpose()?
+            .unwrap_or(0);
+        if !oteryn_gameplay_quests::quest::reward_callbacks::RaidResetRequirement::holds(
+            defeat_epoch,
+            current_epoch,
+        ) {
             return Ok(Err(QuestRefusal::StageMismatch));
         }
     }
@@ -427,6 +479,11 @@ pub(crate) async fn apply(
             return Ok(Err(QuestRefusal::StageMismatch));
         }
     }
+    if let Some(requirements) = &callback.progress_requirements
+        && !progress_requirements::hold(tx, fence, requirements, admission.native).await?
+    {
+        return Ok(Err(QuestRefusal::StageMismatch));
+    }
     if !super::quest_participants::apply(
         tx,
         fence,
@@ -438,6 +495,17 @@ pub(crate) async fn apply(
     .await?
     {
         return Ok(Err(QuestRefusal::StageMismatch));
+    }
+    use oteryn_gameplay_quests::quest::authored_bindings::{HORSE_RENTAL_CALLBACKS, HORSE_RENTAL_MOUNTS};
+    if HORSE_RENTAL_CALLBACKS.contains(&callback.key.as_str()) {
+        let Some(cosmetics) = admission.native.cosmetics() else { return Ok(Err(QuestRefusal::StageMismatch)); };
+        if !HORSE_RENTAL_MOUNTS.iter().all(|key| cosmetics.mount_metadata(key).is_some())
+            || !crate::durability::world_event::creature_cycle::rent_station_horse(
+                tx, fence.runtime_scope.world_id(),
+            ).await?
+        {
+            return Ok(Err(QuestRefusal::StageMismatch));
+        }
     }
     if let Some(fee) = &callback.fee {
         use crate::durability::item_fee_burn::{
@@ -465,7 +533,7 @@ pub(crate) async fn apply(
             transaction_id: payment.transaction_id,
             event_id: payment.event_id,
             occurred_at_unix_ms: payment.occurred_at_unix_ms,
-            server_build_id: "oteryn-game-server".into(),
+            server_build_id: crate::durability::character_authority::SERVER_BUILD_ID.into(),
             change: payment.coins.clone(),
         };
         match burn_quest_reward_fee_in_transaction(tx, &fence, &request, tuple).await {
@@ -506,6 +574,10 @@ pub(crate) async fn apply(
         .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
         .fetch_one(&mut **tx)
         .await?;
+        // No orb is a missing payment, like every other exchange of this NPC.
+        if orbs == 0 {
+            return Ok(Err(QuestRefusal::SourceOfferingMissing));
+        }
         if !(1..=i64::from(GAMEITEM01_CONTAINER_ENTRIES_MAX)).contains(&orbs) {
             return Ok(Err(QuestRefusal::StageMismatch));
         }
@@ -537,15 +609,39 @@ pub(crate) async fn apply(
     } else {
         callback
     };
-    if callback.npc == "oteryn:npc.frosty"
-        && callback.mount.is_some()
-        && !super::super::world_event::winterlight_active(tx, fence.runtime_scope.world_id()).await?
-    {
-        return Ok(Err(QuestRefusal::StageMismatch));
+    let mut winterlight_season = None;
+    if let Some(mount) = callback.mount.as_deref().filter(|_| callback.npc == "oteryn:npc.frosty") {
+        let Some(season) = super::super::world_event::winterlight_season(tx, fence.runtime_scope.world_id()).await?
+        else {
+            return Ok(Err(QuestRefusal::StageMismatch));
+        };
+        if !winterlight_sleighs::eligible(tx, fence, mount, season).await? {
+            return Ok(Err(QuestRefusal::StageMismatch));
+        }
+        winterlight_season = Some(season);
+    }
+    // The Quest writer holds the Character root. The unlocked level is durable
+    // and monotone, and selection can remain below the reward threshold.
+    if callback.key == GNOMADNESS_RIPPTOR {
+        let unlocked: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM game_character_hazard
+             WHERE character_id=encode($1,'hex')::uuid AND unlocked >= 6)",
+        )
+        .bind(fence.character_id.as_bytes().as_slice())
+        .fetch_one(&mut **tx)
+        .await?;
+        if !unlocked {
+            return Ok(Err(QuestRefusal::StageMismatch));
+        }
     }
     // Crystal places Gnomally's equipment while the payment still occupies its slots.
     // A missing payment rolls the mint back in this same fenced transaction.
     let equipment_exchange = callback.npc == "oteryn:npc.gnomally" && callback.give.is_some();
+    let missing_payment = if callback.world_claim.is_none() {
+        QuestRefusal::SourceOfferingMissing
+    } else {
+        QuestRefusal::StageMismatch
+    };
     if !equipment_exchange
         && !super::super::quest_world_callback::consume_reward_inputs(
             tx,
@@ -557,12 +653,27 @@ pub(crate) async fn apply(
         )
         .await?
     {
-        return Ok(Err(QuestRefusal::StageMismatch));
+        return Ok(Err(missing_payment));
     }
     if let Some(item) = callback.recovery_item()
         && !twenty_miles_recovery::missing(tx, fence, callback, item).await?
     {
         return Ok(Err(QuestRefusal::StageMismatch));
+    }
+    use super::super::world_event::changes::escort;
+    if matches!(callback.key.as_str(), escort::COLLAR | escort::CLAIM | escort::RETURN) {
+        let epoch = if callback.key == escort::CLAIM {
+            admission.creature_use.and_then(|proof| proof.npc_epoch())
+        } else {
+            admission.actor_conditions.and_then(|proof| {
+                proof.npc_epoch(fence, request, admission.native.source_digest(),
+                    oteryn_gameplay_world_change::escort::KING)
+            })
+        };
+        let Some(epoch) = epoch else { return Ok(Err(QuestRefusal::StageMismatch)); };
+        if !escort::apply(tx, fence, request, epoch, admission.carried_use).await? {
+            return Ok(Err(QuestRefusal::StageMismatch));
+        }
     }
     let mut grant_keys = Vec::new();
     if let Some(mount) = &callback.mount {
@@ -596,8 +707,36 @@ pub(crate) async fn apply(
     }
     // A historical quest receipt returns before this transaction reaches the
     // draw. A failed mint rolls back consumption, progress and the whole draw.
-    let (reward, percentile) = if callback.weighted_rewards.is_empty() {
-        (callback.give.as_ref(), None)
+    let weighted = if let Some(exchange) = &callback.weighted_exchange {
+        let draw: i64 = sqlx::query_scalar("SELECT random(1::bigint, $1::bigint)")
+            .bind(exchange.total_weight()).fetch_one(&mut **tx).await?;
+        let outcome = exchange.outcome(draw).ok_or(DurabilityError::InvalidStoredState)?;
+        let mut selected = callback.clone();
+        selected.give = Some(outcome.give.clone());
+        selected.repeatable = exchange.world_change.is_some();
+        Some((selected, serde_json::json!({"draw": draw, "reply": outcome.reply})))
+    } else {
+        None
+    };
+    let callback = weighted.as_ref().map_or(callback, |(selected, _)| selected);
+    let (reward, percentile) = if let Some(rule) = callback.corpse_transform() {
+        let (Some(proof), Some(carried)) = (admission.creature_use, admission.carried_use) else {
+            return Ok(Err(QuestRefusal::StageMismatch));
+        };
+        let Some((_, _, permit)) = proof.corpse() else {
+            return Ok(Err(QuestRefusal::StageMismatch));
+        };
+        let Some(draw) = super::quest_corpse::transform(tx, fence, command, callback, carried, proof, permit, admission.native).await? else {
+            return Ok(Err(QuestRefusal::StageMismatch));
+        };
+        let selected = rule.outcome(draw).ok_or(DurabilityError::InvalidStoredState)?;
+        let reward = match &selected.effect {
+            oteryn_gameplay_quests::quest::world_callbacks::CorpseOutcomeEffect::Item { reward } => Some(reward),
+            _ => None,
+        };
+        (reward, None)
+    } else if callback.weighted_rewards.is_empty() {
+        (callback.give.as_ref().filter(|_| refund_eligible), None)
     } else {
         let draw: i16 = sqlx::query_scalar("SELECT floor(random() * 100)::smallint")
             .fetch_one(&mut **tx)
@@ -628,6 +767,12 @@ pub(crate) async fn apply(
     } else {
         None
     };
+    if callback.completes
+        && let Some(target) = super::super::consume_transform::completion_kit(&callback.quest)?
+        && !mint_completion_kit(tx, tuple, fence, command, admission.native, &callback.quest, target).await?
+    {
+        return Ok(Err(QuestRefusal::StageMismatch));
+    }
     if equipment_exchange
         && !super::super::quest_world_callback::consume_reward_inputs(
             tx,
@@ -639,7 +784,7 @@ pub(crate) async fn apply(
         )
         .await?
     {
-        return Ok(Err(QuestRefusal::StageMismatch));
+        return Ok(Err(missing_payment));
     }
     let progress_event = Sha256::new()
         .chain_update(fence.character_id.as_bytes())
@@ -647,6 +792,20 @@ pub(crate) async fn apply(
         .chain_update(command.command_id().get().to_be_bytes())
         .chain_update(callback.key.as_bytes())
         .finalize();
+    if let Some(key) = &callback.world_contribution {
+        let [input] = callback.take.as_slice() else {
+            return Err(DurabilityError::InvalidStoredState);
+        };
+        let mut operation = [0; 16];
+        operation.copy_from_slice(&progress_event[..16]);
+        if !super::super::world_event::changes::contribute_reward(
+            tx, owner.1, fence.runtime_scope.world_id(), key, input, operation,
+        )
+        .await?
+        {
+            return Ok(Err(QuestRefusal::StageMismatch));
+        }
+    }
     for progress in &callback.achievement_progress {
         const CAVE_COMPLETIONIST: &str = "oteryn:achievement/cave_completionist";
         if progress.key == CAVE_COMPLETIONIST {
@@ -706,6 +865,18 @@ pub(crate) async fn apply(
     }
     let mut plan = oteryn_gameplay_quests::quest::reward_callbacks::durable_plan(callback)
         .map_err(|_| DurabilityError::InvalidStoredState)?;
+    if let Some((_, outcome)) = weighted.as_ref() {
+        plan["weighted_outcome"] = outcome.clone();
+    }
+    if !refund_eligible {
+        plan["give"] = serde_json::Value::Null;
+    }
+    if callback.corpse_transform().is_some() {
+        plan["give"] = serde_json::to_value(reward).map_err(|_| DurabilityError::InvalidStoredState)?;
+    }
+    if let Some(season) = winterlight_season {
+        plan["winterlight_season"] = season.into();
+    }
     if let Some(percentile) = percentile {
         // Bind the exact minted bundle, its draw and the authored alternatives
         // in the same receipt. The receipt guard checks the bundle in plan.give.
@@ -713,6 +884,14 @@ pub(crate) async fn apply(
         plan["give"] =
             serde_json::to_value(selected).map_err(|_| DurabilityError::InvalidStoredState)?;
         plan["reward_percentile"] = percentile.into();
+    }
+    if callback.temporary_creature.is_some()
+        && let Some(use_) = admission.carried_use
+    {
+        plan["temporary_creature_use"] = serde_json::json!({
+            "source": use_.source,
+            "intent_sha256": super::super::bazaar::hex(&Sha256::digest(&use_.intent)),
+        });
     }
     let retained = admission
         .carried_use
@@ -731,7 +910,25 @@ pub(crate) async fn apply(
         )
         .await?;
     }
-    if callback.corpse_target.is_some() {
+    if let Some(decay) = &callback.mint_decay {
+        let (Some(transaction), Some(reward)) = (minted, reward) else {
+            return Err(DurabilityError::InvalidStoredState);
+        };
+        if admission.native.item_index().and_then(|index| {
+            index.definition_ref("Item", &decay.target, "definition-r1")
+        }).is_none() {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        schedule_quest_item(
+            tx,
+            admission.native,
+            &reward.item,
+            transaction,
+            i64::from(decay.duration_millis),
+            Some(&decay.target),
+        ).await?;
+    }
+    if callback.corpse_target.is_some() && callback.corpse_transform().is_none() {
         let (Some(proof), Some(carried)) = (admission.creature_use, admission.carried_use) else {
             return Ok(Err(QuestRefusal::StageMismatch));
         };
@@ -752,6 +949,13 @@ pub(crate) async fn apply(
         {
             return Ok(Err(QuestRefusal::StageMismatch));
         }
+    }
+    if let Some(entrant) =
+        oteryn_gameplay_quests::quest::reward_callbacks::colours_competition_entrant(&callback.key)
+    {
+        super::super::world_event::competition::credit_colours(
+            tx, fence.runtime_scope.world_id(), entrant,
+        ).await?;
     }
     Ok(Ok(()))
 }
@@ -778,6 +982,37 @@ pub(crate) async fn give_world(
     if admission.weights.generation_digest() != admission.native.source_digest() {
         return Ok(false);
     }
+    // The quest receipt returns before this draw on replay. Only the selected
+    // item and its eligibility snapshot enter the mint receipt.
+    let mut selected = None;
+    let mut reward_draw = None;
+    if let Some(pool) = &callback.effects.mount_filtered_rewards {
+        use crate::domain::appearance::{AppearanceContent, EarnedCosmetic, EarnedCosmetics, UnlockFact};
+        let Some(cosmetics) = admission.native.cosmetics() else {
+            return Ok(false);
+        };
+        if !cosmetics.mount_exists(&pool.mount) {
+            return Ok(false);
+        }
+        let facts = super::super::character_appearance::earned_unlocks::read(
+            tx, fence.character_id, &cosmetics.earned_grant_keys(),
+        ).await.map_err(|_| DurabilityError::InvalidStoredState)?;
+        let owns_mount = EarnedCosmetics { content: cosmetics, facts: &facts }
+            .fact_for(EarnedCosmetic::Mount(&pool.mount), None) == UnlockFact::Compatible;
+        let mut eligible = pool.eligible_items(reward, owns_mount);
+        let bound = i32::try_from(eligible.clone().count())
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        let index: i32 = sqlx::query_scalar("SELECT floor(random() * $1::integer)::integer")
+            .bind(bound).fetch_one(&mut **tx).await?;
+        let item = eligible.nth(usize::try_from(index)
+            .map_err(|_| DurabilityError::InvalidStoredState)?)
+            .ok_or(DurabilityError::InvalidStoredState)?;
+        let mut bundle = reward.clone();
+        bundle.item = item.into();
+        selected = Some(bundle);
+        reward_draw = Some(serde_json::json!({"owns_mount": owns_mount, "index": index}));
+    }
+    let reward = selected.as_ref().unwrap_or(reward);
     let claim_key = if callback.has_repeating_clock()
         || callback.storage.iter().any(|storage| storage.add.is_some())
     {
@@ -824,6 +1059,9 @@ pub(crate) async fn give_world(
     let mut plan = serde_json::json!({"key": callback.key, "quest": callback.quest,
         "storage": callback.storage, "take": take, "present": [], "give": reward,
         "outfit": null, "completes": callback.completes, "world_callback": callback});
+    if let Some(draw) = reward_draw {
+        plan["world_reward_draw"] = draw;
+    }
     if !callback.state_operations.is_empty() {
         plan["state_ops"] = serde_json::to_value(&callback.state_operations)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -860,21 +1098,42 @@ async fn schedule_quest_item_expiry(
     else {
         return Err(DurabilityError::InvalidStoredState);
     };
+    schedule_quest_item(
+        tx,
+        native,
+        item,
+        transaction,
+        i64::try_from(*duration).map_err(|_| DurabilityError::InvalidStoredState)?,
+        None,
+    ).await
+}
+
+async fn schedule_quest_item(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    native: &NativeGameplayState,
+    item: &str,
+    transaction: [u8; 16],
+    duration: i64,
+    target: Option<&str>,
+) -> std::result::Result<(), DurabilityError> {
     let scheduled = sqlx::query(
         "INSERT INTO game_spell_item_temporal_schedules(
             item_instance_id,source_transaction_id,source_ordinal,duration_millis,
             expires_at_unix_ms,definition_family,definition_production_key,
-            definition_revision,content_digest
+            definition_revision,content_digest,target_family,target_production_key,target_revision
          )
          SELECT i.item_instance_id,r.transaction_id,1,$2,r.occurred_at+$2,i.definition_family,
-                i.definition_production_key,i.definition_revision_ref,$3
+                i.definition_production_key,i.definition_revision_ref,$3,
+                CASE WHEN $5::text IS NOT NULL THEN 'Item' END,$5,
+                CASE WHEN $5 IS NOT NULL THEN 'definition-r1' END
          FROM game_reward_claim_mint_receipts r JOIN game_item_instances i USING(item_instance_id)
          WHERE r.transaction_id=$1 AND i.definition_production_key=$4",
     )
     .bind(sqlx::types::Uuid::from_bytes(transaction))
-    .bind(i64::try_from(*duration).map_err(|_| DurabilityError::InvalidStoredState)?)
+    .bind(duration)
     .bind(native.source_digest().as_slice())
     .bind(item)
+    .bind(target)
     .execute(&mut **tx)
     .await?;
     if scheduled.rows_affected() != 1 {
@@ -922,7 +1181,7 @@ async fn mint_npc(
             &callback.key,
             QuestMintClaim::PaidExchange,
         )?
-    } else if callback.per_occurrence_mint {
+    } else if callback.per_occurrence_mint || callback.corpse_transform().is_some() {
         let plan =
             serde_json::to_value(callback).map_err(|_| DurabilityError::InvalidStoredState)?;
         sqlx::query_scalar("SELECT game_quest_reward_mint_claim_key(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4,$5)")
@@ -946,6 +1205,71 @@ async fn mint_npc(
         callback.world_claim.as_ref(),
     )
     .await
+}
+
+// The completion receipt and its inbox mint share the same fenced transaction.
+async fn mint_completion_kit(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tuple: SelectedType2Tuple,
+    fence: CurrentCharacterGameplayFence,
+    command: CommandRef,
+    native: &NativeGameplayState,
+    quest: &str,
+    target: u32,
+) -> std::result::Result<bool, DurabilityError> {
+    use crate::durability::character_inbox::{
+        RewardClaimInboxError, RewardClaimInboxMintCandidate, RewardClaimInboxMintOutput,
+        RewardClaimInboxMintRequest, RewardClaimInboxPlan,
+    };
+    let crate::foundation::RuntimeScopeRefV1::Channel { world_id, channel_id } = fence.runtime_scope
+    else {
+        return Ok(false);
+    };
+    let target = format!("oteryn:item.tibia.i{target}");
+    if !native.item_policy(&target, "definition-r1").is_some_and(|policy| policy.record().admission.materializable) {
+        return Ok(false);
+    }
+    let definition = TypedDefinitionRef {
+        family: "Item".into(),
+        production_key: "oteryn:item.tibia.i23398".into(),
+        revision_ref: "definition-r1".into(),
+    };
+    let item = oteryn_gameplay_items::item_ref_admission::generation_inbox_item_facts(native, &definition)
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    let (transaction, instance, content_revision, ruleset_revision, sim_revision): (String, String, String, String, String) =
+        sqlx::query_as("SELECT game_character_uuid_v7()::text,game_character_uuid_v7()::text,
+            content_revision,ruleset_revision,simulation_revision
+            FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid")
+        .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
+    let binding = Sha256::new()
+        .chain_update(b"oteryn:quest-completion-furniture:v1\0")
+        .chain_update(fence.character_id.as_bytes())
+        .chain_update(quest.as_bytes())
+        .chain_update(target.as_bytes())
+        .finalize()
+        .into();
+    let result = RewardClaimInboxMintCandidate::mint_atomic_in_transaction(
+        tx,
+        tuple,
+        fence.item_fence(),
+        RewardClaimInboxPlan {
+            command, world_id, channel_id, character_id: fence.character_id,
+            transaction_id: uuid_text(&transaction)?,
+            source_binding: binding,
+            item_instance_ids: vec![uuid_text(&instance)?],
+        },
+        RewardClaimInboxMintRequest {
+            claim: TypedDefinitionRef { family: "QuestFurniture".into(), production_key: quest.into(), revision_ref: target },
+            content_revision, ruleset_revision, sim_revision,
+            outputs: vec![RewardClaimInboxMintOutput { source_line: 0, item, quantity: 1, key_number: None }],
+        },
+    ).await;
+    match result {
+        Ok(_) => Ok(true),
+        Err(RewardClaimInboxError::CapacityExceeded | RewardClaimInboxError::SourceRefused) => Ok(false),
+        Err(RewardClaimInboxError::Unavailable(error)) => Err(error),
+        Err(_) => Err(DurabilityError::InvalidStoredState),
+    }
 }
 
 /// The typed World owner retains its original occurrence/epoch claim identity.
@@ -986,8 +1310,22 @@ pub(crate) async fn mint(
     .map(std::result::Result::ok)
 }
 
+/// The mint reports one opaque stored-state error. The event names the failed step; only test
+/// builds add the error text.
+pub(super) fn invalid_mint(stage: &str, error: impl std::fmt::Debug) -> DurabilityError {
+    use oteryn_error_codes::{FieldValue, Level, Line};
+    let line = Line::new(Level::Warn, "durability", "reward_mint_invalid")
+        .field("stage", FieldValue::Owned(stage.to_owned()));
+    #[cfg(any(test, feature = "test-support"))]
+    let line = line.field("error", FieldValue::Owned(format!("{error:?}")));
+    #[cfg(not(any(test, feature = "test-support")))]
+    let _ = error;
+    oteryn_error_codes::emit("oteryn-game-server", &line);
+    DurabilityError::InvalidStoredState
+}
+
 #[allow(clippy::too_many_arguments)]
-async fn mint_with_source(
+pub(in crate::durability) async fn mint_with_source(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     tuple: SelectedType2Tuple,
     node: &NodeIncarnationProof,
@@ -1000,7 +1338,7 @@ async fn mint_with_source(
     native_claim: Option<&oteryn_gameplay_quests::quest::reward_callbacks::NativeClaimBinding>,
 ) -> QuestRewardResult<[u8; 16]> {
     if !reward.valid_literal_text() {
-        return Err(DurabilityError::InvalidStoredState);
+        return Err(invalid_mint(key, "literal text"));
     }
     if reward.premium {
         let account: Vec<u8> = sqlx::query_scalar("SELECT uuid_send(account_id) FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid AND lifecycle=1 FOR UPDATE")
@@ -1016,11 +1354,11 @@ async fn mint_with_source(
         let id = key
             .strip_prefix("oteryn:item.tibia.i")
             .and_then(|s| s.parse::<u32>().ok())
-            .ok_or(DurabilityError::InvalidStoredState)?;
+            .ok_or_else(|| invalid_mint(key, "item key"))?;
         let policy = admission
             .native
             .item_policy_for_source_id(id)
-            .ok_or(DurabilityError::InvalidStoredState)?
+            .ok_or_else(|| invalid_mint(key, "no item policy"))?
             .record();
         oteryn_gameplay_items::item_ref_admission::generation_item_facts(
             admission.native,
@@ -1030,7 +1368,7 @@ async fn mint_with_source(
                 revision_ref: policy.production_definition.revision_ref.clone(),
             },
         )
-        .map_err(|_| DurabilityError::InvalidStoredState)
+        .map_err(|error| invalid_mint(key, error))
     };
     if reward.key_number.is_some() {
         use oteryn_gameplay_content::content::{ReferenceItemField, ReferenceItemType};
@@ -1065,13 +1403,14 @@ async fn mint_with_source(
             .collect::<String>()
     );
     let request = RewardClaimMintRequest {
+        cooldown_hours: None,
         backpack_outputs: !reward.backpack_outputs.is_empty(),
         additional_items: reward
             .additional
             .iter()
             .map(|item| {
                 if item.fluid_subtype.is_some() {
-                    return Err(DurabilityError::InvalidStoredState);
+                    return Err(invalid_mint(key, "additional fluid"));
                 }
                 Ok(RewardClaimMintContent {
                     fluid_subtype: None,
@@ -1147,11 +1486,11 @@ async fn mint_with_source(
         quest_transition: None,
         key_number: reward.key_number,
     };
-    validate_request(&request).map_err(|_| DurabilityError::InvalidStoredState)?;
+    validate_request(&request).map_err(|error| invalid_mint("request", error))?;
     let binding = intent_binding(&request, fence.character_id)
-        .map_err(|_| DurabilityError::InvalidStoredState)?;
+        .map_err(|error| invalid_mint("binding", error))?;
     let (world, channel) =
-        scope_of(&fence.item_fence()).map_err(|_| DurabilityError::InvalidStoredState)?;
+        scope_of(&fence.item_fence()).map_err(|error| invalid_mint("scope", error))?;
     let row=sqlx::query("SELECT game_character_uuid_v7()::text AS transaction_id,game_character_uuid_v7()::text AS event_id,game_character_uuid_v7()::text AS item_instance_id,floor(extract(epoch FROM statement_timestamp())*1000)::bigint AS occurred_at").fetch_one(&mut **tx).await?;
     let reservation = Reservation {
         character_id: fence.character_id,
@@ -1169,7 +1508,7 @@ async fn mint_with_source(
             RewardClaimRefusal::MainBackpackFull | RewardClaimRefusal::NoMainBackpack,
         )) => None,
         Err(RewardClaimMintError::Refused(_)) => return Ok(Err(QuestRefusal::StageMismatch)),
-        Err(_) => return Err(DurabilityError::InvalidStoredState),
+        Err(error) => return Err(invalid_mint("admission", error)),
     };
     match contents::check_capacity(
         tx,
@@ -1185,7 +1524,7 @@ async fn mint_with_source(
             return Ok(Err(QuestRefusal::RewardTooHeavy));
         }
         Err(RewardClaimMintError::Refused(_)) => return Ok(Err(QuestRefusal::StageMismatch)),
-        Err(_) => return Err(DurabilityError::InvalidStoredState),
+        Err(error) => return Err(invalid_mint("capacity", error)),
     }
     let Some(destination) = destination else {
         return Ok(Err(QuestRefusal::RewardInventoryFull));
@@ -1213,7 +1552,7 @@ async fn mint_with_source(
         message,
         tuple.tuple(),
     )
-    .map_err(|_| DurabilityError::InvalidStoredState)?;
+    .map_err(|error| invalid_mint("event", error))?;
     apply_claim(tx, &frozen, &reservation, destination, &envelope, tuple).await?;
     Ok(Ok(reservation.transaction_id))
 }

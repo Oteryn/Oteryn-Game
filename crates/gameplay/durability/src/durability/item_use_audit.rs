@@ -111,6 +111,9 @@ pub struct OneItemUseV1 {
     /// Closed source essence USE: actual Instance, exclusive with Channel/House provenance.
     #[prost(bytes = "vec", optional, tag = "15")]
     pub instance_id: Option<Vec<u8>>,
+    /// Native equipment slot of a food or potion source.
+    #[prost(uint32, optional, tag = "16")]
+    pub source_equipment_slot: Option<u32>,
 }
 
 /// The shapes a use admits (decision §4.1).
@@ -217,7 +220,7 @@ fn check_entry(value: &OneItemContainerEntryV1) -> Result<(), AuditError> {
 fn check_flask(
     flask: &OneItemUseFlaskV1,
     source_before: &OneItemStateV1,
-    source_entry: &OneItemContainerEntryV1,
+    source_entry: Option<&OneItemContainerEntryV1>,
 ) -> Result<ItemUseShape, AuditError> {
     let after = flask.after.as_ref().ok_or(AuditError::InvalidInput)?;
     let entry = flask.entry.as_ref().ok_or(AuditError::InvalidInput)?;
@@ -231,8 +234,10 @@ fn check_flask(
         || after.item_instance_id == source_before.item_instance_id
         || after.definition == source_before.definition
         || entry.parent_item_instance_id == after.item_instance_id
-        || (entry.parent_item_instance_id == source_entry.parent_item_instance_id
-            && entry.placement_ordinal == source_entry.placement_ordinal)
+        || source_entry.is_some_and(|source| {
+            entry.parent_item_instance_id == source.parent_item_instance_id
+                && entry.placement_ordinal == source.placement_ordinal
+        })
     {
         return Err(AuditError::InvalidInput);
     }
@@ -334,18 +339,30 @@ pub fn check_item_use(value: &OneItemUseV1) -> Result<ItemUseShape, AuditError> 
     {
         return Err(AuditError::InvalidInput);
     }
-    match (entry, value.source_inbox_ordinal) {
-        (Some(entry), None) => check_entry(entry)?,
-        (None, Some(ordinal))
+    match (
+        entry,
+        value.source_inbox_ordinal,
+        value.source_equipment_slot,
+    ) {
+        (Some(entry), None, None) => check_entry(entry),
+        (None, None, Some(1..=8 | 10))
+            if matches!(cause.kind, ITEM_USE_CAUSE_FOOD | ITEM_USE_CAUSE_POTION) =>
+        {
+            Ok(())
+        }
+        (None, Some(ordinal), None)
             if ordinal > 0
                 && cause.kind == super::house_hireling::LAMP_USE_CAUSE
                 && before.quantity == 1
                 && before.definition.as_ref().is_some_and(|definition| {
                     definition.family == "Item"
                         && definition.production_key == super::house_hireling::HIRELING_LAMP_KEY
-                }) => {}
-        _ => return Err(AuditError::InvalidInput),
-    }
+                }) =>
+        {
+            Ok(())
+        }
+        _ => Err(AuditError::InvalidInput),
+    }?;
     check_content_key(&cause.content_revision)?;
     check_content_key(&cause.ruleset_revision)?;
     check_content_key(&cause.sim_revision)?;
@@ -411,6 +428,7 @@ pub fn check_item_use(value: &OneItemUseV1) -> Result<ItemUseShape, AuditError> 
             | super::item_use::gourmet::GOURMET_CAUSE
             | super::item_use::promotion_scroll::PROMOTION_SCROLL_CAUSE
             | super::item_use::temple_scroll::TEMPLE_SCROLL_CAUSE
+            | super::item_use::queued::RUNE_CHARGE_CAUSE
     ) || command.command_id == 0
         || command.game_session_id != value.expected_game_session_id
         || value.expected_session_generation == 0
@@ -449,7 +467,8 @@ pub fn check_item_use(value: &OneItemUseV1) -> Result<ItemUseShape, AuditError> 
             | super::house_hireling::LAMP_USE_CAUSE
             | super::item_use::gourmet::GOURMET_CAUSE
             | super::item_use::promotion_scroll::PROMOTION_SCROLL_CAUSE
-            | super::item_use::temple_scroll::TEMPLE_SCROLL_CAUSE,
+            | super::item_use::temple_scroll::TEMPLE_SCROLL_CAUSE
+            | super::item_use::queued::RUNE_CHARGE_CAUSE,
             None,
             false,
         ) => ItemUseShape::Burn,
@@ -460,7 +479,12 @@ pub fn check_item_use(value: &OneItemUseV1) -> Result<ItemUseShape, AuditError> 
             | super::item_use::drome_cube::DROME_CUBE_CAUSE,
             Some(flask),
             false,
-        ) => check_flask(flask, before, entry.ok_or(AuditError::InvalidInput)?)?,
+        ) => {
+            if entry.is_none() && value.source_equipment_slot.is_none() {
+                return Err(AuditError::InvalidInput);
+            }
+            check_flask(flask, before, entry)?
+        }
         _ => return Err(AuditError::InvalidInput),
     };
     shape.usage(source_retires).check()?;
@@ -688,9 +712,70 @@ mod tests {
             flask: None,
             flask_missing: false,
             source_inbox_ordinal: None,
+            source_equipment_slot: None,
             house_key: None,
             instance_id: None,
         }
+    }
+
+    #[test]
+    fn equipped_use_requires_exclusive_native_slot_and_a_food_or_potion_cause()
+    -> Result<(), AuditError> {
+        fn payload(use_item: &OneItemUseV1, slot: u32) -> Vec<u8> {
+            let mut body = use_item.encode_to_vec();
+            prost::encoding::uint32::encode(16, &slot, &mut body);
+            let mut wire = Vec::new();
+            prost::encoding::uint32::encode(1, &mint::INTERPRETATION_REVISION, &mut wire);
+            prost::encoding::bytes::encode(10, &body, &mut wire);
+            wire
+        }
+
+        let mut item = flask_new();
+        item.source_entry = None;
+        let decoded = decode_item_use_payload(&payload(&item, 10))?;
+        let wire = encode_item_use_event(identity(), decoded.clone(), mint::Type2EventTuple::V1)?;
+        assert_eq!(decode_item_use_envelope(&wire)?.1, decoded);
+        assert_eq!(decoded.encode_to_vec(), {
+            let mut body = item.encode_to_vec();
+            prost::encoding::uint32::encode(16, &10, &mut body);
+            body
+        });
+
+        item.source_entry = Some(entry(4));
+        assert_eq!(
+            decode_item_use_payload(&payload(&item, 10)),
+            Err(AuditError::InvalidInput)
+        );
+        item.source_entry = None;
+        assert_eq!(
+            decode_item_use_payload(&payload(&item, 9)),
+            Err(AuditError::InvalidInput)
+        );
+
+        let mut non_consumable = burn();
+        non_consumable.source_entry = None;
+        use crate::durability::item_use::temple_scroll::{TEMPLE_SCROLL_CAUSE, TEMPLE_SCROLL_KEY};
+        non_consumable
+            .cause
+            .as_mut()
+            .ok_or(AuditError::InvalidInput)?
+            .kind = TEMPLE_SCROLL_CAUSE;
+        for source in [
+            &mut non_consumable.source_before,
+            &mut non_consumable.source_after,
+        ] {
+            let definition = source
+                .as_mut()
+                .and_then(|state| state.definition.as_mut())
+                .ok_or(AuditError::InvalidInput)?;
+            definition.family = "Item".into();
+            definition.production_key = TEMPLE_SCROLL_KEY.into();
+        }
+        assert_eq!(
+            decode_item_use_payload(&payload(&non_consumable, 10)),
+            Err(AuditError::InvalidInput)
+        );
+        Ok(())
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! SKILL-TRAIN-1 (SKILLS-0 §2, §3.4): a player's melee swing at a creature trains the swing's
 //! skill (`WeaponMelee::getSkillType`, `Weapon::useFist`) and a creature hit the player blocks
 //! trains shielding (`Player::onBlockHit`), by the `hit_training` rules. Tries that reach a level
-//! are saved in the same owner pass once its locks are released, never left to the cadence.
+//! wake the live training checkpoint worker.
 
 use super::*;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
@@ -85,11 +85,9 @@ pub(in crate::gameplay_transport) fn train_hit(
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// Save the training of every player in `due` (SKILLS-0 §3.4: a reached level commits at
-    /// once). Runs after the owner pass released its locks; the save takes its own.
     pub(in crate::gameplay_transport) async fn save_trained_levels(&self, due: TrainingDue) {
-        for (actor, session) in due {
-            let _ = self.save_spell_training(actor, session, false).await;
+        if !due.is_empty() {
+            self.states.training_checkpoint_due.notify_one();
         }
     }
 }
@@ -296,10 +294,10 @@ mod tests {
             .find(|&tries| tries_reach_a_level(tries))
             .ok_or("a reachable sword level")?;
         // Both notices use the opening and closing server saves. Oteryn saves at
-        // 06:00 Europe/Berlin (migration 0562), 04:00 UTC in CEST and 05:00 UTC in CET.
+        // 10:00 Europe/Berlin (migration 4106), 08:00 UTC in CEST and 09:00 UTC in CET.
         for (start, end_exclusive) in [
-            (1_788_494_400, 1_788_753_600), // CipSoft news 8924: September 4–7.
-            (1_795_150_800, 1_795_410_000), // CipSoft news 9050: November 20–23.
+            (1_788_508_800, 1_788_768_000), // CipSoft news 8924: September 4–7.
+            (1_795_165_200, 1_795_424_400), // CipSoft news 9050: November 20–23.
         ] {
             for (now, rates) in [
                 (start - 1, EventRates::default()),

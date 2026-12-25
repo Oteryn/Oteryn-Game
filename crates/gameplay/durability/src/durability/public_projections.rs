@@ -267,7 +267,8 @@ impl DurabilityRoot {
         let held = held.to_vec();
         let hold = i64::try_from(NAME_HANDOFF_HOLD.as_millis()).unwrap_or(i64::MAX);
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -306,7 +307,8 @@ impl DurabilityRoot {
             columns.1.push(wide(*epoch)?);
             columns.2.push(wide(*revision)?);
         }
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -330,7 +332,8 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
     ) -> Result<OutboxFacts> {
         let recovery = authority.record_for(self)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -369,7 +372,8 @@ impl DurabilityRoot {
         let recovery = authority.record_for(self)?;
         let held = held.to_vec();
         let limit = i64::try_from(FILTERS * MAX_HIGHSCORE_ROWS + 1).unwrap_or(i64::MAX);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -411,7 +415,8 @@ impl DurabilityRoot {
         let (epoch, revision) = (wide(projection_epoch)?, wide(projection_revision)?);
         let world = world_id.to_owned();
         let category = i16::from(category);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -439,7 +444,8 @@ impl DurabilityRoot {
     ) -> Result<OnlineCut> {
         let recovery = authority.record_for(self)?;
         let limit = i64::try_from(MAX_ONLINE + 1).unwrap_or(i64::MAX);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -470,7 +476,8 @@ impl DurabilityRoot {
             columns.3.push(state.characters_digest.to_vec());
             columns.4.push(state.source_observed_at);
         }
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -511,7 +518,8 @@ impl DurabilityRoot {
             settled.1.push(handoff.character_id.clone());
             settled.2.push(handoff.vacated_at_ms);
         }
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

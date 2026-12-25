@@ -3,8 +3,9 @@
 //! The root supplies independently current acquisition restrictions; absence
 //! of the actual skull/group producer is a refusal before physical allocation.
 use super::*;
+use crate::durability::spell_familiar_group::FamiliarGroupSnapshot;
 use crate::durability::spell_item_transaction as item_tx;
-use crate::durability::spell_items_abi::SpellItemOperation;
+use crate::durability::spell_items_abi::{DurableCorpseReservation, SpellItemOperation};
 use crate::spell::companion_lifecycle::{AcquisitionOwnerFacts, CompanionSpawnReservation};
 
 const SUCCESS_EFFECT: &str = "appearance:effect/magic_blue";
@@ -15,6 +16,31 @@ pub(super) fn applicable(spell: &SpellDefinition) -> bool {
 }
 pub(super) fn direct_applicable(spell: &SpellDefinition) -> bool {
     matches!(&spell.execution,Execution::NativeProfile(profile) if profile.spell()["execution"]["native_behavior"]["key"]=="acquire_summon" && matches!(profile.spell()["execution"]["native_behavior"]["parameters"]["source"].as_str(),Some("named_creature"|"target_creature")))
+}
+/// Names the closed step that refused a Summon or Convince; the client only learns the
+/// disposition. The cause is the step's own error, cut short and without a player identity.
+pub(super) fn note_refused(stage: &str, cause: &dyn std::fmt::Debug) {
+    let cause: String = format!("{cause:?}")
+        .chars()
+        .map(|c| match c {
+            '=' => '_',
+            c if c.is_whitespace() => '_',
+            c => c,
+        })
+        .take(120)
+        .collect();
+    crate::gameplay_transport::operator_event(&format!(
+        "event=companion_cast_refused stage={stage} cause={cause}"
+    ));
+}
+fn refused(
+    stage: &'static str,
+    disposition: SpellCastDisposition,
+) -> impl FnOnce(&dyn std::fmt::Debug) -> SpellCastDisposition {
+    move |cause| {
+        note_refused(stage, cause);
+        disposition
+    }
 }
 #[derive(Debug)]
 pub(super) struct PreparedDirectCompanionState {
@@ -140,7 +166,7 @@ pub(super) async fn prepare_direct(
             before.owned_harmony_multiplier(spell)?,
             now.get(),
         )
-        .map_err(|_| SpellCastDisposition::NotAvailable)?;
+        .map_err(|error| refused("caster", SpellCastDisposition::NotAvailable)(&error))?;
     let position = runtime
         .read_actor_position(b.actor)
         .map_err(|_| SpellCastDisposition::Rejected)?;
@@ -375,7 +401,9 @@ pub(super) async fn prepare_direct(
     )
     .map_err(|error| match error {
         DirectAcquisitionError::InsufficientMana(_) => SpellCastDisposition::NotEnoughMana,
-        DirectAcquisitionError::Other(_) => SpellCastDisposition::TargetIllegal,
+        DirectAcquisitionError::Other(error) => {
+            refused("reserve", SpellCastDisposition::TargetIllegal)(&error)
+        }
     })?;
     if reservation.consume_rune_charge() == named {
         return reject();
@@ -389,7 +417,9 @@ pub(super) async fn prepare_direct(
     {
         return Err(SpellCastDisposition::TargetIllegal);
     }
-    let paid = paid.pay_direct_acquisition(spell, &reservation)?;
+    let paid = paid
+        .pay_direct_acquisition(spell, &reservation)
+        .map_err(|disposition| refused("pay", disposition)(&disposition))?;
     let training = before
         .prepare_direct_acquisition_training(
             &paid.next,
@@ -401,7 +431,7 @@ pub(super) async fn prepare_direct(
             now.get(),
             &reservation,
         )
-        .map_err(|_| SpellCastDisposition::Rejected)?;
+        .map_err(|error| refused("training", SpellCastDisposition::Rejected)(&error))?;
     let mut effects = Vec::new();
     if let Some(assignment) = reservation.assignment() {
         effects.push(OwnerCombatEffect {
@@ -478,11 +508,12 @@ pub(super) async fn prepare_direct(
         .as_mut()
         .ok_or(SpellCastDisposition::Rejected)?
         .prepare_source_definition(runtime, content, intent.spell, spell, &mut batch, cues)
-        .map_err(|_| SpellCastDisposition::Rejected)?;
-    stage_player_batch(runtime, states, &batch, Some(paid.next.clone()))?;
+        .map_err(|error| refused("presentation", SpellCastDisposition::Rejected)(&error))?;
+    stage_player_batch(runtime, states, &batch, Some(paid.next.clone()))
+        .map_err(|disposition| refused("player_batch", disposition)(&disposition))?;
     runtime
         .stage_spell_batch(&batch)
-        .map_err(|_| SpellCastDisposition::Rejected)?;
+        .map_err(|error| refused("spell_batch", SpellCastDisposition::Rejected)(&error))?;
     Ok(PreparedNativeCombatCast {
         shield_slam_debuff: None,
         outgoing_charms: None,
@@ -514,19 +545,58 @@ pub(super) async fn prepare_direct(
         installation: None,
     })
 }
-/// The returned real reservation still needs pre-SQL physical slot reservation
-/// and the matching actual common COMMIT proof before infallible installation.
-#[derive(Debug)]
-pub(super) struct PreparedCorpseCompanion {
-    pub(super) target: TilePosition,
-    pub(super) cast: PreparedNativeCombatCast,
-    pub(super) spawn: CompanionSpawnReservation,
-    pub(super) restrictions: AcquisitionOwnerFacts,
-}
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn prepare_with_current_restrictions(
+pub(super) async fn read_group(
     tx: &mut Transaction<'_, Postgres>,
     root: &crate::durability::DurabilityRoot,
+    authority: &SpellItemAuthority,
+) -> Result<FamiliarGroupSnapshot, SpellCastDisposition> {
+    let group = crate::durability::spell_familiar_group::read_current_group_in_transaction(
+        tx,
+        authority,
+        &crate::durability::fresh_admission::FreshAdmissionStore::from_root(root.clone()),
+        authority.game_session_id(),
+    )
+    .await
+    .map_err(|_| SpellCastDisposition::NotAvailable)?;
+    #[cfg(test)]
+    crate::gameplay_transport::rune_use_bridge::test_faults::after_read(
+        crate::gameplay_transport::rune_use_bridge::test_faults::Read::Group,
+    )
+    .await;
+    Ok(group)
+}
+
+pub(super) async fn read_corpse(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemAuthority,
+    content: &NativeGameplayState,
+    address: &SpellGroundTarget,
+) -> Result<DurableCorpseReservation, SpellCastDisposition> {
+    let reference = item_tx::current_top_corpse_definition_in_transaction(tx, authority, address)
+        .await
+        .map_err(|_| SpellCastDisposition::TargetIllegal)?;
+    let policy = content
+        .item_policy(&reference.production_key, &reference.revision_ref)
+        .ok_or(SpellCastDisposition::NotAvailable)?;
+    let definition =
+        oteryn_gameplay_durability::durability::native_world_items::QualifiedItemDefinition::from_native_policy(policy)
+            .map_err(|_| SpellCastDisposition::NotAvailable)?;
+    let corpse = item_tx::prepare_corpse_in_transaction(tx, authority, address, &definition)
+        .await
+        .map_err(|_| SpellCastDisposition::TargetIllegal)?;
+    #[cfg(test)]
+    crate::gameplay_transport::rune_use_bridge::test_faults::after_read(
+        crate::gameplay_transport::rune_use_bridge::test_faults::Read::Corpse,
+    )
+    .await;
+    Ok(corpse)
+}
+
+/// The returned real reservation still needs pre-SQL physical slot reservation
+/// and the matching actual common COMMIT proof before infallible installation.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn prepare(
+    tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemAuthority,
     runtime: &mut ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
@@ -542,8 +612,11 @@ pub(super) async fn prepare_with_current_restrictions(
     training_occurrence: BuildOccurrence,
     now: SemanticTimeMicros,
     rune: Option<&ItemSpellCastIntent>,
-    current: &AcquisitionOwnerFacts,
-) -> Result<PreparedCorpseCompanion, SpellCastDisposition> {
+    group: &FamiliarGroupSnapshot,
+    black: Option<bool>,
+    corpse: Result<DurableCorpseReservation, SpellCastDisposition>,
+    staged_tiles: Option<&native_animate_read::AnimateTiles>,
+) -> Result<PreparedNativeCombatCast, SpellCastDisposition> {
     if !applicable(spell)
         || book.indexed(intent.spell) != Some(spell)
         || content.spell_book().indexed(intent.spell) != Some(spell)
@@ -566,27 +639,11 @@ pub(super) async fn prepare_with_current_restrictions(
     {
         return reject();
     }
-    let group = crate::durability::spell_familiar_group::read_current_group_in_transaction(
-        tx,
-        authority,
-        &crate::durability::fresh_admission::FreshAdmissionStore::from_root(root.clone()),
-        b.session,
-    )
-    .await
-    .map_err(|_| SpellCastDisposition::NotAvailable)?;
-    if group.flag("HasInfiniteMana") != Some(current.has_infinite_mana)
-        || group.flag("CanSummonAll") != Some(current.can_summon_all)
-        || group.flag("CanConvinceAll") != Some(current.can_convince_all)
-    {
-        return Err(SpellCastDisposition::NotAvailable);
-    }
     let before = states
         .get(runtime, b.actor, b.session)
         .ok_or(SpellCastDisposition::Rejected)?
         .clone();
-    if current.mana != u64::from(before.vitals().mana) {
-        return reject();
-    }
+    let current = current_restrictions(group, black, owned, &before, now)?;
     let caster = owned
         .caster(
             &before,
@@ -609,39 +666,56 @@ pub(super) async fn prepare_with_current_restrictions(
         _ => return Err(SpellCastDisposition::TargetRequired),
     };
     let mut tiles = BTreeMap::new();
-    tiles.insert(
-        origin,
-        read_tile(tx, authority, room, runtime, objects, origin).await?,
-    );
-    // The corpse must be a real existing placed map cell, with the current
-    // initialized map/door owners checked independently of the Item receipt.
-    let target_fact = crate::spell::world_execution::qualified_combat_tile_in_transaction(
-        tx,
-        authority,
-        room,
-        runtime,
-        objects,
-        cell(target),
-    )
-    .await
-    .map_err(|_| SpellCastDisposition::NotAvailable)?;
-    let target_flags = TileFlags {
-        projectile: target_fact.block_projectile(),
-        solid: target_fact.block_solid(),
-        floor_change: target_fact.floor_change(),
-        protection: target_fact.protection_zone(),
-        present: target_fact.ground_present(),
+    let (target_flags, cue) = if let Some(staged) = staged_tiles {
+        tiles.insert(origin, staged.get(origin)?);
+        for (position, exempt) in sight_steps(origin, target)? {
+            if !exempt && position != target && !tiles.contains_key(&position) {
+                tiles.insert(position, staged.get(position)?);
+            }
+        }
+        (staged.target_flags, staged.cue.clone())
+    } else {
+        tiles.insert(
+            origin,
+            read_tile(tx, authority, room, runtime, objects, origin).await?,
+        );
+        // Mutable source cells need their committed initialization provenance.
+        let target_fact = crate::spell::world_execution::qualified_combat_tile_in_transaction(
+            tx,
+            authority,
+            room,
+            runtime,
+            objects,
+            cell(target),
+        )
+        .await
+        .map_err(|_| SpellCastDisposition::NotAvailable)?;
+        let flags = TileFlags {
+            projectile: target_fact.block_projectile(),
+            solid: target_fact.block_solid(),
+            floor_change: target_fact.floor_change(),
+            protection: target_fact.protection_zone(),
+            present: target_fact.ground_present(),
+        };
+        let cue =
+            crate::gameplay_transport::spell_presentations::QualifiedCueTile::from_current_tile(
+                room,
+                runtime,
+                &target_fact,
+            )
+            .map_err(|_| SpellCastDisposition::NotAvailable)?;
+        for (position, exempt) in sight_steps(origin, target)? {
+            if !exempt && position != target && !tiles.contains_key(&position) {
+                tiles.insert(
+                    position,
+                    read_tile(tx, authority, room, runtime, objects, position).await?,
+                );
+            }
+        }
+        (flags, cue)
     };
     if !target_flags.present {
         return Err(SpellCastDisposition::TargetIllegal);
-    }
-    for (p, exempt) in sight_steps(origin, target)? {
-        if !exempt && p != target && !tiles.contains_key(&p) {
-            tiles.insert(
-                p,
-                read_tile(tx, authority, room, runtime, objects, p).await?,
-            );
-        }
     }
     tiles.insert(target, target_flags);
     let sight = sight_steps(origin, target)?
@@ -669,35 +743,18 @@ pub(super) async fn prepare_with_current_restrictions(
         now,
         &caster,
     )?;
-    let address = SpellGroundTarget::for_native_tile_read(room, runtime, cell(target))
-        .map_err(|_| SpellCastDisposition::NotAvailable)?;
-    let reference = item_tx::current_top_corpse_definition_in_transaction(tx, authority, &address)
-        .await
-        .map_err(|_| SpellCastDisposition::TargetIllegal)?;
-    let policy = content
-        .item_policy(&reference.production_key, &reference.revision_ref)
-        .ok_or(SpellCastDisposition::NotAvailable)?;
-    let definition =
-        oteryn_gameplay_durability::durability::native_world_items::QualifiedItemDefinition::from_native_policy(policy)
-            .map_err(|_| SpellCastDisposition::NotAvailable)?;
-    let corpse = item_tx::prepare_corpse_in_transaction(tx, authority, &address, &definition)
-        .await
-        .map_err(|_| SpellCastDisposition::TargetIllegal)?;
-    let spawn = crate::spell::companion_lifecycle::prepare_animate_dead(
+    let corpse = corpse?;
+    let spawn = prepare_corpse_spawn(
         runtime,
-        room.movement_cells(),
+        room,
         b.actor,
         b.session,
         crate::domain::CharacterId::from_bytes(b.character)
             .map_err(|_| SpellCastDisposition::Rejected)?,
         profile,
         &corpse,
-        current,
-    )
-    .map_err(|_| SpellCastDisposition::TargetIllegal)?;
-    if !spawn.consume_rune_charge() {
-        return reject();
-    }
+        &current,
+    )?;
     // The durable writer expands the reserved contents before retiring the root.
     let operations = vec![SpellItemOperation::ConsumeCorpse(corpse)];
     let mut batch=OwnerCombatBatch{caster:b.actor,attacker:CharacterId::decode(&b.character).map_err(|_|SpellCastDisposition::Rejected)?,current_lease_generation:b.lease_generation,command,occurrence:occurrence.clone().into(),anchor:Some(paid.anchor.clone()),now_us:Some(now),now_ms:now.get()/1000,effects:Vec::new(),deferred:None,binding:serde_json::to_vec(&json!({"intent":source_cast_intent(intent,rune),"source_definition":format!("{profile:?}"),"source_corpse_operations":format!("{operations:?}"),"source_prepared_spawn":format!("{spawn:?}"),"source_current_acquisition_restrictions":format!("{current:?}"),"source_current_group_revision":group.revision()})).map_err(|_|SpellCastDisposition::Rejected)?};
@@ -715,13 +772,12 @@ pub(super) async fn prepare_with_current_restrictions(
             },
         );
     }
-    cues.push(crate::gameplay_transport::spell_presentations::LocatedCueRequest {
-        binding: SUCCESS_EFFECT.into(),
-        target: crate::gameplay_transport::spell_presentations::CueTarget::Tile(
-            crate::gameplay_transport::spell_presentations::QualifiedCueTile::from_current_tile(room,runtime,&target_fact)
-                .map_err(|_|SpellCastDisposition::NotAvailable)?,
-        ),
-    });
+    cues.push(
+        crate::gameplay_transport::spell_presentations::LocatedCueRequest {
+            binding: SUCCESS_EFFECT.into(),
+            target: crate::gameplay_transport::spell_presentations::CueTarget::Tile(cue),
+        },
+    );
     let presentation = states
         .presentations
         .as_mut()
@@ -744,13 +800,18 @@ pub(super) async fn prepare_with_current_restrictions(
         .stage_spell_batch(&batch)
         .map_err(|_| SpellCastDisposition::Rejected)?;
     let players = vec![(b.actor, b.session, before.clone())];
-    let cast = PreparedNativeCombatCast {
+    Ok(PreparedNativeCombatCast {
         shield_slam_debuff: None,
         outgoing_charms: None,
         leech_inputs: Vec::new(),
         item_spell_leech: (0, 0),
         direct_companion: None,
-        corpse_companion: None,
+        corpse_companion: Some(PreparedCorpseCompanionState {
+            target,
+            spawn,
+            restrictions: current,
+            group: group.clone(),
+        }),
         field_policy_revision: None,
         carried_target: None,
         item_operations: operations,
@@ -770,13 +831,47 @@ pub(super) async fn prepare_with_current_restrictions(
         equipment: owned.equipment().clone(),
         presentation: Some(presentation),
         installation: None,
-    };
-    Ok(PreparedCorpseCompanion {
-        target,
-        cast,
-        spawn,
-        restrictions: current.clone(),
     })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn prepare_corpse_spawn(
+    runtime: &ChannelRuntimeV1,
+    room: &QualifiedNativeEntryRoom,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    character: crate::domain::CharacterId,
+    profile: &crate::spell::native::CompiledNativeSpell,
+    corpse: &DurableCorpseReservation,
+    current: &AcquisitionOwnerFacts,
+) -> Result<CompanionSpawnReservation, SpellCastDisposition> {
+    let caster = runtime
+        .read_actor_position(actor)
+        .map_err(|_| SpellCastDisposition::Rejected)?
+        .position();
+    let target = corpse
+        .cell(&runtime.content_pin().map_revision_digest())
+        .map_err(|_| SpellCastDisposition::TargetIllegal)?;
+    if i32::from(caster.floor) != target.z
+        || caster.x.abs_diff(target.x).max(caster.y.abs_diff(target.y)) != 1
+    {
+        return Err(SpellCastDisposition::TargetIllegal);
+    }
+    let spawn = crate::spell::companion_lifecycle::prepare_animate_dead(
+        runtime,
+        room.movement_cells(),
+        actor,
+        session,
+        character,
+        profile,
+        corpse,
+        current,
+    )
+    .map_err(|_| SpellCastDisposition::TargetIllegal)?;
+    if !spawn.consume_rune_charge() {
+        return reject();
+    }
+    Ok(spawn)
 }
 
 #[derive(Debug)]
@@ -784,124 +879,20 @@ pub(super) struct PreparedCorpseCompanionState {
     pub(super) target: TilePosition,
     pub(super) spawn: CompanionSpawnReservation,
     pub(super) restrictions: AcquisitionOwnerFacts,
+    pub(super) group: FamiliarGroupSnapshot,
 }
 
-/// Animate's corpse is reserved and revalidated by the Item owner separately.
-/// Its target tile uses the same map facts at preparation and at the write gate.
-pub(super) async fn read_corpse_target_tile(
-    tx: &mut Transaction<'_, Postgres>,
-    authority: &SpellItemAuthority,
-    room: &QualifiedNativeEntryRoom,
-    runtime: &ChannelRuntimeV1,
-    objects: &LocalObjectRuntime,
-    position: TilePosition,
-) -> Result<TileFlags, SpellCastDisposition> {
-    let fact = crate::spell::world_execution::qualified_combat_tile_in_transaction(
-        tx,
-        authority,
-        room,
-        runtime,
-        objects,
-        cell(position),
-    )
-    .await
-    .map_err(|_| SpellCastDisposition::NotAvailable)?;
-    Ok(TileFlags {
-        projectile: fact.block_projectile(),
-        solid: fact.block_solid(),
-        floor_change: fact.floor_change(),
-        protection: fact.protection_zone(),
-        present: fact.ground_present(),
-    })
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn prepare(
-    tx: &mut Transaction<'_, Postgres>,
-    root: &crate::durability::DurabilityRoot,
-    authority: &SpellItemAuthority,
-    runtime: &mut ChannelRuntimeV1,
-    states: &mut ChannelSpellStates,
-    room: &QualifiedNativeEntryRoom,
-    objects: &LocalObjectRuntime,
-    content: &NativeGameplayState,
+pub(super) fn current_restrictions(
+    group: &FamiliarGroupSnapshot,
+    black: Option<bool>,
     owned: &OwnedCastFacts,
-    book: &SpellBook,
-    spell: &SpellDefinition,
-    intent: &SpellCastIntent,
-    command: CommandRef,
-    occurrence: AbilityOccurrence,
-    training_occurrence: BuildOccurrence,
-    now: SemanticTimeMicros,
-    rune: Option<&ItemSpellCastIntent>,
-    _draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
-) -> Result<PreparedNativeCombatCast, SpellCastDisposition> {
-    let restrictions =
-        read_current_restrictions(tx, root, authority, runtime, states, owned, now).await?;
-    let PreparedCorpseCompanion {
-        target,
-        mut cast,
-        spawn,
-        restrictions,
-    } = prepare_with_current_restrictions(
-        tx,
-        root,
-        authority,
-        runtime,
-        states,
-        room,
-        objects,
-        content,
-        owned,
-        book,
-        spell,
-        intent,
-        command,
-        occurrence,
-        training_occurrence,
-        now,
-        rune,
-        &restrictions,
-    )
-    .await?;
-    cast.corpse_companion = Some(PreparedCorpseCompanionState {
-        target,
-        spawn,
-        restrictions,
-    });
-    Ok(cast)
-}
-pub(super) async fn read_current_restrictions(
-    tx: &mut Transaction<'_, Postgres>,
-    root: &crate::durability::DurabilityRoot,
-    authority: &SpellItemAuthority,
-    runtime: &ChannelRuntimeV1,
-    states: &ChannelSpellStates,
-    owned: &OwnedCastFacts,
+    before: &PlayerSpellState,
     now: SemanticTimeMicros,
 ) -> Result<AcquisitionOwnerFacts, SpellCastDisposition> {
     let b = owned.binding();
-    let before = states
-        .get(runtime, b.actor, b.session)
-        .ok_or(SpellCastDisposition::Rejected)?;
-    let group = crate::durability::spell_familiar_group::read_current_group_in_transaction(
-        tx,
-        authority,
-        &crate::durability::fresh_admission::FreshAdmissionStore::from_root(root.clone()),
-        b.session,
-    )
-    .await
-    .map_err(|_| SpellCastDisposition::NotAvailable)?;
     let black = match owned.current_black_skull(now.get()) {
         Some(projection) => qualify_current_black_skull(Some(projection), b, now.get())?,
-        // Admitted USE has no cached skull projection. Read the existing PvP
-        // owner under this same current session/scope/Character transaction.
-        None => {
-            crate::durability::pvp_live::read_expert_pvp_context_in_transaction(tx, root, authority)
-                .await
-                .map_err(|_| SpellCastDisposition::NotAvailable)?
-                .1
-        }
+        None => black.ok_or(SpellCastDisposition::NotAvailable)?,
     };
     Ok(AcquisitionOwnerFacts {
         mana: u64::from(before.vitals().mana),
@@ -1019,5 +1010,159 @@ mod restriction_authority_tests {
                 "substituted field {field}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod animate_dead_tests {
+    use super::*;
+    use crate::content::{
+        ProjectV2AuthoringProfileData, native_gameplay::test_support::activated_with_loot_tables,
+    };
+    use crate::foundation::{ChannelContentPin, ChannelId, NodeId, WorldId};
+    use oteryn_gameplay_durability::durability::native_world_items::QualifiedItemDefinition;
+
+    type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+    fn id(tag: u8) -> [u8; 16] {
+        let mut bytes = [0; 16];
+        bytes[6] = 0x70;
+        bytes[8] = 0x80;
+        bytes[15] = tag;
+        bytes
+    }
+
+    fn debug(error: impl std::fmt::Debug) -> String {
+        format!("{error:?}")
+    }
+
+    fn prepare_at(
+        dx: i32,
+        dy: i32,
+    ) -> TestResult<Result<CompanionSpawnReservation, SpellCastDisposition>> {
+        let world = WorldId::decode(&id(1)).map_err(debug)?;
+        let (controller, pin) = activated_with_loot_tables(world, None);
+        let entry = pin.qualified_room();
+        let map = crate::map::spell_tiles::tests::movement_arena::world();
+        let at = map.start();
+        let start = crate::content::NativeEntryStart {
+            x: i32::from(at.x),
+            y: i32::from(at.y),
+            floor: -i16::from(at.floor),
+        };
+        let room = entry
+            .bundle_view(
+                map.movement_cells(entry.movement_cells()).map_err(debug)?,
+                map.frame_binding_digest(world),
+                map.map_revision_digest(),
+                start,
+            )
+            .ok_or("Animate Dead arena")?;
+        let native = controller
+            .active()
+            .and_then(|active| active.native_gameplay())
+            .ok_or("native gameplay")?;
+        let spell = native.spell_book().rune(3203).ok_or("Animate Dead Rune")?;
+        let Execution::NativeProfile(profile) = &spell.execution else {
+            return Err("Animate Dead native profile".into());
+        };
+        let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+            world,
+            ChannelId::decode(&id(2)).map_err(debug)?,
+            NodeId::decode(&id(3)).map_err(debug)?,
+            1,
+            1,
+            1,
+            "runtime-scope-assignment:1",
+            2,
+            ChannelContentPin::from_activation(
+                world,
+                pin.activation_sequence(),
+                pin.identity().server_artifact_digest(),
+                pin.identity().client_artifact_digest(),
+                room.frame_binding().digest(),
+                room.map_revision_digest(),
+                (start.x, start.y, start.floor),
+            ),
+        )
+        .map_err(debug)?;
+        runtime
+            .install_companion_policies(native.policies().clone())
+            .map_err(debug)?;
+        let session = GameSessionId::decode(&id(4)).map_err(debug)?;
+        let reserved = runtime.reserve_fresh_session(session).map_err(debug)?;
+        let actor = runtime.commit_fresh_session(reserved).map_err(debug)?;
+        runtime
+            .initialize_first_entry_position(actor)
+            .map_err(debug)?;
+        let target = MovementLocalPosition {
+            x: start.x + dx,
+            y: start.y + dy,
+            floor: start.floor,
+        };
+        let address = SpellGroundTarget::from_native_owner(&room, &runtime, target)?;
+        let creature = native
+            .creature_profiles()
+            .records
+            .iter()
+            .find(|record| record.profile.target.key == "oteryn:creature.goldhanded_cultist")
+            .ok_or("corpse Creature profile")?;
+        let ProjectV2AuthoringProfileData::Creature(creature) = &creature.profile.data else {
+            return Err("expected Creature profile".into());
+        };
+        let corpse_ref = creature
+            .details
+            .as_ref()
+            .and_then(|details| details.corpse_item.as_ref())
+            .ok_or("Creature corpse definition")?;
+        let item = native
+            .item_policy(&corpse_ref.key, &corpse_ref.revision)
+            .ok_or("corpse Item policy")?;
+        let corpse = DurableCorpseReservation {
+            item_instance_id: id(5),
+            definition: QualifiedItemDefinition::from_native_policy(item)?.definition,
+            state_revision: 1,
+            top_down_ordinal: 1,
+            placement: address.placement(id(6).to_vec()),
+            mint_transaction_id: id(7),
+            quantity: 1,
+            contents: Vec::new(),
+        };
+        Ok(prepare_corpse_spawn(
+            &runtime,
+            &room,
+            actor,
+            session,
+            crate::domain::CharacterId::from_bytes(id(8)).map_err(debug)?,
+            profile,
+            &corpse,
+            &AcquisitionOwnerFacts {
+                mana: 0,
+                has_infinite_mana: false,
+                can_summon_all: false,
+                can_convince_all: false,
+                black_skull: false,
+            },
+        ))
+    }
+
+    #[test]
+    fn animate_dead_refuses_non_adjacent_corpse() -> TestResult {
+        let result = prepare_at(2, 0)?;
+        assert_eq!(
+            result
+                .as_ref()
+                .map(CompanionSpawnReservation::consume_rune_charge),
+            Err(&SpellCastDisposition::TargetIllegal)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn animate_dead_adjacent_corpse_raises_skeleton() -> TestResult {
+        let spawn = prepare_at(1, 1)?.map_err(debug)?;
+        assert_eq!(spawn.creature_definition_key(), "oteryn:creature.skeleton");
+        assert!(spawn.consume_rune_charge());
+        Ok(())
     }
 }

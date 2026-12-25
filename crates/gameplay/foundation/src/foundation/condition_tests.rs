@@ -1670,8 +1670,10 @@ fn non_ticking_expiry_removes_cleanse_immunity_without_replaying_removal() {
     assert!(store.commit_cleanse(plan));
     assert!(!store.expire_non_ticking(11_000 * MS - 1));
     assert_eq!(store.cleanse_immunities.len(), 1);
+    assert!(store.has_periodic_state());
     assert!(store.expire_non_ticking(11_000 * MS));
     assert!(store.cleanse_immunities.is_empty());
+    assert!(!store.has_periodic_state());
     assert!(!store.commit_cleanse(plan));
     assert!(!store.expire_non_ticking(11_000 * MS + 1));
 }
@@ -2005,6 +2007,66 @@ fn charm_gaps_single_tick_allows_cleanse_before_next_overdue_occurrence() {
 }
 
 #[test]
+fn scripted_outfit_overlay_preserves_the_underlying_condition_and_deadline() -> Result<(), String> {
+    use crate::domain::appearance::AppearanceSelection;
+
+    let mut store = ConditionStore::<String>::new();
+    let appearance = |key: &str| AppearanceSelection {
+        outfit_key: key.to_owned(),
+        colours: [1, 2, 3, 4],
+        addons: 0,
+        mount_key: None,
+    };
+    let prior = appearance("cond.prior");
+    let condition = def(
+        "cond.prior",
+        ConditionValues::Outfit {
+            look_type: 21,
+            duration_ms: 60_000,
+        },
+    )
+    .with_appearance(prior.clone())
+    .ok_or("qualified prior outfit")?;
+    store
+        .apply(
+            &condition,
+            None,
+            ConditionSourceKind::SelfUse,
+            &[],
+            &facts(0, &root()),
+        )
+        .map_err(|error| format!("{error:?}"))?;
+    let original = store.clone();
+    let overlay = appearance("cond.overlay");
+    store
+        .overlay_outfit(33, overlay.clone(), 4_000, MS)
+        .map_err(|error| format!("{error:?}"))?;
+    let ends_at = 4_001 * MS;
+    assert_eq!(store.next_non_ticking_expiry(), Some(ends_at));
+    assert_eq!(store.outfit_at(ends_at - 1), Some(33));
+    assert_eq!(store.appearance_at(ends_at - 1), Some(&overlay));
+    assert_eq!(store.outfit_at(ends_at), Some(21));
+    assert_eq!(store.appearance_at(ends_at), Some(&prior));
+    assert_eq!(store.outfit_at(60_000 * MS), None);
+    assert_eq!(
+        store.persistent_snapshot(MS),
+        original.persistent_snapshot(MS)
+    );
+    assert!(
+        !store
+            .expire_non_ticking_checked(ends_at - 1)
+            .map_err(|error| format!("{error:?}"))?
+    );
+    assert!(
+        store
+            .expire_non_ticking_checked(ends_at)
+            .map_err(|error| format!("{error:?}"))?
+    );
+    assert_eq!(store, original);
+    Ok(())
+}
+
+#[test]
 fn tick_cleanup_retains_both_permanent_appearances() -> Result<(), String> {
     let root = root();
     let outfits = [
@@ -2052,4 +2114,18 @@ fn tick_cleanup_retains_both_permanent_appearances() -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+#[test]
+fn periodic_turn_retains_cleanse_immunity_until_expiry() {
+    let mut store = ConditionStore::<u64>::new();
+    assert!(!store.has_periodic_state());
+    store.cleanse_immunities.push(CleanseImmunity {
+        key: ConflictKey::Element(DotElement::Fire),
+        until: MS,
+    });
+    assert!(store.has_periodic_state());
+    assert!(!store.expire_non_ticking(MS - 1));
+    assert!(store.expire_non_ticking(MS));
+    assert!(!store.has_periodic_state());
 }

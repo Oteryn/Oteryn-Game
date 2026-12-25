@@ -23,6 +23,7 @@ enum ElementalMeleeCase {
     ImmuneTraining,
     SecondaryImmuneTraining,
     DamageHealing,
+    MagnoliaDeathHealing,
     WandDamageHealing,
     AlphaProficiency,
     SplitCritical,
@@ -33,6 +34,9 @@ enum ElementalMeleeCase {
     OmegaCutoff { below: bool },
     AlphaPrey,
     ResistedSecondaryTraining,
+    SpikyRecoil,
+    MenacingDefensePrey,
+    MenacingEquipmentProtection,
     SplitLethalAttribution,
     BestiaryProficiency { matches: bool },
     BossProficiency { matches: bool },
@@ -82,6 +86,20 @@ fn crystal_equipment_secondary_immunity_preserves_damage_but_awards_no_tries_pos
 #[test]
 fn crystal_equipment_elemental_melee_heals_mounted_thorn_knight_postgres() -> TestResult {
     super::item_look_fixtures::large_stack(|| scenario(false, Some(ElementalMeleeCase::DamageHealing)))
+}
+
+#[test]
+fn moonsnow_magnolia_heals_from_incoming_death_weapon_damage_postgres() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(false, Some(ElementalMeleeCase::MagnoliaDeathHealing)))
+}
+
+#[test]
+fn moonsnow_magnolia_heals_from_sudden_death_rune_through_use_dispatch_postgres() -> TestResult {
+    use super::rune_use_bridge_fixtures::{Case, run_case};
+
+    super::item_look_fixtures::large_stack(|| {
+        run(async |admin| run_case(admin, Case::MagnoliaDeathHealing).await)
+    })
 }
 
 #[test]
@@ -172,6 +190,25 @@ fn boss_proficiency_only_boosts_matching_live_attacks_postgres() -> TestResult {
     })
 }
 
+#[test]
+fn world_reflector_spiky_carnivor_returns_auto_attack_damage_postgres() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(false, Some(ElementalMeleeCase::SpikyRecoil)))
+}
+
+#[test]
+fn capped_swing_recoil_uses_defense_prey_postgres() -> TestResult {
+    super::item_look_fixtures::large_stack(|| {
+        scenario(false, Some(ElementalMeleeCase::MenacingDefensePrey))
+    })
+}
+
+#[test]
+fn swing_recoil_uses_equipped_physical_protection_postgres() -> TestResult {
+    super::item_look_fixtures::large_stack(|| {
+        scenario(false, Some(ElementalMeleeCase::MenacingEquipmentProtection))
+    })
+}
+
 fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>) -> TestResult {
     use super::cyclopedia_fixtures::support::exchange;
     use ElementalMeleeCase as Case;
@@ -254,8 +291,11 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
             Some(Case::BestiaryProficiency { matches: true }) => "oteryn:creature.undead_dragon",
             Some(Case::BossProficiency { matches: true }) => "oteryn:creature.anmothra",
             Some(Case::BestiaryProficiency { .. } | Case::BossProficiency { .. }) => "oteryn:creature.lizard_chosen",
+            Some(Case::SpikyRecoil) => "oteryn:creature.spiky_carnivor",
+            Some(Case::MenacingDefensePrey | Case::MenacingEquipmentProtection) => "oteryn:creature.menacing_carnivor",
             Some(Case::SplitLethalAttribution) => "oteryn:creature.rat",
             Some(ElementalMeleeCase::DamageHealing) => "oteryn:creature.mounted_thorn_knight",
+            Some(Case::MagnoliaDeathHealing) => "oteryn:creature.the_moonsnow_magnolia",
             Some(ElementalMeleeCase::WandDamageHealing) => "oteryn:creature.lava_lurker",
             Some(ElementalMeleeCase::ProficiencyAttackPoints) => "oteryn:creature.magma_crystal",
             _ => "oteryn:creature.rat",
@@ -380,6 +420,7 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
                 defence.get(Stat::Mitigation).is_some_and(|value| value > 0),
                 "Twin Hooks must contribute to the Cyclopedia Mitigation stat"
             );
+            owed_equipment_effects(&mut owner, &h, &mut admitted, deps.actor, fence).await?;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -424,7 +465,7 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
             let formula = native.training_formula().ok_or("training formula")?;
             let now = owner.owner_now();
             let starting_health = match case {
-                ElementalMeleeCase::DamageHealing | ElementalMeleeCase::WandDamageHealing => i64::try_from(maximum_health / 2)?,
+                Case::DamageHealing | Case::MagnoliaDeathHealing | Case::WandDamageHealing => i64::try_from(maximum_health / 2)?,
                 ElementalMeleeCase::SecondaryImmuneTraining | ElementalMeleeCase::ProficiencyAttackPoints
                 | ElementalMeleeCase::SplitCritical | ElementalMeleeCase::AlphaProficiency => {
                     i64::try_from(maximum_health)?
@@ -483,6 +524,7 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
                 ).ok_or("analyser subscription")?;
             }
             let mut expected_damage = None;
+            let mut expected_recoil_health = None;
             let target_actor;
             {
                 let mut runtime = deps.runtime.lock().await;
@@ -507,6 +549,11 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
                         [true; 3], PreyDefenseMode::DealtOrAttacked,
                     );
                 }
+                if case == Case::MenacingDefensePrey {
+                    crate::gameplay_transport::actor_spell::tests::install_defense_prey(
+                        &mut states, &runtime, deps.actor, admitted.game_session_id, race,
+                    );
+                }
                 let state = states
                     .get_mut(&runtime, deps.actor, admitted.game_session_id)
                     .ok_or("player state")?;
@@ -526,6 +573,29 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
                     state.load_owned_build(&crate::durability::character_build::DurableBuildState::new(
                         "knight", (u16::try_from(state.facts.magic_level)?, 0), [(100, 0); 7],
                     ).map_err(debug)?).map_err(debug)?;
+                }
+                if matches!(case, Case::SpikyRecoil | Case::MenacingDefensePrey | Case::MenacingEquipmentProtection) {
+                    use crate::player_lethal::PlayerHitKind;
+                    state.install_equipped_offence(Default::default());
+                    state.facts.level = 2_000;
+                    state.facts.max_health = 4_000;
+                    let protection = case == Case::MenacingEquipmentProtection;
+                    if protection {
+                        state.install_equipped_physical_protection(Some(
+                            crate::content::ReferenceRationalPercent { numerator: 50, denominator: 1 },
+                        ));
+                    }
+                    state.restore_saved_vitals(if protection { 30 } else { 4_000 }, state.facts.max_mana);
+                    let shielding = state.wheel_battle_instinct(&runtime, deps.actor, now.get())
+                        .ok_or("player wheel snapshot")?.shielding;
+                    let blocked = state.after_player_block(40, PlayerHitKind::Physical, shielding, now.get())
+                        .ok_or("blocked recoil")?;
+                    let reduction = if case == Case::MenacingDefensePrey { 30 } else { 0 };
+                    let (_, expected) = crate::spell::actor_conditions::stage_preprocessed_player_hit(
+                        state, if protection { blocked - blocked / 2 } else { blocked - blocked * reduction / 100 }, now.get(),
+                    ).map_err(debug)?;
+                    assert!(expected.health_after < state.vitals().health);
+                    expected_recoil_health = Some(expected.health_after);
                 }
                 if alpha || omega || target_perk || matches!(case, Case::SplitCritical | Case::ConvertedCritical | Case::PlainProficiencyAttackPoints) {
                     use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
@@ -597,6 +667,13 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
             let runtime = deps.runtime.lock().await;
             let creature = target_actor;
             let health = runtime.companion_snapshot_including_dead(creature).map_err(debug)?.health;
+            if let Some(expected) = expected_recoil_health {
+                assert!(starting_health - health >= 80, "the swing reaches the recoil cap");
+                let states = owner.states.spell_states.lock().await;
+                let state = states.get(&runtime, deps.actor, admitted.game_session_id)
+                    .ok_or("player state after reflecting swing")?;
+                assert_eq!(state.vitals().health, expected, "{race} swing recoil");
+            }
             if let Some(expected) = expected_damage {
                 assert_eq!(starting_health - health, expected, "rolled components settle through live creature defence");
             }
@@ -605,6 +682,9 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
             }
             if case == ElementalMeleeCase::DamageHealing {
                 assert!(health > starting_health, "the incoming death component heals the creature");
+            }
+            if case == Case::MagnoliaDeathHealing {
+                assert!(health > starting_health, "the Moonsnow Magnolia gains health from the Death component of the landed hit");
             }
             if case == ElementalMeleeCase::WandDamageHealing {
                 let states = owner.states.spell_states.lock().await;
@@ -708,6 +788,8 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
         let (status, bytes) = exchange(&owner, &mut admitted, 4, tab, &[9, 0, 0, 1]).await?;
         assert_eq!(status, CommandStatus::Accepted);
         let defence = CombatStats::decode(&bytes).map_err(debug)?;
+        // The equipped sword has defence 12 and an extra shield modifier of +1.
+        assert_eq!(defence.get(Stat::DefenceEquipment), Some(12));
         assert_eq!(defence.get(Stat::Armor), Some(i64::from(armor)));
         assert_eq!(defence.get(Stat::PhysicalReflection), Some(99));
         assert_eq!(defence.get(Stat::Dodge), None);
@@ -987,7 +1069,10 @@ fn expected_creature_damage(
         .and_then(|blocked| resolution::creature_physical_response(&policy, blocked))
         .ok_or("mitigated swing")
     };
-    for level in state.facts.level..state.facts.level + 300 {
+    // The rolls follow the content digest. On a low damage roll the physical part (8 of 52
+    // attack points) passes defence and armour only from about level 1000, so 300 levels are
+    // too few: between the reference bounds every roll separates the orderings within 2000.
+    for level in state.facts.level..state.facts.level + 2_000 {
         let draw = |attack_value| -> Result<i64, Box<dyn std::error::Error>> {
             let (low, high) = crate::combat_attack::player_melee_formula(constants)
                 .bounds(&crate::spell::formula::FormulaInputs {
@@ -1056,6 +1141,167 @@ fn expected_creature_damage(
     Err("no held swing distinguishes the reviewed combat orderings".into())
 }
 
+const WORN_HELMET: u8 = 117;
+const WORN_LEGS: u8 = 118;
+
+/// C03: an unequip that met a busy holder after its commit answers Moved and owes the effects.
+/// The next clock tick and the next requested page each settle that debt in full, so the page
+/// never refuses the armour that the character no longer wears.
+async fn owed_equipment_effects(
+    owner: &mut crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+    actor: crate::foundation::ExactActorRef,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+) -> TestResult {
+    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+    let session = admitted.game_session_id;
+
+    // A requested page asks the busy holder, so that its command parks and repeats.
+    page_refused_by_busy_holder(owner, h, actor, session, fence).await?;
+    assert_eq!(defence_page_armor(owner, admitted, 3).await?, Some(13));
+
+    let helmet = (103, WORN_HELMET, EquipmentSlot::Head);
+    busy_unequip(owner, h, session, actor, fence, helmet).await?;
+    owner.clock_origin -= std::time::Duration::from_secs(2);
+    owner.tick_timed_items().await;
+    assert!(
+        !owed_refresh(owner, session).await,
+        "the cadence settles the owed refresh"
+    );
+    assert_eq!(
+        defence_page_armor(owner, admitted, 4).await?,
+        Some(7),
+        "the clock installs the armour of the worn set"
+    );
+
+    let legs = (104, WORN_LEGS, EquipmentSlot::Legs);
+    busy_unequip(owner, h, session, actor, fence, legs).await?;
+    page_refused_by_busy_holder(owner, h, actor, session, fence).await?;
+    assert!(
+        owed_refresh(owner, session).await,
+        "a page that met a busy holder keeps the debt for its repeat"
+    );
+    assert_eq!(
+        defence_page_armor(owner, admitted, 5).await?,
+        Some(0),
+        "the page settles the owed refresh itself"
+    );
+    assert!(!owed_refresh(owner, session).await);
+    eprintln!("C03_OWED_EQUIPMENT_EFFECTS_POSTGRES_COMPLETED");
+    Ok(())
+}
+
+async fn page_refused_by_busy_holder(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+) -> TestResult {
+    let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+    let busy = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        crate::durability::track_holder_use(async {
+            let page = owner
+                .refresh_cyclopedia_combat(actor, session, Some(fence))
+                .await;
+            (
+                page.is_err(),
+                crate::durability::checkout_refusal_ended_attempt(true).is_some(),
+            )
+        }),
+    )
+    .await?;
+    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    assert_eq!(busy, (true, true), "the refusal must name the busy holder");
+    Ok(())
+}
+
+async fn owed_refresh(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    session: crate::foundation::GameSessionId,
+) -> bool {
+    owner
+        .states
+        .timed_items
+        .sessions
+        .lock()
+        .await
+        .get(&session)
+        .is_some_and(|clock| clock.equipment_move_refresh_pending)
+}
+
+async fn defence_page_armor(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+    command: u64,
+) -> TestResult<Option<i64>> {
+    let (status, bytes) = super::cyclopedia_fixtures::support::exchange(
+        owner,
+        admitted,
+        command,
+        COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
+        &[9, 0, 0, 20],
+    )
+    .await?;
+    assert_eq!(status, CommandStatus::Accepted, "Defence page {command}");
+    Ok(CombatStats::decode(&bytes).map_err(debug)?.get(Stat::Armor))
+}
+
+/// Unequip one item while another owner holds the holder from the committed move until the
+/// refresh gives up.
+async fn busy_unequip(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    session: crate::foundation::GameSessionId,
+    actor: crate::foundation::ExactActorRef,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    (command_id, item, from): (u64, u8, oteryn_protocol_oteryn::item_view::EquipmentSlot),
+) -> TestResult {
+    use crate::gameplay_transport::equipment_move::{BEFORE_POST_EQUIP_REFRESH, move_equipment};
+    use crate::gameplay_transport::item_move::{EquipmentMove, EquipmentMoveResult};
+    let entered = std::sync::Arc::new(tokio::sync::Notify::new());
+    let proceed = std::sync::Arc::new(tokio::sync::Notify::new());
+    let moving = BEFORE_POST_EQUIP_REFRESH.scope(
+        std::cell::RefCell::new(Some((entered.clone(), proceed.clone()))),
+        move_equipment(
+            owner,
+            actor,
+            crate::gameplay_transport::connection::UseCommand {
+                game_session_id: session,
+                command_id,
+                item_fence: Some(fence),
+            },
+            EquipmentMove::Unequip {
+                item: crate::gameplay_transport::item_view::ItemKey::Instance(id(item)),
+                from,
+            },
+        ),
+    );
+    let contend = async {
+        entered.notified().await;
+        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass());
+        proceed.notify_one();
+        held
+    };
+    let (outcome, held) = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        super::fixture::join_two(
+            crate::gameplay_transport::detect_parked_command(moving),
+            contend,
+        ),
+    )
+    .await?;
+    held?.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    assert_eq!(outcome, Ok(EquipmentMoveResult::Committed));
+    assert!(
+        owed_refresh(owner, session).await,
+        "the failed post-move refresh is owed"
+    );
+    Ok(())
+}
+
 async fn seed(h: &Harness, hand_defence_only: bool, elemental: Option<ElementalMeleeCase>) -> TestResult {
     // Only custody/effect provisioning is fixture SQL. Every observed value passes through the
     // native content, equipment and combat owners before the new writer persists it.
@@ -1096,6 +1342,24 @@ async fn seed(h: &Harness, hand_defence_only: bool, elemental: Option<ElementalM
                 .bind(id(seed).as_slice()).bind(tier).execute(&mut *tx).await?;
         }
     }
+    if hand_defence_only {
+        // Two worn armour pieces and the main backpack that receives them.
+        for (seed, key, slot) in [
+            (WORN_HELMET, "oteryn:item.tibia.i3351", Some(1_i16)),
+            (WORN_LEGS, "oteryn:item.tibia.i3557", Some(3)),
+            (119, "oteryn:item.tibia.i2854", None),
+        ] {
+            sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,'definition-r1',1,1,encode($1,'hex')::uuid)")
+                .bind(id(seed).as_slice()).bind(id(42).as_slice()).bind(key).execute(&mut *tx).await?;
+            if let Some(slot) = slot {
+                sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid,encode($4,'hex')::uuid)")
+                    .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(slot).bind(id(seed).as_slice()).execute(&mut *tx).await?;
+            } else {
+                sqlx::query("INSERT INTO game_item_container_slots(character_id,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($2,'hex')::uuid)")
+                    .bind(id(41).as_slice()).bind(id(seed).as_slice()).bind(id(42).as_slice()).execute(&mut *tx).await?;
+            }
+        }
+    }
     if let Some(case) = elemental {
         use ElementalMeleeCase as Case;
         let weapon = match case {
@@ -1105,9 +1369,10 @@ async fn seed(h: &Harness, hand_defence_only: bool, elemental: Option<ElementalM
             Case::BestiaryProficiency { .. } => "oteryn:item.tibia.i52338",
             Case::BossProficiency { .. } => "oteryn:item.tibia.i27449",
             Case::SplitLethalAttribution => "oteryn:item.tibia.i49523",
+            Case::SpikyRecoil | Case::MenacingDefensePrey | Case::MenacingEquipmentProtection => "oteryn:item.tibia.i3264",
             // The Flail's physical attack floor guarantees a nonzero roll through the same
             // healing path and leaves a physical component to settle after the source heal.
-            Case::DamageHealing | Case::ResistedSecondaryTraining => "oteryn:item.tibia.i49525",
+            Case::DamageHealing | Case::MagnoliaDeathHealing | Case::ResistedSecondaryTraining => "oteryn:item.tibia.i49525",
             ElementalMeleeCase::WandDamageHealing => WAND_OF_INFERNO,
             _ => "oteryn:item.tibia.i47368",
         };

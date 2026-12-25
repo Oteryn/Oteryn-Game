@@ -4,7 +4,7 @@ use super::item_ref_admission::NativeItemWeights;
 use super::{ComposedFreshAdmission, connection::AdmittedSession};
 use crate::durability::{DurabilityError, character_stash::StashRequest};
 use crate::durability::command_replay::{CommandReceipt, ReceiptKey};
-use crate::durability::item_loop_move::DepotSearchRetrieval;
+use crate::durability::item_loop_move::{DepotSearchReceipt, DepotSearchRetrieval};
 use crate::foundation::{CommandId, CommandRef};
 use oteryn_protocol_oteryn::depot_search::{
     CAPABILITY_DEPOT_SEARCH_LOCATIONS_V1, Outcome, Reply, Request, SearchResult, TierCount,
@@ -125,6 +125,16 @@ pub(super) async fn recover_retrieval(
         .map_err(|_| DurabilityError::InvalidStoredState)?))
 }
 
+/// The reply of a command 182 read under its locks. An absent receipt is the owner's
+/// proof that the retrieval moved nothing.
+pub(super) fn settled_reply(receipt: Option<DepotSearchReceipt>) -> Reply {
+    match receipt {
+        Some(DepotSearchReceipt::Stash(outcome, amount)) => stash_retrieval(outcome, amount),
+        Some(DepotSearchReceipt::Custody(retrieval)) => custody_retrieval(retrieval),
+        None => rejected(),
+    }
+}
+
 fn stash_retrieval(outcome: StashOutcome, amount: u32) -> Reply {
     match outcome {
         StashOutcome::Committed => retrieval_reply(Outcome::Retrieved, amount),
@@ -161,28 +171,51 @@ pub(super) async fn execute(
     let Some(_permit) = owner.optional_spell_lane_permit().await else {
         return Ok(rejected());
     };
-    {
+    let locker_access = async || {
         let mut runtime = owner.runtime.lock().await;
         let states = owner.states.spell_states.lock().await;
-        if super::equipment_move::native_for_move(
-            &runtime,
-            owner.active_generation,
-            states.is_dead(actor),
-            states.has_pending_spell_commit(actor, admitted.game_session_id),
-        )
-        .is_none()
-            || super::bundle_map_position(&mut runtime, owner.movement_cells(), actor)
+        runtime
+            .player_control_facts(actor, admitted.game_session_id)
+            .is_ok_and(|facts| facts.control_loss.is_none())
+            && super::equipment_move::native_for_move(
+                &runtime,
+                owner.active_generation,
+                states.is_dead(actor),
+                states.has_pending_spell_commit(actor, admitted.game_session_id),
+            )
+            .is_some()
+            && super::bundle_map_position(&mut runtime, owner.movement_cells(), actor)
                 .as_ref()
                 .and_then(super::depot::locker)
-                .is_none()
-        {
-            return Ok(rejected());
-        }
+                .is_some()
+    };
+    if !locker_access().await {
+        return Ok(rejected());
     }
     if let Request::Retrieve { client_id, all } = request {
         let Ok(command_id) = CommandId::new(command) else {
             return Ok(rejected());
         };
+        let reference = CommandRef::new(admitted.game_session_id, command_id);
+        // A committed withdrawal can exhaust the stash and leave only depot stock.
+        // Resolve its original receipt before choosing the current custody owner.
+        if let Some(payload) = wire {
+            let key = ReceiptKey {
+                command: reference,
+                command_type: oteryn_protocol_oteryn::depot_search::COMMAND_TYPE_DEPOT_SEARCH,
+                payload,
+            };
+            match super::AdmissionRetryBudget::for_command(owner.root)
+                .retry_command_guard(async || owner.root.probe_stash_receipt(key, fence).await)
+                .await?
+            {
+                Some(CommandReceipt::DepotStash(outcome, amount)) => {
+                    return Ok(stash_retrieval(outcome, amount));
+                }
+                Some(_) => return Ok(rejected()),
+                None => {}
+            }
+        }
         let Some(native) = owner.active_generation.and_then(|g| g.native_gameplay()) else {
             return Ok(rejected());
         };
@@ -191,30 +224,36 @@ pub(super) async fn execute(
         // This is intentionally one balance/revision, so the operation keeps the
         // stash owner's immutable replay receipt and all-or-nothing capacity checks.
         let key = format!("oteryn:item.tibia.i{client_id}");
-        let row = match owner
+        let row = owner
             .root
             .read_stash_definition(owner.character, fence.character_id, &key)
-            .await
-        {
+            .await;
+        if !locker_access().await {
+            return Ok(rejected());
+        }
+        let row = match row {
             Ok(Some(row)) => row,
             // Without a stash balance, retrieval moves the depot and Inbox items, nested
             // entries included, as one batch of conserved item-loop moves.
             Ok(None) => {
-                let retrieval = match wire {
+                let retrieval = async { match wire {
                     Some(wire) => owner.root.commit_depot_search_wire_retrieval(
                         &_permit, owner.character, owner.holder, fence,
-                        CommandRef::new(admitted.game_session_id, command_id),
+                        reference,
                         &NativeItemWeights(native).for_admission(owner), client_id, all, wire,
                     ).await,
                     None => owner.root.commit_depot_search_retrieval(
                         &_permit, owner.character, owner.holder, fence,
-                        CommandRef::new(admitted.game_session_id, command_id),
+                        reference,
                         &NativeItemWeights(native).for_admission(owner), client_id, all,
                     ).await,
-                };
-                return match retrieval {
+                } };
+                #[cfg(test)]
+                let retrieval = super::stash::commit_fault::observe(command, retrieval);
+                return match retrieval.await {
                     Ok(Ok(retrieval)) => Ok(custody_retrieval(retrieval)),
-                    Err(DurabilityError::CommitOutcomeUnknown) => Err(DurabilityError::CommitOutcomeUnknown),
+                    Err(error @ (DurabilityError::CommitOutcomeUnknown
+                        | DurabilityError::CommitTransactionTimeout)) => Err(error),
                     _ => Ok(rejected()),
                 };
             }
@@ -223,7 +262,8 @@ pub(super) async fn execute(
         let Some(amount) = retrieval_amount(row.quantity, all) else {
             return Ok(rejected());
         };
-        let receipt = owner
+        let weights = NativeItemWeights(native).for_admission(owner);
+        let conversion = owner
             .root
             .stash_conversion(
                 &_permit,
@@ -231,7 +271,7 @@ pub(super) async fn execute(
                 owner.holder,
                 fence,
                 StashRequest {
-                    command: CommandRef::new(admitted.game_session_id, command_id),
+                    command: reference,
                     intent: StashIntent {
                         action: StashAction::Withdraw {
                             row: row.handle,
@@ -247,12 +287,14 @@ pub(super) async fn execute(
                     access_refusal: None,
                 },
                 native,
-                &NativeItemWeights(native).for_admission(owner),
-            )
-            .await;
-        return match receipt {
+                &weights,
+            );
+        #[cfg(test)]
+        let conversion = super::stash::commit_fault::observe(command, conversion);
+        return match conversion.await {
             Ok(receipt) => Ok(stash_retrieval(receipt.outcome, amount)),
-            Err(DurabilityError::CommitOutcomeUnknown) => Err(DurabilityError::CommitOutcomeUnknown),
+            Err(error @ (DurabilityError::CommitOutcomeUnknown
+                        | DurabilityError::CommitTransactionTimeout)) => Err(error),
             Err(_) => Ok(rejected()),
         };
     }

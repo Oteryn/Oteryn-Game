@@ -130,7 +130,7 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
                         else:
                             shard = f"{archive[-1]}/{shard_count}"
                             units = "separate" if shard_count >= 4 else "unset"
-                            jobs = "2"
+                            jobs = "1"
                             selected = [dispatch]
                         actual_shard, actual_units, actual_jobs, *args = actual.splitlines()
                         self.assertEqual((actual_shard, actual_units, actual_jobs), (shard, units, jobs))
@@ -485,7 +485,7 @@ print(json.dumps([{"jobs": run["jobs"]}]))
 
     def run_gate(self, *, heavy="true", real="true", archive="success", legacy="skipped",
                  prepare="success", empty="false", affinity="true", worlds=None, api_exit=0,
-                 eligible="true", labels=(), labels_exit=0, forbid_api=False):
+                 eligible="true", labels=(), labels_exit=0, forbid_api=False, scope="success", packages="null"):
         self.assertIsNotNone(self.job)
         script = step_script(WORKFLOW, "Require the heavy PostgreSQL harness")
         self.assertNotIn("${{", script)
@@ -494,7 +494,7 @@ print(json.dumps([{"jobs": run["jobs"]}]))
             output = Path(directory) / "output"
             result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script], env={
                 **env, "IS_ELIGIBLE": eligible, "IS_HEAVY": heavy, "IS_REAL_RUN": real,
-                "PREPARE_RESULT": prepare, "EMPTY_SCOPE": empty,
+                "SCOPE_RESULT": scope, "SCOPE_PACKAGES": packages, "PREPARE_RESULT": prepare, "EMPTY_SCOPE": empty,
                 "ARCHIVE_RESULT": archive, "LEGACY_RESULT": legacy, "PG_AFFINITY": affinity,
                 "GITHUB_OUTPUT": str(output),
             }, text=True, capture_output=True)
@@ -531,14 +531,10 @@ print(json.dumps([{"jobs": run["jobs"]}]))
         self.assertNotEqual(self.run_gate(empty="true", affinity="false", archive="failure").returncode, 0)
         self.assertNotEqual(self.run_gate(empty="true", affinity="false", archive="success").returncode, 0)
 
-    def test_non_eligible_succeeds_without_api_or_harness(self):
-        for reason in ("draft", "dependabot"):
-            with self.subTest(reason=reason):
-                result = self.run_gate(eligible="false", heavy="false", real="false",
-                                       archive="skipped", legacy="skipped", api_exit=1,
-                                       labels_exit=1, forbid_api=True)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(len(result.stdout.splitlines()), 1)
+    def test_draft_requires_empty_scope_without_calling_labels_api(self):
+        for packages in ("null", "[]"):
+            result = self.run_gate(eligible="false", heavy="false", packages=packages, forbid_api=True)
+            self.assertEqual(result.returncode == 0, packages == "[]", result.stderr)
 
     def test_unlabelled_payload_with_live_heavy_label_fails(self):
         result = self.run_gate(heavy="false", labels=("bug", "heavy-tests", "enhancement"))
@@ -546,12 +542,15 @@ print(json.dumps([{"jobs": run["jobs"]}]))
         self.assertIn("heavy-tests was added after this event; the heavy-tests run publishes heavy-gate",
                       result.stdout)
 
-    def test_unlabelled_payload_without_live_heavy_label_passes(self):
+    def test_unlabelled_payload_without_live_heavy_label_requires_empty_scope(self):
         for labels in ((), ("bug",), ("heavy-tests-extra",)):
-            with self.subTest(labels=labels):
-                result = self.run_gate(heavy="false", labels=labels)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn("Not a heavy-tests PR", result.stdout)
+            for packages in ("null", '["oteryn-gameplay-dispatch"]', "", "[]"):
+                with self.subTest(labels=labels, packages=packages):
+                    result = self.run_gate(heavy="false", labels=labels, packages=packages)
+                    self.assertEqual(result.returncode == 0, packages == "[]", result.stderr)
+                    if packages != "[]":
+                        self.assertIn("add the heavy-tests label", result.stdout)
+        self.assertNotEqual(self.run_gate(heavy="false", scope="failure", packages="[]").returncode, 0)
 
     def test_unlabelled_payload_fails_closed_on_labels_api_error(self):
         result = self.run_gate(heavy="false", labels_exit=1)
@@ -712,14 +711,14 @@ print(json.dumps([{"jobs": run["jobs"]}]))
         self.assertNotEqual(self.run_physical(real="false", qualification="failure", worlds=[[older_real]]).returncode, 0)
 
     def run_reconcile(self, *, worlds, gate_result="success", is_real="true", eligible="true",
-                      labels=("heavy-tests",), labels_exit=0):
+                      labels=("heavy-tests",), labels_exit=0, labelled="false"):
         script = step_script(WORKFLOW, "Republish heavy-gate after in-flight mirrors")
         self.assertNotIn("${{", script)
         with tempfile.TemporaryDirectory(dir=ROOT) as directory:
             env = self.gh_env(directory, worlds=worlds, labels=labels, labels_exit=labels_exit)
             result = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script], env={
                 **env, "GATE_RESULT": gate_result, "IS_REAL": is_real, "IS_ELIGIBLE": eligible,
-                "GITHUB_RUN_ID": "70",
+                "GITHUB_RUN_ID": "70", "WAS_LABELLED": labelled,
             }, text=True, capture_output=True)
             counter = Path(env["WORLD_COUNTER"])
             listings = int(counter.read_text()) if counter.exists() else 0
@@ -770,6 +769,20 @@ print(json.dumps([{"jobs": run["jobs"]}]))
         result, _ = self.run_reconcile(worlds=[[]], labels_exit=1)
         self.assertNotEqual(result.returncode, 0)
 
+    def test_both_paths_use_protected_selector(self):
+        for name in ("Classify exact changes with the base selector", "Select PostgreSQL package scope"):
+            script = step_script(WORKFLOW, name)
+            self.assertIn('git show "$BASE_SHA:tools/ci/select_postgres_packages.py"', script)
+            self.assertIn('python3 -I "$RUNNER_TEMP/pg-scope.py"', script)
+            self.assertIn('git diff --quiet', script)
+
+    def test_label_removal_rechecks_scope_and_rejects_stale_success(self):
+        self.assertIn("labeled, unlabeled, edited]", self.text)
+        self.assertIn("github.event.action != 'unlabeled'", self.job)
+        self.assertNotEqual(self.run_gate(heavy="false", packages='["server"]').returncode, 0)
+        result, _ = self.run_reconcile(worlds=[[]], labels=(), labelled="true")
+        self.assertNotEqual(result.returncode, 0)
+
     def test_reconcile_job_contract(self):
         job = indented_yaml_mapping_block(self.text, "heavy_gate_reconcile", 2)
         self.assertIsNotNone(job)
@@ -789,7 +802,7 @@ print(json.dumps([{"jobs": run["jobs"]}]))
     def test_job_contract_and_event_classification(self):
         self.assertIsNotNone(self.job)
         for fragment in ("    name: heavy-gate\n",
-                         "    needs: [prepare, archive_lanes, legacy_harness, physical_scope, physical_qualification]\n",
+                         "    needs: [prepare, archive_lanes, legacy_harness, unlabelled_scope, physical_scope, physical_qualification]\n",
                          "    if: always()\n", "    runs-on: ubuntu-24.04\n", "    timeout-minutes: 10\n",
                          "      checks: read\n", "      pull-requests: read\n",
                          "          PR_NUMBER: ${{ github.event.pull_request.number }}\n", "          GH_TOKEN: ${{ github.token }}\n"):
@@ -800,8 +813,10 @@ print(json.dumps([{"jobs": run["jobs"]}]))
             (False, "owner", ["heavy-tests"], "synchronize", "", True, True),
             (False, "owner", ["heavy-tests"], "labeled", "heavy-tests", True, True),
             (False, "owner", ["heavy-tests"], "labeled", "bug", True, False),
+            (False, "owner", ["heavy-tests"], "unlabeled", "bug", True, False),
+            (False, "owner", [], "unlabeled", "heavy-tests", False, False),
             (True, "owner", ["heavy-tests"], "opened", "", False, True),
-            (False, "dependabot[bot]", ["heavy-tests"], "opened", "", False, True),
+            (False, "dependabot[bot]", ["heavy-tests"], "opened", "", True, True),
             (False, "owner", [], "opened", "", False, True),
             # A retarget into main is a real run; any other edit only mirrors.
             (False, "owner", ["heavy-tests"], "edited", "", True, True),
@@ -812,7 +827,7 @@ print(json.dumps([{"jobs": run["jobs"]}]))
             context = {"event": {"pull_request": {"draft": draft, "user": {"login": author},
                        "labels": [{"name": name} for name in labels]}, "action": action, "label": {"name": label},
                        "changes": {"base": base_change}}}
-            for key, expected in (("IS_ELIGIBLE", not draft and author != "dependabot[bot]"),
+            for key, expected in (("IS_ELIGIBLE", not draft),
                                   ("IS_HEAVY", heavy), ("IS_REAL_RUN", real)):
                 expression = expressions[key].replace("labels.*.name", "labels.map(x=>x.name)")
                 script = "const github=JSON.parse(process.argv[1]);const contains=(a,b)=>a.includes(b);process.stdout.write(JSON.stringify(" + expression + "));"
@@ -876,6 +891,7 @@ print(json.dumps([{"jobs": run["jobs"]}]))
                     self.assertIn(f"    if: needs.node_boot_plan.result == 'success' && {shared}\n", build)
                     # On out-of-scope PRs, node boot is still opt-in via its label.
                     node_boot_if = heavy_if.replace("'heavy-tests'", "'node-boot'")
+                    node_boot_if = node_boot_if.replace("      && contains", "      && github.event.pull_request.user.login != 'dependabot[bot]'\n      && contains", 1)
                     self.assertEqual(heavy_if.count("'heavy-tests'"), 2)
                     self.assertEqual(plan.split("    if: >-\n", 1)[1].split("    runs-on:", 1)[0],
                                      node_boot_if + "      && needs.physical_scope.outputs.required == 'false'\n")
@@ -1059,7 +1075,11 @@ print(json.dumps([{"jobs": run["jobs"]}]))
             for item in planned:
                 folder = temp / "shards" / f"{prefix}{item['name']}"
                 folder.mkdir(parents=True)
-                rows = [{"id": f"{item['name']}-s", "status": status, "seconds": 1.0}] if item["world"] and scenarios else []
+                declared = sorted(matrix.group_rows(item, matrix.journey_groups())) or [f"{item['name']}-s"]
+                rows = [{"id": row, "status": status, "seconds": 1.0}
+                        for row in declared] if item["world"] and scenarios else []
+                rows += [{"id": row["scenario"], "status": status, "seconds": 1.0}
+                         for row in item["expected_rows"]] if scenarios else []
                 folder.joinpath("result.json").write_text(json.dumps({
                     "shard": item["name"], "entry": item["entry"], "exit_code": 0, "seconds": 60,
                     "result": "NODE_BOOT_PASS", "incomplete": False, "scenarios": rows}))
@@ -1264,7 +1284,7 @@ print(json.dumps([{"jobs": run["jobs"]}]))
         )
         self.assertIn(
             "  group: pr-postgres-harness-${{ github.event.pull_request.number }}"
-            "${{ ((github.event.action == 'labeled' && github.event.label.name != 'heavy-tests')"
+            "${{ (((github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name != 'heavy-tests')"
             " || (github.event.action == 'edited' && github.event.changes.base == null))"
             " && format('-label-{0}', github.run_id) || '' }}\n", concurrency,
         )

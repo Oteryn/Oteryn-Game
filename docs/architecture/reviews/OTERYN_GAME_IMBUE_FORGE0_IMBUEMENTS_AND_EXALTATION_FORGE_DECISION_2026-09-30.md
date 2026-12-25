@@ -303,9 +303,10 @@ P18 widens the earlier direct-main-backpack
 slice to recursively carried, unequipped inputs; imbued items are excluded. Slivers and cores
 are consumed from that carried inventory and the existing native stash, in the same transaction
 ([PR2785 Q2/Q3 answer](https://github.com/Oteryn/Oteryn-Game/pull/2785#issuecomment-6547490683);
-Crystal201189f `player.cpp:5821–5848,5953–5967,1506–1531`). No Exaltation Chest is created:
-`PRESERVE_INSTANCE` applies to both tier mutation and retained-source bonuses. Fusion and
-transfer need no spare slot. A conversion that needs a new item preflights a free slot before
+Crystal201189f `player.cpp:5821–5848,5953–5967,1506–1531`). `PRESERVE_INSTANCE` applies to
+both tier mutation and retained-source bonuses. Amended 2026-12-14 (superseding the earlier Q3
+"no chest" answer): a successful fusion or transfer delivers its surviving items inside one
+Exaltation Chest and needs a free slot for it ([TibiaWiki Exaltation Chest](https://tibia.fandom.com/wiki/Exaltation_Chest): "One is obtained containing the resulting item(s) when using the Exaltation Forge to fuse items or transfer tiers"; owner decision 2026-12-14). A conversion that needs a new item preflights a free slot before
 consuming a source; stack top-ups create no new item. The existing inventory depth8/tree500
 bounds apply. The roll is drawn from the simulation RNG under purpose
 `forge_fusion`, keyed by the operation occurrence and a server seed the client cannot derive; the

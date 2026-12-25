@@ -26,6 +26,81 @@ const ROOMS: [ChatRoom; 4] = [
     ChatRoom::Advertising,
 ];
 
+pub(super) async fn connect_speaker(
+    clients: &SeamClients<'_>,
+    row: &str,
+    tag: u8,
+    index: usize,
+) -> TestResult<DevClientSession> {
+    const LEVEL: u32 = 100;
+    character_prep::declare_seeded(
+        row,
+        "level-100-sorcerer",
+        "The journey verifies public chat for an eligible ordinary speaker.",
+    );
+    let mut client = connect_character(clients, tag, index).await?;
+    let original_session = client.join_snapshot().game_session_id;
+    request_fixture_control(
+        uuid_text(original_session.as_bytes()),
+        "--profile",
+        "sorcerer".to_owned(),
+    ).await?;
+    if client.session_mut().logout().await?.result
+        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    {
+        return Err("speaker preparation logout was refused".into());
+    }
+    drop(client);
+    let mut client = connect_character(clients, tag, index).await?;
+    if client.join_snapshot().game_session_id == original_session {
+        return Err("speaker preparation reused its original game session".into());
+    }
+    let level = full_e2ef7::player_level(&mut client).await?;
+    let (max_health, max_mana, _) = oteryn_gameplay_characters::vitals::maxima(
+        "sorcerer",
+        level,
+        oteryn_protocol_oteryn::actor_spell::MAX_VITAL_POOL,
+        oteryn_protocol_oteryn::actor_spell::MAX_SOUL,
+    ).ok_or("speaker provisioned vocation has no authored vitals")?;
+    if level < LEVEL
+        || !client.actor_vitals().is_some_and(|vitals| {
+            vitals.max_health == max_health && vitals.max_mana == max_mana
+        })
+    {
+        return Err(format!("speaker preparation expected level >= {LEVEL} and maxima {max_health}/{max_mana}, observed level {level} and {:?}", client.actor_vitals()).into());
+    }
+    Ok(client)
+}
+
+pub(super) async fn offered_rooms(client: &mut DevClientSession) -> TestResult<String> {
+    use oteryn_protocol_oteryn::chat::private_channel::PrivateChannelIntent;
+
+    let reply = client.chat(&ChatIntent::PrivateChannel(PrivateChannelIntent::List)).await?;
+    if reply.status != CommandStatus::Accepted || reply.disposition != ChatDisposition::Ok {
+        return Err(format!("public channel list request refused: {reply:?}").into());
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let mut expected = oteryn_protocol_oteryn::chat::ChatRoomSet::default();
+        for room in ROOMS {
+            expected.insert(room);
+        }
+        if let Some(list) = client.session_mut().private_channel_list()
+            && list.public_rooms == expected
+            && list.own_channel.is_none()
+            && list.invited.is_empty()
+        {
+            return Ok(ChatRoom::ALL.into_iter()
+                .filter(|room| list.public_rooms.contains(*room))
+                .map(|room| (room as u8).to_string()).collect::<Vec<_>>().join(","));
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("unexpected public channel list: {:?}", client.session_mut().private_channel_list()).into());
+        }
+        client.service_liveness(Duration::from_millis(20)).await?;
+    }
+}
+
 fn has_line(client: &DevClientSession, room: ChatRoom, text: &str) -> bool {
     client.chat_log().is_some_and(|log| {
         log.lines().any(|line| {
@@ -35,7 +110,7 @@ fn has_line(client: &DevClientSession, room: ChatRoom, text: &str) -> bool {
     })
 }
 
-async fn wait_for(
+pub(super) async fn wait_for(
     client: &mut DevClientSession,
     predicate: impl Fn(&DevClientSession) -> bool,
 ) -> TestResult {
@@ -50,7 +125,7 @@ async fn wait_for(
     Ok(())
 }
 
-async fn require_no_line(client: &mut DevClientSession, room: ChatRoom, text: &str) -> TestResult {
+pub(super) async fn require_no_line(client: &mut DevClientSession, room: ChatRoom, text: &str) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_millis(200);
     while tokio::time::Instant::now() < deadline {
         client.service_liveness(Duration::from_millis(20)).await?;
@@ -96,7 +171,8 @@ fn same_chat_session(before: &[u8; 16], after: &[u8; 16]) -> bool {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    let mut client = connect_character(clients, 0xc4, 0).await?;
+    let mut client = connect_speaker(clients, "S04c.full", 0xc4, 0).await?;
+    offered_rooms(&mut client).await?;
     for room in ROOMS {
         open(&mut client, room).await?;
     }

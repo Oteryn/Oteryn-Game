@@ -26,6 +26,25 @@ pub trait BuildFormula: Send + Sync {
     /// Progress needed to go from `level - 1` to `level` in `family` (0 is magic level, 1..=7 the
     /// skills in the order of [`SKILLS`]) under `vocation`. `None` means unreachable.
     fn required(&self, vocation: &str, family: usize, level: u16) -> Option<u64>;
+    /// The curve that encoded magic progress before the Wiki policy.
+    fn legacy_mana_required(&self, vocation: &str, level: u16) -> Option<u64> {
+        self.required(vocation, 0, level)
+    }
+
+    fn stored_required(
+        &self,
+        legacy_mana: bool,
+        vocation: &str,
+        family: usize,
+        level: u16,
+    ) -> Option<u64> {
+        if legacy_mana && family == 0 {
+            self.legacy_mana_required(vocation, level)
+        } else {
+            self.required(vocation, family, level)
+        }
+    }
+
     fn digest(&self) -> [u8; 32];
     /// The content revision this table belongs to. The writer refuses a table whose revision is
     /// not the Character's stored content revision.
@@ -34,6 +53,7 @@ pub trait BuildFormula: Send + Sync {
 
 /// Supplied build values and reconstruction, independent of the storage adapter.
 pub trait DeathBuildState: Sized {
+    fn legacy_mana(&self) -> bool;
     fn vocation(&self) -> &str;
     fn magic(&self) -> (u16, u64);
     fn skills(&self) -> [(u16, u64); 7];
@@ -41,7 +61,31 @@ pub trait DeathBuildState: Sized {
         vocation: &str,
         magic: (u16, u64),
         skills: [(u16, u64); 7],
+        legacy_mana: bool,
     ) -> Option<Self>;
+}
+
+/// Add paid mana and adopt the Wiki encoding when the fenced training receipt
+/// can represent the transition. Training receipts require monotone level/progress
+/// pairs, so a larger Wiki threshold can delay adoption until a later payment.
+pub fn relevel_paid_mana(
+    formula: &dyn BuildFormula,
+    vocation: &str,
+    before: (u16, u64),
+    legacy: bool,
+    total: u64,
+) -> ((u16, u64), bool) {
+    let wiki = relevel(total, 0, |next| formula.required(vocation, 0, next));
+    if legacy && wiki <= before {
+        (
+            relevel(total, 0, |next| {
+                formula.legacy_mana_required(vocation, next)
+            }),
+            true,
+        )
+    } else {
+        (wiki, false)
+    }
 }
 
 /// `req(L)`, the progress needed to go from level `L - 1` to `L`: `base x multiplier^(L - 11)`

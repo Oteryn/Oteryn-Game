@@ -120,12 +120,19 @@ fn c14_experience_thresholds_equal_crystal_get_exp_for_level_at_every_level() {
 }
 
 #[test]
-fn c14_skill_tries_and_magic_mana_equal_crystal_for_every_non_monk_vocation() {
+fn c14_skills_match_crystal_and_active_mana_follows_wiki_for_every_non_monk_vocation() {
     let formula = formula();
     for (key, mana, skills, _, _) in CRYSTAL_VOCATIONS {
+        // TibiaWiki Formulae r1205374, including the vocationless Knight factor.
+        let level_two = match key {
+            "none" | "knight" | "elite_knight" => 4800,
+            "paladin" | "royal_paladin" => 2240,
+            _ => 1760,
+        };
+        assert_eq!(formula.required(key, 0, 2), Some(level_two), "{key}");
         for level in (1..=200).take_while(|&level| crystal_mana(mana, level) < 1 << 62) {
             assert_eq!(
-                formula.required(key, 0, level),
+                formula.legacy_mana_required(key, level),
                 Some(crystal_mana(mana, level)),
                 "{key} magic level {level}"
             );
@@ -150,13 +157,14 @@ fn c14_skill_tries_and_magic_mana_equal_crystal_for_every_non_monk_vocation() {
 }
 
 #[test]
-fn c14_monk_magic_matches_and_skill_rows_are_the_recorded_global_crystal_conflict() {
+fn c14_monk_magic_follows_wiki_and_skill_rows_are_the_recorded_global_crystal_conflict() {
     let formula = formula();
     let (mana, crystal_skills, _, _) = CRYSTAL_MONK;
     for key in ["monk", "exalted_monk"] {
+        assert_eq!(formula.required(key, 0, 2), Some(2000), "{key}");
         for level in (1..=200).take_while(|&level| crystal_mana(mana, level) < 1 << 62) {
             assert_eq!(
-                formula.required(key, 0, level),
+                formula.legacy_mana_required(key, level),
                 Some(crystal_mana(mana, level))
             );
         }

@@ -185,12 +185,43 @@ pub(super) fn scenario(
     scenario_with_lost_ack_action(shrine, elapsed, details, catalogue, lost_ack.then_some((ImbuementAction::Apply { slot: 1, imbuement: 0 }, ImbuementFault::LostAck)))
 }
 
+/// Every direct shrine imbuement needs the Forgotten Knowledge tomes (IMBUE-FORGE0 §3).
+pub(super) async fn seed_shrine_knowledge(pool: &sqlx::PgPool, character: &[u8]) -> TestResult {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,1,greatest(character_revision,2) FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
+        .bind(character)
+        .bind("oteryn:quest-progress/quest/u11_02/forgotten_knowledge/tomes")
+        .bind("oteryn:quest.forgotten_knowledge_quest")
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub(super) fn world_object_use(shrine: bool, success_chance: bool) -> TestResult {
+    scenario_with_world_object_use(shrine, None, false, false, None, Some(success_chance))
+}
+
 fn scenario_with_lost_ack_action(
     shrine: bool,
     elapsed: Option<elapsed::Case>,
     details: bool,
     catalogue: bool,
     lost_ack: Option<(ImbuementAction, ImbuementFault)>,
+) -> TestResult {
+    scenario_with_world_object_use(shrine, elapsed, details, catalogue, lost_ack, None)
+}
+
+fn scenario_with_world_object_use(
+    shrine: bool,
+    elapsed: Option<elapsed::Case>,
+    details: bool,
+    catalogue: bool,
+    lost_ack: Option<(ImbuementAction, ImbuementFault)>,
+    world_object_use: Option<bool>,
 ) -> TestResult {
     run(async move |admin| {
         let name = if details {
@@ -229,7 +260,11 @@ fn scenario_with_lost_ack_action(
         let index = native.item_index().ok_or("index")?;
         let coin = "oteryn:item.tibia.i3031";
         let bag = "oteryn:item.tibia.i2854";
-        let beside = if shrine { SHRINE } else { coin };
+        let beside = match (shrine, world_object_use) {
+            (true, Some(_)) => "oteryn:item.tibia.i25061",
+            (true, None) => SHRINE,
+            (false, _) => coin,
+        };
         let reference = |key: &str| index.definition_ref("Item", key, "definition-r1");
         let sword_ref = reference(SWORD).ok_or("sword")?;
         let etcher_ref = reference(ETCHER).ok_or("etcher")?;
@@ -254,7 +289,7 @@ fn scenario_with_lost_ack_action(
             |key| {
                 // The shrine has no native item policy in the fixture content: it is placed
                 // as fixed, solid scenery, as the served World places it.
-                if key == SHRINE {
+                if shrine && key == beside {
                     return Some(crate::map::facts::ItemDefinition {
                         reference: reference(key)?,
                         solid: Some(true),
@@ -411,6 +446,9 @@ fn scenario_with_lost_ack_action(
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
         let mut capabilities = vec![4, 6, 11, 12, 14, 15, 18, CAPABILITY_IMBUE_V1];
+        if world_object_use == Some(true) {
+            capabilities.push(CAPABILITY_IMBUEMENT_SUCCESS_CHANCE_V1);
+        }
         if catalogue {
             capabilities.push(CAPABILITY_IMBUEMENT_SCROLL_CATALOGUE_V1);
         }
@@ -424,7 +462,23 @@ fn scenario_with_lost_ack_action(
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(owner.offered_capabilities(), &capabilities)
                 .ok_or("imbuement capability selectable")?;
-        if let Some((action, combined)) = lost_ack {
+        seed_shrine_knowledge(&harness.pool, &id(41)).await?;
+        if let Some(success_chance) = world_object_use {
+            let pos = crate::map::overlay::TilePos {
+                x: 7,
+                y: 0,
+                floor: -7,
+            };
+            let key = crate::map::view::placement_key(pos, 1).ok_or("fixture placement")?;
+            let mut placement = map.base().digest().to_vec();
+            placement.extend_from_slice(&key.to_be_bytes());
+            let target = oteryn_protocol_oteryn::world_object::WorldObjectTarget {
+                placement,
+                expected_revision: 0,
+            };
+            assert_world_object_use(&owner, admitted, sword_ref, &target, shrine, success_chance)
+                .await?;
+        } else if let Some((action, combined)) = lost_ack {
             let target = if catalogue {
                 reference("oteryn:item.tibia.i51442").ok_or("blank scroll")?
             } else {
@@ -447,6 +501,56 @@ fn scenario_with_lost_ack_action(
         drop(seal);
         harness.cleanup().await
     })
+}
+
+async fn assert_world_object_use(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    sword_ref: NonZeroU32,
+    target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+    shrine: bool,
+    success_chance: bool,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_object as use_wire;
+    let (_, status, payload) = exchange_raw(
+        owner,
+        sword_ref,
+        admitted,
+        1,
+        use_wire::COMMAND_TYPE_USE_INTENT,
+        |_| use_wire::encode_use_intent(target).map_err(debug),
+    )
+    .await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    if shrine {
+        let expected = ImbuementReply {
+            result: ImbuementResult::Ok,
+            window: Some(ImbuementWindow {
+                slot_count: 0,
+                applied: Vec::new(),
+                offers: Vec::new(),
+                clear_gold: u32::try_from(oteryn_gameplay_items::imbuement::IMBUEMENT_CLEAR_GOLD)?,
+            }),
+        };
+        let decoded = if success_chance {
+            decode_imbuement_reply_with_success(&payload)
+        } else {
+            decode_imbuement_reply(&payload).map(|reply| (reply, Vec::new()))
+        };
+        assert_eq!(
+            decoded,
+            Ok((expected, Vec::new())),
+            "world-object Use result: {:?}",
+            use_wire::decode_use_result(&payload),
+        );
+    } else {
+        assert_eq!(
+            use_wire::decode_use_result(&payload),
+            Ok(use_wire::UseDisposition::NothingToUse)
+        );
+    }
+    eprintln!("POSTGRES_CASE_COMPLETED world-object Use shrine={shrine} success_chance={success_chance}");
+    Ok(())
 }
 
 /// Without a shrine in reach the window still opens, but apply and clear are

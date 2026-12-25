@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/admin/agent",
+    "crates/admin/analytics-worker",
     "crates/admin/contracts",
     "crates/gameplay/dispatch",
     "crates/gameplay/npc",
@@ -70,8 +71,8 @@ members = [
     "tools/world-bundle-compiler",
 ]
 exclude = [
-    "vendor/sqlx-core-0.9.0",
-    "vendor/sqlx-postgres-0.9.0",
+    "vendor/sqlx-core-0.9.1",
+    "vendor/sqlx-postgres-0.9.1",
     "vendor/tokio-1.53.1",
 ]
 resolver = "3"
@@ -85,7 +86,7 @@ repository = "https://github.com/Oteryn/Oteryn-Game"
 publish = false
 
 [workspace.dependencies]
-aws-lc-rs = { version = "=1.19.0", default-features = false, features = ["aws-lc-sys"] }
+aws-lc-rs = { version = "=1.20.0", default-features = false, features = ["aws-lc-sys"] }
 base64 = "=0.22.1"
 # tokio-console diagnostics build only (`oteryn-game-server` feature `diagnostics`).
 console-subscriber = { version = "=0.5.0", default-features = false }
@@ -101,25 +102,25 @@ png = "=0.18.1"
 prost = "=0.14.6"
 reqwest = { version = "=0.13.5", default-features = false, features = ["form", "json", "rustls", "stream"] }
 rustix = { version = "=1.1.6", default-features = false, features = ["fs"] }
-rustls = { version = "=0.23.48", default-features = false, features = ["aws_lc_rs", "std"] }
+rustls = { version = "=0.23.49", default-features = false, features = ["aws_lc_rs", "std"] }
 serde = "=1.0.230"
 serde_json = "=1.0.157"
-sqlx = { version = "=0.9.0", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "postgres", "migrate", "macros", "uuid"] }
+sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "postgres", "migrate", "macros", "uuid"] }
 sha2 = { version = "=0.11.3", default-features = false }
 syn = { version = "=3.0.10", default-features = false, features = ["full", "parsing", "visit"] }
 tokio = { version = "=1.53.1", default-features = false, features = ["io-util", "net", "rt-multi-thread", "sync", "time"] }
 toml = { version = "=1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 # With `console-subscriber`: a registry carrying only the console layer.
-tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["registry", "std"] }
+tracing-subscriber = { version = "=0.3.24", default-features = false, features = ["registry", "std"] }
 tokio-rustls = { version = "=0.26.6", default-features = false, features = ["aws_lc_rs"] }
-rcgen = { version = "=0.14.11", default-features = false, features = ["crypto", "aws_lc_rs"] }
+rcgen = { version = "=0.14.12", default-features = false, features = ["crypto", "aws_lc_rs"] }
 wgpu = { version = "=30.0.2", default-features = false, features = ["std", "dx12", "wgsl"] }
 winit = { version = "=0.30.13", default-features = false, features = ["rwh_06"] }
-zstd = { version = "=0.14.4", default-features = false }
+zstd = { version = "=0.14.5", default-features = false }
 
 [patch.crates-io]
-sqlx-core = { path = "vendor/sqlx-core-0.9.0" }
-sqlx-postgres = { path = "vendor/sqlx-postgres-0.9.0" }
+sqlx-core = { path = "vendor/sqlx-core-0.9.1" }
+sqlx-postgres = { path = "vendor/sqlx-postgres-0.9.1" }
 tokio = { path = "vendor/tokio-1.53.1" }
 
 [workspace.lints.rust]
@@ -130,6 +131,7 @@ unused_must_use = "deny"
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }
+await_holding_lock = "deny"
 dbg_macro = "deny"
 expect_used = "deny"
 panic = "deny"
@@ -186,6 +188,13 @@ debug-assertions = true
 overflow-checks = true
 
 [profile.dev.package.oteryn-gameplay-content]
+opt-level = 2
+debug-assertions = true
+overflow-checks = true
+
+# The Channel owner scans every live World creature on the node's serving task. Unoptimized,
+# that scan stalled the node boot qualification node for about a second every 10 s.
+[profile.dev.package.oteryn-gameplay-entities]
 opt-level = 2
 debug-assertions = true
 overflow-checks = true

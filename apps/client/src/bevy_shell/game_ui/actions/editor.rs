@@ -150,7 +150,7 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
             Description,
             source::text("", source::font(skins.font.clone(), false)),
         ))
-        .insert(TextLayout::default())
+        .try_insert(TextLayout::default())
         .id();
     commands.entity(panel).add_child(description);
     for (index, caption) in [
@@ -318,7 +318,7 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
             Feedback,
             source::text("", source::font(skins.font.clone(), false)),
         ))
-        .insert(TextLayout::default())
+        .try_insert(TextLayout::default())
         .id();
     commands.entity(panel).add_children(&[actions, feedback]);
 }

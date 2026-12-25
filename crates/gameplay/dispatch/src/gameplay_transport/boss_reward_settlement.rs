@@ -1,17 +1,19 @@
-//! The production descendant of a frozen reward-boss death. Personal loot uses the complete
-//! death-time census and the original immutable table; the ordinary corpse has no reward loot.
+//! Personal loot uses the frozen contribution census and the original immutable table.
+//! The ordinary corpse carries no reward loot.
 use super::*;
+use crate::combat::{LootDefinitionRef, LootTableEntry};
+use crate::content::creature_reward::CreatureRewardTable;
 use crate::domain::item_definition::ItemDefinitionFacts;
 use crate::durability::boss_encounter::reward_chest::scoped_death_id;
 use crate::durability::boss_encounter::reward_chest::{
-    BOSS_REWARD_CONTRIBUTORS_MAX, BOSS_REWARD_ITEMS_MAX, BOSS_REWARD_PARTICIPANTS_MAX,
-    BossRewardChestPlan, BossRewardContributor, BossRewardDeath, BossRewardItem,
+    BOSS_REWARD_CONTRIBUTORS_MAX, BOSS_REWARD_ITEMS_MAX, BossRewardChestPlan,
+    BossRewardContributor, BossRewardDeath, BossRewardItem,
 };
 use crate::durability::{DurabilityError, item_mint::TypedDefinitionRef};
+use crate::gameplay_transport::gem_atelier_drops;
 use oteryn_gameplay_encounter_rules::boss::pity::{
     boosted_probability_ppm, is_pity_item, pity_boss_key,
 };
-use oteryn_gameplay_encounter_rules::boss::reward_eligibility_for_boss;
 use oteryn_gameplay_encounters::bosses::reward_chest::{
     FrozenBossContribution, contribution_loot_factors, freeze_personal_rewards, reward_expiry,
     top_contributor,
@@ -86,13 +88,35 @@ fn reward_quantity(entry: LootPlanEntry) -> Result<RewardQuantity, PlanError> {
     ))
 }
 
-/// Retain the first-seen stack order. A populated container is a distinct
-/// reward, and a child's stack only aggregates with siblings of that container.
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 fn materialize_plan(
     plan: LootPlan,
     facts: &impl Fn(&TypedDefinitionRef) -> Option<ItemDefinitionFacts>,
 ) -> Result<Vec<BossRewardItem>, PlanError> {
-    let mut totals = Vec::<RewardTotal>::new();
+    materialize_plan_with_gems(plan, facts, Vec::new())
+}
+
+/// Retain the first-seen stack order. Donor gems seed the personal loot before
+/// the ordinary roll, and a child's stack only aggregates within its container.
+fn materialize_plan_with_gems(
+    plan: LootPlan,
+    facts: &impl Fn(&TypedDefinitionRef) -> Option<ItemDefinitionFacts>,
+    gems: Vec<(LootDefinitionRef, u32)>,
+) -> Result<Vec<BossRewardItem>, PlanError> {
+    let mut totals: Vec<_> = gems
+        .into_iter()
+        .map(|(gem, count)| RewardTotal {
+            item: (
+                TypedDefinitionRef {
+                    family: gem.family,
+                    production_key: gem.production_key,
+                    revision_ref: gem.revision_ref,
+                },
+                u64::from(count),
+            ),
+            children: Vec::new(),
+        })
+        .collect();
     let mut entries = plan.entries.into_iter().enumerate().peekable();
     while let Some((index, entry)) = entries.next() {
         if entry.parent.is_some() {
@@ -190,7 +214,15 @@ fn plan_personal_death(
     frozen: &boss_reward_contribution::FrozenBossDeath,
     facts: impl Fn(&TypedDefinitionRef) -> Option<ItemDefinitionFacts>,
 ) -> Result<BossRewardDeath, PlanError> {
-    plan_personal_death_with_slots(death, boss_key, frozen, facts, &[], &[], |_| false)
+    plan_personal_death_with_slots(
+        death,
+        boss_key,
+        frozen,
+        facts,
+        &[],
+        &[],
+        (|_: &str| false, None),
+    )
 }
 
 /// Capability 492: the recipient's own copy of the boss table with every Moonsilver
@@ -218,6 +250,42 @@ fn pity_loot_table(
     Some(boosted)
 }
 
+fn phosphorus_loot_table(table: &LootTableDefinition, level: u8) -> Option<LootTableDefinition> {
+    if level < 5 {
+        return None;
+    }
+    let mut table = table.clone();
+    for (key, minimum, probability_ppm) in [
+        ("oteryn:item.tibia.i54640", 5, 200_000),
+        ("oteryn:item.tibia.i54651", 15, 3_000),
+    ] {
+        if level >= minimum {
+            table.entries.push(LootTableEntry {
+                item: LootDefinitionRef::new("Item", key, "definition-r1"),
+                min_count: 1,
+                max_count: 1,
+                probability_ppm: Some(probability_ppm),
+                details: Default::default(),
+            });
+        }
+    }
+    Some(table)
+}
+
+fn roll_phosphorus_sigil(death: [u8; 16], character: [u8; 16], level: u8) -> bool {
+    let chance = 12_500 + u64::from(level.saturating_sub(25)) * 500;
+    level >= 25
+        && oteryn_gameplay_items::reward_bag::reward_bag_bounded_draw(
+            death, 0, character, b'A', 1_000_000,
+        )
+        .is_some_and(|roll| roll < chance)
+}
+
+struct GemLootContent<'a> {
+    table: &'a CreatureRewardTable,
+    digest: [u8; 32],
+}
+
 fn plan_personal_death_with_slots(
     death: [u8; 16],
     boss_key: &str,
@@ -225,8 +293,14 @@ fn plan_personal_death_with_slots(
     facts: impl Fn(&TypedDefinitionRef) -> Option<ItemDefinitionFacts>,
     bonuses: &[([u8; 16], u16)],
     pity: &[([u8; 16], u16)],
-    equipment: impl Fn(&str) -> bool,
+    content: (impl Fn(&str) -> bool, Option<GemLootContent<'_>>),
 ) -> Result<BossRewardDeath, PlanError> {
+    let (equipment, gem_content) = content;
+    let archfoe = frozen
+        .reward
+        .boss
+        .as_ref()
+        .is_some_and(|boss| boss.category.eq_ignore_ascii_case("archfoe"));
     if frozen.participants.len() > BOSS_REWARD_CONTRIBUTORS_MAX {
         return Err(PlanError::InvalidCensus);
     }
@@ -248,16 +322,6 @@ fn plan_personal_death_with_slots(
             contribution: participant.contribution,
         })
         .collect::<Vec<_>>();
-    let eligible = reward_eligibility_for_boss(
-        boss_key,
-        &census
-            .iter()
-            .map(|row| row.contribution)
-            .collect::<Vec<_>>(),
-    );
-    if eligible.iter().filter(|value| **value).count() > BOSS_REWARD_PARTICIPANTS_MAX {
-        return Err(PlanError::InvalidCensus);
-    }
     let factors = contribution_loot_factors(&census);
     let top = top_contributor(&census);
     let mut contributors = Vec::with_capacity(participants.len());
@@ -278,6 +342,12 @@ fn plan_personal_death_with_slots(
     let death_second =
         i64::try_from(frozen.died_at_unix_ms / 1_000).map_err(|_| PlanError::Overflow)?;
     let scheduled_factor = f64::from(rates_at(death_second).boss_loot) / f64::from(NEUTRAL_RATE);
+    let level = frozen.phosphorus_difficulty.map_or(0, |(_, level)| level);
+    let difficulty_factor = f64::from(100 + u16::from(level) * 2) / 100.0;
+    let difficulty_table = phosphorus_loot_table(&frozen.reward.loot_table, level);
+    let base_loot = difficulty_table
+        .as_ref()
+        .unwrap_or(&frozen.reward.loot_table);
     let mut failure = None;
     // The existing personal-container owner freezes eligibility before invoking the loot
     // callback. A fallible roll rejects the entire death plan; its empty temporary result
@@ -299,7 +369,7 @@ fn plan_personal_death_with_slots(
                 .iter()
                 .find(|(c, _)| *c == character)
                 .map_or(0, |(_, b)| *b);
-            let boosted = pity_loot_table(&frozen.reward.loot_table, pity_bonus);
+            let boosted = pity_loot_table(base_loot, pity_bonus);
             let loot = plan_boss_loot_with_bonus(
                 death,
                 character,
@@ -308,14 +378,36 @@ fn plan_personal_death_with_slots(
                     .loot_table_ref
                     .as_ref()
                     .ok_or(PlanError::ContentUnavailable)?,
-                boosted.as_ref().unwrap_or(&frozen.reward.loot_table),
-                factors[index] * scheduled_factor,
+                boosted.as_ref().unwrap_or(base_loot),
+                factors[index] * scheduled_factor * difficulty_factor,
                 top == Some(character),
                 rolls,
                 &equipment,
             )
             .map_err(PlanError::Loot)?;
-            materialize_plan(loot, &facts)
+            let gems = match &gem_content {
+                Some(content) if archfoe => gem_atelier_drops::roll(
+                    content.table,
+                    content.digest,
+                    death,
+                    character,
+                    gem_atelier_drops::Source::Archfoe,
+                )
+                .ok_or(PlanError::ContentUnavailable)?,
+                _ => Vec::new(),
+            };
+            let mut items = materialize_plan_with_gems(loot, &facts, gems)?;
+            if roll_phosphorus_sigil(death, character, level) {
+                let definition = TypedDefinitionRef {
+                    family: "Item".into(),
+                    production_key:
+                        crate::durability::quest_world_callback::phosphorus_world::AURIC_MOON_SIGIL
+                            .into(),
+                    revision_ref: "definition-r1".into(),
+                };
+                append_reward_stacks(&mut items, (definition, 1), None, &facts)?;
+            }
+            Ok(items)
         })();
         match planned {
             Ok(items) => items,
@@ -352,10 +444,11 @@ fn plan_personal_death_with_slots(
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    /// A false result terminally refuses the frozen reward plan. Durability errors can retry.
     pub(in crate::gameplay_transport) async fn prepare_boss_rewards(
         &self,
         entry: &PendingKillSettlement,
-    ) -> Result<(), DurabilityError> {
+    ) -> Result<bool, DurabilityError> {
         let admission = self;
         // W03 entitlement creation is independent of the top-damage principal's
         // current presence and must precede the proficiency-only early return.
@@ -450,14 +543,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
         {
-            Ok(true) => Ok(()),
-            Ok(false) => {
+            Ok(
+                crate::durability::activity_handoff::boss_room::BossRoomDefeatDecision::Recorded {
+                    ..
+                },
+            ) if captured.creature == "oteryn:creature.herald_of_fire" => self
+                .publish_source_death_portal(&captured.creature)
+                .await
+                .then_some(())
+                .ok_or(DurabilityError::Unavailable),
+            Ok(
+                crate::durability::activity_handoff::boss_room::BossRoomDefeatDecision::Conflict,
+            ) => {
                 operator_event(&format!(
                     "activity_defeat_deferred creature={}",
                     captured.creature
                 ));
                 Err(DurabilityError::CommitRejected)
             }
+            Ok(_) => Ok(()),
             Err(error) => Err(error),
         }
     }
@@ -468,7 +572,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn prepare_personal_boss_rewards(
         &self,
         entry: &PendingKillSettlement,
-    ) -> Result<(), DurabilityError> {
+    ) -> Result<bool, DurabilityError> {
         let Some(frozen) = &entry.boss_reward else {
             if oteryn_gameplay_quests::quest::source_deaths::overlord(&entry.creature).is_some()
                 || crate::gameplay_transport::quest_kill_objectives::has_grave_boss_credit(entry)
@@ -478,10 +582,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     boss_key: entry.creature.clone(),
                     minted_at_unix_ms: entry.facts.died_at_unix_ms,
                     rewards: None,
+                    phosphorus_difficulty: None,
                 };
                 let _ = entry.boss_reward_plan.set(plan);
             }
-            return Ok(());
+            return Ok(true);
         };
         let admission = self;
         let Some(native) = admission
@@ -513,15 +618,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(DurabilityError::Unavailable);
         }
         if entry.boss_reward_plan.get().is_some() {
-            return Ok(());
+            return Ok(true);
         }
         // Use the authored boss identity when present, otherwise the qualified creature key.
         // reward_boss is the native classification; Bosstiary membership is not required.
-        let key = frozen
-            .reward
-            .boss
-            .as_ref()
-            .map_or(entry.creature.as_str(), |boss| boss.key.as_str());
+        let key = if frozen.phosphorus_difficulty.is_some() {
+            crate::durability::quest_world_callback::phosphorus_world::FINAL_CREATURE
+        } else {
+            frozen
+                .reward
+                .boss
+                .as_ref()
+                .map_or(entry.creature.as_str(), |boss| boss.key.as_str())
+        };
         // Capability 492: read each recipient's Moonsilver pity once, before the roll, so
         // a retry re-plans identical items; the settlement below records the victory.
         if entry.boss_pity.get().is_none() {
@@ -567,18 +676,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .get()
                 .map_or(&[][..], |v| v.as_slice()),
             entry.boss_pity.get().map_or(&[][..], |v| v.as_slice()),
-            |key| admission.reward_table().is_daily_boss_equipment(key),
+            (
+                |key: &str| admission.reward_table().is_daily_boss_equipment(key),
+                Some(GemLootContent {
+                    table: native.reward_table(),
+                    digest,
+                }),
+            ),
         ) {
             Ok(plan) => plan,
             Err(error) => {
                 operator_event(&format!(
-                    "boss_reward_settlement_deferred creature={} reason={error}",
+                    "boss_reward_settlement_refused creature={} reason={error}",
                     entry.creature
                 ));
-                return Err(DurabilityError::Unavailable);
+                return Ok(false);
             }
         };
-        let _ = entry.boss_reward_plan.set(plan.into());
-        Ok(())
+        let mut plan: crate::durability::boss_encounter::reward_chest::BossDeathAtomicPlan =
+            plan.into();
+        plan.phosphorus_difficulty = frozen.phosphorus_difficulty;
+        let _ = entry.boss_reward_plan.set(plan);
+        Ok(true)
     }
 }

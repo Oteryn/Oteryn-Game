@@ -60,6 +60,7 @@ fn srx3_megalomania_native_corpses_player_and_creature_steps_postgres() -> TestR
                 &scene,
                 PinnedActivitySourceRoom::GoshnarsMegalomania,
             )?;
+            super::first_step_statics::load_first_step_statics(&owner)?;
             super::boss_activity_fixtures::issue_content_and_reset(&h, &scene.pin).await?;
             let mut admitted = deps.admitted;
             admitted.continuity.selected_capabilities = SelectedCapabilities::select(
@@ -514,16 +515,19 @@ async fn paced(
         .clock_origin
         .checked_sub(std::time::Duration::from_millis(500))
         .ok_or("source pace")?;
+    let (actor, session) = (
+        admitted.runtime_actor.ok_or("actual Player")?,
+        admitted.game_session_id,
+    );
     let (moved, _) = owner
-        .ordinary_paced_step(
-            admitted.runtime_actor.ok_or("actual Player")?,
-            admitted.game_session_id,
-            direction,
-            None,
-            None,
-        )
+        .ordinary_paced_step(actor, session, direction, None, None)
         .await;
     assert_eq!(moved.disposition, StepDisposition::Moved);
+    // STEP acknowledges the tile before its pending ground action runs.
+    assert!(
+        owner.settle_step_publications(actor, session).await,
+        "the source STEP publication must settle"
+    );
     Ok(())
 }
 async fn set_counter(

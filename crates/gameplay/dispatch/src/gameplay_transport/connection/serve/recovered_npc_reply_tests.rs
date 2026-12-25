@@ -29,9 +29,12 @@ impl FreshAdmissionAuthority for ReplyAuthority {
         Some(observation())
     }
 
-    async fn activity_scope_snapshot(&self, _: AdmittedSession) -> Result<Option<Vec<u8>>, ()> {
+    async fn activity_scope_snapshot(
+        &self,
+        _: AdmittedSession,
+    ) -> Result<crate::gameplay_transport::connection::ActivityScopeProjection, ()> {
         tokio::time::sleep(Duration::from_secs(4)).await;
-        Ok(None)
+        Ok(crate::gameplay_transport::connection::ActivityScopeProjection::Unclassified)
     }
 
     async fn house_scope_ack(&self, _: AdmittedSession) -> Result<Option<(u64, Vec<u8>)>, ()> {
@@ -169,6 +172,7 @@ impl JoinPath {
                         require_session_binding: false,
                         deadline: Some(deadline),
                         repaired_io: None,
+                        liveness: &mut Liveness::new(REPLY_LIVENESS),
                     },
                 ))
                 .await

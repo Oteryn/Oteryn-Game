@@ -100,10 +100,11 @@ pub(super) async fn daily_reset(
 ) -> Result<Option<DailyReset>, DurabilityError> {
     let row: Option<(i64, i64, i64)> = sqlx::query_as(
         "SELECT (day - DATE '1970-01-01')::bigint,
-                extract(epoch FROM ((day + time '06:00') AT TIME ZONE 'Europe/Berlin'))::bigint,
-                extract(epoch FROM (((day + 1) + time '06:00') AT TIME ZONE 'Europe/Berlin'))::bigint
-           FROM (SELECT game_task_board_reset_day(encode($1,'hex')::uuid) AS day) d
-          WHERE day IS NOT NULL",
+                extract(epoch FROM game_server_save_at(day, e.legacy_six_am))::bigint,
+                extract(epoch FROM game_server_save_at(day + 1))::bigint
+           FROM game_world_reset_active a JOIN game_world_reset_epochs e USING(world_id,reset_epoch)
+           CROSS JOIN LATERAL (SELECT game_task_board_reset_day(a.world_id) AS day) d
+          WHERE a.world_id=encode($1,'hex')::uuid AND day IS NOT NULL",
     )
     .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
     .fetch_optional(tx)
@@ -132,6 +133,8 @@ pub(super) fn cause_key(cause: QuestCause) -> (&'static str, [u8; 16], u64) {
         QuestCause::CreatureDeath(id) => ("creature_death", *id.as_bytes(), 0),
         QuestCause::SourceThink(id) => ("source_think", *id.as_bytes(), 0),
         QuestCause::SourceStep(id) => ("source_step", *id.as_bytes(), 0),
+        QuestCause::MonsterStep(id) => ("monster_step", *id.as_bytes(), 0),
+        QuestCause::GroundAdd(id) => ("ground_add", id, 0),
         QuestCause::Command(command) => (
             "command",
             *command.game_session_id().as_bytes(),
@@ -427,6 +430,7 @@ pub(super) async fn advance(
         .bind(committed.to_string()).bind(cause.as_slice()).bind(ordinal.to_string()).execute(&mut **tx).await?;
     Ok(CommittedQuestTransition {
         hoard_reward: None,
+        reward_roll: None,
         character_id: fence.character_id,
         cause: quest_cause,
         transition_key: transition_key.to_owned(),

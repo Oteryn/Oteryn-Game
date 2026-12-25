@@ -195,7 +195,7 @@ fn setup(
             BackgroundColor(Color::srgb_u8(25, 25, 25)),
             GlobalZIndex(120),
         ))
-        .insert(TextLayout::default());
+        .try_insert(TextLayout::default());
 }
 fn activate(
     event: On<Activate>,
@@ -279,7 +279,15 @@ fn context_menu(
     guard: ModalGuard,
     mut state: ResMut<State>,
 ) {
-    if event.button == PointerButton::Secondary
+    let preferences = &owner.settings.preferences;
+    let swapped = (preferences.controls.mouse == crate::play::MousePreset::LeftHanded)
+        ^ preferences.swap_mouse_buttons;
+    let secondary = if swapped {
+        PointerButton::Primary
+    } else {
+        PointerButton::Secondary
+    };
+    if event.button == secondary
         && rows.contains(event.entity)
         && guard.allows(event.entity)
         && !owner.modal_active()

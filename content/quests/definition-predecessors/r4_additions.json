@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "quest": "oteryn:quest.a_father_s_burden_quest",
+      "rules_without_completion": true
+    },
+    {
+      "quest": "oteryn:quest.marlin_trophy_quest",
+      "rules_without_completion": true
+    },
+    {
+      "quest": "oteryn:quest.berserker_treasure_quest",
+      "before_death_objective": {
+        "objective": "oteryn:quest-death/berserker-treasure",
+        "tracks": [
+          "oteryn:quest-progress/berserker-treasure/kills",
+          "oteryn:quest-progress/quest/u6_4/berserker_treasure/rewards/white_pearls/claimed"
+        ],
+        "transitions": [
+          "oteryn:quest-transition/quest/u6_4/berserker_treasure/rewards/white_pearls/chest"
+        ],
+        "had_claim_set": false
+      }
+    },
+    {
+      "quest": "oteryn:quest.black_knight_quest",
+      "before_death_objective": {
+        "objective": "oteryn:quest-death/black-knight",
+        "tracks": [
+          "oteryn:quest-progress/black-knight/chamber",
+          "oteryn:quest-progress/black-knight/kills"
+        ],
+        "transitions": [
+          "oteryn:quest-callback/black-knight-chamber",
+          "oteryn:quest-door-use/m01c-black-knight-villa"
+        ],
+        "had_claim_set": true
+      }
+    }
+  ]
+}

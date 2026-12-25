@@ -1,7 +1,6 @@
 use super::*;
 use crate::content::CollisionClass;
 use crate::foundation::{GameSessionId, SourceStepCommitProof};
-use crate::gameplay_transport::loop_move::LoopGroundOverlay;
 use crate::gameplay_transport::paced_movement::special_movement::ghost_swimming_blocked;
 use crate::gameplay_transport::world_map::MapViewSource;
 use crate::map::boot::BundleMap;
@@ -71,9 +70,8 @@ pub(super) fn pull(
     states: &mut ChannelSpellStates,
     cells: &NativeEntryMovementCells,
     map: &BundleMap,
-    ground: &LoopGroundOverlay,
+    ground: &MapViewSource<'_, impl MapFacts>,
     channel: &crate::gameplay_transport::channel_states::ChannelSessionStates,
-    reset_epoch: u64,
     spot: TilePos,
     now: SemanticTimeMicros,
     optional_pvp: Option<bool>,
@@ -87,9 +85,7 @@ pub(super) fn pull(
             .ok_or(impossible)?,
         ..spot
     };
-    let facts = map.facts.pinned();
-    let facts = ground.facts(&facts);
-    let stack = view::compose_tile(ground.overlay(), &facts, from)
+    let stack = view::compose_tile(ground.overlay, ground.facts, from)
         .map_err(|_| impossible)?
         .ok_or(impossible)?;
     let doors = BundleDoors(&map.facts);
@@ -118,7 +114,7 @@ pub(super) fn pull(
                 y: at.y,
                 z: i32::from(at.floor),
             };
-            let stack = view::compose_tile(ground.overlay(), &facts, tile).ok()??;
+            let stack = view::compose_tile(ground.overlay, ground.facts, tile).ok()??;
             (stack.ground_speed > 0
                 && stack
                     .entries
@@ -147,6 +143,7 @@ pub(super) fn pull(
         return match target.kind {
             SceneActorKind::Npc => Err(impossible),
             SceneActorKind::Creature => {
+                let mut attack = channel.attack.try_lock().map_err(|_| impossible)?;
                 let moved = landings()
                     .find_map(|tile| {
                         let destination = position(tile);
@@ -181,6 +178,7 @@ pub(super) fn pull(
                 crate::gameplay_transport::paced_movement::monster_trap::apply_monster_trap_steps(
                     runtime,
                     states,
+                    &mut attack,
                     map,
                     now.get(),
                 );
@@ -289,7 +287,7 @@ pub(super) fn pull(
         } => ItemKey::MapBase {
             bundle_digest: map.overlay.base().digest(),
             placement_key,
-            reset_epoch,
+            reset_epoch: ground.reset_epoch,
         },
         _ => return Err(impossible),
     };

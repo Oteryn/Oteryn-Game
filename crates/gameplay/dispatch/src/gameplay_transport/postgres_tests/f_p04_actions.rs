@@ -103,13 +103,15 @@ fn postgres_case(
                         wire::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_CLAIMED_V1],
                 ).ok_or("Task Board capabilities")?;
                 let mut tx = h.pool.begin().await?;
-                sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,0,$2,'p04-map',$2,$3,$4,'TIBIA_SERVER_SAVE_BERLIN_06',1,TIMESTAMPTZ '2026-11-09 05:00:00+00','2026-11')")
+                sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,0,$2,'p04-map',$2,$3,$4,'TIBIA_SERVER_SAVE_BERLIN_06',1,TIMESTAMPTZ '2026-11-09 09:00:00+00','2026-11')")
                     .bind(world.as_bytes().as_slice()).bind(pin.identity().server_artifact_digest().as_slice())
                     .bind(pin.identity().client_artifact_digest().as_slice())
                     .bind(pin.frame_binding().digest().as_slice()).execute(&mut *tx).await?;
                 sqlx::query("INSERT INTO game_world_reset_active(world_id,reset_epoch) VALUES(encode($1,'hex')::uuid,0)")
                     .bind(world.as_bytes().as_slice()).execute(&mut *tx).await?;
                 tx.commit().await?;
+                // The Daily Bounty is refused without a vocation (Crystal game.cpp:9995-9998).
+                knight_vocation(&owner, &admitted).await?;
                 exercise(&owner, &h, admitted).await
             }.await;
             h.cleanup().await?;
@@ -118,6 +120,65 @@ fn postgres_case(
             Ok(())
         })
     })
+}
+
+/// Choose a vocation through the real build writer so that its receipt matches the
+/// committed build state, as the Task Board progression fixture does.
+async fn knight_vocation(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+) -> TestResult {
+    use crate::durability::character_build::{
+        BuildCause, BuildChangeRequest, BuildOccurrence, NO_VOCATION, convert_vocation,
+    };
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "vocation fixture fence")?
+        .ok_or("vocation fixture fence")?;
+    let before = owner
+        .root
+        .read_character_build_state(owner.character, fence.character_id)
+        .await
+        .map_err(debug)?;
+    assert_eq!(before.vocation(), NO_VOCATION);
+    let formula = crate::spell::mana_training::CompiledTrainingFormula::from_profile(
+        include_bytes!("../../../../../../tools/content-schema/native-gameplay/build-training.json"),
+        "content-1",
+    )
+    .map_err(debug)?;
+    let after = convert_vocation(&formula, &before, "knight").map_err(debug)?;
+    let mut occurrence = [0xA7; 16];
+    occurrence[..2].copy_from_slice(&64_999_u16.to_be_bytes());
+    occurrence[6] = 0x70;
+    occurrence[8] = 0x80;
+    let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
+    slot.commit_build(
+        owner.root,
+        owner.character,
+        owner.holder,
+        fence,
+        BuildChangeRequest {
+            occurrence: BuildOccurrence::from_bytes(occurrence).map_err(debug)?,
+            cause: BuildCause::VocationChoice,
+            before,
+            after: after.clone(),
+            pruned_stance: None,
+        },
+        &formula,
+        None,
+    )
+    .await
+    .map_err(debug)?;
+    assert_eq!(
+        owner
+            .root
+            .read_character_build_state(owner.character, fence.character_id)
+            .await
+            .map_err(debug)?,
+        after
+    );
+    Ok(())
 }
 
 fn request(action: u8, selection: u16, race: &str) -> TestResult<Vec<u8>> {
@@ -409,7 +470,6 @@ async fn recover_paid_command(
                 cause: QuestCause::Command(reference),
                 action,
                 payload_binding: payload.to_vec(),
-                fee_change: None,
             },
         )
         .await
@@ -510,7 +570,7 @@ fn task_board_paid_reroll_replays_after_lost_ack_and_old_generation_cannot_charg
 
 async fn advance_reset(h: &Harness) -> TestResult {
     let mut tx = h.pool.begin().await?;
-    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) SELECT e.world_id,e.reset_epoch+1,e.target_digest,e.map_revision,e.server_digest,e.client_digest,e.frame_digest,e.calendar,e.calendar_revision,e.activated_at+interval '7 days',to_char(((e.activated_at+interval '7 days') AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM') FROM game_world_reset_active a JOIN game_world_reset_epochs e USING(world_id,reset_epoch)")
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) SELECT e.world_id,e.reset_epoch+1,e.target_digest,e.map_revision,e.server_digest,e.client_digest,e.frame_digest,e.calendar,e.calendar_revision,e.activated_at+interval '7 days',to_char(game_server_save_day(e.activated_at+interval '7 days'),'YYYY-MM') FROM game_world_reset_active a JOIN game_world_reset_epochs e USING(world_id,reset_epoch)")
         .execute(&mut *tx).await?;
     sqlx::query("UPDATE game_world_reset_active SET reset_epoch=reset_epoch+1")
         .execute(&mut *tx)
@@ -827,7 +887,7 @@ fn task_board_rejects_when_the_ingress_cannot_bind_the_receipt_owner() -> TestRe
         let fee_read = Arc::new(tokio::sync::Notify::new());
         let bind = Arc::new(tokio::sync::Notify::new());
         let serving = async {
-            let end = crate::gameplay_transport::task_board::TASK_BOARD_FEE_READ
+            let end = crate::gameplay_transport::task_board::TASK_BOARD_BEFORE_BIND
                 .scope(
                     (Arc::clone(&fee_read), Arc::clone(&bind)),
                     serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
@@ -846,7 +906,7 @@ fn task_board_rejects_when_the_ingress_cannot_bind_the_receipt_owner() -> TestRe
                 }
             }
             write_frame(&mut client, &frame).await?;
-            // Drop the remembered command after a successful fee read and before binding.
+            // Drop the remembered command before the dispatch binds the receipt owner.
             fee_read.notified().await;
             owner
                 .states

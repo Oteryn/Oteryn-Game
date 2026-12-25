@@ -9,58 +9,7 @@ use oteryn_protocol_oteryn::world_spatial_entities::{
     encode_world_spatial_entities_snapshot,
 };
 
-use std::pin::Pin;
-use std::task::Context;
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-
-type ObservedWire = Arc<std::sync::Mutex<Vec<u8>>>;
-
-struct PushWire {
-    tls: tokio_rustls::client::TlsStream<TcpStream>,
-    received: ObservedWire,
-}
-
-impl AsyncRead for PushWire {
-    fn poll_read(
-        self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &mut ReadBuf<'_>,
-    ) -> Poll<io::Result<()>> {
-        let this = self.get_mut();
-        let before = buf.filled().len();
-        let result = Pin::new(&mut this.tls).poll_read(cx, buf);
-        if let Poll::Ready(Ok(())) = result {
-            let mut received = this
-                .received
-                .lock()
-                .map_err(|_| io::Error::other("M04 wire capture lock"))?;
-            let bytes = &buf.filled()[before..];
-            if received.len() + bytes.len() > 16 * 1024 * 1024 {
-                return Poll::Ready(Err(io::Error::other("M04 wire capture exceeded its limit")));
-            }
-            received.extend_from_slice(bytes);
-        }
-        result
-    }
-}
-
-impl AsyncWrite for PushWire {
-    fn poll_write(
-        self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &[u8],
-    ) -> Poll<io::Result<usize>> {
-        Pin::new(&mut self.get_mut().tls).poll_write(cx, buf)
-    }
-
-    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.get_mut().tls).poll_flush(cx)
-    }
-
-    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.get_mut().tls).poll_shutdown(cx)
-    }
-}
+use super::harness_support::{ObservedWire, RecordingWire};
 
 fn observed_envelope(mut wire: &[u8], sequence: u64) -> TestResult<&[u8]> {
     while let Some((prefix, rest)) = wire.split_first_chunk::<4>() {
@@ -159,7 +108,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )?;
     let received = ObservedWire::default();
     let mut pusher =
-        client_row_i12::connect_for_capture(clients, 0x94, 0, PUSH_CAPABILITIES, |tls| PushWire {
+        client_row_i12::connect_for_capture(clients, 0x94, 0, PUSH_CAPABILITIES, |tls| RecordingWire {
             tls,
             received: received.clone(),
         })

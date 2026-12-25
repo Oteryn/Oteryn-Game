@@ -86,7 +86,7 @@ pub(super) async fn native_asset_revisions(
         .await?;
     let rows: Vec<(String, String)> = sqlx::query_as(
         "SELECT item_instance_id::text,definition_production_key FROM game_item_instances \
-         WHERE world_id=encode($1,'hex')::uuid AND lifecycle=1 ORDER BY item_instance_id LIMIT 100",
+         WHERE world_id=encode($1,'hex')::uuid AND lifecycle=1 ORDER BY game_item_instances.item_instance_id LIMIT 100",
     )
     .bind(id(42).as_slice())
     .fetch_all(&mut *tx)
@@ -99,4 +99,21 @@ pub(super) async fn native_asset_revisions(
     }
     tx.commit().await?;
     Ok(())
+}
+
+/// The current quest fence, read again for a bounded time only while another pass
+/// holds the sole durable holder.
+pub(super) async fn ready_quest_fence(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    session: GameSessionId,
+) -> TestResult<crate::durability::character_progression::CurrentCharacterGameplayFence> {
+    let settle = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        match owner.current_quest_fence_durable(session).await {
+            Err(error) if error.is_holder_unavailable() && tokio::time::Instant::now() < settle => {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            read => return Ok(read?.ok_or("tutorial fence")?),
+        }
+    }
 }

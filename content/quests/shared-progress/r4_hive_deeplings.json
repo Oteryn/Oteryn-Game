@@ -1,0 +1,171 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "key": "oteryn:quest-transition/hive/antenna-turn-in",
+      "action": {
+        "hive_task": 0
+      },
+      "position": [
+        33443,
+        31310,
+        -7
+      ],
+      "appearance": 14076,
+      "track": "oteryn:quest-progress/hive/antennae",
+      "active_track": "oteryn:quest-progress/hive/antennae-active",
+      "required": 8,
+      "achievement_progress": [
+        [
+          "oteryn:achievement/minor_disturbance",
+          10
+        ],
+        [
+          "oteryn:achievement/dazzler",
+          50
+        ],
+        [
+          "oteryn:achievement/hive_blinder",
+          100
+        ]
+      ],
+      "tool": 13974
+    },
+    {
+      "key": "oteryn:quest-transition/hive/digestion-turn-in",
+      "action": {
+        "hive_task": 1
+      },
+      "position": [
+        33446,
+        31309,
+        -7
+      ],
+      "appearance": 13976,
+      "track": "oteryn:quest-progress/hive/blobs",
+      "active_track": "oteryn:quest-progress/hive/blobs-active",
+      "required": 7,
+      "achievement_progress": [],
+      "tool": 13976
+    },
+    {
+      "key": "oteryn:quest-transition/hive/chitin-turn-in",
+      "action": {
+        "hive_task": 2
+      },
+      "position": [
+        33447,
+        31310,
+        -7
+      ],
+      "appearance": 14053,
+      "track": "oteryn:quest-progress/hive/chitin",
+      "active_track": "oteryn:quest-progress/hive/chitin-active",
+      "required": 8,
+      "achievement_progress": [],
+      "tool": 14052
+    },
+    {
+      "key": "oteryn:quest-transition/hive/pores-turn-in",
+      "action": {
+        "hive_task": 3
+      },
+      "position": [
+        33449,
+        31309,
+        -7
+      ],
+      "appearance": 14064,
+      "track": "oteryn:quest-progress/hive/pores",
+      "active_track": "oteryn:quest-progress/hive/pores-active",
+      "required": 7,
+      "achievement_progress": [],
+      "tool": 14051
+    },
+    {
+      "key": "oteryn:quest-transition/hive/kollos-turn-in",
+      "action": {
+        "hive_task": 4
+      },
+      "position": [
+        33450,
+        31310,
+        -7
+      ],
+      "appearance": 14077,
+      "track": "oteryn:quest-progress/hive/kollos",
+      "active_track": "oteryn:quest-progress/hive/kollos-active",
+      "required": 9,
+      "achievement_progress": []
+    },
+    {
+      "key": "oteryn:quest-transition/hive/monolith-turn-in",
+      "action": {
+        "hive_task": 5
+      },
+      "position": [
+        33451,
+        31310,
+        -7
+      ],
+      "appearance": 14074,
+      "track": "oteryn:quest-progress/hive/monoliths",
+      "active_track": "oteryn:quest-progress/hive/monoliths-active",
+      "required": 5,
+      "achievement_progress": [],
+      "tool": 14055
+    },
+    {
+      "key": "oteryn:quest-callback/deeplings-native-heart",
+      "action": "heart_destroyed",
+      "position": [
+        33637,
+        31378,
+        -9
+      ],
+      "appearance": 14018,
+      "track": "oteryn:quest-progress/deeplings-native/heart",
+      "required": 1,
+      "achievement_progress": []
+    },
+    {
+      "key": "oteryn:quest-callback/deeplings-native-soul-net",
+      "action": "soul_net_destroyed",
+      "position": [
+        33638,
+        31378,
+        -9
+      ],
+      "appearance": 14020,
+      "track": "oteryn:quest-progress/deeplings-native/soul-net",
+      "required": 1,
+      "achievement_progress": []
+    },
+    {
+      "key": "oteryn:quest-callback/deeplings-native-coral",
+      "action": "coral_path_completed",
+      "position": [
+        33640,
+        31379,
+        -9
+      ],
+      "appearance": 14163,
+      "track": "oteryn:quest-progress/deeplings-native/coral",
+      "required": 1,
+      "achievement_progress": []
+    },
+    {
+      "key": "oteryn:quest-callback/deeplings-native-stair",
+      "action": "stair_path_completed",
+      "position": [
+        33641,
+        31378,
+        -9
+      ],
+      "appearance": 14164,
+      "track": "oteryn:quest-progress/deeplings-native/stair",
+      "required": 1,
+      "achievement_progress": []
+    }
+  ]
+}

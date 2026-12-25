@@ -43,6 +43,7 @@ jobs:
       rust_source: ${{ steps.prior.outputs.source }}
       reuse_rust: ${{ steps.prior.outputs.reuse }}
       rust: ${{ steps.classify.outputs.rust }}
+      integration: ${{ steps.classify.outputs.integration }}
       windows: ${{ steps.classify.outputs.windows }}
       atlas_fullworld: ${{ steps.classify.outputs.atlas_fullworld }}
       server_qualification: ${{ steps.classify.outputs.server_qualification }}
@@ -396,21 +397,9 @@ jobs:
           KEY: ${{ steps.jr_key.outputs.key }}
         run: python -I tools/repository/job_result_key.py verify --key "$KEY" --dir "$RUNNER_TEMP/jobresult"
 
-      - name: Validate agent governance
-        if: steps.jr_hit.outputs.hit != 'true'
-        run: python tools/agents/validate_governance.py
-
-      - name: Validate repository policy
-        if: steps.jr_hit.outputs.hit != 'true'
-        run: python tools/repository/validate_repository_policy.py
-
-      - name: Test canonical PG/SIM and job-result cache regressions
-        if: steps.jr_hit.outputs.hit != 'true'
-        run: |
-          python tools/repository/test_validate_pr_gate_pg_sim.py
-          python tools/repository/test_job_result_key.py
-
-      # Every repository tool test runs here; test_repository_tests_run.py keeps it that way.
+      # Every repository tool test runs here; test_repository_tests_run.py keeps it that way and
+      # pins its plain job-result condition, so it runs first. The checks after it run even when
+      # an earlier one failed (!cancelled()); any failed step still fails the job.
       - name: Run every repository tool test
         if: steps.jr_hit.outputs.hit != 'true'
         run: |
@@ -423,6 +412,20 @@ jobs:
             python "$test"
             echo "::endgroup::"
           done
+
+      - name: Validate agent governance
+        if: ${{ !cancelled() && steps.jr_hit.outcome == 'success' && steps.jr_hit.outputs.hit != 'true' }}
+        run: python tools/agents/validate_governance.py
+
+      - name: Validate repository policy
+        if: ${{ !cancelled() && steps.jr_hit.outcome == 'success' && steps.jr_hit.outputs.hit != 'true' }}
+        run: python tools/repository/validate_repository_policy.py
+
+      - name: Test canonical PG/SIM and job-result cache regressions
+        if: ${{ !cancelled() && steps.jr_hit.outcome == 'success' && steps.jr_hit.outputs.hit != 'true' }}
+        run: |
+          python tools/repository/test_validate_pr_gate_pg_sim.py
+          python tools/repository/test_job_result_key.py
 
       - name: Record job-result marker
         if: success() && steps.jr_key.outputs.key != '' && steps.jr_hit.outputs.hit != 'true'
@@ -579,14 +582,15 @@ jobs:
 
       - name: Install Rust toolchain
         if: steps.jr_hit.outputs.hit != 'true'
+        id: toolchain
         run: rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
 
       - name: Verify locked metadata
-        if: steps.jr_hit.outputs.hit != 'true'
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.jr_hit.outputs.hit != 'true' }}
         run: cargo +1.100.1 metadata --locked --format-version 1 >/dev/null
 
       - name: Verify formatting
-        if: steps.jr_hit.outputs.hit != 'true'
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.jr_hit.outputs.hit != 'true' }}
         run: |
           cargo +1.100.1 fmt --all --check
           # Cargo fmt does not follow include! from the Dispatch crate roots.
@@ -596,11 +600,11 @@ jobs:
           fi
 
       - name: Verify machine workspace boundaries
-        if: steps.jr_hit.outputs.hit != 'true'
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.jr_hit.outputs.hit != 'true' }}
         run: cargo +1.100.1 run --locked -p oteryn-architecture-check -- workspace .
 
       - name: Verify migration JSON
-        if: steps.jr_hit.outputs.hit != 'true'
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.jr_hit.outputs.hit != 'true' }}
         run: |
           python - <<'PY'
           import json
@@ -615,7 +619,7 @@ jobs:
           PY
 
       - name: Verify production closure negatives
-        if: steps.jr_hit.outputs.hit != 'true'
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.jr_hit.outputs.hit != 'true' }}
         run: |
           for package in oteryn-client oteryn-game-server; do
             cargo +1.100.1 tree --locked -p "$package" --edges normal,build > "${package}-production-tree.txt"
@@ -1245,7 +1249,43 @@ jobs:
             exit 0
           fi
           mapfile -t package_args < "$RUNNER_TEMP/rust-fast-package-args.txt"
-          cargo +1.100.1 clippy --locked "${package_args[@]}" --all-targets -- -D warnings
+          # The dispatch test harness needs about 18 GB in one rustc process, more than a hosted
+          # runner has. Lint its test targets per PG shard (peak about 11.7 GB); each shard sees
+          # only its own test families, so the `unused` lints are allowed there. The rest of the
+          # selection, and dispatch's non-test targets, keep the full lint.
+          dispatch=oteryn-gameplay-dispatch
+          other_args=()
+          with_dispatch=false
+          for (( i = 0; i < ${#package_args[@]}; i++ )); do
+            if [[ "${package_args[i]}" == '-p' && "${package_args[i+1]:-}" == "$dispatch" ]]; then
+              with_dispatch=true; i=$((i + 1))
+            else
+              other_args+=("${package_args[i]}")
+            fi
+          done
+          if [[ "${package_args[*]}" == '--workspace' ]] \
+              && cut -f1 "$RUNNER_TEMP/rust-fast-packages.tsv" | grep -qx "$dispatch"; then
+            with_dispatch=true; other_args=(--workspace --exclude "$dispatch")
+          fi
+          # Every Clippy run goes on after a failure (and --keep-going lints the crates that
+          # do not depend on a failed one), so one run reports every lint; any failure fails
+          # the step at the end.
+          status=0
+          if [[ "$with_dispatch" != true ]]; then
+            cargo +1.100.1 clippy --locked --keep-going "${package_args[@]}" --all-targets -- -D warnings || status=1
+          else
+            if (( ${#other_args[@]} )); then
+              cargo +1.100.1 clippy --locked --keep-going "${other_args[@]}" --all-targets -- -D warnings || status=1
+            fi
+            cargo +1.100.1 clippy --locked -p "$dispatch" --lib --bins --examples -- -D warnings || status=1
+            for shard in 1 2 3 4; do
+              OTERYN_DISPATCH_PG_SHARD="$shard/4" OTERYN_DISPATCH_PG_UNITS=separate \
+                cargo +1.100.1 clippy --locked -p "$dispatch" --tests -- -D warnings -A unused || status=1
+            done
+          fi
+          if (( status != 0 )); then
+            exit "$status"
+          fi
           echo 'completed=true' >> "$GITHUB_OUTPUT"
 
       - name: Read the collector from this exact workflow revision for older heads
@@ -1570,10 +1610,21 @@ jobs:
           LD_PRELOAD: ${{ env.MOLD_PRELOAD }}
         run: cargo +1.100.1 nextest run --locked -p oteryn-client --features bevy-shell --lib --no-tests=pass --no-fail-fast < /dev/null
 
+  integration:
+    name: Merge gate / integration
+    needs: scope
+    if: needs.scope.outputs.integration != 'false'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/integration-shards-dispatch.yml
+    with:
+      ref: ${{ needs.scope.outputs.target_sha }}
+
   validate:
     name: Merge gate / validate
     if: always() && (github.event.pull_request.base.ref == 'main' || github.event.pull_request.base.ref == 'staging' || !github.event.pull_request.base.ref)
-    needs: [scope, governance, dependency_review, routing_contract, world_bundle, rust_policy, runner_route, rust_fast_build, rust_fast, rust_clippy, rust_supply_chain, rust_client_ui]
+    needs: [scope, governance, dependency_review, routing_contract, world_bundle, rust_policy, runner_route, rust_fast_build, rust_fast, rust_clippy, rust_supply_chain, rust_client_ui, integration]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -1586,6 +1637,8 @@ jobs:
           DEPENDENCY_REVIEW: ${{ needs.dependency_review.result }}
           ROUTING_CONTRACT: ${{ needs.routing_contract.result }}
           REUSE_RUST: ${{ needs.scope.outputs.reuse_rust }}
+          INTEGRATION_REQUIRED: ${{ needs.scope.outputs.integration }}
+          INTEGRATION: ${{ needs.integration.result }}
           RUST_ROUTE: ${{ needs.runner_route.result }}
           RUST_REQUIRED: ${{ needs.scope.outputs.rust }}
           WINDOWS_REQUIRED: ${{ needs.scope.outputs.windows }}
@@ -1605,6 +1658,9 @@ jobs:
           import sys
 
           failures: list[str] = []
+          integration_expected = 'skipped' if os.environ['INTEGRATION_REQUIRED'] == 'false' else 'success'
+          if os.environ['INTEGRATION'] != integration_expected:
+              failures.append(f"INTEGRATION={os.environ['INTEGRATION']} (expected {integration_expected})")
           for name in ('SCOPE', 'GOVERNANCE', 'DEPENDENCY_REVIEW', 'ROUTING_CONTRACT'):
               if os.environ[name] != 'success':
                   failures.append(f'{name}={os.environ[name]}')

@@ -1,11 +1,13 @@
 //! Transaction-bound native tile reads shared by Movement, Creature and Spell owners.
 mod prepared;
+mod projectile;
 use crate::content::{CollisionClass, LogicalCell};
 use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition};
 pub use prepared::{
     PreparedCreatureTileRead, ReadCreatureTile, observe_prepared_creature_tile,
     prepare_creature_tile_read, read_prepared_creature_tile_in_transaction,
 };
+pub use projectile::{CombatTileFacts, CombatTilePrefetch, PreparedProjectileMap};
 
 /// Borrow the actual WorldObject owner; implementations preserve its scope/content checks.
 pub trait NativeWorldObjectRead {
@@ -16,6 +18,7 @@ pub trait NativeWorldObjectRead {
         runtime: &ChannelRuntimeV1,
     ) -> Result<bool, Self::Error>;
     fn blocks_movement(&self, position: MovementLocalPosition) -> bool;
+    fn blocking_cells(&self) -> &std::collections::BTreeSet<LogicalCell>;
 }
 
 #[derive(Debug)]
@@ -191,12 +194,25 @@ async fn initialized_tile_in_transaction<'owner, E>(
     Option<std::borrow::Cow<'owner, crate::content::QualifiedSpellTile>>,
     NativeWorldReadError<E>,
 > {
+    initialized_tile_at_binding(tx, room, runtime.binding(), runtime.content_pin(), position).await
+}
+
+async fn initialized_tile_at_binding<'owner, E>(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    room: &'owner crate::content::QualifiedNativeEntryRoom,
+    binding: oteryn_gameplay_entities::carrier::ChannelRuntimeAssignmentBinding,
+    pin: &oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin,
+    position: MovementLocalPosition,
+) -> Result<
+    Option<std::borrow::Cow<'owner, crate::content::QualifiedSpellTile>>,
+    NativeWorldReadError<E>,
+> {
     initialized_tile_for_scope(
         tx,
         room,
-        runtime.binding().runtime_scope(),
-        runtime.binding().scope_generation().get(),
-        runtime.content_pin().into(),
+        binding.runtime_scope(),
+        binding.scope_generation().get(),
+        pin.into(),
         position,
     )
     .await
@@ -528,28 +544,41 @@ impl TradeSightRead {
         recovery: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
         node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
         room: &crate::content::QualifiedNativeEntryRoom,
-        fence: &crate::durability::item_transfer::CurrentCharacterItemFence,
+        fences: &[crate::durability::item_transfer::CurrentCharacterItemFence; 2],
         command: crate::foundation::CommandRef,
-    ) -> Result<bool, crate::durability::DurabilityError> {
+    ) -> Result<Option<bool>, crate::durability::DurabilityError> {
         use crate::durability::{DurabilityError, spell_item_transaction as storage};
-        if fence.runtime_scope != self.scope
-            || fence.scope_ownership_generation.get() != self.generation
+        if !fences
+            .iter()
+            .any(|fence| fence.game_session_id == command.game_session_id())
+            || fences.iter().any(|fence| {
+                fence.runtime_scope != self.scope
+                    || fence.scope_ownership_generation.get() != self.generation
+            })
         {
-            return Err(DurabilityError::CommitRejected);
+            return Ok(None);
         }
         let record = recovery
             .record_for(root)
             .map_err(|_| DurabilityError::CommitRejected)?;
-        let mut context = (self, node, room, fence);
-        root.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| {
+        let mut context = (self, node, room, fences);
+        root.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, context| {
             Box::pin(async move {
-                let (sight, node, room, fence) = context;
+                let (sight, node, room, fences) = context;
                 let mut tx = storage::begin_spell_owner_transaction(holder, deadline).await?;
                 // This detached inspection only checks the fenced tile rows and returns
                 // sight as a boolean. It issues no Item authority and writes no durable state.
-                storage::assert_current_spell_item_fence(
-                    &mut tx, &record, node, fence, command, sight.pin.server,
-                ).await.map_err(trade_sight_storage_error)?;
+                for fence in fences.iter() {
+                    let read = crate::foundation::CommandRef::new(fence.game_session_id, command.command_id());
+                    if let Err(error) = storage::assert_current_spell_item_fence(
+                        &mut tx, &record, node, fence, read, sight.pin.server,
+                    ).await {
+                        return match error {
+                            storage::SpellItemError::Rejected("current Character item fence") => Ok(None),
+                            other => Err(trade_sight_storage_error(other)),
+                        };
+                    }
+                }
                 for &(position, exempt) in &sight.probes {
                     let tile = initialized_tile_for_scope::<std::convert::Infallible>(
                         &mut tx, room, sight.scope, sight.generation, sight.pin, position,
@@ -558,7 +587,7 @@ impl TradeSightRead {
                         _ => DurabilityError::CommitRejected,
                     })?;
                     let Some(tile) = tile.filter(|tile| tile.ground_present()) else {
-                        return Ok(false);
+                        return Ok(Some(false));
                     };
                     let target = crate::durability::native_world_items::SpellGroundTarget::for_captured_tile_read(room, sight.pin, position)
                         .map_err(|_| DurabilityError::CommitRejected)?;
@@ -567,11 +596,11 @@ impl TradeSightRead {
                     let actual = storage::decode_tile_rows(rows, sight.generation, &target)
                         .map_err(trade_sight_storage_error)?;
                     if !exempt && (tile.flags().block_projectile || actual.items.iter().any(|item| item.blocks_projectile)) {
-                        return Ok(false);
+                        return Ok(Some(false));
                     }
                 }
                 super::db::commit_semantic_read(tx, deadline).await?;
-                Ok(true)
+                Ok(Some(true))
             })
         }).await
     }
@@ -678,6 +707,23 @@ pub async fn qualified_creature_source_tile_in_transaction<
     objects: &'owner O,
     position: MovementLocalPosition,
 ) -> Result<QualifiedCombatTileFact<'owner, O>, NativeWorldReadError<O::Error>> {
+    probe_creature_source_tile_in_transaction(tx, authority, room, runtime, objects, position)
+        .await?
+        .ok_or(NativeWorldReadError::MissingTileMetadata)
+}
+
+/// A field footprint may skip known air, while unknown tile facts still fail qualification.
+pub(super) async fn probe_creature_source_tile_in_transaction<
+    'owner,
+    O: NativeWorldObjectRead + ?Sized,
+>(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    authority: &crate::durability::spell_item_transaction::SpellItemScopeAuthority,
+    room: &'owner crate::content::QualifiedNativeEntryRoom,
+    runtime: &'owner ChannelRuntimeV1,
+    objects: &'owner O,
+    position: MovementLocalPosition,
+) -> Result<Option<QualifiedCombatTileFact<'owner, O>>, NativeWorldReadError<O::Error>> {
     crate::durability::spell_item_transaction::check_scope_transaction(tx, authority)
         .await
         .map_err(NativeWorldReadError::Items)?;
@@ -687,20 +733,22 @@ pub async fn qualified_creature_source_tile_in_transaction<
         return Err(NativeWorldReadError::AuthorityMismatch);
     }
     let owner = qualified_static_owner(room, runtime, objects)?;
-    let tile = initialized_tile_in_transaction::<O::Error>(tx, room, runtime, position)
-        .await?
-        .ok_or(NativeWorldReadError::MissingTileMetadata)?;
+    let Some(tile) =
+        initialized_tile_in_transaction::<O::Error>(tx, room, runtime, position).await?
+    else {
+        return Ok(None);
+    };
     // Source/Bundle collision flags are already qualified in the tile.
     // Only Entry can add movement-only blockers without projectile metadata.
     if matches!(&owner, WorldStaticOwnerBorrow::Entry(_)) && owner.blocks_movement(position) {
         return Err(NativeWorldReadError::MissingDynamicProjectileFlags);
     }
-    Ok(QualifiedCombatTileFact {
+    Ok(Some(QualifiedCombatTileFact {
         position,
         tile,
         _runtime: runtime,
         _objects: owner,
-    })
+    }))
 }
 
 fn cell(position: MovementLocalPosition) -> LogicalCell {

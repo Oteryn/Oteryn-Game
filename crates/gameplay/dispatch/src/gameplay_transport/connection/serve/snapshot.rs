@@ -243,14 +243,13 @@ pub(super) async fn items<A: FreshAdmissionAuthority>(
         {
             view = view.with_equip_drop();
         }
-        let Some(inventory) =
-            item_move::observe_inventory(authority, actor, admitted.game_session_id, &view).await
-        else {
-            return Err(super::setup::failed(
-                "event=join_prepare_failed phase=inventory",
-                ServeEnd::Disconnected,
-            ));
-        };
+        let inventory = super::setup::retry_projection(async || {
+            authority
+                .observe_join_inventory(actor, *admitted, &view)
+                .await
+        })
+        .await
+        .ok_or_else(|| super::setup::unavailable("items", admitted))?;
         let reopen = match view.carried_open_corpse() {
             Some(key) => authority.observe_item_target(actor, key).await,
             None => None,
@@ -277,18 +276,27 @@ pub(super) async fn items<A: FreshAdmissionAuthority>(
     let mut appearances = SessionAppearance::new(selected_capabilities);
     let mut visibility = None;
     if selected_capabilities.contains(CAPABILITY_WORLD_SPATIAL_ENTITIES) {
-        let Some(channel) = crate::gameplay_transport::entity_names::observe(
-            authority,
-            actor,
-            selected_capabilities,
-        )
+        let channel = super::setup::retry_projection(async || {
+            match crate::gameplay_transport::entity_names::observe_result(
+                authority,
+                actor,
+                selected_capabilities,
+            )
+            .await
+            {
+                Err(AdmissionRefusal::Unavailable) => None,
+                result => Some(result),
+            }
+        })
         .await
-        else {
-            return Err(super::setup::failed(
-                "event=join_prepare_failed phase=visibility",
-                ServeEnd::Disconnected,
+        .ok_or_else(|| super::setup::unavailable("visibility", admitted))?
+        .map_err(|error| {
+            operator_event(&format!(
+                "event=join_prepare_failed phase=visibility error={error:?} command_id={}",
+                admitted.continuity.next_command_id,
             ));
-        };
+            ServeEnd::Disconnected
+        })?;
         let mut view = SessionVisibility::with_objects(item_view.is_some())
             .lit(selected_capabilities.contains(CAPABILITY_WORLD_LIGHT_V1))
             .with_motion(
@@ -414,19 +422,23 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
         let observation = authority
             .observe_quest_log(actor, admitted.game_session_id, None)
             .await;
-        let Ok((state, domain)) = QuestLogState::snapshot(
+        let mission_tracking = admitted
+            .continuity
+            .selected_capabilities
+            .contains(oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_MISSION_TRACKING_V1);
+        let tracker_loaded =
+            super::refresh::restore_quest_tracker(authority, admitted, &observation).await;
+        let Ok((mut state, domain)) = QuestLogState::snapshot(
             &mut admitted.continuity.quest_log,
             observation,
             admitted.continuity.selected_capabilities.contains(
                 oteryn_protocol_oteryn::personal_map_marks::CAPABILITY_PERSONAL_MAP_MARKS_V1,
             ),
-            admitted
-                .continuity
-                .selected_capabilities
-                .contains(oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_MISSION_TRACKING_V1),
+            mission_tracking,
         ) else {
             return Err(ServeEnd::Disconnected);
         };
+        state.tracker_loaded = tracker_loaded;
         quest_log_snapshot = domain;
         domains.push(OwnedDomain {
             domain_id: STATE_DOMAIN_QUEST_LOG,
@@ -533,6 +545,7 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
             .checked_add(1)
             .ok_or(ServeEnd::Disconnected)?;
         combat.expert_sent = Some(state);
+        combat.expert_read(state, tokio::time::Instant::now());
         domains.push(OwnedDomain {
             domain_id: oteryn_protocol_oteryn::pvp_expert::STATE_DOMAIN_EXPERT_FIGHT_MODES,
             revision: combat.expert_revision,

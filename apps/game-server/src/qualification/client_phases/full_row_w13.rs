@@ -82,9 +82,62 @@ async fn required_hunt(
     ))
 }
 
+async fn prepare_hunter(
+    clients: &SeamClients<'_>,
+    mut client: oteryn_dev_client::DevClientSession,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
+    use oteryn_dev_client::ItemMoveDestination;
+    use oteryn_dev_client::client_runtime::inventory::MoveRequest;
+    use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveOutcome};
+
+    let session = client.join_snapshot().game_session_id;
+    request_fixture_control(uuid_text(session.as_bytes()), "--profile", "q_w13".to_owned()).await?;
+    if client.session_mut().logout().await?.result
+        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    {
+        return Err("W13 hunter preparation logout refused".into());
+    }
+    drop(client);
+    let mut hunter = connect_world(clients, 0xd5).await?;
+    if hunter.join_snapshot().game_session_id == session {
+        return Err("W13 hunter preparation reused its original session".into());
+    }
+    use oteryn_protocol_oteryn::cyclopedia_character as stats;
+    let (stats, vocation) = general_stats::query(&mut hunter, 1).await?;
+    let level = stats.level;
+    let sword = stats.skills[2];
+    if level != crate::qualification_w13::W13_HUNTER_LEVEL || vocation != stats::vocation_id("knight")
+        || sword != crate::qualification_w13::W13_SWORD_SKILL
+    {
+        return Err(format!("W13 hunter build differs: vocation={vocation:?} level={level} sword={sword}").into());
+    }
+    let index = provisioning::item_index()?;
+    let definition = provisioning::item_reference(
+        &index,
+        crate::qualification_w13::W13_HUNTER_SWORD_ID,
+    )?;
+    let source = hunter.inventory().and_then(|inventory| {
+        inventory.entries.iter().find(|entry| entry.item_definition_ref == definition)
+    }).ok_or("W13 Relic Sword missing from backpack after readmission")?.handle;
+    let moved = hunter.session_mut().move_item_counted(MoveRequest {
+        source,
+        destination: ItemMoveDestination::Equipment(EquipmentSlot::RightHand),
+        count: None,
+    }).await?;
+    if moved.outcome != ItemMoveOutcome::Moved {
+        return Err(format!("W13 fixture sword equip observed {moved:?}").into());
+    }
+    full_row_p05::wait_for_inventory(&mut hunter, "w13-fixture-sword-equip", |client| {
+        client.inventory().is_some_and(|inventory| inventory.equipment.iter().any(|entry| {
+            entry.slot == EquipmentSlot::RightHand && entry.item.item_definition_ref == definition
+        }))
+    }).await?;
+    Ok(hunter)
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -92,6 +145,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    // The shared core character stands wherever an earlier row left it.
+    reset_core_fixture_position(
+        clients,
+        ActorPosition {
+            x: i32::from(TOWN.x),
+            y: i32::from(TOWN.y),
+            floor: -i16::from(TOWN.floor),
+        },
+    )
+    .await?;
     let mut client = connect_world(clients, 0xd3).await?;
     if !client
         .selected_capabilities()
@@ -123,6 +186,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("step-3: malformed query observed reply {refused:?}").into());
     }
     evidence("W13_CHECK step=3 malformed-query-rejected");
+    let mut client = prepare_hunter(clients, client).await?;
 
     travel_to_spawn(
         &mut client,
@@ -160,11 +224,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
          step-6: boss bonus/unique-loot and respawn-clock deltas are not observable; observed {step_6_observed}"
     );
 
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step-7: logout reply was not Accepted".into());
-    }
+    full_row_p05::logout_after_combat(&mut client)
+        .await
+        .map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!("step-7: {error}"), error) })?;
     let mut fresh = connect_world(clients, 0xd4).await?;
     let durable = query(&mut fresh, 7).await?;
     if durable != selected {
@@ -182,7 +244,22 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     Err(unobservable_combat_deltas.into())
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) {
+    character_prep::indexed_with_dedicated_character(
+        row,
+        clients,
+        "NODE_BOOT_W13_ACCOUNT",
+        async |clients, _fixture| report(clients).await,
+    )
+    .await;
+}
+
+async fn report(clients: &SeamClients<'_>) {
+    character_prep::declare_seeded(
+        "W13.full",
+        "q_w13-knight",
+        "Hunt the day's boosted creature and boss within the row budget",
+    );
     let started = std::time::Instant::now();
     let result = verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(clients))).await;
     let (status, gap) = match result {

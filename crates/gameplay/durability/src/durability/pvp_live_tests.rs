@@ -26,14 +26,18 @@ where
         .map_err(Into::into)
 }
 
-async fn target(tx: &mut Transaction<'_, Postgres>) -> TestResult {
-    sqlx::query("INSERT INTO game_character_roots(character_id,account_id,world_id,lifecycle,character_revision,profile_revision,ruleset_revision,content_revision,starter_template_revision,name,sex) SELECT encode($1,'hex')::uuid,account_id,world_id,1,1,profile_revision,ruleset_revision,content_revision,starter_template_revision,'Target Hero',sex FROM game_character_roots WHERE character_id=encode($2,'hex')::uuid")
-        .bind(id(61).as_slice()).bind(id(CHARACTER).as_slice()).execute(&mut **tx).await?;
+async fn root(tx: &mut Transaction<'_, Postgres>, character: u8, name: &str) -> TestResult {
+    sqlx::query("INSERT INTO game_character_roots(character_id,account_id,world_id,lifecycle,character_revision,profile_revision,ruleset_revision,content_revision,starter_template_revision,name,sex) SELECT encode($1,'hex')::uuid,account_id,world_id,1,1,profile_revision,ruleset_revision,content_revision,starter_template_revision,$3,sex FROM game_character_roots WHERE character_id=encode($2,'hex')::uuid")
+        .bind(id(character).as_slice()).bind(id(CHARACTER).as_slice()).bind(name).execute(&mut **tx).await?;
     Ok(())
 }
 
-fn facts() -> LivePvpFacts {
-    LivePvpFacts {
+async fn target(tx: &mut Transaction<'_, Postgres>) -> TestResult {
+    root(tx, 61, "Target Hero").await
+}
+
+fn facts() -> TestResult<LivePvpFacts> {
+    Ok(LivePvpFacts {
         world: WorldPvpType::Open,
         protection_level: 8,
         relation: PvpRelation {
@@ -53,7 +57,9 @@ fn facts() -> LivePvpFacts {
         world_id: id(WORLD),
         actor_placement: id(71),
         target_placement: id(72),
-    }
+        target_session: GameSessionId::decode(&id(73)).map_err(debug)?,
+        target_connection: crate::foundation::ConnectionGeneration::new(1).map_err(debug)?,
+    })
 }
 
 async fn authority(
@@ -64,15 +70,27 @@ async fn authority(
     super::super::spell_owner_commit::SpellLanePermit,
     SpellItemAuthority,
 )> {
-    let permit =
-        super::super::spell_owner_commit::SpellLanePermit::of_fresh_scope(harness::scope()?)
-            .await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let recovery = h
         .root
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
+    authority_under(tx, h, &recovery, n).await
+}
+
+async fn authority_under(
+    tx: &mut Transaction<'_, Postgres>,
+    h: &Harness,
+    recovery: &super::super::character_authority::ReconciledCharacterAuthority<'_, '_>,
+    n: u64,
+) -> TestResult<(
+    super::super::spell_owner_commit::SpellLanePermit,
+    SpellItemAuthority,
+)> {
+    let permit =
+        super::super::spell_owner_commit::SpellLanePermit::of_fresh_scope(harness::scope()?)
+            .await?;
     let command = CommandRef::new(
         harness::item_fence()?.game_session_id,
         CommandId::new(n).map_err(debug)?,
@@ -82,7 +100,7 @@ async fn authority(
             tx,
             &permit,
             &h.root,
-            &recovery,
+            recovery,
             &h.node,
             &harness::item_fence()?,
             command,
@@ -128,7 +146,7 @@ fn expired_or_frag_complete_war_cannot_award_a_frag_or_bypass_exiva_privacy() ->
             .await?;
         seed_war(&mut tx).await?;
         let (_permit, authority) = authority(&mut tx, h, 903).await?;
-        let facts = facts();
+        let facts = facts()?;
         record_live_pvp_harm_in_transaction(&mut tx, &authority, &facts, 0, [6; 32], 10)
             .await
             .map_err(debug)?;
@@ -221,7 +239,7 @@ fn active_war_harm_does_not_assign_white_skull_or_unjustified_receipt() -> TestR
         let mut tx = h.pool.begin().await?;
         target(&mut tx).await?;
         let (_permit, authority) = authority(&mut tx, h, 900).await?;
-        let mut facts = facts();
+        let mut facts = facts()?;
         facts.relation.war_between = true;
         sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
             .execute(&mut *tx)
@@ -271,7 +289,7 @@ fn defensive_retaliation_preserves_original_aggressor() -> TestResult {
         let mut tx = h.pool.begin().await?;
         target(&mut tx).await?;
         let (_permit, authority) = authority(&mut tx, h, 901).await?;
-        let mut facts = facts();
+        let mut facts = facts()?;
         facts.relation.target_aggressor_of_actor = true;
         facts.marked = true;
         sqlx::query("INSERT INTO game_character_pvp_aggression(attacker,target,until_at,scope_generation,attacker_placement,target_placement) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,clock_timestamp()+interval '70 seconds',1,$3,$4)")
@@ -300,4 +318,137 @@ fn defensive_retaliation_preserves_original_aggressor() -> TestResult {
         tx.rollback().await?;
         Ok(())
     })
+}
+
+/// 41 casts at 61 and 31 while 61 hits 41 back and 31 hits 61. The cast names its high target
+/// first. Locked hit by hit it would hold 41 and 61 and wait for 31, whose own hit waits for 61.
+#[test]
+fn players_who_hit_each_other_at_once_lock_their_pvp_rows_in_one_order() -> TestResult {
+    use std::collections::BTreeSet;
+    run("pvp_mutual_hits", async |h| {
+        const LOW: u8 = 31;
+        const { assert!(LOW < CHARACTER && CHARACTER < 61) };
+        let world = id(WORLD);
+        // Opened first: the check of the whole store refuses the bare roots added below.
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let recovery = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let mut setup = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *setup)
+            .await?;
+        target(&mut setup).await?;
+        root(&mut setup, LOW, "Low Hero").await?;
+        // The rows exist, so the two other hits need no lock on the admission relations.
+        let everyone = BTreeSet::from([id(LOW), id(CHARACTER), id(61)]);
+        lock_pvp_rows(&mut setup, &world, &everyone)
+            .await
+            .map_err(debug)?;
+        setup.commit().await?;
+
+        let mut third = h.pool.begin().await?;
+        lock_pvp_rows(&mut third, &world, &BTreeSet::from([id(LOW)]))
+            .await
+            .map_err(debug)?;
+        let cast = async {
+            let mut tx = h.pool.begin().await?;
+            let (_permit, authority) = authority_under(&mut tx, h, &recovery, 905).await?;
+            let high = facts()?;
+            let mut low = facts()?;
+            low.target = id(LOW);
+            let rows = lock_spell_harm_rows_in_transaction(&mut tx, &authority, &[&high, &low])
+                .await
+                .map_err(debug)?;
+            for (ordinal, hit) in [&high, &low].into_iter().enumerate() {
+                record_spell_harm_in_transaction(
+                    &mut tx,
+                    &authority,
+                    &rows,
+                    hit,
+                    u16::try_from(ordinal)?,
+                    [8; 32],
+                    10,
+                )
+                .await
+                .map_err(debug)?;
+            }
+            let mut stranger = facts()?;
+            stranger.target = id(62);
+            assert!(
+                record_spell_harm_in_transaction(
+                    &mut tx, &authority, &rows, &stranger, 2, [8; 32], 10,
+                )
+                .await
+                .is_err(),
+                "a hit outside the locked rows is refused"
+            );
+            let harmed: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_pvp_harm")
+                .fetch_one(&mut *tx)
+                .await?;
+            tx.rollback().await?;
+            Ok::<_, Box<dyn std::error::Error>>(harmed)
+        };
+        let others = async {
+            tokio::time::timeout(std::time::Duration::from_secs(20), async {
+                while !sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted
+                     AND database=(SELECT oid FROM pg_database WHERE datname=current_database()))",
+                )
+                .fetch_one(&h.pool)
+                .await?
+                {
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+                Ok::<_, Box<dyn std::error::Error>>(())
+            })
+            .await
+            .map_err(|_| "the cast never waited for the low row")??;
+            // The waiting cast holds neither row of the player who hits back.
+            let mut answer = h.pool.begin().await?;
+            sqlx::query("SET LOCAL lock_timeout='5s'")
+                .execute(&mut *answer)
+                .await?;
+            lock_pvp_rows(
+                &mut answer,
+                &world,
+                &BTreeSet::from([id(61), id(CHARACTER)]),
+            )
+            .await
+            .map_err(debug)?;
+            answer.commit().await?;
+            lock_pvp_rows(&mut third, &world, &BTreeSet::from([id(61), id(LOW)]))
+                .await
+                .map_err(debug)?;
+            third.commit().await?;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (harmed, others) = tokio::join!(cast, others);
+        // A failed cast is the cause when the others waited for it in vain.
+        assert_eq!(harmed?, 2);
+        others?;
+        Ok(())
+    })
+}
+
+#[test]
+fn pvp_equipment_requires_the_same_target_session_and_connection() -> TestResult {
+    let facts = facts()?;
+    let mut fence = harness::item_fence()?;
+    fence.character_id = crate::domain::CharacterId::from_bytes(facts.target).map_err(debug)?;
+    fence.game_session_id = facts.target_session;
+    fence.connection_generation = facts.target_connection;
+    assert!(facts.matches_equipment_fence(&fence));
+    let mut changed = fence;
+    changed.character_id = crate::domain::CharacterId::from_bytes(facts.attacker).map_err(debug)?;
+    assert!(!facts.matches_equipment_fence(&changed));
+    changed = fence;
+    changed.game_session_id = GameSessionId::decode(&id(74)).map_err(debug)?;
+    assert!(!facts.matches_equipment_fence(&changed));
+    changed = fence;
+    changed.connection_generation = crate::foundation::ConnectionGeneration::new(2).map_err(debug)?;
+    assert!(!facts.matches_equipment_fence(&changed));
+    Ok(())
 }

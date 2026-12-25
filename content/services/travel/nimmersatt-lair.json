@@ -1,0 +1,19 @@
+[
+  {
+    "key": "oteryn:service.travel.rascalio/nimmersatts_lair",
+    "keyword": "passage",
+    "aliases": [
+      "lair"
+    ],
+    "price": 0,
+    "premium": true,
+    "x": 32373,
+    "y": 31598,
+    "floor": 7,
+    "postman": false,
+    "carpet": false,
+    "held": false,
+    "native_addition": true,
+    "world_change": "nimmersatts_lair"
+  }
+]

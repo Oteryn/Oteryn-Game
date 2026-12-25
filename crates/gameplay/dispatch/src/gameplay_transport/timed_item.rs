@@ -188,9 +188,16 @@ pub(super) struct SessionClock {
     pub(super) equipment_move_refresh_pending: bool,
     pub(super) serial: u64,
 }
+#[derive(Default)]
 pub(super) struct ItemClock {
+    pub(super) placement: Option<[u8; 16]>,
+    pub(super) retired: bool,
+    pub(super) regeneration: Option<oteryn_gameplay_progression::regeneration::WornRegeneration>,
+    pub(super) started_at_ms: u64,
+    pub(super) deadline_ms: Option<u64>,
     pub(super) at_ms: u64,
     pub(super) pending: Option<(TimedRequest, u64)>,
+    pub(super) pending_until_ms: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl SessionClock {
@@ -208,7 +215,7 @@ impl SessionClock {
                 if committed {
                     lane.at_ms = *at;
                 }
-                lane.pending = None;
+                lane.clear_pending();
             }
         }
     }
@@ -339,7 +346,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return refusal(TimedDisposition::Rejected);
             }
             if let Some(npc) = intent.npc {
-                let visible = runtime.visible_entities();
+                let visible = runtime.visible_players_and_npcs();
                 let Some(speaker) = visible.players.iter().find(|p| p.actor == actor) else {
                     return refusal(TimedDisposition::Rejected);
                 };
@@ -359,7 +366,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.active_generation?.native_gameplay()?
         };
         {
-            let now = u64::try_from(self.clock_origin.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let now = super::timed_item_clock::clock_ms(self);
             let mut clocks = self.states.timed_items.sessions.lock().await;
             let clock = clocks.entry(command.game_session_id).or_default();
             let Some(slot) = clock
@@ -394,6 +401,10 @@ struct FencedTimedStore<'a, 'b, 'f, 's> {
 
 trait TimedCommandStore {
     async fn backpack(&self) -> Result<Option<CharacterBackpack>, ItemTransferError>;
+    async fn nested_definition(&self, _item: [u8; 16]) -> Option<TypedDefinitionRef> {
+        None
+    }
+
     async fn equipment(&self) -> Option<EquipmentSnapshot>;
     async fn revision(&self, item: [u8; 16]) -> Result<Option<u64>, TimedWriteError>;
     async fn commit(&self, request: TimedRequest) -> Result<TimedItemResult, TimedWriteError>;
@@ -405,6 +416,25 @@ impl TimedCommandStore for FencedTimedStore<'_, '_, '_, '_> {
             .root
             .read_character_backpack(self.owner.character, self.fence.character_id)
             .await
+    }
+
+    async fn nested_definition(&self, item: [u8; 16]) -> Option<TypedDefinitionRef> {
+        let inventory = self
+            .owner
+            .root
+            .read_item_use_inventory(
+                self.owner.character,
+                self.owner.holder,
+                self.fence.item_fence(),
+            )
+            .await
+            .ok()?;
+        inventory
+            .nested
+            .into_iter()
+            .map(|(_, entry)| entry.item)
+            .find(|entry| entry.item_instance_id == item)
+            .map(|entry| entry.definition)
     }
 
     async fn equipment(&self) -> Option<EquipmentSnapshot> {
@@ -477,6 +507,10 @@ impl AdmittedTimedCommand<'_> {
                         .map(|entry| entry.definition.clone())
                 })
             });
+        let definition = match definition {
+            None if intent.action == TimedAction::Use => store.nested_definition(item).await,
+            _ => definition,
+        };
         let Some(definition) = definition else {
             return refusal(TimedDisposition::Rejected);
         };
@@ -590,7 +624,7 @@ impl AdmittedTimedCommand<'_> {
         {
             // Retain the elapsed debit before issuing: an ambiguous commit must replay
             // this exact request before any later owner tick can consume its interval.
-            lane.pending = Some((request.clone(), now));
+            lane.begin_pending(request.clone(), now, now);
         }
         match store.commit(request).await {
             Ok(result) => {
@@ -601,14 +635,15 @@ impl AdmittedTimedCommand<'_> {
                     return None;
                 }
                 if is_use
-                    && let Some(clock) = clocks
-                        .get_mut(&command.game_session_id)
-                        .and_then(|clock| clock.items.get_mut(&item))
+                    && let Some(clock) = clocks.get_mut(&command.game_session_id)
+                    && let Some(lane) = clock.items.get_mut(&item)
                 {
                     if result.disposition == TimedDisposition::Ok {
-                        clock.at_ms = now;
+                        lane.at_ms = now;
+                        lane.retired |= result.retired;
+                        clock.refresh_equipment |= result.retired;
                     }
-                    clock.pending = None;
+                    lane.clear_pending();
                 }
                 encode_timed_item_result_with_refusal_revision(result).ok()
             }
@@ -625,7 +660,7 @@ impl AdmittedTimedCommand<'_> {
                         .get_mut(&command.game_session_id)
                         .and_then(|clock| clock.items.get_mut(&item))
                 {
-                    clock.pending = None;
+                    clock.clear_pending();
                 }
                 refusal(
                     if matches!(error, TimedWriteError::RevisionMismatch { .. }) {
@@ -711,6 +746,7 @@ mod pending_use_settlement_tests {
             ItemClock {
                 at_ms: 17,
                 pending: Some((request(transaction, binding, item)?, 41)),
+                ..Default::default()
             },
         );
 

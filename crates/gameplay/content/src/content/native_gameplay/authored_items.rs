@@ -205,10 +205,11 @@ mod tests {
                 (record["production_binding"]["source_key"] == SOURCE).then_some(index)
             })
             .collect::<Vec<_>>();
+        // q115 train 2 adds 44525, 44527, 44528 and 54610 to 50335-50338.
         assert_eq!(
             indexes.len(),
-            4,
-            "four explicitly declared first-party constructors"
+            8,
+            "eight explicitly declared first-party constructors"
         );
         let mut supplied = input();
         supplied.item_profiles = Some(pinned(raw));

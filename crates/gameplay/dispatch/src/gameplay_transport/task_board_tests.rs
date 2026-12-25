@@ -2,7 +2,7 @@
 use super::*;
 use crate::durability::task_board::{TaskBoardRefusal, TaskBoardView};
 use oteryn_gameplay_quests::quest::task_board::full as rules;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn committed() -> TaskBoardCommit {
     TaskBoardCommit {
@@ -24,6 +24,68 @@ fn committed() -> TaskBoardCommit {
         transition: None,
         replayed: false,
     }
+}
+
+#[test]
+fn weekly_master_candidates_match_the_global_source_set() -> Result<(), Box<dyn std::error::Error>>
+{
+    let world = oteryn_protocol_oteryn::WorldId::decode(&[
+        1, 0, 0, 0, 0, 1, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 42,
+    ])
+    .map_err(|error| format!("{error:?}"))?;
+    let (controller, _) =
+        crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);
+    let native = controller
+        .active()
+        .and_then(|generation| generation.native_gameplay())
+        .ok_or("active native gameplay")?;
+    let catalogue = crate::durability::task_board::TaskBoardCatalogue::try_from(native)?;
+    let expected: BTreeSet<_> = include_str!(
+        "../../../../../apps/game-server/src/qualification/client_phases/p04_master_creature_oracle.txt"
+    )
+    .lines()
+    .filter(|line| !line.starts_with('#'))
+    .collect();
+    let context = rules::TaskBoardContext {
+        level: 400,
+        has_vocation: true,
+        now_unix_seconds: 1_800_000_000,
+        period: 42,
+        reset_day: Some(42),
+        creatures: &catalogue.creatures,
+        reroll_tokens: 0,
+    };
+    let count = u32::try_from(expected.len())?;
+    assert!(count > 0);
+    let mut observed = BTreeSet::new();
+    for first_index in 0..count {
+        let mut data = rules::TaskBoardData::default();
+        let mut first_width = None;
+        rules::apply_action(
+            &mut data,
+            &mut rules::TaskBoardBalances::default(),
+            &rules::TaskBoardAction::StartWeekly { difficulty: 3 },
+            &context,
+            &mut |width| {
+                if first_width.is_some() {
+                    0
+                } else {
+                    first_width = Some(width);
+                    first_index
+                }
+            },
+        )
+        .map_err(|error| format!("Master draw {first_index}: {error:?}"))?;
+        assert_eq!(first_width, Some(count));
+        let board = data.weekly.ok_or("started Master board")?;
+        let first = board.kills.into_iter().next().ok_or("first kill task")?;
+        observed.insert(first.race);
+    }
+    let actual: BTreeSet<_> = observed.iter().map(String::as_str).collect();
+    assert!(actual.contains("oteryn:creature.cliff_strider"));
+    assert!(!actual.contains("oteryn:creature.moonspawn_juggernaut"));
+    assert_eq!(actual, expected);
+    Ok(())
 }
 
 #[test]
@@ -145,6 +207,21 @@ fn full_actions_preserve_legacy_reply_and_retire_fixed_task_mutations() {
     let mut invalid = query;
     invalid.push(0);
     assert!(decode_action(&invalid).is_none());
+}
+
+#[test]
+fn retired_talisman_purchase_preserves_historical_receipt_binding() -> Result<(), Box<dyn std::error::Error>> {
+    let payload = wire::full::encode_request(&wire::full::Request {
+        action: 17,
+        selection: 0,
+        race: String::new(),
+    })
+    .map_err(|error| format!("{error:?}"))?;
+    let (action, legacy) = decode_action(&payload).ok_or("decoded action")?;
+    assert!(!legacy);
+    assert_eq!(action, TaskBoardAction::RetiredTalismanPurchase);
+    assert_eq!(serde_json::to_string(&action)?, r#""BuyTalisman""#);
+    Ok(())
 }
 
 #[test]

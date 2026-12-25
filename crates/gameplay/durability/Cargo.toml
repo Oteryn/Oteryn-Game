@@ -46,7 +46,7 @@ serde_jcs = "=0.4.0"
 serde_json = { workspace = true, features = ["raw_value"] }
 sha2.workspace = true
 sqlx.workspace = true
-tokio = { workspace = true, features = ["signal"] }
+tokio = { workspace = true, features = ["macros", "signal"] }
 
 [dev-dependencies]
 oteryn-gameplay-entities = { version = "=0.1.0", path = "../entities", features = ["test-support"] }

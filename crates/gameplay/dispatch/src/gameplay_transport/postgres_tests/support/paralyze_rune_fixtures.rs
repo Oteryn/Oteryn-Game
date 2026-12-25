@@ -163,7 +163,10 @@ pub(super) async fn prepare_target_state(
     let now = owner.owner_now();
     let mut runtime = owner.runtime.lock().await;
     let actor = target(&runtime, victim)?;
-    if case == Case::ParalyzePlayer {
+    if matches!(
+        case,
+        Case::ParalyzePlayer | Case::ParalyzeEquippedPlayer { .. }
+    ) {
         let mut states = owner.states.spell_states.lock().await;
         let session = GameSessionId::decode(&id(110)).map_err(debug)?;
         let state = states
@@ -192,15 +195,33 @@ pub(super) async fn prepare_target_state(
             .map_err(debug)?;
     }
     drop(runtime);
-    if case == Case::ParalyzePlayer {
+    if matches!(
+        case,
+        Case::ParalyzePlayer | Case::ParalyzeEquippedPlayer { .. }
+    ) {
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
             .bind(id(101).as_slice()).execute(&harness.pool).await?;
     }
-    // Open PvP permits the independently admitted player target, without war membership.
+    if matches!(case, Case::ParalyzeEquippedPlayer { .. }) {
+        let mut tx = harness.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item','oteryn:item.tibia.i3350','definition-r1',1,1,encode($1,'hex')::uuid)")
+            .bind(id(112).as_slice()).bind(id(42).as_slice()).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,6,encode($3,'hex')::uuid,encode($3,'hex')::uuid)")
+            .bind(id(101).as_slice()).bind(id(42).as_slice()).bind(id(112).as_slice()).execute(&mut *tx).await?;
+        tx.commit().await?;
+    }
+    let world_type: i16 = if matches!(case, Case::ParalyzeEquippedPlayer { open_pvp: false }) {
+        1
+    } else {
+        2
+    };
     sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,'policy-1')")
         .bind(id(42).as_slice()).execute(&harness.pool).await?;
-    sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,'policy-1',2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'paralyze-fixture')")
-        .bind(id(42).as_slice()).execute(&harness.pool).await?;
+    sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,'policy-1',$2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'paralyze-fixture')")
+        .bind(id(42).as_slice()).bind(world_type).execute(&harness.pool).await?;
     Ok(())
 }
 
@@ -239,7 +260,10 @@ pub(super) async fn assert_paralyzed(
 ) -> TestResult {
     let runtime = owner.runtime.lock().await;
     let actor = target(&runtime, victim)?;
-    if case == Case::ParalyzePlayer {
+    if matches!(
+        case,
+        Case::ParalyzePlayer | Case::ParalyzeEquippedPlayer { .. }
+    ) {
         let states = owner.states.spell_states.lock().await;
         let state = states
             .get(

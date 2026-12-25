@@ -1,27 +1,26 @@
 //! ITEM-USE-1c (ITEM-USE-0 §5, §6): the Channel owner's use of food and potions from the main
-//! backpack tree. PREPARE checks the requirements, the gate (one use in flight, `ITEMUSE0-RL-01`, the
-//! cooldowns) and `FULL` in the owner lane and starts the cooldown; then the one-item DUR-03
-//! transaction commits, and only a known commit applies the effect.
+//! backpack tree or from equipment through a definition hotkey. PREPARE checks the requirements,
+//! the gate (one use in flight, `ITEMUSE0-RL-01`, the cooldowns) and `FULL` in the owner lane
+//! and starts the cooldown. Only a known commit of the one-item DUR-03 transaction applies the effect.
 
 mod arbaziloth_rod;
 #[path = "drome_cube_use.rs"]
 pub(super) mod drome_cube;
-
+pub(super) mod from_memory;
 #[path = "item_use_gourmet.rs"]
 pub(super) mod gourmet;
 mod rotten_essence;
 mod soul_war_source;
-
 #[path = "item_use_temple_scroll.rs"]
 pub(super) mod temple_scroll;
 
 use std::future::Future;
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
 use std::time::Duration;
 
+use oteryn_gameplay_items::concoctions::Concoction;
 use oteryn_gameplay_items::hotkey_search::HotkeyRefusal;
-
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
@@ -41,8 +40,8 @@ use crate::content::{
 use crate::durability::character_authority::SERVER_BUILD_ID;
 use crate::durability::consume_transform::ConsumeTransformFences;
 use crate::durability::item_mint::TypedDefinitionRef;
-use crate::durability::item_transfer::BackpackEntry;
-use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::item_transfer::{BackpackEntry, CurrentCharacterItemFence, InventoryItem};
+use crate::durability::item_use::concoction::stamina_extension_after;
 use crate::durability::item_use::fluid::{
     ItemFluidChange, ItemFluidOutcome, ItemFluidRequest, ItemFluidSplash,
 };
@@ -121,8 +120,16 @@ struct ItemUseGate {
     /// The last decided CommandId and its result: a replay of it returns that result.
     last: Option<(u64, UseDisposition)>,
     last_utterance: Option<oteryn_protocol_oteryn::world_object::PotionUtterance>,
+    /// The CommandId of the last item move that memory answered.
+    last_move: Option<u64>,
+    /// The CommandId of the last Quick Loot, and its result when memory answered it.
+    last_quick_loot: Option<(u64, Option<Vec<u8>>)>,
+    /// The owner-clock times of the moves that memory answered in the last second.
+    moves_ms: Vec<u64>,
     /// W09: retain a Cube PREPARE across cancellation/unknown COMMIT, never re-plan it.
     cube_pending: Option<Box<drome_cube::PendingCubeUse>>,
+    /// Keep the exact stamina and custody plan until the transaction has a known outcome.
+    stamina_pending: Option<Box<RetainedStaminaExtension>>,
     recovered_drink: Option<(u64, TypedDefinitionRef, DrinkEffect)>,
     source_pending: Option<Box<soul_war_source::PendingSourceUse>>,
     source_last: Option<(u64, [u8; 32], UseDisposition)>,
@@ -167,7 +174,10 @@ impl ItemUseGate {
                 return Err(UseDisposition::Rejected);
             }
             // The concoction cooldown is durable. Scrolls have no cooldown of their own.
-            ItemUseKind::Concoction | ItemUseKind::PromotionScroll | ItemUseKind::TempleScroll => {
+            ItemUseKind::Concoction
+            | ItemUseKind::StaminaExtension { .. }
+            | ItemUseKind::PromotionScroll
+            | ItemUseKind::TempleScroll => {
                 self.in_flight_since_ms = Some(now_ms);
                 return Ok(());
             }
@@ -177,7 +187,9 @@ impl ItemUseGate {
             | ItemUseKind::ProficiencyCatalyst
             | ItemUseKind::ProficiencyOrb
             | ItemUseKind::RottenEssence
-            | ItemUseKind::SoulWarSourceUse { .. } => {
+            | ItemUseKind::SoulWarSourceUse { .. }
+            // The cooldowns of a rune are the ones of its spell.
+            | ItemUseKind::RuneCharge => {
                 return Err(UseDisposition::Rejected);
             }
         };
@@ -304,6 +316,30 @@ impl ItemUseGates {
         gate.settle(1, UseDisposition::Committed, &[]);
         Some(())
     }
+    pub(super) fn stamina_extension_pending(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> bool {
+        self.0
+            .iter()
+            .any(|(a, s, gate)| *a == actor && *s == session && gate.stamina_pending.is_some())
+    }
+
+    /// A use that memory answered and that spends nothing: a repeat of it is answered the same.
+    pub(super) fn used(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command: u64,
+    ) {
+        if let Some(gate) = self.gate(runtime, actor, session) {
+            gate.last = Some((command, UseDisposition::Committed));
+            gate.last_utterance = None;
+        }
+    }
+
     pub(super) fn settle_recovered_promotion_scroll(
         &mut self,
         actor: ExactActorRef,
@@ -347,6 +383,8 @@ impl ItemUseGates {
                 *session = destination;
                 gate.last = None;
                 gate.last_utterance = None;
+                gate.last_move = None;
+                gate.last_quick_loot = None;
                 gate.essence_last = None;
                 gate.source_last = None;
                 gate.arbaziloth_rod_last = None;
@@ -425,8 +463,35 @@ pub(super) fn hireling_refusal(
 /// What a known commit applies.
 #[derive(Clone)]
 pub(super) enum Effect {
-    Food(u16),
-    Potion(Vec<ReferencePotionRestore>),
+    Food {
+        seconds: u16,
+        speech: Option<&'static str>,
+    },
+    Potion {
+        restores: Vec<ReferencePotionRestore>,
+        percent: u64,
+    },
+}
+
+/// Crystal 201189f8, data/scripts/actions/items/foods.lua:101,127-133,144-154.
+/// These actions use the donor's food units (12 seconds each) and eat speech.
+fn crystal_food(definition: &TypedDefinitionRef) -> Option<Effect> {
+    if definition.family != "Item" || definition.revision_ref != "definition-r1" {
+        return None;
+    }
+    let units = match definition.production_key.as_str() {
+        "oteryn:item.tibia.i15795" => 0,
+        "oteryn:item.tibia.i48255" | "oteryn:item.tibia.i48508" => 125,
+        "oteryn:item.tibia.i48256" => 605,
+        "oteryn:item.tibia.i48273" => 185,
+        "oteryn:item.tibia.i48509" | "oteryn:item.tibia.i48511" => 120,
+        "oteryn:item.tibia.i48544" => 124,
+        _ => return None,
+    };
+    Some(Effect::Food {
+        seconds: units * 12,
+        speech: Some(if units == 0 { "Phew!" } else { "Yum." }),
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -441,6 +506,12 @@ enum DrinkCondition {
     Poison { dawnport: bool },
 }
 
+#[derive(Debug, Clone)]
+struct RetainedStaminaExtension {
+    request: ItemUseRequest,
+    wire: Vec<u8>,
+}
+
 pub(super) struct RetainedConsumable {
     pub(super) fence: CurrentCharacterItemFence,
     pub(super) receipt: ConsumableReceipt,
@@ -450,7 +521,7 @@ pub(super) enum ConsumableReceipt {
     Fluid(ItemFluidRequest, Option<DrinkEffect>),
     WealthDuplex(ItemUseRequest),
     KooldownAid,
-    ItemUse(ItemUseRequest, Option<Effect>),
+    ItemUse(ItemUseRequest, Option<Effect>, bool),
     ConditionPotion,
     RottenEssence(
         crate::durability::character_progression::CurrentCharacterGameplayFence,
@@ -478,6 +549,35 @@ impl From<Result<bool, ItemUseError>> for ConsumableSettlement {
 enum UseSource {
     Handle(ItemKey),
     Definition(NonZeroU32),
+}
+
+fn stamina_handle_binding(handle: NonZeroU64) -> [u8; 32] {
+    Sha256::new()
+        .chain_update(b"oteryn:stamina-extension-use:v1")
+        .chain_update([2])
+        .chain_update(handle.get().to_be_bytes())
+        .finalize()
+        .into()
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static LOSE_STAMINA_ACK: std::cell::Cell<bool>;
+}
+
+impl UseSource {
+    fn stamina_wire_binding(&self) -> Option<[u8; 32]> {
+        let hash = Sha256::new().chain_update(b"oteryn:stamina-extension-use:v1");
+        Some(
+            match self {
+                Self::Handle(ItemKey::Instance(id)) => hash.chain_update([0]).chain_update(id),
+                Self::Definition(id) => hash.chain_update([1]).chain_update(id.get().to_be_bytes()),
+                Self::Handle(_) => return None,
+            }
+            .finalize()
+            .into(),
+        )
+    }
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -575,7 +675,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
         let _condition_permit = if matches!(
             receipt,
-            ConsumableReceipt::ConditionPotion | ConsumableReceipt::ItemUse(_, Some(_))
+            ConsumableReceipt::ConditionPotion | ConsumableReceipt::ItemUse(_, Some(_), _)
         ) {
             Some(self.optional_spell_lane_permit().await?)
         } else {
@@ -590,14 +690,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .is_some()
                     || input.already_held()
             }
-            ConsumableReceipt::ItemUse(request, _) => self
+            ConsumableReceipt::ItemUse(request, _, equipped) => self
                 .root
-                .read_item_use_receipt(self.character, fence, request.clone())
+                .read_item_use_receipt_from(self.character, fence, request.clone(), *equipped)
                 .await
                 .ok()?,
             ConsumableReceipt::ConditionPotion => self
                 .root
-                .replay_or_fence(
+                .replay_settled_use(
                     crate::durability::command_replay::ReceiptKey {
                         command: reference,
                         command_type: oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
@@ -657,7 +757,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .gate(&runtime, actor, command.game_session_id)
         {
             match receipt {
-                ConsumableReceipt::ItemUse(request, _) => {
+                ConsumableReceipt::ItemUse(request, _, _) => {
                     gate.settle_consumable(
                         command.command_id,
                         disposition,
@@ -707,6 +807,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !runtime
             .player_control_facts(actor, session)
             .is_ok_and(|facts| facts.control_loss.is_none())
+            || runtime.spell_batch_pending(actor)
         {
             return;
         }
@@ -748,7 +849,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 actor,
                 session,
                 command.command_id,
-                &Effect::Potion(vec![restore]),
+                (
+                    &Effect::Potion {
+                        restores: vec![restore],
+                        percent: 100,
+                    },
+                    false,
+                ),
                 self.owner_ms(),
             );
         }
@@ -787,7 +894,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         item: ItemKey,
     ) -> UseOutcome {
-        self.use_carried_item(actor, command, UseSource::Handle(item))
+        self.use_carried_item(actor, command, UseSource::Handle(item), None)
             .await
     }
 
@@ -798,7 +905,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         definition: NonZeroU32,
     ) -> UseOutcome {
-        self.use_carried_item(actor, command, UseSource::Definition(definition))
+        self.use_carried_item(actor, command, UseSource::Definition(definition), None)
             .await
     }
 
@@ -826,15 +933,162 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         })
     }
 
+    pub(super) async fn complete_carried_use(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        item: ItemKey,
+        handle: Option<NonZeroU64>,
+    ) -> Option<UseOutcome> {
+        if let Some(outcome) = self.use_coin(actor, command, item, false).await {
+            return outcome;
+        }
+        if let Some(outcome) = self.use_reward_bag(actor, command, item).await {
+            return outcome;
+        }
+        if let Some(outcome) = self.use_lottery_ticket(actor, command, item).await {
+            return outcome;
+        }
+        if let Some(outcome) = self.try_moonsnow_fiddle(actor, command, item).await {
+            return Some(outcome);
+        }
+        if let Some(outcome) = self.use_converter_item(actor, command, item).await {
+            return outcome;
+        }
+        if let Some(outcome) = self.use_timed_item(actor, command, item).await {
+            return outcome;
+        }
+        Some(
+            self.use_carried_item(actor, command, UseSource::Handle(item), handle)
+                .await,
+        )
+    }
+
+    pub(super) async fn replay_stamina_handle(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        handle: NonZeroU64,
+    ) -> Result<Option<UseOutcome>, ()> {
+        let Some(fence) = command.item_fence else {
+            return Ok(None);
+        };
+        if fence.game_session_id != command.game_session_id {
+            return Ok(None);
+        }
+        let binding = stamina_handle_binding(handle);
+        let _permit = self.spell_lane_permit().await.map_err(|_| ())?;
+        let pending = {
+            let runtime = self.runtime.lock().await;
+            let mut states = self.states.spell_states.lock().await;
+            states
+                .item_uses
+                .gate(&runtime, actor, command.game_session_id)
+                .and_then(|gate| gate.stamina_pending.as_deref())
+                .filter(|pending| pending.request.command_id == command.command_id)
+                .cloned()
+        };
+        let disposition = if let Some(pending) = pending {
+            if matches!(pending.request.kind, ItemUseKind::StaminaExtension { wire_binding, .. } if wire_binding == binding)
+            {
+                self.finish_stamina_extension(actor, fence, pending)
+                    .await
+                    .map_err(|_| ())?
+            } else {
+                UseDisposition::Rejected
+            }
+        } else {
+            match self
+                .root
+                .replay_stamina_extension(
+                    self.character,
+                    self.holder,
+                    fence,
+                    command.command_id,
+                    binding,
+                )
+                .await
+            {
+                Ok(true) => UseDisposition::Committed,
+                Ok(false) => return Ok(None),
+                Err(ItemUseError::Unavailable(_)) => return Err(()),
+                Err(_) => UseDisposition::Rejected,
+            }
+        };
+        Ok(Some(UseOutcome {
+            disposition,
+            ..UseOutcome::rejected()
+        }))
+    }
+
+    // The Channel item-use gate is deliberately closed under named House custody.
+    // Use the House inventory proof solely to recognize the Stone's refusal.
+    async fn is_house_stone(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        fence: CurrentCharacterItemFence,
+        source: &UseSource,
+    ) -> bool {
+        use crate::durability::quest_state::adventurers_stone::STONE_KEY;
+        let (item, definition) = {
+            let runtime = self.runtime.lock().await;
+            if runtime.house_player_control_facts(actor, session).is_err() {
+                return false;
+            }
+            match source {
+                UseSource::Handle(ItemKey::Instance(item)) => (Some(*item), None),
+                UseSource::Definition(reference) => {
+                    let Some((STONE_KEY, revision)) =
+                        super::item_ref_admission::pinned_index(&runtime, self.active_generation)
+                            .and_then(|index| index.definition_at(*reference))
+                    else {
+                        return false;
+                    };
+                    (None, Some(revision))
+                }
+                UseSource::Handle(_) => return false,
+            }
+        };
+        let budget = super::AdmissionRetryBudget::for_command(self.root);
+        let Ok(inventory) = budget
+            .retry_command_guard(async || {
+                self.root
+                    .read_house_carried_inventory(
+                        self.character,
+                        self.holder,
+                        fence,
+                        *self.channel_id.as_bytes(),
+                    )
+                    .await
+            })
+            .await
+        else {
+            return false;
+        };
+        inventory
+            .backpack
+            .iter()
+            .flat_map(|bag| &bag.entries)
+            .chain(inventory.nested.iter().map(|(_, entry)| entry))
+            .any(|entry| {
+                let carried = &entry.item;
+                carried.definition.production_key == STONE_KEY
+                    && item.is_none_or(|item| item == carried.item_instance_id)
+                    && definition.is_none_or(|revision| revision == carried.definition.revision_ref)
+            })
+    }
+
     async fn use_carried_item(
         &self,
         actor: ExactActorRef,
         command: UseCommand,
         source: UseSource,
+        handle: Option<NonZeroU64>,
     ) -> UseOutcome {
         let mut potion_utterance = None;
         let disposition = match self
-            .item_use(actor, command, source, &mut potion_utterance)
+            .item_use(actor, command, source, handle, &mut potion_utterance)
             .await
         {
             Ok(disposition) | Err(disposition) => disposition,
@@ -855,11 +1109,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         command: UseCommand,
         source: UseSource,
+        handle: Option<NonZeroU64>,
         utterance: &mut Option<oteryn_protocol_oteryn::world_object::PotionUtterance>,
     ) -> Result<UseDisposition, UseDisposition> {
         use oteryn_protocol_oteryn::world_object::PotionUtterance;
         let fence = command.item_fence.ok_or(UseDisposition::Rejected)?;
         let session = command.game_session_id;
+        if fence.game_session_id != session {
+            return Err(UseDisposition::Rejected);
+        }
         if !super::hireling::resolve_pending_lamp(self, actor, session).await {
             return Err(UseDisposition::Rejected);
         }
@@ -955,14 +1213,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Some(result) = gourmet::use_gourmet(self, actor, command, &source).await {
             return result;
         }
+        if matches!(
+            fence.runtime_scope,
+            crate::foundation::RuntimeScopeRefV1::Instance { .. }
+        ) && self.is_house_stone(actor, session, fence, &source).await
+        {
+            return Err(self.refuse_stone(session));
+        }
         // Lock order (SPELL-LOCK-2 §1.2): the lane before any Channel guard, held through the
         // item commit and its effect, so no spell stages or commits a successor of this actor's
         // state meanwhile. `None` is retryable with no side effect while the lane is fenced.
-        let mut permit = self
+        let permit = self
             .optional_spell_lane_permit()
             .await
             .ok_or(UseDisposition::Rejected)?;
-        {
+        let wire_binding = handle
+            .map(stamina_handle_binding)
+            .or_else(|| source.stamina_wire_binding());
+        let pending = {
             let runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
             // A pending spell commit or a durable spell reserving this actor's
@@ -974,6 +1242,46 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return Err(UseDisposition::Rejected);
             }
+            states
+                .item_uses
+                .gate(&runtime, actor, session)
+                .ok_or(UseDisposition::Rejected)?
+                .stamina_pending
+                .clone()
+        };
+        if let Some(pending) = pending {
+            let same_command = pending.request.command_id == command.command_id;
+            if same_command
+                && !matches!(pending.request.kind,
+                ItemUseKind::StaminaExtension { wire_binding: expected, .. } if wire_binding == Some(expected))
+            {
+                return Err(UseDisposition::Rejected);
+            }
+            let result = self
+                .finish_stamina_extension(actor, fence, *pending)
+                .await?;
+            if same_command {
+                return Ok(result);
+            }
+        }
+        if let Some(binding) = wire_binding
+            && self
+                .root
+                .replay_stamina_extension(
+                    self.character,
+                    self.holder,
+                    fence,
+                    command.command_id,
+                    binding,
+                )
+                .await
+                .map_err(|_| UseDisposition::Rejected)?
+        {
+            return Ok(UseDisposition::Committed);
+        }
+        {
+            let runtime = self.runtime.lock().await;
+            let mut states = self.states.spell_states.lock().await;
             let gate = states
                 .item_uses
                 .gate(&runtime, actor, session)
@@ -1046,16 +1354,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        // A busy holder is waited out without the Channel spell lane; the lane
+        // is retaken and this actor requalified before the read is retried.
+        let mut lane = Some(permit);
         let inventory = self
-            .root
-            .read_item_use_inventory(self.character, self.holder, fence)
+            .read_use_inventory(fence, async |retake| {
+                if !retake {
+                    lane = None;
+                    return true;
+                }
+                lane = self.optional_spell_lane_permit().await;
+                if lane.is_none() {
+                    return false;
+                }
+                let runtime = self.runtime.lock().await;
+                let states = self.states.spell_states.lock().await;
+                !states.is_dead(actor) && states.spell_idle(&runtime, actor, session)
+            })
             .await
             .map_err(|_| {
                 super::command_write::record_read_failed();
                 UseDisposition::Rejected
             })?;
-        let source = match source {
-            UseSource::Handle(ItemKey::Instance(id)) => id,
+        let mut permit = lane.ok_or(UseDisposition::Rejected)?;
+        let (source, equipped) = match source {
+            UseSource::Handle(ItemKey::Instance(id)) => (id, false),
             UseSource::Handle(_) => return Err(UseDisposition::NothingToUse),
             UseSource::Definition(wanted) => {
                 let runtime = self.runtime.lock().await;
@@ -1076,7 +1399,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     revision_ref: revision.to_owned(),
                 };
                 inventory
-                    .first_unreserved(&definition, &gate.unspendable)
+                    .first_use_source(&definition, &gate.unspendable)
+                    .map(|(item, equipped)| (item.item_instance_id, equipped))
                     .map_err(|refusal| match refusal {
                         HotkeyRefusal::NothingFound | HotkeyRefusal::EquipmentSource => {
                             UseDisposition::NothingToUse
@@ -1089,6 +1413,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(UseDisposition::Rejected);
         }
         if let Some(mut request) = crystal_request {
+            if equipped {
+                return Err(UseDisposition::NothingToUse);
+            }
             request.source = source;
             self.mark_use_receipt(
                 command,
@@ -1117,27 +1444,111 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.record_crystal_outcome(command, disposition);
             return Ok(disposition);
         }
-        let backpack = inventory
+        let entry = inventory
             .backpack
-            .as_ref()
-            .ok_or(UseDisposition::StaleState)?;
-        let entry = backpack
-            .entries
             .iter()
+            .flat_map(|bag| &bag.entries)
             .chain(inventory.nested.iter().map(|(_, entry)| entry))
-            .find(|entry| entry.item.item_instance_id == source)
-            .ok_or(UseDisposition::StaleState)?;
-        if entry.item.definition.production_key
+            .find(|entry| entry.item.item_instance_id == source);
+        let item = if equipped {
+            inventory
+                .equipment
+                .iter()
+                .find(|item| item.item_instance_id == source)
+        } else {
+            entry.map(|entry| &entry.item)
+        }
+        .ok_or(UseDisposition::StaleState)?;
+        if item.definition.production_key
+            == crate::durability::quest_state::adventurers_stone::STONE_KEY
+        {
+            // Travel re-proves a carried Stone, as the Temple Scroll does.
+            entry.ok_or(UseDisposition::NothingToUse)?;
+            return self
+                .use_adventurers_stone(actor, command, fence, source)
+                .await;
+        }
+        if item.definition.production_key
             == crate::durability::item_use::temple_scroll::TEMPLE_SCROLL_KEY
         {
+            let entry = entry.ok_or(UseDisposition::NothingToUse)?;
             return self
                 .use_temple_scroll(actor, command, fence, &inventory, entry)
                 .await;
         }
-        let record = record(native, &entry.item.definition);
+        if let Some(rule) = super::quest_callbacks::temporary_portal::CARRIED_PORTALS
+            .iter()
+            .find(|rule| rule.item == item.definition.production_key)
+        {
+            // A quest portal opens only from a carried item, as on the incoming port.
+            entry.ok_or(UseDisposition::NothingToUse)?;
+            let runtime = self.runtime.lock().await;
+            let mut states = self.states.spell_states.lock().await;
+            runtime
+                .owner_fence()
+                .map_err(|_| UseDisposition::Rejected)?;
+            let lease = runtime
+                .bound_attacker_lease(actor, session)
+                .map_err(|_| UseDisposition::Rejected)?;
+            if fence.game_session_id != session
+                || fence.runtime_scope != actor.runtime_scope()
+                || !matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. })
+                || fence.scope_ownership_generation != actor.scope_generation()
+                || lease.character_id().as_bytes() != fence.character_id.as_bytes()
+                || !lease.accepts_generation(fence.character_lease_generation)
+                || !states.current_cooldown_transport(
+                    actor,
+                    session,
+                    fence.connection_generation.get(),
+                )
+                || states.is_dead(actor)
+                || !states.spell_idle(&runtime, actor, session)
+                || !self.states.player_trades.physical(session, Some(source))
+            {
+                return Err(UseDisposition::Rejected);
+            }
+            let at = runtime
+                .read_actor_position(actor)
+                .map_err(|_| UseDisposition::Rejected)?;
+            let index = super::item_ref_admission::pinned_index(&runtime, self.active_generation)
+                .ok_or(UseDisposition::Rejected)?;
+            let definition = &item.definition;
+            if index
+                .definition_ref(
+                    &definition.family,
+                    &definition.production_key,
+                    &definition.revision_ref,
+                )
+                .is_none()
+            {
+                return Err(UseDisposition::Rejected);
+            }
+            let gate = states
+                .item_uses
+                .gate(&runtime, actor, session)
+                .ok_or(UseDisposition::Rejected)?;
+            if let Some((id, result)) = gate.last
+                && id == command.command_id
+            {
+                return Ok(result);
+            }
+            if gate.in_flight_since_ms.is_some() || gate.unspendable.contains(&source) {
+                return Err(UseDisposition::Rejected);
+            }
+            let disposition = rule.open(self, index, session, at.position());
+            gate.settle(command.command_id, disposition, &[]);
+            if disposition == UseDisposition::Committed {
+                states.owner_wake.notify_one();
+            }
+            return Ok(disposition);
+        }
+        if let Some(result) = self.carried_portal(actor, command, source, item).await {
+            return result;
+        }
+        let record = record(native, &item.definition);
         if let Some(potion) =
             oteryn_gameplay_progression::condition_potions::PotionCondition::from_key(
-                &entry.item.definition.production_key,
+                &item.definition.production_key,
             )
         {
             let result = self
@@ -1148,7 +1559,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     fence,
                     native,
                     &inventory,
-                    entry,
+                    item,
+                    equipped,
                     record.ok_or(UseDisposition::NothingToUse)?,
                     potion,
                 )
@@ -1158,47 +1570,84 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             return result;
         }
-        if let Some(record) = record
+        let sourced_food = crystal_food(&item.definition);
+        if sourced_food.is_none()
+            && let Some(record) = record
             && let ReferenceItemField::Known(_) = &record.semantics.fluid
         {
+            if equipped {
+                return Err(UseDisposition::NothingToUse);
+            }
             let change = ItemFluidChange {
                 item_instance_id: source,
-                definition: entry.item.definition.clone(),
+                definition: item.definition.clone(),
                 fluid_before: inventory.fluids.get(&source).copied().unwrap_or(0),
                 fluid_after: 0,
             };
             return self.drink(permit, actor, &command, fence, change).await;
         }
-        let (kind, effect, flask) = match record.map(|record| &record.semantics.consumption) {
+        let consumption = record.map(|record| &record.semantics.consumption);
+        let concoction = (item.definition.family == "Item")
+            .then(|| Concoction::from_production_key(&item.definition.production_key))
+            .flatten();
+        let (kind, mut effect, flask) = match (sourced_food, consumption) {
+            _ if concoction == Some(Concoction::StaminaExtension) => {
+                let binding = wire_binding.ok_or(UseDisposition::NothingToUse)?;
+                if !self
+                    .flush_stamina_for_extension(actor, session, &permit)
+                    .await
+                {
+                    return Err(UseDisposition::Rejected);
+                }
+                let states = self.states.spell_states.lock().await;
+                let minutes_before = states
+                    .stamina_extension_before(actor, session)
+                    .ok_or(UseDisposition::StaleState)?;
+                (
+                    ItemUseKind::StaminaExtension {
+                        wire_binding: binding,
+                        minutes_before,
+                    },
+                    None,
+                    ItemUseFlaskPlan::None,
+                )
+            }
+            (Some(effect), _) => (ItemUseKind::Food, Some(effect), ItemUseFlaskPlan::None),
             _ if promotion_scroll::points(
-                &entry.item.definition.family,
-                &entry.item.definition.production_key,
+                &item.definition.family,
+                &item.definition.production_key,
             )
             .is_some() =>
             {
                 (ItemUseKind::PromotionScroll, None, ItemUseFlaskPlan::None)
             }
-            _ if entry.item.definition.production_key
+            _ if item.definition.production_key
                 == crate::durability::item_use::concoction::WEALTH_DUPLEX_KEY =>
             {
                 (ItemUseKind::Concoction, None, ItemUseFlaskPlan::None)
             }
-            None => return Err(UseDisposition::NothingToUse),
-            Some(consumption) => match consumption {
-                ReferenceItemField::Known(ReferenceItemConsumption::Food(food))
-                    if food.regeneration_seconds > 0 =>
-                {
-                    let effect = Some(Effect::Food(food.regeneration_seconds));
-                    (ItemUseKind::Food, effect, ItemUseFlaskPlan::None)
-                }
-                ReferenceItemField::Known(ReferenceItemConsumption::Potion(potion)) => {
-                    let flask = flask_plan(native, &inventory, entry, &potion.empty_flask)?;
-                    let effect = Some(Effect::Potion(potion.restores.clone()));
-                    (ItemUseKind::Potion, effect, flask)
-                }
-                _ => return Err(UseDisposition::NothingToUse),
-            },
+            (_, Some(ReferenceItemField::Known(ReferenceItemConsumption::Food(food))))
+                if food.regeneration_seconds > 0 =>
+            {
+                let effect = Some(Effect::Food {
+                    seconds: food.regeneration_seconds,
+                    speech: None,
+                });
+                (ItemUseKind::Food, effect, ItemUseFlaskPlan::None)
+            }
+            (_, Some(ReferenceItemField::Known(ReferenceItemConsumption::Potion(potion)))) => {
+                let flask = flask_plan(native, &inventory, item, &potion.empty_flask)?;
+                let effect = Some(Effect::Potion {
+                    restores: potion.restores.clone(),
+                    percent: 100,
+                });
+                (ItemUseKind::Potion, effect, flask)
+            }
+            _ => return Err(UseDisposition::NothingToUse),
         };
+        if equipped && !matches!(kind, ItemUseKind::Food | ItemUseKind::Potion) {
+            return Err(UseDisposition::NothingToUse);
+        }
         let reserved: Vec<[u8; 16]> = std::iter::once(source)
             .chain(match &flask {
                 ItemUseFlaskPlan::Stack {
@@ -1226,8 +1675,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             occurred_at_unix_ms,
             server_build_id: SERVER_BUILD_ID.to_owned(),
             source_item_instance_id: source,
-            source_definition: entry.item.definition.clone(),
-            source_quantity_before: entry.item.quantity,
+            source_definition: item.definition.clone(),
+            source_quantity_before: item.quantity,
             flask,
         };
         // PREPARE (§5): requirements before any reservation, then FULL, then the cooldown.
@@ -1245,8 +1694,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return Err(UseDisposition::RequirementNotMet);
             }
-            // FOOD-REGEN-1: eating that would reach the cap is refused; nothing is burned.
-            if let Some(Effect::Food(seconds)) = effect
+            // Crystal checks fullness only when the actor already has an active food condition.
+            if let Some(Effect::Food { seconds, .. }) = effect
                 && eat_food(&mut state.clone(), seconds, self.owner_ms()).is_err()
             {
                 return Err(UseDisposition::Full);
@@ -1257,6 +1706,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Err(UseDisposition::StaleState);
             }
             gate.start(kind, self.owner_ms())?;
+            if let ItemUseKind::StaminaExtension { .. } = kind {
+                // The lane owner retries this exact plan if COMMIT is ambiguous or cancelled.
+                gate.unspendable.push(source);
+                let pending = RetainedStaminaExtension {
+                    request,
+                    wire: original_consumable_wire(command),
+                };
+                gate.stamina_pending = Some(Box::new(pending.clone()));
+                drop(states);
+                drop(runtime);
+                return self.finish_stamina_extension(actor, fence, pending).await;
+            }
             if kind == ItemUseKind::Concoction {
                 gate.unspendable.extend_from_slice(&reserved);
             }
@@ -1279,7 +1740,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.retain_consumable(
                 command,
                 fence,
-                ConsumableReceipt::ItemUse(request.clone(), effect.clone()),
+                ConsumableReceipt::ItemUse(request.clone(), effect.clone(), equipped),
             );
         }
         let reconcile_wire = wire.clone();
@@ -1342,15 +1803,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 });
             }
-            self.root
-                .commit_item_use_with_wire(self.character, self.holder, fence, request, wire)
-                .await
-                .map(|outcome| {
-                    (
-                        UseDisposition::Committed,
-                        matches!(outcome, ItemUseOutcome::Written { .. }),
+            // A refused checkout issued nothing: the same prepared plan waits for the holder.
+            let retry = super::AdmissionRetryBudget::for_command(self.root);
+            super::item_craft::retry_item_use_holder(&retry, async || {
+                self.root
+                    .commit_item_use_from(
+                        self.character,
+                        self.holder,
+                        fence,
+                        request.clone(),
+                        wire.clone(),
+                        equipped,
                     )
-                })
+                    .await
+            })
+            .await
+            .map(|outcome| {
+                (
+                    UseDisposition::Committed,
+                    matches!(outcome, ItemUseOutcome::Written { .. }),
+                )
+            })
         };
         #[cfg(test)]
         let commit = async {
@@ -1419,6 +1892,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // original transaction, even after the source handle has retired.
             return Err(UseDisposition::Rejected);
         }
+        let vintage_bonus = known_commit
+            && kind == ItemUseKind::Potion
+            && self
+                .root
+                .vintage_potion_bonus(self.world_id)
+                .await
+                .unwrap_or(false);
+        if known_commit
+            && let Some(Effect::Potion { percent, .. }) = &mut effect
+            && self
+                .root
+                .colours_potion_bonus(fence.runtime_scope.world_id(), occurred_at_unix_ms)
+                .await
+                .unwrap_or(false)
+        {
+            *percent = 110;
+        }
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         if known_commit {
@@ -1432,9 +1922,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     actor,
                     session,
                     command.command_id,
-                    effect,
+                    (effect, vintage_bonus),
                     self.owner_ms(),
                 );
+            }
+            if let Some(Effect::Food {
+                speech: Some(speech),
+                ..
+            }) = effect
+                && !states.is_dead(actor)
+            {
+                self.states
+                    .chat
+                    .publish_quest_speech(&runtime, actor, session, speech);
             }
             if kind == ItemUseKind::PromotionScroll {
                 self.states.chat.push_quest_feedback(
@@ -1476,6 +1976,87 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         Ok(disposition)
+    }
+
+    /// A carried temporary portal (`quest_callbacks::temporary_portal`) opens at the user.
+    async fn carried_portal(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        source: [u8; 16],
+        item: &InventoryItem,
+    ) -> Option<Result<UseDisposition, UseDisposition>> {
+        let rule = super::quest_callbacks::temporary_portal::CARRIED_PORTALS
+            .iter()
+            .find(|rule| rule.item == item.definition.production_key)?;
+        let fence = match command.item_fence {
+            Some(fence) => fence,
+            None => return Some(Err(UseDisposition::Rejected)),
+        };
+        let session = command.game_session_id;
+        let result: Result<UseDisposition, UseDisposition> = async {
+            let runtime = self.runtime.lock().await;
+            let mut states = self.states.spell_states.lock().await;
+            runtime
+                .owner_fence()
+                .map_err(|_| UseDisposition::Rejected)?;
+            let lease = runtime
+                .bound_attacker_lease(actor, session)
+                .map_err(|_| UseDisposition::Rejected)?;
+            if fence.game_session_id != session
+                || fence.runtime_scope != actor.runtime_scope()
+                || !matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. })
+                || fence.scope_ownership_generation != actor.scope_generation()
+                || lease.character_id().as_bytes() != fence.character_id.as_bytes()
+                || !lease.accepts_generation(fence.character_lease_generation)
+                || !states.current_cooldown_transport(
+                    actor,
+                    session,
+                    fence.connection_generation.get(),
+                )
+                || states.is_dead(actor)
+                || !states.spell_idle(&runtime, actor, session)
+                || !self.states.player_trades.physical(session, Some(source))
+            {
+                return Err(UseDisposition::Rejected);
+            }
+            let at = runtime
+                .read_actor_position(actor)
+                .map_err(|_| UseDisposition::Rejected)?;
+            let index = super::item_ref_admission::pinned_index(&runtime, self.active_generation)
+                .ok_or(UseDisposition::Rejected)?;
+            let definition = &item.definition;
+            if index
+                .definition_ref(
+                    &definition.family,
+                    &definition.production_key,
+                    &definition.revision_ref,
+                )
+                .is_none()
+            {
+                return Err(UseDisposition::Rejected);
+            }
+            let gate = states
+                .item_uses
+                .gate(&runtime, actor, session)
+                .ok_or(UseDisposition::Rejected)?;
+            if let Some((id, result)) = gate.last
+                && id == command.command_id
+            {
+                return Ok(result);
+            }
+            if gate.in_flight_since_ms.is_some() || gate.unspendable.contains(&source) {
+                return Err(UseDisposition::Rejected);
+            }
+            let disposition = rule.open(self, index, session, at.position());
+            gate.settle(command.command_id, disposition, &[]);
+            if disposition == UseDisposition::Committed {
+                states.owner_wake.notify_one();
+            }
+            Ok(disposition)
+        }
+        .await;
+        Some(result)
     }
 }
 
@@ -1665,14 +2246,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     ..UseOutcome::rejected()
                 });
             }
-            // Crystal 201189f8 data/scripts/actions/items/fluids.lua:66-81.
+            // Crystal 201189f8 data/scripts/actions/items/fluids.lua:66-81; the first stage of
+            // 2886 lasts 45 seconds (imports/canary/items-xml/items.xml:6170-6181).
             (
                 0,
                 Some(ItemFluidSplash {
                     placement,
                     fluid_subtype: before,
                     splash_item_id: 2886,
-                    lifetime_millis: 10_000,
+                    lifetime_millis: 45_000,
                 }),
             )
         };
@@ -1696,6 +2278,114 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             disposition,
             ..UseOutcome::rejected()
         })
+    }
+
+    pub(super) async fn settle_pending_stamina_extension(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> bool {
+        if !self
+            .states
+            .spell_states
+            .lock()
+            .await
+            .item_uses
+            .stamina_extension_pending(actor, session)
+        {
+            return true;
+        }
+        let Ok(_permit) = self.spell_lane_permit().await else {
+            return false;
+        };
+        let pending = {
+            let runtime = self.runtime.lock().await;
+            let mut states = self.states.spell_states.lock().await;
+            let Some(gate) = states.item_uses.gate(&runtime, actor, session) else {
+                return false;
+            };
+            gate.stamina_pending.clone()
+        };
+        let Some(request) = pending else {
+            return true;
+        };
+        let Ok(Some(fence)) = self.current_quest_fence(session).await else {
+            return false;
+        };
+        self.finish_stamina_extension(actor, fence.item_fence(), *request)
+            .await
+            .is_ok()
+    }
+
+    async fn finish_stamina_extension(
+        &self,
+        actor: ExactActorRef,
+        fence: CurrentCharacterItemFence,
+        pending: RetainedStaminaExtension,
+    ) -> Result<UseDisposition, UseDisposition> {
+        let RetainedStaminaExtension { request, wire } = pending;
+        let ItemUseKind::StaminaExtension { minutes_before, .. } = request.kind else {
+            return Err(UseDisposition::Rejected);
+        };
+        let session = fence.game_session_id;
+        let id = request.command_id;
+        let source = request.source_item_instance_id;
+        let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
+        slot.observe_loop_training();
+        let commit =
+            self.root
+                .commit_item_use_with_wire(self.character, self.holder, fence, request, wire);
+        let bound = Duration::from_millis(ITEMUSE0_RL_04_AMBIGUOUS_MS);
+        let result = tokio::time::timeout(bound, commit).await;
+        #[cfg(test)]
+        let result = if matches!(result, Ok(Ok(ItemUseOutcome::Written { .. })))
+            && LOSE_STAMINA_ACK.try_with(|lose| lose.replace(false)) == Ok(true)
+        {
+            Ok(Err(ItemUseError::Unavailable(
+                crate::durability::DurabilityError::CommitOutcomeUnknown,
+            )))
+        } else {
+            result
+        };
+        let disposition = match result {
+            Ok(Ok(_)) => UseDisposition::Committed,
+            Ok(Err(ItemUseError::StaleState)) => UseDisposition::StaleState,
+            Ok(Err(ItemUseError::Cooldown)) => UseDisposition::Exhausted,
+            Ok(Err(ItemUseError::Unavailable(_))) | Err(_) => return Err(UseDisposition::Rejected),
+            Ok(Err(_)) => UseDisposition::Rejected,
+        };
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        if let Some(gate) = states.item_uses.gate(&runtime, actor, session) {
+            if let Ok(command) = crate::foundation::CommandId::new(id) {
+                let reference = crate::foundation::CommandRef::new(session, command);
+                if (self.states.command_ingress.pending(reference)
+                    || self.states.command_ingress.reconcilable(reference))
+                    && self
+                        .states
+                        .command_ingress
+                        .complete_item_use(reference, disposition)
+                        .is_none()
+                {
+                    return Err(UseDisposition::Rejected);
+                }
+            }
+            gate.stamina_pending = None;
+            gate.unspendable.retain(|item| *item != source);
+            gate.settle(id, disposition, &[]);
+            // A retained request may be acknowledged by replay. Only its live pending owner
+            // publishes the gain; historical reads on their own never update live stamina.
+            if disposition == UseDisposition::Committed {
+                states.publish_stamina_extension(
+                    &runtime,
+                    actor,
+                    session,
+                    minutes_before,
+                    stamina_extension_after(minutes_before),
+                );
+            }
+        }
+        Ok(disposition)
     }
 
     async fn pour_fluid_between(
@@ -1816,6 +2506,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             gate.start_drink(self.owner_ms())?;
             gate.unspendable.extend_from_slice(&reserved);
         }
+        let splash_cue = splash.as_ref().and_then(|splash| {
+            let (digest, key) = splash.placement.split_at_checked(32)?;
+            let map = self.bundle_map()?;
+            if digest != map.overlay.base().digest() {
+                return None;
+            }
+            let (at, _) = crate::map::view::placement_of(u64::from_be_bytes(key.try_into().ok()?))?;
+            Some((map, at, splash.fluid_subtype))
+        });
         let (effect, mut permit) = match drink {
             Some((effect, permit)) => (Some(effect), Some(permit)),
             None => (None, None),
@@ -1890,6 +2589,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 (UseDisposition::Rejected, false)
             }
         };
+        if apply_drink && let Some((map, at, subtype)) = splash_cue {
+            self.publish_quest_ground_add(map, at, None, subtype);
+        }
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         if apply_drink && let Some(effect) = effect {
@@ -2184,7 +2886,7 @@ fn production_ref(record: &ItemProfileRecord) -> TypedDefinitionRef {
 fn flask_plan(
     native: &NativeGameplayState,
     inventory: &ItemUseInventory,
-    source: &BackpackEntry,
+    source: &InventoryItem,
     flask: &ReferenceItemField<ReferenceItemTarget>,
 ) -> Result<ItemUseFlaskPlan, UseDisposition> {
     let target = match flask {
@@ -2197,7 +2899,7 @@ fn flask_plan(
         .map(|policy| production_ref(policy.record()))
         .ok_or(UseDisposition::NothingToUse)?;
     inventory
-        .plan_flask(source, definition, || crate::operator_files::uuid_v7().ok())
+        .plan_flask_for_item(source, definition, || crate::operator_files::uuid_v7().ok())
         .map_err(|_| UseDisposition::Rejected)
 }
 
@@ -2246,15 +2948,17 @@ fn apply_effect(
     actor: ExactActorRef,
     session: GameSessionId,
     command_id: u64,
-    effect: &Effect,
+    (effect, vintage_bonus): (&Effect, bool),
     now_ms: u64,
 ) {
     match effect {
-        Effect::Food(seconds) => {
+        Effect::Food { seconds, .. } => {
             // Checked FULL at PREPARE; with one use in flight it cannot have filled since.
-            let _ = states.apply_food(runtime, actor, session, *seconds, now_ms);
+            if *seconds > 0 {
+                let _ = states.apply_food(runtime, actor, session, *seconds, now_ms);
+            }
         }
-        Effect::Potion(restores) => {
+        Effect::Potion { restores, percent } => {
             let root =
                 GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
             let decision = DecisionOccurrenceId::from_bytes(occurrence(actor, session, command_id));
@@ -2266,7 +2970,10 @@ fn apply_effect(
                     i64::from(restore.min),
                     i64::from(restore.max),
                 );
-                let amount = u64::try_from(drawn).unwrap_or(0);
+                let amount = crate::durability::world_event::vintage::restore(
+                    u64::try_from(drawn).unwrap_or(0).saturating_mul(*percent) / 100,
+                    vintage_bonus,
+                );
                 let _ = match restore.resource {
                     ReferenceRestoreResource::Health => {
                         states.apply_health_gain(runtime, actor, session, amount)
@@ -2291,6 +2998,46 @@ fn occurrence(actor: ExactActorRef, session: GameSessionId, command_id: u64) -> 
     let mut bytes = [0_u8; 16];
     bytes.copy_from_slice(&digest[..16]);
     bytes
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    /// A plain food or potion directly in the main backpack has its own writer and
+    /// custody check, so no unrelated event, quest or cosmetic receipt is read first.
+    pub(super) async fn use_backpack_consumable_impl(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        item: ItemKey,
+        definition: NonZeroU32,
+        handle: NonZeroU64,
+    ) -> Option<UseOutcome> {
+        let native = self.active_generation?.native_gameplay()?;
+        let plain = {
+            let runtime = self.runtime.lock().await;
+            let (key, revision) =
+                super::item_ref_admission::pinned_index(&runtime, self.active_generation)?
+                    .definition_at(definition)?;
+            !crate::durability::item_use::gourmet::is_gourmet_key(key)
+                && Concoction::from_production_key(key).is_none()
+                && promotion_scroll::points("Item", key).is_none()
+                && native.item_policy(key, revision).is_some_and(|policy| {
+                    match &policy.record().semantics.consumption {
+                        ReferenceItemField::Known(ReferenceItemConsumption::Food(food)) => {
+                            food.regeneration_seconds > 0
+                        }
+                        ReferenceItemField::Known(ReferenceItemConsumption::Potion(_)) => true,
+                        _ => false,
+                    }
+                })
+        };
+        if !plain {
+            return None;
+        }
+        Some(
+            self.use_carried_item(actor, command, UseSource::Handle(item), Some(handle))
+                .await,
+        )
+    }
 }
 
 #[cfg(test)]

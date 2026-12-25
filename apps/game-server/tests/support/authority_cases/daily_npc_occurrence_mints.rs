@@ -49,6 +49,14 @@ async fn exercise(harness: &fixture::Harness) -> fixture::TestResult {
         ),
         (
             DANGEROUS_DEPTHS,
+            "oteryn:quest-npc/dangerous_depths/gnomus/report-1",
+        ),
+        (
+            DANGEROUS_DEPTHS,
+            "oteryn:quest-npc/dangerous_depths/gnomus/report-2",
+        ),
+        (
+            DANGEROUS_DEPTHS,
             "oteryn:quest-npc/dangerous_depths/klom_stonecutter/subterranean-report",
         ),
         (

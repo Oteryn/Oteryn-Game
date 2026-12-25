@@ -215,6 +215,77 @@ fn minimap_projects_live_tiles_creatures_floor_changes_and_reset() -> Result<(),
     Ok(())
 }
 
+/// Names, outfits and icons extend the drawn atlas; every minimap quad must address that one.
+#[test]
+fn minimap_colours_and_markers_survive_a_larger_drawn_atlas()
+-> Result<(), Box<dyn std::error::Error>> {
+    let pixels = |play: &PlayView| -> Result<Vec<_>, Box<dyn std::error::Error>> {
+        let atlas = play.scene().atlas();
+        play.scene()
+            .sprites()
+            .instances()
+            .iter()
+            .filter(|quad| [1., 4., 12.].iter().any(|side| quad.size == [*side; 2]))
+            .map(|quad| {
+                // The palette samples one texel; cell quads are compared at their centre.
+                let u = (quad.uv[0] + quad.uv[2]) / 2. * atlas.width() as f32;
+                let v = (quad.uv[1] + quad.uv[3]) / 2. * atlas.height() as f32;
+                let at = (v as usize * atlas.width() as usize + u as usize) * 4;
+                let pixel = atlas.rgba().get(at..at + 4).ok_or("outside the atlas")?;
+                Ok((quad.position.map(f32::to_bits), pixel.to_vec()))
+            })
+            .collect()
+    };
+    let mut play = minimap_view()?;
+    play.set_live_map(&snapshot(100))?;
+    {
+        let mut map = crate::play::feature_local_minimap::state::lock(&play.minimap);
+        map.cells.insert((7, 104, 200), 180);
+        map.cells.insert((7, 104, 201), 30);
+        map.edit_marker(106, 203, 7, "Mark".into(), 14)?;
+    }
+    let mut actor = WorldSpatialEntity {
+        motion: None,
+        display_name: None,
+        kind: oteryn_session::EntityKind::Creature,
+        entity: EntityRef {
+            identity: [1; 16],
+            generation: 1,
+        },
+        position: ActorPosition {
+            x: 102,
+            y: 200,
+            floor: 7,
+        },
+        detail: oteryn_session::EntityDetail::Actor {
+            direction: StepDirection::South,
+            appearance_ref: 1,
+            health_percent: 100,
+        },
+    };
+    let mut push = |play: &mut PlayView, name: Option<&str>| {
+        actor.display_name = name.and_then(|name| oteryn_session::EntityDisplayName::new(name).ok());
+        play.apply_pushed(&Pushed {
+            entities: Some(vec![actor]),
+            appearances: Some(vec![oteryn_session::VisibleAppearance {
+                entity: actor,
+                look: None,
+                light: None,
+                forge_stacks: None,
+            }]),
+            ..Pushed::default()
+        })
+    };
+    push(&mut play, None)?;
+    let width = play.scene().atlas().width();
+    let expected = pixels(&play)?;
+    assert!(expected.iter().any(|(_, pixel)| pixel == &[255, 0, 0, 255]));
+    push(&mut play, Some("Orc Warlord"))?;
+    assert!(play.scene().atlas().width() > width);
+    assert_eq!(pixels(&play)?, expected);
+    Ok(())
+}
+
 #[test]
 fn minimap_autowalk_obeys_capability_gate() -> Result<(), BatchError> {
     for selected in [false, true] {
@@ -570,6 +641,19 @@ fn committed_quest_markers_reach_minimap_and_snapshot_replacement_clears_them()
             map.edit_marker(31948, 31924, 7, "changed".into(), 1)
                 .is_err()
         );
+        // The player's own mark on the same tile stays the player's to edit and remove.
+        let mark = std::mem::take(&mut map.quest_markers);
+        map.edit_marker(31948, 31924, 7, "mine".into(), 1)?;
+        map.quest_markers = mark;
+        map.edit_marker(31948, 31924, 7, "renamed".into(), 2)?;
+        assert_eq!(map.markers[0].label, "renamed");
+        map.feedback.clear();
+        map.request_marker_edit((31948, 31924, 7));
+        assert_eq!(map.feedback, "", "the editor opens on the own mark");
+        map.remove_marker(31948, 31924, 7)?;
+        assert!(map.markers.is_empty());
+        map.request_marker_edit((31948, 31924, 7));
+        assert_ne!(std::mem::take(&mut map.feedback), "");
     }
     let personal = oteryn_client_ui::personal_map_marks::PersonalMapMarks(vec![
         oteryn_client_ui::personal_map_marks::PersonalMapMark {

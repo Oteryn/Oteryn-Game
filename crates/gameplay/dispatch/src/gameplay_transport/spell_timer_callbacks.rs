@@ -184,9 +184,13 @@ fn validate_numeric_predecessor(
         )
         .map_err(|_| Error::StaleOwner)
 }
+// The due-callback owner proof needs the live runtime, both state maps, the book, the
+// qualified casters, the semantic time and both loaded catalogues as separate inputs.
+#[allow(clippy::too_many_arguments)]
 fn apply_due_under_current_owners(
     runtime: &mut crate::foundation::ChannelRuntimeV1,
     states: &mut super::ChannelSpellStates,
+    attack: &mut crate::gameplay_transport::attack::ChannelAttackStates,
     book: &SpellBook,
     casters: &[QualifiedCaster],
     now: oteryn_simulation_determinism::SemanticTimeMicros,
@@ -241,6 +245,7 @@ fn apply_due_under_current_owners(
     }
     let mut context = super::owner_commit::DueCharmCommit {
         states,
+        attack,
         content,
         catalogue,
     };
@@ -334,7 +339,11 @@ fn apply_due_under_current_owners(
                 .presentations
                 .as_mut()
                 .ok_or(Error::InvalidPayload)?
-                .install_preflighted((*resolved.presentation).clone(), &receipt.batch);
+                .install_preflighted(
+                    (*resolved.presentation).clone(),
+                    &receipt.batch,
+                    resolved.magnitude.analyser_element(),
+                );
         }
         if let Some(resolved) = proofs
             .iter()
@@ -348,7 +357,11 @@ fn apply_due_under_current_owners(
                 .presentations
                 .as_mut()
                 .ok_or(Error::InvalidPayload)?
-                .install_preflighted((*resolved.presentation).clone(), &receipt.batch);
+                .install_preflighted(
+                    (*resolved.presentation).clone(),
+                    &receipt.batch,
+                    resolved.magnitude.analyser_element(),
+                );
         }
     }
     Ok(report)
@@ -801,6 +814,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         let phase_now = owner.owner_now();
                         let leech_rates = super::super::item_spell_augments::leech(
                             &owned, &saved.binding.source, state, phase_now,
+                            super::super::item_spell_augments::world_event_leech(runtime),
                         );
                         let mut source: serde_json::Value =
                             serde_json::from_slice(&saved.binding.parent_binding)
@@ -1021,10 +1035,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     // Apply physical HP and publish its actual receipt before releasing
                     // the SQL authority locks. No awaited gap can rebase the source proof.
+                    let mut attack = owner.states.attack.try_lock().map_err(|_| DurabilityError::Unavailable)?;
                     **accepted = Some(
                         apply_due_under_current_owners(
                             runtime,
-                            states,
+                            states, &mut attack,
                             owner.spells,
                             casters,
                             owner.owner_now(),
@@ -1054,6 +1069,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let report = apply_due_under_current_owners(
             &mut runtime,
             &mut states,
+            &mut *self
+                .states
+                .attack
+                .try_lock()
+                .map_err(|_| Error::StaleOwner)?,
             self.spells,
             &casters,
             self.owner_now(),

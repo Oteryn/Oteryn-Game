@@ -17,7 +17,28 @@ ROOT = Path(__file__).resolve().parents[2]
 PROFILE = 'content/items/definitions/spell-native-profiles.json'
 MANIFEST = 'content/spells.manifest.json'
 FACTS = 'tools/content-schema/native-gameplay/weapon-equip-requirement-facts.json'
+SLOT_FACTS = 'content/items/equipment-requirement-facts.json'
 SCHEMA = 'OTERYN_NATIVE_WEAPON_EQUIP_REQUIREMENT_FACTS/v1'
+# A two-handed launcher also claims this group, so only a quiver can be held with it.
+OFF_HAND_GROUP = 'oteryn:equipment-group.non_quiver_left_hand'
+
+
+def apply_off_hand_group(records):
+    """Every shield and spellbook in the left hand claims the group, whichever source admitted it.
+
+    Source captures and the pinned base provider leave the groups empty; quivers have
+    neither weapon kind and stay free. UNKNOWN groups stay UNKNOWN (not equippable).
+    """
+    for record in records:
+        semantics = record['semantics']
+        kind = semantics.get('weapon', {}).get('value', {}).get('weapon_type', {}).get('value')
+        if kind not in ('SHIELD', 'SPELLBOOK'):
+            continue
+        patterns = semantics.get('equipment', {}).get('value', {}).get('patterns', {})
+        for pattern in patterns.get('value', []):
+            if (pattern['primary_slot'].get('value') == 'SHIELD'
+                    and pattern['mutually_exclusive_groups'] == {'state': 'KNOWN', 'value': []}):
+                pattern['mutually_exclusive_groups'] = {'state': 'KNOWN', 'value': [OFF_HAND_GROUP]}
 
 
 def complete(profiles, facts, packet=False):
@@ -39,8 +60,19 @@ def complete(profiles, facts, packet=False):
         patterns = equipment['value']['patterns']['value']
         if packet and len(patterns) != 1:
             continue
-        if len(patterns) != 1 or patterns[0]['primary_slot'] != {'state': 'KNOWN', 'value': 'WEAPON'}:
+        slot = fact.get('slot', 'WEAPON')
+        if len(patterns) != 1 or patterns[0]['primary_slot'] != {'state': 'KNOWN', 'value': slot}:
             raise ValueError('WEAPON_EQUIP_PATTERN_SHAPE:' + fact['key'])
+        if 'exclusion_groups' in fact:
+            reserved = {'state': 'KNOWN', 'value': fact['reserved_slots']}
+            if patterns[0]['additional_reserved_slots'] != reserved:
+                raise ValueError('WEAPON_EQUIP_RESERVATION_CONFLICT:' + fact['key'])
+            wanted = {'state': 'KNOWN', 'value': fact['exclusion_groups']}
+            current = patterns[0]['mutually_exclusive_groups']
+            if current['state'] == 'UNKNOWN':
+                patterns[0]['mutually_exclusive_groups'] = wanted
+            elif current != wanted:
+                raise ValueError('WEAPON_EQUIP_GROUP_CONFLICT:' + fact['key'])
         for field, value in (('level', fact['level']), ('vocations', fact['vocations'])):
             wanted = {'state': 'KNOWN', 'value': value}
             current = patterns[0][field]
@@ -110,8 +142,8 @@ def sync_packet(raw, facts):
     return layout(document).encode()
 
 
-def apply_native(root, generated, canonical):
-    facts = json.loads((root / FACTS).read_bytes())
+def apply_native(root, generated, canonical, source=FACTS):
+    facts = json.loads((root / source).read_bytes())
     raw = canonical(complete(json.loads(generated[PROFILE]), facts))
     generated[PROFILE] = raw
     manifest = json.loads(generated[MANIFEST])

@@ -117,27 +117,24 @@ pub(super) async fn execute(
     {
         return Some(false);
     }
-    let runtime = owner.runtime.lock().await;
-    if runtime
-        .player_control_facts(actor, admitted.game_session_id)
-        .ok()?
-        .control_loss
-        .is_some()
-    {
-        return Some(false);
-    }
-    let states = owner.states.spell_states.lock().await;
-    let native = super::equipment_move::native_for_move(
-        &runtime,
-        owner.active_generation,
-        states.is_dead(actor),
-        states.has_pending_spell_commit(actor, admitted.game_session_id),
-    );
-    drop(states);
+    let native = {
+        let (runtime, states) = owner.runtime_with_spell_states().await;
+        if fence.game_session_id != admitted.game_session_id
+            || !super::composed_admission::current_item_actor(&runtime, &states, actor, fence)
+        {
+            return Some(false);
+        }
+        super::equipment_move::native_for_move(
+            &runtime,
+            owner.active_generation,
+            states.is_dead(actor),
+            states.has_pending_spell_commit(actor, admitted.game_session_id),
+        )
+    };
     let Some(native) = native else {
         return Some(false);
     };
-    owner
+    let changed = owner
         .root
         .sort_item_loop_container(
             &permit,
@@ -150,5 +147,8 @@ pub(super) async fn execute(
             request,
         )
         .await
-        .ok()
+        .ok()?;
+    let (runtime, states) = owner.runtime_with_spell_states().await;
+    super::composed_admission::current_item_actor(&runtime, &states, actor, fence)
+        .then_some(changed)
 }

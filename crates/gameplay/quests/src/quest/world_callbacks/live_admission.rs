@@ -21,6 +21,7 @@ mod tests {
             .ok_or("template")?;
         callback.requires_premium = false;
         callback.admission = Some(Admission {
+            head_equipment: None,
             regular_blessings: false,
             promotion: false,
             premium: true,

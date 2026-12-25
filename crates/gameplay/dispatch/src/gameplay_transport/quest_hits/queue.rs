@@ -1,6 +1,7 @@
 //! Actor-census-scoped hit jobs. One slot per authored objective; no allocation after damage.
 use crate::durability::quest_state::{
-    native_hit_capture::PreparedQuestHit, native_hits::NativeQuestHit,
+    native_hit_capture::{NativeHitTarget, PreparedQuestHit, QuestHitAdmission},
+    native_hits::NativeQuestHit,
 };
 use crate::foundation::{
     ChannelRuntimeV1, CharacterLease, CommandRef, ExactActorRef, GameSessionId,
@@ -85,6 +86,14 @@ impl Pending {
                     .is_some_and(|hash| current.definition_hash(quest) == Some(hash))
         })
     }
+}
+
+pub(crate) struct DamageTarget<'a> {
+    pub(crate) actor: ExactActorRef,
+    pub(crate) ordinal: u16,
+    pub(crate) creature: &'a str,
+    pub(crate) item: &'a str,
+    pub(crate) spell: Option<&'a str>,
 }
 
 #[derive(Debug, Default)]
@@ -177,20 +186,26 @@ impl HitQueue {
         }
         true
     }
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "exact native command and actual committed damage source"
-    )]
+    pub(crate) fn wants_raid_damage(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
+        self.snapshots.iter().any(|snapshot| {
+            snapshot.actor == actor
+                && snapshot.session == session
+                && snapshot.rows.iter().any(|row| {
+                    row.active
+                        && !row.finished
+                        && row.plan.is_none()
+                        && hits::objective_for(&snapshot.catalogue, &row.transition)
+                            .is_some_and(|(_, objective)| objective.source.raid_key().is_some())
+                })
+        })
+    }
+
     pub(crate) fn prepare<'a>(
         &'a mut self,
         runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,
-        target: ExactActorRef,
         command: CommandRef,
-        ordinal: u16,
-        creature: &str,
-        item: &str,
-        spell: Option<&str>,
+        targets: &[DamageTarget<'_>],
     ) -> Result<PreparedHits<'a>, ()> {
         let session = command.game_session_id();
         let lease = runtime
@@ -199,10 +214,18 @@ impl HitQueue {
         let index = self.snapshots.iter().position(|snapshot| {
             snapshot.actor == actor && snapshot.session == session && snapshot.lease == lease
         });
-        let mut rows = Vec::new();
+        let mut prepared = PreparedHits {
+            queue: self,
+            index,
+            rows: Vec::new(),
+            includes_raid: false,
+        };
         if let Some(index) = index {
-            let snapshot = &mut self.snapshots[index];
-            rows.try_reserve(snapshot.rows.len()).map_err(|_| ())?;
+            let snapshot = &mut prepared.queue.snapshots[index];
+            prepared
+                .rows
+                .try_reserve(snapshot.rows.len())
+                .map_err(|_| ())?;
             for (offset, row) in snapshot.rows.iter_mut().enumerate() {
                 if !row.active || row.finished || row.plan.is_some() {
                     continue;
@@ -212,31 +235,51 @@ impl HitQueue {
                 else {
                     continue;
                 };
-                if !objective.matches(creature, item, spell) {
-                    continue;
-                }
+                let mut eligible = Vec::new();
+                eligible.try_reserve_exact(targets.len()).map_err(|_| ())?;
+                eligible.extend(targets.iter().filter_map(|target| {
+                    let raid = if let Some(raid) = objective.source.raid_key() {
+                        if target.creature != objective.creature {
+                            return None;
+                        }
+                        let (identity, actual) =
+                            runtime.live_quest_raid_source(target.actor).ok()??;
+                        if actual != raid {
+                            return None;
+                        }
+                        Some(identity)
+                    } else {
+                        if !objective.matches(target.creature, target.item, target.spell) {
+                            return None;
+                        }
+                        None
+                    };
+                    Some(NativeHitTarget {
+                        actor: target.actor,
+                        sub_ordinal: target.ordinal,
+                        raid,
+                    })
+                }));
                 if let Some(plan) = PreparedQuestHit::prepare(
-                    &snapshot.catalogue,
-                    &row.transition,
-                    &snapshot.tracks,
-                    snapshot.revision,
-                    actor,
-                    target,
-                    lease,
-                    command,
-                    ordinal,
+                    QuestHitAdmission {
+                        catalogue: &snapshot.catalogue,
+                        transition: &row.transition,
+                        tracks: &snapshot.tracks,
+                        observed_revision: snapshot.revision,
+                        attacker: actor,
+                        lease,
+                        command,
+                    },
+                    eligible,
                 ) {
                     row.plan = Some(plan);
                     row.catalogue = Arc::clone(&snapshot.catalogue);
-                    rows.push(offset);
+                    prepared.includes_raid |= objective.source.raid_key().is_some();
+                    prepared.rows.push(offset);
                 }
             }
         }
-        Ok(PreparedHits {
-            queue: self,
-            index,
-            rows,
-        })
+        Ok(prepared)
     }
     pub(crate) fn pending(&self) -> Vec<Pending> {
         self.snapshots
@@ -298,14 +341,21 @@ pub(crate) struct PreparedHits<'a> {
     queue: &'a mut HitQueue,
     index: Option<usize>,
     rows: Vec<usize>,
+    includes_raid: bool,
 }
 impl PreparedHits<'_> {
+    pub(crate) fn is_armed(&self) -> bool {
+        !self.rows.is_empty()
+    }
+
+    pub(crate) fn includes_raid(&self) -> bool {
+        self.includes_raid
+    }
+
     pub(crate) fn capture(
         &mut self,
         witness: CommittedNativeHit,
-        creature: &str,
-        item: &str,
-        spell: Option<&str>,
+        target: &DamageTarget<'_>,
     ) -> usize {
         let Some(index) = self.index else {
             return 0;
@@ -315,7 +365,9 @@ impl PreparedHits<'_> {
             if self.queue.snapshots[index].rows[*offset]
                 .plan
                 .as_mut()
-                .is_some_and(|plan| plan.capture(witness, creature, item, spell))
+                .is_some_and(|plan| {
+                    plan.capture(witness, target.creature, target.item, target.spell)
+                })
             {
                 captured += 1;
             }
@@ -347,15 +399,21 @@ impl Drop for PreparedHits<'_> {
 pub(crate) fn direct_damage_target(
     effects: &[crate::foundation::runtime_actor_spell_types::OwnerCombatEffect],
 ) -> Option<(ExactActorRef, u16)> {
-    use crate::foundation::runtime_actor_spell_types::OwnerCombatChange;
-    let mut damage = effects.iter().filter(|effect| {
-        matches!(
-            effect.change,
-            OwnerCombatChange::Damage { .. } | OwnerCombatChange::DamageWithHealing { .. }
-        )
-    });
+    let mut damage = damage_effects(effects);
     let first = damage.next()?;
     damage
         .all(|effect| effect.target == first.target)
         .then_some((first.target, first.sub_ordinal))
+}
+
+pub(crate) fn damage_effects(
+    effects: &[crate::foundation::runtime_actor_spell_types::OwnerCombatEffect],
+) -> impl Iterator<Item = &crate::foundation::runtime_actor_spell_types::OwnerCombatEffect> {
+    use crate::foundation::runtime_actor_spell_types::OwnerCombatChange;
+    effects.iter().filter(|effect| {
+        matches!(
+            effect.change,
+            OwnerCombatChange::Damage { .. } | OwnerCombatChange::DamageWithHealing { .. }
+        )
+    })
 }

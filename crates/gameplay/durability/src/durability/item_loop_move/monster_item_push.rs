@@ -7,7 +7,7 @@ use crate::durability::spell_item_transaction::{
 use crate::durability::spell_items_abi::{DurableTileItem, DurableTileItems, SpellGroundTarget};
 use crate::foundation::{ExactActorRef, MovementLocalPosition};
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub struct MonsterGroundStep {
     pub actor: ExactActorRef,
     pub position_revision: u64,

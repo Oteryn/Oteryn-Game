@@ -77,7 +77,8 @@ def partial_native(binding, entry, held, source_selection):
     spec.loader.exec_module(module)
     try:
         bundle, dependencies, reproduced = module.project_native_controller_candidate(
-            raw["bundle"], raw["dependencies"], entry, binding["target"], raw["catalog"], source_selection)
+            raw["bundle"], raw["dependencies"], entry, binding["target"], raw["catalog"], source_selection,
+            replay_historical=True)
     except (ValueError, KeyError, TypeError) as error:
         raise ValueError("CURRENT_SOURCE_PARTIAL_NATIVE_SCOPE:" + str(error)) from error
     if bundle != entry["bundle"] or dependencies != entry["dependencies"] or reproduced != receipt:

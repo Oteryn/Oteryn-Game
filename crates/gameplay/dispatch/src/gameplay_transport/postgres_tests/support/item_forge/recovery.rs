@@ -30,7 +30,7 @@ pub(in super::super) async fn fresh_login(
 }
 
 /// Finish the old owner before a fixture boots a different Content generation.
-pub(super) async fn retire_session(
+pub(in super::super) async fn retire_session(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
@@ -146,7 +146,7 @@ pub(super) async fn admit_successor(
 
 /// Refresh current account/signing publications, then commit the existing fixture's
 /// successor session. This neither edits admission rows nor clears command ingress.
-async fn publish_successor(
+pub(in super::super) async fn publish_successor(
     h: &Harness,
     previous_lease: u64,
     session_tag: u8,
@@ -206,6 +206,18 @@ async fn publish_successor(
         .collect::<Option<Vec<_>>>()
         .ok_or("refreshed Forge admission publications")?;
     source.current.character_lease_generation = previous_lease;
+    // A replaced Channel owner publishes its own generation; the grant names that one.
+    source.current.scope_ownership_generation = source
+        .rows
+        .iter()
+        .find_map(|row| match &row.state {
+            State::Runtime {
+                ownership_generation,
+                ..
+            } => Some(*ownership_generation),
+            _ => None,
+        })
+        .ok_or("published Forge Channel generation")?;
     let next = if session_tag == 110 {
         source
             .appearance_observer_request(&crate::gameplay_transport::canonical_uuid(&id(41)), now)?

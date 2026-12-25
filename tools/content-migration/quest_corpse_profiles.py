@@ -24,18 +24,27 @@ XML = "imports/canary/items-xml/items.xml"
 XML_SHA = "1cf2992cdd7cc5b97bcf930b8c89676ec1627170008e995fd2576110e26022f2"
 OBJECTIVES = "content/quests/authored-death-objectives.json"
 RULES = "content/quests/authored-death-loot.json"
+CARRIED_CORPSE_PROGRAMMES = ("content/quests/npc-callbacks/sea-of-light.json",)
 REQUIREMENTS = "tools/content-schema/native-gameplay/quest-corpse-objectives.json"
 CREATURES = "content/creatures/definitions/spell-native-profiles.json"
+NATIVE_ITEMS = "content/items/definitions/spell-native-profiles.json"
 # CORPSE48 (owner 2026-11-17): every corpse holds up to 48 entries, as in Tibia Global;
 # crates/gameplay/domain/src/domain/loot_data.rs CORPSE_CONTAINER_ENTRIES_MAX.
 CORPSE_CAPACITY_MAX = 48
 BUTTERFLY_CORPSES = {4991, 4992, 4993}
 BUTTERFLY_REMAINS = 4378
+COLLECTOR_BODY = 9695
 GROUPS = ("physical", "stack", "container", "temporal", "classification")
-# The Dwarf Letter bodies share root 6007, and Koshei adds root 7535.
-MAX_RULES, MAX_ROOTS, MAX_CHAIN, MAX_ITEMS = 32, 74, 8, 256
+# The Dwarf Letter bodies share root 6007, Koshei adds root 7535, and the
+# verified loot corpses add Poison Spider, Bug, Black Sheep, Cat, Roaring Lion
+# and Sibang (5974, 5990, 5994, 286, 19103, 6045) with 24 decay stages.
+# The Collector adds one exact source corpse for the carried-device callback.
+MAX_RULES, MAX_ROOTS, MAX_CHAIN, MAX_ITEMS = 32, 81, 8, 280
+# Match the authored death-loot reader in gameplay dispatch.
+MAX_AUTHORED_DROP_RULES = 48
 # Classic quests qualify eight additional roots and 26 additional stages.
 CLASSIC_ROOTS, CLASSIC_STAGES = 8, 26
+FROST_FLOWER_DECAY_STAGES = {28807, 28808, 28809}
 RAT_DEATH_BODY = 5964
 # Global Dead Rat documents the movable appearances in order. Animate Dead
 # Rune documents the initial ten-second window. The pinned XML binds the IDs
@@ -61,16 +70,66 @@ def item_id(reference):
     return int(tail)
 
 
-def required(root=ROOT, creatures=None):
+def required(root=ROOT, creatures=None, *, defer_authored=False):
     """Only joined active rule/objective requests admit a corpse, never a name guess."""
-    roots, _ = required_with_loot_scope(root, creatures)
+    roots, _ = required_with_loot_scope(root, creatures, defer_authored=defer_authored)
     return roots
 
 
-def required_with_loot_scope(root, creatures):
+def validate_native_drop_corpses(mapping, native):
+    expected = {f"oteryn:item.tibia.i{number}" for number in mapping.values()}
+    for row in native["records"]:
+        production = row["production_definition"]
+        key = production["production_key"]
+        if key not in expected:
+            continue
+        container = row["semantics"]["container"]
+        capacity = container.get("value", {}).get("capacity", {})
+        if (
+            production["family"] != "Item"
+            or production["revision_ref"] != "definition-r1"
+            or not row["admission"]["materializable"]
+            or row["admission"]["stack_class"] != "NonStackable"
+            or "Ground" not in row["admission"]["legal_destinations"]
+            or container["state"] != "KNOWN"
+            or capacity.get("state") != "KNOWN"
+            or type(capacity.get("value")) is not int
+            or capacity["value"] <= 0
+        ):
+            raise ValueError(f"QUEST_CORPSE_NATIVE_DROP_CUSTODY:{key}")
+        expected.remove(key)
+    if expected:
+        raise ValueError(f"QUEST_CORPSE_NATIVE_DROP_MISSING:{sorted(expected)}")
+
+
+def authored_encounter_creature(root, key, source):
+    matches = []
+    for path in sorted((root / "content/quests/authored-bindings").glob("*.json")):
+        for quest in json.loads(path.read_bytes())["quests"]:
+            counters = [
+                stage["trigger"]["counter"]
+                for stage in quest["stages"]
+                if stage["trigger"]["kind"] == "kill"
+                and stage["trigger"]["counter"]["key"] == key
+                and stage["trigger"]["counter"].get("encounter_source") == source
+            ]
+            defenders = {
+                member["creature"]
+                for stage in quest["stages"]
+                if stage["trigger"]["kind"] in ("map_use", "step_in")
+                and stage["trigger"]["callback"]["key"] == source
+                for member in stage["trigger"]["callback"]["effects"]["encounter"]["monsters"]
+            } if counters else set()
+            matches.extend(counter["creature"] for counter in counters if counter["creature"] in defenders)
+    if len(matches) != 1:
+        raise ValueError("QUEST_CORPSE_AUTHORED_ENCOUNTER_BINDING")
+    return matches[0]
+
+
+def required_with_loot_scope(root, creatures, *, defer_authored=False):
     rules = json.loads((root / RULES).read_bytes())
     objectives = json.loads((root / OBJECTIVES).read_bytes())
-    if rules.get("schema") != 1 or objectives.get("schema") != 1 or len(rules["rules"]) > MAX_RULES:
+    if rules.get("schema") != 1 or objectives.get("schema") != 1 or len(rules["rules"]) > MAX_AUTHORED_DROP_RULES:
         raise ValueError("QUEST_CORPSE_RULE_BOUNDS")
     by_objective = {row["key"]: row for row in objectives["objectives"]}
     if len(by_objective) != len(objectives["objectives"]):
@@ -89,6 +148,8 @@ def required_with_loot_scope(root, creatures):
             "sources",
             "capacity_projections",
             "loot_creatures",
+            "native_drop_corpses",
+            "authored_drop_corpses",
             "source_loot_probabilities_ppm",
         }
         or ordinary.get("schema") != 1
@@ -107,24 +168,57 @@ def required_with_loot_scope(root, creatures):
         )
     ):
         raise ValueError("QUEST_CORPSE_ORDINARY_REQUIREMENTS")
+    native_drops = ordinary.get("native_drop_corpses", {})
+    authored_drops = ordinary.get("authored_drop_corpses", {})
+    if (
+        not isinstance(native_drops, dict)
+        or not isinstance(authored_drops, dict)
+        or not native_drops.keys().isdisjoint(authored_drops)
+        or not (native_drops.keys() | authored_drops.keys()) <= {rule["objective"] for rule in rules["rules"]}
+        or len(rules["rules"]) - len(native_drops) - len(authored_drops) > MAX_RULES
+        or any(type(value) is not int or not 1 <= value <= 65535
+               for value in [*native_drops.values(), *authored_drops.values()])
+    ):
+        raise ValueError("QUEST_CORPSE_NATIVE_DROP_REQUIREMENTS")
+    if native_drops:
+        validate_native_drop_corpses(native_drops, json.loads((root / NATIVE_ITEMS).read_bytes()))
     roots, seen = set(), set()
     for rule in rules["rules"]:
         key = rule["objective"]
-        if key in seen or key not in by_objective:
+        if key in seen:
             raise ValueError("QUEST_CORPSE_RULE_OBJECTIVE_BINDING")
         seen.add(key)
-        objective = by_objective[key]
-        profile = by_creature.get(objective["creature"])
+        source = rule.get("encounter_source")
+        if source:
+            creature = authored_encounter_creature(root, key, source)
+        elif key in by_objective:
+            if key in authored_drops:
+                raise ValueError("QUEST_CORPSE_AUTHORED_ENCOUNTER_BINDING")
+            creature = by_objective[key]["creature"]
+        else:
+            raise ValueError("QUEST_CORPSE_RULE_OBJECTIVE_BINDING")
+        profile = by_creature.get(creature)
+        if key in authored_drops:
+            roots.add(authored_drops[key])
+        # Authored encounter actors may enter the native provider after the
+        # ordinary corpse closure. Their existing body is checked again once it is present.
+        if defer_authored and profile is None and source and (key in native_drops or key in authored_drops):
+            continue
         if profile is None or profile["target"] != {
             "family": "Creature",
-            "key": objective["creature"],
+            "key": creature,
             "revision": "definition-r1",
         }:
             raise ValueError("QUEST_CORPSE_RULE_CREATURE_BINDING")
         corpse = profile["data"]["profile"]["details"].get("corpse_item")
         if corpse is None:
             raise ValueError("QUEST_CORPSE_REQUIRED_SOURCE_ABSENT")
-        roots.add(item_id(corpse))
+        number = item_id(corpse)
+        if key in native_drops or key in authored_drops:
+            if native_drops.get(key, authored_drops.get(key)) != number:
+                raise ValueError("QUEST_CORPSE_NATIVE_DROP_BODY_CHANGED")
+        else:
+            roots.add(number)
     for key in ordinary["objectives"]:
         if key not in by_objective:
             raise ValueError("QUEST_CORPSE_ORDINARY_OBJECTIVE_BINDING")
@@ -166,6 +260,15 @@ def required_with_loot_scope(root, creatures):
         ):
             raise ValueError("QUEST_CORPSE_LOOT_SOURCE_BODY_CHANGED")
         loot_roots.add(number)
+    for path in CARRIED_CORPSE_PROGRAMMES:
+        programme = json.loads((root / path).read_bytes())
+        for action in programme["callbacks"]:
+            creature = by_creature[action["creature_target"]]
+            corpse = creature["data"]["profile"]["details"]["corpse_item"]
+            number = item_id(corpse)
+            if action["corpse_target"]["appearance"] != number:
+                raise ValueError("QUEST_CORPSE_CARRIED_TARGET_BINDING")
+            roots.add(number)
     roots.update(quest_shared_boss_corpses.roots(by_creature))
     import questpc7_corpse_requirements
 
@@ -181,9 +284,50 @@ def required_with_loot_scope(root, creatures):
         roots.add(6017)
     required_roots = roots | loot_roots
     renegade_orc_root = int(6001 in required_roots)
-    if len(required_roots) > MAX_ROOTS + CLASSIC_ROOTS + renegade_orc_root:
+    qualified_authored_roots = set(authored_drops.values()) & required_roots
+    if len(required_roots - qualified_authored_roots) > MAX_ROOTS + CLASSIC_ROOTS + renegade_orc_root:
         raise ValueError("QUEST_CORPSE_ROOT_BOUNDS")
     return required_roots, loot_roots - roots
+
+
+def bind_marapur_foam_stalker(creatures):
+    """Use the shared Foam Stalker body for the quest variant seen in Marapur."""
+    keys = ("oteryn:creature.foam_stalker", "oteryn:creature.venerable_foam_stalker")
+    profiles = {}
+    for row in creatures["records"]:
+        profile = row["profile"]
+        key = profile["target"]["key"]
+        if key in keys:
+            if key in profiles:
+                raise ValueError("MARAPUR_FOAM_STALKER_DUPLICATE")
+            profiles[key] = row
+    ordinary, venerable = (profiles[key] for key in keys)
+    shared = ordinary["profile"]["data"]["profile"]["details"]["corpse_item"]
+    source_profile = venerable["profile"]
+    # A freshly admitted row has no attack closure yet; bind_attack_definitions
+    # later copies this same root profile into it, so the corpse carries over.
+    closure = venerable.get("attack_definitions")
+    attack_profiles = (
+        []
+        if closure is None
+        else [
+            profile
+            for profile in closure["profiles"]
+            if profile["target"] == source_profile["target"]
+        ]
+    )
+    if closure is not None and len(attack_profiles) != 1:
+        raise ValueError("MARAPUR_FOAM_STALKER_ATTACK_PROFILE")
+    # Crystal 201189f8 items.xml:72786-72791 and the ordinary Foam Stalker
+    # source bind the retained corpse. Global names the quest variant's spume
+    # but does not publish a distinct body for it.
+    details = [profile["data"]["profile"]["details"] for profile in (source_profile, *attack_profiles)]
+    if item_id(shared) != 39344 or any(body.get("corpse_item") not in (None, shared) for body in details):
+        raise ValueError("MARAPUR_FOAM_STALKER_CORPSE")
+    for body in details:
+        body["corpse_item"] = shared.copy()
+    if any(source_profile != attack_profile for attack_profile in attack_profiles):
+        raise ValueError("MARAPUR_FOAM_STALKER_ATTACK_PROFILE")
 
 
 def decay_closure(roots, xml):
@@ -236,7 +380,23 @@ def decay_closure(roots, xml):
     koshei_stages = 5 if 7535 in roots else 0
     # The Renegade Orc adds the four-stage dead orc chain.
     renegade_orc_stages = 4 if 6001 in roots else 0
-    if len(selected) > MAX_ITEMS + CLASSIC_STAGES + koshei_stages + renegade_orc_stages:
+    # The Winter Bloom uses the exact three-stage Frost Flower Asura chain.
+    frost_flower_stages = 0
+    if 28807 in roots:
+        if not FROST_FLOWER_DECAY_STAGES <= selected:
+            raise ValueError("QUEST_CORPSE_FROST_FLOWER_DECAY")
+        frost_flower_stages = len(FROST_FLOWER_DECAY_STAGES)
+    # The Collector adds its single untimed source body.
+    collector_stages = 1 if COLLECTOR_BODY in roots else 0
+    if (
+        len(selected)
+        > MAX_ITEMS
+        + CLASSIC_STAGES
+        + koshei_stages
+        + renegade_orc_stages
+        + frost_flower_stages
+        + collector_stages
+    ):
         raise ValueError("QUEST_CORPSE_CLOSURE_BOUNDS")
     return selected
 
@@ -292,11 +452,14 @@ def qualify(
         raise ValueError("QUEST_CORPSE_EXACT_BINDING")
     flags = appearance["flags"]
     corpse = bool(flags.get("flags.corpse", False))
-    plain = number in BUTTERFLY_CORPSES
+    attributes = grizzly.source.attrs(node)
+    plain = number in BUTTERFLY_CORPSES or (
+        corpse and not flags.get("flags.container", False)
+        and not physical["movable"] and "containersize" not in attributes
+    )
     player_corpse = bool(flags.get("flags.player_corpse", False))
     # The XML orc decay chain ends in the same loose bones used by player corpses.
     # Keep that appearance's client flag and admit it solely as a terminal decay stage.
-    attributes = grizzly.source.attrs(node)
     terminal_bones = (
         number == 4317
         and not fresh
@@ -398,7 +561,7 @@ def qualify(
         raise ValueError("QUEST_CORPSE_FRESH_CONTAINER_CAPACITY")
     if plain or number == BUTTERFLY_REMAINS:
         if result["semantics"]["container"] != grizzly.source.NA:
-            raise ValueError("QUEST_CORPSE_BUTTERFLY_CONTAINER")
+            raise ValueError("QUEST_CORPSE_PLAIN_CONTAINER")
         result["admission"]["legal_destinations"] = ["Ground"]
     if capacity_limit is not None:
         capacity = result["semantics"]["container"]["value"]["capacity"]["value"]
@@ -474,13 +637,23 @@ def rat_stage_inputs(number, node, definition):
 
 
 def qualifications(root=ROOT, creatures=None, *, include_rat=False):
-    roots, ordinary_loot_roots = required_with_loot_scope(root, creatures)
+    roots, ordinary_loot_roots = required_with_loot_scope(root, creatures, defer_authored=True)
     raw = (root / XML).read_bytes()
     if hashlib.sha256(raw).hexdigest() != XML_SHA:
         raise ValueError("QUEST_CORPSE_XML_PIN")
     xml = grizzly.source.xml_index(raw)
     if 50029 in roots:
         quest_shared_boss_corpses.apply_arbaziloth_corpse_facts(xml)
+    if COLLECTOR_BODY in roots:
+        # Neither pinned XML nor the action supplies a decay time. Use the existing
+        # native retirement fallback of one minute with no appearance change.
+        from xml.etree.ElementTree import SubElement
+
+        body = xml[COLLECTOR_BODY]
+        if grizzly.source.attrs(body):
+            raise ValueError("QUEST_CORPSE_COLLECTOR_SOURCE_CHANGED")
+        SubElement(body, "attribute", key="duration", value="60")
+        SubElement(body, "attribute", key="decayTo", value="0")
     limits, source_capacities = projection_limits(root, roots, xml)
     selected = decay_closure(roots, xml)
     ordinary_loot_only = selected - decay_closure(roots - ordinary_loot_roots, xml)

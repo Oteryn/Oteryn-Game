@@ -10,6 +10,11 @@ pub(super) mod questpc8_campaign;
 
 
 #[test]
+fn grizzly_two_lethal_spell_targets_only_advance_the_tracker() -> TestResult {
+    postgres_case(9)
+}
+
+#[test]
 fn grizzly_npc_wire_join_choose_cancel_complete_replay_and_journal() -> TestResult {
     postgres_case(0)
 }
@@ -32,6 +37,14 @@ fn grizzly_npc_wire_partial_batch_refusal_refresh_and_unknown_resume() -> TestRe
 #[test]
 fn grizzly_npc_wire_task_xp_crosses_level_50_and_unlocks_live_promotion() -> TestResult {
     postgres_case(4)
+}
+
+#[test]
+fn grizzly_npc_wire_level_up_then_step_rereads_capacity_next_tick() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run("grizzly-step-capacity", || scenario(8))
 }
 
 #[test]
@@ -64,6 +77,7 @@ fn postgres_case(case: u8) -> TestResult {
         3 => || scenario(3),
         4 => || scenario(4),
         7 => || scenario(7),
+        9 => || scenario(9),
         _ => || scenario(0),
     };
     super::kill_reward_e2e_fixtures::scenario_thread::run("grizzly-npc", runner)

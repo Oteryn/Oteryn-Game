@@ -1,8 +1,8 @@
 use super::super::fixture::{Harness, debug, id, run};
 use super::super::{AdmittedSession, Dependencies, item_look_fixtures, prepare_current_session};
 use super::{BAG, COIN, Case, TestResult, wire};
-use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, MovementLocalPosition};
+use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
 use crate::map::boot::{BootPins, boot};
@@ -24,7 +24,11 @@ pub(super) fn scenario(
         super::super::reset();
         prepare_current_session(&harness).await?;
         let seal = harness.recovery.seal_current().map_err(debug)?;
-        let authority = harness.root.open_character_authority(&seal).await.map_err(debug)?;
+        let authority = harness
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
         let mut deps = Dependencies::new()?;
         let (controller, pin) =
             super::super::death_ml_loss_composed_fixtures::production_generation_with_pin(
@@ -42,13 +46,21 @@ pub(super) fn scenario(
         );
         let mut bundle = oteryn_world_bundle::bundle::read(&bytes).map_err(debug)?;
         let sector = bundle.sectors.first_mut().ok_or("sector")?;
-        let tile = sector.tiles.iter_mut().find(|tile| tile.x == 7).ok_or("field")?;
+        let tile = sector
+            .tiles
+            .iter_mut()
+            .find(|tile| tile.x == 7)
+            .ok_or("field")?;
         let coin = tile.items.get(1).ok_or("coin template")?.clone();
         tile.items.truncate(1);
-        if case == Case::Paging {
-            // Crystal Container::createBrowseField has a thirty-entry page.
-            // Thirty-one authored entries also exceed domain 17's ten-entry cut.
-            tile.items.extend(std::iter::repeat_n(coin, 31));
+        match case {
+            Case::Paging => {
+                // Crystal Container::createBrowseField has a thirty-entry page.
+                // Thirty-one authored entries also exceed domain 17's ten-entry cut.
+                tile.items.extend(std::iter::repeat_n(coin, 31));
+            }
+            Case::StackOrder => tile.items.push(coin),
+            _ => {}
         }
         let mut empty = tile.clone();
         empty.items.truncate(1);
@@ -59,14 +71,20 @@ pub(super) fn scenario(
         let bytes =
             oteryn_world_bundle::writer::write(&bundle.manifest, &bundle.sectors, &bundle.spawns)
                 .map_err(debug)?;
-        pins.digest = oteryn_world_bundle::bundle::read(&bytes).map_err(debug)?.digest;
+        pins.digest = oteryn_world_bundle::bundle::read(&bytes)
+            .map_err(debug)?
+            .digest;
         let base = crate::map::load(&bytes, &pins).map_err(debug)?;
         let world = boot(
             &bytes,
             &BootPins {
                 map_revision: crate::map::overlay::map_revision(&base),
                 bundle: pins,
-                start: TilePos { x: 6, y: 0, floor: -7 },
+                start: TilePos {
+                    x: 6,
+                    y: 0,
+                    floor: -7,
+                },
             },
             deps.admitted.world_id,
             deps.admitted.channel_id,
@@ -88,13 +106,22 @@ pub(super) fn scenario(
             },
         )
         .map_err(debug)?;
-        let cells = world.movement_cells(deps.room.movement_cells()).map_err(debug)?;
-        let combat_room = deps.room.bundle_view(
-            cells.clone(),
-            pin.frame_binding().digest(),
-            world.map_revision_digest(),
-            crate::content::NativeEntryStart { x: 6, y: 0, floor: 7 },
-        ).ok_or("browse combat room")?;
+        let cells = world
+            .movement_cells(deps.room.movement_cells())
+            .map_err(debug)?;
+        let combat_room = deps
+            .room
+            .bundle_view(
+                cells.clone(),
+                pin.frame_binding().digest(),
+                world.map_revision_digest(),
+                crate::content::NativeEntryStart {
+                    x: 6,
+                    y: 0,
+                    floor: 7,
+                },
+            )
+            .ok_or("browse combat room")?;
         let content_pin = ChannelContentPin::from_activation(
             deps.admitted.world_id,
             1,
@@ -108,14 +135,28 @@ pub(super) fn scenario(
             deps.admitted.world_id,
             deps.admitted.channel_id,
             crate::foundation::NodeId::decode(&id(1)).map_err(debug)?,
-            1, 1, 1, "runtime-scope-assignment:1", 2, content_pin,
+            1,
+            1,
+            1,
+            "runtime-scope-assignment:1",
+            2,
+            content_pin,
         )
         .map_err(debug)?;
-        let reservation = runtime.reserve_fresh_session(deps.admitted.game_session_id).map_err(debug)?;
+        let reservation = runtime
+            .reserve_fresh_session(deps.admitted.game_session_id)
+            .map_err(debug)?;
         deps.actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
-        runtime.initialize_pinned_test_position(
-            deps.actor, MovementLocalPosition { x: 6, y: 0, floor: 7 },
-        ).map_err(debug)?;
+        runtime
+            .initialize_pinned_test_position(
+                deps.actor,
+                MovementLocalPosition {
+                    x: 6,
+                    y: 0,
+                    floor: 7,
+                },
+            )
+            .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let mut owner = deps.owner(&harness, &authority);
         owner.active_generation = Some(generation);
@@ -124,7 +165,10 @@ pub(super) fn scenario(
         deps.initialize(&owner).await;
         let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
             harness.root.clone(),
-        ).current_session_at(deps.admitted.game_session_id).await?.0;
+        )
+        .current_session_at(deps.admitted.game_session_id)
+        .await?
+        .0;
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?;
         deps.bind_lease(fence).await?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
@@ -141,18 +185,32 @@ pub(super) fn scenario(
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
+        // Browse requires the map view (18): without it the selection drops browse too.
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-            owner.offered_capabilities(), &[4, 6, 12, 14, 18, CAPABILITY_BROWSE_FIELD_V1],
-        ).ok_or("browse capability selectable")?;
+            owner.offered_capabilities(),
+            &[4, 6, 12, 14, 18, CAPABILITY_BROWSE_FIELD_V1],
+        )
+        .ok_or("browse capability selectable")?;
         if case == Case::Backpack {
             use crate::gameplay_transport::container_view::ContainerObservation;
             use crate::gameplay_transport::item_view::ItemKey;
-            let field = ItemKey::BrowseField { x: 7, y: 0, floor: 7 };
+            let field = ItemKey::BrowseField {
+                x: 7,
+                y: 0,
+                floor: 7,
+            };
             assert!(matches!(
-                owner.observe_container(deps.actor, Some(fence), field).await,
+                owner
+                    .observe_container(deps.actor, Some(fence), field)
+                    .await,
                 Some(ContainerObservation::BrowseField { .. })
             ));
-            assert!(owner.observe_container(deps.actor, None, field).await.is_none());
+            assert!(
+                owner
+                    .observe_container(deps.actor, None, field)
+                    .await
+                    .is_none()
+            );
             // Change one authority component at a time, retaining the real active session
             // and source map. A stale view must not publish entries under an old fence.
             let mut stale_lease = fence;
@@ -162,13 +220,16 @@ pub(super) fn scenario(
                 crate::foundation::ConnectionGeneration::new(2).map_err(debug)?;
             for stale in [stale_lease, stale_connection] {
                 assert!(matches!(
-                    owner.observe_container(deps.actor, Some(stale), field).await,
+                    owner
+                        .observe_container(deps.actor, Some(stale), field)
+                        .await,
                     Some(ContainerObservation::Gone)
                 ));
             }
             assert_eq!(
                 sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_loop_move_receipts")
-                    .fetch_one(&harness.pool).await?,
+                    .fetch_one(&harness.pool)
+                    .await?,
                 0,
             );
         }

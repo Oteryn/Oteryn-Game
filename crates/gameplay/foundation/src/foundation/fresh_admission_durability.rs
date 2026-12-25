@@ -191,10 +191,7 @@ impl FreshAdmissionCommitAuthorizationV1 {
         if now < self.binding.verified_at
             || now > self.binding.accepted_deadline
             || rows.len() != 4
-            || rows
-                .iter()
-                .zip(&self.binding.expected_guards)
-                .any(|(row, expected)| row.as_ref() != Some(expected))
+            || !guard_rows_still_hold(rows, &self.binding.expected_guards)
         {
             return Err(fail);
         }
@@ -313,6 +310,7 @@ pub enum FreshAdmissionDurableOutcomeV1 {
     RejectedReplayConflict,
     RejectedIncumbent,
     RejectedStaleAuthority,
+    RejectedNamelock,
     RejectedPremiumRequired(oteryn_protocol_oteryn::premium_refusal::PremiumTriggerKind),
     /// Proven noncommit; the original candidate/reference cannot be reused.
     RejectedCollision(FreshAdmissionCollisionV1),
@@ -692,7 +690,11 @@ fn validate_current_guards(
                     && *public_key == binding.signing.public_key
                     && row.source.authority == binding.signing.provenance.source_authority
                     && (acquired
-                        || row.source.source_revision == binding.signing.provenance.source_revision)
+                        || row.source.source_revision == binding.signing.provenance.source_revision
+                        || binding
+                            .expected_guards
+                            .get(index)
+                            .is_some_and(|composed| guard_row_still_holds(row, composed)))
                     && row.source.source_revision >= binding.signing.provenance.source_revision
                     && row.source.source_observed_at
                         >= binding.signing.provenance.source_observed_at

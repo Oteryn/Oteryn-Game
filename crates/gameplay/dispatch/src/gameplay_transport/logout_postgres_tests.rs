@@ -66,6 +66,72 @@ async fn enter(
 }
 
 #[test]
+fn logout_equipment_checkout_before_fencing_is_retryable_postgres() -> TestResult {
+    run(async |admin| {
+        use crate::gameplay_transport::imbuement_clock::ImbuementClock;
+        use crate::gameplay_transport::logout::{DURABILITY_RETRY_BARRIER, RetryBarrier};
+
+        reset();
+        let harness =
+            Harness::create_with_admission_seed(admin, "logout_unfenced_equipment", true, false)
+                .await?;
+        prepare_current_session(&harness).await?;
+        let seal = harness.recovery.seal_current().map_err(debug)?;
+        let authority = harness
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let dependencies = Dependencies::new()?;
+        let owner = dependencies.owner(&harness, &authority);
+        enter(&owner, &dependencies).await?;
+        let session = dependencies.admitted.game_session_id;
+        let before_release = RetryBarrier::default();
+        {
+            let logout = DURABILITY_RETRY_BARRIER.scope(
+                (
+                    "before_logout_release",
+                    std::cell::Cell::new(Some(before_release.clone())),
+                ),
+                owner.logout_session(dependencies.admitted),
+            );
+            tokio::pin!(logout);
+            tokio::select! {
+                reply = &mut logout => return Err(format!("logout finished before release: {reply:?}").into()),
+                () = before_release.0.notified() => {}
+            }
+            owner
+                .states
+                .timed_items
+                .imbuement_clocks()
+                .insert(session, ImbuementClock::fixture(0));
+            let held =
+                crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
+            before_release.1.notify_one();
+            assert_eq!(logout.await, LogoutReply::Result(LogoutResult::Busy));
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        }
+        assert_eq!(
+            session_state(&harness, &dependencies).await?,
+            GameSessionState::Active
+        );
+        assert!(actor_present(&owner, &dependencies).await);
+        assert_eq!(last_positions(&harness).await?, 0);
+        assert!(
+            owner
+                .states
+                .timed_items
+                .imbuement_clocks()
+                .contains_key(&session)
+        );
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        harness.cleanup().await
+    })
+}
+
+#[test]
 fn nbeof_logout_busy_holder_postgres() -> TestResult {
     run(async |admin| {
         use crate::gameplay_transport::connection::FreshAdmissionAuthority;
@@ -219,8 +285,8 @@ fn nbeof_lifecycle_reads_keep_holder_preference_postgres() -> TestResult {
         owner.active_generation = Some(active);
         enter(&owner, &dependencies).await?;
 
-        // A fresh actor has no training checkpoint to replay. Its native save
-        // still reads the current session and Character before discovering that.
+        // A fresh actor has no due training checkpoint, so its native save needs
+        // no durable read and completes while the holder is busy.
         let before = revision(&harness).await?;
         let before_build_receipts: i64 =
             sqlx::query_scalar("SELECT count(*) FROM game_character_build_receipts")
@@ -228,29 +294,19 @@ fn nbeof_lifecycle_reads_keep_holder_preference_postgres() -> TestResult {
                 .await?;
         let held =
             crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
-        let mut training = Box::pin(owner.save_spell_training(
-            dependencies.actor,
-            dependencies.admitted.game_session_id,
-            true,
-        ));
-        let polled = std::future::poll_fn(|cx| {
-            std::task::Poll::Ready(std::future::Future::poll(training.as_mut(), cx))
-        })
-        .await;
-        assert!(
-            polled.is_pending(),
-            "native training reads must await the holder"
+        assert_eq!(
+            owner
+                .save_spell_training(
+                    dependencies.actor,
+                    dependencies.admitted.game_session_id,
+                    true,
+                )
+                .await,
+            TrainingSave::NotApplicable
         );
         assert!(owner.runtime.try_lock().is_ok());
         assert!(owner.states.spell_states.try_lock().is_ok());
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
-        assert!(matches!(
-            crate::gameplay_transport::fixture_checkout(
-                owner.root.checkout_background_semantic_pass()
-            ),
-            Err(DurabilityError::RootNotReady)
-        ));
-        assert_eq!(training.await, TrainingSave::NotApplicable);
         assert_eq!(revision(&harness).await?, before);
 
         // Cancelling an owner that is still waiting releases only its demand.
@@ -514,6 +570,14 @@ fn nbeof_training_readback_waits_without_replaying_write_postgres() -> TestResul
             } else {
                 assert!(pending.is_none());
             }
+            drop((states, runtime));
+            if !stale {
+                // A step refuses an actor without its bound Character lease.
+                let fence =
+                    super::death_ml_loss_composed_fixtures::current_fence(&owner, session).await?;
+                dependencies.bind_lease(fence.item_fence()).await?;
+                a_step_settles_a_retained_checkpoint(&owner, &harness, actor, session).await?;
+            }
         }
 
         drop(owner);
@@ -521,6 +585,84 @@ fn nbeof_training_readback_waits_without_replaying_write_postgres() -> TestResul
         drop(seal);
         harness.cleanup().await
     })
+}
+
+/// C06: a background save that ends after its commit leaves the checkpoint pending. A step then
+/// finishes it, without a second write, instead of being refused until the next cadence.
+async fn a_step_settles_a_retained_checkpoint(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+) -> TestResult {
+    use crate::gameplay_transport::AdmissionRetryBudget;
+    use crate::gameplay_transport::actor_spell::TRAINING_READBACK_BARRIER;
+    use oteryn_gameplay_progression::hit_training::SkillFamily;
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    let formula = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .and_then(|native| native.training_formula())
+        .ok_or("training formula")?;
+    {
+        let runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        states
+            .get_mut(&runtime, actor, session)
+            .ok_or("actor")?
+            .train_skill(SkillFamily::Sword, owner.owner_now().get(), formula, |_| 1)
+            .map_err(debug)?;
+    }
+    let barrier = Arc::new((Notify::new(), Notify::new()));
+    {
+        let budget = AdmissionRetryBudget::for_foreground_root(&session, owner.root)?;
+        let saving = Box::pin(TRAINING_READBACK_BARRIER.scope(
+            Arc::clone(&barrier),
+            owner.save_spell_training_with_budget(actor, session, true, &budget),
+        ));
+        tokio::select! {
+            result = saving => return Err(format!("save ended before readback: {result:?}").into()),
+            () = barrier.0.notified() => {}
+        }
+    }
+    let receipts = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_character_build_receipts")
+            .fetch_one(&harness.pool)
+            .await
+    };
+    let committed = receipts().await?;
+    assert_eq!(
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .pending_spell_commit_kind(actor, session),
+        Some("training")
+    );
+    let step = owner
+        .ordinary_paced_step(
+            actor,
+            session,
+            crate::gameplay_transport::world_spatial::StepDirection::East,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .pending_spell_commit_kind(actor, session),
+        None,
+        "the step settles the checkpoint it waits for: {step:?}"
+    );
+    assert_eq!(receipts().await?, committed, "the write is not repeated");
+    Ok(())
 }
 
 #[test]
@@ -655,6 +797,195 @@ fn logout_wire(hold_offline_ack: bool) -> TestResult {
         drop(seal);
         harness.cleanup().await
     })
+}
+
+#[test]
+fn plain_logout_replies_accepted_then_closes_gracefully() -> TestResult {
+    run(async |admin| {
+        use crate::foundation::{CommandStatus, MessageType, decode_wire_envelope};
+        use crate::gameplay_transport::capabilities::{SelectedCapabilities, test_command};
+        use crate::gameplay_transport::connection::{
+            ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
+            serve_admitted,
+        };
+        use crate::gameplay_transport::tcp_tls::{accept_tls, read_frame, tls_config, write_frame};
+        use oteryn_protocol_oteryn::logout::{
+            CAPABILITY_LOGOUT_V1, COMMAND_TYPE_LOGOUT_INTENT, decode_logout_result,
+        };
+        use rustls::pki_types::{PrivatePkcs8KeyDer, ServerName};
+        use std::{sync::Arc, time::Duration};
+        use tokio::{
+            io::AsyncReadExt,
+            net::{TcpListener, TcpStream},
+        };
+        use tokio_rustls::TlsConnector;
+
+        reset();
+        let h = Harness::create_with_admission_seed(admin, "logout_tls", true, false).await?;
+        prepare_current_session(&h).await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let deps = Dependencies::new()?;
+        let owner = deps.owner(&h, &authority);
+        enter(&owner, &deps).await?;
+        let mut admitted = deps.admitted;
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(owner.offered_capabilities(), &[CAPABILITY_LOGOUT_V1])
+                .ok_or("logout capability")?;
+
+        let material = rcgen::generate_simple_self_signed(vec!["localhost".into()])?;
+        let cert = material.cert.der().clone();
+        let key = PrivatePkcs8KeyDer::from(material.signing_key.serialize_der());
+        let server = tls_config(vec![cert.clone()], key.into())?;
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(cert)?;
+        let mut config = rustls::ClientConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_protocol_versions(&[&rustls::version::TLS13])?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+        config.alpn_protocols = vec![crate::foundation::ALPN_OTERYN_GAME_V1.as_bytes().to_vec()];
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?;
+        let serving = async {
+            let (stream, _) = listener.accept().await?;
+            let mut stream = accept_tls(stream, server).await?;
+            Ok::<_, std::io::Error>(
+                serve_admitted(&mut stream, admitted, &owner, IDLE_LIVENESS).await,
+            )
+        };
+        let driving = async {
+            let mut client = TlsConnector::from(Arc::new(config))
+                .connect(
+                    ServerName::try_from("localhost")?,
+                    TcpStream::connect(address).await?,
+                )
+                .await?;
+            // A read failure before release is retryable on this same connection.
+            set_pvp_readable(&h, false).await?;
+            for (id, status, expected) in [
+                (1, CommandStatus::Rejected, LogoutResult::Busy),
+                (2, CommandStatus::Accepted, LogoutResult::Accepted),
+            ] {
+                write_frame(
+                    &mut client,
+                    &test_command(id, COMMAND_TYPE_LOGOUT_INTENT, &[]),
+                )
+                .await?;
+                loop {
+                    let frame = read_frame(&mut client).await?;
+                    let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                    if envelope.message_type() == MessageType::CommandResult {
+                        let result =
+                            oteryn_protocol_oteryn::decode_command_result(envelope.payload())
+                                .map_err(debug)?;
+                        assert_eq!((result.command_id, result.status), (id, status));
+                        assert_eq!(
+                            decode_logout_result(result.payload).map_err(debug)?,
+                            expected
+                        );
+                        break;
+                    }
+                }
+                if expected == LogoutResult::Busy {
+                    assert_eq!(session_state(&h, &deps).await?, GameSessionState::Active);
+                    assert!(actor_present(&owner, &deps).await);
+                    set_pvp_readable(&h, true).await?;
+                }
+            }
+            // rustls reports UnexpectedEof for a socket drop without close_notify.
+            assert_eq!(client.read(&mut [0]).await?, 0);
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (end, result) = tokio::time::timeout(
+            Duration::from_secs(30),
+            super::fixture::join_two(serving, driving),
+        )
+        .await?;
+        result?;
+        assert!(matches!(end?, ConnectionEnd::AdmittedThenLoggedOut(_)));
+        assert_eq!(session_state(&h, &deps).await?, GameSessionState::Terminal);
+        assert!(!actor_present(&owner, &deps).await);
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        h.cleanup().await
+    })
+}
+
+#[test]
+fn logout_pvp_refresh_stage_has_typed_outcome() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    use super::kill_reward_e2e_fixtures::scenario_thread;
+    scenario_thread::run_with_stack(
+        "logout-pvp-refresh",
+        scenario_thread::LARGE_STACK_BYTES,
+        || {
+            let mut result = Ok(());
+            let mut reply = None;
+            let lines = oteryn_error_codes::capture(|| {
+                result = super::fixture::run(async |admin| {
+                    use crate::gameplay_transport::connection::{
+                        FreshAdmissionAuthority, with_connection_trace,
+                    };
+
+                    reset();
+                    let h =
+                        Harness::create_with_admission_seed(admin, "logout_pvp_kind", true, false)
+                            .await?;
+                    prepare_current_session(&h).await?;
+                    let seal = h.recovery.seal_current().map_err(debug)?;
+                    let authority = h
+                        .root
+                        .open_character_authority(&seal)
+                        .await
+                        .map_err(debug)?;
+                    let deps = Dependencies::new()?;
+                    let owner = deps.owner(&h, &authority);
+                    enter(&owner, &deps).await?;
+                    set_pvp_readable(&h, false).await?;
+                    reply = Some(
+                        with_connection_trace(id(81), owner.logout_command(deps.admitted, 1)).await,
+                    );
+                    set_pvp_readable(&h, true).await?;
+                    assert_eq!(session_state(&h, &deps).await?, GameSessionState::Active);
+                    drop(owner);
+                    drop(authority);
+                    drop(seal);
+                    h.cleanup().await?;
+                    Ok(())
+                });
+            });
+            result?;
+            assert!(
+                lines.iter().any(|line| line.contains("event=logout_busy")
+                    && line.contains("stage=pvp_refresh kind=storage")
+                    && line.contains("trace=51020304-0506-7008-800a-0b0c0d0e0f51")),
+                "{lines:?}"
+            );
+            assert_eq!(reply, Some(LogoutReply::Result(LogoutResult::Busy)));
+            Ok(())
+        },
+    )
+}
+
+async fn set_pvp_readable(h: &Harness, readable: bool) -> TestResult {
+    sqlx::query(if readable {
+        "ALTER TABLE game_character_pvp_state_unavailable RENAME TO game_character_pvp_state"
+    } else {
+        "ALTER TABLE game_character_pvp_state RENAME TO game_character_pvp_state_unavailable"
+    })
+    .execute(&h.pool)
+    .await?;
+    Ok(())
 }
 
 #[test]
@@ -1025,7 +1356,7 @@ fn a_retained_familiar_logout_save_neither_blocks_a_later_logout_nor_the_loss() 
 }
 
 #[test]
-fn an_uncommitted_unknown_logout_becomes_an_ordinary_loss() -> TestResult {
+fn an_uncommitted_unknown_logout_is_finished_by_its_transport_loss() -> TestResult {
     run(async |admin| {
         reset();
         let harness =
@@ -1040,37 +1371,35 @@ fn an_uncommitted_unknown_logout_becomes_an_ordinary_loss() -> TestResult {
         let dependencies = Dependencies::new()?;
         let owner = dependencies.owner(&harness, &authority);
         enter(&owner, &dependencies).await?;
-        // The release transaction cannot read the claim rows: its outcome is unknown.
-        sqlx::query("ALTER TABLE game_durability_admission_guard_history RENAME TO logout_fixture_unavailable_guards").execute(&harness.pool).await?;
+        // Fail inside the release transaction, after PvP preflight, when it saves the final position.
+        sqlx::query("ALTER TABLE game_character_last_positions RENAME TO logout_fixture_unavailable_positions").execute(&harness.pool).await?;
         assert_eq!(
             owner.logout_session(dependencies.admitted).await,
             LogoutReply::Unknown
         );
-        sqlx::query("ALTER TABLE logout_fixture_unavailable_guards RENAME TO game_durability_admission_guard_history").execute(&harness.pool).await?;
+        sqlx::query("ALTER TABLE logout_fixture_unavailable_positions RENAME TO game_character_last_positions").execute(&harness.pool).await?;
+        // The failed release can retire its holder; the loss below is a single attempt.
+        harness.root.await_ready().await?;
         assert_eq!(
             session_state(&harness, &dependencies).await?,
             GameSessionState::Active
         );
         assert!(actor_present(&owner, &dependencies).await);
 
-        // The connection closed with no result: the lifecycle lifts the kept fence and records
-        // the transport loss as for any closed client.
-        let controller = dependencies.admitted.controller.ok_or("controller")?;
+        // The connection closed with no result. The logout had passed its actor end, so its kept
+        // fence is not lifted: the transport loss finishes that logout (`finish_kept_logout`)
+        // before an ordinary loss could be recorded.
         assert_eq!(
             owner
-                .commit_control_loss(
-                    dependencies.admitted.game_session_id,
-                    dependencies.actor,
-                    controller,
-                )
+                .lose_control_for_cause(dependencies.admitted, std::time::Duration::ZERO, None)
                 .await,
-            ControlLossResult::Recorded
+            ControlLossResult::Terminal
         );
         assert_eq!(
             session_state(&harness, &dependencies).await?,
-            GameSessionState::Reconnectable
+            GameSessionState::Terminal
         );
-        assert!(actor_present(&owner, &dependencies).await);
+        assert!(!actor_present(&owner, &dependencies).await);
         drop(owner);
         drop(authority);
         drop(seal);

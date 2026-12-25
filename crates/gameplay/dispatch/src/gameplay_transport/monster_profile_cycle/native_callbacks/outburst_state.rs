@@ -70,10 +70,6 @@ impl OutburstState {
     pub(super) fn mark_exploded(&mut self) {
         self.charging_killed = 1;
     }
-    #[allow(
-        dead_code,
-        reason = "pinned ChargingOutDeath restore predicate awaits the copied source-death production leaf"
-    )]
     pub(super) fn charging_death_should_restore(&self) -> bool {
         self.charging_killed < 1
     }

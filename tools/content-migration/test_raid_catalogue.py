@@ -177,7 +177,11 @@ class RaidCatalogueTest(unittest.TestCase):
         self.assertEqual([e["amount"]["max"] for w in trolls["variants"][0]["waves"]
                           for e in w["entries"]], [25, 1, 25, 1, 25, 1, 25])
         self.assertTrue(trolls["global_observations"])
-        self.assertFalse(rows["raid:roshamuul.gaz_haragoth"]["active"])
+        gaz = rows["raid:roshamuul.gaz_haragoth"]
+        opening = rows["raid:roshamuul.gaz_haragoth_opening"]
+        self.assertTrue(gaz["active"])
+        self.assertTrue(opening["active"])
+        self.assertEqual(gaz["defeat_gate"]["opening_raid"], opening["key"])
         orshabaal = rows["raid:edron.orshabaal"]
         self.assertTrue(orshabaal["active"])
         self.assertEqual(orshabaal["variants"][0]["waves"][0]["delay_ms"], 400000)
@@ -253,6 +257,21 @@ class RaidCatalogueTest(unittest.TestCase):
                 for wave in variant["waves"]:
                     for entry in wave["entries"]:
                         self.assertRegex(entry["area_anchor"], r"^[a-zA-Z0-9:._/-]+$")
+
+    def test_pale_count_binds_both_entrances_and_closes_fifteen_minutes_after_warning(self):
+        data = json.loads(raids.outputs(raids.ROOT, register=False)[raids.CATALOGUE])
+        raid = next(row for row in data["records"] if row["key"] == "raid:darashia.thepalecount")
+        self.assertTrue(raid["active"])
+        self.assertEqual(raid["inactive_reasons"], [])
+        self.assertEqual(raid["pale_count_lair"]["entrance"], [
+            {"x": 33001, "y": 32432, "floor": 12},
+            {"x": 33002, "y": 32432, "floor": 12},
+        ])
+        variant, = raid["variants"]
+        first_warning = min(row["delay_ms"] for row in variant["announcements"])
+        last_wave = max(row["delay_ms"] for row in variant["waves"])
+        self.assertEqual(raid["end"]["kind"], "despawn_after")
+        self.assertEqual(last_wave + raid["end"]["despawn_after_ms"] - first_warning, 900_000)
 
 
 if __name__ == "__main__":

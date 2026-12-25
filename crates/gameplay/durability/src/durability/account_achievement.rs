@@ -26,9 +26,14 @@
 
 use super::DurabilityError;
 use super::DurabilityRoot;
-use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
+use super::character_authority::{
+    ReconciledCharacterAuthority, assert_recovery_fence, observe_recovery_fence,
+};
 use super::character_progression::{CharacterProgressionError, assert_item_only_fence, uuid_text};
-use super::db::{begin_semantic_transaction, commit_semantic_transaction};
+use super::db::{
+    begin_observation_transaction, begin_semantic_transaction, commit_semantic_read,
+    commit_semantic_transaction,
+};
 use super::item_transfer::CurrentCharacterItemFence;
 use super::reward_claim_mint::RewardClaimFenceChecked;
 use crate::domain::CharacterId;
@@ -270,9 +275,27 @@ fn embedded_lookup(key: &str) -> std::result::Result<AchievementCatalogueLookup,
     })
 }
 
-/// Grant each of `keys` that the Character's account lacks, from one source event, in the
-/// granter's transaction after its complete fence and `character_root` lock. A held key writes
-/// nothing, so a counter that stays past its threshold does not grow the request log.
+/// Whether another Character recorded this exact source event for the key.
+async fn peer_holds_source_event(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character_id: CharacterId,
+    request: &AchievementGrantRequest,
+) -> std::result::Result<bool, DurabilityError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_account_achievement_grant_requests \
+          WHERE source_kind = $1 AND source_event_id = $2 AND achievement_key = $3 \
+            AND character_id <> encode($4,'hex')::uuid)",
+    )
+    .bind(&request.source.kind)
+    .bind(&request.source.event_id)
+    .bind(&request.achievement_key)
+    .bind(character_id.as_bytes().as_slice())
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
+/// Record each of `keys` the Character has yet to earn on its current account, after the
+/// granter's fence and `character_root` lock. The account award remains unique by key.
 pub(super) async fn grant_missing(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     character_id: CharacterId,
@@ -284,9 +307,9 @@ pub(super) async fn grant_missing(
         return Ok(());
     }
     let held: Vec<String> = sqlx::query_scalar(
-        "SELECT f.achievement_key FROM game_account_achievements f \
-           JOIN game_character_roots r ON r.account_id = f.account_id \
-          WHERE r.character_id = encode($1,'hex')::uuid AND f.achievement_key = ANY($2)",
+        "SELECT DISTINCT q.achievement_key FROM game_account_achievement_grant_requests q \
+           JOIN game_character_roots r ON r.account_id = q.account_id AND r.character_id = q.character_id \
+          WHERE r.character_id = encode($1,'hex')::uuid AND q.achievement_key = ANY($2)",
     )
     .bind(character_id.as_bytes().as_slice())
     .bind(keys)
@@ -305,9 +328,27 @@ pub(super) async fn grant_missing(
             },
         };
         let granter = FencedGrantingCharacter::in_transaction(tx, character_id).await?;
-        record_achievement_grant(tx, granter, &request)
-            .await?
-            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        let mut granted = record_achievement_grant(tx, granter, &request).await?;
+        if matches!(granted, Err(AchievementGrantError::ConflictingSourceEvent))
+            && peer_holds_source_event(tx, character_id, &request).await?
+        {
+            // One event can reward several Characters (the players of a boss room). The first
+            // one owns the plain event id; each peer gets its own id derived from it.
+            let request = AchievementGrantRequest {
+                source: AchievementSourceEvent {
+                    kind: source_kind.to_owned(),
+                    event_id: Sha256::new()
+                        .chain_update(event_id)
+                        .chain_update(character_id.as_bytes())
+                        .finalize()
+                        .to_vec(),
+                },
+                ..request
+            };
+            let granter = FencedGrantingCharacter::in_transaction(tx, character_id).await?;
+            granted = record_achievement_grant(tx, granter, &request).await?;
+        }
+        granted.map_err(|_| DurabilityError::InvalidStoredState)?;
     }
     Ok(())
 }
@@ -393,7 +434,7 @@ impl BossDeathAchievementWork {
     }
 }
 
-async fn boss_earning_account(
+pub(super) async fn boss_earning_account(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     recipient: BossDeathAchievementRecipient,
 ) -> Result<Option<String>, DurabilityError> {
@@ -409,7 +450,7 @@ async fn boss_earning_account(
     .await?)
 }
 
-async fn qualify_boss_recipient(
+pub(super) async fn qualify_boss_recipient(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     node: &super::runtime_scope_assignment::NodeIncarnationProof,
     scope: RuntimeScopeRefV1,
@@ -556,6 +597,34 @@ async fn grant_retained_boss_rewards(
     Ok(())
 }
 
+// The Galthen quest writer only issues s8 for a native Mitmah victory after
+// the character's captured s7 gate. The retained boss owner runs after that
+// writer and keeps the same earning account on a recovery handoff.
+async fn grant_mitmah_outfit(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    recipient: &RetainedBossRecipient,
+    death: &[u8],
+) -> Result<(), DurabilityError> {
+    const VICTORY: &str = "oteryn:quest-transition/chosen-source/adventures_of_galthen_quest/s8";
+    let character = recipient.lease.character_id;
+    let completed: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_character_quest_receipts receipt
+           JOIN game_character_roots root USING (character_id)
+           WHERE receipt.character_id=encode($1,'hex')::uuid AND root.account_id=$2::uuid
+             AND receipt.cause_kind='creature_death' AND receipt.transition_key=$3)",
+    )
+    .bind(character.as_bytes().as_slice())
+    .bind(&recipient.account)
+    .bind(VICTORY)
+    .fetch_one(&mut **tx)
+    .await?;
+    if completed {
+        use super::character_appearance::{QuestOutfitGrant, grant_quest_outfit};
+        grant_quest_outfit(tx, character, death, QuestOutfitGrant::AncientAucarSecondAddon).await?;
+    }
+    Ok(())
+}
+
 async fn finish_boss_achievement(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     node: &super::runtime_scope_assignment::NodeIncarnationProof,
@@ -578,7 +647,15 @@ async fn finish_boss_achievement(
             eligible.push(recipient);
         }
     }
+    if matches!(boss, BossDeathAchievements::MitmahVanguard) {
+        // Character fences are already locked. Acquire appearance account locks
+        // in a stable order even when two fights involve alts of the same accounts.
+        eligible.sort_by(|left, right| left.account.cmp(&right.account));
+    }
     for recipient in eligible {
+        if matches!(boss, BossDeathAchievements::MitmahVanguard) {
+            grant_mitmah_outfit(tx, &recipient, death).await?;
+        }
         grant_retained_boss_rewards(tx, recipient, awards, source, death).await?;
     }
     // The earning-account guard must see the immutable roster before it is consumed.
@@ -600,7 +677,7 @@ impl DurabilityRoot {
     ) -> Result<(), DurabilityError> {
         let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             super::db::lock_admission_relations(&mut tx).await?;
@@ -658,7 +735,7 @@ impl DurabilityRoot {
     ) -> Result<bool, DurabilityError> {
         let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             let scope_key = super::runtime_scope_assignment::assignment_scope_key(scope);
             if !sqlx::query_scalar::<_, bool>(
@@ -877,11 +954,10 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| AccountAchievementReadError::AuthorityRejected)?;
         Ok(self
-            .try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+            .run_pooled_read(&mut (), move |connection, deadline, ()| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    let mut tx = begin_observation_transaction(connection, deadline).await?;
+                    observe_recovery_fence(&mut tx, &recovery).await?;
                     let rows = sqlx::query(
                         "SELECT f.achievement_key, r.earned_at \
                            FROM game_account_achievements f \
@@ -906,7 +982,7 @@ impl DurabilityRoot {
                             })
                         })
                         .collect::<std::result::Result<Vec<_>, DurabilityError>>()?;
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(facts)
                 })
             })

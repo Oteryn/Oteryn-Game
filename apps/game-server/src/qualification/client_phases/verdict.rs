@@ -16,8 +16,8 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 #[path = "indexed_verdict.rs"]
 mod indexed;
-pub(super) use indexed::indexed;
 pub(crate) use indexed::indexed_evidence;
+pub(super) use indexed::{indexed, indexed_with_cleanup};
 #[path = "indexed_result.rs"]
 mod indexed_result;
 pub(crate) use indexed_result::{
@@ -163,6 +163,18 @@ pub(crate) fn classify(error: &(dyn Error + 'static)) -> Cause {
         Some(_) => transport(None, None, context),
         None => Cause::Assertion,
     }
+}
+
+/// A row whose journey never started. A refusal or a lost transport keeps its own cause; any
+/// other error is the missing precondition `name`, so the root is not the row's first action.
+pub(super) fn not_started(name: &str, error: &(dyn Error + 'static)) -> Box<dyn Error> {
+    let cause = match classify(error) {
+        Cause::Assertion => Cause::Precondition {
+            name: name.to_owned(),
+        },
+        cause => cause,
+    };
+    HarnessError::boxed(cause, format!("{name}: {error}"))
 }
 
 fn transport(
@@ -337,10 +349,16 @@ impl Watch {
                 format!("not run: blocked by {root}"),
             ));
         }
-        let _active = Active::enter(self);
+        // An indexed caller already owns the idle deadline for the whole row.
+        // Keep its progress sink active inside the legacy reporter's wall-clock bound.
+        let enclosing = self.harness.active().clone();
+        let indexed = enclosing
+            .as_ref()
+            .filter(|watch| self.scenario.is_none() && watch.scenario.is_some());
+        let _active = indexed.is_none().then(|| Active::enter(self));
         self.touch("start");
         let watchdog = async {
-            let Some(limit) = self.harness.no_progress else {
+            let Some(limit) = self.harness.no_progress.filter(|_| indexed.is_none()) else {
                 return std::future::pending().await;
             };
             loop {
@@ -384,7 +402,7 @@ impl Watch {
             } => match result {
                 Ok(result) => result,
                 Err(_) => {
-                    let phase = self.state().phase;
+                    let phase = indexed.unwrap_or(self).state().phase;
                     Err(self.stall(Cause::Deadline { phase }, deadline.into()))
                 }
             },
@@ -423,7 +441,7 @@ impl Drop for Active<'_> {
 }
 
 /// Process-wide health of declared needs and the run's fail-fast settings.
-pub(super) struct Harness {
+pub(crate) struct Harness {
     failfast: bool,
     no_progress: Option<Duration>,
     health: Mutex<BTreeMap<Need, String>>,
@@ -454,7 +472,7 @@ impl Harness {
         Ok(Self::new(failfast, no_progress))
     }
 
-    pub(super) fn global() -> &'static Self {
+    pub(crate) fn global() -> &'static Self {
         static GLOBAL: OnceLock<Harness> = OnceLock::new();
         GLOBAL.get_or_init(|| {
             let value = |name| std::env::var(name).ok();
@@ -504,15 +522,50 @@ impl Harness {
         self.active().as_ref().map_or("core", |watch| watch.row)
     }
 
-    /// Fail at once when an earlier wait for this fixture already timed out.
-    pub(super) fn fixture_gate(&self, need: Need, index: usize) -> TestResult {
-        match self.blocked(&[need]) {
-            Some(root) => Err(HarnessError::boxed(
-                Cause::BlockedBy { root: root.clone() },
-                format!("fixture {index} release blocked by {root}"),
-            )),
-            None => Ok(()),
+    /// The running row itself is the root, so it may not pass over the failure.
+    pub(super) fn owns(&self, root: &str) -> bool {
+        fn parts(row: &str) -> (&str, Option<&str>) {
+            let row = row.split('/').next().unwrap_or(row);
+            match row.split_once('.') {
+                Some((id, kind)) => (id, Some(kind)),
+                None => (row, None),
+            }
         }
+        let (root, running) = (parts(root), parts(self.running_row()));
+        // One id can have a `.full` and a `.client` row; a name without the kind means either.
+        root.0 == running.0 && (root.1.is_none() || running.1.is_none() || root.1 == running.1)
+    }
+
+    /// Fail at once when an earlier wait for this fixture already timed out,
+    /// unless one fresh `recheck` proves that it has been released since.
+    pub(super) async fn fixture_gate(
+        &self,
+        need: Need,
+        index: usize,
+        recheck: impl AsyncFnOnce() -> TestResult<bool>,
+    ) -> TestResult {
+        let Some(root) = self.blocked(&[need]) else {
+            return Ok(());
+        };
+        if matches!(recheck().await, Ok(true)) {
+            self.health().remove(&need);
+            return Ok(());
+        }
+        Err(HarnessError::boxed(
+            Cause::BlockedBy { root: root.clone() },
+            format!("fixture {index} release blocked by {root}"),
+        ))
+    }
+
+    /// The release could not be observed: this row fails, but nothing is known
+    /// about the fixture, so later rows wait for it themselves.
+    pub(super) fn fixture_unreadable(index: usize, error: &dyn Error) -> Box<dyn Error> {
+        HarnessError::boxed(
+            Cause::Precondition {
+                name: format!("fixture{index}-release-read"),
+            },
+            error.to_string(),
+        )
     }
 
     /// The running row becomes the root of every later row needing this fixture.
@@ -546,8 +599,6 @@ pub(super) struct Row {
     invalid: Vec<&'static str>,
     started: std::time::Instant,
     evidence: Option<(&'static str, &'static str)>,
-    /// A known absent server route turns an incomplete row into MISSING-SERVER.
-    pub(super) missing_server: Option<&'static str>,
     watch: Watch,
 }
 
@@ -575,7 +626,6 @@ impl Row {
             invalid: Vec::new(),
             started: std::time::Instant::now(),
             evidence: None,
-            missing_server: None,
             watch: Watch::new(id, harness),
         }
     }
@@ -716,20 +766,11 @@ impl Row {
         if let Err(error) = result {
             evidence(&format!("{}_GAP {} {error}", self.family, self.id));
         }
-        let (status, field) = match (&failure, self.missing_server) {
-            (None, _) => ("PASS", self.evidence.map(|(pass, _)| pass)),
-            (Some(_), Some(source)) => ("MISSING-SERVER", Some(source)),
-            (Some(_), None) => ("FAIL", self.evidence.map(|(_, fail)| fail)),
+        let (status, field) = match &failure {
+            None => ("PASS", self.evidence.map(|(pass, _)| pass)),
+            Some(_) => ("FAIL", self.evidence.map(|(_, fail)| fail)),
         };
         self.report(status, field, failure);
-    }
-
-    /// The row is incomplete because a known server route is absent.
-    pub(super) fn finish_missing_server(self, source: &str) {
-        let (cause, root) = self.cause(None);
-        self.report_unproven(&cause, &root);
-        let field = format!("source:{source}");
-        self.report("MISSING-SERVER", Some(field.as_str()), Some((cause, root)));
     }
 
     fn report(&self, status: &str, field: Option<&str>, failure: Option<(Cause, String)>) {
@@ -760,20 +801,24 @@ impl Row {
 }
 
 /// Journey groups `NODE_BOOT_E2E_ONLY` selects, each with the groups whose
-/// state it starts from. No group currently consumes another group's state:
-/// each row owns its admissions and cleanup.
+/// prerequisites or included rows. Each row owns its admissions and cleanup.
 const GROUPS: &[(&str, &[&str])] = &[
+    ("c19a", &[]),
     ("core", &[]),
     ("creature_sweep", &[]),
     ("f4", &[]),
     ("f5", &[]),
-    ("f6", &[]),
+    ("f6", &["c19a"]),
     ("f7add", &[]),
     ("f7clock", &[]),
     ("f7cont", &[]),
     ("f7forge", &[]),
     ("f7run", &[]),
+    ("interaction_sweep", &[]),
     ("mp", &[]),
+    ("npc_sweep", &[]),
+    ("p16", &[]),
+    ("quest_sweep", &[]),
     ("rows", &[]),
 ];
 
@@ -815,27 +860,23 @@ impl Groups {
         Ok(Self(Some(selected)))
     }
 
+    pub(super) fn opted_in(&self, group: &str) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|selected| selected.contains(group))
+    }
+
+    pub(super) fn only(&self, group: &str) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|selected| selected.len() == 1 && selected.contains(group))
+    }
+
     pub(super) fn runs(&self, group: &str) -> bool {
         self.0
             .as_ref()
             .is_none_or(|selected| selected.contains(group))
     }
-}
-
-/// S03's MOTD gap is reported only once the server accepted and answered the guild query;
-/// a timeout, lost transport or refusal stays an ordinary FAIL.
-pub(crate) fn guild_motd_missing(
-    reply: &oteryn_dev_client::client_runtime::guild::GuildReply,
-) -> Option<&'static str> {
-    use oteryn_dev_client::client_runtime::guild::{CommandStatus, GuildReply};
-    matches!(
-        reply,
-        GuildReply::Query {
-            status: CommandStatus::Accepted,
-            result: Some(_),
-        }
-    )
-    .then_some("source:crates/protocol-oteryn/src/guild.rs:17")
 }
 
 #[cfg(test)]
@@ -965,7 +1006,7 @@ mod verdict_tests {
     }
 
     #[test]
-    fn qualification_release_failure_is_scoped_to_fixture_identity() {
+    fn qualification_release_failure_is_scoped_to_fixture_identity() -> TestResult {
         let harness = harness(true, None);
         let first = Need::Fixture {
             world: [1; 16],
@@ -989,7 +1030,15 @@ mod verdict_tests {
                 }])
                 .is_none()
         );
-        assert!(harness.fixture_gate(first, 1).is_err());
+        paused()?.block_on(async {
+            let gate =
+                |need, released: bool| harness.fixture_gate(need, 1, async move || Ok(released));
+            assert!(gate(first, false).await.is_err());
+            // One fresh look at a fixture that was released late unblocks it.
+            assert!(gate(first, true).await.is_ok());
+            assert!(harness.blocked(&[first]).is_none());
+            Ok(())
+        })
     }
 
     #[test]
@@ -1014,8 +1063,13 @@ mod verdict_tests {
                     "S16a/fixture1-released".into()
                 )
             );
-            assert!(harness.fixture_gate(test_fixture(1), 1).is_err());
-            assert!(harness.fixture_gate(test_fixture(0), 0).is_ok());
+            let gate = |index| harness.fixture_gate(test_fixture(index), 1, async || Ok(false));
+            assert!(gate(1).await.is_err());
+            assert!(gate(0).await.is_ok());
+            // An unreadable database is no proof of a release.
+            let gate =
+                harness.fixture_gate(test_fixture(1), 1, async || Err("recheck failed".into()));
+            assert!(gate.await.is_err());
 
             let blocked =
                 Row::with_harness("E2EF6", "C20a", &["a", "b"], harness).needs(&[test_fixture(1)]);
@@ -1058,7 +1112,12 @@ mod verdict_tests {
         let off = Harness::from_env(Some("1"), Some("5"))?;
         assert!(!off.failfast && off.no_progress.is_none());
         off.fail(test_fixture(1), "S16a/fixture1-released".into());
-        assert!(off.fixture_gate(test_fixture(1), 1).is_ok());
+        paused()?.block_on(async {
+            let gate =
+                off.fixture_gate(test_fixture(1), 1, async || Err("must not be asked".into()));
+            assert!(gate.await.is_ok());
+            TestResult::Ok(())
+        })?;
         assert_eq!(off.blocked(&[test_fixture(1)]), None);
         let on = Harness::from_env(None, None)?;
         assert_eq!(
@@ -1091,6 +1150,23 @@ mod verdict_tests {
                 })
                 .await
         })
+    }
+
+    #[test]
+    fn a_row_that_never_started_names_its_fixture_or_keeps_its_transport_cause() {
+        let missing: Box<dyn Error> = "account not provisioned".into();
+        assert_eq!(
+            classify(&*not_started("fixture-prepared", &*missing)),
+            Cause::Precondition {
+                name: "fixture-prepared".to_owned()
+            }
+        );
+        let lost: Box<dyn Error> =
+            Box::new(std::io::Error::from(std::io::ErrorKind::ConnectionReset));
+        assert_eq!(
+            classify(&*not_started("fixture-prepared", &*lost)),
+            classify(&*lost)
+        );
     }
 
     #[test]
@@ -1212,6 +1288,11 @@ mod verdict_tests {
         assert!(Groups::parse(Some(" "), GROUPS)?.runs("core"));
         let some = Groups::parse(Some("f6, f7run"), GROUPS)?;
         assert!(some.runs("f6") && some.runs("f7run"));
+        assert!(some.runs("c19a"));
+        let blessing = Groups::parse(Some("p16"), GROUPS)?;
+        assert!(blessing.runs("p16") && !blessing.runs("f6") && !blessing.runs("core"));
+        let starter = Groups::parse(Some("c19a"), GROUPS)?;
+        assert!(starter.runs("c19a") && !starter.runs("f6") && !starter.runs("core"));
         assert!(!some.runs("core") && !some.runs("f7clock"));
         assert!(Groups::parse(Some("f6,nope"), GROUPS).is_err());
         let rows = Groups::parse(Some("rows"), GROUPS)?;
@@ -1221,43 +1302,5 @@ mod verdict_tests {
         let chained = Groups::parse(Some("a"), CHAIN)?;
         assert!(chained.runs("a") && chained.runs("b") && chained.runs("c") && !chained.runs("d"));
         Ok(())
-    }
-
-    #[test]
-    fn failed_guild_query_is_not_reported_as_missing_server() {
-        use oteryn_dev_client::client_runtime::guild::{CommandStatus, GuildReply, guild};
-        for (status, result) in [
-            (CommandStatus::Rejected, None),
-            (CommandStatus::Accepted, None),
-            (
-                CommandStatus::Rejected,
-                Some(guild::GuildQueryResult::Own(None)),
-            ),
-        ] {
-            assert_eq!(
-                guild_motd_missing(&GuildReply::Query { status, result }),
-                None
-            );
-        }
-        assert_eq!(
-            guild_motd_missing(&GuildReply::Intent {
-                status: CommandStatus::Accepted,
-                result: None,
-            }),
-            None
-        );
-    }
-
-    #[test]
-    fn answered_guild_query_reports_the_missing_motd_route() {
-        use oteryn_dev_client::client_runtime::guild::{CommandStatus, GuildReply, guild};
-        let reply = GuildReply::Query {
-            status: CommandStatus::Accepted,
-            result: Some(guild::GuildQueryResult::Own(None)),
-        };
-        assert_eq!(
-            guild_motd_missing(&reply),
-            Some("source:crates/protocol-oteryn/src/guild.rs:17")
-        );
     }
 }

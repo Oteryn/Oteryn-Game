@@ -630,18 +630,18 @@ pub(super) async fn seed_character_backpack(
     backpack: u8,
     entries: &[(&str, i64)],
 ) -> TestResult {
-    seed_character_backpack_id(harness, id(character), backpack, entries).await
+    seed_character_backpack_id(&harness.pool, id(character), backpack, entries).await
 }
 
 pub(super) async fn seed_character_backpack_id(
-    harness: &Harness,
+    pool: &sqlx::PgPool,
     character: [u8; 16],
     backpack: u8,
     entries: &[(&str, i64)],
 ) -> TestResult {
     // Seed the migration-owned fixture as the existing item PostgreSQL harnesses do.
     // All observations below use the real durable owner under its recovery fence.
-    let mut tx = harness.pool.begin().await?;
+    let mut tx = pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role = replica")
         .execute(&mut *tx)
         .await?;
@@ -672,6 +672,42 @@ pub(super) async fn seed_character_backpack_id(
         sqlx::query("INSERT INTO game_item_container_entries(character_id,world_id,parent_item_instance_id,item_instance_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5,encode($6,'hex')::uuid)")
             .bind(character.as_slice()).bind(id(42).as_slice()).bind(id(backpack).as_slice()).bind(id(seed).as_slice()).bind(ordinal).bind(id(backpack+2).as_slice()).execute(&mut *tx).await?;
     }
+    tx.commit().await?;
+    Ok(())
+}
+
+pub(super) fn pinned_item_weight(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    key: &str,
+) -> TestResult<i64> {
+    use crate::durability::item_mint::TypedDefinitionRef;
+    use crate::durability::item_transfer::ItemWeightLookup;
+    let native = owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .ok_or("native items")?;
+    let definition = TypedDefinitionRef {
+        family: "Item".into(),
+        production_key: key.into(),
+        revision_ref: "definition-r1".into(),
+    };
+    Ok(i64::from(
+        crate::gameplay_transport::item_ref_admission::NativeItemWeights(native)
+            .weight_of(&definition)
+            .map_err(debug)?,
+    ))
+}
+
+pub(super) async fn set_test_capacity(h: &Harness, capacity: i64) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    // Seed a capacity correction as fixture data. The trade still reads it under its real fence.
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO game_adm_g10_capacity(character_id,capacity_centi_ounces,build_occurrence_id)
+                 VALUES(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid)
+                 ON CONFLICT(character_id) DO UPDATE SET capacity_centi_ounces=EXCLUDED.capacity_centi_ounces")
+        .bind(id(41).as_slice()).bind(capacity).bind(id(177).as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(())
 }

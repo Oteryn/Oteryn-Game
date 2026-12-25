@@ -21,6 +21,7 @@ pub(super) struct PreparedChannel {
     pub(super) qualified_room: crate::content::QualifiedNativeEntryRoom,
     pub(super) movement_cells: crate::content::NativeEntryMovementCells,
     pub(super) bundle: Option<crate::map::boot::BundleWorld>,
+    pub(super) house_catalogue: Option<public_house_catalogue::HouseCatalogue>,
     pub(super) combat_room: Option<crate::content::QualifiedNativeEntryRoom>,
     pub(super) spells: crate::spell::SpellBook,
     pub(super) imported_charms: crate::content::charm_source::CanonicalCharmCatalogue,
@@ -82,25 +83,48 @@ pub(super) async fn prepare_channel(
         None if reset_epoch == 0 => bootstrap_world_changes(),
         None => return Err(BootError::Readiness("current world-change epoch")),
     };
+    let mut seasonal_rewards = oteryn_gameplay_world_change::rules::SeasonalRewards::default();
     if reset_epoch != 0 {
         root.world_change_calendar(material.world, reset_epoch)
             .await
             .map_err(|_| BootError::Readiness("world change calendar"))?;
-        let occurrence = root
-            .world_change_snapshot(material.world, reset_epoch)
+        let (occurrence, rewards) = root
+            .world_change_projection(material.world, reset_epoch)
             .await
             .map_err(|_| BootError::Readiness("world change snapshot"))?;
+        daily.recipes = occurrence.recipes;
+        seasonal_rewards = rewards;
         daily.lumberjack = occurrence.lumberjack;
         daily.fury_gates = occurrence.fury_gates;
         daily.grimvale_full_moon = occurrence.grimvale_full_moon;
         daily.their_masters_voice = occurrence.their_masters_voice;
+        daily.lightbearer_active = occurrence.lightbearer_active;
+        daily.lightbearer_reward_until_ms = occurrence.lightbearer_reward_until_ms;
     }
+    // W05d: only the reset owner's immutable annual decision activates actors.
+    // A later process restart cannot move the holiday or substitute a new clock.
+    let mut seasonal = root
+        .active_world_seasonal_events(material.world, reset_epoch)
+        .await
+        .map_err(|_| BootError::Readiness("seasonal calendar binding"))?;
+    seasonal.extend(
+        root.active_world_seasonal_occurrences(material.world, reset_epoch)
+            .await
+            .map_err(|_| BootError::Readiness("seasonal occurrences"))?
+            .into_iter()
+            .map(|event| event.key),
+    );
+    event(&format!(
+        "event=seasonal_calendar reset_epoch={reset_epoch} active={seasonal:?}"
+    ));
     boot_report::start(Step::Maps);
     let bundle = bundle
         .map(|checked| {
-            let checked = daily_world_changes::bind_layers(checked, &daily)
+            let checked = daily_world_changes::bind_layers(checked, &daily, &seasonal)
                 .map_err(BootError::WorldBundle)?;
-            let checked = daily_world_changes::prepare_map(checked, material.world, &daily);
+            let checked =
+                daily_world_changes::prepare_content_map(checked, material.world, &daily, gameplay)
+                    .map_err(BootError::WorldBundle)?;
             boot_bundle_world(checked, material.world, material.channel, gameplay)
         })
         .transpose()?;
@@ -116,6 +140,11 @@ pub(super) async fn prepare_channel(
         ),
         None => (channel_pin, movement_cells),
     };
+    if let Some(world) = &bundle {
+        root.record_activation_bundle(proof, assignment, &channel_pin, world.map_revision())
+            .await
+            .map_err(|_| BootError::ContentActivation("runtime bundle binding"))?;
+    }
     if let Some(world) = &bundle
         && let Some((default_town, temples)) =
             crate::node::offline_admin::TempleMap::qualified_temples(world.base())
@@ -155,6 +184,9 @@ pub(super) async fn prepare_channel(
             .collect::<std::collections::BTreeSet<_>>()
             .len()
     });
+    let house_catalogue = bundle
+        .as_ref()
+        .map(public_house_catalogue::HouseCatalogue::build);
     boot_report::loaded(Step::Houses, houses);
     // BUNDLE-COMBAT-ENABLE-1: player auto-attack and native combat casts read the qualified
     // room; a bundle World serves them the room's bundle view, whose identities are the bundle
@@ -169,9 +201,10 @@ pub(super) async fn prepare_channel(
         {
             Ok(template) => Some(template),
             Err(reason) => {
-                coded_event(
-                    &format!("event=soulpit_template state=unavailable reason={reason:?}"),
-                    BootErrorKind::ContentActivationRefused,
+                let detail = format!("state=unavailable reason={reason:?}");
+                emit(
+                    PROCESS,
+                    &optional_template_refusal("soulpit_template", &detail),
                 );
                 None
             }
@@ -193,15 +226,7 @@ pub(super) async fn prepare_channel(
         .publish_qualified_boss_rooms(proof, &activity_templates)
         .await
         .map_err(|_| BootError::ContentActivation("qualified activity catalogue publication"))?;
-    for diagnostic in activity_diagnostics {
-        coded_event(
-            &format!(
-                "event=activity_template state=unavailable source={} reason={:?} unavailable_source_hooks={:?}",
-                diagnostic.path, diagnostic.reason, diagnostic.unavailable_source_hooks
-            ),
-            BootErrorKind::ContentActivationRefused,
-        );
-    }
+    report_activity_template_refusals(activity_diagnostics, emit);
     for template in &activity_templates {
         event(&format!(
             "event=activity_template state=qualified key={} revision={} source={}",
@@ -221,7 +246,7 @@ pub(super) async fn prepare_channel(
     let active = active_content.active();
     let offers = crate::gameplay_transport::with_store_offer(
         offered_for_scope(bundle.is_some(), active),
-        true, // The node's required Platform descriptor composes its Store client.
+        config.platform.store.is_some(),
     );
     let offers =
         with_native_map_presentation_offer(offers, active, combat_room.as_ref(), &channel_pin);
@@ -372,32 +397,29 @@ pub(super) async fn prepare_channel(
             .configure_boss_spawns(spawns)
             .map_err(|_| BootError::Readiness("boss spawn configuration"))?;
     }
+    channel_runtime.install_seasonal_rewards(
+        seasonal_rewards.respawn_multiplier,
+        seasonal_rewards.regeneration_multiplier,
+    );
     // NPC-LOAD-1: the bundle's NPC actors take their cells at Channel start, before any creature.
     boot_report::start(Step::Npcs);
     let placed_npcs = bundle_npcs::place(&mut channel_runtime, npc_boot, Some(&daily))?;
     if daily.world_counters {
-        let cycles = oteryn_gameplay_world_change::counter::CounterKind::ALL
-            .into_iter()
-            .map(|kind| {
-                (
-                    kind.key().to_owned(),
-                    daily.counter_generations[kind.index()],
-                )
-            })
+        let cycles = daily
+            .counter_cycles()
+            .map(|(key, generation)| (key.to_owned(), generation))
             .collect();
         channel_runtime
             .install_world_change_cycles(daily.reset_epoch, cycles)
             .map_err(|_| BootError::Readiness("world change counter projection"))?;
     }
-    // W05d: only the reset owner's immutable annual decision activates actors.
-    // A later process restart cannot move the holiday or substitute a new clock.
-    let seasonal = root
-        .active_world_seasonal_events(material.world, reset_epoch)
-        .await
-        .map_err(|_| BootError::Readiness("seasonal calendar binding"))?;
-    event(&format!(
-        "event=seasonal_calendar reset_epoch={reset_epoch} active={seasonal:?}"
-    ));
+    if let Some(rule) = oteryn_gameplay_world_change::owner::contribution_rule("swamp_fever")
+        && rule.suppresses_loot(daily.swamp_fever)
+    {
+        channel_runtime
+            .install_world_loot_exclusion(&rule.drop_creature, &rule.item)
+            .map_err(|_| BootError::Readiness("world change loot projection"))?;
+    }
     // W05b: the server save's daily world changes, rolled once per reset epoch.
     let daily_npcs =
         daily_world_changes::apply(&mut channel_runtime, npc_boot, &daily, bundle.as_ref());
@@ -408,6 +430,15 @@ pub(super) async fn prepare_channel(
             &daily,
         )
         .map_err(|_| BootError::Readiness("world change map projection"))?;
+    }
+    if let Some(world) = &bundle
+        && let Some(now) = crate::world_clock::now_utc_ms()
+    {
+        crate::world_clock::WorldClockSource::new(
+            crate::world_clock::DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS,
+        )
+        .project_light_period(world.base(), world.facts(), now)
+        .map_err(|_| BootError::Readiness("light-period map projection"))?;
     }
     let daily_items = daily_world_changes::apply_items(bundle.as_ref(), &daily);
     event(&format!(
@@ -446,7 +477,14 @@ pub(super) async fn prepare_channel(
     boot_report::start(Step::Spawns);
     boot_report::start(Step::Monsters);
     let (spawned_monsters, spawn_windows) = match &bundle {
-        Some(world) => match realize_bundle_spawns(&mut channel_runtime, world, signalled).await? {
+        Some(world) => match realize_bundle_spawns(
+            &mut channel_runtime,
+            world,
+            daily.thornfire_stage,
+            signalled,
+        )
+        .await?
+        {
             Some(realized) => realized,
             None => {
                 stopped_before_ready();
@@ -460,9 +498,22 @@ pub(super) async fn prepare_channel(
             (realized, u64::from(realized > 0))
         }
     };
+    if let Some(world) = &bundle {
+        daily_world_changes::horse_station::project_boot(
+            root,
+            &mut channel_runtime,
+            world,
+            reset_epoch,
+        )
+        .await?;
+    }
     boot_report::loaded(Step::Monsters, spawned_monsters);
-    crate::node::raid_scheduler::world_changes::project(&mut channel_runtime, &daily)
-        .map_err(|_| BootError::Readiness("world change spawn projection"))?;
+    crate::node::raid_scheduler::world_changes::project(
+        &mut channel_runtime,
+        &daily,
+        Default::default(),
+    )
+    .map_err(|_| BootError::Readiness("world change spawn projection"))?;
     boot_report::loaded(
         Step::WorldChanges,
         [
@@ -498,6 +549,7 @@ pub(super) async fn prepare_channel(
         qualified_room,
         movement_cells,
         bundle,
+        house_catalogue,
         combat_room,
         spells,
         imported_charms,
@@ -516,24 +568,40 @@ pub(super) async fn prepare_channel(
 // Epoch zero has no committed day. Never manufacture a local activation roll here.
 pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::DailyWorldChanges {
     oteryn_gameplay_world_change::daily::DailyWorldChanges {
+        recipes: Default::default(),
         reset_epoch: 0,
+        encounters: 0,
+        nomads: None,
         fury_gates: None,
         fury_exit: "fury_gates/abdendriel",
         nightmare_isles: "nightmare_isle/ankrahmun-north",
+        spirit_grounds: None,
         thawing: false,
         their_masters_voice: false,
         oriental_trader: None,
         grimvale_full_moon: false,
         flower_month: false,
+        down_the_drain: None,
+        seasonal_hatch_date: None,
         stampede: false,
+        noodles_anchor: None,
+        dog_lady: false,
+        noodles_state: None,
+        lake_state: Default::default(),
         fire_from_the_earth: false,
+        river_flowing: None,
         world_counters: false,
+        swamp_fever: None,
         lumberjack: false,
-        counter_stages: [0; 8],
-        counter_generations: [0; 8],
-        counter_quest_occurrences: [0; 8],
-        counter_progress: [[0; 3]; 8],
+        thornfire_stage: 0,
+        poacher_caves: false,
+        counter_stages: [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT],
+        counter_generations: [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT],
+        counter_quest_occurrences: [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT],
+        counter_progress: [[0; 3]; oteryn_gameplay_world_change::counter::COUNTER_COUNT],
         shared_used_sources_mask: 0,
+        lightbearer_active: false,
+        lightbearer_reward_until_ms: 0,
     }
 }
 pub(super) fn timed_npc_spawns(
@@ -590,8 +658,71 @@ mod worldchg_bootstrap_tests {
             "oriental_trader",
             "grimvale",
             "stampede",
+            "down_the_drain",
         ] {
             assert!(!oteryn_gameplay_world_change::owner::is_active(&day, key));
         }
+    }
+}
+
+fn report_activity_template_refusals(
+    diagnostics: Vec<crate::content::bosses::activity_template::ActivityTemplateDiagnostic>,
+    emit: fn(&str, &oteryn_error_codes::Line<'_>),
+) {
+    for diagnostic in diagnostics {
+        let detail = format!(
+            "state=unavailable source={} reason={:?} unavailable_source_hooks={:?}",
+            diagnostic.path, diagnostic.reason, diagnostic.unavailable_source_hooks
+        );
+        emit(
+            PROCESS,
+            &optional_template_refusal("activity_template", &detail),
+        );
+    }
+}
+
+fn optional_template_refusal<'a>(
+    event: &'static str,
+    detail: &'a str,
+) -> oteryn_error_codes::Line<'a> {
+    let mut line = oteryn_error_codes::Line::new(oteryn_error_codes::Level::Warn, "node", event)
+        .detail(detail);
+    if let Some(trace) = BOOT_TRACE.get() {
+        line = line.trace(trace);
+    }
+    line
+}
+
+#[cfg(test)]
+mod activity_template_tests {
+    #[test]
+    fn missing_soul_war_hook_is_an_optional_template_diagnostic() -> Result<(), String> {
+        use crate::content::bosses::activity_template::{
+            ActivityTemplateDiagnostic, ActivityTemplateRefusal,
+        };
+
+        let refusal = ActivityTemplateDiagnostic {
+            path: "data-global/lib/quests/soul_war.lua".into(),
+            reason: ActivityTemplateRefusal::SourceHookUnavailable,
+            unavailable_source_hooks: vec!["SoulWarBossesDeath".into()],
+        };
+        let lines = oteryn_error_codes::capture(|| {
+            super::report_activity_template_refusals(vec![refusal], oteryn_error_codes::emit);
+        });
+        assert_eq!(lines.len(), 1);
+        let diagnostic = oteryn_error_codes::parse_line(&lines[0])
+            .map_err(|error| format!("activity diagnostic: {error:?}"))?;
+        assert_eq!(diagnostic.event, "activity_template");
+        assert!(
+            diagnostic.code.is_none(),
+            "optional template refusals must not report a terminal Channel activation error"
+        );
+        assert_eq!(
+            diagnostic.detail.as_deref(),
+            Some(
+                r#"state=unavailable source=data-global/lib/quests/soul_war.lua reason=SourceHookUnavailable unavailable_source_hooks=["SoulWarBossesDeath"]"#
+            ),
+        );
+        Ok(())
     }
 }

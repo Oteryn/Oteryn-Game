@@ -185,8 +185,7 @@ impl Database {
             "PostgreSQL 18 required: {version}"
         );
         eprintln!("REWARD-CLAIM-MINT-PG: database {name} on server_version_num={version}");
-        oteryn_gameplay_durability::GAME_MIGRATOR
-            .run(&mut connection)
+        oteryn_gameplay_durability::migrate_before_type2_activation_for_test(&mut connection)
             .await?;
         connection.close().await?;
         Ok(Self {
@@ -806,6 +805,7 @@ fn chest(
     quantity: u32,
 ) -> RewardClaimMintRequest {
     RewardClaimMintRequest {
+        cooldown_hours: None,
         backpack_outputs: false,
         additional_items: Vec::new(),
         command,
@@ -1719,6 +1719,7 @@ fn a_key_claim_records_its_number_once_and_the_database_rejects_any_other_key_ro
             .map_err(debug)?;
         let backpack = harness.equip_backpack(&authority, 1).await?;
         let key = RewardClaimMintRequest {
+            cooldown_hours: None,
             backpack_outputs: false,
             additional_items: Vec::new(),
             key_number: Some(10),
@@ -2938,6 +2939,16 @@ mod quest_obligations {
 
     #[test]
     fn a_quest_obligation_rides_on_its_claim_and_the_quest_writer_consumes_it() -> TestResult {
+        // The catalogue and transition futures overflow the default test-thread stack.
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| obligation_rides_on_its_claim().map_err(|error| error.to_string()))?
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
+        Ok(())
+    }
+
+    fn obligation_rides_on_its_claim() -> TestResult {
         let Some(admin) = configured_admin() else {
             return Ok(());
         };

@@ -8,12 +8,14 @@ use oteryn_gameplay_quests::quest::world_callbacks::Position;
 #[path = "l6_world_pickups/wire.rs"]
 mod wire;
 
+pub(super) use wire::pickup_at;
+
 #[path = "l6_world_pickups/world.rs"]
 mod world;
 
 pub(super) use world::{
     ExpectedTeleport, ExpectedTile, NativeCrop, native_crop, native_scene,
-    native_scene_with_appearances, small_ruby,
+    native_scene_with_appearances, native_scene_with_tile_edit, small_ruby,
 };
 
 #[path = "l6_world_pickups/reset.rs"]

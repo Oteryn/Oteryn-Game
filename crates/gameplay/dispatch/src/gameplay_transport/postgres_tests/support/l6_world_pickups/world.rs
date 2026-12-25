@@ -76,6 +76,16 @@ pub(crate) fn native_scene_with_appearances(
     teleports: &[ExpectedTeleport],
     appearances: &[u16],
 ) -> TestResult<crate::map::boot::BundleWorld> {
+    native_scene_with_tile_edit(native, specs, teleports, appearances, |_, _, _| Ok(()))
+}
+
+pub(crate) fn native_scene_with_tile_edit(
+    native: &NativeGameplayState,
+    specs: Vec<NativeCrop>,
+    teleports: &[ExpectedTeleport],
+    appearances: &[u16],
+    mut edit: impl FnMut(u8, &mut sector::Tile, &[String]) -> TestResult,
+) -> TestResult<crate::map::boot::BundleWorld> {
     let first = specs.first().ok_or("native crop set")?;
     let start = (first.start.0, first.start.1, -i8::try_from(first.region.0)?);
     let min_x = specs.iter().map(|s| s.bounds.0).min().ok_or("minimumx")?;
@@ -161,6 +171,7 @@ pub(crate) fn native_scene_with_appearances(
                     seen.insert((floor, tile.x, tile.y)),
                     "native crops do not overlap"
                 );
+                edit(spec.region.0, &mut tile, &source_palette)?;
                 for (ordinal, item) in tile.items.iter_mut().enumerate() {
                     if let Some(destination) = item.attrs.teleport {
                         assert!(
@@ -266,28 +277,8 @@ pub(crate) fn native_scene_with_appearances(
     let bytes = oteryn_world_bundle::writer::write(&manifest, &sectors, &Default::default())?;
     pins.digest = bundle::read(&bytes)?.digest;
     let base = crate::map::load(&bytes, &pins).map_err(debug)?;
-    let definitions = |key: &str| {
-        let profile = native
-            .item_policy(key, "definition-r1")
-            .map(|policy| policy.record());
-        Some(crate::map::facts::ItemDefinition {
-            reference: item_index.definition_ref("Item", key, "definition-r1")?,
-            solid: profile.and_then(|profile| profile.attributes.blocks_movement),
-            blocks_projectile: profile
-                .and_then(|profile| profile.attributes.blocks_projectile)
-                .unwrap_or(true),
-            pickupable: profile.is_some_and(|profile| {
-                matches!(&profile.semantics.physical,
-                crate::content::ReferenceItemField::Known(physical)
-                if physical.pickupable == crate::content::ReferenceItemField::Known(true))
-            }),
-            door: profile.is_some_and(|profile| {
-                matches!(&profile.semantics.classification,
-                    crate::content::ReferenceItemField::Known(classification)
-                    if classification.item_type == crate::content::ReferenceItemField::Known(crate::content::ReferenceItemType::Door))
-            }),
-        })
-    };
+    // The production lookup: a profile first, the donor collision table next.
+    let definitions = |key: &str| crate::map::boot::native_item_definition(Some(native), key);
     crate::map::boot::boot(
         &bytes,
         &crate::map::boot::BootPins {

@@ -1,8 +1,11 @@
 //! World-owned credits join one existing semantic transaction. A receipt and all
 //! affected counters commit together; callbacks never commit the caller's transaction.
 pub mod benevola;
+pub(crate) mod breach;
 mod fire_earth;
 pub(crate) mod fire_feathered;
+mod inputs;
+pub mod ordered_use;
 pub(super) mod shared_objects;
 pub(crate) mod shared_progress;
 
@@ -10,9 +13,15 @@ use super::*;
 use crate::durability::character_progression::assert_runtime_scope_fence;
 use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 use crate::foundation::{CharacterId, RuntimeScopeRefV1, ScopeOwnershipGeneration};
-pub use oteryn_gameplay_world_change::counter::{Bindings, CounterKind, CounterState, Credit};
+pub use oteryn_gameplay_world_change::counter::{Bindings, COUNTER_COUNT, CounterKind, CounterState, Credit};
+use oteryn_gameplay_world_change::counter::{
+    MAGESLAYER, MAGESLAYER_GOAL, PERSONAL_PHASE_GATES, PersonalPhaseGate,
+};
 use sqlx::Row;
+use std::collections::BTreeMap;
 use std::sync::OnceLock;
+
+pub use inputs::WorldChangeInputs;
 
 pub fn bindings() -> Result<&'static Bindings, DurabilityError> {
     static DATA: OnceLock<Result<Bindings, &'static str>> = OnceLock::new();
@@ -39,7 +48,7 @@ pub struct CreditEvent {
     pub source_kind: u8,
     pub occurrence: Vec<u8>,
     pub credits: Vec<(CounterKind, Credit)>,
-    pub counter_generations: [u64; 8],
+    pub counter_generations: [u64; COUNTER_COUNT],
     pub occurred_at_ms: u64,
     pub character: Option<CharacterId>,
 }
@@ -50,6 +59,7 @@ pub struct CreditAuthority {
     scope: RuntimeScopeRefV1,
     generation: ScopeOwnershipGeneration,
     epoch: u64,
+    poacher_caves: bool,
 }
 /// Resolve current scope/node and epoch independently of the retained source event.
 #[allow(
@@ -66,13 +76,15 @@ pub async fn authorize(
 ) -> Result<Option<CreditAuthority>, DurabilityError> {
     assert_recovery_fence(tx, recovery).await?;
     lock_admission_relations(tx).await?;
-    if !assert_runtime_scope_fence(tx, scope, generation, node).await?
-        || !super::load(tx, scope.world_id(), epoch)
-            .await?
-            .is_some_and(|day| day.world_counters)
-    {
+    if !assert_runtime_scope_fence(tx, scope, generation, node).await? {
         return Ok(None);
     }
+    let Some(day) = super::load(tx, scope.world_id(), epoch)
+        .await?
+        .filter(|day| day.world_counters)
+    else {
+        return Ok(None);
+    };
     let transaction = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
         .fetch_one(&mut **tx)
         .await?;
@@ -83,6 +95,7 @@ pub async fn authorize(
         scope,
         generation,
         epoch,
+        poacher_caves: day.poacher_caves,
     }))
 }
 impl CreditAuthority {
@@ -107,21 +120,23 @@ async fn states(
     tx: &mut Transaction<'_, Postgres>,
     world: WorldId,
     lock: bool,
-) -> Result<[CounterState; 8], DurabilityError> {
+) -> Result<[CounterState; COUNTER_COUNT], DurabilityError> {
     let statement = if lock {
-        "SELECT change_key,reset_epoch::text,state FROM game_world_change_counters WHERE world_id=encode($1,'hex')::uuid ORDER BY change_key LIMIT 9 FOR UPDATE"
+        "SELECT change_key,reset_epoch::text,state FROM game_world_change_counters WHERE world_id=encode($1,'hex')::uuid ORDER BY change_key LIMIT $2 FOR UPDATE"
     } else {
-        "SELECT change_key,reset_epoch::text,state FROM game_world_change_counters WHERE world_id=encode($1,'hex')::uuid ORDER BY change_key LIMIT 9"
+        "SELECT change_key,reset_epoch::text,state FROM game_world_change_counters WHERE world_id=encode($1,'hex')::uuid ORDER BY change_key LIMIT $2"
     };
+    let limit = i64::try_from(COUNTER_COUNT + 1).map_err(|_| DurabilityError::InvalidStoredState)?;
     let rows = sqlx::query(statement)
         .bind(world.as_bytes().as_slice())
+        .bind(limit)
         .fetch_all(&mut **tx)
         .await?;
-    if rows.len() != 8 {
+    if !(COUNTER_COUNT - 1..=COUNTER_COUNT).contains(&rows.len()) {
         return Err(DurabilityError::InvalidStoredState);
     }
-    let mut values = [CounterState::new(CounterKind::Deeplings, 0, false); 8];
-    let mut seen = [false; 8];
+    let mut values = [CounterState::new(CounterKind::Deeplings, 0, false); COUNTER_COUNT];
+    let mut seen = [false; COUNTER_COUNT];
     for row in rows {
         let key: String = row.try_get("change_key")?;
         let kind = CounterKind::from_key(&key).ok_or(DurabilityError::InvalidStoredState)?;
@@ -136,6 +151,13 @@ async fn states(
         }
         seen[kind.index()] = true;
         values[kind.index()] = value;
+    }
+    if seen
+        .iter()
+        .enumerate()
+        .any(|(index, seen)| !seen && index != CounterKind::Thornfire.index())
+    {
+        return Err(DurabilityError::InvalidStoredState);
     }
     Ok(values)
 }
@@ -180,6 +202,11 @@ pub(super) async fn at_reset(
     }
     Ok(())
 }
+
+pub(super) async fn new_thornfire_stage(tx: &mut Transaction<'_, Postgres>, world: WorldId) -> Result<u8, DurabilityError> {
+    Ok(states(tx, world, false).await?[CounterKind::Thornfire.index()].stage)
+}
+
 pub(super) async fn project(
     tx: &mut Transaction<'_, Postgres>,
     world: WorldId,
@@ -198,6 +225,11 @@ pub(super) async fn project(
     let values = states(tx, world, false).await?;
     for kind in CounterKind::ALL {
         let value = values[kind.index()];
+        if kind == CounterKind::Thornfire && day.thornfire_stage == 0 {
+            // The first roll and a stored day must project the same unbound counter.
+            day.counter_generations[kind.index()] = 0;
+            continue;
+        }
         if value.epoch != day.reset_epoch {
             return Err(DurabilityError::InvalidStoredState);
         }
@@ -224,7 +256,7 @@ pub async fn credit(
     if !(1..=5).contains(&event.source_kind)
         || !(16..=128).contains(&event.occurrence.len())
         || event.credits.is_empty()
-        || event.credits.len() > 8
+        || event.credits.len() > COUNTER_COUNT
         || !authority.current(tx).await?
     {
         return Ok(CreditOutcome::Refused);
@@ -238,6 +270,7 @@ pub async fn credit(
             ) | (
                 2,
                 Credit::Task(_)
+                    | Credit::BreachHit
                     | Credit::HeartDestroyed
                     | Credit::SoulNetDestroyed
                     | Credit::CoralPathCompleted
@@ -246,7 +279,10 @@ pub async fn credit(
                 | (4, Credit::MissionComplete)
         )
     });
-    if !source_matches || event.character.is_none() {
+    if !source_matches || event.character.is_none()
+        || (event.credits.iter().any(|(kind, _)| *kind == CounterKind::Thornfire)
+            && !matches!(authority.scope, RuntimeScopeRefV1::Channel { .. }))
+    {
         return Ok(CreditOutcome::Refused);
     }
     if event.source_kind == 1 {
@@ -287,12 +323,26 @@ pub async fn credit(
         return Ok(CreditOutcome::Refused);
     }
     let mut values = states(tx, world, true).await?;
+    // Preserve the binding digest of previously sealed receipts. An appended
+    // generation participates only in receipts that credit its population or a later one.
+    let credits = |counter: CounterKind| event.credits.iter().any(|(kind, _)| *kind == counter);
+    let generation_count = if credits(CounterKind::Nimmersatt) {
+        COUNTER_COUNT
+    } else if credits(CounterKind::Roshamuul) {
+        CounterKind::Nimmersatt.index()
+    } else if credits(CounterKind::Thornfire) {
+        CounterKind::Roshamuul.index()
+    } else if credits(CounterKind::PoacherCaves) {
+        CounterKind::Thornfire.index()
+    } else {
+        CounterKind::PoacherCaves.index()
+    };
     let serialized = serde_json::to_vec(&(
         authority.epoch,
         event.source_kind,
         &event.occurrence,
         &event.credits,
-        event.counter_generations,
+        &event.counter_generations[..generation_count],
         event.occurred_at_ms,
         // The receipt key is the full World death. Its payload also freezes the
         // credited principal: substitution conflicts instead of rebinding progress.
@@ -318,14 +368,16 @@ pub async fn credit(
             .fetch_one(&mut **tx)
             .await?;
     let current_ms = u64::try_from(current_ms).map_err(|_| DurabilityError::InvalidStoredState)?;
-    let mut seen = [false; 8];
+    let mut seen = [false; COUNTER_COUNT];
     let mut changed = false;
+    let mut mageslayer = false;
     for &(kind, credit) in &event.credits {
         let index = kind.index();
         let before = values[index]
             .tick(kind, current_ms)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         if seen[index]
+            || (kind == CounterKind::PoacherCaves && !authority.poacher_caves)
             || before.epoch != authority.epoch
             || before.credit_generation != event.counter_generations[index]
         {
@@ -336,6 +388,9 @@ pub async fn credit(
         else {
             return Ok(CreditOutcome::Refused);
         };
+        if kind == CounterKind::MagesTower {
+            mageslayer = before.mageslayer_credit(after, credit);
+        }
         changed |= after.phase_version != values[index].phase_version;
         values[index] = after;
     }
@@ -343,25 +398,44 @@ pub async fn credit(
         .bind(world.as_bytes().as_slice()).bind(i16::from(event.source_kind)).bind(&event.occurrence).bind(authority.epoch.to_string()).bind(binding).execute(&mut **tx).await?;
     for &(kind, credit) in &event.credits {
         store(tx, world, kind, values[kind.index()]).await?;
-        if let Some(reward) = bindings()?.personal_kill_reward(kind, credit)
+        let reward = if kind == CounterKind::MagesTower && mageslayer {
+            Some((
+                MAGESLAYER,
+                MAGESLAYER_GOAL,
+                "oteryn:world-change-mages-tower",
+            ))
+        } else {
+            bindings()?
+                .personal_kill_reward(kind, credit)
+                .map(|reward| {
+                    (
+                        reward.achievement.as_str(),
+                        reward.goal,
+                        "oteryn:world-change-demon-wars",
+                    )
+                })
+        };
+        if let Some((achievement, goal, source)) = reward
             && let Some(character) = character
         {
             crate::durability::account_achievement::add_progress(
                 tx,
                 crate::domain::CharacterId::from_bytes(*character.as_bytes())
                     .map_err(|_| DurabilityError::InvalidStoredState)?,
-                &reward.achievement,
-                reward.goal,
-                "oteryn:world-change-demon-wars",
+                achievement,
+                goal,
+                source,
                 &event.occurrence,
             )
             .await?;
         }
-        if matches!(kind, CounterKind::MagesTower | CounterKind::FireEarth)
-            && credit == Credit::Kill(0)
-            && (kind != CounterKind::FireEarth || values[kind.index()].stage == 1)
-            && let Some(character) = character
-        {
+        let personal_credit = PERSONAL_PHASE_GATES
+            .iter()
+            .any(|gate| gate.awards_credit(kind, credit))
+            || (kind == CounterKind::FireEarth
+                && credit == Credit::Kill(0)
+                && values[kind.index()].stage == 1);
+        if personal_credit && let Some(character) = character {
             let result:Option<String>=sqlx::query_scalar("INSERT INTO game_world_change_personal_counters(world_id,change_key,character_id,counter) VALUES(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid,1) ON CONFLICT(world_id,change_key,character_id) DO UPDATE SET counter=game_world_change_personal_counters.counter+1 RETURNING counter::text")
                 .bind(world.as_bytes().as_slice()).bind(kind.key()).bind(character.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
             let personal_count = result
@@ -384,6 +458,43 @@ pub async fn credit(
     })
 }
 
+/// Qualification results for the caller's bounded, current Channel spectator roster.
+pub type SpectatorQualification = BTreeMap<(CounterKind, [u8; 16]), bool>;
+
+async fn qualified_spectators(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+    gate: PersonalPhaseGate,
+    characters: Vec<CharacterId>,
+    qualified: &mut SpectatorQualification,
+) -> Result<(), DurabilityError> {
+    if characters.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<_> = characters.iter().map(|id| id.as_bytes().to_vec()).collect();
+    // The input roster bounds this read. Missing rows have zero personal credit.
+    let counts: Vec<String> = sqlx::query_scalar(
+        "SELECT COALESCE(p.counter,0)::text
+         FROM unnest($1::bytea[]) WITH ORDINALITY AS roster(id, ordinal)
+         LEFT JOIN game_world_change_personal_counters p
+           ON p.world_id=encode($2,'hex')::uuid AND p.change_key=$3
+           AND p.character_id=encode(roster.id,'hex')::uuid
+         ORDER BY roster.ordinal",
+    )
+    .bind(&ids)
+    .bind(world.as_bytes().as_slice())
+    .bind(gate.kind.key())
+    .fetch_all(&mut **tx)
+    .await?;
+    for (id, count) in characters.into_iter().zip(counts) {
+        let count = count
+            .parse()
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        qualified.insert((gate.kind, *id.as_bytes()), gate.qualifies(count));
+    }
+    Ok(())
+}
+
 impl DurabilityRoot {
     /// Native producer boundary: independent current scope/node facts are supplied by
     /// the owning runtime, never inferred from the retained death or quest receipt.
@@ -404,7 +515,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -439,13 +551,20 @@ impl DurabilityRoot {
         generation: ScopeOwnershipGeneration,
         epoch: u64,
         context: &mut C,
-        project: fn(&mut C, &DailyWorldChanges) -> Result<(), DurabilityError>,
+        spectators: fn(&mut C, PersonalPhaseGate) -> Result<Vec<CharacterId>, DurabilityError>,
+        project: fn(
+            &mut C,
+            &DailyWorldChanges,
+            &SpectatorQualification,
+            ordered_use::Projection,
+        ) -> Result<(), DurabilityError>,
     ) -> Result<bool, DurabilityError> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -474,10 +593,38 @@ impl DurabilityRoot {
                             store(&mut tx, scope.world_id(), kind, after).await?;
                         }
                     }
-                    let Some(day) = super::load(&mut tx, scope.world_id(), epoch).await? else {
+                    let Some(mut day) = super::load(&mut tx, scope.world_id(), epoch).await? else {
                         return Ok(false);
                     };
-                    project(context, &day)?;
+                    if day.noodles_anchor.is_some() {
+                        day.noodles_state = Some(super::escort::state(
+                            &mut tx, scope.world_id(), epoch,
+                            oteryn_gameplay_world_change::escort::NOODLES_CHANGE,
+                        ).await?);
+                    }
+                    let (phase, reward_until) = super::super::timed_objects::status(&mut tx, scope.world_id(), oteryn_gameplay_quests::quest::lightbearer::EVENT, None).await?;
+                    day.lightbearer_active = phase == oteryn_gameplay_world_change::timed_objects::Phase::Active;
+                    day.lightbearer_reward_until_ms = reward_until;
+                    let mut qualified = SpectatorQualification::new();
+                    for gate in PERSONAL_PHASE_GATES {
+                        if day.world_counters && day.counter_stages[gate.kind.index()] == gate.stage
+                        {
+                            let roster = spectators(context, gate)?;
+                            qualified_spectators(
+                                &mut tx,
+                                scope.world_id(),
+                                gate,
+                                roster,
+                                &mut qualified,
+                            )
+                            .await?;
+                        }
+                    }
+                    let ordered_use = ordered_use::Projection {
+                        state: ordered_use::projection(&mut tx, scope, epoch).await?,
+                        now_ms: now,
+                    };
+                    project(context, &day, &qualified, ordered_use)?;
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(true)
                 })
@@ -502,4 +649,18 @@ pub async fn voice_eligible(
     sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_world_change_personal_counters p JOIN game_world_change_counters c USING(world_id,change_key) WHERE p.world_id=encode($1,'hex')::uuid AND p.change_key='their_masters_voice' AND p.character_id=encode($2,'hex')::uuid AND c.reset_epoch=$3::text::numeric AND p.counter>=25 AND p.period_deadline_ms=(c.state->>'deadline_ms')::bigint AND p.period_deadline_ms>floor(extract(epoch FROM clock_timestamp())*1000)::bigint LIMIT 1)")
         .bind(world.as_bytes().as_slice()).bind(character.as_bytes().as_slice()).bind(epoch.to_string())
         .fetch_one(&mut **tx).await.map_err(Into::into)
+}
+
+/// Called only by the current carried-craft owner after a successful terrain CAS.
+pub(crate) async fn record_extinction(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+    epoch: u64,
+) -> Result<(), DurabilityError> {
+    let kind = CounterKind::Thornfire;
+    let before = states(tx, world, true).await?[kind.index()];
+    if before.epoch != epoch { return Err(DurabilityError::InvalidStoredState); }
+    let after = before.credit(kind, Credit::Extinguished, &bindings()?.parameters, 0)
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    store(tx, world, kind, after).await
 }

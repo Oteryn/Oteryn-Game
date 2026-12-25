@@ -1,7 +1,9 @@
 [package]
 name = "oteryn-game-server"
 default-run = "oteryn-game-server"
-version.workspace = true
+# The server's own version (RELEASE-VERSIONING-2026-12-23.md): only the coordinator raises it, with
+# the self dev-dependency below. `crates/error-codes/build.rs` reads it for the release id.
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -24,7 +26,7 @@ diagnostics = [
 qualification-clock = ["oteryn-gameplay-dispatch/qualification-clock", "oteryn-gameplay-world/qualification-clock"]
 # Disposable node-boot builds only: the root-only `spawn` control command reaches the
 # test-support owners that place a creature (`qualification_wild_spawn`); absent from production.
-qualification-spawn = ["oteryn-gameplay-durability/test-support", "oteryn-gameplay-entities/test-support"]
+qualification-spawn = ["oteryn-gameplay-dispatch/qualification-cast-evidence", "oteryn-gameplay-dispatch/qualification-taming", "oteryn-gameplay-durability/test-support", "oteryn-gameplay-entities/test-support"]
 # Disposable node-boot run without sudo, with an explicit runtime opt-in.
 qualification-unprivileged = ["qualification-spawn"]
 # Recognized by the remaining path-loaded integration fixtures.
@@ -78,7 +80,7 @@ serde.workspace = true
 sha2.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 rustls.workspace = true
-webpki = { package = "rustls-webpki", version = "=0.103.16", default-features = false, features = ["alloc"] }
+webpki = { package = "rustls-webpki", version = "=0.103.17", default-features = false, features = ["alloc"] }
 sqlx = { workspace = true, features = ["json"] }
 time = { version = "=0.3.55", features = ["parsing"] }
 tokio = { workspace = true, features = ["macros", "signal"] }
@@ -87,6 +89,7 @@ toml.workspace = true
 tracing-subscriber = { workspace = true, optional = true }
 
 [dev-dependencies]
+oteryn-analytics-worker = { version = "=0.1.0", path = "../../crates/admin/analytics-worker" }
 # CLIDIR drives the native client inside the archived PostgreSQL test.
 oteryn-client = { version = "=0.1.0", path = "../client" }
 oteryn-admin-agent = { version = "=0.1.0", path = "../../crates/admin/agent" }
@@ -108,7 +111,7 @@ oteryn-gameplay-content = { version = "=0.1.0", path = "../../crates/gameplay/co
 # Dev/qualification-only (ADR-0011 §6, #162 C1b): drives the seam qualification's
 # `stage=dev_client`. Not part of either production closure (workspace-boundaries.toml
 # `[dev_edges]`, never walked by the production-closure check).
-oteryn-dev-client = { version = "=0.1.0", path = "../../tools/dev-client" }
+oteryn-dev-client = { version = "=0.1.0", path = "../../tools/dev-client", features = ["qualification"] }
 # Test-only (MAP-LOAD-1): the map_load tests compile their fixture bundle with the compiler.
 oteryn-world-bundle-compiler = { version = "=0.1.0", path = "../../tools/world-bundle-compiler" }
 rcgen.workspace = true

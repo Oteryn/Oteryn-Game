@@ -516,7 +516,7 @@ mod tests {
             .into_iter()
             .filter(|key| !shaping.definition_vocations.contains_key(*key))
             .collect();
-        // Ink Sword has an admitted Standard threshold and no evidenced shaping vocation.
+        // Ink Sword (p371) joined the Knight sword pool in shaping-r2 (migration 3868).
         assert_eq!(
             unshaped,
             [
@@ -527,7 +527,6 @@ mod tests {
                 "oteryn:proficiency.tibia.p220",
                 "oteryn:proficiency.tibia.p221",
                 "oteryn:proficiency.tibia.p222",
-                "oteryn:proficiency.tibia.p371",
             ]
         );
         assert!(

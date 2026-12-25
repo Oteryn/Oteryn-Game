@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.between_the_lines_quest",
+      "title": "Between the Lines Quest",
+      "kind": "storyline",
+      "replaces_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/quest/between_the_lines/phase",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Inkwing",
+          "track": "oteryn:quest-progress/quest/between_the_lines/inkwing",
+          "start_value": 0,
+          "end_value": 1,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Follow the ink traces outside Carlin and defeat Inkwing."
+            },
+            {
+              "value": 1,
+              "text": "You defeated Inkwing."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

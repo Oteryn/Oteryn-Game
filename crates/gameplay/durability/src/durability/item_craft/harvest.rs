@@ -32,11 +32,37 @@ struct HarvestOwner<'a> {
     node: &'a NodeIncarnationProof,
 }
 
+/// Only a proven equipment refusal refuses the harvest. A durability or database failure
+/// stays an error, so recovery never terminalises a committed receipt as refused.
+fn equipment_refused<T>(
+    checked: std::result::Result<T, crate::durability::character_equipment::EquipmentError>,
+) -> std::result::Result<bool, DurabilityError> {
+    use crate::durability::character_equipment::EquipmentError;
+    match checked {
+        Ok(_) => Ok(false),
+        Err(EquipmentError::Rejected(_)) => Ok(true),
+        Err(EquipmentError::Durability(error)) => Err(error),
+        Err(EquipmentError::Database(error)) => Err(error.into()),
+    }
+}
+
 fn result(disposition: UseDisposition, fresh: bool) -> MapHarvestResult {
     MapHarvestResult { disposition, fresh }
 }
 
 impl DurabilityRoot {
+    pub async fn map_harvest_receipt_exists(
+        &self,
+        command: CommandRef,
+        deadline: tokio::time::Instant,
+    ) -> Result<bool, DurabilityError> {
+        self.retained_receipt_exists(
+            "SELECT EXISTS(SELECT 1 FROM game_terrain_tool_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric)",
+            command,
+            deadline,
+        ).await
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub async fn harvest_map_item<C: ItemLoopContent>(
         &self,
@@ -61,7 +87,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut context = (native, content, permit);
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             super::super::character_authority::assert_recovery_fence(&mut tx, &record).await?;
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:terrain-command:' || encode($1,'hex') || ':' || $2,0))")
@@ -70,6 +96,13 @@ impl DurabilityRoot {
             let previous: Option<(Vec<u8>, Vec<u8>, bool)> = sqlx::query_as("SELECT intent,uuid_send(character_id),tool_item_instance_id IS NULL FROM game_terrain_tool_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string())
                 .fetch_optional(&mut **tx).await?;
+            if previous.is_some()
+                && equipment_refused(assert_current_equipment_in_transaction(
+                    &mut tx, &record, &node, &fence, Some(request.command), context.1.loop_content_digest(),
+                ).await)?
+            {
+                return Ok(Some(result(UseDisposition::Rejected, false)));
+            }
             let replay = previous.map(|(intent, character, no_tool)| {
                 let disposition = if intent == request.intent && character == fence.character_id.as_bytes() && no_tool {
                     UseDisposition::Committed
@@ -77,18 +110,18 @@ impl DurabilityRoot {
                 result(disposition, false)
             });
             let Some(operand) = &request.operand else {
-                // A receipt probe has no writes to commit. Release the command lock
-                // without taking the mutation's COMMIT acknowledgement path.
-                tx.into_inner().rollback().await?;
+                // A receipt probe changed nothing. It ends as a read, so a command whose next
+                // request is refused is still known to have issued nothing.
+                tx.commit_read(deadline).await?;
                 return Ok(replay);
             };
             if replay.is_some() {
-                tx.commit(deadline).await?;
+                tx.commit_read(deadline).await?;
                 return Ok(replay);
             }
             if operand.scope.content_generation != context.0.source_digest()
-                || assert_current_equipment_in_transaction(&mut tx, &record, &node, &fence,
-                    Some(request.command), context.1.loop_content_digest()).await.is_err() {
+                || equipment_refused(assert_current_equipment_in_transaction(&mut tx, &record, &node, &fence,
+                    Some(request.command), context.1.loop_content_digest()).await)? {
                 return Ok(Some(result(UseDisposition::Rejected, false)));
             }
             let owner = HarvestOwner { permit: context.2, recovery: &record, node: &node };
@@ -387,4 +420,27 @@ async fn write<C: ItemLoopContent>(
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::equipment_refused;
+    use crate::durability::DurabilityError;
+    use crate::durability::character_equipment::EquipmentError;
+
+    #[test]
+    fn only_an_equipment_refusal_refuses_a_harvest() {
+        assert!(matches!(equipment_refused(Ok::<(), _>(())), Ok(false)));
+        assert!(matches!(
+            equipment_refused::<()>(Err(EquipmentError::Rejected("stale equipment"))),
+            Ok(true)
+        ));
+        assert!(matches!(
+            equipment_refused::<()>(Err(EquipmentError::Durability(
+                DurabilityError::CommitOutcomeUnknown
+            ))),
+            Err(DurabilityError::CommitOutcomeUnknown)
+        ));
+        assert!(equipment_refused::<()>(Err(EquipmentError::Database(sqlx::Error::PoolTimedOut))).is_err());
+    }
 }

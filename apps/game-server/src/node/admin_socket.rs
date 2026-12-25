@@ -8,8 +8,12 @@ use super::{
 };
 use crate::character_recovery_fence::SealedCharacterRecoveryFence;
 use crate::durability::character_authority::lock_character_recovery_seal;
+use crate::durability::owner_watch::EnforcementChange;
 use crate::durability::runtime_scope_assignment::NodeRegistrationFact;
-use crate::durability::{CheckoutOutcome, DurabilityError, DurabilityRoot};
+use crate::durability::{
+    CheckoutOutcome, DurabilityError, DurabilityRoot, HolderCommitError,
+    begin_semantic_transaction, commit_holder_transaction,
+};
 use crate::foundation::WorldId;
 use oteryn_admin_contracts::{
     Effect, EffectPreview, ErrorCode as E, KickParams, KickResult, NODE_ADMIN_MAX_FRAME,
@@ -37,15 +41,27 @@ use tokio::{
 };
 
 pub(super) mod adm_g10;
+#[cfg(test)]
+mod adm_g12_test;
+#[cfg(test)]
+pub(crate) use adm_g12_test::execute_adm_g12_case;
 mod character_rescue;
 #[cfg(test)]
 pub(crate) mod conformance_socket;
 pub(super) mod gpo_3;
+mod guild_disband;
+mod guild_moderation;
+mod house_moderation;
 #[path = "admin_item_corrections.rs"]
 mod item_corrections;
+mod market_cancel;
 #[path = "admin_placement.rs"]
 mod placement;
+pub(in crate::node) mod raid;
+pub(in crate::node) mod spawn;
 pub(super) mod staff_rename;
+#[path = "world_maintenance.rs"]
+mod world_maintenance;
 
 pub use character_rescue::{RescuePlacementMap, execute_character_rescue};
 
@@ -53,6 +69,8 @@ const FRAME_TIMEOUT: Duration = Duration::from_secs(1);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub(super) struct Scope<'a> {
+    pub spawn: Option<spawn::Context<'a>>,
+    pub raid: Option<raid::Context<'a, 'a, 'a>>,
     pub world: String,
     pub channel: String,
     pub registration: NodeRegistrationFact,
@@ -134,6 +152,9 @@ pub(super) async fn serve(
     root: &DurabilityRoot,
     scope: Scope<'_>,
     rescue_map: RescuePlacementMap<'_>,
+    outfit_correction: Option<
+        &super::admin_outfit_correction::OutfitCorrectionExecutor<'_, '_, '_>,
+    >,
     stop: &CancellationToken,
 ) -> io::Result<()> {
     let Some(config) = config else {
@@ -174,6 +195,10 @@ pub(super) async fn serve(
         let reply = if socket_operation(&request.request.operation) {
             timeout(COMMAND_TIMEOUT, async {
                 match Operation::parse(&request.request.operation) {
+                    Some(Operation::CharacterOutfitCorrect) => match outfit_correction {
+                        Some(executor) => executor.execute_socket(&request).await,
+                        None => refused(E::AdmUnknownOperation),
+                    },
                     Some(Operation::CharacterRescueTeleport) => {
                         execute_character_rescue(root, &rescue_map, request).await
                     }
@@ -286,6 +311,8 @@ pub async fn execute_offline_character_admin(
         None
     };
     let scope = Scope {
+        spawn: None,
+        raid: None,
         world,
         channel: uuid_text(channel_id.as_bytes()),
         registration,
@@ -438,7 +465,8 @@ impl Validated {
         } else if op != Operation::CharacterRenameStaff
             && !op.is_item_correction()
             && (request.target.account_ref.is_some()
-                || (op != Operation::PlayerKick && request.target.character_id.is_some()))
+                || (!matches!(op, Operation::GuildMemberRemove | Operation::PlayerKick)
+                    && request.target.character_id.is_some()))
         {
             return Err(E::AdmInvalidParams);
         }
@@ -496,15 +524,31 @@ async fn execute_with_receipt(
             }));
         }
     };
+    let deadline = tokio::time::Instant::now() + COMMAND_TIMEOUT;
+    let _change = matches!(
+        input.command,
+        NodeCommand::PlayerKick(_) | NodeCommand::WorldStateSet(_)
+    )
+    .then(EnforcementChange::begin);
     let prepared = match input.command {
+        NodeCommand::CharacterOutfitCorrect(_) => {
+            return OfflineCharacterAdminReply::Node(refused(E::AdmUnknownOperation));
+        }
         NodeCommand::CharacterRenameStaff(ref params) => {
-            staff_rename::prepare(&mut holder, scope, &input, params).await
+            staff_rename::prepare(&mut holder, scope, &input, params, deadline).await
         }
         NodeCommand::CharacterItemCompensate(_)
         | NodeCommand::CharacterItemConfiscate(_)
         | NodeCommand::CharacterRescueTeleport(_)
         | NodeCommand::CharacterSessionDisconnect(_)
         | NodeCommand::CharacterTransferPlacement(_)
+        | NodeCommand::GuildDisband(_)
+        | NodeCommand::GuildMemberRemove(_)
+        | NodeCommand::GuildRename(_)
+        | NodeCommand::HouseEvict(_)
+        | NodeCommand::HouseReset(_)
+        | NodeCommand::HouseTransfer(_)
+        | NodeCommand::MarketOfferCancel(_)
         | NodeCommand::NodeDrain(_)
         | NodeCommand::PlayerGmGrant(_)
         | NodeCommand::PlayerKick(_)
@@ -513,22 +557,68 @@ async fn execute_with_receipt(
         | NodeCommand::PlayerTeleport(_)
         | NodeCommand::WorldBroadcast(_)
         | NodeCommand::WorldBroadcastPublish(_)
+        | NodeCommand::WorldMaintenanceControl(_)
         | NodeCommand::WorldMotdSet(_)
+        | NodeCommand::WorldRaidSchedule(_)
+        | NodeCommand::WorldRaidTrigger(_)
         | NodeCommand::WorldRestart(_)
         | NodeCommand::WorldSaveNow(_)
+        | NodeCommand::WorldSpawnCreature(_)
         | NodeCommand::WorldStateSet(_) => {
-            prepare(root, &mut holder, scope, input, recovery, seal_refusal).await
+            prepare(
+                root,
+                &mut holder,
+                scope,
+                input,
+                recovery,
+                seal_refusal,
+                deadline,
+            )
+            .await
         }
     };
-    let (tx, reply) = match prepared {
-        Ok(Prepared::Commit(tx, receipt)) => (tx, Node(Reply::Completed { receipt })),
-        Ok(Prepared::CommitRefusal(tx, receipt)) => (tx, NoEffect(receipt)),
-        Ok(Prepared::Replied(reply)) | Err(reply) => return Node(reply),
+    // Leave the block before reusing the holder for a retained completion.
+    let replied = 'commit: {
+        // Move the result into a temporary so its holder borrow ends with this
+        // statement, before any publish below.
+        let (tx, reply) = match std::convert::identity(prepared) {
+            Ok(Prepared::Commit(tx, receipt)) => (tx, Node(Reply::Completed { receipt })),
+            Ok(Prepared::CommitRefusal(tx, receipt)) => (tx, NoEffect(receipt)),
+            Ok(Prepared::Replied(reply)) | Err(reply) => break 'commit reply,
+        };
+        return match commit_holder_transaction(tx, deadline).await {
+            Ok(()) => match reply {
+                Node(Reply::Completed { receipt }) => {
+                    Node(spawn::publish(&mut holder, scope, receipt).await)
+                }
+                reply => reply,
+            },
+            Err(HolderCommitError::Commit(error)) if authority_deadline_elapsed(&error) => {
+                Node(refused(E::AdmExpired))
+            }
+            Err(error) => Node(admin_commit_reply(error)),
+        };
     };
-    match tx.commit().await {
-        Ok(()) => reply,
-        Err(error) if authority_deadline_elapsed(&error) => Node(refused(E::AdmExpired)),
-        Err(_) => Node(Reply::IssuedUnknown),
+    // A retained completion still publishes a placement a lost reply left pending.
+    match replied {
+        Reply::Completed { receipt } => Node(spawn::publish(&mut holder, scope, receipt).await),
+        reply => Node(reply),
+    }
+}
+
+fn admin_begin_reply(error: DurabilityError) -> Reply {
+    match error {
+        DurabilityError::Database(crate::durability::SqlxFailureClass::RetryableStatement) => {
+            refused(E::AdmBusy)
+        }
+        _ => Reply::ReadFailed,
+    }
+}
+
+fn admin_commit_reply(error: HolderCommitError) -> Reply {
+    match error {
+        HolderCommitError::BeforeCommit(_) => Reply::ReadFailed,
+        _ => Reply::IssuedUnknown,
     }
 }
 
@@ -553,13 +643,18 @@ async fn prepare<'a>(
     input: Validated,
     recovery: Option<&SealedCharacterRecoveryFence<'_>>,
     seal_refusal: bool,
+    deadline: tokio::time::Instant,
 ) -> Result<Prepared<'a>, Reply> {
-    let mut tx = holder.begin().await.map_err(read_error)?;
+    let mut tx = begin_semantic_transaction(holder, deadline)
+        .await
+        .map_err(admin_begin_reply)?;
     let sealing = seal_refusal.then(|| input.envelope.clone());
     let reply = match prepare_in(root, &mut tx, scope, input, recovery, seal_refusal).await {
         Ok(Step::Replied(reply)) => return Ok(Prepared::Replied(reply)),
         Ok(Step::CommitThenReply(reply)) => {
-            tx.commit().await.map_err(|_| Reply::IssuedUnknown)?;
+            commit_holder_transaction(tx, deadline)
+                .await
+                .map_err(admin_commit_reply)?;
             return Ok(Prepared::Replied(reply));
         }
         Ok(Step::Commit(receipt)) => return Ok(Prepared::Commit(tx, receipt)),
@@ -650,6 +745,14 @@ async fn prepare_in(
         if recovery.is_some() && attempt != Attempt::Recorded {
             return Err(refused(E::AdmIdempotencyConflict));
         }
+        if request.dry_run && matches!(input.command, NodeCommand::MarketOfferCancel(_)) {
+            if binding != &input.binding {
+                return Err(refused(E::AdmIdempotencyConflict));
+            }
+            return Ok(Step::Replied(market_cancel::retained_preview(
+                request, receipt,
+            )?));
+        }
         let receipt = match_node_receipt(request, &input.binding, binding, receipt.clone())?;
         return Ok(Step::Replied(Reply::Completed { receipt }));
     }
@@ -710,9 +813,24 @@ async fn prepare_in(
         let mut admission = AdmissionFence::lock(tx).await.map_err(read_error)?;
         check_custody(admission.connection(), scope).await?;
         check_expiry(admission.connection(), &request.expires_at).await?;
-        if !Operation::parse(&request.operation)
-            .is_some_and(|op| adm_g10::handles(op) || op.is_item_correction())
-        {
+        if !Operation::parse(&request.operation).is_some_and(|op| {
+            adm_g10::handles(op)
+                || op.is_item_correction()
+                || matches!(
+                    op,
+                    Operation::GuildDisband
+                        | Operation::GuildMemberRemove
+                        | Operation::GuildRename
+                        | Operation::HouseEvict
+                        | Operation::HouseReset
+                        | Operation::HouseTransfer
+                        | Operation::MarketOfferCancel
+                        | Operation::WorldMaintenanceControl
+                        | Operation::WorldRaidSchedule
+                        | Operation::WorldRaidTrigger
+                        | Operation::WorldSpawnCreature
+                )
+        }) {
             let mut target =
                 serde_json::to_value(&request.target).map_err(|_| refused(E::AdmInternal))?;
             if matches!(input.command, NodeCommand::PlayerKick(_)) {
@@ -733,6 +851,44 @@ async fn prepare_in(
             }
             NodeCommand::CharacterItemConfiscate(_) => {
                 item_corrections::confiscate(tx, request, &input.envelope.agent_id, attempt).await?
+            }
+            NodeCommand::GuildDisband(params) => {
+                guild_disband::handle(tx, &input.envelope, &params).await?
+            }
+            NodeCommand::GuildMemberRemove(_) => {
+                guild_moderation::remove_member(tx, &input.envelope).await?
+            }
+            NodeCommand::GuildRename(_) => guild_moderation::rename(tx, &input.envelope).await?,
+            NodeCommand::HouseEvict(params) => {
+                house_moderation::handle(tx, &input.envelope, params, Operation::HouseEvict).await?
+            }
+            NodeCommand::HouseReset(params) => {
+                house_moderation::handle(tx, &input.envelope, params, Operation::HouseReset).await?
+            }
+            NodeCommand::HouseTransfer(params) => {
+                house_moderation::handle(
+                    tx,
+                    &input.envelope,
+                    params.into(),
+                    Operation::HouseTransfer,
+                )
+                .await?
+            }
+            NodeCommand::MarketOfferCancel(_) => {
+                match market_cancel::handle(tx, &input.envelope).await? {
+                    market_cancel::MarketDispatch::Effect(result) => {
+                        (NodeResult::MarketOfferCancel(result), None)
+                    }
+                    market_cancel::MarketDispatch::Preview(preview) => {
+                        return market_cancel::finish_preview(
+                            tx,
+                            &input.envelope,
+                            input.binding,
+                            preview,
+                        )
+                        .await;
+                    }
+                }
             }
             command @ NodeCommand::PlayerGmGrant(_) => {
                 adm_g10::prepare(
@@ -814,6 +970,27 @@ async fn prepare_in(
                     attempt,
                 )
                 .await?
+            }
+            NodeCommand::WorldMaintenanceControl(params) => {
+                world_maintenance::prepare(
+                    admission.connection(),
+                    scope,
+                    request,
+                    &request_json,
+                    params,
+                    canonical_preview,
+                )
+                .await?
+            }
+            NodeCommand::WorldRaidSchedule(params) => {
+                raid::schedule::admit(tx, scope, &input.envelope, &request_json, params, attempt)
+                    .await?
+            }
+            NodeCommand::WorldRaidTrigger(params) => {
+                raid::trigger(tx, scope, request, &request_json, params, attempt).await?
+            }
+            NodeCommand::WorldSpawnCreature(params) => {
+                spawn::place(tx, scope, request, &request_json, params, attempt).await?
             }
             NodeCommand::WorldStateSet(params) => {
                 let (result, planned) =
@@ -1202,7 +1379,7 @@ fn admission_error(error: AdmissionError) -> Reply {
     }
 }
 
-async fn append_ledger(
+pub(super) async fn append_ledger(
     tx: &mut PgConnection,
     input: &NodeAdminRequest,
     result: &NodeResult,
@@ -1403,6 +1580,8 @@ mod tests {
     ) -> Result<(), WireError> {
         use crate::bestiary_postgres_harness::{CHANNEL, CHARACTER, SESSION, WORLD, id};
         let scope = Scope {
+            spawn: None,
+            raid: None,
             world: uuid_text(&id(WORLD)),
             channel: uuid_text(&id(CHANNEL)),
             registration: harness.node.fact(),
@@ -1448,6 +1627,7 @@ mod tests {
                 input(request.clone())?,
                 None,
                 false,
+                tokio::time::Instant::now() + COMMAND_TIMEOUT,
             )
             .await,
             Err(Reply::NotIssued {
@@ -1487,6 +1667,9 @@ mod tests {
         {
             let mut preview = request.clone();
             preview.dry_run = true;
+            // A preview is its own operation; its journal keeps these identities.
+            preview.request_id = uuid_text(&id(96));
+            preview.admin_operation_id.clone_from(&preview.request_id);
             let input = input(preview)?;
             sqlx::query(
                 "INSERT INTO admin_result_delivery(agent_id,owner_epoch,request_id,request,binding)
@@ -1498,10 +1681,17 @@ mod tests {
             .bind(&input.binding)
             .execute(&mut *connection)
             .await?;
-            let Prepared::Replied(Reply::KickPreview { preview, .. }) =
-                prepare(&harness.root, &mut connection, &scope, input, None, false)
-                    .await
-                    .map_err(|e| format!("{e:?}"))?
+            let Prepared::Replied(Reply::KickPreview { preview, .. }) = prepare(
+                &harness.root,
+                &mut connection,
+                &scope,
+                input,
+                None,
+                false,
+                tokio::time::Instant::now() + COMMAND_TIMEOUT,
+            )
+            .await
+            .map_err(|e| format!("{e:?}"))?
             else {
                 return Err("expected kick preview".into());
             };
@@ -1517,6 +1707,7 @@ mod tests {
             input(request)?,
             None,
             false,
+            tokio::time::Instant::now() + COMMAND_TIMEOUT,
         )
         .await
         .map_err(|e| format!("{e:?}"))?
@@ -1560,6 +1751,8 @@ mod tests {
     ) -> Result<(), WireError> {
         use crate::bestiary_postgres_harness::{CHANNEL, WORLD, id};
         let scope = Scope {
+            spawn: None,
+            raid: None,
             world: uuid_text(&id(WORLD)),
             channel: uuid_text(&id(CHANNEL)),
             registration: harness.node.fact(),

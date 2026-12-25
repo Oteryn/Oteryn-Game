@@ -41,13 +41,13 @@ EXPECTED_MERGE_GATE_TRIGGER_BLOCK = """on:
       - synchronize
       - edited
 """
-EXPECTED_MERGE_GATE_SCOPE_JOB_SHA256 = "6fb327140ef89d79f3ec14d57497faaa6181238ba9d9bfe41435fff07aa665c6"
-EXPECTED_MERGE_GATE_VALIDATE_JOB_SHA256 = "5aa12bca6801f9ea9f08d393c263ec185b784464fc06e8608941efc1b9995572"
+EXPECTED_MERGE_GATE_SCOPE_JOB_SHA256 = "ca3f10c813e68b33b1e8978bea9cacd17cec9e54812a4ff35a08895e3d22252f"
+EXPECTED_MERGE_GATE_VALIDATE_JOB_SHA256 = "e60cb47a8e6207d5b3c6c346ccfb02d938ee610c08d60beeae0a4181ceed6205"
 EXPECTED_MERGE_GATE_FINAL_JOB_SHA256 = "01c0cf568113899a59e7872e07b2ffac6e405757bb00ac35b3599900d3a98d08"
 EXPECTED_MERGE_GATE_ROUTING_CONTRACT_JOB_SHA256 = "3a73ba9e2a12e0f7cd5b0d33ff4cc596f78c2097dd9324a3965f164880869d70"
 EXPECTED_ROUTING_CONTRACT_VALIDATOR_BLOB = "ce2fc840f22fd75c0ccb067d9807698a87650f77"
 EXPECTED_MERGE_GATE_WORLD_BUNDLE_JOB_SHA256 = "8845da576a74a748cd1fa649e678155e348ad28007d25cb16be2b69058d14861"
-EXPECTED_MERGE_GROUP_GATE_BLOB = "9a2b9c55bb596417d92f7467eba57078ef6a0cd0"
+EXPECTED_MERGE_GROUP_GATE_BLOB = "d30220ec2b0d1dc0796af00d2bae87202eea8441"
 EXPECTED_POST_MERGE_RUST_SHA256 = "113adea59794b964ba4ebf3d4f96bc2b9a2c7e5c7023d37118bd1b15768be963"
 EXPECTED_MERGE_GROUP_GATE_TOP_LEVEL_KEYS = [
     "name",
@@ -407,7 +407,7 @@ def main() -> int:
         if world_digest != EXPECTED_MERGE_GATE_WORLD_BUNDLE_JOB_SHA256:
             errors.append("merge gate World bundle must retain its reviewed fail-closed qualification")
         jobs = yaml_mapping_keys_at_indent(top_level_yaml_mapping_block(text, "jobs") or "", 2)
-        if jobs != ["scope", "governance", "dependency_review", "routing_contract", "world_bundle", "rust_policy", "runner_route", "rust_fast_build", "rust_fast", "rust_clippy", "rust_supply_chain", "rust_client_ui", "validate", "game_gate"]:
+        if jobs != ["scope", "governance", "dependency_review", "routing_contract", "world_bundle", "rust_policy", "runner_route", "rust_fast_build", "rust_fast", "rust_clippy", "rust_supply_chain", "rust_client_ui", "integration", "validate", "game_gate"]:
             errors.append("merge gate must contain only the canonical fast PR jobs")
         validate_block = indented_yaml_mapping_block(text, "validate", 2)
         validate_digest = hashlib.sha256(validate_block.encode("utf-8")).hexdigest() if validate_block else None
@@ -519,8 +519,8 @@ def main() -> int:
                 # codeql.yml analyses every push to main; this copy covers the merge queue only.
                 "    if: github.event_name == 'merge_group'\n",
                 "language: [python, actions]",
-                "github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066",
-                "github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066",
+                "github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3",
+                "github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3",
             ),
             "atlas_fullworld": (
                 "    name: Merge Queue / Atlas fullworld source\n",
@@ -708,7 +708,7 @@ def main() -> int:
                 "    if: needs.candidate.outputs.server_qualification != 'false'\n",
                 "EXPECTED_SHA: ${{ github.event.merge_group.head_sha || github.sha }}",
                 "python3 tools/qualification/node_boot/matrix.py plan --set pr > \"$RUNNER_TEMP/shards.json\"",
-                "\"$RUNNER_TEMP/shards.json\")\" = 90681496a9bfcb11bb735a629a16267b20abc528\n",
+                "\"$RUNNER_TEMP/shards.json\")\" = 08a8b85756b52dc248ec46e02a4402a4ff7dc82a\n",
                 'echo "c5a3b2526a2effb3950a1ca71e4025e8ee056f73a8287e8a7e6d5dcf92031415  .github/workflows/node-boot-build.yml" | sha256sum -c -',
                 'echo "277e5ad8c5c24e299d2ddd161b29975137982ce2dca59b61ee2de51fee8b8be5  tools/qualification/node_boot/prebuilt.py" | sha256sum -c -',
             ),
@@ -774,7 +774,7 @@ def main() -> int:
                 'unpack server-seam "$SEAM_SHA256"',
                 'unpack platform "$PLATFORM_SHA256"',
                 "EXPECTED_SHA: ${{ github.event.merge_group.head_sha || github.sha }}",
-                "ref: 90681496a9bfcb11bb735a629a16267b20abc528",
+                "ref: 08a8b85756b52dc248ec46e02a4402a4ff7dc82a",
                 "WP5_QUALIFICATION=seam bash tools/qualification/wp5_s3b/run.sh | tee \"$evidence\"",
                 "grep -Fxq 'S3B_RESULT=SEAM_PASS' \"$evidence\"",
             ),
@@ -843,8 +843,8 @@ def main() -> int:
             ("          - python\n", analyze),
             ("          - actions\n", analyze),
             ("          - rust\n", analyze),
-            ("github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066", analyze),
-            ("github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066", analyze),
+            ("github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3", analyze),
+            ("github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3", analyze),
             ("          category: /language:${{ matrix.language }}\n", analyze),
         ):
             if fragment not in block:

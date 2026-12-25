@@ -72,11 +72,10 @@ const VESSEL_REFUSALS: [WheelRefusal; 12] = [
     WheelRefusal::NoChange,
 ];
 
-
 #[path = "character_wheel/presentation.rs"]
 mod presentation;
-pub use presentation::{WheelPointBudget, WheelPresentationRead};
 pub(super) use presentation::read_in_transaction as read_presentation_in_transaction;
+pub use presentation::{WheelPointBudget, WheelPresentationRead};
 #[path = "character_wheel/capacity.rs"]
 mod capacity;
 #[path = "character_wheel/gift.rs"]
@@ -114,6 +113,20 @@ impl CurrentWheelCastRead {
     pub fn ruleset_revision(&self) -> &str {
         &self.ruleset_revision
     }
+    /// The same allocation beside `raw`, for a later command of the same session that the
+    /// Channel answers from memory. `None` when `raw` names another owner or equipment.
+    pub fn beside(&self, raw: &super::character_equipment::RawCastDurableFacts) -> Option<Self> {
+        (raw.fence == self.raw.fence
+            && raw.account == self.raw.account
+            && raw.equipment == self.raw.equipment)
+            .then(|| Self {
+                raw: raw.clone(),
+                allocation: self.allocation.clone(),
+                atelier: self.atelier.clone(),
+                ruleset_revision: self.ruleset_revision.clone(),
+                promoted: self.promoted,
+            })
+    }
 }
 
 /// Reuses the actual equipment proof: its reader checks the physical transaction identity and
@@ -127,12 +140,22 @@ pub async fn read_current_allocation_in_transaction(
     let raw = super::character_equipment::read_raw_cast_facts_in_transaction(tx, authority)
         .await
         .map_err(|_| DurabilityError::Unavailable)?;
+    allocation_beside(tx, raw, ruleset).await
+}
+
+/// The allocation beside `raw`, which this transaction has read. It takes no lock of its own: the
+/// caller holds the Character root lock, or reads both from one snapshot.
+pub(super) async fn allocation_beside(
+    tx: &mut Transaction<'_>,
+    raw: super::character_equipment::RawCastDurableFacts,
+    ruleset: &WheelRuleset,
+) -> std::result::Result<CurrentWheelCastRead, DurabilityError> {
     let promoted =
         super::character_promotion::read_durable_promotion(tx, raw.fence.character_id).await?;
     let stored = read_wheel_state(tx, raw.fence.character_id, false).await?;
     let allocation = allocation_from_stored(tx, stored, ruleset).await?;
-    // The equipment authority already holds the Character root lock; Atelier writers use
-    // that same lock, so vessel/grade effects and allocation are one current snapshot.
+    // Atelier writers use the Character root lock too, so vessel/grade effects and allocation
+    // are one current snapshot.
     let atelier = super::character_atelier::load_in_transaction(tx, raw.fence.character_id).await?;
     Ok(CurrentWheelCastRead {
         raw,
@@ -286,8 +309,7 @@ pub enum WheelCommitOutcome {
     },
 }
 
-pub type EncodeVesselRefusal<'a> =
-    dyn Fn(WheelPresentationRead) -> Option<Vec<u8>> + Sync + 'a;
+pub type EncodeVesselRefusal<'a> = dyn Fn(WheelPresentationRead) -> Option<Vec<u8>> + Sync + 'a;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WheelResetOutcome {
@@ -365,7 +387,8 @@ impl DurabilityRoot {
         let node = node.clone();
 
         let mut context = (gate, admit, encode_refusal);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 let (gate, admit, encode_refusal) = *context;
                 Box::pin(async move {
@@ -680,7 +703,8 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
 
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -759,7 +783,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -794,7 +819,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -808,7 +834,8 @@ impl DurabilityRoot {
                     .await?;
                     let stored = read_wheel_state(&mut tx, character, false).await?;
                     let allocation = allocation_from_stored(&mut tx, stored, &ruleset).await?;
-                    let atelier = super::character_atelier::load_in_transaction(&mut tx, character).await?;
+                    let atelier =
+                        super::character_atelier::load_in_transaction(&mut tx, character).await?;
                     commit_semantic_read(tx, deadline).await?;
                     Ok(Ok((allocation, atelier)))
                 })
@@ -825,7 +852,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -858,7 +886,18 @@ pub async fn admit_character_wheel(
         .await;
     drop(slot);
     if let Err(error) = &reset {
-        oteryn_error_codes::emit("oteryn-game-server", &oteryn_error_codes::Line::new(oteryn_error_codes::Level::Warn, "durability", "wheel_reset_refused").field("reason", oteryn_error_codes::FieldValue::Owned(error.to_string())));
+        oteryn_error_codes::emit(
+            "oteryn-game-server",
+            &oteryn_error_codes::Line::new(
+                oteryn_error_codes::Level::Warn,
+                "durability",
+                "wheel_reset_refused",
+            )
+            .field(
+                "reason",
+                oteryn_error_codes::FieldValue::Owned(error.to_string()),
+            ),
+        );
         return None;
     }
     root.read_character_wheel(
@@ -1435,6 +1474,55 @@ fn stored_slots(values: &[i16]) -> std::result::Result<WheelSlots, DurabilityErr
     WheelSlots::new(points).map_err(|_| DurabilityError::InvalidStoredState)
 }
 
+/// The Wheel facts one login of a promoted Character projects.
+pub struct LoginWheel {
+    pub allocation: WheelAllocation,
+    pub atelier: Option<oteryn_gameplay_progression::atelier::AtelierState>,
+}
+
+impl DurabilityRoot {
+    /// Allocation and gems in one snapshot from a read connection; none without a promotion or
+    /// a current allocation. It is a projection: Wheel actions prove their own rows.
+    pub async fn read_login_wheel(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character: CharacterId,
+        ruleset: std::sync::Arc<WheelRuleset>,
+    ) -> Result<Option<LoginWheel>> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
+        Ok(self
+            .run_pooled_read(&mut (), move |connection, deadline, ()| {
+                Box::pin(async move {
+                    let mut tx =
+                        super::db::begin_observation_transaction(connection, deadline).await?;
+                    super::character_authority::observe_recovery_fence(&mut tx, &recovery).await?;
+                    let promoted =
+                        super::character_promotion::read_durable_promotion(&mut tx, character)
+                            .await?;
+                    let mut wheel = None;
+                    if promoted {
+                        let stored = read_wheel_state(&mut tx, character, false).await?;
+                        let allocation = allocation_from_stored(&mut tx, stored, &ruleset).await?;
+                        if allocation.current {
+                            let atelier =
+                                super::character_atelier::load_in_transaction(&mut tx, character)
+                                    .await?;
+                            wheel = Some(LoginWheel {
+                                allocation,
+                                atelier,
+                            });
+                        }
+                    }
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(wheel)
+                })
+            })
+            .await?)
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
@@ -1561,9 +1649,15 @@ mod tests {
             }
         }
         empty.extend_from_slice(&[0; 4]);
-        let legacy_cells = request(WheelSlots::ZERO, Some(WheelVesselIntent::LegacyCells(cells)));
+        let legacy_cells = request(
+            WheelSlots::ZERO,
+            Some(WheelVesselIntent::LegacyCells(cells)),
+        );
         assert_eq!(request_binding(character, &legacy_cells), bound(&legacy));
-        let no_cells = request(WheelSlots::ZERO, Some(WheelVesselIntent::LegacyCells([None; 4])));
+        let no_cells = request(
+            WheelSlots::ZERO,
+            Some(WheelVesselIntent::LegacyCells([None; 4])),
+        );
         assert_eq!(request_binding(character, &no_cells), bound(&empty));
         // Twelve empty slots are another intent than four empty cells.
         let no_slots = request(

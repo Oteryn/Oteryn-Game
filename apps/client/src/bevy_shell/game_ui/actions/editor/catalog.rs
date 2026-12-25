@@ -172,7 +172,7 @@ pub(super) fn project(
                 .id();
             let text = commands
                 .spawn(source::button_caption(name, skins.font.clone()))
-                .insert(Node {
+                .try_insert(Node {
                     max_width: px(146.),
                     overflow: Overflow::clip(),
                     ..default()

@@ -11,6 +11,9 @@ struct Assets {
     sheets: SpriteSheets,
 }
 
+/// Outfits and world items held at once.
+const MAX_PRESENTATIONS: usize = 1024;
+
 type ItemCacheKey = (u16, u32, i32, i32, i16);
 type ItemDrawCache = BTreeMap<ItemCacheKey, Option<Vec<Draw>>>;
 
@@ -61,6 +64,12 @@ impl PresentationCache {
         self.world_items.clear();
         self.image = None;
         self.packed_cells = 0;
+    }
+
+    /// Items of tiles left behind stay cached, so the owner starts afresh at half the budget.
+    pub(super) fn crowded(&self) -> bool {
+        self.outfits.len() + self.world_items.len() >= MAX_PRESENTATIONS / 2
+            || self.count() >= oteryn_renderer::world::MAX_CELLS / 2
     }
 
     pub(super) fn begin(&mut self, base: &AtlasImage, root: Option<PathBuf>) {
@@ -173,7 +182,9 @@ impl PresentationCache {
         }
         // Animation reuses this style's atlas cells rather than retaining every
         // phase of every visible outfit for the lifetime of the connection.
-        if self.outfits.len() + self.world_items.len() >= 1024 && !self.outfits.contains_key(&key) {
+        if self.outfits.len() + self.world_items.len() >= MAX_PRESENTATIONS
+            && !self.outfits.contains_key(&key)
+        {
             return marker();
         }
         let resolved = self.assets.as_ref().and_then(|assets| {
@@ -182,25 +193,28 @@ impl PresentationCache {
                 [Some(head), Some(body), Some(legs), Some(feet)] => Some([head, body, legs, feet]),
                 _ => None,
             };
-            let mut cells = if mount != 0 {
-                outfit_cells(
-                    &mut assets,
-                    mount,
-                    direction,
-                    0,
-                    None,
-                    (mount_phase, moving, false),
-                )?
-            } else {
-                Vec::new()
-            };
+            // A mount without artwork is left out; its rider is drawn on foot.
+            let mount_cells = (mount != 0)
+                .then(|| {
+                    outfit_cells(
+                        &mut assets,
+                        mount,
+                        direction,
+                        0,
+                        None,
+                        (mount_phase, moving, false),
+                    )
+                })
+                .flatten();
+            let mounted = mount_cells.is_some();
+            let mut cells = mount_cells.unwrap_or_default();
             cells.extend(outfit_cells(
                 &mut assets,
                 *look_type,
                 direction,
                 *addons,
                 colours,
-                (phase, moving, mount != 0),
+                (phase, moving, mounted),
             )?);
             Some(cells)
         });
@@ -280,7 +294,7 @@ impl PresentationCache {
             return draws.clone();
         }
         // Same presentation-cache budget as outfits; this never hides a target.
-        if self.outfits.len() + self.world_items.len() >= 1024 {
+        if self.outfits.len() + self.world_items.len() >= MAX_PRESENTATIONS {
             return None;
         }
         let resolved = self.assets.as_ref().and_then(|assets| {
@@ -476,6 +490,32 @@ mod outfit_tests {
         cache.retain_outfit_actors(&[]);
         cache.animated_outfit(Some(&look), 2, (0, Some(200)), 0, Some(actor(3)));
         assert_eq!(cache.count(), cells);
+        Ok(())
+    }
+    /// A mount without artwork is left out; its rider stays visible.
+    #[test]
+    fn an_unknown_mount_leaves_the_rider_visible() -> Result<(), BatchError> {
+        let mut cache = PresentationCache::default();
+        let world = World::builtin()?;
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        cache.begin(world.atlas(), Some(root));
+        let look = oteryn_session::Look::Outfit {
+            look_type: 128,
+            colours: [0; 4],
+            addons: 0,
+        };
+        let mut drawn = |mount| {
+            let draws = cache.animated_outfit(Some(&look), 2, (0, None), mount, None);
+            draws
+                .iter()
+                .map(|draw| {
+                    let at = usize::from(draw.cell) * CELL_RGBA_BYTES;
+                    (draw.offset, cache.pixels[at..at + CELL_RGBA_BYTES].to_vec())
+                })
+                .collect::<Vec<_>>()
+        };
+        let on_foot = drawn(0);
+        assert!(on_foot == drawn(u32::MAX), "the rider is drawn on foot");
         Ok(())
     }
     #[test]

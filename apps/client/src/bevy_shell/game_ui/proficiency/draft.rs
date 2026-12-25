@@ -89,7 +89,13 @@ pub(super) fn perform(
             if state.recovery_guidance.is_some_and(|observed| {
                 link.weapon_proficiency_recovery_guidance_is_current(observed)
             }) {
-                if owner.settings.preferences.miscellaneous.confirm_logout {
+                // A stalled logout opens the dialog, which offers the local disconnect.
+                if owner.settings.preferences.miscellaneous.confirm_logout
+                    || play
+                        .link
+                        .stalled_logout(std::time::Instant::now())
+                        .is_some()
+                {
                     owner.request_logout_confirmation();
                 } else {
                     play.view.logout(&play.link);

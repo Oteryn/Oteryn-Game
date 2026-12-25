@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use oteryn_dev_client::client_runtime::party as party_client;
 use oteryn_dev_client::{DevClientSession, EntityRef, SessionEvent};
-use oteryn_protocol_oteryn::{attack, logout::LogoutResult, party, party_skull, target_move};
+use oteryn_protocol_oteryn::{attack, logout::LogoutResult, party, party_skull};
 
 const STEP_BUDGET: Duration = Duration::from_secs(10);
 
@@ -88,7 +88,7 @@ pub(super) async fn connect_bots<'p, 'a>(
     (bots, result)
 }
 
-async fn connect_into<'p, 'a>(
+pub(super) async fn connect_into<'p, 'a>(
     roles: &[(&'p SeamClients<'a>, usize, Option<&str>)],
     bots: &mut Vec<Bot<'p, 'a>>,
 ) -> TestResult {
@@ -178,7 +178,17 @@ async fn connect_bot(bot: &mut Bot<'_, '_>, tag: u8, stage: &str) -> TestResult 
     Ok(())
 }
 
+const LOGOUT_BUDGET: Duration = Duration::from_secs(930);
+
 pub(super) async fn logout_at(bot: &mut Bot<'_, '_>, stage: &str) -> TestResult {
+    logout_at_before(bot, stage, tokio::time::Instant::now() + LOGOUT_BUDGET).await
+}
+
+async fn logout_at_before(
+    bot: &mut Bot<'_, '_>,
+    stage: &str,
+    deadline: tokio::time::Instant,
+) -> TestResult {
     bot.progress(stage, "begin")?;
     let begin = bot
         .session
@@ -194,7 +204,7 @@ pub(super) async fn logout_at(bot: &mut Bot<'_, '_>, stage: &str) -> TestResult 
     .await;
     let (before_send, result) = match drained {
         Err(error) => (true, Err(error)),
-        Ok(()) => (false, logout(bot).await),
+        Ok(()) => (false, logout(bot, deadline).await),
     };
     if let Err(error) = result {
         let error = error.to_string();
@@ -226,21 +236,8 @@ async fn provision_as(bot: &mut Bot<'_, '_>, profile: &str) -> TestResult {
     connect_bot(bot, 0xa4, "connect-profiled").await
 }
 
-/// Each node serves one World (`node/config.rs` `ScopeConfig`); the Open PvP World's node has
-/// its own root-only control socket (`run.sh` `pvp_world_ready`).
-fn control_socket(pair: &SeamClients<'_>) -> TestResult<String> {
-    let pvp = std::env::var("NODE_BOOT_PVP_WORLD_ID")
-        .ok()
-        .and_then(|world| crate::node::uuid_bytes(&world));
-    Ok(if pvp == Some(pair.world) {
-        required("NODE_BOOT_PVP_CONTROL_SOCKET")?
-    } else {
-        required("NODE_BOOT_CONTROL_SOCKET")?
-    })
-}
-
 async fn provision_current(bot: &mut Bot<'_, '_>, profile: &str) -> TestResult {
-    let socket = control_socket(bot.pair)?;
+    let socket = client_world::pvp_fixture::control_socket(bot.pair.world)?;
     let session = uuid_text(bot.client()?.join_snapshot().game_session_id.as_bytes());
     let profile = profile.to_owned();
     let script = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -273,6 +270,21 @@ async fn provision_current(bot: &mut Bot<'_, '_>, profile: &str) -> TestResult {
 
 pub(super) async fn pump(bots: &mut [Bot<'_, '_>]) -> TestResult<Vec<Vec<SessionEvent>>> {
     pump_at(bots, "liveness").await
+}
+
+pub(super) async fn with_live_peers<T>(
+    bots: &mut [Bot<'_, '_>],
+    index: usize,
+    step: impl AsyncFnOnce(&mut Bot<'_, '_>) -> TestResult<T>,
+) -> TestResult<T> {
+    let (before, remaining) = bots.split_at_mut(index);
+    let (bot, after) = remaining.split_first_mut().ok_or("MP actor missing")?;
+    while_servicing_liveness(step(bot), async || {
+        pump(before).await?;
+        pump(after).await?;
+        Ok(())
+    })
+    .await?
 }
 
 async fn pump_at(bots: &mut [Bot<'_, '_>], stage: &str) -> TestResult<Vec<Vec<SessionEvent>>> {
@@ -326,6 +338,33 @@ pub(super) async fn walk_bot(
         pump(bots).await?;
     }
     Ok(())
+}
+
+pub(super) async fn walk_victim_to_logout_rest(
+    bots: &mut [Bot<'_, '_>],
+    world: &BundleWorld,
+) -> TestResult {
+    let victim_index = 1;
+    let victim = bots
+        .get_mut(victim_index)
+        .ok_or("PvP victim missing")?
+        .client()?;
+    let from = tile(victim.world_spatial().actor_position)?;
+    let occupied = full_e2ef3::occupied_tiles(victim);
+    // Keep the exact-position persistence check clear of Quentin's wander radius.
+    let path = route_avoiding(
+        world,
+        from,
+        |at| {
+            at.floor == TOWN.floor
+                && at.y < TOWN.y
+                && at.x.abs_diff(TOWN.x).max(at.y.abs_diff(TOWN.y)) <= 3
+                && is_logout_rest_tile(world, at)
+        },
+        |at| !occupied.contains(&at),
+    )
+    .ok_or("MP01 has no free logout cell north of the Thais temple")?;
+    walk_bot_to_logout(bots, victim_index, world, &path).await
 }
 
 pub(super) async fn walk_bot_to_logout(
@@ -470,6 +509,8 @@ pub(super) async fn walk_group(
     world: &BundleWorld,
     paths: Vec<(TilePos, Vec<StepDirection>)>,
 ) -> TestResult {
+    let round_budget = paths.iter().map(|(_, path)| path.len()).sum::<usize>();
+    let mut rounds_left = round_budget;
     let mut routes: Vec<_> = paths
         .into_iter()
         .map(|(goal, path)| GroupRoute {
@@ -487,6 +528,9 @@ pub(super) async fn walk_group(
         {
             return Ok(());
         }
+        rounds_left = spend_group_round(rounds_left).ok_or_else(|| {
+            format!("MP group route exhausted {round_budget} rounds, positions={positions:?}")
+        })?;
         let remaining: Vec<Vec<u8>> = routes
             .iter()
             .map(|route| {
@@ -521,6 +565,25 @@ async fn step_confirmed(
     world: &BundleWorld,
     direction: StepDirection,
 ) -> TestResult {
+    if step_unless_blocked(bots, index, world, direction).await? {
+        return Ok(());
+    }
+    let origin = tile(bots[index].client()?.world_spatial().actor_position)?;
+    Err(format!(
+        "MP movement blocked;bot={index}:{};origin={origin:?};direction={direction:?};landing={:?}",
+        bots[index].name,
+        destination(world, origin, direction)
+    )
+    .into())
+}
+
+/// One confirmed step, or `false` when something stands on the landing tile.
+pub(super) async fn step_unless_blocked(
+    bots: &mut [Bot<'_, '_>],
+    index: usize,
+    world: &BundleWorld,
+    direction: StepDirection,
+) -> TestResult<bool> {
     let deadline = tokio::time::Instant::now() + STEP_BUDGET;
     let origin = tile(bots[index].client()?.world_spatial().actor_position)?;
     let landing = destination(world, origin, direction);
@@ -529,12 +592,15 @@ async fn step_confirmed(
         bots[index].name,
     );
     let expected = landing.ok_or_else(|| format!("MP step has no world destination;{context}"))?;
-    tokio::time::timeout_at(deadline, async {
+    let moved = tokio::time::timeout_at(deadline, async {
         loop {
             let outcome = bots[index].client()?.step(direction).await?;
             let after = tile(bots[index].client()?.world_spatial().actor_position)?;
             if outcome.disposition == StepDisposition::Moved && after == expected {
-                return TestResult::Ok(());
+                return TestResult::Ok(true);
+            }
+            if outcome.disposition == StepDisposition::Blocked && after == origin {
+                return Ok(false);
             }
             if outcome.disposition != StepDisposition::Rejected || after != origin {
                 return Err(format!("MP movement refused;reply={outcome:?}").into());
@@ -546,8 +612,10 @@ async fn step_confirmed(
     .map_err(|_| format!("MP movement deadline;{context}"))?
     .map_err(|error| format!("{error};{context}"))?;
     // A server-confirmed tile change is real progress of the running row.
-    verdict::Harness::global().progress("walk");
-    Ok(())
+    if moved {
+        verdict::Harness::global().progress("walk");
+    }
+    Ok(moved)
 }
 
 pub(super) async fn approach(
@@ -582,9 +650,11 @@ pub(super) async fn party_skull_query(
     bot: &mut Bot<'_, '_>,
     payload: &[u8],
 ) -> TestResult<Vec<u8>> {
+    let ordinal = bot.ordinal;
     let client = bot.client()?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     tokio::time::timeout_at(deadline, async {
+        let mut attempts = 0;
         loop {
             let reply = client
                 .session_mut()
@@ -605,6 +675,11 @@ pub(super) async fn party_skull_query(
                 )
                 .into());
             }
+            attempts += 1;
+            evidence(&format!(
+                "mp_party_query_busy bot={ordinal} attempt={attempts} command_id={}",
+                reply.command_id,
+            ));
             client.service_liveness(Duration::from_millis(50)).await?;
         }
     })
@@ -622,8 +697,24 @@ pub(super) async fn party(
         }
         None => party_client::PartyCommand::query(),
     };
-    let (command_id, reply) =
-        party_client::send_with_receipt(bot.client()?.session_mut(), &command).await?;
+    let stage = format!("party-command-{}", command.kind);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let (command_id, reply) = loop {
+        let result = party_client::send_with_receipt(bot.client()?.session_mut(), &command)
+            .await
+            .map_err(Into::into);
+        let answer = bot.contextualize(&stage, result)?;
+        // A typed Busy refusal changed nothing, so the same command is sent again.
+        if answer.1.status != CommandStatus::Rejected
+            || answer.1.operation != oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+            || tokio::time::Instant::now() >= deadline
+        {
+            break answer;
+        }
+        bot.client()?
+            .service_liveness(Duration::from_millis(250))
+            .await?;
+    };
     if reply.status != CommandStatus::Accepted {
         let operation = match intent {
             Some(party::PartyIntent::Invite(_)) => "Invite",
@@ -645,7 +736,22 @@ pub(super) async fn party(
     if result.disposition != party::PartyDisposition::Ok {
         return Err(format!("party status={:?};disposition={:?};source:crates/gameplay/dispatch/src/gameplay_transport/party_command.rs:105", reply.status, result.disposition).into());
     }
-    party::decode_party_result(reply.view.as_deref().ok_or("party view absent")?)
+    // The view is a second read after the committed command, and a busy server can refuse that
+    // read alone: ask for the view again, never for the command.
+    let mut view = reply.view;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while view.is_none() && tokio::time::Instant::now() < deadline {
+        evidence("mp_party_view_refused query repeated");
+        bot.client()?
+            .service_liveness(Duration::from_millis(250))
+            .await?;
+        let query = party_client::PartyCommand::query();
+        let result = party_client::send_with_receipt(bot.client()?.session_mut(), &query)
+            .await
+            .map_err(Into::into);
+        view = bot.contextualize("party-view-query", result)?.1.view;
+    }
+    party::decode_party_result(view.as_deref().ok_or("party view absent for 10 s")?)
         .map_err(|e| format!("party view:{e:?}").into())
 }
 
@@ -655,8 +761,11 @@ pub(super) async fn invite_accept(
     peer: usize,
 ) -> TestResult {
     let target = bots[peer].own()?;
-    party(&mut bots[leader], Some(party::PartyIntent::Invite(target))).await?;
-    let invitations = party(&mut bots[peer], None).await?;
+    with_live_peers(bots, leader, async |bot| {
+        party(bot, Some(party::PartyIntent::Invite(target))).await
+    })
+    .await?;
+    let invitations = with_live_peers(bots, peer, async |bot| party(bot, None).await).await?;
     let leader_name = bots[leader].name.as_str();
     let handle = invitations
         .invitations
@@ -664,7 +773,10 @@ pub(super) async fn invite_accept(
         .find(|invite| invite.name == leader_name)
         .ok_or("invited bot did not observe leader invitation")?
         .handle;
-    party(&mut bots[peer], Some(party::PartyIntent::Accept(handle))).await?;
+    with_live_peers(bots, peer, async |bot| {
+        party(bot, Some(party::PartyIntent::Accept(handle))).await
+    })
+    .await?;
     Ok(())
 }
 
@@ -695,15 +807,10 @@ pub(super) async fn equip_axe(
         let (bot, after) = remaining.split_first_mut().ok_or("axe wielder missing")?;
         let equipped = while_servicing_liveness(
             async {
-                let result = async {
-                    TestResult::Ok(
-                        bot.client()?
-                            .session_mut()
-                            .equip_item_definition(axe)
-                            .await?,
-                    )
-                }
-                .await;
+                let result = match bot.client() {
+                    Ok(client) => provisioning::equip_prepared(client, axe).await,
+                    Err(error) => Err(error),
+                };
                 bot.contextualize("equip-axe", result)
             },
             async || {
@@ -770,46 +877,84 @@ pub(super) async fn attack_target(bot: &mut Bot<'_, '_>, target: Option<&EntityR
     Ok(())
 }
 
-/// Busy uses the shared helper; real combat blocks expire on server time, never a clock poke.
-async fn logout(bot: &mut Bot<'_, '_>) -> TestResult {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(930);
+/// Busy uses the shared helper; real combat blocks expire on server time.
+async fn logout(bot: &mut Bot<'_, '_>, deadline: tokio::time::Instant) -> TestResult {
     verdict::Harness::global().bounded_wait(deadline, "MP-combat-logout");
     let mut activity_due = tokio::time::Instant::now();
     let context = bot.context("logout-attempt");
     let mut observe = |attempt, detail: &str| {
         evidence(&format!("MP_BOT MP01 {context} attempt={attempt} {detail}"))
     };
+    let mut last_refusal = None;
     tokio::time::timeout_at(deadline, async {
+        // A failed hunt can exit before its own attack stop. End that intent
+        // before waiting for the server's combat lock to expire.
+        if bot
+            .client()?
+            .session_mut()
+            .combat_state()
+            .is_some_and(|state| state.target.is_some())
+        {
+            attack_target(bot, None).await?;
+        }
         loop {
-            let (result, reply, attempts, busy_timed_out) = logout_retrying_busy_observed(bot.client()?, Some(&mut observe)).await?;
+            let (result, reply, attempts, busy_timed_out) =
+                fixture_logout_retrying_busy_observed(bot.client()?, Some(&mut observe)).await?;
             match result {
-                Some(LogoutResult::Accepted) => { bot.session = None; return Ok(()); }
-                Some(LogoutResult::InFight { .. }) => {
-                    bot.client()?.service_liveness(Duration::from_millis(50)).await?;
-                    bot.client()?.take_events();
-                    if tokio::time::Instant::now() >= activity_due {
-                        let payload = target_move::encode_target_move_intent(target_move::TargetMoveIntent::Turn(StepDirection::North)).map_err(|error| format!("MP Turn encode:{error:?}"))?;
-                        let reply = bot.client()?.session_mut().gated_command(target_move::CAPABILITY_TARGET_MOVE_V1,
-                            target_move::COMMAND_TYPE_TARGET_MOVE_INTENT, &payload).await?;
-                        // A registered Turn refreshes idle activity even when gameplay refuses it.
-                        if !matches!((reply.status, reply.payload.as_slice()),
-                            (CommandStatus::Accepted, [8, 1]) | (CommandStatus::Rejected, [8, 3])) {
-                            return Err(format!("MP lock-wait Turn refused:{reply:?};source:crates/protocol-oteryn/src/target_move.rs:1").into());
+                Some(LogoutResult::Accepted) => {
+                    bot.session = None;
+                    return Ok(());
+                }
+                Some(LogoutResult::InFight { retry_after_ms }) => {
+                    evidence("FIXTURE_RETRY step=mp-combat-logout reason=in-fight");
+                    last_refusal = Some(reply);
+                    let retry_at = combat_logout_retry_at(
+                        tokio::time::Instant::now(),
+                        deadline,
+                        retry_after_ms,
+                    );
+                    while tokio::time::Instant::now() < retry_at {
+                        if tokio::time::Instant::now() >= activity_due {
+                            super::super::full_e2ef7::player_turn(bot.client()?).await?;
+                            activity_due = tokio::time::Instant::now() + Duration::from_secs(30);
                         }
-                        activity_due = tokio::time::Instant::now() + Duration::from_secs(30);
+                        let wait = retry_at.saturating_duration_since(tokio::time::Instant::now());
+                        bot.client()?
+                            .service_liveness(wait.min(Duration::from_millis(250)))
+                            .await?;
+                        bot.client()?.take_events();
+                    }
+                    if tokio::time::Instant::now() >= deadline {
+                        break;
                     }
                 }
-                _ => return Err(format!("MP logout refused:{reply};attempts={attempts};busy_timed_out={busy_timed_out};source:apps/game-server/src/qualification/client_phases/world.rs:608").into()),
+                _ => {
+                    return Err(format!(
+                        "MP logout refused:{reply};attempts={attempts};busy_timed_out={busy_timed_out}"
+                    ).into());
+                }
             }
         }
-    }).await.map_err(|_| "MP logout combat release deadline")?
+        Err(format!("MP logout combat release deadline;last_refusal={last_refusal:?}").into())
+    })
+    .await
+    .map_err(|_| format!("MP logout combat release deadline;last_refusal={last_refusal:?}"))?
+}
+
+fn combat_logout_retry_at(
+    now: tokio::time::Instant,
+    deadline: tokio::time::Instant,
+    retry_after_ms: u32,
+) -> tokio::time::Instant {
+    (now + Duration::from_millis(u64::from(retry_after_ms).max(100))).min(deadline)
 }
 
 async fn logout_all(bots: &mut [Bot<'_, '_>]) -> TestResult {
     let mut failures = Vec::new();
     let mut pending = Vec::new();
+    let deadline = tokio::time::Instant::now() + LOGOUT_BUDGET;
     for bot in bots.iter_mut().filter(|bot| bot.session.is_some()) {
-        pending.push(Box::pin(logout_at(bot, "logout-all")));
+        pending.push(Box::pin(logout_at_before(bot, "logout-all", deadline)));
     }
     while !pending.is_empty() {
         let result = std::future::poll_fn(|cx| {
@@ -885,6 +1030,21 @@ pub(super) async fn release_all(
 #[cfg(test)]
 mod movement_tests {
     use super::*;
+
+    #[test]
+    fn combat_logout_wait_uses_client_retry_hint_within_deadline() {
+        let now = tokio::time::Instant::now();
+        let deadline = now + Duration::from_secs(15);
+        assert_eq!(
+            combat_logout_retry_at(now, deadline, 1_000),
+            now + Duration::from_secs(1)
+        );
+        assert_eq!(combat_logout_retry_at(now, deadline, 60_000), deadline);
+        assert_eq!(
+            combat_logout_retry_at(now, deadline, 0),
+            now + Duration::from_millis(100)
+        );
+    }
 
     #[test]
     fn group_planner_yields_the_junction_to_the_bot_that_must_cross() -> TestResult {
@@ -994,4 +1154,14 @@ mod movement_tests {
         );
         Ok(())
     }
+}
+
+fn spend_group_round(remaining: usize) -> Option<usize> {
+    remaining.checked_sub(1)
+}
+
+#[test]
+fn group_replans_exhaust_the_original_budget() {
+    assert_eq!(spend_group_round(1), Some(0));
+    assert_eq!(spend_group_round(0), None);
 }

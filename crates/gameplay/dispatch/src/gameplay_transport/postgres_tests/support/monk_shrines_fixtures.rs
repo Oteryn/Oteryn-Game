@@ -26,9 +26,10 @@ pub(super) async fn exercise(
     h: &Harness,
     authority: &ReconciledCharacterAuthority<'_, '_>,
     world: &crate::map::boot::BundleWorld,
-    full_backpack: bool,
-    capacity: bool,
+    scenario: &str,
 ) -> TestResult {
+    let full_backpack = scenario.ends_with("full-backpack");
+    let capacity = scenario.ends_with("capacity");
     use crate::gameplay_transport::connection::FreshAdmissionAuthority;
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(
@@ -83,7 +84,8 @@ pub(super) async fn exercise(
         .read_character_quest_state(authority, fence.character_id)
         .await
         .map_err(debug)?;
-    npc::journal(&begun, 0, false)?;
+    let quest_log = npc::quest_log()?;
+    npc::journal(&quest_log, &begun, 0, false)?;
     if full_backpack {
         rewards::fill(owner, admitted, authority).await?;
     }
@@ -234,6 +236,13 @@ pub(super) async fn exercise(
                     expected_revision: world.facts().object_revision(key),
                 })
                 .map_err(debug)?;
+            let first_eligible_guidance = index == 0 && case == 1 && !full_backpack && !capacity;
+            if first_eligible_guidance {
+                owner.states.quest_callbacks.use_fence_read_busy.store(
+                    true,
+                    std::sync::atomic::Ordering::Relaxed,
+                );
+            }
             let result = wire(
                 owner,
                 admitted,
@@ -247,6 +256,14 @@ pub(super) async fn exercise(
             )
             .await
             .map_err(|error| format!("{name} level {level}: {error}"))?;
+            if first_eligible_guidance {
+                assert!(
+                    !owner.states.quest_callbacks.use_fence_read_busy.load(
+                        std::sync::atomic::Ordering::Relaxed,
+                    ),
+                    "the real Guidance USE must reach the busy fence read"
+                );
+            }
             assert_eq!(
                 oteryn_protocol_oteryn::world_object::decode_use_result(&result).map_err(debug)?,
                 if (full_backpack || capacity) && case == 2 {
@@ -309,7 +326,7 @@ pub(super) async fn exercise(
             copy.tracks().get(monk_shrines::COUNT_TRACK),
             Some(&(i64::try_from(index)? + 1))
         );
-        npc::journal(&copy, index + 1, false)?;
+        npc::journal(&quest_log, &copy, index + 1, false)?;
         let offensive = (index + 1).saturating_sub(2).min(5) as u8;
         assert_eq!(monk_shrines::offensive_count(copy.tracks()), offensive);
         let tuning = oteryn_gameplay_combat_rules::monk_shrines::MonkShrineBonuses::checked_in()
@@ -342,6 +359,26 @@ pub(super) async fn exercise(
             .await?;
             return Ok(());
         }
+        if index == 0 && scenario.ends_with("remove-item") {
+            let _runtime = owner.runtime.lock().await;
+            let from = crate::map::overlay::TilePos { x: p.x, y: p.y, floor: p.floor };
+            let to = crate::map::overlay::TilePos { x: p.x + 1, ..from };
+            let lit = callback.effects.transform.ok_or("lit shrine form")?;
+            let unlit = callback.selector.appearance.ok_or("unlit shrine form")?;
+            let facts = world.facts();
+            let batch = facts
+                .prepare_quest_platform_batch(world.base(), from, to, &[lit], &[])
+                .ok_or("real USE must have lit the shrine")?;
+            assert!(facts.apply_quest_map_item_batch(world.base(), &batch));
+            let arrival = facts.movement_items(to);
+            assert_eq!(arrival.len(), 1);
+            assert_eq!(arrival[0].facts.appearance_id, unlit);
+            assert!(!facts.apply_quest_map_item_batch(world.base(), &batch));
+            let due = facts.next_movement_decay_time().ok_or("shrine decay")?;
+            assert_eq!(facts.expire_movement_items(due), 0);
+            assert!(facts.base_hidden(key));
+            assert_eq!(facts.movement_items(to), arrival);
+        }
         let receipts: i64 =
             sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts")
                 .fetch_one(&h.pool)
@@ -372,6 +409,15 @@ pub(super) async fn exercise(
         .await?;
         assert_eq!(learned, 1, "{spell}");
     }
-    npc::finish(owner, admitted, h, authority, world, pema, return_position).await?;
+    npc::finish(
+        owner,
+        admitted,
+        h,
+        authority,
+        world,
+        (pema, return_position),
+        &quest_log,
+    )
+    .await?;
     Ok(())
 }

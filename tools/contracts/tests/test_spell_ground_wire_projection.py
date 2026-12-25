@@ -10,7 +10,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
 TRANSACTION = "crates/gameplay/durability/src/durability/spell_item_transaction.rs"
-PREFLIGHT = "vendor/sqlx-postgres-0.9.0/src/message/row_description.rs"
+PREFLIGHT = "vendor/sqlx-postgres-0.9.1/src/message/row_description.rs"
 
 
 def projection_columns(sql):

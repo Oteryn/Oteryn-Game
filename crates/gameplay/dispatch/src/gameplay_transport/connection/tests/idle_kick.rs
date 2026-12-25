@@ -17,6 +17,8 @@ struct IdleAuthority {
     fight: Cell<bool>,
     unknown: Cell<bool>,
     logouts: Cell<usize>,
+    recovered_refusals: Cell<usize>,
+    logout_notice_revision: Cell<u64>,
     steps: Cell<usize>,
 }
 
@@ -32,6 +34,8 @@ impl IdleAuthority {
             fight: Cell::new(false),
             unknown: Cell::new(false),
             logouts: Cell::new(0),
+            recovered_refusals: Cell::new(0),
+            logout_notice_revision: Cell::new(0),
             steps: Cell::new(0),
         }
     }
@@ -90,8 +94,15 @@ impl FreshAdmissionAuthority for IdleAuthority {
         );
         Err(RefusalDetail::SlotLocked)
     }
-    async fn logout(&self, _: AdmittedSession) -> LogoutReply {
+    async fn logout(&self, admitted: AdmittedSession) -> LogoutReply {
+        self.logout_notice_revision
+            .set(admitted.continuity.tutorial_revision);
         self.logouts.set(self.logouts.get() + 1);
+        for _ in 0..self.recovered_refusals.get() {
+            crate::gameplay_transport::park_command(
+                crate::gameplay_transport::HolderBusy::for_test(),
+            );
+        }
         if self.unknown.get() {
             LogoutReply::Unknown
         } else if self.no_logout_reply.get() {
@@ -242,6 +253,46 @@ async fn scenario_from(
     Ok(end)
 }
 
+/// A logout whose release met a busy holder, retried it and committed was parked and run again
+/// on its ended session: the connection closed without the logout result.
+#[test]
+fn a_logout_that_recovered_from_a_busy_holder_writes_its_result_once() -> Result<(), Box<dyn Error>>
+{
+    use oteryn_protocol_oteryn::logout;
+    run(async {
+        let end = scenario_from(
+            SessionContinuity::FRESH,
+            &[logout::CAPABILITY_LOGOUT_V1],
+            Instant::now(),
+            true,
+            async |client, owner, _| {
+                owner.recovered_refusals.set(1);
+                let intent = oteryn_protocol_oteryn::encode_client_command(
+                    client.generation,
+                    &oteryn_protocol_oteryn::ClientCommandValue {
+                        command_id: 1,
+                        command_type: logout::COMMAND_TYPE_LOGOUT_INTENT,
+                        payload: &logout::encode_logout_intent(),
+                    },
+                )?;
+                client.stream.write_all(&framed(&intent)).await?;
+                client.until(MessageType::CommandResult).await?;
+                let (status, payload) = client.result.take().ok_or("logout result")?;
+                assert_eq!(status, CommandStatus::Accepted);
+                assert_eq!(
+                    logout::decode_logout_result(&payload).map_err(|e| format!("{e:?}"))?,
+                    LogoutResult::Accepted
+                );
+                assert_eq!(owner.logouts.get(), 1);
+                Ok(())
+            },
+        )
+        .await?;
+        assert!(matches!(end, ConnectionEnd::AdmittedThenLoggedOut(_)));
+        Ok(())
+    })
+}
+
 #[test]
 fn idle_kick_unavailable_exemptions_defer_setup_and_tick_without_resetting_deadline()
 -> Result<(), Box<dyn Error>> {
@@ -266,6 +317,7 @@ fn idle_kick_unavailable_exemptions_defer_setup_and_tick_without_resetting_deadl
                 assert_eq!(client.receive().await?, MessageType::StateDelta);
                 assert!(client.receive().await.is_err());
                 assert_eq!((client.warnings, owner.logouts.get()), (1, 1));
+                assert_eq!(owner.logout_notice_revision.get(), 1);
                 Ok(())
             },
         )
@@ -534,7 +586,7 @@ fn idle_kick_classification_excludes_queries_and_status_polling() {
                     command_type: kind,
                     payload
                 },
-                &[]
+                &SelectedCapabilities::NONE
             ),
             expected,
             "command {kind}"

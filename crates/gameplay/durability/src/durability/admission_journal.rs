@@ -79,12 +79,20 @@ pub(super) enum JournalBackend {
     Root(DurabilityRoot),
 }
 
+const JOURNAL_HOLDER_SITE: &std::panic::Location<'static> = std::panic::Location::caller();
+
 impl JournalBackend {
+    #[track_caller]
     pub(super) fn try_issue_root(&self) -> Result<Option<db::IssuedSemanticPass>, DurabilityError> {
         match self {
             #[cfg(any(test, feature = "test-support"))]
             Self::Legacy(_) => Ok(None),
-            Self::Root(root) => root.try_issue_semantic_pass().map(Some),
+            Self::Root(root) => root
+                .issue_tagged_semantic_pass(
+                    db::holder_metrics::Tag::Admission(std::panic::Location::caller()),
+                    JOURNAL_HOLDER_SITE,
+                )
+                .map(Some),
         }
     }
 
@@ -136,6 +144,59 @@ impl JournalBackend {
     }
 }
 
+impl JournalBackend {
+    /// Run an issued pass that only reads as its own task; see `run_read_as_task`.
+    pub(super) async fn run_read_pass<T, F>(
+        &self,
+        issued: Option<db::IssuedSemanticPass>,
+        operation: F,
+    ) -> Result<T, DurabilityError>
+    where
+        T: Send + 'static,
+        F: for<'a> FnOnce(
+                &'a mut PoolConnection<Postgres>,
+                Option<Instant>,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
+            + Send
+            + 'static,
+    {
+        match self {
+            #[cfg(any(test, feature = "test-support"))]
+            Self::Legacy(_) => self.run_pass(issued, operation).await,
+            Self::Root(_) => {
+                issued
+                    .ok_or(DurabilityError::InvalidStoredState)?
+                    .run_read_as_task(|holder, deadline| operation(holder, Some(deadline)))
+                    .await
+            }
+        }
+    }
+
+    /// Run a read that takes no lock on a read connection.
+    pub(super) async fn run_read<T, F>(&self, operation: F) -> Result<T, DurabilityError>
+    where
+        T: Send,
+        F: for<'a> FnOnce(
+                &'a mut PoolConnection<Postgres>,
+                Option<Instant>,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
+            + Send,
+    {
+        match self {
+            #[cfg(any(test, feature = "test-support"))]
+            Self::Legacy(_) => self.run_pass(None, operation).await,
+            Self::Root(root) => {
+                root.run_pooled_read(&mut (), |connection, deadline, ()| {
+                    operation(connection, Some(deadline))
+                })
+                .await
+            }
+        }
+    }
+}
+
 pub(super) async fn begin_pass_transaction<'a>(
     holder: &'a mut PoolConnection<Postgres>,
     deadline: Option<Instant>,
@@ -143,6 +204,22 @@ pub(super) async fn begin_pass_transaction<'a>(
     match deadline {
         Some(deadline) => db::begin_semantic_transaction(holder, deadline).await,
         None => holder.begin().await.map_err(DurabilityError::from),
+    }
+}
+
+/// One read-only snapshot that takes no lock.
+pub(super) async fn begin_pass_observation<'a>(
+    holder: &'a mut PoolConnection<Postgres>,
+    deadline: Option<Instant>,
+) -> Result<Transaction<'a, Postgres>, DurabilityError> {
+    match deadline {
+        Some(deadline) => db::begin_observation_transaction(holder, deadline).await,
+        None => sqlx::Connection::begin_with(
+            &mut **holder,
+            "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
+        )
+        .await
+        .map_err(DurabilityError::from),
     }
 }
 
@@ -186,6 +263,7 @@ impl AdmissionReconnectJournal {
         }
     }
 
+    #[track_caller]
     pub(super) fn try_issue_root_pass(
         &self,
     ) -> Result<Option<db::IssuedSemanticPass>, DurabilityError> {
@@ -1565,9 +1643,9 @@ async fn canonical_fnd02_mirrors_are_valid(
     }
     let stored_pending = sqlx::query(
         "SELECT command_id::text AS command_id, disposition \
-         FROM game_durability_reconnect_pending_commands \
+         FROM game_durability_reconnect_pending_commands AS pending \
          WHERE game_session_id = encode($1, 'hex')::uuid AND reconnect_attempt_ref = $2 \
-         ORDER BY command_id ASC",
+         ORDER BY pending.command_id ASC",
     )
     .bind(session_id)
     .bind(attempt_ref)
@@ -1682,9 +1760,9 @@ async fn attempt_binding_is_valid(
 
     let stored_pending = sqlx::query(
         "SELECT command_id::text AS command_id, disposition \
-         FROM game_durability_reconnect_pending_commands \
+         FROM game_durability_reconnect_pending_commands AS pending \
          WHERE game_session_id = encode($1, 'hex')::uuid AND reconnect_attempt_ref = $2 \
-         ORDER BY command_id ASC",
+         ORDER BY pending.command_id ASC",
     )
     .bind(session_id.as_slice())
     .bind(attempt_ref.as_slice())

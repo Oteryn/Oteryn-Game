@@ -285,7 +285,10 @@ fn command_refusal_detail_fits_the_fully_composed_bundle_selection() -> Result<(
     }
 
     run_connection_test(|| async {
-        use crate::gameplay_transport::capabilities::SELECTED_CAPACITY;
+        use crate::gameplay_transport::capabilities::{
+            BUNDLE_WORLD_OFFERED_CAPABILITIES, SELECTED_CAPACITY,
+        };
+        use oteryn_protocol_oteryn::house_podium::CAPABILITY_HOUSE_PODIUM_V1;
         use oteryn_protocol_oteryn::refusal_detail::CAPABILITY_COMMAND_REFUSAL_DETAIL_V1;
         let registry: serde_json::Value =
             serde_json::from_str(oteryn_protocol_oteryn::PROTOCOL_OTERYN_V1_REGISTRY_JSON)?;
@@ -300,6 +303,33 @@ fn command_refusal_detail_fits_the_fully_composed_bundle_selection() -> Result<(
         let selected = fresh_capability_selection(&FullBundle, &every_id)
             .await
             .ok_or("fully composed bundle selection exceeded capacity")?;
+        assert!(selected.contains(CAPABILITY_HOUSE_PODIUM_V1));
+        // The shipped client must be able to log in to the fully composed bundle.
+        let shipped =
+            fresh_capability_selection(&FullBundle, oteryn_session::CLIENT_SUPPORTED_CAPABILITIES)
+                .await
+                .ok_or("the shipped client's selection exceeded capacity")?;
+        assert!(shipped.contains(CAPABILITY_HOUSE_PODIUM_V1));
+        let boot_subset =
+            SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, selected.as_slice())
+                .ok_or("boot selection exceeded capacity")?;
+        // Fresh admission composes live optional producers outside the boot offer.
+        assert!(
+            selected
+                .as_slice()
+                .iter()
+                .any(|capability| !boot_subset.contains(*capability)),
+            "the fully composed selection has no producer outside the boot offer"
+        );
+        assert_eq!(
+            retained_fresh_capability_selection(&FullBundle, selected.as_slice()).await,
+            Some(selected),
+        );
+        let without_live_producers = Authority::new(Err(AdmissionRefusal::Rejected));
+        assert_eq!(
+            retained_fresh_capability_selection(&without_live_producers, selected.as_slice()).await,
+            None,
+        );
         assert!(
             selected.contains(CAPABILITY_COMMAND_REFUSAL_DETAIL_V1),
             "fully composed bundle omitted capability 744"
@@ -312,7 +342,17 @@ fn command_refusal_detail_fits_the_fully_composed_bundle_selection() -> Result<(
             "fully composed bundle selected {} of {SELECTED_CAPACITY} capabilities",
             selected.as_slice().len()
         );
-        assert!(selected.as_slice().len() <= SELECTED_CAPACITY);
+        // A selection over the bound refuses every login, so the bound is raised while new
+        // capabilities still fit.
+        const HEADROOM: usize = 16;
+        for (name, selection) in [("registry", selected), ("shipped client", shipped)] {
+            let count = selection.as_slice().len();
+            assert!(
+                count + HEADROOM <= SELECTED_CAPACITY,
+                "the {name} selects {count} of {SELECTED_CAPACITY} capabilities; raise \
+                 SELECTED_CAPACITY and the PostgreSQL bound together"
+            );
+        }
         Ok(())
     })
 }
@@ -551,7 +591,10 @@ fn unreadable_stash_sequences_refusal_and_quick_loot_leaves_ordinal_available()
             assert!(self.readable.get());
             Some((
                 CommandStatus::Accepted,
-                QuickLootResult { items: Vec::new() },
+                QuickLootResult {
+                    items: Vec::new(),
+                    committed_corpse_count: None,
+                },
             ))
         }
 

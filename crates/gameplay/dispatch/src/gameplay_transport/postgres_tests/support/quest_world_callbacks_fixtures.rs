@@ -149,6 +149,11 @@ async fn observe_blocked<T>(
 }
 
 pub(super) fn callback(name: &str) -> TestResult<Callback> {
+    let name = if name == super::q115_rookie_fortress_fixtures::NAME {
+        super::q115_rookie_fortress_fixtures::CALLBACK
+    } else {
+        name
+    };
     // The Stampede entry is an authored binding of the content catalogue.
     if name == "m01b/asura-palace/s1/entry" || name == super::m01c_stampede_entry_fixtures::CALLBACK
     {
@@ -243,8 +248,16 @@ pub(super) async fn input_item_with_transfer_ordinal(
     carried: bool,
     transfer_ordinal: u64,
 ) -> TestResult {
-    input_item_with_revision(owner, fence, offering, n, carried, transfer_ordinal, "definition-r1")
-        .await
+    input_item_with_revision(
+        owner,
+        fence,
+        offering,
+        n,
+        carried,
+        transfer_ordinal,
+        "definition-r1",
+    )
+    .await
 }
 
 pub(super) async fn input_item_with_revision(
@@ -257,7 +270,14 @@ pub(super) async fn input_item_with_revision(
     revision_ref: &str,
 ) -> TestResult {
     input_item_seed(
-        owner, fence, offering, n, carried, transfer_ordinal, revision_ref, None,
+        owner,
+        fence,
+        offering,
+        n,
+        carried,
+        transfer_ordinal,
+        revision_ref,
+        None,
     )
     .await
 }
@@ -304,7 +324,8 @@ async fn input_item_seed(
             TypedDefinitionRef,
         },
         item_transfer::{
-            ItemTransferDestination, ItemTransferError, ItemTransferOutcome, ItemTransferRequest,
+            ItemTransferDestination, ItemTransferError, ItemTransferOutcome, ItemTransferRefusal,
+            ItemTransferRequest,
         },
     };
     use crate::gameplay_transport::item_ref_admission::{NativeItemWeights, generation_item_facts};
@@ -380,7 +401,9 @@ async fn input_item_seed(
             (Err(ItemMintError::Unavailable(error)), Some(budget))
                 if error.is_holder_unavailable()
                     && budget
-                        .retries_unavailable(crate::gameplay_transport::AdmissionRefusal::Unavailable)
+                        .retries_unavailable(
+                            crate::gameplay_transport::AdmissionRefusal::Unavailable,
+                        )
                         .await => {}
             _ => break attempt,
         }
@@ -402,38 +425,48 @@ async fn input_item_seed(
                 .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?,
         ))
     };
-    let mut transfer = owner
-        .root
-        .freeze_item_transfer(
-            owner.character,
-            owner.holder,
-            fence,
-            ItemTransferRequest {
-                weight_generation_digest: native.source_digest(),
-                command: command(0)?,
-                source_item_instance_id: item.item_instance_id,
-                destination: ItemTransferDestination::MainBackpack,
-                item: facts,
-                backpack: Some(
-                    generation_item_facts(
-                        native,
-                        &TypedDefinitionRef {
-                            family: "Item".into(),
-                            production_key: "oteryn:item.tibia.i2854".into(),
-                            revision_ref: "definition-r1".into(),
-                        },
-                    )
+    let request = |backpack: &TypedDefinitionRef| -> TestResult<_> {
+        Ok(ItemTransferRequest {
+            weight_generation_digest: native.source_digest(),
+            command: command(0)?,
+            source_item_instance_id: item.item_instance_id,
+            destination: ItemTransferDestination::MainBackpack,
+            item: facts.clone(),
+            backpack: Some(
+                generation_item_facts(native, backpack)
                     .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?,
-                ),
-                content_revision: "content-1".into(),
-                ruleset_revision: "ruleset-1".into(),
-                sim_revision: "sim-1".into(),
-            },
-            &NativeItemWeights(native),
-        )
-        .await
-        .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?;
+            ),
+            content_revision: "content-1".into(),
+            ruleset_revision: "ruleset-1".into(),
+            sim_revision: "sim-1".into(),
+        })
+    };
     let weights = NativeItemWeights(native);
+    let freeze = async |request: ItemTransferRequest| {
+        owner
+            .root
+            .freeze_item_transfer(owner.character, owner.holder, fence, request, &weights)
+            .await
+    };
+    let standard = TypedDefinitionRef {
+        family: "Item".into(),
+        production_key: "oteryn:item.tibia.i2854".into(),
+        revision_ref: "definition-r1".into(),
+    };
+    let mut transfer = match freeze(request(&standard)?).await {
+        // The Character wears another main backpack: freeze with that definition.
+        Err(ItemTransferError::Refused(ItemTransferRefusal::DefinitionMismatch)) => {
+            let worn = owner
+                .root
+                .read_character_backpack(owner.character, fence.character_id)
+                .await
+                .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?
+                .ok_or("main backpack")?;
+            freeze(request(&worn.backpack.definition)?).await
+        }
+        outcome => outcome,
+    }
+    .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?;
     let commit = async |transfer: &mut _| {
         owner
             .root
@@ -594,7 +627,10 @@ pub(super) fn world_cells(
     {
         // Scene evacuation requires source-aware tile facts at its landings.
         data.manifest.palette[0].key = "oteryn:terrain.tibia.i423".into();
-    } else if callback.key == oteryn_gameplay_quests::quest::targuna_ram::KEY {
+    } else if callback.key == oteryn_gameplay_quests::quest::targuna_ram::KEY
+        // The hatch raid places only on ground with a known source item.
+        || callback.key.contains("/spring_into_life/")
+    {
         data.manifest.palette[0].key = "oteryn:terrain.tibia.i4515".into();
     } else if distinct_seals {
         data.manifest.palette[0].key = "oteryn:terrain.tibia.i6685".into();
@@ -681,7 +717,7 @@ pub(super) fn world_cells(
         .or_else(|| distinct_seals.then_some(7178))
         .unwrap_or(appearance);
     if callback.key == "oteryn:quest-callback/l6-carried-step-fixture"
-        && let Some(recipe) = oteryn_gameplay_quests::quest::carried_step::RECIPES
+        && let Some(recipe) = oteryn_gameplay_quests::quest::carried_step::recipes()
             .iter()
             .find(|recipe| Some(recipe.unique) == callback.selector.unique)
     {
@@ -990,7 +1026,7 @@ pub(super) fn world_cells(
     if callback.key == "oteryn:quest-callback/monk-guidance" {
         for shrine in oteryn_gameplay_quests::quest::world_callbacks::load()?
             .into_iter()
-            .filter(|c| c.quest == callback.quest && c.key != callback.key)
+            .filter(|c| c.monk_reward.is_some() && c.key != callback.key)
         {
             let p = shrine.selector.position.ok_or("shrine position")?;
             for x in p.x - 2..=p.x + 1 {
@@ -1371,13 +1407,21 @@ pub(super) fn world_cells(
         crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?,
         |key| {
             let (native, _) = native_items?;
+            if callback.effects.timed_item_placement.is_some() {
+                return crate::map::boot::native_item_definition(Some(native), key);
+            }
             Some(crate::map::facts::ItemDefinition {
                 reference: native
                     .item_index()?
                     .definition_ref("Item", key, "definition-r1")?,
-                solid: Some(false),
+                solid: Some(key == "oteryn:item.tibia.i2184"),
                 blocks_projectile: false,
-                pickupable: true,
+                pickupable: !matches!(
+                    key,
+                    "oteryn:item.tibia.i2184"
+                        | "oteryn:item.tibia.i42075"
+                        | "oteryn:item.tibia.i39949"
+                ),
                 door: false,
             })
         },
@@ -1408,7 +1452,21 @@ pub(super) async fn wire(
     kind: u32,
     payload: Vec<u8>,
 ) -> TestResult<Vec<u8>> {
-    wire_with_server(owner, admitted, id, kind, payload, |server| server).await
+    wire_with_achievement_status(owner, admitted, id, kind, payload, None).await
+}
+
+pub(super) async fn wire_with_achievement_status(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    id: u64,
+    kind: u32,
+    payload: Vec<u8>,
+    expected: Option<&'static str>,
+) -> TestResult<Vec<u8>> {
+    wire_with_server(owner, admitted, id, kind, payload, expected, |server| {
+        server
+    })
+    .await
 }
 
 /// Drive the original wire after this fixture's post-snapshot holder is ready.
@@ -1419,7 +1477,7 @@ pub(super) async fn wire_when_ready(
     kind: u32,
     payload: Vec<u8>,
 ) -> TestResult<Vec<u8>> {
-    wire_with_server(owner, admitted, id, kind, payload, |server| {
+    wire_with_server(owner, admitted, id, kind, payload, None, |server| {
         super::wire_ready_fixtures::ready_input(server, owner.root)
     })
     .await
@@ -1450,8 +1508,12 @@ async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
     id: u64,
     kind: u32,
     payload: Vec<u8>,
+    expected: Option<&'static str>,
     serve_on: impl FnOnce(tokio::io::DuplexStream) -> S,
 ) -> TestResult<Vec<u8>> {
+    use oteryn_protocol_oteryn::tutorial_notices::{
+        STATE_DOMAIN_TUTORIAL_NOTICES, TutorialNotice, decode_tutorial_notice,
+    };
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let frame = oteryn_protocol_oteryn::encode_client_command(
         admitted.continuity.connection_generation,
@@ -1471,6 +1533,7 @@ async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
     // before the result correctly disconnects a real client before the queued step runs.
     let receiving = async move {
         let mut result = None;
+        let mut status_seen = false;
         loop {
             let mut prefix = [0; 4];
             if client.read(&mut prefix[..1]).await? == 0 {
@@ -1486,8 +1549,50 @@ async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
                 assert_eq!(command.command_id, id);
                 result = Some(command.payload.to_vec());
                 client.shutdown().await?;
+            } else if envelope.message_type() == MessageType::ProtocolError
+                && kind == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
+            {
+                // A stale targeted USE is answered by the map resync control, not by a result
+                // (serve/command.rs). The session reads it as StaleState (command_result.rs).
+                let error = oteryn_protocol_oteryn::decode_protocol_error(envelope.payload())
+                    .map_err(debug)?;
+                assert_eq!(error.related_command_id, id, "protocol error {error:?}");
+                assert_eq!(
+                    error.error_code,
+                    crate::foundation::FoundationProtocolError::StateRevisionMismatch.code()
+                );
+                assert_eq!(
+                    error.disposition,
+                    oteryn_protocol_oteryn::ProtocolDisposition::ResyncRequired
+                );
+                result = Some(
+                    oteryn_protocol_oteryn::world_object::encode_use_result(
+                        UseDisposition::StaleState,
+                    )
+                    .map_err(debug)?,
+                );
+                client.shutdown().await?;
+            } else if let Some(expected) = expected
+                && result.is_some()
+                && envelope.message_type() == MessageType::StateDelta
+            {
+                let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())
+                    .map_err(debug)?;
+                if delta.domain_id == STATE_DOMAIN_TUTORIAL_NOTICES
+                    && let TutorialNotice::StatusText(text) =
+                        decode_tutorial_notice(delta.payload).map_err(debug)?
+                    && text.starts_with("Congratulations! You earned the achievement ")
+                {
+                    assert!(!status_seen, "the award emits one status line");
+                    assert_eq!(text, expected);
+                    status_seen = true;
+                }
             }
         }
+        assert!(
+            expected.is_none() || status_seen,
+            "achievement status was not delivered"
+        );
         Ok(result)
     };
     let reader = tokio::spawn(async move {
@@ -1497,7 +1602,7 @@ async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
     let mut server = serve_on(server);
     let end = boxed_quest_connection(&mut server, *admitted, owner).await;
     if let ConnectionEnd::AdmittedThenClosed(_, error) = &end {
-        eprintln!("quest wire command={id} type={kind} closed={error:?}");
+        eprintln!("quest wire connection closed: {error:?}");
     }
     drop(server);
     let result = reader.await?;
@@ -1509,11 +1614,117 @@ async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
     match result {
         Ok(Some(payload)) => Ok(payload),
         Ok(None) => Err(NoCommandResult { id, kind, end }.into()),
-        Err(error) => Err(format!("quest wire command={id} type={kind} end={end:?}: {error}").into()),
+        Err(error) => {
+            Err(format!("quest wire command={id} type={kind} end={end:?}: {error}").into())
+        }
     }
 }
 
-pub(super) use scenario::scenario;
+pub(super) async fn wire_commands(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    commands: Vec<(u64, u32, Vec<u8>)>,
+) -> TestResult<Vec<Vec<u8>>> {
+    wire_commands_observing(owner, admitted, commands, |_| {}, |_, _| {}).await
+}
+
+/// Keep the conversation on one transport while advancing the NPC limiter.
+pub(super) async fn wire_npc_commands(
+    owner: &mut crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    commands: Vec<(u64, u32, Vec<u8>)>,
+) -> TestResult<Vec<Vec<u8>>> {
+    use oteryn_gameplay_npc::npc_command::RATE_WINDOW_MICROS;
+    use oteryn_protocol_oteryn::npc_service::MAX_TALK_INTENTS_PER_SECOND;
+    use std::sync::atomic::Ordering::Relaxed;
+    use std::time::Duration;
+
+    let capacity = MAX_TALK_INTENTS_PER_SECOND as usize;
+    let windows = u64::try_from(commands.len().div_ceil(capacity))?;
+    let elapsed = Duration::from_micros(RATE_WINDOW_MICROS * windows);
+    let next_origin = owner.clock_origin.checked_sub(elapsed).ok_or("NPC fixture clock")?;
+    let clock = owner.freeze_owner_clock_for_test();
+    let time = owner.states.test_owner_time.clone();
+    let result = wire_commands_observing(owner, admitted, commands, move |index| {
+        if index.is_multiple_of(capacity) {
+            time.fetch_add(RATE_WINDOW_MICROS, Relaxed);
+        }
+    }, |_, _| {})
+    .await;
+    owner.clock_origin = next_origin;
+    drop(clock);
+    result
+}
+
+pub(super) async fn wire_commands_observing(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    commands: Vec<(u64, u32, Vec<u8>)>,
+    mut before_send: impl FnMut(usize) + Send + 'static,
+    mut observe: impl FnMut(usize, oteryn_protocol_oteryn::CommandStatus) + Send + 'static,
+) -> TestResult<Vec<Vec<u8>>> {
+    use crate::gameplay_transport::connection::ConnectionEnd;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let connection_generation = admitted.continuity.connection_generation;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let receiving = async move {
+        let mut results = Vec::with_capacity(commands.len());
+        for (index, (id, kind, payload)) in commands.into_iter().enumerate() {
+            before_send(index);
+            let frame = oteryn_protocol_oteryn::encode_client_command(
+                connection_generation,
+                &oteryn_protocol_oteryn::ClientCommandValue {
+                    command_id: id,
+                    command_type: kind,
+                    payload: &payload,
+                },
+            )
+            .map_err(debug)?;
+            client
+                .write_all(&u32::try_from(frame.len())?.to_be_bytes())
+                .await?;
+            client.write_all(&frame).await?;
+            loop {
+                let mut prefix = [0; 4];
+                client
+                    .read_exact(&mut prefix)
+                    .await
+                    .map_err(|error| format!("quest wire command {id} type {kind}: {error}"))?;
+                let mut frame = vec![0; u32::from_be_bytes(prefix) as usize];
+                client.read_exact(&mut frame).await?;
+                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                if envelope.message_type() == MessageType::CommandResult {
+                    let command = oteryn_protocol_oteryn::decode_command_result(envelope.payload())
+                        .map_err(debug)?;
+                    assert_eq!(command.command_id, id);
+                    observe(index, command.status);
+                    results.push(command.payload.to_vec());
+                    break;
+                }
+            }
+        }
+        client.shutdown().await?;
+        Ok(results)
+    };
+    let reader = tokio::spawn(async move {
+        let result: TestResult<_> = receiving.await;
+        result.map_err(|error| error.to_string())
+    });
+    let end = boxed_quest_connection(&mut server, *admitted, owner).await;
+    if let ConnectionEnd::AdmittedThenClosed(_, error) = &end {
+        eprintln!("quest wire connection closed: {error:?}");
+    }
+    drop(server);
+    let result = reader.await?.map_err(Into::into);
+    if let ConnectionEnd::AdmittedThenDisconnected(a) | ConnectionEnd::AdmittedThenClosed(a, _) =
+        end
+    {
+        *admitted = a;
+    }
+    result
+}
+
+pub(super) use scenario::{npc_scenario, pin_scenario_future, scenario};
 
 #[allow(
     unused_imports,
@@ -1544,6 +1755,9 @@ pub(super) mod stateless;
 
 #[path = "quest_world_callbacks/unnatural_selection.rs"]
 pub(super) mod unnatural_selection;
+
+#[path = "quest_world_callbacks/vortex.rs"]
+mod vortex;
 
 pub(super) fn world_with_objects(
     callback: &Callback,
@@ -1595,4 +1809,165 @@ pub(super) fn world_with_cells(
         None,
         cells,
     )
+}
+
+pub(super) async fn native_journal_description(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: super::AdmittedSession,
+    quest_title: &str,
+    mission_name: &str,
+    completed: bool,
+) -> TestResult<String> {
+    native_journal_description_and_resume(
+        owner,
+        &mut admitted,
+        quest_title,
+        mission_name,
+        completed,
+    )
+    .await
+}
+
+pub(super) async fn native_journal_description_and_resume(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut super::AdmittedSession,
+    quest_title: &str,
+    mission_name: &str,
+    completed: bool,
+) -> TestResult<String> {
+    use crate::gameplay_transport::connection::{ConnectionEnd, FreshAdmissionAuthority};
+    use crate::gameplay_transport::quest_log::{QUEST_LOG_QUERY_WINDOW, QuestLogObservation};
+    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use oteryn_client_ui::quest_log::{
+        CAPABILITY_QUEST_LOG_V1, COMMAND_TYPE_QUEST_LOG_QUERY, QuestLogQuery, QuestPanel,
+        QuestState, STATE_DOMAIN_QUEST_LOG, decode_quest_log, panel_text, request,
+    };
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, MessageType, decode_snapshot_chunk, decode_state_delta,
+        decode_wire_envelope, encode_client_command,
+    };
+    let actor = admitted.runtime_actor.ok_or("native journal actor")?;
+    let QuestLogObservation::Changed(source) = owner
+        .observe_quest_log(actor, admitted.game_session_id, None)
+        .await
+    else {
+        return Err("native quest journal unavailable".into());
+    };
+    // The client title index is conveyed by Content. Quest visibility and the
+    // mission line come from the connection's live Quest Log domain.
+    let titles: std::collections::BTreeMap<_, _> = source.titles().into_iter().collect();
+    let quest_index = titles
+        .iter()
+        .find(|(_, title)| title.as_str() == quest_title)
+        .map(|(&index, _)| index)
+        .ok_or_else(|| format!("{quest_title} title"))?;
+    let queries = [QuestLogQuery::List, QuestLogQuery::Quest { quest_index }];
+    let mut window = admitted.continuity.quest_log.queries;
+    let now = tokio::time::Instant::now();
+    if !queries.iter().all(|_| window.admit(now)) {
+        tokio::time::sleep(QUEST_LOG_QUERY_WINDOW).await;
+    }
+    let current = *admitted;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let play = async move {
+        let mut panel = QuestPanel {
+            titles,
+            ..QuestPanel::default()
+        };
+        loop {
+            let frame = read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+            match envelope.message_type() {
+                MessageType::SnapshotChunk => {
+                    let (_, domains) = decode_snapshot_chunk(envelope.payload()).map_err(debug)?;
+                    if let Some(domain) = domains
+                        .into_iter()
+                        .find(|d| d.domain_id == STATE_DOMAIN_QUEST_LOG)
+                    {
+                        panel.state = QuestState::from_snapshot(
+                            &[CAPABILITY_QUEST_LOG_V1],
+                            Some(&oteryn_session::GatedSnapshot {
+                                domain_id: domain.domain_id,
+                                snapshot_type: domain.snapshot_type,
+                                revision: domain.revision,
+                                payload: domain.payload.to_vec(),
+                            }),
+                        )
+                        .map_err(debug)?;
+                    }
+                }
+                MessageType::SnapshotCommit => break,
+                _ => {}
+            }
+        }
+        for (offset, query) in queries.into_iter().enumerate() {
+            let payload = request(&mut panel, &query).map_err(debug)?;
+            let command = encode_client_command(
+                current.continuity.connection_generation,
+                &ClientCommandValue {
+                    command_id: current
+                        .continuity
+                        .next_command_id
+                        .checked_add(u64::try_from(offset)?)
+                        .ok_or("Quest Log command overflow")?,
+                    command_type: COMMAND_TYPE_QUEST_LOG_QUERY,
+                    payload: &payload,
+                },
+            )
+            .map_err(debug)?;
+            write_frame(&mut client, &command).await?;
+            loop {
+                let frame = read_frame(&mut client).await?;
+                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                if envelope.message_type() != MessageType::StateDelta {
+                    continue;
+                }
+                let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+                if delta.domain_id != STATE_DOMAIN_QUEST_LOG {
+                    continue;
+                }
+                panel
+                    .state
+                    .apply(&oteryn_session::AppliedDelta {
+                        server_sequence: envelope.server_sequence(),
+                        base_revision: delta.base_revision,
+                        new_revision: delta.new_revision,
+                        value: decode_quest_log(delta.payload).map_err(debug)?,
+                    })
+                    .map_err(debug)?;
+                break;
+            }
+        }
+        let mission = panel
+            .journal_line()
+            .filter(|line| line.quest_index == quest_index)
+            .and_then(|line| {
+                line.missions
+                    .iter()
+                    .find(|mission| mission.name == mission_name)
+            })
+            .ok_or_else(|| format!("{mission_name} native mission"))?;
+        assert_eq!(mission.done, completed);
+        let description = mission.text.clone();
+        assert!(!description.is_empty());
+        panel.mission = Some(mission.mission_index);
+        let text = panel_text(&panel);
+        assert!(text.contains(quest_title) && text.contains(mission_name));
+        assert!(text.contains(&description));
+        assert_eq!(
+            text.contains(&format!("{mission_name} (completed)")),
+            completed
+        );
+        Ok::<_, Box<dyn std::error::Error>>(description)
+    };
+    let (end, result) = tokio::join!(
+        boxed_quest_connection(&mut server, current, owner),
+        tokio::time::timeout(std::time::Duration::from_secs(30), play)
+    );
+    let description = result??;
+    let ConnectionEnd::AdmittedThenDisconnected(continuation) = end else {
+        return Err("native journal connection did not preserve command continuity".into());
+    };
+    *admitted = continuation;
+    Ok(description)
 }

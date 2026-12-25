@@ -2,6 +2,8 @@
 #![allow(clippy::expect_used)]
 
 use oteryn_test_support::property::{Rng, for_each_case, fuzz_decoder, fuzz_round_trip};
+use proptest::prelude::*;
+use proptest::test_runner::{Config, TestRunner};
 use std::fmt::Debug;
 
 /// Exercise every seed and truncation even when the randomized case budget is zero.
@@ -52,6 +54,20 @@ pub(super) fn codec<T: PartialEq + Debug, E: Debug>(
         }
         Ok(())
     });
+    let property = TestRunner::new(Config {
+        failure_persistence: None,
+        ..Config::default()
+    })
+    .run(&any::<u64>(), |seed| {
+        let value = generate(&mut Rng::new(seed));
+        let wire = encode(&value);
+        let decoded =
+            decode(&wire).map_err(|error| TestCaseError::fail(format!("{name}: {error:?}")))?;
+        prop_assert_eq!(encode(&decoded), wire, "{}", name);
+        prop_assert_eq!(decoded, value);
+        Ok(())
+    });
+    assert!(property.is_ok(), "{name}: {property:?}");
     fuzz_round_trip(name, &samples, &decode, encode);
     decoder(name, samples, |bytes| decode(bytes).map(|_| ()));
 }

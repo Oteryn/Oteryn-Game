@@ -152,7 +152,7 @@ async fn exercise(h: &Harness, client: bool) -> TestResult {
     assert_eq!(
         already_registered,
         [
-            "I only register explorers of level 300 or above. If you have already signed in, ask for the {radiant expedition}."
+            "You need level 300 to register or sail from here. If you are already registered and meet that level, ask for the {radiant expedition}. To return, greet Mira Sedge one tile south of the landing. Say 'return', then 'mainland quay', then 'yes'."
         ]
     );
     assert_eq!(durable_state(h).await?, registered);

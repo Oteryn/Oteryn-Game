@@ -334,6 +334,7 @@ async fn journey(admin: String, case: Journey) -> TestResult {
             key
         };
         defeat(&view, &admitted, lethal_key, next_combat_id).await?;
+        keep_player_alive(&view, &admitted, key).await?;
         if soul_war {
             next_combat_id += 1;
         }
@@ -406,7 +407,7 @@ async fn activate_quest(
     let (npc_key, dialogue): (_, &[&str]) = if soul_war {
         ("oteryn:npc.flickering_soul", &["hi", "task", "yes"])
     } else {
-        sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+        sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
             .execute(&h.pool)
             .await?;
         (
@@ -459,12 +460,39 @@ fn advance_npc_or_use(owner: &mut ComposedFreshAdmission<'_, '_, '_>) -> TestRes
     Ok(())
 }
 
+/// The room's native creatures fight back while this journey waits for them.
+/// A dead player has no Defeated return, so heal through the health owner.
+async fn keep_player_alive(
+    view: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    key: &str,
+) -> TestResult {
+    let player = admitted.runtime_actor.ok_or("current fight player")?;
+    let session = admitted.game_session_id;
+    let runtime = view.runtime.lock().await;
+    let mut states = view.states.spell_states.lock().await;
+    let state = states
+        .get(&runtime, player, session)
+        .ok_or("current fight player vitals")?;
+    assert!(
+        state.vitals().health > 0,
+        "{key}: the player died in the room"
+    );
+    let maximum = state.character_facts().max_health;
+    states
+        .apply_health_gain(&runtime, player, session, u64::from(maximum))
+        .ok_or("current fight player health credit")?;
+    Ok(())
+}
+
 async fn await_creature(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
     key: &str,
 ) -> TestResult<ExactActorRef> {
     tokio::time::timeout(Duration::from_secs(16), async {
         loop {
+            keep_player_alive(owner, admitted, key).await?;
             super::srx3_native_source_cast_fixtures::settle_monster_melee_at(
                 owner,
                 owner.owner_now().get(),
@@ -714,7 +742,8 @@ async fn open_megalomania(
     // Global archive, Soul War Quest/Spoiler: "After a round of 4 Aspects
     // are killed, Goshnar's Megalomania becomes vulnerable for 70 seconds".
     for _ in 0..4 {
-        let actor = await_creature(view, ASPECT).await?;
+        let actor = await_creature(view, admitted, ASPECT).await?;
+        keep_player_alive(view, admitted, ASPECT).await?;
         super::srx3_activity_source_fixture::drive_native_cycle(view).await?;
         defeat_phase_creature(view, admitted, actor, ASPECT, next_combat_id).await?;
     }
@@ -817,7 +846,8 @@ async fn defeat(
     key: &str,
     combat_id: u64,
 ) -> TestResult {
-    let boss = await_creature(view, key).await?;
+    let boss = await_creature(view, admitted, key).await?;
+    keep_player_alive(view, admitted, key).await?;
     super::srx3_activity_source_fixture::drive_native_cycle(view).await?;
     let native = view
         .active_generation

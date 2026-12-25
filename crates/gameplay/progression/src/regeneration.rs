@@ -96,16 +96,25 @@ pub struct EquipmentRegeneration {
     pub mana_ticks_ms: u32,
 }
 
+/// The durable occupant and parameters of one worn regeneration condition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WornRegeneration {
+    pub slot: u8,
+    pub item: [u8; 16],
+    pub timed: bool,
+    pub regeneration: EquipmentRegeneration,
+}
+
 /// One slot's runtime condition: its params and its own internal tick counters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EquipmentRegenerationClock {
-    pub slot: u8,
-    pub regeneration: EquipmentRegeneration,
+    pub worn: WornRegeneration,
+    pub wear_at_ms: Option<u64>,
     pub health_ms: u32,
     pub mana_ms: u32,
 }
 
-/// One 1000 ms tick of every worn regeneration condition, in slice order.
+/// One 1000 ms tick of each untimed worn regeneration condition, in slice order.
 pub fn credit_equipment_second(
     state: &mut RegenerationState,
     clocks: &mut [EquipmentRegenerationClock],
@@ -117,10 +126,10 @@ pub fn credit_equipment_second(
     if state.health == 0 {
         return;
     }
-    for clock in clocks {
+    for clock in clocks.iter_mut().filter(|clock| !clock.worn.timed) {
         clock.health_ms = clock.health_ms.saturating_add(FOOD_TICK_MS);
         clock.mana_ms = clock.mana_ms.saturating_add(FOOD_TICK_MS);
-        let regeneration = clock.regeneration;
+        let regeneration = clock.worn.regeneration;
         if (!in_protection_zone || effective_streak >= 2)
             && regeneration.health_gain > 0
             && regeneration.health_ticks_ms > 0
@@ -145,6 +154,57 @@ pub fn credit_equipment_second(
                 .saturating_add(regeneration.mana_gain.saturating_mul(multiplier))
                 .min(max_mana);
         }
+    }
+}
+
+impl EquipmentRegenerationClock {
+    /// Credit eligible wear and retain up to one ready pulse while suppressed.
+    pub fn settle_wear(
+        &mut self,
+        elapsed_ms: u64,
+        in_protection_zone: bool,
+        streak: u32,
+    ) -> (u32, u32) {
+        fn pulses(progress: &mut u32, elapsed_ms: u64, period: u32, eligible: bool) -> u32 {
+            if period == 0 || elapsed_ms == 0 {
+                return 0;
+            }
+            let period = u64::from(period);
+            let stored = u64::from(*progress);
+            if !eligible {
+                *progress = stored.saturating_add(elapsed_ms).min(period) as u32;
+                return 0;
+            }
+            // The first eligible tick pays the queued pulse and resets its counter.
+            let (queued, elapsed) = if stored == period {
+                (1, elapsed_ms.saturating_sub(u64::from(FOOD_TICK_MS)))
+            } else {
+                (0, stored.saturating_add(elapsed_ms))
+            };
+            *progress = (elapsed % period) as u32;
+            u32::try_from((elapsed / period).saturating_add(queued)).unwrap_or(u32::MAX)
+        }
+
+        let regeneration = self.worn.regeneration;
+        let health = pulses(
+            &mut self.health_ms,
+            elapsed_ms,
+            regeneration.health_ticks_ms,
+            !in_protection_zone || streak >= 2,
+        );
+        let mana = pulses(
+            &mut self.mana_ms,
+            elapsed_ms,
+            regeneration.mana_ticks_ms,
+            !in_protection_zone || streak >= 3,
+        );
+        (
+            health
+                .saturating_mul(regeneration.health_gain)
+                .saturating_mul(u32::from(in_protection_zone && streak >= 5) + 1),
+            mana.saturating_mul(regeneration.mana_gain)
+                .saturating_mul(u32::from(in_protection_zone && streak >= 6) + 1),
+        )
     }
 }
 
@@ -193,7 +253,11 @@ pub fn credit_second(
             vocation,
             percent(vocation).health_bp,
             rate.health_amount,
-            rate.health_period_ms,
+            if fed {
+                rate.health_period_ms.min(health_period_ms)
+            } else {
+                rate.health_period_ms
+            },
         );
     }
     state.regen_mana_ms = state.regen_mana_ms.saturating_add(FOOD_TICK_MS);
@@ -266,6 +330,30 @@ pub fn hold_fed_second(state: &mut RegenerationState, rate: RegenerationRate) {
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn timed_equipment_retains_one_pulse_per_resource_while_protected() {
+        let mut clock = EquipmentRegenerationClock {
+            worn: WornRegeneration {
+                item: [1; 16],
+                slot: 8,
+                timed: true,
+                regeneration: EquipmentRegeneration {
+                    health_gain: 2,
+                    health_ticks_ms: 6_000,
+                    mana_gain: 8,
+                    mana_ticks_ms: 6_000,
+                },
+            },
+            wear_at_ms: None,
+            health_ms: 0,
+            mana_ms: 0,
+        };
+        assert_eq!(clock.settle_wear(19_000, true, 0), (0, 0));
+        assert_eq!(clock.settle_wear(1_000, false, 0), (2, 8));
+        assert_eq!(clock.settle_wear(5_000, false, 0), (0, 0));
+        assert_eq!(clock.settle_wear(1_000, false, 0), (2, 8));
+    }
 
     #[test]
     fn monk_regeneration_equals_paladin_including_premium_fallback() {
@@ -391,9 +479,32 @@ mod tests {
     fn low_level_gets_global_floor() {
         let mut state = state(1, 0);
         tick(&mut state, Vocation::Knight, 185, 90, true, 5);
-        assert_eq!((state.health, state.mana), (1, 1));
+        assert_eq!((state.health, state.mana), (2, 1));
         tick(&mut state, Vocation::Knight, 185, 90, true, 5);
-        assert_eq!((state.health, state.mana), (2, 2));
+        assert_eq!((state.health, state.mana), (4, 2));
+    }
+
+    #[test]
+    fn every_fed_vocation_credits_at_least_one_hp_per_period() {
+        for vocation in [
+            Vocation::None,
+            Vocation::Druid,
+            Vocation::Sorcerer,
+            Vocation::Paladin,
+            Vocation::Knight,
+            Vocation::Monk,
+            Vocation::ElderDruid,
+            Vocation::MasterSorcerer,
+            Vocation::RoyalPaladin,
+            Vocation::EliteKnight,
+            Vocation::ExaltedMonk,
+        ] {
+            let mut state = state(1, 0);
+            for expected_health in 2..=4 {
+                tick(&mut state, vocation, 185, 90, true, 3);
+                assert_eq!(state.health, expected_health, "{vocation:?}");
+            }
+        }
     }
 
     #[test]
@@ -437,7 +548,7 @@ mod tests {
             90,
             true,
         );
-        assert_eq!((state.health, state.mana), (1, 1));
+        assert_eq!((state.health, state.mana), (2, 1));
         assert_eq!((state.regen_health_ms, state.regen_mana_ms), (0, 0));
     }
 
@@ -458,8 +569,13 @@ mod tests {
             regen_mana_carry: 0,
         };
         let mut clocks = [EquipmentRegenerationClock {
-            slot: 8,
-            regeneration,
+            wear_at_ms: None,
+            worn: WornRegeneration {
+                slot: 8,
+                item: [8; 16],
+                timed: false,
+                regeneration,
+            },
             health_ms: 0,
             mana_ms: 0,
         }];
@@ -492,8 +608,13 @@ mod tests {
                 ..state
             };
             let mut tier_clocks = [EquipmentRegenerationClock {
-                slot: 8,
-                regeneration,
+                wear_at_ms: None,
+                worn: WornRegeneration {
+                    slot: 8,
+                    item: [8; 16],
+                    timed: false,
+                    regeneration,
+                },
                 health_ms: 5_000,
                 mana_ms: 5_000,
             }];
@@ -523,23 +644,33 @@ mod tests {
         };
         let mut clocks = [
             EquipmentRegenerationClock {
-                slot: 8,
-                regeneration: EquipmentRegeneration {
-                    health_gain: 2,
-                    health_ticks_ms: 6_000,
-                    mana_gain: 0,
-                    mana_ticks_ms: 0,
+                wear_at_ms: None,
+                worn: WornRegeneration {
+                    slot: 8,
+                    item: [8; 16],
+                    timed: false,
+                    regeneration: EquipmentRegeneration {
+                        health_gain: 2,
+                        health_ticks_ms: 6_000,
+                        mana_gain: 0,
+                        mana_ticks_ms: 0,
+                    },
                 },
                 health_ms: 0,
                 mana_ms: 0,
             },
             EquipmentRegenerationClock {
-                slot: 9,
-                regeneration: EquipmentRegeneration {
-                    health_gain: 0,
-                    health_ticks_ms: 0,
-                    mana_gain: 5,
-                    mana_ticks_ms: 3_000,
+                wear_at_ms: None,
+                worn: WornRegeneration {
+                    slot: 9,
+                    item: [9; 16],
+                    timed: false,
+                    regeneration: EquipmentRegeneration {
+                        health_gain: 0,
+                        health_ticks_ms: 0,
+                        mana_gain: 5,
+                        mana_ticks_ms: 3_000,
+                    },
                 },
                 health_ms: 0,
                 mana_ms: 0,

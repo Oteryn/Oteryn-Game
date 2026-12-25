@@ -160,10 +160,66 @@ impl Peer {
         Ok(wire::decode_result(&payload).map_err(debug)?)
     }
 
+    // Only the Lapse case of team_finder_members/cases.rs calls this; f_s14c_refusals.rs
+    // includes this file with a stub Lapse case.
+    #[allow(dead_code)]
+    pub(super) async fn wait_for_probe(&mut self) -> TestResult {
+        loop {
+            let frame = read_frame(&mut self.stream).await?;
+            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+            if envelope.message_type() == MessageType::LivenessProbe {
+                let probe = oteryn_protocol_oteryn::decode_liveness_probe(envelope.payload())
+                    .map_err(debug)?;
+                let ack = oteryn_protocol_oteryn::encode_liveness_ack(
+                    self.admitted.continuity.connection_generation,
+                    probe,
+                    0,
+                )
+                .map_err(debug)?;
+                write_frame(&mut self.stream, &ack).await?;
+                return Ok(());
+            }
+        }
+    }
+
+    // Only the LostNotice case of team_finder_members/cases.rs calls this; f_s14c_refusals.rs
+    // includes this file with a stub LostNotice case.
+    #[allow(dead_code)]
+    pub(super) async fn expect_no_more_notices(&mut self) -> TestResult {
+        loop {
+            let frame = match read_frame(&mut self.stream).await {
+                Ok(frame) => frame,
+                Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
+                Err(error) => return Err(error.into()),
+            };
+            self.capture_notice(&decode_wire_envelope(&frame).map_err(debug)?)?;
+        }
+        assert!(self.notices.is_empty(), "receipt recovery repeated a notice");
+        Ok(())
+    }
+
     pub(super) async fn shutdown(&mut self) -> TestResult {
         self.stream.shutdown().await?;
         Ok(())
     }
+}
+
+/// Runs one direct owner call as the command loop does: a busy holder parks the
+/// attempt and the command budget runs it again.
+pub(super) async fn as_command<T>(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    mut command: impl AsyncFnMut() -> Option<T>,
+) -> TestResult<Option<T>> {
+    use crate::durability::DurabilityError;
+    use crate::gameplay_transport::{AdmissionRetryBudget, detect_parked_command};
+
+    Ok(AdmissionRetryBudget::for_command(owner.root)
+        .retry_command_guard(async || {
+            detect_parked_command(command())
+                .await
+                .map_err(|_| DurabilityError::RootNotReady)
+        })
+        .await?)
 }
 
 // Force the background-read/command overlap without sleeps or a larger deadline.
@@ -291,6 +347,12 @@ pub(super) async fn scenario(h: &Harness, case: Case, client: Option<super::Team
     let (controller, _pin) =
         super::super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
     let active = controller.active().ok_or("active native content")?;
+    let [leader, applicant, other] = identities.map(|(_, account, _)| id(account));
+    let (premium, expire) = super::super::team_finder_premium_fixtures::with_expiry(
+        &h.root,
+        leader,
+        &[applicant, other],
+    );
     let mut owner = crate::gameplay_transport::composed_test_owner::ComposedTestOwner {
         root: &h.root, character: &recovery, holder: &h.node, evidence: &evidence,
         world_id: world, channel_id: channel,
@@ -302,11 +364,19 @@ pub(super) async fn scenario(h: &Harness, case: Case, client: Option<super::Team
         imported_charms: &charms, room: &room,
     }.build();
     owner.active_generation = Some(active);
+    owner.premium_coordinator = Some(&premium);
     let mut supported = vec![6, 7, 21, 42, 200, 232];
-    if case == Case::Notices {
+    if matches!(case, Case::Notices | Case::LostNotice) {
         supported.extend([92, CAPABILITY_SERVER_MESSAGE_CATEGORY_V1]);
     }
-    for session in &mut admitted {
+    for (session, (_, account, _)) in admitted.iter_mut().zip(identities) {
+        owner.admit_premium(id(account), session.game_session_id);
+        assert!(
+            owner
+                .session_premium_gate(session.game_session_id)
+                .await
+                .premium_current()
+        );
         session.continuity.selected_capabilities = SelectedCapabilities::select(
             // As in the existing S14a fixture, the synthetic entry room has no
             // bundled map. Inject the actual bundle offer into admitted sessions.
@@ -407,6 +477,61 @@ pub(super) async fn scenario(h: &Harness, case: Case, client: Option<super::Team
         }).await?);
         assert_eq!(h.count("game_team_finder_leader_listings").await?, 0);
     }
+    if case == Case::WaitForLane {
+        let leader = admitted[0];
+        let lane = owner.spell_lane_permit().await.map_err(debug)?;
+        let mut view = SessionTeamFinderView::default();
+        let query = wire::encode_query(TeamFinderQuery::Browse { after: None }).map_err(debug)?;
+        // Both commands use one holder after the lane is free, so the later one
+        // may find it busy. Until then neither attempt may end: a refused one
+        // would also look pending while it waits to run again.
+        let ended = std::cell::Cell::new(0);
+        let mut publish = std::pin::pin!(as_command(&owner, async || {
+            let reply = owner
+                .team_finder_leader(leader, 100, Some(super::cases::LISTING))
+                .await;
+            ended.set(ended.get() + 1);
+            reply
+        }));
+        let mut browse = std::pin::pin!(as_command(&owner, async || {
+            let reply = owner
+                .team_finder_members_command(
+                    leader,
+                    101,
+                    wire::COMMAND_TYPE_TEAM_FINDER_QUERY,
+                    &query,
+                    &mut view,
+                )
+                .await;
+            ended.set(ended.get() + 1);
+            reply
+        }));
+        std::future::poll_fn(|cx| {
+            assert!(publish.as_mut().poll(cx).is_pending());
+            assert!(browse.as_mut().poll(cx).is_pending());
+            assert_eq!(ended.get(), 0, "both commands wait for the lane");
+            std::task::Poll::Ready(())
+        })
+        .await;
+        expire(id(identities[0].1));
+        assert!(
+            !owner
+                .session_premium_gate(leader.game_session_id)
+                .await
+                .premium_current()
+        );
+        drop(lane);
+        let (publish, browse) = tokio::join!(publish, browse);
+        assert_eq!(
+            (
+                publish?,
+                browse?,
+                h.count("game_team_finder_active_listings").await?
+            ),
+            (Some(false), Some((false, Vec::new())), 0),
+        );
+        return Ok(());
+    }
     let (mut server0, client0) = tokio::io::duplex(65_536);
     let (mut server1, client1) = tokio::io::duplex(65_536);
     let (mut server2, client2) = tokio::io::duplex(65_536);
@@ -417,9 +542,24 @@ pub(super) async fn scenario(h: &Harness, case: Case, client: Option<super::Team
     // before bringing up the next connection, then keep all peers connected.
     let (start1, wait1) = tokio::sync::oneshot::channel();
     let (start2, wait2) = tokio::sync::oneshot::channel();
+    let (lost_tx, lost_rx) = tokio::sync::oneshot::channel();
     let serve1 = async move {
         let _ = wait1.await;
-        serve_admitted(&mut server1, second, owner_ref, IDLE_LIVENESS).await
+        let serve = serve_admitted(&mut server1, second, owner_ref, IDLE_LIVENESS);
+        let end = if case == Case::LostNotice {
+            // The member's browse query is command 1; its join request is command 2.
+            crate::gameplay_transport::team_finder_leader::STALL_TEAM_FINDER_COMMIT
+                .scope(2, serve)
+                .await
+        } else {
+            serve.await
+        };
+        // Close the member stream before recovery so its pending command ends.
+        drop(server1);
+        if let ConnectionEnd::AdmittedThenDisconnected(lost) = &end {
+            let _ = lost_tx.send(*lost);
+        }
+        end
     };
     let serve2 = async move {
         let _ = wait2.await;
@@ -439,7 +579,13 @@ pub(super) async fn scenario(h: &Harness, case: Case, client: Option<super::Team
         peers[1].snapshot().await?;
         start2.send(()).map_err(|_| "third connection closed before startup")?;
         peers[2].snapshot().await?;
-        super::cases::drive(h, &owner, &characters, case, peers).await
+        if case == Case::Lapse {
+            super::cases::lapse(h, &owner, || expire(leader), peers).await
+        } else if case == Case::LostNotice {
+            super::cases::drive_lost_notice(h, &owner, &characters, peers, lost_rx).await
+        } else {
+            super::cases::drive(h, &owner, &characters, case, peers, || expire(applicant)).await
+        }
     };
     let (ends, result) = tokio::time::timeout(
         std::time::Duration::from_secs(60),

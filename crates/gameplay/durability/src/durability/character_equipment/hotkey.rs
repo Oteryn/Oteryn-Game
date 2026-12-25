@@ -30,6 +30,96 @@ pub(super) fn first_carried_item(
     choose(search_order(inventory), definition, &BTreeSet::new())
 }
 
+/// A press of a hotkey, as its route resolved it.
+#[derive(Debug, Clone)]
+pub struct HotkeyPress {
+    pub definition: super::super::item_mint::TypedDefinitionRef,
+    pub slot: u8,
+    /// Capability 485: only a copy of this tier.
+    pub upgrade_tier: Option<u8>,
+    /// Whether carried containers are searched, and take what the press takes off.
+    pub carried: bool,
+}
+
+impl HotkeyPress {
+    /// The worn item that this press takes off. Owner D1 overrides Crystal's spare-first check.
+    /// With capability 485 only a worn copy of the requested tier toggles off. Another tier is
+    /// replaced instead.
+    #[must_use]
+    pub fn worn_match(&self, worn: &EquipmentSnapshot) -> Option<[u8; 16]> {
+        worn_match(worn, (&self.definition, self.slot), self.upgrade_tier)
+    }
+
+    /// Every carried copy, the first choice first. Its tier is not asked.
+    #[must_use]
+    pub fn carried_matches(&self, carried: &ItemUseInventory) -> Vec<[u8; 16]> {
+        search_order(carried)
+            .into_iter()
+            .filter(|entry| entry.item.definition == self.definition)
+            .map(|entry| entry.item.item_instance_id)
+            .collect()
+    }
+
+    /// Whether what this press takes off goes into the main backpack.
+    #[must_use]
+    pub fn returns_to(
+        &self,
+        settings: &super::super::character_quick_loot::DurableQuickLootSettings,
+        backpack: [u8; 16],
+    ) -> bool {
+        !self.carried || managed_target(settings, backpack).is_none()
+    }
+
+    /// The command that `resolved` came from. Its receipt keeps the words of the press.
+    pub(super) fn intent(&self, resolved: EquipmentMove) -> EquipmentIntent {
+        if self.carried {
+            EquipmentIntent::Hotkey {
+                definition: self.definition.clone(),
+                slot: self.slot,
+                upgrade_tier: self.upgrade_tier,
+            }
+        } else {
+            EquipmentIntent::HotkeyMove {
+                item: resolved.item,
+                from_slot: resolved.from_slot,
+                to_slot: resolved.to_slot,
+            }
+        }
+    }
+}
+
+fn worn_match(
+    worn: &EquipmentSnapshot,
+    (definition, slot): (&super::super::item_mint::TypedDefinitionRef, u8),
+    upgrade_tier: Option<u8>,
+) -> Option<[u8; 16]> {
+    worn.items
+        .iter()
+        .find(|item| {
+            item.slot == slot
+                && item.definition == *definition
+                && upgrade_tier.is_none_or(|tier| item.tier == tier)
+        })
+        .map(|item| item.item_instance_id)
+}
+
+/// The carried container that takes what a hotkey takes off. `None`: the main backpack.
+fn managed_target(
+    settings: &super::super::character_quick_loot::DurableQuickLootSettings,
+    backpack: [u8; 16],
+) -> Option<[u8; 16]> {
+    use oteryn_gameplay_items::quick_loot::{LootCategory, Recipient};
+    let target = settings
+        .category_targets
+        .get(&LootCategory::Equipment)
+        .copied()
+        .unwrap_or(settings.unassigned_target);
+    match target {
+        Recipient::Container(target) if target != backpack => Some(target),
+        _ => None,
+    }
+}
+
 fn choose<'a>(
     entries: impl IntoIterator<Item = &'a BackpackEntry>,
     wanted: &super::super::item_mint::TypedDefinitionRef,
@@ -96,7 +186,7 @@ async fn candidate_tiers(
     if ids.is_empty() {
         return Ok(tiers);
     }
-    let rows = sqlx::query("SELECT item_instance_id::text,tier FROM game_item_tiers WHERE item_instance_id IN (SELECT value::uuid FROM jsonb_array_elements_text($1::jsonb)) ORDER BY item_instance_id FOR UPDATE")
+    let rows = sqlx::query("SELECT item_instance_id::text,tier FROM game_item_tiers WHERE item_instance_id IN (SELECT value::uuid FROM jsonb_array_elements_text($1::jsonb)) ORDER BY game_item_tiers.item_instance_id FOR UPDATE")
         .bind(sqlx::types::Json(ids)).fetch_all(&mut **tx).await?;
     for row in rows {
         let tier = u8::try_from(row.try_get::<i16, _>("tier")?)
@@ -117,15 +207,10 @@ pub(super) async fn resolve(
     slot: u8,
     upgrade_tier: Option<u8>,
 ) -> Result<EquipmentIntent> {
-    // Owner D1 overrides Crystal's spare-first check before D2 selection. With capability 485
-    // only a worn copy of the requested tier toggles off; another tier is replaced instead.
-    if let Some(worn) = snapshot.items.iter().find(|item| {
-        item.slot == slot
-            && item.definition == *definition
-            && upgrade_tier.is_none_or(|tier| item.tier == tier)
-    }) {
+    // Owner D1 comes before the D2 selection.
+    if let Some(item) = worn_match(snapshot, (definition, slot), upgrade_tier) {
         return Ok(EquipmentIntent::Move {
-            item: worn.item_instance_id,
+            item,
             from_slot: Some(slot),
             to_slot: None,
         });
@@ -193,7 +278,7 @@ pub(super) async fn resolve(
                     .collect::<String>()
             })
             .collect();
-        let rows = sqlx::query("SELECT item_instance_id::text,charges,remaining_ms FROM game_item_timed_states WHERE item_instance_id IN (SELECT value::uuid FROM jsonb_array_elements_text($1::jsonb)) ORDER BY item_instance_id FOR UPDATE")
+        let rows = sqlx::query("SELECT item_instance_id::text,charges,remaining_ms FROM game_item_timed_states WHERE item_instance_id IN (SELECT value::uuid FROM jsonb_array_elements_text($1::jsonb)) ORDER BY game_item_timed_states.item_instance_id FOR UPDATE")
             .bind(sqlx::types::Json(ids)).fetch_all(&mut **tx).await?;
         for row in rows {
             let charges: Option<i32> = row.try_get("charges")?;
@@ -300,20 +385,11 @@ pub(super) async fn managed_destination(
     backpack: [u8; 16],
     moving: [u8; 16],
 ) -> Result<Option<([u8; 16], u64)>> {
-    use oteryn_gameplay_items::quick_loot::{LootCategory, Recipient};
     let character = authority.fence.character_id.as_bytes();
     let settings = super::super::character_quick_loot::load(tx, character).await?;
-    let target = settings
-        .category_targets
-        .get(&LootCategory::Equipment)
-        .copied()
-        .unwrap_or(settings.unassigned_target);
-    let Recipient::Container(target) = target else {
+    let Some(target) = managed_target(&settings, backpack) else {
         return Ok(None);
     };
-    if target == backpack {
-        return Ok(None);
-    }
     let root = sqlx::query("SELECT content_revision,ruleset_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
         .bind(character.as_slice()).fetch_one(&mut **tx).await?;
     let inventory = super::super::item_use::read_use_inventory(
@@ -456,7 +532,7 @@ pub(super) async fn main_room(
     Ok(())
 }
 
-fn room_for(entries: usize, removed: usize, added: usize, capacity: usize) -> bool {
+pub(super) fn room_for(entries: usize, removed: usize, added: usize, capacity: usize) -> bool {
     entries
         .checked_sub(removed)
         .and_then(|n| n.checked_add(added))
@@ -511,6 +587,7 @@ mod tests {
             ruleset_revision: "r".into(),
             equipment: vec![],
             fluids: Default::default(),
+            bound: Default::default(),
             backpack: Some(CharacterBackpack {
                 backpack: InventoryItem {
                     item_instance_id: [1; 16],

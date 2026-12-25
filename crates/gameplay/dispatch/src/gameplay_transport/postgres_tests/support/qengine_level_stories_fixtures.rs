@@ -7,9 +7,7 @@ use crate::durability::character_authority::ReconciledCharacterAuthority;
 
 use oteryn_gameplay_quests::quest::reward_callbacks::{ItemAmount, RewardCallback};
 
-use oteryn_gameplay_quests::quest::{
-    QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTransition,
-};
+use oteryn_gameplay_quests::quest::QuestStateCatalogue;
 
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 
@@ -208,24 +206,6 @@ pub(super) async fn exercise(
         parents, expected_parents,
         "exact separate prerequisite owners"
     );
-    let mut setup = vec![];
-    for (index, (key, value)) in parents.iter().enumerate() {
-        let track = tracks.get(key).ok_or("parent owner")?;
-        let transition = format!("oteryn:quest-transition/qengine2-story/l11-parent-{index}");
-        transitions.push(QuestTransition {
-            world_change: None,
-            key: transition.clone(),
-            quest: track.quest.clone(),
-            effects: vec![QuestEffect {
-                track: key.clone(),
-                from: QuestComparison::Eq(track.initial),
-                effect: QuestEffectKind::Set(*value),
-            }],
-            completes: false,
-            experience: None,
-        });
-        setup.push(transition);
-    }
     owner.quest_catalogue = Some(Arc::new(
         QuestStateCatalogue::new(
             canonical.content_revision(),
@@ -279,15 +259,15 @@ pub(super) async fn exercise(
         before,
         "no level or prerequisite shortcut"
     );
-    for (index, key) in setup.iter().enumerate() {
-        super::qengine_outfit_stories_fixtures::commit_fixture(
-            owner,
-            admitted,
-            key,
-            9800 + u64::try_from(index)?,
-        )
-        .await?;
-    }
+    // The parent quests own these tracks, so their progress is arranged as saved state.
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &parents.into_iter().collect::<Vec<_>>(),
+        106,
+    )
+    .await?;
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
@@ -515,8 +495,56 @@ pub(super) async fn exercise(
     Ok(())
 }
 
-async fn makeshift(
+/// Why the owner did not record a consumed Makeshift token: the stored consume rows and the
+/// writer's own answer for the base transition.
+async fn makeshift_refusal(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+) -> TestResult<String> {
+    use crate::durability::quest_state::{QuestCause, QuestTransitionRequest};
+    use crate::foundation::{CommandId, CommandRef};
+    use oteryn_gameplay_quests::quest::reward_callbacks::MAKESHIFT_BASE_USE;
+
+    let rows: Vec<(String, bool, String, String, bool)> = sqlx::query_as(
+        "SELECT recipe, consume_source, effects::text, command_id::text,
+                game_makeshift_item_quest_proven(character_id, game_session_id, command_id, $1)
+         FROM game_item_consume_transform_records
+         WHERE recipe LIKE 'oteryn:item-cosmetic.i2765%' ORDER BY occurred_at",
+    )
+    .bind(MAKESHIFT_BASE_USE)
+    .fetch_all(&h.pool)
+    .await?;
+    let Some(command) = rows.iter().find(|row| row.4) else {
+        return Ok(format!("no proven base consume in {rows:?}"));
+    };
+    let fence = owner.observed_quest_fence(admitted.game_session_id).await;
+    let Ok(Some(fence)) = fence else {
+        return Ok(format!("no quest fence: {fence:?}"));
+    };
+    let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
+    let answer = slot
+        .commit_quest_transition_with_admission(
+            owner.root,
+            owner.character,
+            owner.holder,
+            fence,
+            QuestTransitionRequest {
+                transition_key: MAKESHIFT_BASE_USE.into(),
+                cause: QuestCause::Use(CommandRef::new(
+                    admitted.game_session_id,
+                    CommandId::new(command.3.parse()?).map_err(debug)?,
+                )),
+            },
+            Arc::clone(owner.quest_catalogue.as_ref().ok_or("catalogue")?),
+            &owner.premium_coordinator,
+        )
+        .await;
+    Ok(format!("writer answered {answer:?} for {rows:?}"))
+}
+
+async fn makeshift(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult {
@@ -536,11 +564,58 @@ async fn makeshift(
     use_native(owner, admitted, 27656, UseDisposition::RequirementNotMet).await?;
     assert_eq!(quantity(h, 27656).await?, 1);
     assert_eq!(achievement().await?, 0);
+    let progress = || async {
+        let row = sqlx::query_as::<_, (i64, bool)>(
+            "SELECT t.value, s.completed_character_revision IS NOT NULL
+             FROM game_character_quest_tracks t
+             JOIN game_character_quest_states s USING (character_id, quest_key)
+             WHERE t.track_key=$1",
+        )
+        .bind(oteryn_gameplay_quests::quest::reward_callbacks::MAKESHIFT_QUALIFICATION)
+        .fetch_optional(&h.pool)
+        .await?;
+        TestResult::Ok(row)
+    };
+    assert_eq!(progress().await?, None);
     for (item, addons, achievements) in [(27655, 0, 0), (27656, 2, 0), (27657, 3, 1)] {
+        // Simulate a quest owner unavailable during USE. A later admission
+        // refresh must recover the receipt without another USE of the token.
+        let catalogue = owner.quest_catalogue.take();
         use_native(owner, admitted, item, UseDisposition::Committed).await?;
         assert_eq!(quantity(h, item).await?, 0);
+        assert_eq!(progress().await?, (item != 27655).then_some((2, false)));
+        owner.quest_catalogue = catalogue;
+        // `true` is the admission refresh: only it (and the retry cadence) reads the
+        // Makeshift consume receipts.
+        owner
+            .refresh_quest_session(admitted.game_session_id, true)
+            .await;
+        let expected = Some(if addons == 3 { (3, true) } else { (2, false) });
+        // A refresh that met a busy holder leaves `retry_at`; the owner cadence then asks again.
+        for _ in 0..4 {
+            let retry = owner
+                .states
+                .quest_sessions
+                .lock()
+                .map_err(|_| "sessions")?
+                .get(&admitted.game_session_id)
+                .is_some_and(|entry| entry.retry_at.is_some());
+            if progress().await? == expected || !retry {
+                break;
+            }
+            owner.root.await_ready().await?;
+            owner.recover_quest_session(admitted.game_session_id).await;
+        }
         mask(owner, admitted, OUTFIT, addons).await?;
         assert_eq!(achievement().await?, achievements);
+        let recovered = progress().await?;
+        if recovered != expected {
+            let refusal = makeshift_refusal(owner, admitted, h).await?;
+            return Err(format!(
+                "Makeshift {item}: recovered {recovered:?}, expected {expected:?}; {refusal}"
+            )
+            .into());
+        }
     }
     material(owner, admitted, 27657, 1, &mut ordinal).await?;
     use_native(owner, admitted, 27657, UseDisposition::Committed).await?;
@@ -550,6 +625,13 @@ async fn makeshift(
         "SELECT count(*) FROM game_account_appearance_unlock_receipts WHERE source_kind='item_action'",
     ).fetch_one(&h.pool).await?;
     assert_eq!(grants, 3);
+    assert_eq!(progress().await?, Some((3, true)));
+    let quest_receipts: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$1")
+            .bind(oteryn_gameplay_quests::quest::reward_callbacks::MAKESHIFT_QUEST)
+            .fetch_one(&h.pool)
+            .await?;
+    assert_eq!(quest_receipts, 2);
     assert_eq!(receipts(h).await?, 0);
     Ok(())
 }

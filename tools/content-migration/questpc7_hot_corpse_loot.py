@@ -4,7 +4,7 @@ import json
 import build_full_spell_artifact as source
 
 PATH = 'tools/content-schema/native-gameplay/loot-tables.json'
-SOURCES = {'chicken': (6042, 5, 4, 'ba8ad97745a1dbf2009ff6ff6cf21bc2ed8913fd13c442b750d43be8ea6700f3'),
+SOURCES = {'chicken': (6042, 5, 4, 'bed356a20d946571ec6bb27db4d08e8fc13cb93f057a8dc4d24564c3b6a6ad44'),
            'bat': (6053, 14, 1, '9b2d9b16634b4aed39d8920f06f33c403de5ea0e70566312363a9890b4308acc')}
 # Every active source raid with a Silver Raid Token in its retained native table.
 TOKEN_RAID_SOURCES = {

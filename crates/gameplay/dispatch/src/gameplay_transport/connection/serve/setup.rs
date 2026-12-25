@@ -2,12 +2,31 @@
 
 use super::*;
 
+pub(super) fn record_unplayable(admitted: AdmittedSession) {
+    let entry_refusal = if matches!(
+        admitted.first_entry,
+        FirstEntryOutcome::RefusedUnavailable | FirstEntryOutcome::RefusedByChannel
+    ) {
+        join_recovery::take_entry_refusal()
+    } else {
+        None
+    };
+    crate::gameplay_transport::record_join_progress_with_cause(
+        "held_unplayable",
+        admitted.first_entry,
+        entry_refusal,
+    );
+}
+
 struct LiveSetup {
+    own_spatial: WorldSpatialObservation,
+    party_icon_updates: Option<tokio::sync::watch::Receiver<()>>,
     integrity: integrity::Integrity,
     initial: snapshot::InitialSnapshot,
     items: snapshot::ItemSnapshot,
     sessions: snapshot::SessionSnapshot,
     world: snapshot::WorldSnapshot,
+    ordinary_activity_session: Option<GameSessionId>,
 }
 
 /// Why the join did not complete before its snapshot reached the transport.
@@ -92,7 +111,7 @@ where
             .await
         }
         Err(JoinFailure::Unprepared(end, cause)) => {
-            if !snapshot_started {
+            if !snapshot_started && !fresh_acceptance_pending() {
                 operator_event(&format!(
                     "event=join_preparation_refused reason_code={} cause={cause}",
                     FoundationProtocolError::SessionJoinUnavailable.code(),
@@ -124,6 +143,15 @@ where
 {
     let generation = admitted.continuity.connection_generation;
     let revision = admitted.continuity.spatial_revision;
+    let party_icon_updates = if admitted
+        .continuity
+        .selected_capabilities
+        .contains(oteryn_protocol_oteryn::party_skull::CAPABILITY_PARTY_SKULL_V1)
+    {
+        authority.party_icon_updates(*admitted)
+    } else {
+        None
+    };
     // VIS-3: domain 1 goes first; with capability 6 it is composed after the item view below, so
     // that its objects carry their item handles under capability 4.
     let mut payloads = Vec::new();
@@ -142,12 +170,14 @@ where
         );
     }
     record_join_progress("activity_scope", admitted.first_entry);
-    if let Some(payload) = authority
+    let activity_scope = authority
         .activity_scope_snapshot(*admitted)
         .await
         .map_err(|_| ServeEnd::Disconnected)
-        .map_err(JoinFailure::preparation_phase("activity_scope"))?
-    {
+        .map_err(JoinFailure::preparation_phase("activity_scope"))?;
+    let ordinary_activity_session = matches!(activity_scope, ActivityScopeProjection::Ordinary)
+        .then_some(admitted.game_session_id);
+    if let Some(payload) = activity_scope.into_payload() {
         // Initial/recovery projection is in the already admitted destination
         // stream. Its receipt binding precedes spatial and item state atomically.
         payloads.push(
@@ -212,17 +242,16 @@ where
         .contains(oteryn_protocol_oteryn::player_trade::CAPABILITY_PLAYER_TRADE_V1)
     {
         record_join_progress("trade_open", admitted.first_entry);
-        authority
-            .player_trade_open(*admitted)
+        retry_projection(async || authority.player_trade_open(*admitted).await)
             .await
             .ok_or(ServeEnd::Disconnected)
             .map_err(JoinFailure::preparation_phase("trade_open"))?;
         record_join_progress("trade_observation", admitted.first_entry);
-        let (revision, state, _) = authority
-            .snapshot_player_trade(*admitted)
-            .await
-            .ok_or(ServeEnd::Disconnected)
-            .map_err(JoinFailure::preparation_phase("trade_observation"))?;
+        let (revision, state, _) =
+            retry_projection(async || authority.snapshot_player_trade(*admitted).await)
+                .await
+                .ok_or(ServeEnd::Disconnected)
+                .map_err(JoinFailure::preparation_phase("trade_observation"))?;
         payloads.push(
             crate::gameplay_transport::item_view::ItemViewSnapshotDomain {
                 domain_id: oteryn_protocol_oteryn::player_trade::STATE_DOMAIN_PLAYER_TRADE,
@@ -305,7 +334,14 @@ where
     write_join_snapshot(stream, fence, &snapshot, snapshot_started, policy)
         .await
         .ok_or_else(superseded)?
-        .map_err(|_| JoinFailure::Transport)?;
+        .map_err(|error| {
+            operator_event(&format!(
+                "event=join_prepare_failed phase=snapshot_write error={:?} command_id={}",
+                error.kind(),
+                admitted.continuity.next_command_id,
+            ));
+            JoinFailure::Transport
+        })?;
     record_join_progress("snapshot_flushed", admitted.first_entry);
     zones_nologout_transport::delivered(admitted);
     if let Some(trade) = payloads
@@ -330,11 +366,14 @@ where
         admitted.continuity.combat.snapshot_sent(*revision, *state);
     }
     Ok(LiveSetup {
+        own_spatial: baseline,
+        party_icon_updates,
         integrity,
         initial,
         items,
         sessions,
         world,
+        ordinary_activity_session,
     })
 }
 
@@ -376,6 +415,36 @@ pub(super) async fn recovered_npc_reply<S: AsyncWrite + Unpin, A: FreshAdmission
     Ok(())
 }
 
+/// Read a required projection again before any of it is published. Trade opening
+/// is also replay-safe for the same connection generation. The recovery window
+/// bounds only further attempts: a slow read in progress keeps the join's own deadline.
+pub(super) async fn retry_projection<T>(mut observe: impl AsyncFnMut() -> Option<T>) -> Option<T> {
+    let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+    let mut value = observe().await;
+    for _ in 0..2 {
+        if value.is_some()
+            || tokio::time::Instant::now() + crate::gameplay_transport::RECONCILE_BACKOFF
+                >= deadline
+        {
+            break;
+        }
+        tokio::time::sleep(crate::gameplay_transport::RECONCILE_BACKOFF).await;
+        value = observe().await;
+    }
+    value
+}
+
+pub(super) fn unavailable(phase: &'static str, admitted: &AdmittedSession) -> ServeEnd {
+    let error = FoundationProtocolError::SessionJoinUnavailable;
+    operator_event(&format!(
+        "event=join_prepare_failed phase={phase} error=ProjectionUnavailable command_id={} code={}",
+        admitted.continuity.next_command_id,
+        error.code(),
+    ));
+    // The join path sends SESSION_JOIN_UNAVAILABLE itself; the serve end stays a disconnect.
+    ServeEnd::Disconnected
+}
+
 /// Logs the failed join phase with the code the client is sent.
 pub(super) fn failed(event: &str, end: ServeEnd) -> ServeEnd {
     crate::gameplay_transport::operator_event(&format!(
@@ -395,11 +464,14 @@ async fn live<A: FreshAdmissionAuthority>(
     setup: LiveSetup,
 ) -> Result<ServeState, ServeEnd> {
     let LiveSetup {
+        own_spatial,
+        party_icon_updates,
         integrity,
         initial,
         items,
         sessions,
         world,
+        ordinary_activity_session,
     } = setup;
     let snapshot::InitialSnapshot {
         tracker_revision,
@@ -411,7 +483,6 @@ async fn live<A: FreshAdmissionAuthority>(
         vitals,
         ..
     } = initial;
-    let has_vitals = vitals.is_some();
     let vitals_max = vitals
         .as_ref()
         .map(|(_, value)| (value.max_health, value.max_mana));
@@ -465,16 +536,13 @@ async fn live<A: FreshAdmissionAuthority>(
         policy.interval,
     );
     cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    // SPELL-D8 §8.2: only an actor with `ACTOR_VITALS` has a Serene evaluation to run.
-    let serene = (has_vitals || spell_catalog.is_some() || selected_capabilities.contains(290))
-        .then(|| {
-            let mut serene = tokio::time::interval_at(
-                tokio::time::Instant::now() + SERENE_EVALUATION,
-                SERENE_EVALUATION,
-            );
-            serene.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            serene
-        });
+    // The gameplay owner's periodic work, including Momentum, runs even if
+    // vitals were unavailable for the join snapshot.
+    let mut serene = tokio::time::interval_at(
+        tokio::time::Instant::now() + SERENE_EVALUATION,
+        SERENE_EVALUATION,
+    );
+    serene.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // QUEST-LOG-WIRE-1: only a session with domain 16 looks for a changed quest copy.
     let quest_log_refresh = quest_log.is_some().then(|| {
         let mut refresh = tokio::time::interval_at(
@@ -491,6 +559,16 @@ async fn live<A: FreshAdmissionAuthority>(
         refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         refresh
     });
+    let party_notice_refresh = selected_capabilities
+        .contains(oteryn_protocol_oteryn::party::CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1)
+        .then(|| {
+            let mut refresh = tokio::time::interval_at(
+                tokio::time::Instant::now() + party_membership::REFRESH,
+                party_membership::REFRESH,
+            );
+            refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            refresh
+        });
     // NPC-CMD-1a: a session with domain 7 follows its conversation (chat greeting, walking away).
     let npc_refresh = npc_active.then(|| {
         let mut refresh =
@@ -508,7 +586,7 @@ async fn live<A: FreshAdmissionAuthority>(
         refresh
     });
     // Follow changes made outside this connection to its entity or item views.
-    let visibility_refresh = (visibility.is_some() || item_view.is_some()).then(|| {
+    let visibility_refresh = Some({
         let mut refresh = tokio::time::interval_at(
             tokio::time::Instant::now() + VISIBILITY_REFRESH,
             VISIBILITY_REFRESH,
@@ -571,10 +649,13 @@ async fn live<A: FreshAdmissionAuthority>(
         .unwrap_or(0);
     record_join_progress("live_ready", admitted.first_entry);
     Ok(ServeState {
+        command_failure: None,
+        team_finder_lapse_retired: false,
         cooldowns,
         input_after_refresh: false,
         next_periodic_refresh: 0,
         activity_ack: None,
+        ordinary_activity_session,
         cast_chat_revision: u64::from(cast_chat_active),
         require_session_binding: false,
         spell_catalog,
@@ -611,6 +692,8 @@ async fn live<A: FreshAdmissionAuthority>(
         achievement_notices,
         party_view,
         party_icons: Vec::new(),
+        party_icon_updates,
+        party_icons_retry_at: None,
         guild_emblems: Vec::new(),
         inventory_capacity: None,
         inventory_capacity_refresh_at: None,
@@ -618,12 +701,15 @@ async fn live<A: FreshAdmissionAuthority>(
         team_finder_view: Default::default(),
         market_revision: 1,
         cyclopedia_tracker_revision: tracker_revision,
+        pending_cyclopedia_trackers: [None, None],
         item_view,
         visibility,
+        own_spatial,
         appearances,
         container_views,
         quest_log,
         world_map,
+        map_resync_pending: false,
         world_clock,
         world_clock_pacer,
         weather_sent,
@@ -631,12 +717,14 @@ async fn live<A: FreshAdmissionAuthority>(
         frames,
         liveness,
         cadence,
-        serene,
+        serene: Some(serene),
         quest_log_refresh,
         chat_refresh,
         npc_refresh,
+        party_notice_refresh,
         npc_shown,
         combat_refresh,
+        combat_unlock_due: None,
         visibility_refresh,
         pacer,
         step_holder,

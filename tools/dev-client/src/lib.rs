@@ -26,17 +26,17 @@ pub use oteryn_session::CLIENT_SUPPORTED_CAPABILITIES;
 use oteryn_session::{Admission, Session};
 pub use oteryn_session::{AdmissionError, SessionError};
 pub use oteryn_session::{
-    AppliedDelta, CastOutcome, CharacterInventory, ChatDisposition, ChatIntent, ChatLine, ChatLog,
-    ChatOutcome, ChatRoom, ChatRoomSet, ChatSpeaker, ChatSpeechMode, ChatWireError, CommandOutcome,
-    DuplicateOutcome, EntityDetail, EntityKind, EntityRef, GuildChatLine, GuildRoomState,
-    ItemEntry, ItemHandle, ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome,
-    ItemMoveOutcomeResult, JoinSnapshot, MAX_CHARACTER_INVENTORY_ITEMS, MAX_CHAT_LOG_LINES,
-    MAX_CHAT_NAME_BYTES, MAX_CHAT_TEXT_BYTES, MAX_CHAT_WAIT_SECONDS,
+    AppearanceItemDictionary, AppliedDelta, CastOutcome, CharacterInventory, ChatDisposition,
+    ChatIntent, ChatLine, ChatLog, ChatOutcome, ChatRoom, ChatRoomSet, ChatSpeaker, ChatSpeechMode,
+    ChatWireError, CommandOutcome, DuplicateOutcome, EntityDetail, EntityKind, EntityRef,
+    GuildChatLine, GuildRoomState, ItemEntry, ItemHandle, ItemMoveDestination, ItemMoveIntent,
+    ItemMoveOutcome, ItemMoveOutcomeResult, JoinSnapshot, MAX_CHARACTER_INVENTORY_ITEMS,
+    MAX_CHAT_LOG_LINES, MAX_CHAT_NAME_BYTES, MAX_CHAT_TEXT_BYTES, MAX_CHAT_WAIT_SECONDS,
     MAX_CORPSE_CONTAINER_48_ENTRIES, MAX_OPEN_CONTAINER_ENTRIES, MAX_QUEUED_EVENTS, OpenContainer,
     SessionEvent, StepOutcome, UseOutcome, WorldEntities, WorldSpatialEntitiesDelta,
     WorldSpatialEntity,
 };
-use oteryn_session_tcp::{TcpAdapterError, TcpConnect, TcpTlsStream};
+use oteryn_session_tcp::{TcpAdapterError, TcpConnect};
 use rustls::pki_types::CertificateDer;
 use std::error::Error as StdError;
 use std::fmt;
@@ -45,9 +45,15 @@ use std::net::SocketAddr;
 use std::num::NonZeroU32;
 use std::time::{Duration, Instant};
 
+pub mod e04;
+
 pub use oteryn_client_runtime as client_runtime;
 pub use oteryn_client_ui as client_ui;
 pub use oteryn_session as native_session;
+mod wire_capture;
+pub use wire_capture::{
+    QualificationExchange, RecordingStream, WireBytes, WireCapture, capture_qualification_exchange,
+};
 
 /// Everything `connect_and_join` needs to admit with one grant and read its join snapshot.
 #[derive(Debug, Clone, Copy)]
@@ -264,20 +270,62 @@ impl ConnectSessionError {
     }
 }
 
-/// Admit a session with an explicit supported set for qualification.
+pub async fn connect_session_recording(
+    request: JoinRequest<'_>,
+    capture: Option<WireCapture>,
+) -> Result<DevClientSession, DevClientError> {
+    connect_session_recording_with_capabilities(request, CLIENT_SUPPORTED_CAPABILITIES, capture)
+        .await
+}
+
+/// Use the ordinary admission and session with a narrower advertised capability set.
 pub async fn connect_session_with_capabilities(
     request: JoinRequest<'_>,
     supported_capabilities: &[u32],
 ) -> Result<DevClientSession, DevClientError> {
-    connect_session_with_capabilities_attempt(request, supported_capabilities)
-        .await
-        .map_err(ConnectSessionError::into_source)
+    connect_session_recording_with_capabilities(request, supported_capabilities, None).await
 }
 
 async fn connect_session_with_capabilities_attempt(
     request: JoinRequest<'_>,
     supported_capabilities: &[u32],
 ) -> Result<DevClientSession, ConnectSessionError> {
+    connect_session_inner(request, supported_capabilities, None, None).await
+}
+
+pub async fn connect_session_recording_with_capabilities(
+    request: JoinRequest<'_>,
+    supported_capabilities: &[u32],
+    capture: Option<WireCapture>,
+) -> Result<DevClientSession, DevClientError> {
+    connect_session_inner(request, supported_capabilities, capture, None)
+        .await
+        .map_err(ConnectSessionError::into_source)
+}
+
+/// Admit with the caller's independently pinned client Item references for Item-look actors.
+pub async fn connect_session_with_appearance_items(
+    request: JoinRequest<'_>,
+    appearance_items: Option<oteryn_session::AppearanceItemDictionary<'_>>,
+) -> Result<DevClientSession, DevClientError> {
+    connect_session_inner(
+        request,
+        CLIENT_SUPPORTED_CAPABILITIES,
+        None,
+        appearance_items,
+    )
+    .await
+    .map_err(ConnectSessionError::into_source)
+}
+
+async fn connect_session_inner(
+    request: JoinRequest<'_>,
+    supported_capabilities: &[u32],
+    capture: Option<WireCapture>,
+    appearance_items: Option<oteryn_session::AppearanceItemDictionary<'_>>,
+) -> Result<DevClientSession, ConnectSessionError> {
+    #[cfg(feature = "qualification")]
+    oteryn_session::install_qualification_frame_trace(trace_flushed_frame);
     let started = Instant::now();
     let stream = oteryn_session_tcp::connect(TcpConnect {
         address: request.address,
@@ -291,9 +339,12 @@ async fn connect_session_with_capabilities_attempt(
         source: contextualize_transport(error, started),
     })?;
     let session = Session::admit_with_acceptance(
-        stream,
+        RecordingStream {
+            inner: stream,
+            capture,
+        },
         Admission {
-            appearance_items: None,
+            appearance_items,
             schema_revision: request.schema_revision,
             character_id: request.character_id,
             admission_material: request.admission_material,
@@ -321,14 +372,35 @@ pub async fn resume_session(
     previous: oteryn_session::RecoveryState,
     recovery: oteryn_session::Recovery<'_>,
 ) -> Result<DevClientSession, DevClientError> {
+    #[cfg(feature = "qualification")]
+    oteryn_session::install_qualification_frame_trace(trace_flushed_frame);
     let started = Instant::now();
     let stream = oteryn_session_tcp::connect(transport)
         .await
         .map_err(|error| contextualize_transport(error, started))?;
-    let session = Session::resume(stream, previous, recovery)
-        .await
-        .map_err(|error| contextualize_session(error, "resume", started, "unknown"))?;
+    let session = Session::resume(
+        RecordingStream {
+            inner: stream,
+            capture: None,
+        },
+        previous,
+        recovery,
+    )
+    .await
+    .map_err(|error| contextualize_session(error, "resume", started, "unknown"))?;
     Ok(DevClientSession { session, started })
+}
+
+#[cfg(feature = "qualification")]
+fn trace_flushed_frame(generation: u64, bytes: usize, detail: std::fmt::Arguments<'_>) {
+    use oteryn_error_codes::{FieldValue, Level, Line};
+    oteryn_error_codes::emit(
+        "oteryn-dev-client",
+        &Line::new(Level::Warn, "session", "qualification_client_frame")
+            .field("generation", FieldValue::U64(generation))
+            .field("bytes", FieldValue::U64(bytes as u64))
+            .detail(&detail.to_string()),
+    );
 }
 
 pub use oteryn_session::{Recovery, RecoveryState};
@@ -338,7 +410,7 @@ pub use oteryn_session_tcp::TcpConnect as RecoveryTransport;
 /// dev client's error type. Dropping it closes the connection.
 #[derive(Debug)]
 pub struct DevClientSession {
-    session: Session<TcpTlsStream>,
+    session: Session<RecordingStream>,
     started: Instant,
 }
 
@@ -370,7 +442,7 @@ impl DevClientSession {
 
     /// The session used by the native feature adapters. Qualification code deliberately uses
     /// this instead of manufacturing command frames or decoding replies itself.
-    pub fn session_mut(&mut self) -> &mut Session<TcpTlsStream> {
+    pub fn session_mut(&mut self) -> &mut Session<RecordingStream> {
         &mut self.session
     }
 
@@ -561,6 +633,9 @@ impl DevClientSession {
         )
     }
 }
+
+#[cfg(test)]
+mod e2e_m01;
 
 #[cfg(test)]
 #[path = "tests.rs"]

@@ -285,6 +285,7 @@ async fn buy_blessing(
         npc_key: npc.into(),
         npc_identity: f::id(110 + index),
         npc_generation: 1,
+        quest_stage: None,
         service: PurchaseService::Blessing(service.into()),
         coins: crate::durability::item_fee_burn::test_support::request(10 + index, price)?.change,
         expected_backpack: Some(f::id(210)),
@@ -726,7 +727,8 @@ mod native_binding {
                 Some(Admission {
                     regular_blessings: true,
                     promotion: true,
-                    premium: true
+                    premium: true,
+                    head_equipment: None,
                 })
             );
             let native = callback
@@ -771,6 +773,7 @@ mod native_binding {
             regular_blessings: true,
             promotion: true,
             premium: true,
+            head_equipment: None,
         });
         callback.minimum_level = None;
         callback.world_change = None;

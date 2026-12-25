@@ -1,0 +1,609 @@
+{
+  "key": "rathleton",
+  "period_seconds": 1209600,
+  "quest": "oteryn:quest.authored.rathleton_quest",
+  "npc": "oteryn:npc.marvin",
+  "rights": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+  "rank_track": "oteryn:quest-progress/rathleton/rank",
+  "spent_track": "oteryn:quest-progress/rathleton/spent",
+  "journal_track": "oteryn:quest-progress/rathleton/journal",
+  "journal_transition": "oteryn:quest-reward/rathleton/journal",
+  "ballots": [
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/shortcut/minotaur/1",
+      "topic": "shortcut",
+      "choice": "minotaur",
+      "amount": 1
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/shortcut/minotaur/10",
+      "topic": "shortcut",
+      "choice": "minotaur",
+      "amount": 10
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/shortcut/minotaur/50",
+      "topic": "shortcut",
+      "choice": "minotaur",
+      "amount": 50
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/shortcut/minotaur/100",
+      "topic": "shortcut",
+      "choice": "minotaur",
+      "amount": 100
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/shortcut/minotaur/150",
+      "topic": "shortcut",
+      "choice": "minotaur",
+      "amount": 150
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/shortcut/minotaur/200",
+      "topic": "shortcut",
+      "choice": "minotaur",
+      "amount": 200
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/shortcut/minotaur/500",
+      "topic": "shortcut",
+      "choice": "minotaur",
+      "amount": 500
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/shortcut/catacombs/1",
+      "topic": "shortcut",
+      "choice": "catacombs",
+      "amount": 1
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/shortcut/catacombs/10",
+      "topic": "shortcut",
+      "choice": "catacombs",
+      "amount": 10
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/shortcut/catacombs/50",
+      "topic": "shortcut",
+      "choice": "catacombs",
+      "amount": 50
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/shortcut/catacombs/100",
+      "topic": "shortcut",
+      "choice": "catacombs",
+      "amount": 100
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/shortcut/catacombs/150",
+      "topic": "shortcut",
+      "choice": "catacombs",
+      "amount": 150
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/shortcut/catacombs/200",
+      "topic": "shortcut",
+      "choice": "catacombs",
+      "amount": 200
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/shortcut/catacombs/500",
+      "topic": "shortcut",
+      "choice": "catacombs",
+      "amount": 500
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/shortcut/fungi/1",
+      "topic": "shortcut",
+      "choice": "fungi",
+      "amount": 1
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/shortcut/fungi/10",
+      "topic": "shortcut",
+      "choice": "fungi",
+      "amount": 10
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/shortcut/fungi/50",
+      "topic": "shortcut",
+      "choice": "fungi",
+      "amount": 50
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/shortcut/fungi/100",
+      "topic": "shortcut",
+      "choice": "fungi",
+      "amount": 100
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/shortcut/fungi/150",
+      "topic": "shortcut",
+      "choice": "fungi",
+      "amount": 150
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/shortcut/fungi/200",
+      "topic": "shortcut",
+      "choice": "fungi",
+      "amount": 200
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/shortcut/fungi/500",
+      "topic": "shortcut",
+      "choice": "fungi",
+      "amount": 500
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/dungeon/minotaur/1",
+      "topic": "dungeon",
+      "choice": "minotaur",
+      "amount": 1
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/dungeon/minotaur/10",
+      "topic": "dungeon",
+      "choice": "minotaur",
+      "amount": 10
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/dungeon/minotaur/50",
+      "topic": "dungeon",
+      "choice": "minotaur",
+      "amount": 50
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/dungeon/minotaur/100",
+      "topic": "dungeon",
+      "choice": "minotaur",
+      "amount": 100
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/dungeon/minotaur/150",
+      "topic": "dungeon",
+      "choice": "minotaur",
+      "amount": 150
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/dungeon/minotaur/200",
+      "topic": "dungeon",
+      "choice": "minotaur",
+      "amount": 200
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/dungeon/minotaur/500",
+      "topic": "dungeon",
+      "choice": "minotaur",
+      "amount": 500
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/dungeon/wrath/1",
+      "topic": "dungeon",
+      "choice": "wrath",
+      "amount": 1
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/dungeon/wrath/10",
+      "topic": "dungeon",
+      "choice": "wrath",
+      "amount": 10
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/dungeon/wrath/50",
+      "topic": "dungeon",
+      "choice": "wrath",
+      "amount": 50
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/dungeon/wrath/100",
+      "topic": "dungeon",
+      "choice": "wrath",
+      "amount": 100
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/dungeon/wrath/150",
+      "topic": "dungeon",
+      "choice": "wrath",
+      "amount": 150
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/dungeon/wrath/200",
+      "topic": "dungeon",
+      "choice": "wrath",
+      "amount": 200
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/dungeon/wrath/500",
+      "topic": "dungeon",
+      "choice": "wrath",
+      "amount": 500
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/dungeon/golem/1",
+      "topic": "dungeon",
+      "choice": "golem",
+      "amount": 1
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/dungeon/golem/10",
+      "topic": "dungeon",
+      "choice": "golem",
+      "amount": 10
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/dungeon/golem/50",
+      "topic": "dungeon",
+      "choice": "golem",
+      "amount": 50
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/dungeon/golem/100",
+      "topic": "dungeon",
+      "choice": "golem",
+      "amount": 100
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/dungeon/golem/150",
+      "topic": "dungeon",
+      "choice": "golem",
+      "amount": 150
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/dungeon/golem/200",
+      "topic": "dungeon",
+      "choice": "golem",
+      "amount": 200
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/dungeon/golem/500",
+      "topic": "dungeon",
+      "choice": "golem",
+      "amount": 500
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/boss/glooth-fairy/1",
+      "topic": "boss",
+      "choice": "glooth fairy",
+      "amount": 1
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/boss/glooth-fairy/10",
+      "topic": "boss",
+      "choice": "glooth fairy",
+      "amount": 10
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/boss/glooth-fairy/50",
+      "topic": "boss",
+      "choice": "glooth fairy",
+      "amount": 50
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/boss/glooth-fairy/100",
+      "topic": "boss",
+      "choice": "glooth fairy",
+      "amount": 100
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/boss/glooth-fairy/150",
+      "topic": "boss",
+      "choice": "glooth fairy",
+      "amount": 150
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/boss/glooth-fairy/200",
+      "topic": "boss",
+      "choice": "glooth fairy",
+      "amount": 200
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/boss/glooth-fairy/500",
+      "topic": "boss",
+      "choice": "glooth fairy",
+      "amount": 500
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/boss/bullwark/1",
+      "topic": "boss",
+      "choice": "bullwark",
+      "amount": 1
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/boss/bullwark/10",
+      "topic": "boss",
+      "choice": "bullwark",
+      "amount": 10
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/boss/bullwark/50",
+      "topic": "boss",
+      "choice": "bullwark",
+      "amount": 50
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/boss/bullwark/100",
+      "topic": "boss",
+      "choice": "bullwark",
+      "amount": 100
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/boss/bullwark/150",
+      "topic": "boss",
+      "choice": "bullwark",
+      "amount": 150
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/boss/bullwark/200",
+      "topic": "boss",
+      "choice": "bullwark",
+      "amount": 200
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/boss/bullwark/500",
+      "topic": "boss",
+      "choice": "bullwark",
+      "amount": 500
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/boss/lisa/1",
+      "topic": "boss",
+      "choice": "lisa",
+      "amount": 1
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/boss/lisa/10",
+      "topic": "boss",
+      "choice": "lisa",
+      "amount": 10
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/boss/lisa/50",
+      "topic": "boss",
+      "choice": "lisa",
+      "amount": 50
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/boss/lisa/100",
+      "topic": "boss",
+      "choice": "lisa",
+      "amount": 100
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/boss/lisa/150",
+      "topic": "boss",
+      "choice": "lisa",
+      "amount": 150
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/boss/lisa/200",
+      "topic": "boss",
+      "choice": "lisa",
+      "amount": 200
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/boss/lisa/500",
+      "topic": "boss",
+      "choice": "lisa",
+      "amount": 500
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/raid/minotaurs/1",
+      "topic": "raid",
+      "choice": "minotaurs",
+      "amount": 1
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/raid/minotaurs/10",
+      "topic": "raid",
+      "choice": "minotaurs",
+      "amount": 10
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/raid/minotaurs/50",
+      "topic": "raid",
+      "choice": "minotaurs",
+      "amount": 50
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/raid/minotaurs/100",
+      "topic": "raid",
+      "choice": "minotaurs",
+      "amount": 100
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/raid/minotaurs/150",
+      "topic": "raid",
+      "choice": "minotaurs",
+      "amount": 150
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/raid/minotaurs/200",
+      "topic": "raid",
+      "choice": "minotaurs",
+      "amount": 200
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/raid/minotaurs/500",
+      "topic": "raid",
+      "choice": "minotaurs",
+      "amount": 500
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/raid/mechanical-creatures/1",
+      "topic": "raid",
+      "choice": "mechanical creatures",
+      "amount": 1
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/raid/mechanical-creatures/10",
+      "topic": "raid",
+      "choice": "mechanical creatures",
+      "amount": 10
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/raid/mechanical-creatures/50",
+      "topic": "raid",
+      "choice": "mechanical creatures",
+      "amount": 50
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/raid/mechanical-creatures/100",
+      "topic": "raid",
+      "choice": "mechanical creatures",
+      "amount": 100
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/raid/mechanical-creatures/150",
+      "topic": "raid",
+      "choice": "mechanical creatures",
+      "amount": 150
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/raid/mechanical-creatures/200",
+      "topic": "raid",
+      "choice": "mechanical creatures",
+      "amount": 200
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/raid/mechanical-creatures/500",
+      "topic": "raid",
+      "choice": "mechanical creatures",
+      "amount": 500
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/raid/wild-life/1",
+      "topic": "raid",
+      "choice": "wild life",
+      "amount": 1
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/raid/wild-life/10",
+      "topic": "raid",
+      "choice": "wild life",
+      "amount": 10
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/raid/wild-life/50",
+      "topic": "raid",
+      "choice": "wild life",
+      "amount": 50
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/raid/wild-life/100",
+      "topic": "raid",
+      "choice": "wild life",
+      "amount": 100
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/raid/wild-life/150",
+      "topic": "raid",
+      "choice": "wild life",
+      "amount": 150
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/raid/wild-life/200",
+      "topic": "raid",
+      "choice": "wild life",
+      "amount": 200
+    },
+    {
+      "transition": "oteryn:quest-reward/rathleton/ballot/raid/wild-life/500",
+      "topic": "raid",
+      "choice": "wild life",
+      "amount": 500
+    }
+  ],
+  "routes": [
+    {
+      "transition": "oteryn:quest-callback/rathleton/shortcut/minotaur",
+      "topic": "shortcut",
+      "choice": "minotaur"
+    },
+    {
+      "transition": "oteryn:quest-callback/rathleton/shortcut/catacombs",
+      "topic": "shortcut",
+      "choice": "catacombs"
+    },
+    {
+      "transition": "oteryn:quest-callback/rathleton/shortcut/fungi",
+      "topic": "shortcut",
+      "choice": "fungi"
+    },
+    {
+      "transition": "oteryn:quest-callback/rathleton/dungeon/minotaur",
+      "topic": "dungeon",
+      "choice": "minotaur"
+    },
+    {
+      "transition": "oteryn:quest-callback/rathleton/dungeon/wrath",
+      "topic": "dungeon",
+      "choice": "wrath"
+    },
+    {
+      "transition": "oteryn:quest-callback/rathleton/dungeon/golem",
+      "topic": "dungeon",
+      "choice": "golem"
+    }
+  ],
+  "topics": [
+    {
+      "key": "shortcut",
+      "rank": 0,
+      "choices": [
+        "minotaur",
+        "catacombs",
+        "fungi"
+      ]
+    },
+    {
+      "key": "dungeon",
+      "rank": 1,
+      "choices": [
+        "minotaur",
+        "wrath",
+        "golem"
+      ]
+    },
+    {
+      "key": "boss",
+      "rank": 2,
+      "choices": [
+        "glooth fairy",
+        "bullwark",
+        "lisa"
+      ]
+    },
+    {
+      "key": "raid",
+      "rank": 3,
+      "choices": [
+        "minotaurs",
+        "mechanical creatures",
+        "wild life"
+      ]
+    }
+  ],
+  "ranks": [
+    {
+      "title": "Commoner",
+      "threshold": 50,
+      "transition": "oteryn:quest-reward/rathleton/commoner"
+    },
+    {
+      "title": "Inhabitant",
+      "threshold": 150,
+      "transition": "oteryn:quest-reward/rathleton/inhabitant"
+    },
+    {
+      "title": "Citizen",
+      "threshold": 300,
+      "transition": "oteryn:quest-reward/rathleton/citizen"
+    },
+    {
+      "title": "Squire",
+      "threshold": 500,
+      "transition": "oteryn:quest-reward/rathleton/squire"
+    }
+  ]
+}

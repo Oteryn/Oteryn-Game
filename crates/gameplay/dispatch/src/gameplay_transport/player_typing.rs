@@ -203,7 +203,7 @@ impl TypingRuntime {
             return false;
         }
         let Some(actor_generation) = runtime
-            .visible_entities()
+            .visible_players_and_npcs()
             .players
             .iter()
             .find(|entry| entry.actor == actor)

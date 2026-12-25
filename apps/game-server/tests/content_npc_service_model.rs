@@ -46,8 +46,9 @@ fn pinned_catalogue_service_model_counts() {
     // NPC-ECON-1 Bank, PREM-5's services, BANK-3's Henricus blessing offer, and #2810's
     // Grizzly Adams rank shop, S10 services, exact NPC-TRADE-3 subtype restoration,
     // and the four source-owned Djinn shops.
-    assert_eq!(model.services().len(), 415);
-    assert_eq!(model.admitted_offer_count(), 13_722);
+    assert_eq!(model.services().len(), 431);
+    // Rashid's seven full-charge amulets now qualify at their recorded prices.
+    assert_eq!(model.admitted_offer_count(), 15_480);
     assert_eq!(model.admitted_route_count(), 201);
     assert_eq!(model.generated_reply_npc_count(), 437);
     let expected: BTreeMap<&str, usize> = BTreeMap::from([
@@ -56,10 +57,10 @@ fn pinned_catalogue_service_model_counts() {
         // The Nah'Bob i3284 offer lacks a native subtype; i3083 lacks full-charge proof.
         ("ChargedOrFluidPending", 1),
         ("CountOutOfRange", 0),
-        ("NonGoldCurrency", 36),
+        ("NonGoldCurrency", 0),
         ("ParityPending", 0),
-        ("SellPriceAboveCoinCapacity", 17),
-        ("TimedCountMismatch", 9),
+        ("SellPriceAboveCoinCapacity", 18),
+        ("TimedCountMismatch", 2),
         ("UnknownItem", 0),
     ]);
     assert_eq!(counts, expected);
@@ -259,6 +260,34 @@ fn regional_variant_names_come_from_the_donor_npc_configuration()
         ("oteryn:npc.sebastian_nargor", "Sebastian"),
     ] {
         assert_eq!(names.get(key), Some(&name), "{key}");
+    }
+    Ok(())
+}
+
+#[test]
+fn firewater_suppliers_sell_the_empty_pot_and_the_exact_beer_subtype()
+-> Result<(), Box<dyn std::error::Error>> {
+    let model = build().service_model_for_project()?;
+    for (seller, item, subtype, price) in [
+        ("chephan", "oteryn:item.tibia.i3465", 0, 30),
+        ("boozer", "oteryn:item.tibia.i2880", 3, 2),
+    ] {
+        let key = format!("oteryn:service.trade.{seller}");
+        let (_, service) = model
+            .services()
+            .iter()
+            .find(|(definition, _)| definition.key == key)
+            .ok_or("supplier trade service")?;
+        assert!(
+            service.offers.iter().any(|offer| {
+                offer.direction == ProjectV2ServiceOfferDirection::SellToPlayer
+                    && offer.item.key == item
+                    && offer.count == Some(1)
+                    && offer.sub_type == Some(subtype)
+                    && offer.unit_price == price
+            }),
+            "{seller} must offer {item} with fluid subtype {subtype}"
+        );
     }
     Ok(())
 }

@@ -38,7 +38,7 @@ pub(super) fn caption(
     value: fn() -> &'static str,
 ) {
     let entity = label(commands, skins, parent, value());
-    commands.entity(entity).insert(Caption(value));
+    commands.entity(entity).try_insert(Caption(value));
 }
 
 pub(super) fn label(commands: &mut Commands, skins: &Skins, parent: Entity, value: &str) -> Entity {
@@ -78,7 +78,7 @@ pub(super) fn button(
 ) -> Button {
     let mut entity = commands.spawn((source::button(skins.buttons.clone(), 150.),));
     if listing_row {
-        entity.insert(Node {
+        entity.try_insert(Node {
             width: percent(100.),
             min_height: px(24.),
             padding: UiRect::all(px(4.)),
@@ -92,7 +92,7 @@ pub(super) fn button(
         .spawn(source::button_caption("", skins.font.clone()))
         .id();
     if listing_row {
-        commands.entity(text).insert((
+        commands.entity(text).try_insert((
             TextLayout::default(),
             Node {
                 max_width: percent(100.),

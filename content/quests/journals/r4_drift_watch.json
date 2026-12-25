@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.authored.drift_watch",
+      "title": "Drift Watch",
+      "kind": "storyline",
+      "start": {
+        "track": "oteryn:quest-progress/drift-watch/phase",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Watch the rat trail",
+          "track": "oteryn:quest-progress/drift-watch/phase",
+          "start_value": 1,
+          "end_value": 3,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Use Neris Vale's wooden whistle on a live rat south of her post."
+            },
+            {
+              "value": 2,
+              "text": "The rat turned toward the bank. Return to Neris Vale and say survey report."
+            },
+            {
+              "value": 3,
+              "text": "Neris Vale recorded your observation and paid you 12 gold."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

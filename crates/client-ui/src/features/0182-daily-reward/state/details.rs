@@ -1,6 +1,8 @@
 //! Read-only catalogue/history request; it cannot issue a claim or alter reward choices.
 use super::*;
 use oteryn_client_runtime::raw_feature::{FeatureCommand, GatedCommandResult};
+const DETAILS_REFUSED: &str = "The server refused reward details";
+const DETAILS_INVALID: &str = "Invalid reward catalogue/history reply";
 pub fn request_details(panel: &mut DailyRewardPanel) -> Option<FeatureCommand> {
     if !panel.selected || panel.pending {
         return None;
@@ -8,7 +10,6 @@ pub fn request_details(panel: &mut DailyRewardPanel) -> Option<FeatureCommand> {
     panel.pending = true;
     panel.details_pending = true;
     panel.details_attempted = true;
-    panel.feedback = None;
     let (capability, kind) = if panel.access_selected {
         (
             daily_reward::CAPABILITY_DAILY_REWARD_ACCESS_V1,
@@ -36,17 +37,20 @@ pub fn apply_details(panel: &mut DailyRewardPanel, result: &GatedCommandResult) 
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) {
-        panel.feedback = Some("The server refused reward details");
+        panel.feedback = Some(DETAILS_REFUSED);
         return false;
     }
     match daily_reward::details::Details::decode(&result.payload) {
         Ok(details) if details.next_reset_at.is_some() == panel.access_selected => {
             panel.details = Some(details);
-            panel.feedback = None;
+            // Only an earlier details failure is over; a refused claim stays visible.
+            if matches!(panel.feedback, Some(DETAILS_REFUSED | DETAILS_INVALID)) {
+                panel.feedback = None;
+            }
             true
         }
         _ => {
-            panel.feedback = Some("Invalid reward catalogue/history reply");
+            panel.feedback = Some(DETAILS_INVALID);
             false
         }
     }
@@ -67,7 +71,7 @@ pub fn details_text(panel: &DailyRewardPanel) -> String {
         text.push_str(&format!(
             "{}: day {}, streak {}, jokers spent {} — {}\n",
             date(receipt.reset_day),
-            receipt.lane_day,
+            crate::daily_reward::cycle_day(receipt.lane_day),
             receipt.streak,
             receipt.jokers_spent,
             if receipt.own_character {

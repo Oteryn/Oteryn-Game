@@ -626,7 +626,8 @@ async fn permissions(h: &Harness, a: &ReconciledCharacterAuthority<'_, '_>) -> T
         assert!(!denied, "control is read-only: {table}");
     }
     let (runtime,control,public):(bool,bool,bool)=sqlx::query_as("SELECT has_function_privilege('oteryn_game_runtime','game_platform_enforcement_now_ms()','EXECUTE'),has_function_privilege('oteryn_game_control','game_platform_enforcement_now_ms()','EXECUTE'),EXISTS(SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) x WHERE p.oid='game_platform_enforcement_now_ms()'::regprocedure AND x.grantee=0 AND x.privilege_type='EXECUTE')").fetch_one(&h.pool).await?;
-    assert_eq!((runtime, control, public), (true, false, false));
+    // Migration 5210 grants the clock to the control role for the offline World placement check.
+    assert_eq!((runtime, control, public), (true, true, false));
     for sql in [
         "UPDATE game_platform_enforcement_receipts SET command_bytes=decode('01','hex') WHERE operation_id=$1::uuid",
         "UPDATE game_platform_enforcement_receipts SET command_digest=repeat('0',64) WHERE operation_id=$1::uuid",
@@ -1009,28 +1010,53 @@ async fn pending_expiry_restart(h: &Harness, a: &ReconciledCharacterAuthority<'_
 }
 async fn pending_runtime_restart(h: &Harness, a: &ReconciledCharacterAuthority<'_, '_>) -> TestResult {
     use crate::platform_streams::enforcement::worker::{Publisher,Step};
-    // EXPIRE naturally emits PENDING_EXPIRY. Seed the other contract-permitted
-    // pending reason against real accepted streams to exercise the whole class.
+    // Scheduled APPLY and REPLACE emit PENDING_RUNTIME directly. Seed that
+    // receipt for REVOKE and EXPIRE to exercise restart recovery for every intent.
     for (n,intent) in [(610,Intent::Apply),(620,Intent::Replace),(630,Intent::Revoke),(640,Intent::Expire)] {
         clock(h,START+500).await?;
         let mut c=command(h,n).await?; c.sanction_stream_id=uuid(n+1);
-        c.effective_at_ms=Some(START+10_000);
+        if intent == Intent::Apply {
+            c.effective_at_ms = Some(START + 10_000);
+        }
         let mut accepted=decide(h,a,&c).await?;
         if intent!=Intent::Apply {
             c.operation_id=uuid(n+2); c.intent=intent;
             if intent==Intent::Expire { c.prior_decision_revision=None; c.reason_code=None; } else { c.decision_revision=2; c.prior_decision_revision=Some(1); }
+            if intent == Intent::Replace {
+                c.effective_at_ms = Some(START + 10_000);
+            }
             if matches!(intent,Intent::Revoke|Intent::Expire) {c.effective_at_ms=None;c.expires_at_ms=None;}
             accepted=decide(h,a,&c).await?;
         }
-        accepted.state=State::AcceptedPending; accepted.result_code=Code::PendingRuntime; accepted.runtime_effect=RuntimeEffect::None;
-        let raw=accepted.encode().ok_or("pending runtime")?;
-        sqlx::query("UPDATE game_platform_enforcement_receipts SET result_bytes=$2,pending_retry_at_ms=$3 WHERE operation_id=$1::uuid").bind(&c.operation_id).bind(&raw).bind(START+10_000).execute(&h.pool).await?;
-        sqlx::query("DELETE FROM game_platform_enforcement_result_outbox WHERE operation_id=$1::uuid").bind(&c.operation_id).execute(&h.pool).await?;
-        sqlx::query("INSERT INTO game_platform_enforcement_result_outbox(operation_id,command_digest,receipt_revision,result_bytes,acknowledged) VALUES($1::uuid,$2,1,$3,true)").bind(&c.operation_id).bind(&accepted.command_digest).bind(&raw).execute(&h.pool).await?;
-        let due=if intent==Intent::Expire {END} else {START+10_000};
-        clock(h,due).await?;
         let peer=ResultPeer::default();
         let store=PgEnforcementStore {root:&h.root,node:&h.node,authority:a};
+        if matches!(intent, Intent::Apply | Intent::Replace) {
+            assert_eq!(
+                (accepted.state, accepted.result_code),
+                (State::AcceptedPending, Code::PendingRuntime)
+            );
+            let mut before_restart = Publisher::default();
+            let initial_publications = if intent == Intent::Apply { 1 } else { 2 };
+            for _ in 0..initial_publications {
+                assert_eq!(
+                    before_restart.step(&store, &peer, START + 500).await.map_err(debug)?,
+                    Step::More
+                );
+            }
+            assert_eq!(
+                before_restart.step(&store, &peer, START + 500).await.map_err(debug)?,
+                Step::Idle
+            );
+            peer.0.lock().map_err(|_| "peer")?.clear();
+        } else {
+            accepted.state=State::AcceptedPending; accepted.result_code=Code::PendingRuntime; accepted.runtime_effect=RuntimeEffect::None;
+            let raw=accepted.encode().ok_or("pending runtime")?;
+            sqlx::query("UPDATE game_platform_enforcement_receipts SET result_bytes=$2,pending_retry_at_ms=$3 WHERE operation_id=$1::uuid").bind(&c.operation_id).bind(&raw).bind(START+10_000).execute(&h.pool).await?;
+            sqlx::query("DELETE FROM game_platform_enforcement_result_outbox WHERE operation_id=$1::uuid").bind(&c.operation_id).execute(&h.pool).await?;
+            sqlx::query("INSERT INTO game_platform_enforcement_result_outbox(operation_id,command_digest,receipt_revision,result_bytes,acknowledged) VALUES($1::uuid,$2,1,$3,true)").bind(&c.operation_id).bind(&accepted.command_digest).bind(&raw).execute(&h.pool).await?;
+        }
+        let due=if intent==Intent::Expire {END} else {START+10_000};
+        clock(h,due).await?;
         let mut publisher=Publisher::default();
         for _ in 0..2 { publisher.step(&store,&peer,due).await.map_err(debug)?; }
         assert_eq!(publisher.step(&store,&peer,due).await.map_err(debug)?,Step::Idle);

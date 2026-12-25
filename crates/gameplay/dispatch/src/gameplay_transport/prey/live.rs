@@ -276,7 +276,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         true
     }
 
-    async fn flush_prey_under_lane_with_budget(
+    pub(in crate::gameplay_transport) async fn flush_prey_under_lane_with_budget(
         &self,
         session: GameSessionId,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
@@ -359,7 +359,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let store =
             crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.root.clone());
         let Ok(current) = budget
-            .retry_durability("prey_checkpoint_session", || store.current_session(session))
+            .retry_durability("prey_checkpoint_session", || store.try_current_session(session))
             .await
         else {
             return false;

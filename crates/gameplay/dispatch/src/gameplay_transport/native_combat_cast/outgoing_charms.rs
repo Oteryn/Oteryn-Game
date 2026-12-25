@@ -4,11 +4,12 @@ use super::*;
 use crate::foundation::runtime_actor_spell_types::{
     MAX_EFFECTS, OwnerCombatChange, OwnerCombatEffect,
 };
+use crate::spell::delayed_execution::SpellCharmDamage;
 use oteryn_gameplay_combat_rules::elite_bounty;
 use oteryn_gameplay_entities::carrier::runtime_actor_spell::SpellCharmChild;
 use oteryn_gameplay_progression::charm_effects::{
     CharmAttackerFacts, CharmDamageKind, CharmEffectOutcome, CharmElement, CharmHitSource,
-    CharmHookEvent,
+    CharmHookEvent, CharmStateRead,
 };
 use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
 use sha2::{Digest, Sha256};
@@ -17,6 +18,7 @@ use sha2::{Digest, Sha256};
 pub(super) struct PreparedOutgoingCharms {
     pub(super) batch: OwnerCombatBatch,
     fatal_holds: Vec<(ExactActorRef, u64)>,
+    pub(super) damage: Vec<SpellCharmDamage>,
     pub(super) children:
         Option<oteryn_gameplay_entities::carrier::runtime_actor_spell::QualifiedSpellChildren>,
 }
@@ -37,6 +39,80 @@ pub(super) fn hit_occurrence(
     let mut bytes = [0; 16];
     bytes.copy_from_slice(&hash[..16]);
     DecisionOccurrenceId::from_bytes(bytes)
+}
+
+/// The occupied tiles beside each creature a Carnage kill can start from. They can lie outside
+/// the spell area, so the cast reads them next to its own footprint.
+pub(super) fn carnage_tiles(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    actor: ExactActorRef,
+    roster: &[(
+        ExactActorRef,
+        MovementPositionSnapshot,
+        Option<GameSessionId>,
+    )],
+    in_footprint: impl Fn(&TilePosition) -> bool,
+) -> BTreeSet<TilePosition> {
+    let Some(charms) = roster
+        .iter()
+        .find(|(present, _, _)| *present == actor)
+        .and_then(|(_, _, session)| *session)
+        .and_then(|session| states.charm_state(runtime, actor, session))
+    else {
+        return BTreeSet::new();
+    };
+    let creatures = || {
+        roster
+            .iter()
+            .filter(|(_, _, session)| session.is_none())
+            .map(|(creature, at, _)| (*creature, tile(at.position())))
+    };
+    let mut tiles = BTreeSet::new();
+    for (creature, origin) in creatures().filter(|(_, at)| in_footprint(at)) {
+        let carnage = runtime.companion_snapshot(creature).is_ok_and(|snapshot| {
+            charms
+                .assignments_for_race(&snapshot.state.policy.definition_key)
+                .is_ok_and(|assigned| {
+                    assigned
+                        .iter()
+                        .any(|charm| charm.charm_key == charm_combat::CARNAGE_KEY)
+                })
+        });
+        if carnage {
+            tiles.extend(creatures().map(|(_, at)| at).filter(|at| {
+                at.floor == origin.floor
+                    && at.x.abs_diff(origin.x) + at.y.abs_diff(origin.y) == 1
+                    && !in_footprint(at)
+            }));
+        }
+    }
+    tiles
+}
+
+/// The facts of [`carnage_tiles`]. They only decide Carnage: the spell's own targets and sight
+/// never see them, and a tile without geometry facts takes no Carnage damage.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the existing fenced tile reader's inputs"
+)]
+pub(super) async fn read_carnage_tiles(
+    reads: &mut CastReads<'_, '_>,
+    authority: &SpellItemAuthority,
+    room: &QualifiedNativeEntryRoom,
+    runtime: &ChannelRuntimeV1,
+    objects: &LocalObjectRuntime,
+    positions: BTreeSet<TilePosition>,
+) -> Result<BTreeMap<TilePosition, TileFlags>, SpellCastDisposition> {
+    let mut facts = BTreeMap::new();
+    for position in positions {
+        if let Some((flags, _)) =
+            projectile_tile(reads, authority, room, runtime, objects, position).await?
+        {
+            facts.insert(position, flags);
+        }
+    }
+    Ok(facts)
 }
 
 impl PreparedNativeCombatCast {
@@ -100,6 +176,7 @@ impl PreparedOutgoingCharms {
         let mut joined = PreparedOutgoingCharms {
             batch: batch.clone(),
             fatal_holds: Vec::new(),
+            damage: Vec::new(),
             children: None,
         };
         let mut children = Vec::new();
@@ -146,8 +223,7 @@ impl PreparedOutgoingCharms {
                             runtime,
                             &mut children,
                             receipt.target,
-                            damage,
-                            amount,
+                            (outcome.charm_key.as_str(), damage, amount),
                             &root,
                             occurrence,
                             talisman,
@@ -234,8 +310,7 @@ impl PreparedOutgoingCharms {
                                     runtime,
                                     &mut children,
                                     candidate.actor,
-                                    damage,
-                                    amount,
+                                    (outcome.charm_key.as_str(), damage, amount),
                                     &root,
                                     child_occurrence,
                                     talisman,
@@ -279,12 +354,12 @@ impl PreparedOutgoingCharms {
         runtime: &ChannelRuntimeV1,
         children: &mut Vec<SpellCharmChild>,
         target: ExactActorRef,
-        damage: CharmDamageKind,
-        amount: u64,
+        proc: (&str, CharmDamageKind, u64),
         root: &GameplayDecisionRoot,
         occurrence: DecisionOccurrenceId,
         talisman: &crate::durability::task_board::BountyTalismanSnapshot,
     ) -> Result<(), Error> {
+        let (key, damage, amount) = proc;
         // Ask the actual staged physical owner, including every prior child and
         // native HP callback. There is no parallel HP simulation or mutable runtime.
         self.set_children(runtime, children.clone())?;
@@ -349,15 +424,22 @@ impl PreparedOutgoingCharms {
         if children.len() >= MAX_EFFECTS {
             return Err(Error::TooManyEffects);
         }
+        let sub_ordinal =
+            u16::try_from(MAX_EFFECTS + children.len()).map_err(|_| Error::TooManyEffects)?;
         children.push(SpellCharmChild::Damage(OwnerCombatEffect {
             target,
-            sub_ordinal: u16::try_from(MAX_EFFECTS + children.len())
-                .map_err(|_| Error::TooManyEffects)?,
+            sub_ordinal,
             change: OwnerCombatChange::Damage {
                 target_atom: runtime.creature_spell_target_atom(target)?,
                 magnitude: i64::from(amount),
             },
         }));
+        self.damage.push(SpellCharmDamage {
+            target,
+            sub_ordinal,
+            element: damage.element,
+            key: key.to_owned(),
+        });
         Ok(())
     }
 
@@ -494,6 +576,7 @@ pub(in crate::gameplay_transport) fn prepare_due_children(
         crate::spell::delayed_execution::DueSpellChildren {
             proof: prepared.children,
             fatal_holds: prepared.fatal_holds,
+            damage: prepared.damage,
         }
     }))
 }
@@ -549,6 +632,7 @@ mod tests {
                 deferred: None,
             },
             fatal_holds: vec![],
+            damage: vec![],
             children: None,
         };
         let mut board = TaskBoardData::default();
@@ -574,12 +658,15 @@ mod tests {
                 &runtime,
                 &mut children,
                 target.actor,
-                CharmDamageKind {
-                    element: CharmElement::Physical,
-                    ignores_resistances: true,
-                    reduced_by_armor: false,
-                },
-                10,
+                (
+                    "fixture:charm",
+                    CharmDamageKind {
+                        element: CharmElement::Physical,
+                        ignores_resistances: true,
+                        reduced_by_armor: false,
+                    },
+                    10,
+                ),
                 &GameplayDecisionRoot::from_bytes([1; 32]),
                 DecisionOccurrenceId::from_bytes([2; 16]),
                 &talisman,

@@ -591,7 +591,7 @@ fn cwdoor_refused_numbered_key_exchanges_clear_confirmation_postgres() -> TestRe
                     })
                     .and_then(|offer| offer["keywords"][0].as_str())
                     .ok_or("published riddle answer")?;
-                sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+                sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
                     .execute(&h.pool)
                     .await?;
                 // Spend the fixture's 100 gold through its two ordinary key purchases.

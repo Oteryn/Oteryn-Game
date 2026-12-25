@@ -1,6 +1,11 @@
 //! Compact blessing ownership over the retained 0199 self-only query.
 use super::*;
-use bevy::{picking::hover::Hovered, ui_widgets::Activate, window::PrimaryWindow};
+use bevy::{
+    picking::hover::Hovered,
+    ui::ScrollPosition,
+    ui_widgets::{Activate, ScrollArea},
+    window::PrimaryWindow,
+};
 use std::time::Duration;
 
 // Storage keys and names from rulesets/character/blessings/catalogue.json.
@@ -85,7 +90,7 @@ fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins:
                 source::font(skins.font.clone(), false),
             ),
         ))
-        .insert(bevy::picking::Pickable::default())
+        .try_insert(bevy::picking::Pickable::default())
         .observe(toggle_details)
         .id();
     let store = commands
@@ -97,18 +102,19 @@ fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins:
                 source::font(skins.font.clone(), false),
             ),
         ))
-        .insert(Pickable::default())
+        .try_insert(Pickable::default())
         .observe(open_store)
         .id();
     let details = commands
         .spawn((
-            Details,
+            ScrollArea,
+            ScrollPosition::default(),
+            Pickable::default(),
             GlobalZIndex(110),
             BackgroundColor(Color::srgb_u8(25, 25, 25)),
-            source::text("", source::font(skins.font.clone(), false)),
             Node {
-                display: Display::None,
                 position_type: PositionType::Absolute,
+                flex_direction: FlexDirection::Column,
                 width: px(420.),
                 max_height: px(480.),
                 overflow: Overflow::scroll_y(),
@@ -116,6 +122,19 @@ fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins:
             },
         ))
         .id();
+    let text = commands
+        .spawn((
+            Details,
+            source::text("", source::font(skins.font.clone(), false)),
+            Node {
+                display: Display::None,
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
+        .try_insert(TextLayout::default())
+        .id();
+    commands.entity(details).add_child(text);
     commands
         .entity(root)
         .add_children(&[title, toggle, store, icons, details]);
@@ -134,7 +153,7 @@ fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins:
             BackgroundColor(Color::srgb_u8(25, 25, 25)),
             GlobalZIndex(120),
         ))
-        .insert(TextLayout::default());
+        .try_insert(TextLayout::default());
 }
 fn open_store(
     event: On<Activate>,
@@ -377,7 +396,7 @@ fn icon(
                 source::font(skins.font.clone(), false),
             ),
         ))
-        .insert(TextColor(if active {
+        .try_insert(TextColor(if active {
             Color::srgb_u8(120, 220, 120)
         } else {
             source::DISABLED_TEXT_COLOR

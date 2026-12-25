@@ -7,9 +7,10 @@
 )]
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, MovementLocalPosition};
-use crate::spell::Execution;
-use crate::spell::combat_batch::{CombatBatchReceipt, OwnerCombatBatch};
+use crate::spell::combat_batch::{CombatBatchReceipt, OwnerCombatBatch, OwnerCombatChange};
 use crate::spell::native::CompiledNativeSpell;
+use crate::spell::{Carrier, Execution};
+use oteryn_protocol_oteryn::damage_element::DamageElement;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, num::NonZeroU32, sync::OnceLock};
@@ -22,6 +23,11 @@ pub enum Cue {
     Effect(u16),
     Projectile(u16),
     Sound(u16),
+    SpellWords(NonZeroU32),
+    Damage {
+        value: std::num::NonZeroU64,
+        element: DamageElement,
+    },
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CueRequest {
@@ -197,7 +203,7 @@ fn hold_for(prepared: &PreparedPresentation) -> PresentationHold {
         caster: prepared.batch.caster,
         command: prepared.batch.command,
         seal: Sha256::digest(&prepared.batch.binding).into(),
-        count: prepared.events.len(),
+        count: prepared.event_capacity(),
     }
 }
 #[derive(Debug, Clone)]
@@ -207,10 +213,24 @@ pub struct PreparedPresentation {
     generation: crate::foundation::ScopeOwnershipGeneration,
     batch: OwnerCombatBatch,
     events: Vec<Presentation>,
+    damage_targets: Vec<DamageTarget>,
     tiles: Vec<QualifiedCueTile>,
     source_origin: MovementLocalPosition,
     cause: std::sync::Arc<PresentationCause>,
 }
+#[derive(Debug, Clone)]
+struct DamageTarget {
+    actor: ExactActorRef,
+    position: MovementLocalPosition,
+    sub_ordinal: u16,
+}
+
+impl PreparedPresentation {
+    fn event_capacity(&self) -> usize {
+        self.events.len() + self.damage_targets.len()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
     StaleOwner,
@@ -315,11 +335,17 @@ impl SpellPresentationOwner {
         collect_bindings(profile.spell(), &mut allowed);
         collect_bindings(profile.dependencies(), &mut allowed);
         allowed.extend(monk_bond_impacts(&definition.key).into_iter().flatten());
+        if matches!(
+            definition.key.as_str(),
+            "candidate:spell/shield_bash" | "candidate:spell/shield_slam"
+        ) {
+            allowed.insert(SHIELD_ATTACK_IMPACT);
+        }
         if profile.spell()["execution"]["native_behavior"]["key"] == "companion_haste"
             && profile.spell()["execution"]["native_behavior"]["parameters"]["caster_effect"]
                 == "magic_green"
         {
-            allowed.insert("appearance:effect/magic_green");
+            allowed.insert(SOURCE_MAGIC_GREEN_CUE);
         }
         let acquisition = &profile.spell()["execution"]["native_behavior"];
         if acquisition["key"] == "acquire_summon"
@@ -332,7 +358,13 @@ impl SpellPresentationOwner {
                 allowed.insert("appearance:effect/teleport");
             }
         }
-        self.prepare_qualified_positions(runtime, batch, requests, allowed)
+        self.prepare_qualified_positions(
+            runtime,
+            batch,
+            requests,
+            allowed,
+            matches!(definition.carrier, Carrier::Instant { .. }).then_some(index),
+        )
     }
     pub fn prepare_source_definition(
         &mut self,
@@ -394,7 +426,13 @@ impl SpellPresentationOwner {
                 .ok_or(Error::UnqualifiedSource)?;
             allowed.insert(binding);
         }
-        self.prepare_qualified_positions(runtime, batch, requests, allowed)
+        self.prepare_qualified_positions(
+            runtime,
+            batch,
+            requests,
+            allowed,
+            matches!(definition.carrier, Carrier::Instant { .. }).then_some(index),
+        )
     }
     fn prepare_qualified_positions(
         &mut self,
@@ -402,6 +440,7 @@ impl SpellPresentationOwner {
         batch: &mut OwnerCombatBatch,
         requests: Vec<LocatedCueRequest>,
         allowed: BTreeSet<&str>,
+        spoken_spell: Option<NonZeroU32>,
     ) -> Result<PreparedPresentation, Error> {
         let source_origin = runtime
             .read_actor_position(batch.caster)
@@ -463,6 +502,36 @@ impl SpellPresentationOwner {
         if binding.len() > 131_072 {
             return Err(Error::Capacity);
         }
+        let mut damage_targets = Vec::new();
+        for effect in &batch.effects {
+            if matches!(
+                effect.change,
+                OwnerCombatChange::Damage { .. } | OwnerCombatChange::DamageWithHealing { .. }
+            ) {
+                let position = runtime
+                    .read_actor_position(effect.target)
+                    .map_err(|_| Error::StaleOwner)?
+                    .position();
+                damage_targets.try_reserve(1).map_err(|_| Error::Capacity)?;
+                damage_targets.push(DamageTarget {
+                    actor: effect.target,
+                    position,
+                    sub_ordinal: effect.sub_ordinal,
+                });
+            }
+        }
+        if let Some(spell) =
+            spoken_spell.filter(|_| batch.deferred.is_none() && batch.anchor.is_some())
+        {
+            events.try_reserve(1).map_err(|_| Error::Capacity)?;
+            events.push(Presentation {
+                source_binding: batch.occurrence.id.clone(),
+                cue: Cue::SpellWords(spell),
+                actor: Some(batch.caster),
+                position: source_origin,
+            });
+        }
+        self.reserve_before_draw(runtime, events.len() + damage_targets.len())?;
         batch.binding = binding;
         let cause = std::sync::Arc::new(PresentationCause::Cast {
             caster: batch.caster,
@@ -475,6 +544,7 @@ impl SpellPresentationOwner {
             generation: self.generation,
             batch: batch.clone(),
             events,
+            damage_targets,
             tiles,
             source_origin,
             cause,
@@ -545,8 +615,9 @@ impl SpellPresentationOwner {
         {
             return Err(Error::StaleOwner);
         }
-        if prepared.events.len() > MAX_PRESENTATIONS.saturating_sub(self.pending.len())
-            || prepared.events.len() > self.pending.capacity().saturating_sub(self.pending.len())
+        if prepared.event_capacity() > MAX_PRESENTATIONS.saturating_sub(self.pending.len())
+            || prepared.event_capacity()
+                > self.pending.capacity().saturating_sub(self.pending.len())
         {
             return Err(Error::Capacity);
         }
@@ -564,6 +635,16 @@ impl SpellPresentationOwner {
                 return Err(Error::StaleOwner);
             }
         }
+        for target in &prepared.damage_targets {
+            if runtime
+                .read_actor_position(target.actor)
+                .map_err(|_| Error::StaleOwner)?
+                .position()
+                != target.position
+            {
+                return Err(Error::StaleOwner);
+            }
+        }
         Ok(())
     }
     /// Only after validation in the same uninterrupted owner turn. The receipt
@@ -576,6 +657,7 @@ impl SpellPresentationOwner {
         &mut self,
         prepared: PreparedPresentation,
         receipt: &CombatBatchReceipt,
+        element: DamageElement,
     ) {
         assert_eq!(receipt.caster, prepared.batch.caster);
         assert_eq!(receipt.command, prepared.batch.command);
@@ -587,8 +669,29 @@ impl SpellPresentationOwner {
             .expect("prevalidated original queue hold");
         self.held.remove(index);
         if receipt.applied {
-            assert!(prepared.events.len() <= self.pending.capacity() - self.pending.len());
-            self.install_committed_events(prepared.cause, prepared.events);
+            assert!(prepared.event_capacity() <= self.pending.capacity() - self.pending.len());
+            let damage = prepared.damage_targets.into_iter().filter_map(|target| {
+                let health = receipt
+                    .effects
+                    .iter()
+                    .find(|effect| {
+                        effect.sub_ordinal == target.sub_ordinal && effect.target == target.actor
+                    })?
+                    .health?;
+                Some(Presentation {
+                    source_binding: prepared.batch.occurrence.id.clone(),
+                    cue: Cue::Damage {
+                        value: health.committed_health_loss()?,
+                        element,
+                    },
+                    actor: Some(target.actor),
+                    position: target.position,
+                })
+            });
+            self.install_committed_events(
+                prepared.cause,
+                prepared.events.into_iter().chain(damage),
+            );
         }
     }
     #[allow(
@@ -633,6 +736,8 @@ impl SpellPresentationOwner {
         Ok(delivered)
     }
 }
+pub const SOURCE_MAGIC_GREEN_CUE: &str = "canary.appearance:effect/magic_green";
+
 fn collect_bindings<'a>(value: &'a serde_json::Value, into: &mut BTreeSet<&'a str>) {
     match value {
         serde_json::Value::Object(object) => {
@@ -665,6 +770,7 @@ fn canonical_events(events: &[Presentation]) -> Result<Vec<u8>, Error> {
             Cue::Effect(v) => (1, v),
             Cue::Projectile(v) => (2, v),
             Cue::Sound(v) => (3, v),
+            Cue::SpellWords(_) | Cue::Damage { .. } => return Err(Error::InvalidBatch),
         };
         out.push(kind);
         out.extend_from_slice(&value.to_be_bytes());
@@ -750,7 +856,9 @@ pub fn monk_bond_impact(
     }
 }
 
-fn resolve_monk_bond_cue(alias: &str) -> Option<Cue> {
+pub const SHIELD_ATTACK_IMPACT: &str = "canary.appearance:effect/bash";
+
+fn resolve_source_combat_cue(alias: &str) -> Option<Cue> {
     #[derive(Deserialize)]
     struct Bindings {
         records: Vec<Binding>,
@@ -771,6 +879,7 @@ fn resolve_monk_bond_cue(alias: &str) -> Option<Cue> {
         [TIGER_CLASH, FLURRY, PULSE, SHOCK, TAKEDOWN, THOUSAND_FISTS]
             .into_iter()
             .flatten()
+            .chain([SHIELD_ATTACK_IMPACT])
             .filter_map(|key| {
                 let binding = bindings
                     .records
@@ -811,7 +920,7 @@ pub fn resolve_source_cue(alias: &str) -> Option<Cue> {
         .records
     });
     let Some(record) = records.iter().find(|record| record.alias == alias) else {
-        return resolve_monk_bond_cue(alias);
+        return resolve_source_combat_cue(alias);
     };
     match record.kind.as_str() {
         "effect" => Some(Cue::Effect(record.value)),
@@ -823,3 +932,23 @@ pub fn resolve_source_cue(alias: &str) -> Option<Cue> {
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod tests;
+
+#[cfg(test)]
+#[test]
+fn named_summon_resolves_the_pinned_teleport_cue() -> Result<(), Box<dyn std::error::Error>> {
+    let bindings: serde_json::Value = serde_json::from_slice(include_bytes!(
+        "../../../../../content/presentations/bindings/client-ids.json"
+    ))?;
+    let key = "canary.appearance:effect/teleport";
+    let record = bindings["records"]
+        .as_array()
+        .and_then(|records| records.iter().find(|record| record["key"] == key))
+        .ok_or("pinned teleport binding")?;
+    let id = u16::try_from(record["client_id"].as_u64().ok_or("teleport client ID")?)?;
+    // Summon casts resolve the source alias without the `canary.` binding namespace.
+    assert_eq!(
+        resolve_source_cue("appearance:effect/teleport"),
+        Some(Cue::Effect(id))
+    );
+    Ok(())
+}

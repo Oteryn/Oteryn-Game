@@ -39,8 +39,17 @@ use std::time::Duration;
 #[path = "pvp_live/bundle_fixture.rs"]
 mod bundle_fixture;
 
+#[path = "pvp_live/energy_beam.rs"]
+mod energy_beam;
+
 #[path = "pvp_live/expert_cases.rs"]
 mod expert_cases;
+
+#[path = "pvp_live/melee_presentation.rs"]
+mod melee_presentation;
+
+#[path = "pvp_live/amulet_io.rs"]
+mod amulet_io;
 
 use tokio::io::{AsyncWriteExt, DuplexStream};
 
@@ -128,6 +137,16 @@ async fn command(
     kind: u32,
     payload: &[u8],
 ) -> TestResult<Vec<u8>> {
+    command_observing(client, id, kind, payload, |_| Ok(())).await
+}
+
+async fn command_observing(
+    client: &mut LiveClient,
+    id: u64,
+    kind: u32,
+    payload: &[u8],
+    mut observe: impl FnMut(oteryn_protocol_oteryn::WireEnvelopeView<'_>) -> TestResult,
+) -> TestResult<Vec<u8>> {
     write_frame(&mut client.stream, &test_command(id, kind, payload)).await?;
     loop {
         let frame = client.read_frame().await?;
@@ -135,6 +154,7 @@ async fn command(
         if env.message_type() == MessageType::LivenessProbe {
             ack(client, env.payload()).await?;
         }
+        observe(env)?;
         if env.message_type() == MessageType::CommandResult {
             let result = decode_command_result(env.payload()).map_err(debug)?;
             assert_eq!(result.command_id, id);
@@ -226,6 +246,8 @@ pub(super) async fn wait_for_login_protection_to_expire(
 enum SplashCase {
     LatePayment,
     BusyHolder,
+    ChangeImpactModes,
+    SoulWarPeer,
     FullLedger,
     FullAggression,
 }
@@ -346,13 +368,18 @@ async fn paid_splash(
         modes: attack::FightModes { secure: false, ..attack::FightModes::DEFAULT },
         expert: ExpertMode::RedFist,
     }).await.map_err(debug)?, attack::AttackIntentDisposition::Ok);
+    let creature = if matches!(case, SplashCase::SoulWarPeer) {
+        "oteryn:creature.bony_sea_devil"
+    } else {
+        "oteryn:creature.rat"
+    };
     let rat = {
         let mut runtime = owner.runtime.lock().await;
         runtime.install_companion_policies(content.policies().clone()).map_err(debug)?;
-        let state = runtime.companion_policy("oteryn:creature.rat").map_err(debug)?;
+        let state = runtime.companion_policy(creature).map_err(debug)?;
         let health = u64::try_from(state.maximum_health)?;
         runtime.realize_activation_spawns(vec![(
-            vec![(2, 12, -7)], 60_000, 0, "oteryn:creature.rat".into(), health,
+            vec![(2, 12, -7)], 60_000, 0, creature.into(), health,
         )]).map_err(debug)?;
         let visible = runtime.visible_entities();
         let rat = visible.creatures.first().ok_or("rat")?;
@@ -375,6 +402,45 @@ async fn paid_splash(
     assert_eq!((count(71).await?, count(73).await?), (9, 9), "both shots committed");
     assert_eq!(health(owner, victim).await?, before, "the later payment fenced the pending splash");
     assert!(owner.spell_lane.acquire().await.is_err(), "later shot is parked");
+    if matches!(case, SplashCase::ChangeImpactModes) {
+        match owner.try_spell_lane_permit().await.checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(permit) => drop(permit),
+            crate::durability::CheckoutOutcome::Busy(_) => return Err("spell lane remained busy".into()),
+            crate::durability::CheckoutOutcome::Failed(error) => return Err(debug(error)),
+        }
+        assert_eq!(owner.set_fight_modes(actor, session, attack::FightModes::DEFAULT).await,
+            attack::AttackIntentDisposition::Ok);
+        owner.drain_auto_attacks_at(now).await;
+        assert_eq!(health(owner, victim).await?, before);
+        assert_eq!(protective_charges(h).await?, vec![(1, 2, true); 2]);
+        assert_eq!((count(71).await?, count(73).await?), (9, 9));
+        return Ok(());
+    }
+    if matches!(case, SplashCase::SoulWarPeer) {
+        use crate::foundation::{CommandId, CommandRef};
+        use crate::gameplay_transport::pvp_live::faults::{Point, arm};
+        // Resolving the earlier paid shot invalidates the peer's weapon read.
+        // Refresh only after that recovery leaves the pending splash in place.
+        match owner.try_spell_lane_permit().await.checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(permit) => drop(permit),
+            crate::durability::CheckoutOutcome::Busy(_) => return Err("spell lane remained busy".into()),
+            crate::durability::CheckoutOutcome::Failed(error) => return Err(debug(error)),
+        }
+        assert_eq!(owner.select_attack_target(second_shooter, second_session, 3, Some(rat)).await,
+            attack::AttackIntentDisposition::Ok);
+        let next = now.checked_add(3_000_000).map_err(debug)?;
+        owner.refresh_attack_weapon_at(second_shooter, second_session, next).await;
+        let mut consumed = arm(Point::ImpactHolderBusy);
+        owner.drain_auto_attacks_at(next).await;
+        assert_eq!(consumed.try_recv(), Ok(()), "the previously paid PvP impact retried");
+        assert_eq!(health(owner, victim).await?, before);
+        let lineage = CommandRef::new(second_session, CommandId::new(3).map_err(debug)?);
+        let runtime = owner.runtime.lock().await;
+        assert!(runtime.current_soul_war_player_source(
+            second_shooter, second_session, Some(lineage), next.get(),
+        ).map_err(debug)?.is_some(), "the unrelated Soul War swing published its own source");
+        return Ok(());
+    }
     if matches!(case, SplashCase::BusyHolder) {
         use crate::gameplay_transport::pvp_live::faults::{Point, arm};
         for point in [Point::ImpactHolderBusy, Point::SwingHolderBusy, Point::BeforeCommit] {
@@ -440,6 +506,7 @@ async fn late_commit_keeps_target(
     (actor, session): (crate::foundation::ExactActorRef, GameSessionId),
     target: crate::foundation::ExactActorRef,
     entity: EntityRef,
+    check_runtime_wait: bool,
 ) -> TestResult {
     use crate::gameplay_transport::pvp_live::faults::{Point, arm};
     use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode};
@@ -468,9 +535,39 @@ async fn late_commit_keeps_target(
     assert_eq!(owner.states.attack.lock().await.combat_state(actor, session, at).target,
         Some(entity), "a pending commit must preserve the held target");
 
-    owner.drain_auto_attacks_at(at).await;
+    if check_runtime_wait {
+        let runtime = owner.runtime.lock().await;
+        let parked = arm(Point::RecoveryRuntimeWait);
+        let mut recovery = std::pin::pin!(owner.try_spell_lane_permit());
+        tokio::time::timeout(crate::durability::DB_PASS_DEADLINE, async {
+            tokio::select! {
+                biased;
+                _ = &mut recovery => Err("PvP reconciliation ended before the runtime was released"),
+                parked = parked => parked.map_err(|_| "PvP runtime wait was never reached"),
+            }
+        }).await??;
+        assert!(owner.root.is_ready(), "PvP reconciliation took the holder before it had the runtime");
+        drop(runtime);
+        let recovered = tokio::time::timeout(crate::durability::ROOT_RECOVERY_WINDOW, recovery)
+            .await
+            .map_err(|_| "PvP reconciliation stalled after runtime release")?;
+        let permit = match recovered.checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(permit) => permit,
+            _ => return Err("PvP reconciliation did not settle the parked hit".into()),
+        };
+        drop(permit);
+    } else {
+        owner.drain_auto_attacks_at(at).await;
+    }
     let after = health(owner, target).await?;
     assert!(after < before, "reconciliation installs the original hit");
+    if check_runtime_wait {
+        // Direct recovery installs damage. The attack drain consumes the impact for training.
+        tokio::time::timeout(crate::durability::ROOT_RECOVERY_WINDOW, owner.drain_auto_attacks_at(at))
+            .await
+            .map_err(|_| "PvP attack drain stalled after reconciliation")?;
+        assert_eq!(health(owner, target).await?, after, "the drain must not repeat the hit");
+    }
     {
         let runtime = owner.runtime.lock().await;
         let states = owner.states.spell_states.lock().await;
@@ -615,8 +712,74 @@ async fn protective_charges(h: &Harness) -> TestResult<Vec<(i16, i32, bool)>> {
 
 pub(super) const RETRO_OPEN_CASE: i16 = 24;
 pub(super) const RETRO_HARDCORE_CASE: i16 = 25;
+// Secure mode protects unmarked targets on Open PvP. Retro Hardcore bypasses it.
+pub(super) const CHANGE_IMPACT_MODES: i16 = 29;
+// A retried paid impact leaves an unrelated Soul War source read in place.
+pub(super) const SOUL_WAR_PEER: i16 = 30;
+pub(super) const EXPERT_CONTEXT_RETRY: i16 = 61;
+pub(super) const ENERGY_BEAM_WITHOUT_STANCE: i16 = 62;
+
+async fn selection_with_unrelated_guild_write(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    session: GameSessionId,
+    target: EntityRef,
+) -> TestResult {
+    use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode};
+    use crate::domain::guild::{GuildId, GuildName};
+    use crate::durability::guild::{GuildCommand, GuildFoundRequest, GuildOutcome, GuildResult};
+    use crate::durability::guild_chat_fixture as guild_fixture;
+    use crate::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator;
+
+    let shooter = GameSessionId::decode(&id(SPLASH_SECOND_SESSION)).map_err(debug)?;
+    let fence = current_fence(owner, shooter).await?.item_fence();
+    let guild = GuildId::from_bytes(id(81)).map_err(debug)?;
+    let common = guild_fixture::request(81, guild, fence, GuildCommand::Found)?;
+    let premium = SpellPremiumCoordinator::new(
+        std::sync::Arc::default(), None, None, Some(h.root.clone()),
+    );
+    let found = h.root.commit_guild_found(
+        owner.character,
+        &h.node,
+        fence,
+        GuildFoundRequest {
+            identity: common.identity,
+            command: common.command,
+            guild_id: guild,
+            name: GuildName::parse("Fixture Guard").map_err(debug)?,
+        },
+        &premium,
+    ).await.map_err(debug)?;
+    assert!(matches!(found, GuildOutcome::Committed(receipt) if receipt.result == GuildResult::Ok));
+    assert_eq!(owner.expert_fight_modes(actor, session, 1, ExpertFightModes {
+        modes: attack::FightModes { secure: false, ..attack::FightModes::DEFAULT },
+        expert: ExpertMode::RedFist,
+    }).await.map_err(debug)?, attack::AttackIntentDisposition::Ok);
+    let mut writer = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *writer).await?;
+    let written = sqlx::query("DELETE FROM game_guild_members WHERE character_id=encode($1,'hex')::uuid")
+        .bind(id(SPLASH_SECOND_SHOOTER).as_slice()).execute(&mut *writer).await?;
+    assert_eq!(written.rows_affected(), 1);
+    let result = tokio::time::timeout(
+        Duration::from_secs(5),
+        owner.select_attack_target(actor, session, 2, Some(target)),
+    ).await;
+    writer.rollback().await?;
+    assert_eq!(result?, attack::AttackIntentDisposition::Ok);
+    assert_eq!(owner.observe_actor_combat_state(actor, session).await.ok_or("attacker state")?.target, Some(target));
+    Ok(())
+}
 
 pub(super) fn scenario(mode: i16) -> TestResult {
+    scenario_with_presentation(mode, None)
+}
+
+pub(super) fn melee_presentation(selected: bool) -> TestResult {
+    scenario_with_presentation(6, Some(selected))
+}
+
+fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResult {
     // One mechanic uses one database bootstrap at a time on the owner's shared cluster.
     static CASES: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _case = CASES
@@ -633,9 +796,11 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             18 => Some(SplashCase::BusyHolder),
             20 => Some(SplashCase::FullLedger),
             21 => Some(SplashCase::FullAggression),
+            CHANGE_IMPACT_MODES => Some(SplashCase::ChangeImpactModes),
+            SOUL_WAR_PEER => Some(SplashCase::SoulWarPeer),
             _ => None,
         };
-        if splash.is_some() {
+        if splash.is_some() || matches!(mode, 60 | 127 | 128) {
             admit_splash_shooter(&h).await?;
         }
         let seal = h.recovery.seal_current().map_err(debug)?;
@@ -691,7 +856,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             room.map_revision_digest(),
             (2, if mode == 4 { 0 } else { 11 }, floor),
         );
-        let mut deps = if splash.is_some() {
+        let mut deps = if splash.is_some() || matches!(mode, 60 | 127 | 128) {
             // Two shooters, an unarmoured victim, a rat and spawn admission headroom.
             Dependencies::with_content_and_capacity(
                 cp.clone(),
@@ -702,7 +867,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
         } else {
             Dependencies::with_content(cp.clone(), room.clone(), native.spell_book().clone())?
         };
-        if mode == 13 {
+        if matches!(mode, 13 | 27 | 28) {
             let mut runtime = crate::foundation::ChannelRuntimeV1::from_committed_assignment(
                 world,
                 deps.admitted.channel_id,
@@ -748,8 +913,12 @@ pub(super) fn scenario(mode: i16) -> TestResult {
         owner.admit_progression_session(&mut admitted).await;
         let progression = owner.progression_binding(session).ok_or("progression")?;
         let formula = native.training_formula().ok_or("formula")?;
-        let druid =
-            convert_vocation(formula, &DurableBuildState::default(), "druid").map_err(debug)?;
+        let (vocation, level, experience) = if mode == ENERGY_BEAM_WITHOUT_STANCE {
+            ("sorcerer", 25, 204_800)
+        } else {
+            ("druid", 20, 98_800)
+        };
+        let base_build = convert_vocation(formula, &DurableBuildState::default(), vocation).map_err(debug)?;
         h.root
             .commit_character_build(
                 &authority,
@@ -759,7 +928,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                     occurrence: BuildOccurrence::from_bytes(id(90)).map_err(debug)?,
                     cause: BuildCause::VocationChoice,
                     before: DurableBuildState::default(),
-                    after: druid.clone(),
+                    after: base_build.clone(),
                     pruned_stance: None,
                 },
                 formula,
@@ -767,10 +936,10 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             .await
             .map_err(debug)?;
         let build = if mode == GEARED_OPEN {
-            let mut skills = druid.skills();
+            let mut skills = base_build.skills();
             skills[MeleeSkill::Sword.index()] = (40, 0);
             let trained =
-                DurableBuildState::new(druid.vocation(), druid.magic(), skills).map_err(debug)?;
+                DurableBuildState::new(base_build.vocation(), base_build.magic(), skills).map_err(debug)?;
             h.root
                 .commit_character_build(
                     &authority,
@@ -779,7 +948,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                     BuildChangeRequest {
                         occurrence: BuildOccurrence::from_bytes(id(92)).map_err(debug)?,
                         cause: BuildCause::Training,
-                        before: druid,
+                        before: base_build,
                         after: trained.clone(),
                         pruned_stance: None,
                     },
@@ -789,7 +958,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 .map_err(debug)?;
             trained
         } else {
-            druid
+            base_build
         };
         h.root
             .commit_character_experience(
@@ -798,7 +967,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 current_fence(&owner, session).await?,
                 ExperienceAwardRequest {
                     occurrence: ExperienceRewardOccurrence::from_bytes(id(91)).map_err(debug)?,
-                    amount: oteryn_simulation_determinism::ExactI64::new(98_800),
+                    amount: oteryn_simulation_determinism::ExactI64::new(experience),
                     context: progression.context.clone(),
                     policy_revision: progression.policy_revision.clone(),
                     reward_revision: progression.reward_revision.clone(),
@@ -831,7 +1000,8 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                         actor,
                         session,
                         crate::spell::cast::CharacterCastFacts {
-                            level: 20,
+                            level,
+                            vocation: crate::spell::Vocation::from_key(vocation).ok_or("fixture vocation")?,
                             ..crate::gameplay_transport::actor_spell::tests::FACTS
                         },
                         (0, 0),
@@ -891,7 +1061,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             owner.offered_capabilities(),
             if mode == 9 {
                 &[6, 17, 21][..]
-            } else if mode == 10 {
+            } else if matches!(mode, 10 | EXPERT_CONTEXT_RETRY) {
                 use oteryn_protocol_oteryn::refusal_detail::{
                     CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1,
                 };
@@ -929,15 +1099,23 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 .bind(id(101).as_slice()).execute(&mut *seed).await?;
             seed.commit().await?;
         }
-        if retro || matches!(mode, 14 | 15 | 19) || splash.is_some() {
+        if retro || matches!(mode, 14 | 15 | 19 | 26 | 27 | 28 | 60 | 122..=135) || splash.is_some() {
             wait_for_login_protection_to_expire(&h.pool, session).await?;
+        }
+        if mode == 60 {
+            let result = selection_with_unrelated_guild_write(&h, &owner, actor, session, entity).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            return result;
         }
         if let Some(case) = splash {
             let second_shooter =
                 observer::initialize_peer(&deps, &owner, SPLASH_SECOND_SHOOTER, SPLASH_SECOND_SESSION)
                     .await?;
             let second_session = GameSessionId::decode(&id(SPLASH_SECOND_SESSION)).map_err(debug)?;
-            if mode == 18 {
+            if matches!(case, SplashCase::BusyHolder | SplashCase::ChangeImpactModes) {
                 seed_protective_charges(&h, native).await?;
             }
             paid_splash(
@@ -956,8 +1134,19 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             h.cleanup().await?;
             return Ok(());
         }
-        if mode == 19 {
-            late_commit_keeps_target(&owner, (actor, session), target, entity).await?;
+        if (122..=135).contains(&mode) {
+            seed_protective_charges(&h, native).await?;
+            let result =
+                amulet_io::exercise(mode - 100, &h, &deps, &owner, (actor, session), target, entity)
+                    .await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            return result;
+        }
+        if matches!(mode, 19 | 26) {
+            late_commit_keeps_target(&owner, (actor, session), target, entity, mode == 26).await?;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -983,7 +1172,24 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 oteryn_protocol_oteryn::refusal_detail::CAPABILITY_COMMAND_REFUSAL_DETAIL_V1,
             ));
         }
+        if mode == ENERGY_BEAM_WITHOUT_STANCE {
+            energy_beam::exercise(&owner, native, actor, session).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         let original_health = health(&owner, target).await?;
+        // The driver below shares its task with the attacker's serve loop, whose observations
+        // forbid a holder wait for the whole task: read the victim's fence before both start.
+        let victim_fence = match presentation {
+            Some(_) => Some(
+                current_fence(&owner, target_admitted.game_session_id)
+                    .await?
+                    .item_fence(),
+            ),
+            None => None,
+        };
         let (mut server, client_stream) = tokio::io::duplex(1 << 20);
         let serving = async { serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS).await };
         let driving = async {
@@ -1002,7 +1208,12 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                     break;
                 }
             }
-            if (7..17).contains(&mode) {
+            if mode == EXPERT_CONTEXT_RETRY {
+                expert_cases::context_retry(&mut client, &owner, &h.pool, actor, session).await?;
+                client.stream.shutdown().await?;
+                return Ok(());
+            }
+            if (7..17).contains(&mode) || matches!(mode, 27 | 28) {
                 let domains =
                     oteryn_protocol_oteryn::decode_snapshot_body(&snapshot_body).map_err(debug)?;
                 let expert = domains.iter().find(|d| d.domain_id == 52);
@@ -1032,7 +1243,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                     );
                 }
             }
-            if (7..17).contains(&mode) {
+            if (7..17).contains(&mode) || matches!(mode, 27 | 28) {
                 expert_cases::drive(
                     &mut client,
                     &owner,
@@ -1185,6 +1396,15 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             client
                 .wait_for(wait_for_login_protection_to_expire(&h.pool, session))
                 .await?;
+            if let Some(selected) = presentation {
+                let mut victim = target_admitted;
+                victim.item_fence = victim_fence;
+                melee_presentation::drive(
+                    &mut client, &owner, admitted, victim, &payload, selected,
+                ).await?;
+                client.stream.shutdown().await?;
+                return Ok(());
+            }
             use crate::gameplay_transport::pvp_live::faults::Point;
             melee_fault(&mut client, &owner, 3, &payload, Point::BeforeCommit).await?;
             assert_eq!(health(&owner, target).await?, original_health);
@@ -1286,6 +1506,49 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 attack::decode_attack_intent_result(&result).map_err(debug)?,
                 attack::AttackIntentDisposition::Ok
             );
+            // Creature visuals live in the bundle map facts; a fixture World has no map view
+            // (`bundle_map`), so only a bundle World publishes them.
+            assert_eq!(owner.bundle_map().is_some(), bundle_fixture);
+            // Every committed PvP swing publishes one attributed damage visual,
+            // which the attacker reads as dealt and the struck player as received.
+            client
+                .wait_for(async {
+                    tokio::time::timeout(HELD_ATTACK_RECEIPT_TIMEOUT, async {
+                        loop {
+                            let committed: i64 = sqlx::query_scalar(
+                                "SELECT count(*) FROM game_character_pvp_harm WHERE damage>0",
+                            )
+                            .fetch_one(&h.pool)
+                            .await?;
+                            let published = owner
+                                .observe_creature_visuals(0)
+                                .iter()
+                                .filter(|(_, kind)| {
+                                    matches!(
+                                        kind,
+                                        crate::map::facts::CreatureVisualKind::PlayerSwingDamage {
+                                            attacker,
+                                            target: struck,
+                                            ..
+                                        } if *attacker == actor && *struck == target
+                                    )
+                                })
+                                .count();
+                            let visible = if bundle_fixture { committed } else { 0 };
+                            if committed > 0 && i64::try_from(published) == Ok(visible) {
+                                return Ok::<_, Box<dyn std::error::Error>>(());
+                            }
+                            tokio::time::sleep(READINESS_POLL).await;
+                        }
+                    })
+                    .await
+                    .map_err(|_| "a committed PvP swing has no damage visual")?
+                })
+                .await?;
+            if !bundle_fixture {
+                assert!(owner.observe_creature_visuals(0).is_empty());
+            }
+            eprintln!("PVP SWING VISUALS POSTGRES_CASE_COMPLETED mode={mode}");
             if mode == GEARED_OPEN {
                 assert!(health(&owner, target).await? < original_health);
                 assert_ordinary_locks(&h).await?;
@@ -1488,6 +1751,15 @@ pub(super) fn scenario(mode: i16) -> TestResult {
         let receipt_count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_pvp_harm")
             .fetch_one(&h.pool)
             .await?;
+        if presentation.is_some() {
+            // The presentation run stops after one committed swing; the kill, points and
+            // reload assertions below belong to the lethal mode 6 run.
+            assert!(receipt_count > 0);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if retro {
             assert!(receipt_count > 0);
             let points: Vec<i32> = sqlx::query_scalar("SELECT points_milli FROM game_character_unjustified_points WHERE character_id=encode($1,'hex')::uuid")
@@ -1509,7 +1781,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             assert_eq!(blessings, ["oteryn:blessing.twist_of_fate"]);
         } else if mode == 17 {
             assert!(receipt_count >= 2);
-        } else if matches!(mode, 7 | 11 | 13..=15) {
+        } else if matches!(mode, 7 | 11 | 13..=15 | 27) {
             assert!(receipt_count > 0);
             assert!(health(&owner, target).await? < original_health);
         } else if !matches!(mode, 2 | 6 | GEARED_OPEN) {

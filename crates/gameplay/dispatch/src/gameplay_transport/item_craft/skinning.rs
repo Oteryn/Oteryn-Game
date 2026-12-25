@@ -4,7 +4,9 @@ use super::*;
 use crate::durability::item_craft::{SkinningOutcome, SkinningRequest};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::gameplay_transport::channel_journal::Corpses;
 use crate::gameplay_transport::{detect_parked_command, within_operation};
+use oteryn_gameplay_items::fishing;
 
 #[cfg(test)]
 tokio::task_local! {
@@ -138,6 +140,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             crate::gameplay_transport::CheckoutOutcome::Acquired(inventory) => inventory,
             // The skinning receipt is absent. Let the remaining owners check their receipts.
             crate::gameplay_transport::CheckoutOutcome::Failed(ItemUseError::AuthorityRejected) => {
+                crate::gameplay_transport::operator_event(
+                    "event=skinning_unresolved stage=inventory",
+                );
                 return Ok(None);
             }
             crate::gameplay_transport::CheckoutOutcome::Busy(holder) => {
@@ -169,6 +174,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             });
         let Some(entry) = entry else {
+            if hotkey.is_none() {
+                crate::gameplay_transport::operator_event("event=skinning_unresolved stage=tool");
+            }
             return Ok(None);
         };
         let tool = entry.item.item_instance_id;
@@ -176,7 +184,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(None);
         };
         let rabbit_knife = oteryn_gameplay_items::fishing::rabbit_skinning_knife(tool_id);
-        if !rabbit_knife && tool_id != 5942 {
+        if !rabbit_knife && !matches!(tool_id, 3483 | 5942 | 9306) {
             return Ok(None);
         }
         let corpse = match target {
@@ -198,7 +206,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(Some(ground)) => ground,
-            Ok(None) => return Ok(None),
+            Ok(None) => {
+                crate::gameplay_transport::operator_event("event=skinning_unresolved stage=ground");
+                return Ok(None);
+            }
             Err(error) => match busy(&error) {
                 JamRouteError::Busy(holder) => return Err(JamRouteError::Busy(holder)),
                 JamRouteError::Failed => return Ok(Some(UseOutcome::rejected())),
@@ -209,7 +220,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(None);
         }
         let fresh_rabbit = rabbit_knife && corpse_id == Some(6017);
+        let fishing = corpse_id.is_some_and(|target| fishing::is_fishing_corpse(tool_id, target));
         if !fresh_rabbit
+            && !fishing
             && !corpse_id
                 .and_then(|target| {
                     oteryn_gameplay_items::fishing::corpse_skinning_rule(tool_id, target)
@@ -277,6 +290,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .map(Some)
                 .map_err(|busy| busy.map_or(JamRouteError::Failed, JamRouteError::Busy));
         }
+        // The lane is held: while loot from this corpse is unsaved the command parks and lets go.
+        let skinned = [corpse];
+        let Some(_corpse_write) = self.states.corpse_write(Corpses::These(&skinned)) else {
+            return Err(JamRouteError::Busy(
+                crate::gameplay_transport::HolderBusy::deadline(),
+            ));
+        };
         request.craft.source = tool;
         request.corpse = corpse;
         self.mark_use_receipt(
@@ -301,6 +321,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .map_err(|error| busy(&error))?
             .ok_or(JamRouteError::Failed)?;
+        if result.disposition == UseDisposition::NothingToUse {
+            crate::gameplay_transport::operator_event("event=skinning_unresolved stage=commit");
+        }
         Ok(Some(self.finish_skinning(permit, fence, result).await))
     }
 

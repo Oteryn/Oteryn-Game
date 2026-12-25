@@ -1,5 +1,5 @@
 //! Kesar's final siege report, Crystal 201189f data-global/npc/kesar_the_younger_day.lua:157,241-255.
-//! Earlier siege progression belongs to the quest's existing producer.
+//! Siege dialogue preserves the existing source mission and clock tracks.
 use super::{QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTransition};
 
 pub const NPC: &str = "oteryn:npc.kesar_the_younger_day";
@@ -8,6 +8,16 @@ pub const MISSION: &str =
     "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission";
 pub const DOOR: &str =
     "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/augustin_door";
+pub const START: &str = "oteryn:quest-transition/hero-of-bounac/request-siege";
+pub const PLAN: &str = "oteryn:quest-transition/hero-of-bounac/accept-plan";
+pub const ESCORT: &str = "oteryn:quest-transition/hero-of-bounac/accept-escort";
+pub const TIMER: &str =
+    "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_siege_timer";
+pub const FALCON: &str =
+    "oteryn:quest-progress/crystalserver/quest/u11_80/the_secret_library/falcon_bastion/access";
+pub const COBRA: &str = "oteryn:quest-progress/quest/u12_20/grave_danger/cobra_bastion/access";
+pub const COBRA_SOURCE: &str =
+    "oteryn:quest-progress/crystalserver/quest/u12_20/grave_danger/cobra_bastion/access";
 pub const COMPLETE: &str = "oteryn:quest-transition/hero-of-bounac/final-report";
 pub const ACHIEVEMENT: &str = "oteryn:achievement/lionheart";
 
@@ -49,8 +59,37 @@ pub(super) fn transition() -> QuestTransition {
     }
 }
 
+pub(super) fn siege_transitions() -> [QuestTransition; 3] {
+    [(START, 0, 1), (PLAN, 1, 2), (ESCORT, 3, 4)].map(|(key, from, to)| {
+        let mut effects = vec![QuestEffect {
+            track: MISSION.into(),
+            from: QuestComparison::Eq(from),
+            effect: QuestEffectKind::Set(to),
+        }];
+        if key != ESCORT {
+            effects.push(QuestEffect {
+                track: TIMER.into(),
+                from: if key == PLAN {
+                    QuestComparison::ElapsedAtLeast(600)
+                } else {
+                    QuestComparison::Any
+                },
+                effect: QuestEffectKind::SetNow,
+            });
+        }
+        QuestTransition {
+            world_change: None,
+            key: key.into(),
+            quest: QUEST.into(),
+            effects,
+            completes: false,
+            experience: None,
+        }
+    })
+}
+
 pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
-    for key in [MISSION, DOOR] {
+    for key in [MISSION, DOOR, TIMER] {
         if catalogue
             .track(key)
             .is_none_or(|track| track.quest != QUEST)
@@ -59,6 +98,7 @@ pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalog
         }
     }
     let mut transitions: Vec<_> = catalogue.transitions.values().cloned().collect();
+    transitions.extend(siege_transitions());
     transitions.push(transition());
     QuestStateCatalogue::new(
         catalogue.content_revision,

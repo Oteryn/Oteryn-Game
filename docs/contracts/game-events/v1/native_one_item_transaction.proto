@@ -480,10 +480,14 @@ message OneItemNpcPurchaseV1 {
 }
 
 // Shrine apply or clear, combined with its item-only fee in one transaction.
+// One consumed stack of a material. A record before migration 5227 has at most one stack of
+// each source kind and no source parent.
 message OneItemImbuementMaterialV1 {
   OneItemStateV1 before = 1;
   OneItemStateV1 after = 2;
-  uint64 placement_ordinal = 3;
+  uint64 placement_ordinal = 3; // in the backpack, or in source_parent_item_instance_id
+  // The bag inside the main backpack that held the stack. Absent for a direct backpack entry.
+  optional bytes source_parent_item_instance_id = 4;
 }
 message OneItemImbuementV1 {
   bytes occurrence = 1;
@@ -495,7 +499,7 @@ message OneItemImbuementV1 {
   string imbuement_key = 7;
   string imbuement_revision = 8;
   uint32 tier = 9;
-  repeated OneItemImbuementMaterialV1 materials = 10;
+  repeated OneItemImbuementMaterialV1 materials = 10; // 1..18 stacks of at most 3 source kinds
 }
 
 // One BURN line: a live coin stack in a direct entry of the main backpack.
@@ -638,6 +642,9 @@ message OneItemNpcTradeLineV1 {
   OneItemStateV1 after = 3;
   uint64 placement_ordinal = 4; // the entry before a BURN, the new entry of a MINT; non-zero
   optional uint32 source_equipment_slot = 5; // same-transaction slot burn on inclusive SELL_ALL
+  // The bag inside the main backpack that held the item of a SELL item BURN; placement_ordinal
+  // is then an entry of that bag. Absent for a direct backpack entry and for every other line.
+  optional bytes source_parent_item_instance_id = 6;
 }
 
 // NPC trade transaction (NPC-TRADE-1). BUY lines: 1..20 coin BURNs in the fee
@@ -647,7 +654,7 @@ message OneItemNpcTradeLineV1 {
 // positive) and the item MINT last. SELL lines: one item BURN of a non-coin
 // item, then the proceeds as crystal, platinum and gold, each only when
 // positive, at most 100 crystal. MINT entries are consecutive after every BURN
-// entry. A BUY whose carried coins are worth less than the total pays the rest
+// entry of the backpack. A BUY whose carried coins are worth less than the total pays the rest
 // from the buyer's (Account, World) bank balance (BANK-FEE-0 §4.3/§5): it then
 // carries bank_debit, every coin BURN is whole, there is no change MINT and
 // burned_gold_units + bank_debit.debit_gold_units = total_gold_units.
@@ -675,9 +682,10 @@ message OneItemNpcTradeV1 {
   uint64 runtime_scope_ownership_generation = 6; // non-zero
   bytes backpack_item_instance_id = 7;           // parent of direct lines and the Shopping Bag
   uint32 quantity = 8;                           // 1..100 units of the item (sell_all: 1..2,000)
-  uint64 unit_price = 9;                         // 0..total bound (0: NPC-0 §5.3/§5.4)
-  uint64 total_gold_units = 10; // unit_price x quantity plus 20 for a Shopping Bag; BUY <= 20,000,000 + 999,999,999,999
-                                // (BANK-FEE-0 §5), SELL <= 1,009,999
+  uint64 unit_price = 9; // units of the settlement denomination (0: NPC-0 §5.3/§5.4)
+  uint64 total_gold_units = 10; // zero for item-priced trades
+                                // Gold-priced: unit_price x quantity plus Shopping Bag fees.
+                                // BUY <= 20,000,000 + 999,999,999,999 (BANK-FEE-0 §5), SELL <= 1,009,999.
   uint64 burned_gold_units = 11; // BUY: worth of the burned coins; SELL: 0
   uint64 minted_gold_units = 12; // BUY: the change; SELL: total_gold_units
   repeated OneItemNpcTradeLineV1 lines = 13; // BUY 1..23, SELL 1..4 (price 0: the item line only)
@@ -685,9 +693,10 @@ message OneItemNpcTradeV1 {
   // (DUR03-RL-03-NPC-TRADE-BUY). BUY only, and only under the
   // (2, DUR03_ONE_ITEM_DURABLE_AUDIT_RETENTION_V2) tuple; absent otherwise.
   optional OneItemFeeBankDebitV1 bank_debit = 14;
-  // NPC-TRADE-SELLALL-1: a SELL of every carried stack of the offer item.
+  // NPC-TRADE-SELLALL-1: a SELL of the first 20 carried stacks of the offer item.
   // The item BURN entries (1..20) are whole, of one definition revision and in
-  // descending placement_ordinal (display) order; their units sum to quantity;
+  // descending placement_ordinal (display) order inside each source container;
+  // their units sum to quantity;
   // the cause names the first. SELL only; lines 1..23.
   bool sell_all = 15;
   optional OneItemHirelingPackageV1 hireling_package = 16;
@@ -700,12 +709,15 @@ message OneItemNpcTradeV1 {
   // from transaction_id and their zero-based bag index.
   optional bytes shopping_bag = 21;
   bool include_equipped = 22; // SELL_ALL explicitly included eligible equipment
+  // The exact item denomination supplies unit_price x quantity on the BUY burn
+  // or SELL mint leg. An item-priced trade carries no coin lines or bank debit.
+  OneItemTypedDefinitionRevisionV1 item_currency = 23;
 }
 
 // Closed ItemUseCause (decision ITEM-USE-0 §4.2): the variant and the using
 // command's CommandRef, which is the cause's identity.
 message OneItemUseCauseV1 {
-  uint32 kind = 1; // 1 Food, 2 Potion, 3 PickRefine (one-unit output), 4 RottenEssence, 5 SoulWarSourceUse (Sorrow/MortalEssence/CleansedSanity), 328 MountTaming (burn), 470 HirelingLamp, 471 HirelingFood (burn), 3358 PromotionScroll (Channel carried-item burn)
+  uint32 kind = 1; // 1 Food, 2 Potion, 3 PickRefine (one-unit output), 4 RottenEssence, 5 SoulWarSourceUse (Sorrow/MortalEssence/CleansedSanity), 328 MountTaming (burn), 470 HirelingLamp, 471 HirelingFood (burn), 3358 PromotionScroll (Channel carried-item burn), 5265 RuneCharge (Channel carried-item burn)
   string content_revision = 6;
   string ruleset_revision = 7;
   string sim_revision = 8;
@@ -722,13 +734,15 @@ message OneItemUseFlaskV1 {
 }
 
 // One item use: exactly one unit of `source_before` leaves (quantity - 1 and
-// the identity kept, or RETIRED at quantity 0) from its container entry. A
+// the identity kept, or RETIRED at quantity 0) from its carried custody. A
 // potion with an empty flask adds `flask` (the TRANSFORM output); `flask_missing`
 // records a flask the character had no room for (burn shape, PARITY_PENDING
 // until ITEM-MOVE-2b); `flask` and `flask_missing` are never both set, and
 // neither is set for Food. Touches 1 ItemInstance (2 with `flask`). E12 HirelingLamp
-// may consume its one physical item directly from native character Inbox custody;
-// exactly one of source_entry and source_inbox_ordinal identifies the real source.
+// may consume its one physical item directly from native character Inbox custody.
+// Food and potions may consume one unit directly from native character equipment.
+// Exactly one of source_entry, source_inbox_ordinal and source_equipment_slot
+// identifies the real source.
 message OneItemUseV1 {
   OneItemStateV1 source_before = 1; // LIVE, quantity >= 1
   OneItemStateV1 source_after = 2;  // same identity, World and definition
@@ -745,6 +759,7 @@ message OneItemUseV1 {
   optional uint64 source_inbox_ordinal = 13; // positive; HirelingLamp cause 470 only
   optional string house_key = 14; // required470, optional471; world_id + key name the House; channel_id is origin provenance
   optional bytes instance_id = 15; // SRX-3 source essence cause4; exactly16-byte UUIDv7; channel_id empty and house_key absent
+  optional uint32 source_equipment_slot = 16; // native equipment slot 1..8 or 10; food and potion only
 }
 
 // D1230 closed material-free ForgeCause::DustLimit. Exactly one Character dust debit
@@ -828,7 +843,7 @@ message OneItemPlayerDeathItemV1 {
   bytes character_id = 5;
   uint32 source_slot = 6;
   OneItemContainerEntryV1 source_entry = 7;
-  OneItemGroundV1 ground = 8; // drop only; exactly the persisted death cell
+  OneItemGroundV1 ground = 8; // historical loose drop only
   string typed_sink = 9; // amulet only
   string content_revision = 10;
   string ruleset_revision = 11;
@@ -838,6 +853,9 @@ message OneItemPlayerDeathItemV1 {
   uint64 lease_generation = 15;
   // Present exactly for Instance death drops/burns; absent for unchanged Channel events.
   OneItemPlayerDeathInstanceV1 instance_scope = 16;
+  OneItemContainerEntryV1 corpse = 17; // new drop destination
+  optional bytes drop_channel_id = 18; // Channel for a corpse-child drop
+  OneItemStateV1 replacement_bag = 19; // fresh empty bag when the original main slot item is lost
 }
 
 // A burn has no Ground line, so its Instance source still needs the exact scope.

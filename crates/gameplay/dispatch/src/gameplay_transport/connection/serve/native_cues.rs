@@ -39,7 +39,12 @@ pub(super) fn observation_snapshots(
                 rtt_ms: None,
                 entries: Vec::new(),
             })
-            .map_err(|_| ServeEnd::Disconnected)?,
+            .map_err(|error| {
+                command::disconnected(
+                    "native_cues.observation_snapshots.encode_snapshot",
+                    format_args!("{error:?}"),
+                )
+            })?,
         });
     }
     Ok(())
@@ -64,16 +69,23 @@ pub(super) async fn snapshot_observations<A: FreshAdmissionAuthority>(
         let native = authority
             .native_current_actor_map_cue_frame(actor, admitted.game_session_id)
             .await
-            .ok_or(ServeEnd::Disconnected)?;
+            .ok_or_else(|| {
+                command::disconnected("native_cues.snapshot_observations.map_cues", "none")
+            })?;
         let row = domains
             .iter_mut()
             .find(|row| {
                 row.domain_id
                     == oteryn_protocol_oteryn::presentation::STATE_DOMAIN_WORLD_PRESENTATION
             })
-            .ok_or(ServeEnd::Disconnected)?;
+            .ok_or_else(|| {
+                command::disconnected("native_cues.snapshot_observations.domain", "none")
+            })?;
         if !row.payload.is_empty() || !matches!(row.snapshot_type, 1 | 2) {
-            return Err(ServeEnd::Disconnected);
+            return Err(command::disconnected(
+                "native_cues.snapshot_observations.domain_shape",
+                "invalid",
+            ));
         }
         row.snapshot_type = if native {
             oteryn_protocol_oteryn::native_map_cues::SNAPSHOT_TYPE_NATIVE_MAP_CUE_BASIS_V1
@@ -140,17 +152,26 @@ pub(super) async fn refresh_house_effects<S: AsyncWrite + Unpin, A: FreshAdmissi
         } else {
             wire::encode_presentation_batch(&events)
         }
-        .map_err(|_| ServeEnd::Disconnected)?;
+        .map_err(|error| {
+            command::disconnected(
+                "native_cues.refresh_house_effects.encode_batch",
+                format_args!("{error:?}"),
+            )
+        })?;
         let revision = admitted
             .continuity
             .presentation_revision
             .checked_add(1)
-            .ok_or(ServeEnd::Disconnected)?;
+            .ok_or_else(|| {
+                command::disconnected("native_cues.refresh_house_effects.revision", "none")
+            })?;
         let sequence = admitted
             .continuity
             .server_sequence
             .checked_add(1)
-            .ok_or(ServeEnd::Disconnected)?;
+            .ok_or_else(|| {
+                command::disconnected("native_cues.refresh_house_effects.sequence", "none")
+            })?;
         let frame = encode_state_delta(
             admitted.continuity.connection_generation,
             sequence,
@@ -164,10 +185,18 @@ pub(super) async fn refresh_house_effects<S: AsyncWrite + Unpin, A: FreshAdmissi
             },
             &payload,
         )
-        .map_err(|_| ServeEnd::Disconnected)?;
-        write_frame(stream, &frame)
-            .await
-            .map_err(|_| ServeEnd::Disconnected)?;
+        .map_err(|error| {
+            command::disconnected(
+                "native_cues.refresh_house_effects.encode_delta",
+                format_args!("{error:?}"),
+            )
+        })?;
+        write_frame(stream, &frame).await.map_err(|error| {
+            command::disconnected(
+                "native_cues.refresh_house_effects.write_delta",
+                format_args!("{:?}", error.kind()),
+            )
+        })?;
         admitted.continuity.server_sequence = sequence;
         admitted.continuity.presentation_revision = revision;
     }
@@ -258,6 +287,7 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
     authority: &A,
     session: &mut ServeState,
 ) -> Result<(), ServeEnd> {
+    use crate::map::facts::CreatureVisualKind;
     use oteryn_protocol_oteryn::presentation as wire;
     let selected = session
         .selected_capabilities
@@ -284,11 +314,20 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
             .map_or(0, |entry| entry.0);
         return Ok(());
     }
-    let visuals = if selected {
+    let mut visuals = if selected {
         authority.observe_creature_visuals(session.creature_visual_revision)
     } else {
         Vec::new()
     };
+    let visual_cursor = visuals.last().map(|entry| entry.0);
+    visuals.retain(|(_, kind)| match kind {
+        CreatureVisualKind::MeleeDamage { target, .. } => *target == session.actor,
+        // A PvP swing also shows the struck player what they received.
+        CreatureVisualKind::PlayerSwingDamage {
+            attacker, target, ..
+        } => *attacker == session.actor || *target == session.actor,
+        _ => true,
+    });
     let effects = if selected {
         authority
             .observe_current_actor_movement_effects(
@@ -306,6 +345,9 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
         Vec::new()
     };
     if effects.is_empty() && visuals.is_empty() && speech.is_empty() {
+        if let Some(cursor) = visual_cursor {
+            session.creature_visual_revision = cursor;
+        }
         return Ok(());
     }
     let Some(native_floor) = authority
@@ -336,24 +378,68 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
     };
 
     let effect_cursor = effects.last().map(|entry| entry.0);
-    let visual_cursor = visuals.last().map(|entry| entry.0);
     {
+        // ValueText field 7 is emitted only to a session that selected it.
+        let perfect_shot_selected = session.selected_capabilities.contains(
+            oteryn_protocol_oteryn::presentation::CAPABILITY_PERFECT_SHOT_PRESENTATION_V1,
+        );
+        let damage_text = |position: crate::map::overlay::TilePos,
+                           attacker,
+                           target,
+                           kind,
+                           value,
+                           element,
+                           perfect_shot: bool| {
+            if !super::outbound::movement_effect_visible(observer, position) {
+                return None;
+            }
+            let entity_ref =
+                |actor: ExactActorRef| oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
+                    identity: actor.placement_identity(),
+                    generation: actor.actor_local_generation(),
+                };
+            let live_attacker = entity_ref(attacker);
+            let attacker = (attacker == session.actor
+                || channel.entities.iter().any(|entry| {
+                    entry.identity == live_attacker.identity
+                        && entry.generation == live_attacker.generation
+                }))
+            .then_some(live_attacker);
+            Some(wire::PresentationEvent {
+                decision_ordinal: 1,
+                emission_ordinal: 1,
+                kind: wire::PresentationEventKind::ValueText {
+                    kind,
+                    position: oteryn_protocol_oteryn::world_spatial::ActorPosition {
+                        x: i32::from(position.x),
+                        y: i32::from(position.y),
+                        floor: cue_floor(position.floor)?,
+                    },
+                    target: entity_ref(target),
+                    attacker,
+                    primary: wire::PresentationValue {
+                        value,
+                        color:
+                            crate::gameplay_transport::spell_presentation_publisher::damage_color(
+                                element,
+                            ),
+                    },
+                    secondary: None,
+                    perfect_shot: perfect_shot && perfect_shot_selected,
+                },
+            })
+        };
         let mut pending: Vec<_> = effects
             .into_iter()
             .map(|(seq, position, effect)| {
-                (
-                    seq,
-                    crate::map::facts::CreatureVisualKind::Effect { position, effect },
-                    false,
-                )
+                (seq, CreatureVisualKind::Effect { position, effect }, false)
             })
             .collect();
-        pending.extend(visuals.into_iter().map(|(seq, kind)| (seq, kind, true)));
+        pending.extend(visuals.iter().map(|&(seq, kind)| (seq, kind, true)));
         pending.sort_by_key(|entry| entry.0);
         let events: Vec<_> = pending
             .into_iter()
             .filter_map(|(_, kind, creature)| {
-                use crate::map::facts::CreatureVisualKind;
                 let source = if creature {
                     wire::PresentationSource::Creatures
                 } else {
@@ -396,6 +482,40 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                             },
                         })
                     }
+                    CreatureVisualKind::MeleeDamage {
+                        position,
+                        attacker,
+                        target,
+                        damage,
+                    } if damage.applied > 0 => damage_text(
+                        position,
+                        attacker,
+                        target,
+                        wire::PresentationValueKind::DamageReceived,
+                        u64::from(damage.applied),
+                        oteryn_protocol_oteryn::damage_element::DamageElement::Physical,
+                        false,
+                    ),
+                    CreatureVisualKind::PlayerSwingDamage {
+                        position,
+                        attacker,
+                        target,
+                        applied,
+                        element,
+                        perfect_shot,
+                    } => damage_text(
+                        position,
+                        attacker,
+                        target,
+                        if attacker == session.actor {
+                            wire::PresentationValueKind::DamageDealt
+                        } else {
+                            wire::PresentationValueKind::DamageReceived
+                        },
+                        applied.get(),
+                        element,
+                        perfect_shot,
+                    ),
                     _ => None,
                 }
             })
@@ -416,17 +536,22 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
             } else {
                 wire::encode_presentation_batch(&events)
             }
-            .map_err(|_| ServeEnd::Disconnected)?;
+            .map_err(|error| {
+                command::disconnected(
+                    "native_cues.refresh.encode_batch",
+                    format_args!("{error:?}"),
+                )
+            })?;
             let revision = session
                 .admitted
                 .continuity
                 .presentation_revision
                 .checked_add(1)
-                .ok_or(ServeEnd::Disconnected)?;
+                .ok_or_else(|| command::disconnected("native_cues.refresh.revision", "none"))?;
             let sequence = session
                 .sequence
                 .checked_add(1)
-                .ok_or(ServeEnd::Disconnected)?;
+                .ok_or_else(|| command::disconnected("native_cues.refresh.sequence", "none"))?;
             let frame = encode_state_delta(
                 session.generation,
                 sequence,
@@ -440,10 +565,18 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                 },
                 &payload,
             )
-            .map_err(|_| ServeEnd::Disconnected)?;
-            write_frame(stream, &frame)
-                .await
-                .map_err(|_| ServeEnd::Disconnected)?;
+            .map_err(|error| {
+                command::disconnected(
+                    "native_cues.refresh.encode_delta",
+                    format_args!("{error:?}"),
+                )
+            })?;
+            write_frame(stream, &frame).await.map_err(|error| {
+                command::disconnected(
+                    "native_cues.refresh.write_delta",
+                    format_args!("{:?}", error.kind()),
+                )
+            })?;
             session.sequence = sequence;
             session.admitted.continuity.server_sequence = sequence;
             session.admitted.continuity.presentation_revision = revision;
@@ -454,6 +587,7 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
         if let Some(cursor) = visual_cursor {
             session.creature_visual_revision = cursor;
         }
+        log_melee_hits(&visuals, session.sequence);
     }
     for (cursor, speech) in speech.into_iter().take(EGRESS_MAX_LINES) {
         let monster_mode = session
@@ -464,25 +598,31 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                 oteryn_protocol_oteryn::native_map_cues::encode_native_map_chat_line(&line)
                     .ok()
                     .and_then(|payload| {
-                        chat_delta(session.generation, session.sequence,
-                        session.admitted.continuity.chat_revision,
-                        oteryn_protocol_oteryn::native_map_cues::DELTA_TYPE_NATIVE_MAP_CHAT_LINE_V1,
-                        &payload)
+                        chat_delta(
+                            session.generation,
+                            session.sequence,
+                            session.admitted.continuity.chat_revision,
+                            oteryn_protocol_oteryn::native_map_cues::DELTA_TYPE_NATIVE_MAP_CHAT_LINE_V1,
+                            &payload,
+                        )
                     })
             } else {
-                chat_line_delta(
-                    session.generation,
-                    session.sequence,
-                    session.admitted.continuity.chat_revision,
-                    &line,
-                )
+                encode_chat_line(&line)
+                    .ok()
+                    .and_then(|payload| super::refresh::line_delta(session, payload).ok())
             };
             let Some((sequence, frame, revision)) = encoded else {
-                return Err(ServeEnd::Disconnected);
+                return Err(command::disconnected(
+                    "native_cues.refresh.actor_delta",
+                    "none",
+                ));
             };
-            write_frame(stream, &frame)
-                .await
-                .map_err(|_| ServeEnd::Disconnected)?;
+            write_frame(stream, &frame).await.map_err(|error| {
+                command::disconnected(
+                    "native_cues.refresh.write_actor_delta",
+                    format_args!("{:?}", error.kind()),
+                )
+            })?;
             session.sequence = sequence;
             session.admitted.continuity.server_sequence = sequence;
             session.admitted.continuity.chat_revision = revision;
@@ -490,6 +630,41 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
         session.movement_speech_revision = cursor;
     }
     Ok(())
+}
+
+fn log_melee_hits(visuals: &[(u64, crate::map::facts::CreatureVisualKind)], server_sequence: u64) {
+    use crate::gameplay_transport::format_connection_trace;
+    use crate::map::facts::CreatureVisualKind;
+
+    let trace = super::super::diagnostic_connection_trace().map(format_connection_trace);
+    for &(visual_sequence, kind) in visuals {
+        let CreatureVisualKind::MeleeDamage {
+            attacker, damage, ..
+        } = kind
+        else {
+            continue;
+        };
+        let identity = format_connection_trace(attacker.placement_identity());
+        let detail = format!(
+            "monster_melee_hit attacker={identity} attacker_generation={} server_sequence={server_sequence} visual_sequence={visual_sequence} target_vitals_revision={} requested={} block_reduction={} armor_reduction={} applied={}",
+            attacker.actor_local_generation(),
+            damage.vitals_revision,
+            damage.requested,
+            damage.block_reduction,
+            damage.armor_reduction,
+            damage.applied,
+        );
+        let mut line = oteryn_error_codes::Line::new(
+            oteryn_error_codes::Level::Warn,
+            "gameplay_transport",
+            "transport_diagnostic",
+        )
+        .detail(&detail);
+        if let Some(trace) = trace.as_deref() {
+            line = line.trace(trace);
+        }
+        oteryn_error_codes::emit("oteryn-game-server", &line);
+    }
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

@@ -9,6 +9,12 @@ use oteryn_session::{
     ActorPosition, ActorVitals, EntityDetail, EntityKind, EntityRef, StepDirection,
     WorldSpatialEntity,
 };
+#[path = "tests/battle_rune_wire.rs"]
+mod battle_rune_wire;
+
+#[path = "tests/battle_clicks.rs"]
+mod battle_clicks;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn row(generation: u64) -> WorldSpatialEntity {
@@ -614,23 +620,40 @@ fn battle_rune_crosshair_activates_rows_while_combat_pending() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn battle_rune_crosshair_sends_monster_use_with_on_wire() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            for keyboard in [false, true] {
+                battle_rune_crosshair(keyboard, RuneActivation::MonsterWire)
+                    .map_err(|error| error.to_string())?;
+            }
+            Ok::<_, String>(())
+        })?
+        .join()
+        .map_err(|_| "Battle List wire test panicked")?
+        .map_err(Into::into)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RuneActivation {
     Ready,
     RepeatBeforeReply,
     CombatPending,
+    MonsterWire,
 }
 
 fn battle_rune_crosshair(keyboard: bool, scenario: RuneActivation) -> TestResult {
     use bevy::input::keyboard::{Key, KeyboardInput};
     use bevy::input_focus::{FocusCause, FocusedInput, InputFocus};
-    use oteryn_client_runtime::world_interaction::{Action, Command, Target};
+    use oteryn_client_runtime::world_interaction::{Action, Command, Selection, Target};
     use oteryn_client_ui::world_interaction::menu::Menu;
     use oteryn_session::{CharacterInventory, ItemEntry};
 
     let (mut app, mut commands, outbox) = app()?;
     let mut target = row(7);
-    if keyboard {
+    if keyboard && scenario != RuneActivation::MonsterWire {
         target.kind = EntityKind::Player;
     }
     outbox.bevy_hud_fixture(&[target], None);
@@ -702,10 +725,26 @@ fn battle_rune_crosshair(keyboard: bool, scenario: RuneActivation) -> TestResult
         primary_battle_click(&mut app, entity);
     }
 
+    if scenario == RuneActivation::MonsterWire {
+        let PlayCommand::WorldContext(command) = commands.try_recv()? else {
+            return Err("armed Battle List row did not queue a world interaction".into());
+        };
+        assert!(commands.try_recv().is_err(), "no additional attack command");
+        return tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(battle_rune_wire::assert_battle_rune_wire(
+                &command, rune, target,
+            ));
+    }
+
     let expected = Command {
         action: Action::UseOn(rune.handle),
         target: Target::Creature(target.entity),
-        selection: None,
+        selection: Some(Selection {
+            position: target.position,
+            binding: None,
+        }),
     };
     assert!(
         matches!(commands.try_recv()?, PlayCommand::WorldContext(command) if command == expected),

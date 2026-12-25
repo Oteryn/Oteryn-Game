@@ -139,16 +139,45 @@ pub(super) async fn final_hit(
         sqlx::query_as("SELECT eligible,item_count FROM game_boss_reward_contributors")
             .fetch_one(&h.pool)
             .await?;
+    let rewards: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT definition_production_key,quantity FROM game_boss_reward_items ORDER BY item_ordinal",
+    )
+    .fetch_all(&h.pool)
+    .await?;
     assert_eq!(
         contributor,
-        (true, 0),
-        "source Primal loot is empty; eligibility must not invent a material reward"
+        (true, i32::try_from(rewards.len())?),
+        "the contributor counts exactly the settled rewards"
     );
-    assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_boss_reward_items")
-            .fetch_one(&h.pool)
-            .await?,
-        0
+    // The source Primal table is empty. An Archfoe still rolls the gem atelier drop per death
+    // (9% per regular gem, at most two; 3% for one greater gem), so only those gems may appear.
+    const REGULAR: [&str; 5] = [
+        "oteryn:item.tibia.i44603",
+        "oteryn:item.tibia.i44606",
+        "oteryn:item.tibia.i44609",
+        "oteryn:item.tibia.i44612",
+        "oteryn:item.tibia.i49372",
+    ];
+    const GREATER: [&str; 5] = [
+        "oteryn:item.tibia.i44604",
+        "oteryn:item.tibia.i44607",
+        "oteryn:item.tibia.i44610",
+        "oteryn:item.tibia.i44613",
+        "oteryn:item.tibia.i49373",
+    ];
+    let quantity = |keys: &[&str]| -> i64 {
+        rewards
+            .iter()
+            .filter(|(key, _)| keys.contains(&key.as_str()))
+            .map(|(_, quantity)| quantity)
+            .sum()
+    };
+    let (regular, greater) = (quantity(&REGULAR), quantity(&GREATER));
+    assert!(
+        regular <= 2
+            && greater <= 1
+            && regular + greater == rewards.iter().map(|(_, quantity)| quantity).sum::<i64>(),
+        "source Primal loot is empty; only the Archfoe gem roll may reward: {rewards:?}"
     );
     let count:i64=sqlx::query_scalar("SELECT count(*) FROM game_item_mint_receipts r JOIN game_item_ground_locations g USING(item_instance_id) WHERE r.loot_purpose_key='CORPSE_MATERIALIZATION' AND g.scope_kind=2 AND g.channel_id IS NULL AND g.instance_id=encode($1,'hex')::uuid").bind(instance_id.as_slice()).fetch_one(&h.pool).await?;
     assert_eq!(

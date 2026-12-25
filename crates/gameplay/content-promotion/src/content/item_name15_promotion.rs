@@ -11,7 +11,7 @@ pub const ITEM_NAME15_PACKET: &[u8] = include_bytes!(
     "../../../../../docs/agents/evidence/OTV2-20261002-item-name15-promotion-v1.json"
 );
 pub const ITEM_NAME15_PACKET_SHA256: &str =
-    "7f1bbb1d66a6c66f9c8dce0195005c5a2455980224b10706bba36d6d1eefd767";
+    "b7aeeeb4fb8f759565a4aa8c11ff383661fdcc5c492dafd68d2d0499a098ae14";
 const IDS: [u32; 15] = [
     23577, 23583, 23589, 23596, 23605, 23609, 23619, 23624, 23638, 23641, 23644, 23656, 23659,
     23662, 23665,

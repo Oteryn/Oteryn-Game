@@ -315,7 +315,14 @@ Any output is a P0 for the PR that merged second.
 
 1. Confirm the run belongs to the current head (`head_sha` of the check run).
    A red result from an older head says nothing about the current one.
-2. Open the leaf job log. A PostgreSQL partition prints the failing test near
+2. Open the leaf job log. The independent checks of the `item-authoring`,
+   `governance` and `rust_policy` jobs run on after an earlier one failed
+   (`if: !cancelled()` and their setup step succeeded), and Strict Clippy
+   lints every crate (`--keep-going`) before it fails, so one run lists every
+   failure: read every red step, not only the first. A step that a failed
+   setup skipped proves nothing. The routing-contract job and the repository
+   tool test loop keep their pinned form and still stop at their first error.
+   A PostgreSQL partition prints the failing test near
    `FAIL` / `panicked at` / `TIMEOUT`; the log tail is usually only cluster
    shutdown, so search the whole log, not the last lines.
 3. Ask whether `main` has the same failure (latest post-merge run on `main`).
@@ -357,6 +364,12 @@ git merge --no-edit origin/main
 cargo fmt --all
 python3 tools/content-migration/regenerate_content.py --resolve   # = tools/merge-driver/regen.sh
 ```
+
+- Pick the smallest regeneration the conflict needs (owner 2026-12-14). A
+  conflict only in world pins (`content/world/pins/*`) needs only
+  `cargo run --locked --release -p oteryn-world-bundle-compiler -- pin-refresh .`
+  (a few minutes). The full `regenerate_content.py --resolve` is for conflicts
+  in Quest, Item or Spell data; never run it under a 40-minute limit.
 
 - `oteryn-additive` resolves insert-only hunks (two `mod` lines, two registry
   entries at one place). After it, look for a duplicated import or block: the
@@ -437,7 +450,7 @@ Owner decision 2026-11-25; it replaces the older package and batch wording.
 - **A red unit leaves the train.** Fix it on its own branch and rebuild the
   train from the units left. A main-red fix goes outside the train.
 - **Test and review.** Label only the train `heavy-tests`. Its Codex review
-  runs at effort high despite the label (`oteryn-review` §5). When it is
+  runs on `gpt-6.3-astra` at effort medium despite the label (`oteryn-review` §5). When it is
   green, merge the units one by one, back to back (*Merge conditions*, 2).
   Then close the train. When merging the units changed a derived file (pin,
   registry, golden) beyond what the units carry, the units alone cannot

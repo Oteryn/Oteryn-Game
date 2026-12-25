@@ -176,6 +176,37 @@ fn contribution_scores(participants: &[FrozenBossContribution]) -> Vec<f64> {
         .collect()
 }
 
+/// A single boss death may issue at most sixteen personal chests.
+pub const BOSS_REWARD_PARTICIPANTS_MAX: usize = 16;
+
+/// Preserves the full census for eligibility and caps the awarded set by score and Character ID.
+pub fn reward_chest_eligibility(
+    boss_key: &str,
+    participants: &[FrozenBossContribution],
+) -> Vec<bool> {
+    let contributions = participants
+        .iter()
+        .map(|participant| participant.contribution)
+        .collect::<Vec<_>>();
+    let mut eligible = super::reward_eligibility_for_boss(boss_key, &contributions);
+    if eligible.iter().filter(|&&value| value).count() > BOSS_REWARD_PARTICIPANTS_MAX {
+        let scores = super::normalized_contribution_scores(&contributions);
+        let mut ranked = (0..participants.len())
+            .filter(|&index| eligible[index])
+            .collect::<Vec<_>>();
+        ranked.sort_unstable_by_key(|&index| {
+            (
+                std::cmp::Reverse(scores[index]),
+                participants[index].character,
+            )
+        });
+        for index in ranked.into_iter().skip(BOSS_REWARD_PARTICIPANTS_MAX) {
+            eligible[index] = false;
+        }
+    }
+    eligible
+}
+
 /// Builds one private container per eligible contributor. `rewards` is invoked only after the
 /// census has been copied, and receives the frozen damage/healing/tanking tuple.
 pub fn freeze_personal_rewards<I>(
@@ -185,13 +216,7 @@ pub fn freeze_personal_rewards<I>(
     participants: &[FrozenBossContribution],
     mut rewards: impl FnMut([u8; 16], RewardParticipation) -> Vec<I>,
 ) -> Vec<PersonalRewardChest<I>> {
-    let eligibility = super::reward_eligibility_for_boss(
-        boss_key,
-        &participants
-            .iter()
-            .map(|participant| participant.contribution)
-            .collect::<Vec<_>>(),
-    );
+    let eligibility = reward_chest_eligibility(boss_key, participants);
     let frozen: Vec<_> = participants
         .iter()
         .zip(eligibility)
@@ -361,6 +386,35 @@ mod tests {
         // Crystal 201189f reward_chest.lua:54-69 includes support-only scores.
         assert_eq!(chests[2].items(), &[(3, 0, 99)]);
         assert!(chests.iter().all(|chest| chest.character != [4; 16]));
+    }
+
+    #[test]
+    fn overlord_chests_select_the_top_sixteen_at_each_census_size() {
+        for count in 0..=50u8 {
+            let participants = (0..count)
+                .rev()
+                .map(|rank| FrozenBossContribution {
+                    character: [rank; 16],
+                    contribution: contribution(0, if rank == 0 { 1 } else { 2 }, 0),
+                })
+                .collect::<Vec<_>>();
+            let actual = freeze_personal_rewards::<()>(
+                "oteryn:creature.earth_overlord",
+                [9; 16],
+                500,
+                &participants,
+                |_, _| vec![],
+            )
+            .into_iter()
+            .map(|chest| chest.character)
+            .collect::<Vec<_>>();
+            let expected = if count <= 16 { 0..count } else { 1..17 };
+            assert_eq!(
+                actual,
+                expected.rev().map(|rank| [rank; 16]).collect::<Vec<_>>(),
+                "census size {count}",
+            );
+        }
     }
 
     #[test]

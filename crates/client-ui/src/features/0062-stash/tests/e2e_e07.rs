@@ -110,6 +110,7 @@ fn e07_real_server_payloads_replay_into_stash_panel() -> Result<(), Error> {
         carried_intent(&panel, &[item], 0),
         Some(Intent::Stow(item.handle))
     );
+    assert!(!refuse_unstackable(&mut panel, Some(true)));
     request(&mut panel, Intent::Stow(item.handle)).ok_or("stow")?;
     assert!(panel.pending);
     apply_result(&mut panel, &response(&data.stow)?);

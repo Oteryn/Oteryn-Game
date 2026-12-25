@@ -345,6 +345,326 @@ fn raid_notice_wakes_outbound_without_a_timer_and_survives_cancelled_poll() -> T
 include!("raid_notices_connection_tests.rs");
 
 #[test]
+fn party_loot_backlog_cannot_block_staff_raid_or_personal_notices() -> TestResult {
+    let hub = ServerMessageHub::default();
+    let (busy, peer) = (session(1)?, session(2)?);
+    assert!(hub.join_selected(busy, 1, &party_loot_selection()?));
+    assert!(hub.join(peer, 1));
+
+    let loot = PartyLootNotice {
+        dropped_tracker_fragments: 0,
+        text: "Loot of Rat: 1 × gold coin".into(),
+        tracker: None,
+    };
+    for _ in 0..=MAX_ANNOUNCEMENTS {
+        hub.send_party_loot(
+            (busy, Some(1)),
+            &[(busy, 1, false)],
+            "",
+            std::slice::from_ref(&loot),
+        );
+    }
+    hub.staff_publish("broadcast", None, "Staff broadcast")
+        .map_err(|()| "staff broadcast refused due to loot backlog")?;
+    hub.staff_publish("notify", Some(busy), "Staff notify")
+        .map_err(|()| "staff notify refused due to loot backlog")?;
+    publish(&hub, 0)?;
+    let personal = ServerMessage::Advance("Personal notice".into());
+    assert!(hub.send_current(busy, personal.clone()));
+    assert!(hub.send_team_finder(busy, 1, "Team Finder feedback"));
+    let soulpit = ServerMessage::Advance("Soulpit complete".into());
+    hub.send_soulpit_completion(busy, 1, id(30), &soulpit)
+        .map_err(|()| "soulpit completion refused due to loot backlog")?;
+
+    assert_eq!(
+        hub.take(busy, 1),
+        Some(ServerMessage::Warning("Staff broadcast".into()))
+    );
+    assert_eq!(
+        hub.take(busy, 1),
+        Some(ServerMessage::StatusText("Staff notify".into()))
+    );
+    assert_eq!(hub.take(busy, 1), Some(warning()));
+    assert_eq!(hub.take(busy, 1), Some(personal));
+    let team_finder = hub
+        .take_notification(busy, 1)
+        .ok_or("Team Finder feedback")?;
+    assert_eq!(team_finder.category, ServerMessageCategory::TeamFinder);
+    assert_eq!(hub.take(busy, 1), Some(soulpit));
+    assert_eq!(
+        hub.take(peer, 1),
+        Some(ServerMessage::Warning("Staff broadcast".into()))
+    );
+    assert_eq!(hub.take(peer, 1), Some(warning()));
+    assert_eq!(hub.take(busy, 1), Some(ServerMessage::PartyLoot(loot)));
+    Ok(())
+}
+
+#[test]
+fn party_loot_backlog_reports_evicted_tracker_fragments() -> TestResult {
+    use oteryn_protocol_oteryn::{analyser::AnalyserItemCount, zones_nologout::PartyLootTracker};
+    use std::num::{NonZeroU16, NonZeroU32};
+
+    let hub = ServerMessageHub::default();
+    let (source, peer) = (session(1)?, session(2)?);
+    assert!(hub.join_selected(source, 1, &party_loot_selection()?));
+    assert!(hub.join_selected(peer, 1, &party_loot_selection()?));
+    let mut loot = PartyLootNotice {
+        text: "Loot of Rat: 1 × gold coin".into(),
+        tracker: Some(PartyLootTracker {
+            race: None,
+            items: vec![AnalyserItemCount {
+                item_type: NonZeroU32::MIN,
+                count: NonZeroU16::MIN,
+            }],
+        }),
+        dropped_tracker_fragments: 0,
+    };
+    for index in 0..3 * MAX_ANNOUNCEMENTS {
+        if index == 2 * MAX_ANNOUNCEMENTS {
+            loot.tracker = None;
+        }
+        hub.send_party_loot(
+            (source, Some(1)),
+            &[(source, 1, true), (peer, 1, true)],
+            "",
+            std::slice::from_ref(&loot),
+        );
+    }
+
+    let analyser = super::super::analyser::AnalyserStreams::default();
+    let peer_connection = connected(2, 1)?;
+    let actor = peer_connection.runtime_actor.ok_or("peer actor")?;
+    assert_eq!(analyser.snapshot(actor, peer, 1, None), Some(false));
+    for _ in 0..MAX_ANNOUNCEMENTS {
+        assert_eq!(
+            hub.take(source, 1),
+            Some(ServerMessage::PartyLoot(loot.clone()))
+        );
+        let Some(ServerNotification {
+            message: ServerMessage::PartyLoot(notice),
+            ..
+        }) = hub.take_for_connection(peer_connection)
+        else {
+            return Err("missing surviving party loot notice".into());
+        };
+        assert_eq!(notice.tracker, None);
+        assert_eq!(notice.dropped_tracker_fragments, 2);
+    }
+    assert!(hub.take(peer, 1).is_none());
+    assert!(
+        analyser.next(actor, peer, 1).is_none(),
+        "party loot eviction must not enqueue a personal analyser loss"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn party_loot_overflow_preserves_capability_798_wire_bytes() -> TestResult {
+    use crate::gameplay_transport::capabilities::{
+        PRODUCTION_OFFERED_CAPABILITIES, SelectedCapabilities,
+    };
+    use oteryn_protocol_oteryn::{
+        analyser::{AnalyserFact, AnalyserItemCount, encode_analyser_fact},
+        zones_nologout::{
+            CAPABILITY_PARTY_LOOT_NOTICE_V1, DELTA_TYPE_PARTY_LOOT_NOTICE_V1, PartyLootTracker,
+        },
+    };
+    use std::num::{NonZeroU16, NonZeroU32};
+
+    let source = session(1)?;
+    let mut connection = connected(2, 1)?;
+    let peer = connection.game_session_id;
+    connection.continuity.selected_capabilities = SelectedCapabilities::select(
+        PRODUCTION_OFFERED_CAPABILITIES,
+        &[
+            CAPABILITY_ZONES_NOLOGOUT_V1,
+            CAPABILITY_PARTY_LOOT_NOTICE_V1,
+        ],
+    )
+    .ok_or("party loot capability selection")?;
+    for keep_tracker in [false, true] {
+        let hub = ServerMessageHub::default();
+        assert!(hub.join_selected(source, 1, &connection.continuity.selected_capabilities));
+        assert!(hub.join_selected(peer, 1, &connection.continuity.selected_capabilities));
+        let item = AnalyserItemCount {
+            item_type: NonZeroU32::MIN,
+            count: NonZeroU16::MIN,
+        };
+        let text = "Loot of Rat: 1 coin";
+        let mut loot = PartyLootNotice {
+            text: text.into(),
+            tracker: Some(PartyLootTracker {
+                race: None,
+                items: vec![item],
+            }),
+            dropped_tracker_fragments: 0,
+        };
+        for _ in 0..MAX_ANNOUNCEMENTS {
+            hub.send_party_loot(
+                (source, Some(1)),
+                &[(peer, 1, true)],
+                "",
+                std::slice::from_ref(&loot),
+            );
+        }
+        if !keep_tracker {
+            loot.tracker = None;
+        }
+        hub.send_party_loot((source, Some(1)), &[(peer, 1, true)], "", &[loot]);
+        for _ in 1..MAX_ANNOUNCEMENTS {
+            assert!(hub.take(peer, 1).is_some());
+        }
+        let notice = hub
+            .take_for_connection(connection)
+            .ok_or("surviving party loot notice")?;
+        let (mut reader, mut writer) = tokio::io::duplex(8192);
+        let mut admitted = connection;
+        let mut sequence = 0;
+        super::super::connection::test_emit_server_notice(
+            &mut writer,
+            &mut admitted,
+            &mut sequence,
+            &notice,
+        )
+        .await
+        .ok_or("party loot wire emission")?;
+        drop(writer);
+        let frame = super::super::tcp_tls::read_frame(&mut reader).await?;
+        let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&frame)?;
+        let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())?;
+        assert_eq!(delta.delta_type, DELTA_TYPE_PARTY_LOOT_NOTICE_V1);
+        assert_eq!(delta.dropped_party_loot_tracker_fragments, 1);
+        // Capability 798 clients accept text (field 1) and optional loot (field 2).
+        let mut expected = vec![0x0a, u8::try_from(text.len())?];
+        expected.extend_from_slice(text.as_bytes());
+        if keep_tracker {
+            let tracker = encode_analyser_fact(&AnalyserFact::KillLoot {
+                race: None,
+                corpse_items: vec![item],
+                gold: 0,
+            })
+            .map_err(|error| format!("{error:?}"))?;
+            expected.extend_from_slice(&[0x12, u8::try_from(tracker.len())?]);
+            expected.extend_from_slice(&tracker);
+        }
+        assert_eq!(
+            delta.payload, expected,
+            "capability 798 with tracker={keep_tracker}"
+        );
+        assert_eq!(sequence, 1);
+    }
+    Ok(())
+}
+
+#[test]
+fn loot_reports_keep_their_fragments_and_reserved_raid_capacity() -> TestResult {
+    let hub = ServerMessageHub::default();
+    let (owner, outsider) = (session(1)?, session(2)?);
+    assert!(hub.join(owner, 1));
+    assert!(hub.join(outsider, 1));
+    let report = [
+        "Loot of a demon: 11 gold coins,".into(),
+        "an ice rapier.".into(),
+    ];
+    for _ in 0..MAX_LOOT_REPORTS {
+        assert!(hub.send_loot_report(owner, &report));
+    }
+    assert!(!hub.send_loot_report(owner, &report));
+    publish(&hub, 0)?;
+    assert_eq!(hub.take(owner, 1), Some(warning()));
+    assert_eq!(hub.take(outsider, 1), Some(warning()));
+    assert_eq!(hub.take(outsider, 1), None);
+    for _ in 0..MAX_LOOT_REPORTS {
+        for line in &report {
+            assert_eq!(
+                hub.take(owner, 1),
+                Some(ServerMessage::StatusText(line.clone()))
+            );
+        }
+    }
+    assert_eq!(hub.take(owner, 1), None);
+    Ok(())
+}
+
+#[tokio::test]
+async fn party_loot_negotiation_preserves_legacy_bytes_and_nonsharing_chat() -> TestResult {
+    use crate::gameplay_transport::capabilities::{
+        PRODUCTION_OFFERED_CAPABILITIES, SelectedCapabilities,
+    };
+    use oteryn_protocol_oteryn::{analyser::AnalyserItemCount, zones_nologout::PartyLootTracker};
+    use std::num::{NonZeroU16, NonZeroU32};
+
+    let hub = ServerMessageHub::default();
+    let source = session(1)?;
+    let mut legacy = connected(2, 1)?;
+    legacy.continuity.selected_capabilities = SelectedCapabilities::select(
+        PRODUCTION_OFFERED_CAPABILITIES,
+        &[CAPABILITY_ZONES_NOLOGOUT_V1],
+    )
+    .ok_or("legacy capability selection")?;
+    let modern = session(3)?;
+    let selected = party_loot_selection()?;
+    assert!(hub.join_selected(source, 1, &selected));
+    assert!(hub.join_selected(
+        legacy.game_session_id,
+        1,
+        &legacy.continuity.selected_capabilities
+    ));
+    assert!(hub.join_selected(modern, 1, &selected));
+
+    let text = "Loot of Rat: 1 gold coin";
+    let legacy_text = format!("{text}.");
+    hub.send_party_loot(
+        (source, Some(1)),
+        &[(legacy.game_session_id, 1, true), (modern, 1, false)],
+        &legacy_text,
+        &[PartyLootNotice {
+            text: text.into(),
+            tracker: Some(PartyLootTracker {
+                race: None,
+                items: vec![AnalyserItemCount {
+                    item_type: NonZeroU32::MIN,
+                    count: NonZeroU16::MIN,
+                }],
+            }),
+            dropped_tracker_fragments: 0,
+        }],
+    );
+    let later = ServerMessage::StatusText("Later status".into());
+    assert!(hub.send_current(legacy.game_session_id, later.clone()));
+    let notice = hub.take_for_connection(legacy).ok_or("legacy party loot")?;
+    let (mut reader, mut writer) = tokio::io::duplex(8192);
+    let mut sequence = 0;
+    super::super::connection::test_emit_server_notice(
+        &mut writer,
+        &mut legacy,
+        &mut sequence,
+        &notice,
+    )
+    .await
+    .ok_or("legacy wire emission")?;
+    let bytes = super::super::tcp_tls::read_frame(&mut reader).await?;
+    let mut payload = vec![0x12, u8::try_from(legacy_text.len())?];
+    payload.extend_from_slice(legacy_text.as_bytes());
+    let expected = oteryn_protocol_oteryn::encode_state_delta(1, 1, 57, 0, 1, 1, &payload)?;
+    assert_eq!(bytes, expected);
+    assert_eq!(sequence, 1);
+    assert_eq!(hub.take(legacy.game_session_id, 1), Some(later));
+    assert_eq!(hub.take(legacy.game_session_id, 1), None);
+    assert_eq!(
+        hub.take(modern, 1),
+        Some(ServerMessage::PartyLoot(PartyLootNotice {
+            text: text.into(),
+            tracker: None,
+            dropped_tracker_fragments: 0,
+        }))
+    );
+    assert_eq!(hub.take(modern, 1), None);
+    Ok(())
+}
+
+#[test]
 fn channel_broadcast_rejects_stale_authority_and_replays_to_the_original_snapshot() -> TestResult {
     use crate::foundation::{
         ChannelContentPin, ChannelRuntimeV1, NodeId, RuntimeScopeRefV1, WorldId,
@@ -429,4 +749,19 @@ fn channel_broadcast_rejects_stale_authority_and_replays_to_the_original_snapsho
     assert_eq!(hub.take(current, 2), None);
     assert_eq!(hub.take(late, 1), None);
     Ok(())
+}
+
+fn party_loot_selection() -> TestResult<SelectedCapabilities> {
+    let mut supported = [
+        CAPABILITY_ZONES_NOLOGOUT_V1,
+        CAPABILITY_BOSS_DEFEATED_V1,
+        CAPABILITY_SERVER_MESSAGE_CATEGORY_V1,
+        oteryn_protocol_oteryn::zones_nologout::CAPABILITY_PARTY_LOOT_NOTICE_V1,
+    ];
+    supported.sort_unstable();
+    SelectedCapabilities::select(
+        crate::gameplay_transport::capabilities::PRODUCTION_OFFERED_CAPABILITIES,
+        &supported,
+    )
+    .ok_or_else(|| "party loot capabilities".into())
 }

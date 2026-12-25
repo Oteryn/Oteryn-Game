@@ -60,7 +60,7 @@ fs2 = "=0.4.3"
 tempfile = "=3.27.0"
 url = "=2.5.9"
 winit = { workspace = true, optional = true }
-zip = { version = "=9.8.2", default-features = false, features = ["deflate"] }
+zip = { version = "=9.10.0", default-features = false, features = ["deflate"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true, features = ["process"] }
@@ -76,6 +76,7 @@ windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Secu
 winit.workspace = true
 
 [dev-dependencies]
+proptest = { version = "=1.11.0", default-features = false, features = ["std"] }
 oteryn-client-assets = { version = "=0.1.0", path = "../../crates/client-assets", features = ["test-support"] }
 oteryn-protocol-oteryn = { version = "=0.1.0", path = "../../crates/protocol-oteryn" }
 oteryn-session = { version = "=0.1.0", path = "../../crates/session", features = ["test-support"] }
@@ -85,6 +86,7 @@ tokio-rustls.workspace = true
 winit = { workspace = true, features = ["x11"] }
 
 [build-dependencies]
+oteryn-client-assets = { version = "=0.1.0", path = "../../crates/client-assets" }
 serde_json.workspace = true
 
 # The workspace lints with one change: `unsafe_code` is `deny` instead of `forbid`, so the

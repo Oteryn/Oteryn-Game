@@ -8,9 +8,11 @@ from pathlib import Path
 
 import cake_native_successor as cake
 import crystal_creature_parity as crystal
+import creature_reference_corrections as corrections
 import raid_catalogue
 from crystal_spawn_creatures import KEYS as CRYSTAL_SPAWN_KEYS
 from cyclopedia_creatures import inventory as cyclopedia_inventory
+from quest_shared_boss_corpses import ASURI_PRINCESS_FORMS
 from world_project_v2_to_tree import CREATURE_FAMILIES, git_blob_sha
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -18,14 +20,35 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def ctgap_inventory(root, rows, native):
     """Qualify the promoted cohort against the original Wiki authoring bundles."""
-    from ctgap_creature_admission import SPELL_APPEARANCES, illusion_targets, native_authoring, stage
+    from copy import deepcopy
+
+    import seasonal_raid_loot
+    from ordinary_corpse_cohort import item_ref as corpse_item_ref
+
+    from ctgap_creature_admission import (
+        SPELL_APPEARANCES,
+        illusion_targets,
+        native_authoring,
+        stage,
+    )
+    from tibiadrome_combat_profiles import KITS, bind_drome_creature
 
     cohort, _ = stage(root)
     canonical = {cake.identity(row["definition"]["identity"]): row for row in rows}
     active = {cake.identity(row["profile"]["target"]): row for row in native}
     bindings = {cake.identity(row["target"]): row for row in cohort.bindings}
-    profiles = {cake.identity(row["target"]): row for row in cohort.profiles.values()}
+    _, authored = corrections.corrected(
+        [], list(cohort.profiles.values()), corrections.load_facts(root)
+    )
+    profiles = {cake.identity(row["target"]): row for row in authored}
     linked_illusions = illusion_targets(json.loads((root / SPELL_APPEARANCES).read_bytes()))
+    shared_bodies = {
+        royal: ("Creature", "oteryn:creature." + normal, "definition-r1")
+        for normal, royal, _ in ASURI_PRINCESS_FORMS
+    }
+    shared_bodies["venerable_foam_stalker"] = (
+        "Creature", "oteryn:creature.foam_stalker", "definition-r1"
+    )
     creatures = schedules = 0
     attacks = Counter()
     item_operations = Counter()
@@ -43,6 +66,37 @@ def ctgap_inventory(root, rows, native):
             authoring, profiles[cake.identity(definition["presentation"])]["data"], key in linked_illusions
         )
         behavior = profiles[cake.identity(definition["behavior"])]
+        # The coverage test pinned below reads the World tree, which keeps the authored
+        # Wiki attacks; the Tibiadrome kits live only in the native Creature provider.
+        world_attacks = behavior["data"]["profile"].get("attacks", [])
+        species = key[1].removeprefix("oteryn:creature.")
+        if species in shared_bodies:
+            # The variant shares its ordinary form's native body: the stronger Asuri
+            # forms (quest_shared_boss_corpses.bind_asuri_princess_corpses) and the
+            # Marapur Foam Stalker (quest_corpse_profiles.bind_marapur_foam_stalker).
+            body = cake.source_profile(active[shared_bodies[species]]["profile"])["data"]
+            native_profile = deepcopy(native_profile)
+            native_profile["profile"]["details"]["corpse_item"] = deepcopy(
+                body["profile"]["details"]["corpse_item"]
+            )
+        if key[1] == seasonal_raid_loot.JESTER:
+            # The current Wiki-authored creature keeps its behavior. The native
+            # corpse owner binds the retained seasonal source body separately.
+            native_profile = deepcopy(native_profile)
+            native_profile["profile"]["details"]["corpse_item"] = corpse_item_ref(
+                seasonal_raid_loot.jester_corpse_id(root)
+            )
+        if species in KITS:
+            expected = deepcopy(creature)
+            expected["profile"]["data"] = deepcopy(native_profile)
+            expected["profile"]["data"]["profile"]["details"].setdefault("reference_level", None)
+            expected["behavior"] = deepcopy(behavior)
+            bind_drome_creature(species, expected)
+            if (expected["attack_definitions"] != creature["attack_definitions"]
+                or expected["source_item_abilities"] != creature["source_item_abilities"]):
+                raise ValueError(f"Drome native attack closure drift: {key}")
+            native_profile = cake.source_profile(expected["profile"])["data"]
+            behavior = expected["behavior"]
         if (
             row["definition"] != definition
             or cake.source_profile({"target": definition["identity"], "data": row["authoring"]})["data"]
@@ -54,7 +108,7 @@ def ctgap_inventory(root, rows, native):
         creatures += 1
         schedule = behavior["data"]["profile"]
         schedules += sum(len(schedule.get(group, [])) for group in ("attacks", "defenses"))
-        for attack in schedule.get("attacks", []):
+        for attack in world_attacks:
             details = profiles[cake.identity(attack["ability"])]["data"]["profile"]["details"]
             operations = [
                 effect["effect"]["operation"]
@@ -64,7 +118,7 @@ def ctgap_inventory(root, rows, native):
             # The generic spell parser requires a qualified variant parent and
             # delegates item and summon operations to their own owners.
             unsupported = details.get("variants") or any(
-                operation["operation"] in {"CreateItem", "SummonCreature"}
+                operation["operation"] in {"CreateItem", "RemoveItems", "SummonCreature"}
                 or (
                     operation.get("condition", {}).get("condition_type") == "paralyze"
                     and "speed_formula" not in operation["condition"]
@@ -236,12 +290,17 @@ def validate_inventory(root, rows, native, schedules, ctgap_creatures, ctgap_sch
                 len(authored["data"]["profile"].get(group, []))
                 for group in ("attacks", "defenses")
             )
+    facts = corrections.load_facts(root)
     for entry in packet["schedules"]:
         key = crystal.identity(entry["creature"])
         behavior = active[key]["behavior"]["data"]["profile"]
-        if behavior.get(entry["group"], []).count(entry["schedule"]) != 1:
+        schedule = corrections.corrected_schedule(
+            entry["schedule"], key[1], entry["group"], facts
+        )
+        if behavior.get(entry["group"], []).count(schedule) != 1:
             raise ValueError(f"Crystal schedule inventory mismatch: {key}")
         parity_schedules += 1
+    parity_schedules += len(corrections.added_attacks(facts))
     if (
         len(rows) - 1 - additions - len(crystal_keys) - ctgap_creatures
         != 1863 + 1 + parity_creatures
@@ -360,6 +419,8 @@ def generated(root):
             counts["SourceItem"] += 1
         else:
             counts["Spell"] += 1
+    for attack in corrections.added_attacks(corrections.load_facts(root)):
+        counts[abilities[crystal.identity(attack["ability"])]["kind"]] += 1
 
     # The generic spell constructor intentionally leaves source Item casts to
     # their existing Item owner. The parser census still counts those slots.
@@ -427,17 +488,25 @@ def generated(root):
     )
     backpack_raid = [row for row in raids if row["key"] == "raid:venore.orcsambackpack"]
     if (
-        len(raids) != 239 + 1
-        or active != 136 + 1 + 1 + 10 + 9 + 1
+        # q115: the Chakoya Iceberg mini world change adds one active Port Hope raid;
+        # q115: the Salgadora Moonspawn Invasion (TibiaWiki BR 440735, Make Believe);
+        # Gaz'haragoth's prison raid and its Dreamcatcher Hill opening;
+        # Spring Into Life adds two active timed-hatch nest raids.
+        # Pale Count is active with its bound lair and timed ejection.
+        len(raids) != 239 + 1 + 1 + 1 + 1 + 1 + 2
+        or active != 136 + 1 + 1 + 10 + 9 + 1 + 1 + 1 + 1 + 2 + 2 + 1
+        + len(raid_catalogue.seasonal_raids.DAILY_KEYS)
+        or "raid:darashia.thepalecount" not in active_keys
         or len(crystal_admissions) != 19
         or not crystal_admissions <= active_keys
         or hare not in active_keys
+        or not raid_catalogue.seasonal_raids.DAILY_KEYS.keys() <= active_keys
         or not held <= inactive
         or len(backpack_raid) != 1
         or not backpack_raid[0]["active"]
     ):
         raise ValueError("Non-seasonal raid inventory changed; review its source first")
-    path = "crates/gameplay/encounter-rules/src/raid/catalogue.rs"
+    path = "crates/gameplay/encounter-rules/src/raid/catalogue/tests.rs"
     replace(
         path,
         r"assert_eq!\(catalogue.records\(\).len\(\), [0-9_]+\);",

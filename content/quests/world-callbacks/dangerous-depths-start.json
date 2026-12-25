@@ -1,0 +1,257 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/dangerous-depths/ordnance-33983-32206",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33983,
+          "y": 32206,
+          "floor": -14
+        },
+        "ordinal": 0,
+        "appearance": 15047
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requires_world_admission": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/ordnance",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "success_message": "You started an escort, get everyone to safety!",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3527-3538",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/movements_gnome_ordnance.lua:3-16"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/dangerous-depths/ordnance-33983-32207",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33983,
+          "y": 32207,
+          "floor": -14
+        },
+        "ordinal": 0,
+        "appearance": 15047
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requires_world_admission": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/ordnance",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "success_message": "You started an escort, get everyone to safety!",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3527-3538",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/movements_gnome_ordnance.lua:3-16"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/dangerous-depths/ordnance-33983-32208",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33983,
+          "y": 32208,
+          "floor": -14
+        },
+        "ordinal": 0,
+        "appearance": 15047
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requires_world_admission": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/ordnance",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "success_message": "You started an escort, get everyone to safety!",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3527-3538",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/movements_gnome_ordnance.lua:3-16"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/dangerous-depths/ordnance-33983-32209",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33983,
+          "y": 32209,
+          "floor": -14
+        },
+        "ordinal": 0,
+        "appearance": 15047
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requires_world_admission": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/ordnance",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "success_message": "You started an escort, get everyone to safety!",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3527-3538",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/movements_gnome_ordnance.lua:3-16"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/dangerous-depths/ordnance-33990-32195",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33990,
+          "y": 32195,
+          "floor": -14
+        },
+        "ordinal": 0,
+        "appearance": 15047
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requires_world_admission": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/ordnance",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "success_message": "You started an escort, get everyone to safety!",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3527-3538",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/movements_gnome_ordnance.lua:3-16"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/dangerous-depths/ordnance-33991-32195",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33991,
+          "y": 32195,
+          "floor": -14
+        },
+        "ordinal": 0,
+        "appearance": 15047
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requires_world_admission": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/ordnance",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "success_message": "You started an escort, get everyone to safety!",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3527-3538",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/movements_gnome_ordnance.lua:3-16"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/dangerous-depths/ordnance-33992-32195",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33992,
+          "y": 32195,
+          "floor": -14
+        },
+        "ordinal": 0,
+        "appearance": 15047
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requires_world_admission": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/ordnance",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "success_message": "You started an escort, get everyone to safety!",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3527-3538",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/movements_gnome_ordnance.lua:3-16"
+      ]
+    }
+  ]
+}

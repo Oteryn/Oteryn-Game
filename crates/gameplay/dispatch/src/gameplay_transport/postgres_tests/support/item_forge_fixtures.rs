@@ -2,6 +2,8 @@ use super::TestResult;
 
 use super::fixture::{Harness, id};
 
+use crate::durability::DurabilityRoot;
+
 use crate::gameplay_transport::ComposedFreshAdmission;
 
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
@@ -78,6 +80,62 @@ async fn conversions(
         exchange(owner, admitted, empty).await?,
         (CommandStatus::Accepted, serde_json::json!([]))
     );
+    Ok(())
+}
+
+async fn dust_progression(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    limit: u16,
+) -> TestResult {
+    let (purchases, balance_at_cap): (&[(u16, i64)], _) = match limit {
+        100 => (&[(120, 25), (140, 26)], None),
+        4_580 => (&[(4_600, 249)], Some(4_331)),
+        _ => return Err("unexpected Dust Limit fixture".into()),
+    };
+    let mut balance = i64::from(limit);
+    for (index, &(after, cost)) in purchases.iter().enumerate() {
+        let (status, reply) = exchange(
+            owner, admitted, request(Operation::DustLimit, 109 + u8::try_from(index)?),
+        ).await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        assert_eq!(reply["succeeded"], true);
+        assert_eq!(reply["result"]["dust_limit"], after);
+        balance -= cost;
+        assert_eq!(balances(h).await?, (balance, i16::try_from(after)?, 0, 0));
+        cooldown_elapsed(h).await?;
+    }
+    if let Some(balance) = balance_at_cap {
+        let (status, reply) = exchange(owner, admitted, request(Operation::DustLimit, 112)).await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        assert_eq!(reply["reason"], "MAXIMUM_LIMIT");
+        assert_eq!(reply["applied"], false);
+        assert_eq!(balances(h).await?, (balance, 4_600, 0, 0));
+    }
+    let paid: Vec<(i16, i64)> = sqlx::query_as(
+        "SELECT dust_limit_after, amount FROM game_character_forge_dust_entries
+         WHERE kind='LIMIT_RAISE' ORDER BY dust_limit_after",
+    ).fetch_all(&h.pool).await?;
+    assert_eq!(paid, purchases.iter().map(|&(after, cost)| (after as i16, cost)).collect::<Vec<_>>());
+    if limit == 100 {
+        let costs: Vec<(i32, Option<i32>)> = sqlx::query_as(
+            "SELECT stage,game_forge_dust_limit_cost(stage)
+             FROM generate_series(100,4600,20) AS stages(stage) ORDER BY stage",
+        )
+        .fetch_all(&h.pool)
+        .await?;
+        assert_eq!(costs.len(), 226);
+        for (stage, sql_cost) in costs {
+            let rust_cost = crate::domain::forge_dust::DustLimit::new(u16::try_from(stage)?)
+                .map_err(super::fixture::debug)?
+                .next_upgrade()
+                .ok()
+                .map(|(cost, _)| i32::try_from(cost))
+                .transpose()?;
+            assert_eq!(sql_cost, rust_cost, "Dust Limit stage {stage}");
+        }
+    }
     Ok(())
 }
 
@@ -158,6 +216,35 @@ async fn dust_cap(
         exchange(owner, admitted, request(Operation::QueryHistory, 0)).await?,
         (CommandStatus::Accepted, serde_json::json!([]))
     );
+    Ok(())
+}
+
+/// An underfunded conversion behind a held semantic pass waits for that pass
+/// and then reports the ordinary refusal without changing any balance.
+async fn busy_holder(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    let holder = h.root.issue_ready_semantic_pass().await?;
+    let (held, reply) = tokio::join!(
+        holder.run(|_, _| Box::pin(async {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            Ok(())
+        })),
+        owner.item_forge(
+            *admitted,
+            admitted.continuity.next_command_id,
+            request(Operation::DustToSlivers, 120),
+            None,
+        ),
+    );
+    held?;
+    let reply: Value = serde_json::from_slice(&reply.ok_or("missing Forge reply")?)?;
+    assert_eq!(reply["reason"], "INSUFFICIENT_DUST");
+    assert_eq!(reply["applied"], false);
+    assert_eq!(balances(h).await?, (59, 100, 0, 0));
+    eprintln!("FORGE_UNDERFUNDED_BUSY_HOLDER_CHECKED");
     Ok(())
 }
 
@@ -348,9 +435,18 @@ async fn concurrent(
     cooldown_elapsed(h).await?;
     let action = request(Operation::DustToSlivers, 141);
     let command = admitted.continuity.next_command_id;
+    // Each caller is its own holder owner, as each connection is in the listener: the spell lane
+    // that one of them holds does not keep the other from waiting for the holder.
     let (a, b) = support::together(
-        available_reply(owner, *admitted, command, action),
-        available_reply(owner, *admitted, command + 1, action),
+        DurabilityRoot::with_holder_owner(Box::pin(available_reply(
+            owner, *admitted, command, action,
+        ))),
+        DurabilityRoot::with_holder_owner(Box::pin(available_reply(
+            owner,
+            *admitted,
+            command + 1,
+            action,
+        ))),
     )
     .await;
     assert_eq!(

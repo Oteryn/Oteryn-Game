@@ -1,6 +1,6 @@
-//! The local process stop effect. The orchestration owner binds the current
-//! drain/save receipts to the expected invocation and journals issuance
-//! before calling this module. Restart uses this stop boundary before a
+//! The local process stop effect. The executor binds the current drain/save
+//! receipt to the expected invocation, fences it and journals issuance before
+//! calling this module. Restart uses this stop boundary before a
 //! separate start and readiness check.
 
 use super::systemd::{self, UnitCall, UnitState, UnitVerb};
@@ -16,6 +16,7 @@ pub enum StopOutcome {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum StopRefusal {
+    EvidenceChanged,
     InvocationChanged,
     Deadline,
     SupervisorUnavailable,
@@ -24,12 +25,16 @@ pub enum StopRefusal {
 /// Stop a drain-and-save-authorized unit incarnation through the installed
 /// restricted local helper. This lower-level effect never authorizes an ADM
 /// request and does not start or kill a replacement process.
-pub async fn stop_saved_invocation(expected_invocation: &str, deadline: Instant) -> StopOutcome {
+pub(super) async fn stop_saved_invocation(
+    expected_invocation: &str,
+    deadline: Instant,
+    use_sudo: bool,
+) -> StopOutcome {
     stop_with(
         expected_invocation,
         deadline,
         systemd::observe,
-        |deadline| systemd::invoke(UnitVerb::Stop, deadline, true),
+        |deadline| systemd::invoke(UnitVerb::Stop, deadline, use_sudo),
     )
     .await
 }
@@ -55,7 +60,8 @@ async fn stop_with(
         UnitCall::NotIssued => StopOutcome::NotIssued(StopRefusal::SupervisorUnavailable),
         UnitCall::IssuedUnknown => StopOutcome::IssuedUnknown,
         UnitCall::Acknowledged => match observe(deadline).await {
-            Ok(UnitState::Stopped) => StopOutcome::Committed {
+            // A killed process exited too. The caller held the save evidence.
+            Ok(unit) if unit.is_quiescent() => StopOutcome::Committed {
                 stopped_invocation: invocation,
             },
             Ok(_) | Err(()) => StopOutcome::IssuedUnknown,
@@ -90,14 +96,14 @@ mod tests {
 
     #[tokio::test]
     async fn stop_job_requires_confirmed_exit_before_committing() {
-        let observe = |confirmed_exit| async move {
+        let observe = |after: UnitState| async move {
             let issued = Cell::new(false);
             stop_with(
                 "drained",
                 Instant::now() + Duration::from_secs(2),
                 async |_| {
-                    if issued.get() && confirmed_exit {
-                        Ok(UnitState::Stopped)
+                    if issued.get() {
+                        Ok(after.clone())
                     } else {
                         Ok(UnitState::Running("drained".into()))
                     }
@@ -109,12 +115,16 @@ mod tests {
             )
             .await
         };
-        assert_eq!(
-            observe(true).await,
-            StopOutcome::Committed {
-                stopped_invocation: "drained".into()
-            }
-        );
-        assert_eq!(observe(false).await, StopOutcome::IssuedUnknown);
+        for exited in [UnitState::Stopped, UnitState::Failed] {
+            assert_eq!(
+                observe(exited).await,
+                StopOutcome::Committed {
+                    stopped_invocation: "drained".into()
+                }
+            );
+        }
+        for unproven in [UnitState::Running("drained".into()), UnitState::Unknown] {
+            assert_eq!(observe(unproven).await, StopOutcome::IssuedUnknown);
+        }
     }
 }

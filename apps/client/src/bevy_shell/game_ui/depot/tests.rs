@@ -469,3 +469,76 @@ fn depot_inbox_button_sends_the_received_mail_container_command() -> TestResult 
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+
+#[test]
+fn depot_picker_only_offers_towns_with_shipped_depot_bindings() -> TestResult {
+    let (mut app, mut commands, outbox) = fixture()?;
+    commands.try_recv()?;
+    outbox.bevy_depot_cross_town();
+    outbox.bevy_depot_result(Some(reply()));
+    app.update();
+    let offered: std::collections::BTreeSet<_> = app
+        .world_mut()
+        .query::<&Control>()
+        .iter(app.world())
+        .filter_map(|control| match control.kind {
+            Kind::Request(oteryn_client_ui::depot::Intent::BrowseTown(Some(town))) => Some(town),
+            _ => None,
+        })
+        .collect();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let bound = oteryn_client_assets::world::depot_town_ids(&root)?;
+    assert!(offered.contains(&6));
+    assert!(offered.is_subset(&bound));
+    Ok(())
+}
+
+#[test]
+fn a_rebuild_keeps_the_typed_town_and_the_scroll_offsets() -> TestResult {
+    let (mut app, mut commands, outbox) = fixture()?;
+    commands.try_recv()?;
+    outbox.bevy_depot_cross_town();
+    outbox.bevy_depot_result(Some(reply()));
+    app.update();
+    let field = app
+        .world_mut()
+        .query_filtered::<Entity, With<TownField>>()
+        .single(app.world())?;
+    app.world_mut()
+        .entity_mut(field)
+        .insert(EditableText::new("4"));
+    let mut areas = 0;
+    for mut scroll in app
+        .world_mut()
+        .query_filtered::<&mut ScrollPosition, With<bevy::ui_widgets::ScrollArea>>()
+        .iter_mut(app.world_mut())
+    {
+        scroll.0.y = 12.;
+        areas += 1;
+    }
+    // Not box 17: "Previous" on its first page is a disabled button with the same request.
+    click(
+        &mut app,
+        Kind::Request(Intent::Browse {
+            box_number: 1,
+            page: 0,
+        }),
+    )?;
+    assert!(matches!(commands.try_recv()?, PlayCommand::Depot(..)));
+    app.update();
+    let (rebuilt, text) = app
+        .world_mut()
+        .query_filtered::<(Entity, &EditableText), With<TownField>>()
+        .single(app.world())?;
+    assert_ne!(rebuilt, field, "the dialog was rebuilt");
+    assert_eq!(text.value().to_string(), "4");
+    let offsets: Vec<f32> = app
+        .world_mut()
+        .query_filtered::<&ScrollPosition, With<bevy::ui_widgets::ScrollArea>>()
+        .iter(app.world())
+        .map(|scroll| scroll.0.y)
+        .collect();
+    assert!(areas >= 3, "the dialog has its lists");
+    assert_eq!(offsets, vec![12.; areas]);
+    Ok(())
+}

@@ -107,10 +107,13 @@ fn callback(
     bound: &BoundPlacement,
 ) -> Option<RewardCallback> {
     let selected = bound.reward_callback.as_deref()?;
-    let callback = catalogue
-        .map_or_else(reward_callbacks::load, reward_callbacks::load_for)
+    let callbacks = match catalogue {
+        Some(catalogue) => reward_callbacks::resolved_callbacks(catalogue),
+        None => reward_callbacks::embedded_callbacks(),
+    };
+    let callback = callbacks
         .ok()?
-        .into_iter()
+        .iter()
         .find(|callback| callback.key == selected)?;
     let binding = callback.world_claim.as_ref()?;
     if binding.key != claim.key.as_str()
@@ -152,7 +155,7 @@ fn callback(
     {
         return None;
     }
-    Some(callback)
+    Some(callback.clone())
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {

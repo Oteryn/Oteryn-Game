@@ -2,6 +2,8 @@
 use super::*;
 
 pub(in crate::gameplay_transport::connection::serve) struct Outcome {
+    #[cfg(feature = "qualification-clock")]
+    pub(in crate::gameplay_transport::connection::serve) release: Option<tokio::time::Instant>,
     pub(in crate::gameplay_transport::connection::serve) dispatch: Dispatch,
     pub(in crate::gameplay_transport::connection::serve) second: bool,
     pub(in crate::gameplay_transport::connection::serve) lost: bool,
@@ -15,20 +17,16 @@ impl Queue {
         ingress: &mut route::WaitingCommands<'_>,
         held: HeldFrame,
     ) -> Result<bool, ServeEnd> {
-        if ingress
-            .consume_duplicate(stream, authority, &held.frame)
+        match ingress
+            .classify_logout_input(stream, authority, &held.frame)
             .await?
         {
-            return Ok(false);
+            route::LogoutInput::Drop | route::LogoutInput::Consumed => Ok(false),
+            route::LogoutInput::Hold { second } => {
+                self.held.push_back(held);
+                Ok(second)
+            }
         }
-        let second = route::second_logout(
-            &held.frame,
-            *ingress.admitted,
-            ingress.require_session_binding,
-            ingress.commands.next_command_id(),
-        );
-        self.held.push_back(held);
-        Ok(second)
     }
 
     pub(in crate::gameplay_transport::connection::serve) async fn logout<S, A>(
@@ -36,6 +34,7 @@ impl Queue {
         stream: &mut S,
         authority: &A,
         original: crate::gameplay_transport::PendingCommand,
+        command_id: u64,
         mut ingress: route::WaitingCommands<'_>,
     ) -> Outcome
     where
@@ -59,7 +58,16 @@ impl Queue {
                 }
             }
         }
-        let mut logout = std::pin::pin!(authority.logout(*ingress.admitted));
+        let logout = crate::gameplay_transport::logout::with_logout_command(
+            ingress.admitted.continuity.connection_generation,
+            command_id,
+            crate::gameplay_transport::logout::settled_logout_reply(
+                authority.logout(*ingress.admitted),
+            ),
+        );
+        #[cfg(feature = "qualification-clock")]
+        let logout = step_clock_trace::observe_logout(logout);
+        let mut logout = std::pin::pin!(logout);
         let reply = loop {
             let reading = !lost && self.held.len() < MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP;
             let next = {
@@ -94,7 +102,11 @@ impl Queue {
                 Err(Err(_)) => lost = true,
             }
         };
+        #[cfg(feature = "qualification-clock")]
+        let (reply, release) = reply;
         Outcome {
+            #[cfg(feature = "qualification-clock")]
+            release,
             dispatch: Dispatch::logout(reply, original),
             second,
             lost,

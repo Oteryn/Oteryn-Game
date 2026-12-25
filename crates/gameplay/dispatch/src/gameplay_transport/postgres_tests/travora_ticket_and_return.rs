@@ -148,7 +148,7 @@ async fn exercise_published_routes(h: &Harness, expire_inbound: bool) -> TestRes
         Ok(1000)
     );
 
-    sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+    sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
         .execute(&h.pool)
         .await?;
     let starting_gold = if expire_inbound { 2000 } else { 1000 };

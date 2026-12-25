@@ -139,7 +139,7 @@ fn activate_kind(app: &mut App, kind: Kind) -> Result {
     Ok(())
 }
 
-fn click(app: &mut App, kind: Kind) -> Result {
+pub(super) fn click(app: &mut App, kind: Kind) -> Result {
     activate_kind(app, kind)?;
     settle(app)
 }

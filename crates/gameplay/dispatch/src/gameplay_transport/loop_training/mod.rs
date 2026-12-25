@@ -1,13 +1,19 @@
 //! LOOP-TRAIN-1 server composition. Rates, clocks and charges stay server-owned.
 mod exercise;
 #[cfg(test)]
-pub(in crate::gameplay_transport) use exercise::EXERCISE_READBACK_BARRIER;
+pub(in crate::gameplay_transport) use exercise::{
+    EXERCISE_COMMIT_BARRIER, EXERCISE_READBACK_BARRIER, EXERCISE_SESSION_READ_BARRIER,
+    ExerciseCommitBarrier,
+};
 mod multi_statue;
 pub(super) mod wire;
 use super::capabilities::OfferedCapability;
+use super::connection::join_recovery::retain_entry_refusal;
 use super::connection::{AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, UseCommand};
 use super::{ComposedFreshAdmission, item_view::ItemKey};
-use crate::durability::character_progression::CurrentCharacterGameplayFence;
+use crate::durability::character_progression::{
+    CharacterProgressionError, CurrentCharacterGameplayFence,
+};
 use crate::durability::exercise_training::ExerciseDummyKey;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -21,6 +27,18 @@ use oteryn_protocol_oteryn::loop_training::{
 use std::{collections::HashMap, sync::Arc};
 use tokio::sync::Mutex;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static TRAINING_RELEASE_FENCE_BARRIER:
+        Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static LOGOUT_TRAINING_FENCE_BARRIER:
+        Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
 pub(in crate::gameplay_transport) struct TrainingRuntime {
     pub config: Option<Arc<TrainingRates>>,
     sessions: Mutex<HashMap<GameSessionId, Session>>,
@@ -28,12 +46,36 @@ pub(in crate::gameplay_transport) struct TrainingRuntime {
 #[derive(Default)]
 struct Session {
     selected: Option<(CurrentCharacterItemFence, usize)>,
-    exercise_start: Arc<Mutex<()>>,
-    exercise: Option<exercise::Run>,
+    exercise: Arc<Mutex<ExerciseSession>>,
+}
+
+#[derive(Default)]
+struct ExerciseSession {
+    start: Arc<Mutex<()>>,
+    run: Option<exercise::Run>,
     ready_at_us: u64,
     last_weapon: Option<crate::durability::exercise_training::TrainingWeapon>,
 }
 impl TrainingRuntime {
+    async fn exercise_session(
+        &self,
+        session: GameSessionId,
+    ) -> Option<Arc<Mutex<ExerciseSession>>> {
+        self.sessions
+            .lock()
+            .await
+            .get(&session)
+            .map(|state| Arc::clone(&state.exercise))
+    }
+
+    async fn exercise_session_for_start(
+        &self,
+        session: GameSessionId,
+    ) -> Arc<Mutex<ExerciseSession>> {
+        let mut sessions = self.sessions.lock().await;
+        Arc::clone(&sessions.entry(session).or_default().exercise)
+    }
+
     pub(in crate::gameplay_transport) async fn forget(&self, session: GameSessionId) {
         self.sessions.lock().await.remove(&session);
     }
@@ -60,11 +102,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
     ) -> Option<bool> {
-        let sessions = self.states.training.sessions.lock().await;
-        let run = sessions
-            .get(&admitted.game_session_id)
-            .and_then(|state| state.exercise.as_ref());
-        match run {
+        let Some(exercise) = self
+            .states
+            .training
+            .exercise_session(admitted.game_session_id)
+            .await
+        else {
+            return Some(false);
+        };
+        match &exercise.lock().await.run {
             Some(run) => run.matches_session(admitted),
             None => Some(false),
         }
@@ -127,11 +173,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return;
         };
         let Some(item) = admitted.item_fence else {
+            retain_entry_refusal("loop_training", "item_fence_missing");
             admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
             return;
         };
         let mut slot = self.revision_sequencer.acquire(item.character_id).await;
         let Some(settled) = self.settle_training_admission(item, context).await else {
+            retain_entry_refusal("loop_training", "training_fence_unavailable");
             admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
             return;
         };
@@ -140,21 +188,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
             return;
         }
-        let Ok(build) = self
+        let (build, stamina) = match self
             .root
-            .read_character_build_state(self.character, item.character_id)
+            .read_training_admission_projection(self.character, item.character_id)
             .await
-        else {
-            admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
-            return;
-        };
-        let Ok(stamina) = self
-            .root
-            .read_hunting_stamina(self.character, item.character_id)
-            .await
-        else {
-            admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
-            return;
+        {
+            Ok(value) => value,
+            Err((step, error)) => {
+                retain_entry_refusal(step, format_args!("{error:?}"));
+                admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
+                return;
+            }
         };
         if let Some(actor) = admitted.runtime_actor {
             let runtime = self.runtime.lock().await;
@@ -202,6 +246,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Err(error) = &result {
             eprintln!("LOOP-TRAIN-1 admission: {error:?}");
         }
+        if let Err(error) = &result {
+            retain_entry_refusal("settle_training", format_args!("{error:?}"));
+        }
         Some(result.is_ok())
     }
     pub(in crate::gameplay_transport) async fn training_release_store(
@@ -228,20 +275,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if selected.is_some_and(|(bound, _)| bound != item) {
             return None;
         }
-        let fence = super::AdmissionRetryBudget::for_command(self.root)
-            .retry_durability("training_session", async || {
-                self.training_fence_durable(item).await
-            })
-            .await
-            .ok()??;
+        #[cfg(test)]
+        if let Ok(barrier) = TRAINING_RELEASE_FENCE_BARRIER.try_with(Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
+        #[cfg(test)]
+        if let Ok(barrier) = LOGOUT_TRAINING_FENCE_BARRIER.try_with(Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
         let selected = selected.map(|(_, skill)| skill);
         let house = if let Some(actor) = admitted.runtime_actor {
             let runtime = self.runtime.lock().await;
             if let Ok(house) = runtime.house_actor_state(actor, admitted.game_session_id) {
-                if house.scope != fence.runtime_scope
-                    || house.generation != fence.scope_ownership_generation
-                    || house.lease.character_id().as_bytes() != fence.character_id.as_bytes()
-                    || house.lease.generation() != fence.character_lease_generation
+                if house.scope != item.runtime_scope
+                    || house.generation != item.scope_ownership_generation
+                    || house.lease.character_id().as_bytes() != item.character_id.as_bytes()
+                    || house.lease.generation() != item.character_lease_generation
                 {
                     return None;
                 }
@@ -257,7 +308,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.root,
                 self.character,
                 self.holder,
-                fence,
+                item,
                 context,
                 selected,
                 admitted.channel_id,
@@ -267,7 +318,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.root,
                 self.character,
                 self.holder,
-                fence,
+                item,
                 context,
                 selected,
             )
@@ -553,14 +604,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .await
             .ok()?;
-        let Some(gameplay) = self.training_fence(fence).await else {
+        // Both reads precede the logout this command starts: each waits for a busy holder, and
+        // one that still fails refuses the statue instead of ending the connection.
+        let budget = super::AdmissionRetryBudget::for_command(self.root);
+        let Ok(Some(gameplay)) = budget
+            .retry_durability("offline_training_fence", || {
+                self.training_fence_durable(fence)
+            })
+            .await
+        else {
             return Some(TrainingResult::REFUSED);
         };
-        let pvp = self
-            .root
-            .read_pvp_state(self.character, self.holder, gameplay)
+        let Ok(Ok(pvp)) = budget
+            .retry_durability("offline_training_pvp", || async {
+                match self
+                    .root
+                    .read_pvp_state(self.character, self.holder, gameplay)
+                    .await
+                {
+                    Err(CharacterProgressionError::Unavailable(error)) => Err(error),
+                    result => Ok(result),
+                }
+            })
             .await
-            .ok()?;
+        else {
+            return Some(TrainingResult::REFUSED);
+        };
         if pvp.is_some_and(|state| state.readmission_clock.has_running_lock()) {
             return Some(TrainingResult::REFUSED);
         }

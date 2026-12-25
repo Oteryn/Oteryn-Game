@@ -27,7 +27,20 @@ pub(super) fn needs_marker(callback: &Callback, published: &BTreeSet<String>) ->
             .as_ref()
             .is_some_and(|reward| !reward.backpack_outputs.is_empty());
     (callback.effects.item_reward.is_some()
+        && callback.effects.mount_filtered_rewards.is_none()
         && (!published.contains(&callback.key) || new_value_terms))
+        || callback.effects.reward_draw.is_some()
         || callback.completes
         || callback.premium_required
+}
+
+pub(in crate::quest) fn key(callback: &Callback) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let mut plan = callback.clone();
+    super::super::published_quest_pins::preserve_plan_citations(&mut plan.sources);
+    let digest: String = Sha256::digest(serde_json::to_vec(&plan).map_err(|e| e.to_string())?)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    Ok(format!("oteryn:quest-world-plan/{digest}"))
 }

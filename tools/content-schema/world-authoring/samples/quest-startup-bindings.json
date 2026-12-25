@@ -5,6 +5,14 @@
   "classification": "OTS_HYPOTHESIS_ONLY",
   "sources": [
     {
+      "path": "data-global/startup/tables/item.lua",
+      "sha256": "7f551a398529e18ccad1ba56d740a4961874bbddd4736dd2df00272ddf6ea6ad"
+    },
+    {
+      "path": "data-global/startup/tables/chest.lua",
+      "sha256": "7c3ac1280196923e0bf5ca6f2ea932c19065bb9ac22d1559150a184f3cf06df4"
+    },
+    {
       "path": "data-global/startup/tables/tile.lua",
       "sha256": "f6e1d120063105d19303c9e9c8a57b40a6419cc51c4998be58984c42dc67a2a7"
     },
@@ -19,10 +27,6 @@
     {
       "path": "data-global/startup/tables/lever.lua",
       "sha256": "41e560708ca123dd7aba34b1e54adf73b843e61fe3eb72fa33ad380a92282a7e"
-    },
-    {
-      "path": "data-global/startup/tables/item.lua",
-      "sha256": "7f551a398529e18ccad1ba56d740a4961874bbddd4736dd2df00272ddf6ea6ad"
     },
     {
       "path": "data-global/startup/tables/door_key.lua",
@@ -41,15 +45,35 @@
       "sha256": "b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6"
     },
     {
-      "path": "data-global/startup/tables/chest.lua",
-      "sha256": "7c3ac1280196923e0bf5ca6f2ea932c19065bb9ac22d1559150a184f3cf06df4"
-    },
-    {
       "path": "data/libs/tables/doors.lua",
       "sha256": "6b22b5c4c213ef5a3f18fab43ea61acca7be227c06eb99bbc25d1a8d3e75112c"
     }
   ],
   "bindings": [
+    {
+      "position": [
+        31914,
+        32716,
+        6
+      ],
+      "item": 470,
+      "attribute": "action",
+      "action": 2070,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 351
+    },
+    {
+      "position": [
+        31915,
+        32716,
+        6
+      ],
+      "item": 470,
+      "attribute": "action",
+      "action": 2070,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 351
+    },
     {
       "position": [
         31973,
@@ -256,6 +280,126 @@
     },
     {
       "position": [
+        32314,
+        32245,
+        9
+      ],
+      "item": 2472,
+      "attribute": "unique",
+      "action": 1304,
+      "source": "data-global/startup/tables/chest.lua",
+      "line": 253
+    },
+    {
+      "position": [
+        32316,
+        32245,
+        9
+      ],
+      "item": 2472,
+      "attribute": "unique",
+      "action": 1308,
+      "source": "data-global/startup/tables/chest.lua",
+      "line": 273
+    },
+    {
+      "position": [
+        32318,
+        32245,
+        9
+      ],
+      "item": 2472,
+      "attribute": "unique",
+      "action": 1301,
+      "source": "data-global/startup/tables/chest.lua",
+      "line": 238
+    },
+    {
+      "position": [
+        32320,
+        32245,
+        9
+      ],
+      "item": 2472,
+      "attribute": "unique",
+      "action": 1307,
+      "source": "data-global/startup/tables/chest.lua",
+      "line": 268
+    },
+    {
+      "position": [
+        32322,
+        32245,
+        9
+      ],
+      "item": 2472,
+      "attribute": "unique",
+      "action": 1305,
+      "source": "data-global/startup/tables/chest.lua",
+      "line": 258
+    },
+    {
+      "position": [
+        32324,
+        32245,
+        9
+      ],
+      "item": 2472,
+      "attribute": "unique",
+      "action": 1306,
+      "source": "data-global/startup/tables/chest.lua",
+      "line": 263
+    },
+    {
+      "position": [
+        32326,
+        32245,
+        9
+      ],
+      "item": 2472,
+      "attribute": "unique",
+      "action": 1303,
+      "source": "data-global/startup/tables/chest.lua",
+      "line": 248
+    },
+    {
+      "position": [
+        32328,
+        32245,
+        9
+      ],
+      "item": 2472,
+      "attribute": "unique",
+      "action": 1302,
+      "source": "data-global/startup/tables/chest.lua",
+      "line": 243
+    },
+    {
+      "position": [
+        32330,
+        32245,
+        9
+      ],
+      "item": 2472,
+      "attribute": "unique",
+      "action": 1300,
+      "source": "data-global/startup/tables/chest.lua",
+      "line": 233
+    },
+    {
+      "position": [
+        32332,
+        32245,
+        9
+      ],
+      "item": 2472,
+      "attribute": "unique",
+      "action": 1309,
+      "source": "data-global/startup/tables/chest.lua",
+      "line": 278
+    },
+    {
+      "position": [
         32450,
         32044,
         8
@@ -388,6 +532,54 @@
     },
     {
       "position": [
+        32929,
+        32446,
+        12
+      ],
+      "item": 18615,
+      "attribute": "action",
+      "action": 4645,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 797
+    },
+    {
+      "position": [
+        32929,
+        32449,
+        12
+      ],
+      "item": 18615,
+      "attribute": "action",
+      "action": 4645,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 797
+    },
+    {
+      "position": [
+        32952,
+        32384,
+        13
+      ],
+      "item": 19142,
+      "attribute": "action",
+      "action": 4651,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 828
+    },
+    {
+      "position": [
+        32954,
+        32413,
+        13
+      ],
+      "item": 19140,
+      "attribute": "action",
+      "action": 4653,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 840
+    },
+    {
+      "position": [
         32966,
         32626,
         5
@@ -436,6 +628,198 @@
     },
     {
       "position": [
+        32969,
+        32421,
+        9
+      ],
+      "item": 19075,
+      "attribute": "action",
+      "action": 4630,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 672
+    },
+    {
+      "position": [
+        32970,
+        32388,
+        13
+      ],
+      "item": 19141,
+      "attribute": "action",
+      "action": 4652,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 834
+    },
+    {
+      "position": [
+        32970,
+        32418,
+        11
+      ],
+      "item": 19134,
+      "attribute": "action",
+      "action": 4649,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 822
+    },
+    {
+      "position": [
+        32970,
+        32420,
+        9
+      ],
+      "item": 19075,
+      "attribute": "action",
+      "action": 4630,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 672
+    },
+    {
+      "position": [
+        32970,
+        32420,
+        11
+      ],
+      "item": 19134,
+      "attribute": "action",
+      "action": 4648,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 816
+    },
+    {
+      "position": [
+        32972,
+        32412,
+        11
+      ],
+      "item": 9110,
+      "attribute": "action",
+      "action": 4650,
+      "source": "data-global/startup/tables/lever.lua",
+      "line": 12
+    },
+    {
+      "position": [
+        32974,
+        32418,
+        11
+      ],
+      "item": 19134,
+      "attribute": "action",
+      "action": 4646,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 804
+    },
+    {
+      "position": [
+        32974,
+        32420,
+        11
+      ],
+      "item": 19134,
+      "attribute": "action",
+      "action": 4647,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 810
+    },
+    {
+      "position": [
+        32974,
+        32425,
+        9
+      ],
+      "item": 19075,
+      "attribute": "action",
+      "action": 4630,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 672
+    },
+    {
+      "position": [
+        32975,
+        32421,
+        9
+      ],
+      "item": 19075,
+      "attribute": "action",
+      "action": 4630,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 672
+    },
+    {
+      "position": [
+        32977,
+        32425,
+        9
+      ],
+      "item": 19075,
+      "attribute": "action",
+      "action": 4630,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 672
+    },
+    {
+      "position": [
+        32983,
+        32376,
+        11
+      ],
+      "item": 19113,
+      "attribute": "action",
+      "action": 4637,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 732
+    },
+    {
+      "position": [
+        32983,
+        32377,
+        11
+      ],
+      "item": 19113,
+      "attribute": "action",
+      "action": 4637,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 732
+    },
+    {
+      "position": [
+        32987,
+        32400,
+        9
+      ],
+      "item": 1949,
+      "attribute": "action",
+      "action": 4530,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 620
+    },
+    {
+      "position": [
+        32988,
+        32398,
+        9
+      ],
+      "item": 1949,
+      "attribute": "action",
+      "action": 4530,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 620
+    },
+    {
+      "position": [
+        32990,
+        32452,
+        10
+      ],
+      "item": 19099,
+      "attribute": "action",
+      "action": 4654,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 846
+    },
+    {
+      "position": [
         32991,
         32642,
         8
@@ -445,6 +829,186 @@
       "action": 50806,
       "source": "data-global/startup/tables/corpse.lua",
       "line": 35
+    },
+    {
+      "position": [
+        32993,
+        32401,
+        11
+      ],
+      "item": 3526,
+      "attribute": "action",
+      "action": 4638,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 739
+    },
+    {
+      "position": [
+        32993,
+        32406,
+        11
+      ],
+      "item": 3526,
+      "attribute": "action",
+      "action": 4638,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 739
+    },
+    {
+      "position": [
+        32994,
+        32401,
+        11
+      ],
+      "item": 3522,
+      "attribute": "action",
+      "action": 4638,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 739
+    },
+    {
+      "position": [
+        32994,
+        32406,
+        11
+      ],
+      "item": 3522,
+      "attribute": "action",
+      "action": 4638,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 739
+    },
+    {
+      "position": [
+        32994,
+        32442,
+        11
+      ],
+      "item": 2435,
+      "attribute": "action",
+      "action": 4669,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 894
+    },
+    {
+      "position": [
+        32995,
+        32417,
+        11
+      ],
+      "item": 3521,
+      "attribute": "action",
+      "action": 4635,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 713
+    },
+    {
+      "position": [
+        32996,
+        32417,
+        11
+      ],
+      "item": 3532,
+      "attribute": "action",
+      "action": 4635,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 713
+    },
+    {
+      "position": [
+        32996,
+        32425,
+        11
+      ],
+      "item": 3525,
+      "attribute": "action",
+      "action": 4635,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 713
+    },
+    {
+      "position": [
+        32996,
+        32426,
+        11
+      ],
+      "item": 3531,
+      "attribute": "action",
+      "action": 4635,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 713
+    },
+    {
+      "position": [
+        32998,
+        32416,
+        11
+      ],
+      "item": 19112,
+      "attribute": "action",
+      "action": 4636,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 726
+    },
+    {
+      "position": [
+        33000,
+        32417,
+        11
+      ],
+      "item": 3521,
+      "attribute": "action",
+      "action": 4635,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 713
+    },
+    {
+      "position": [
+        33000,
+        32425,
+        11
+      ],
+      "item": 3525,
+      "attribute": "action",
+      "action": 4635,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 713
+    },
+    {
+      "position": [
+        33000,
+        32426,
+        11
+      ],
+      "item": 3531,
+      "attribute": "action",
+      "action": 4635,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 713
+    },
+    {
+      "position": [
+        33001,
+        32417,
+        11
+      ],
+      "item": 3522,
+      "attribute": "action",
+      "action": 4635,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 713
+    },
+    {
+      "position": [
+        33007,
+        32384,
+        10
+      ],
+      "item": 19145,
+      "attribute": "action",
+      "action": 4662,
+      "source": "data-global/startup/tables/tile.lua",
+      "line": 264
     },
     {
       "position": [
@@ -460,6 +1024,630 @@
     },
     {
       "position": [
+        33009,
+        32392,
+        10
+      ],
+      "item": 19201,
+      "attribute": "action",
+      "action": 4661,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 852
+    },
+    {
+      "position": [
+        33012,
+        32388,
+        11
+      ],
+      "item": 19131,
+      "attribute": "action",
+      "action": 4641,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 765
+    },
+    {
+      "position": [
+        33014,
+        32378,
+        11
+      ],
+      "item": 19131,
+      "attribute": "action",
+      "action": 4643,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 777
+    },
+    {
+      "position": [
+        33015,
+        32388,
+        11
+      ],
+      "item": 19131,
+      "attribute": "action",
+      "action": 4642,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 771
+    },
+    {
+      "position": [
+        33015,
+        32423,
+        11
+      ],
+      "item": 1949,
+      "attribute": "action",
+      "action": 4542,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 658
+    },
+    {
+      "position": [
+        33015,
+        32438,
+        11
+      ],
+      "item": 19147,
+      "attribute": "action",
+      "action": 4536,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 646
+    },
+    {
+      "position": [
+        33015,
+        32441,
+        10
+      ],
+      "item": 1949,
+      "attribute": "action",
+      "action": 4535,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 640
+    },
+    {
+      "position": [
+        33017,
+        32358,
+        11
+      ],
+      "item": 2433,
+      "attribute": "unique",
+      "action": 4663,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4471
+    },
+    {
+      "position": [
+        33018,
+        32438,
+        10
+      ],
+      "item": 1949,
+      "attribute": "action",
+      "action": 4534,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 634
+    },
+    {
+      "position": [
+        33020,
+        32419,
+        11
+      ],
+      "item": 1949,
+      "attribute": "action",
+      "action": 4541,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 652
+    },
+    {
+      "position": [
+        33022,
+        32329,
+        10
+      ],
+      "item": 19161,
+      "attribute": "action",
+      "action": 4631,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 682
+    },
+    {
+      "position": [
+        33022,
+        32335,
+        10
+      ],
+      "item": 1949,
+      "attribute": "action",
+      "action": 4532,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 627
+    },
+    {
+      "position": [
+        33022,
+        32337,
+        10
+      ],
+      "item": 1949,
+      "attribute": "action",
+      "action": 4532,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 627
+    },
+    {
+      "position": [
+        33023,
+        32329,
+        10
+      ],
+      "item": 19162,
+      "attribute": "action",
+      "action": 4631,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 682
+    },
+    {
+      "position": [
+        33029,
+        32421,
+        11
+      ],
+      "item": 19092,
+      "attribute": "action",
+      "action": 4634,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 704
+    },
+    {
+      "position": [
+        33029,
+        32422,
+        11
+      ],
+      "item": 19094,
+      "attribute": "action",
+      "action": 4634,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 704
+    },
+    {
+      "position": [
+        33030,
+        32421,
+        11
+      ],
+      "item": 19093,
+      "attribute": "action",
+      "action": 4634,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 704
+    },
+    {
+      "position": [
+        33030,
+        32422,
+        11
+      ],
+      "item": 19095,
+      "attribute": "action",
+      "action": 4634,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 704
+    },
+    {
+      "position": [
+        33036,
+        32400,
+        11
+      ],
+      "item": 3532,
+      "attribute": "action",
+      "action": 4632,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 689
+    },
+    {
+      "position": [
+        33036,
+        32439,
+        10
+      ],
+      "item": 18615,
+      "attribute": "action",
+      "action": 4644,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 783
+    },
+    {
+      "position": [
+        33036,
+        32440,
+        10
+      ],
+      "item": 18615,
+      "attribute": "action",
+      "action": 4644,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 783
+    },
+    {
+      "position": [
+        33037,
+        32439,
+        10
+      ],
+      "item": 18615,
+      "attribute": "action",
+      "action": 4644,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 783
+    },
+    {
+      "position": [
+        33037,
+        32440,
+        10
+      ],
+      "item": 18615,
+      "attribute": "action",
+      "action": 4644,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 783
+    },
+    {
+      "position": [
+        33038,
+        31752,
+        15
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2169,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4110
+    },
+    {
+      "position": [
+        33039,
+        32439,
+        10
+      ],
+      "item": 18615,
+      "attribute": "action",
+      "action": 4644,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 783
+    },
+    {
+      "position": [
+        33039,
+        32440,
+        10
+      ],
+      "item": 18615,
+      "attribute": "action",
+      "action": 4644,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 783
+    },
+    {
+      "position": [
+        33040,
+        32439,
+        10
+      ],
+      "item": 18615,
+      "attribute": "action",
+      "action": 4644,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 783
+    },
+    {
+      "position": [
+        33040,
+        32440,
+        10
+      ],
+      "item": 18615,
+      "attribute": "action",
+      "action": 4644,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 783
+    },
+    {
+      "position": [
+        33042,
+        32439,
+        10
+      ],
+      "item": 18618,
+      "attribute": "action",
+      "action": 4644,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 783
+    },
+    {
+      "position": [
+        33058,
+        32343,
+        10
+      ],
+      "item": 19198,
+      "attribute": "action",
+      "action": 4663,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 858
+    },
+    {
+      "position": [
+        33065,
+        31771,
+        10
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2154,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4050
+    },
+    {
+      "position": [
+        33068,
+        31782,
+        13
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2152,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4042
+    },
+    {
+      "position": [
+        33071,
+        32434,
+        12
+      ],
+      "item": 19130,
+      "attribute": "action",
+      "action": 4640,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 756
+    },
+    {
+      "position": [
+        33071,
+        32442,
+        11
+      ],
+      "item": 8708,
+      "attribute": "action",
+      "action": 4639,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 750
+    },
+    {
+      "position": [
+        33072,
+        32433,
+        12
+      ],
+      "item": 19130,
+      "attribute": "action",
+      "action": 4640,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 756
+    },
+    {
+      "position": [
+        33073,
+        32333,
+        10
+      ],
+      "item": 19199,
+      "attribute": "action",
+      "action": 4664,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 864
+    },
+    {
+      "position": [
+        33073,
+        32433,
+        12
+      ],
+      "item": 19130,
+      "attribute": "action",
+      "action": 4640,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 756
+    },
+    {
+      "position": [
+        33074,
+        32434,
+        12
+      ],
+      "item": 19130,
+      "attribute": "action",
+      "action": 4640,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 756
+    },
+    {
+      "position": [
+        33080,
+        32314,
+        10
+      ],
+      "item": 19199,
+      "attribute": "action",
+      "action": 4666,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 876
+    },
+    {
+      "position": [
+        33082,
+        32326,
+        10
+      ],
+      "item": 19198,
+      "attribute": "action",
+      "action": 4665,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 870
+    },
+    {
+      "position": [
+        33088,
+        32338,
+        10
+      ],
+      "item": 19199,
+      "attribute": "action",
+      "action": 4667,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 882
+    },
+    {
+      "position": [
+        33093,
+        31574,
+        11
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2172,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4122
+    },
+    {
+      "position": [
+        33100,
+        32375,
+        10
+      ],
+      "item": 19087,
+      "attribute": "action",
+      "action": 4633,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 695
+    },
+    {
+      "position": [
+        33100,
+        32379,
+        10
+      ],
+      "item": 19087,
+      "attribute": "action",
+      "action": 4633,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 695
+    },
+    {
+      "position": [
+        33101,
+        32428,
+        11
+      ],
+      "item": 19099,
+      "attribute": "action",
+      "action": 4668,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 888
+    },
+    {
+      "position": [
+        33102,
+        32375,
+        10
+      ],
+      "item": 19087,
+      "attribute": "action",
+      "action": 4633,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 695
+    },
+    {
+      "position": [
+        33102,
+        32379,
+        10
+      ],
+      "item": 19087,
+      "attribute": "action",
+      "action": 4633,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 695
+    },
+    {
+      "position": [
+        33104,
+        31735,
+        11
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2178,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4146
+    },
+    {
+      "position": [
+        33110,
+        31681,
+        12
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2179,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4150
+    },
+    {
+      "position": [
+        33123,
+        31692,
+        11
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2157,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4062
+    },
+    {
+      "position": [
+        33137,
+        31671,
+        11
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2173,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4126
+    },
+    {
+      "position": [
+        33152,
+        31782,
+        12
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2163,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4086
+    },
+    {
+      "position": [
         33152,
         32866,
         8
@@ -469,6 +1657,102 @@
       "action": 5633,
       "source": "data-global/startup/tables/lever.lua",
       "line": 80
+    },
+    {
+      "position": [
+        33157,
+        31728,
+        11
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2151,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4038
+    },
+    {
+      "position": [
+        33165,
+        31719,
+        14
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2176,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4138
+    },
+    {
+      "position": [
+        33168,
+        31755,
+        13
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2155,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4054
+    },
+    {
+      "position": [
+        33169,
+        31705,
+        14
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2153,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4046
+    },
+    {
+      "position": [
+        33170,
+        31719,
+        14
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2170,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4114
+    },
+    {
+      "position": [
+        33175,
+        31709,
+        14
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2159,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4070
+    },
+    {
+      "position": [
+        33175,
+        31713,
+        14
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2164,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4090
+    },
+    {
+      "position": [
+        33187,
+        31759,
+        15
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2171,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4118
     },
     {
       "position": [
@@ -553,6 +1837,42 @@
       "action": 4212,
       "source": "data-global/startup/tables/item.lua",
       "line": 478
+    },
+    {
+      "position": [
+        33197,
+        31704,
+        11
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2174,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4130
+    },
+    {
+      "position": [
+        33197,
+        31768,
+        11
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2162,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4082
+    },
+    {
+      "position": [
+        33199,
+        31687,
+        12
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2175,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4134
     },
     {
       "position": [
@@ -688,6 +2008,78 @@
     },
     {
       "position": [
+        33225,
+        31607,
+        9
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2177,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4142
+    },
+    {
+      "position": [
+        33230,
+        31633,
+        12
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2150,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4034
+    },
+    {
+      "position": [
+        33232,
+        31734,
+        11
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2168,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4106
+    },
+    {
+      "position": [
+        33234,
+        31758,
+        12
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2165,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4094
+    },
+    {
+      "position": [
+        33249,
+        31632,
+        13
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2166,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4098
+    },
+    {
+      "position": [
+        33260,
+        31750,
+        13
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2156,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4058
+    },
+    {
+      "position": [
         33290,
         31715,
         12
@@ -709,6 +2101,66 @@
       "action": 9715,
       "source": "data-global/startup/tables/item.lua",
       "line": 1689
+    },
+    {
+      "position": [
+        33339,
+        31632,
+        13
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2167,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4102
+    },
+    {
+      "position": [
+        33355,
+        31589,
+        11
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2180,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4154
+    },
+    {
+      "position": [
+        33357,
+        31588,
+        12
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2160,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4074
+    },
+    {
+      "position": [
+        33365,
+        31613,
+        11
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2161,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4078
+    },
+    {
+      "position": [
+        33372,
+        31614,
+        14
+      ],
+      "item": 1949,
+      "attribute": "unique",
+      "action": 2158,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 4066
     },
     {
       "position": [

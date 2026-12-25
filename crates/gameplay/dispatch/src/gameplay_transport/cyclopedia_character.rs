@@ -42,6 +42,12 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static GENERAL_STATS_CHECKOUT_PROBE: std::cell::Cell<Option<std::sync::Arc<super::composed_admission::HolderCheckoutProbe>>>;
+}
+
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     async fn cyclopedia_movement_speed(
         &self,
@@ -123,14 +129,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(());
         }
-        let now = super::character_info::unix_now_ms();
+        let badge_now = || super::character_info::badge_now_ms().ok_or(());
         match command_type {
             wire::COMMAND_TYPE_CYCLOPEDIA_BADGES => {
                 if payload.first() == Some(&wire::badge_visibility::PREFIX) {
                     let request =
                         wire::badge_visibility::Request::decode(payload).map_err(|_| ())?;
                     self.root
-                        .refresh_account_badges(self.character, self.holder, fence, now)
+                        .refresh_account_badges(self.character, self.holder, fence, badge_now()?)
                         .await
                         .map_err(|_| ())?;
                     return self
@@ -150,7 +156,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 wire::decode_badges_request(payload).map_err(|_| ())?;
                 let badges = self
                     .root
-                    .refresh_account_badges(self.character, self.holder, fence, now)
+                    .refresh_account_badges(self.character, self.holder, fence, badge_now()?)
                     .await
                     .map_err(|_| ())?;
                 wire::encode_badges(&badges).map_err(|_| ())
@@ -299,7 +305,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     };
                     if target == fence.character_id {
                         self.root
-                            .refresh_account_badges(self.character, self.holder, fence, now)
+                            .refresh_account_badges(self.character, self.holder, fence, badge_now()?)
                             .await
                             .map_err(|_| ())?;
                     }
@@ -336,9 +342,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await?;
                 }
+                let now = super::character_info::unix_now_ms();
                 let (view, mut extension) = AdmissionRetryBudget::for_command(self.root)
                     .retry_unavailable(async || {
-                        self.root
+                        #[cfg(test)]
+                        let probe = if request.tab == wire::CharacterTab::GeneralStats {
+                            GENERAL_STATS_CHECKOUT_PROBE.try_with(std::cell::Cell::take).ok().flatten()
+                        } else {
+                            None
+                        };
+                        #[cfg(test)]
+                        if let Some(probe) = &probe {
+                            probe.pause().await;
+                        }
+                        let result = self.root
                             .read_cyclopedia_character_tab_extended(
                                 self.character,
                                 self.holder,
@@ -348,8 +365,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 request.page,
                                 now,
                             )
-                            .await
-                            .map_err(|error| match error {
+                            .await;
+                        #[cfg(test)]
+                        if let Some(probe) = &probe
+                            && matches!(&result, Err(CharacterAuthorityError::Unavailable(error)) if error.is_holder_unavailable())
+                        {
+                            probe.blocked();
+                        }
+                        result.map_err(|error| match error {
                                 CharacterAuthorityError::Unavailable(error) if error.is_holder_unavailable() || matches!(error, DurabilityError::RootPassDeadlineExceeded) => AdmissionRefusal::Unavailable,
                                 _ => AdmissionRefusal::Rejected,
                             })

@@ -498,3 +498,65 @@ fn reshape_choice_reply_requires_its_negotiated_capability() -> Result<(), Error
     }
     Ok(())
 }
+
+/// The twelve vessel slots are wider than the four the draft preview carries.
+#[test]
+fn crv10_draft_preview_counts_gems_in_any_vessel_slot() -> Result<(), Error> {
+    let second = occurrence(18);
+    let mut live = v2_reply(5, true, true);
+    live.gems.push(v2::GemView {
+        id: second,
+        ..live.gems[0].clone()
+    });
+    live.gems[0].slot = Some(1);
+    live.gems[1].slot = Some(8);
+    live.vessels[1].gem = Some([17; 16]);
+    live.vessels[8].gem = Some(second);
+    let mut panel = synced(true, true)?;
+    let (wheel, _) = current(5);
+    request(&mut panel, Intent::Refresh, occurrence(2)).ok_or("refresh")?;
+    assert!(apply_result(
+        &mut panel,
+        &WheelResponse {
+            kind: 161,
+            status: CommandStatus::Accepted,
+            payload: wire(wheel::encode_wheel_reply(&wheel))?,
+            wheel: Some(wire(wheel::encode_wheel_reply(&wheel))?),
+            atelier: Some(Ok(wire(v2::encode_reply(&live))?)),
+            gift_activation: None,
+            resources: None,
+        }
+    ));
+    panel.diagram.selected = true;
+    wheel_presentation_query(&mut panel).ok_or("preview")?;
+    let sent = panel.diagram.pending.as_ref().ok_or("pending preview")?;
+    let gems: Vec<_> = sent.vessels.iter().flatten().copied().collect();
+    assert_eq!(gems, [[17; 16], second]);
+    Ok(())
+}
+
+/// The reshape reply replaces the whole view, so unsaved points must be saved or dropped first.
+#[test]
+fn crv10_reshape_choice_does_not_discard_unsaved_points() -> Result<(), Error> {
+    let mut panel = synced(true, true)?;
+    panel.reshape_offer = Some(v2::ReshapeOffer {
+        id: occurrence(44),
+        gem: [17; 16],
+        position: 1,
+        current: 31,
+        draw: 7,
+    });
+    assert!(panel.set_points(14, 50));
+    for take in [false, true] {
+        assert!(request(&mut panel, Intent::ResolveReshape(take), occurrence(46)).is_none());
+        assert_eq!(
+            panel.feedback,
+            Some("Save or refresh your pending Wheel edits first")
+        );
+        assert_eq!(panel.points[14], 50);
+        assert!(panel.pending.is_none());
+    }
+    assert!(panel.set_points(14, 0));
+    assert!(request(&mut panel, Intent::ResolveReshape(false), occurrence(46)).is_some());
+    Ok(())
+}

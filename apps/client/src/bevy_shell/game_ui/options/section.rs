@@ -6,7 +6,7 @@ use bevy::{text::EditableText, ui_widgets::TextInput};
 pub(super) fn label(commands: &mut Commands, parent: Entity, skins: &Skins, text: &str) {
     let entity = commands
         .spawn(source::text(text, source::font(skins.font.clone(), false)))
-        .insert((
+        .try_insert((
             TextLayout::default(),
             Node {
                 width: percent(100.),
@@ -35,7 +35,7 @@ pub(super) fn action(
         ))
         .id();
     if selected {
-        commands.entity(entity).insert(bevy::ui::Checked);
+        commands.entity(entity).try_insert(bevy::ui::Checked);
     }
     let text = commands
         .spawn(source::button_caption(caption, skins.font.clone()))

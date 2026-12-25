@@ -56,16 +56,16 @@ struct Button {
 impl Button {
     fn project(&self, commands: &mut Commands, key: Key, kind: Kind, value: &str, enabled: bool) {
         let mut entity = commands.entity(self.entity);
-        entity.insert((
+        entity.try_insert((
             Control { key, kind },
             Name::new(format!("Team Finder: {value}")),
         ));
         if enabled {
             entity.remove::<InteractionDisabled>();
         } else {
-            entity.insert(InteractionDisabled);
+            entity.try_insert(InteractionDisabled);
         }
-        commands.entity(self.text).insert(Text::new(value));
+        commands.entity(self.text).try_insert(Text::new(value));
     }
 }
 
@@ -300,7 +300,9 @@ impl Page {
                 }
             };
             if self.listing_handles != handles {
-                commands.entity(self.list).insert(ScrollPosition::default());
+                commands
+                    .entity(self.list)
+                    .try_insert(ScrollPosition::default());
                 self.listing_handles = handles;
             }
         }
@@ -313,6 +315,8 @@ impl Page {
                 Tab::Join => tr!("Refresh to search for teams."),
                 Tab::Manage => tr!("Refresh to see your applicants."),
             }
+        } else if panel.outdated() {
+            oteryn_client_ui::team_finder::outdated_text()
         } else if panel.result.is_some() && names.is_empty() {
             match tab {
                 Tab::Join => {
@@ -323,11 +327,11 @@ impl Page {
         } else {
             ""
         };
-        commands.entity(self.status).insert(Text::new(status));
+        commands.entity(self.status).try_insert(Text::new(status));
         visibility(commands, self.status, !status.is_empty());
         commands
             .entity(self.feedback)
-            .insert(Text::new(panel.feedback.clone()));
+            .try_insert(Text::new(panel.feedback.clone()));
 
         // Grow with the page, then reuse the same row controls for later replies.
         while self.rows.len() < names.len() {
@@ -520,7 +524,7 @@ impl Widgets {
         }
         commands
             .entity(self.leader_feedback)
-            .insert(Text::new(leader.feedback.clone()));
+            .try_insert(Text::new(leader.feedback.clone()));
 
         self.close
             .project(commands, key, Kind::Close, tr!("Close"), true);

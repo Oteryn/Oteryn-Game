@@ -87,6 +87,20 @@ impl MailboxState {
         self.combat_pending = [false; 3];
     }
 
+    /// The read has no answer; a newer read keeps waiting for its own.
+    pub(super) fn stamina_dropped(&mut self, id: u64) {
+        self.pending.take_if(|request| request.id == id);
+    }
+
+    pub(super) fn combat_dropped(
+        &mut self,
+        tab: oteryn_client_runtime::cyclopedia_character::CharacterTab,
+    ) {
+        for ((group, _), pending) in skills_stats::GROUPS.iter().zip(&mut self.combat_pending) {
+            *pending &= *group != tab;
+        }
+    }
+
     pub(super) fn clear_vocation_refusal(&mut self) {
         self.joined_refusal = None;
     }

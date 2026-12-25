@@ -5,8 +5,7 @@ use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::ItemStackClass;
 use crate::durability::reward_claim_mint::{
     RewardClaimMintContent, RewardClaimMintError, RewardClaimMintOutcome, RewardClaimMintRequest,
-    RewardClaimRefusal, SANTA_PRESENT_CLAIM, SantaPresentRequest, santa_failed_script_claim,
-    santa_present_items,
+    RewardClaimRefusal, SANTA_PRESENT_CLAIM, SantaPresentRequest, santa_present_items,
 };
 use crate::foundation::{CommandId, CommandRef};
 use oteryn_simulation_determinism::{
@@ -34,14 +33,7 @@ async fn committed_reply(
     session: GameSessionId,
     intent: &NpcTalkIntent,
     context: &(u64, u64, String),
-    bag_only: bool,
 ) -> NpcTalkOutcome {
-    if bag_only {
-        clear(admission, session);
-        let mut outcome = NpcTalkOutcome::only(NpcIntentDisposition::Ok);
-        outcome.inventory_changed = true;
-        return outcome;
-    }
     let runtime = admission.runtime.lock().await;
     let current = admission.states.npc_conversations.current_npc(
         &admission.states.chat,
@@ -137,8 +129,10 @@ pub(super) async fn apply(
         .revision_sequencer
         .acquire(fence.character_id)
         .await;
-    let Ok(Some(current)) = admission.current_quest_fence(command.game_session_id).await else {
-        return rejected();
+    let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let current = match super::read_npc_quest_fence(admission, command, &budget).await {
+        Ok(fence) => fence,
+        Err(error) => return error.reply(&intent, command, "seasonal_fence"),
     };
     if current.item_fence() != fence {
         return rejected();
@@ -186,9 +180,9 @@ pub(super) async fn apply(
             return rejected();
         };
         let mut definitions = Vec::new();
-        // The nil branch still executes addItem6510 before the source error.
-        // This bag-only plan does not synthesize an empty reward group.
-        let ids = santa_present_items(chance, group).unwrap_or(&[]);
+        let Some(ids) = santa_present_items(chance, group) else {
+            return rejected();
+        };
         {
             for id in std::iter::once(&6510).chain(ids) {
                 let key = format!("oteryn:item.tibia.i{id}");
@@ -262,11 +256,7 @@ pub(super) async fn apply(
             command: reference,
             claim: TypedDefinitionRef {
                 family: "RewardClaim".into(),
-                production_key: if chance <= 90 {
-                    SANTA_PRESENT_CLAIM.into()
-                } else {
-                    santa_failed_script_claim(reference)
-                },
+                production_key: SANTA_PRESENT_CLAIM.into(),
                 revision_ref: "oteryn:santa-present.v1".into(),
             },
             source_placement: "oteryn:npc.santa_claus".into(),
@@ -277,6 +267,7 @@ pub(super) async fn apply(
             root_charges_remaining: None,
             root_fluid_subtype: None,
             backpack,
+            cooldown_hours: None,
             backpack_outputs: false,
             content_revision: revision,
             ruleset_revision: "oteryn:santa-present.v1".into(),
@@ -320,7 +311,7 @@ pub(super) async fn apply(
             return rejected();
         };
         let state = sessions.entry(command.game_session_id).or_default();
-        if state.seasonal.is_some() || state.cake.is_some() {
+        if state.seasonal.is_some() || state.world_contribution.is_some() {
             return unknown();
         }
         state.seasonal = Some(Pending {
@@ -342,15 +333,19 @@ pub(super) async fn apply(
         .await
     {
         Ok(RewardClaimMintOutcome::Committed(_) | RewardClaimMintOutcome::AlreadyCommitted(_)) => {
-            committed_reply(
+            committed_reply(admission, actor, command.game_session_id, &intent, &context).await
+        }
+        Err(RewardClaimMintError::Unavailable(error)) if error.is_holder_unavailable() => {
+            super::busy(
                 admission,
-                actor,
-                command.game_session_id,
+                command,
                 &intent,
-                &context,
-                chance > 90,
+                error,
+                "santa_present",
+                |state| {
+                    state.seasonal = None;
+                },
             )
-            .await
         }
         Err(RewardClaimMintError::Unavailable(_)) => unknown(),
         Err(error) => {
@@ -411,7 +406,6 @@ pub(in crate::gameplay_transport) async fn resume(
                 command.game_session_id,
                 &pending.intent,
                 &pending.context,
-                pending.request.chance > 90,
             )
             .await,
         ),

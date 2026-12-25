@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "tracks": [],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/sea-of-light/pack-mirror-crystal",
+      "quest": "oteryn:quest.sea_of_light_quest",
+      "npc": "oteryn:npc.spectulus",
+      "keywords": [
+        "collect"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "carried_item": "oteryn:item.tibia.i9698",
+      "creature_target": "oteryn:creature.the_collector",
+      "corpse_target": {
+        "appearance": 9695,
+        "maximum_age_ms": 60000
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 9
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/mission3",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i9698",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i9699",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You secure the mirror crystal inside the carrying device."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/sea_of_light/actions_sea_of_light.lua:24-42"
+      ]
+    }
+  ]
+}

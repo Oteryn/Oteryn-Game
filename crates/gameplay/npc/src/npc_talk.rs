@@ -9,12 +9,18 @@ use std::collections::HashMap;
 
 mod caller_scope;
 mod dark_trails;
+#[cfg(test)]
+mod entry_tests;
 mod isle_of_evil;
 mod literal_contacts;
+mod ordinary;
+#[cfg(test)]
+mod ordinary_tests;
 mod questpc7_reward_bounds;
 mod regional_contacts;
 #[cfg(test)]
 mod regional_tests;
+mod sell_prices;
 mod source_dialogue;
 #[cfg(test)]
 mod source_dialogue_tests;
@@ -24,6 +30,8 @@ use crate::content::{NpcServiceModel, ProjectV2ServiceOffer};
 use crate::foundation::speech::ChatPosition;
 use crate::greeting::{DEFAULT_TALK_RANGE, contains_words, words};
 use crate::greeting::{GreetingNpc, greeted_npc, matches_greeting};
+use crate::r4_entries::{R4_DIALOGUES_QUESTS, R4_NPC_CALLBACKS};
+use ordinary::Role;
 
 /// Words that start a conversation, until an NPC carries its own.
 const GREETINGS: [&str; 3] = ["hi", "hello", "hail"];
@@ -42,6 +50,7 @@ const REWARD_CALLBACKS: &[&str] = &[
     include_str!("../../../../content/quests/npc-callbacks/warrior-completions.json"),
     include_str!("../../../../content/quests/npc-callbacks/qd-sams-old-backpack.json"),
     include_str!("../../../../content/quests/npc-callbacks/qd-steal-from-thieves.json"),
+    include_str!("../../../../content/quests/npc-callbacks/q115-pits.json"),
     include_str!("../../../../content/quests/npc-callbacks/qnpcfx-koshei.json"),
     include_str!("../../../../content/quests/npc-callbacks/qnpcfx-m10.json"),
     include_str!("../../../../content/quests/npc-callbacks/rookgaard-exchanges.json"),
@@ -62,6 +71,7 @@ const REWARD_CALLBACKS: &[&str] = &[
     include_str!("../../../../content/quests/npc-callbacks/l13-outfits.json"),
     include_str!("../../../../content/quests/npc-callbacks/l2-ready-stories.json"),
     include_str!("../../../../content/quests/npc-callbacks/l6-stories.json"),
+    include_str!("../../../../content/quests/npc-callbacks/last-creep.json"),
     include_str!("../../../../content/quests/npc-callbacks/m09-rookie.json"),
     include_str!("../../../../content/quests/npc-callbacks/m13-goblin-capture.json"),
     include_str!("../../../../content/quests/npc-callbacks/m16-targuna-marker.json"),
@@ -69,8 +79,10 @@ const REWARD_CALLBACKS: &[&str] = &[
     include_str!("../../../../content/quests/npc-callbacks/lantern-standard.json"),
     include_str!("../../../../content/quests/npc-callbacks/quest-contacts.json"),
     include_str!("../../../../content/quests/npc-callbacks/radiant-expedition.json"),
+    include_str!("../../../../content/quests/npc-callbacks/spirithunters.json"),
     include_str!("../../../../content/quests/npc-callbacks/tibia-tales.json"),
     include_str!("../../../../content/quests/npc-callbacks/travora-tickets.json"),
+    include_str!("../../../../content/quests/npc-callbacks/wrath-payback.json"),
 ];
 #[cfg(test)]
 mod m09_rookie_tests;
@@ -82,6 +94,7 @@ const REWARD_GREETINGS: &[&str] = &[
     include_str!("../../../../content/dialogues/quests/shared-reward-greetings.json"),
     include_str!("../../../../content/dialogues/quests/classic-mission-greetings.json"),
     include_str!("../../../../content/dialogues/quests/l6-story-greetings.json"),
+    include_str!("../../../../content/dialogues/quests/last-creep-greetings.json"),
     include_str!("../../../../content/dialogues/quests/m09-rookie-greetings.json"),
     include_str!("../../../../content/dialogues/quests/nomads-land-greetings.json"),
     include_str!("../../../../content/dialogues/quests/questpc5-targuna-map-greetings.json"),
@@ -93,6 +106,7 @@ const REWARD_GREETINGS: &[&str] = &[
 mod quest_merchant;
 
 #[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RewardMessages {
     npc: String,
     greet: String,
@@ -100,39 +114,86 @@ struct RewardMessages {
     walkaway: String,
     #[serde(default)]
     greeting_words: Vec<String>,
+    #[serde(default, rename = "sources")]
+    _sources: serde::de::IgnoredAny,
+    /// Set for a row of a Quest entry document.
+    #[serde(skip)]
+    entry: bool,
 }
 
-fn reward_messages(key: &str) -> Option<&'static RewardMessages> {
+fn load_reward_messages(entries: &[(&str, &str)]) -> Result<Vec<RewardMessages>, String> {
     #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
     struct Document {
         schema: u32,
         npcs: Vec<RewardMessages>,
     }
-    static DATA: std::sync::OnceLock<Option<Vec<RewardMessages>>> = std::sync::OnceLock::new();
-    let rows = DATA.get_or_init(|| {
-        let mut rows = Vec::new();
-        let mut keys = std::collections::BTreeSet::new();
-        for source in REWARD_GREETINGS {
-            let document = serde_json::from_str::<Document>(source).ok()?;
-            if document.schema != 1 {
-                return None;
-            }
-            for row in document.npcs {
-                if !keys.insert(row.npc.clone()) {
-                    return None;
-                }
-                rows.push(row);
-            }
+    let mut rows = Vec::new();
+    let mut keys = std::collections::BTreeSet::new();
+    let listed = REWARD_GREETINGS
+        .iter()
+        .map(|text| ("listed greeting", *text, false));
+    let entries = entries.iter().map(|(name, text)| (*name, *text, true));
+    for (name, source, entry) in listed.chain(entries) {
+        let document =
+            serde_json::from_str::<Document>(source).map_err(|error| format!("{name}: {error}"))?;
+        if document.schema != 1 {
+            return Err(format!("{name}: greeting schema"));
         }
-        (rows.len() <= 256).then_some(rows)
-    });
-    (reward_callback_npc(key) || quest_merchant::contains(key)).then_some(())?;
-    rows.as_ref()?.iter().find(|r| r.npc == key)
+        for row in document.npcs {
+            if !keys.insert(row.npc.clone()) {
+                return Err(format!("{name}: duplicate greeting {}", row.npc));
+            }
+            // The greeting matcher never matches an alias without a letter or digit.
+            if row
+                .greeting_words
+                .iter()
+                .any(|alias| words(alias).is_empty())
+            {
+                return Err(format!("{name}: empty greeting word for {}", row.npc));
+            }
+            rows.push(RewardMessages { entry, ..row });
+        }
+    }
+    if rows.len() > 256 {
+        return Err("greeting bounds".into());
+    }
+    Ok(rows)
+}
+
+fn reward_greetings() -> Result<&'static [RewardMessages], &'static str> {
+    static DATA: std::sync::OnceLock<Result<Vec<RewardMessages>, String>> =
+        std::sync::OnceLock::new();
+    DATA.get_or_init(|| load_reward_messages(R4_DIALOGUES_QUESTS))
+        .as_ref()
+        .map(Vec::as_slice)
+        .map_err(String::as_str)
+}
+
+/// A greeting opens a reward contact. An entry greeting also opens an NPC that the caller
+/// admits, such as one known only through an authored binding.
+fn admitted_messages<'a>(
+    greetings: &'a [RewardMessages],
+    key: &str,
+    native_npcs: &[&str],
+) -> Option<&'a RewardMessages> {
+    greetings.iter().find(|row| row.npc == key).filter(|row| {
+        reward_callback_npc(key)
+            || quest_merchant::contains(key)
+            || (row.entry && native_npcs.contains(&key))
+    })
+}
+
+#[cfg(test)]
+fn reward_messages(key: &str) -> Option<&'static RewardMessages> {
+    admitted_messages(reward_greetings().unwrap_or_default(), key, &[])
 }
 
 // Project only the identities here. The Quest loader owns validation of the
 // complete callback; admitting a greeting grants no durable reward authority.
-fn reward_callback_npc(key: &str) -> bool {
+fn load_reward_callback_npcs(
+    entries: &[(&str, &str)],
+) -> Result<std::collections::BTreeSet<String>, String> {
     #[derive(serde::Deserialize)]
     struct Document {
         schema: u32,
@@ -142,77 +203,46 @@ fn reward_callback_npc(key: &str) -> bool {
     struct Identity {
         npc: String,
     }
-    static NPCS: std::sync::OnceLock<std::collections::BTreeSet<String>> =
-        std::sync::OnceLock::new();
-    NPCS.get_or_init(|| {
-        let parse = || -> Option<std::collections::BTreeSet<String>> {
-            let mut count = 0_usize;
-            let mut keys = std::collections::BTreeSet::new();
-            for source in REWARD_CALLBACKS {
-                let document = serde_json::from_str::<Document>(source).ok()?;
-                if document.schema != 1
-                    || document.callbacks.len() > questpc7_reward_bounds::PER_DOCUMENT
-                {
-                    return None;
-                }
-                count = count.checked_add(document.callbacks.len())?;
-                if !questpc7_reward_bounds::within_registered_total(count, REWARD_CALLBACKS.len()) {
-                    return None;
-                }
-                keys.extend(document.callbacks.into_iter().map(|c| c.npc));
-            }
-            Some(keys)
-        };
-        parse().unwrap_or_default()
-    })
-    .contains(key)
+    let sources = REWARD_CALLBACKS.len() + entries.len();
+    let mut count = 0_usize;
+    let mut keys = std::collections::BTreeSet::new();
+    let listed = REWARD_CALLBACKS
+        .iter()
+        .map(|text| ("listed callbacks", *text));
+    for (name, source) in listed.chain(entries.iter().copied()) {
+        let document =
+            serde_json::from_str::<Document>(source).map_err(|error| format!("{name}: {error}"))?;
+        if document.schema != 1 || document.callbacks.len() > questpc7_reward_bounds::PER_DOCUMENT {
+            return Err(format!("{name}: callback schema or bounds"));
+        }
+        count = count.saturating_add(document.callbacks.len());
+        if !questpc7_reward_bounds::within_registered_total(count, sources) {
+            return Err(format!("{name}: registered callback bounds"));
+        }
+        keys.extend(document.callbacks.into_iter().map(|c| c.npc));
+    }
+    Ok(keys)
 }
 
-// Closed World-change native NPC consumers, never a general Dialogue fallback.
-// Crystal 9f5a72c: benevola.lua cdc852e9..:176-180; orockle.lua
-// d2c5d365..:77-83 (six canonical offers, no greeting override).
-// Shared default handler 8479e2aa..:81-82,92 supplies Orockle's text.
-const YEO_GREET: &str = "Ah, it's you. Nice to see you.";
-const BENE_GREET: &str = "Greetings. I hope you are here on a {mission} for nature!";
-const OROCKLE: &str = "oteryn:npc.orockle";
-const DEEP_SEAS_GUARDIAN: &str = "oteryn:npc.guardian_of_the_deep_seas";
-const OROCKLE_FAREWELL: &str = "Good bye, |PLAYERNAME|.";
-const OROCKLE_TRADE: &str = "Of course, just browse through my wares.";
-const SHARED_WORLD_NPC_SOURCE: &str = "cdc852e9469d0afe12f4f15294f4f22659454359b5da667358b4e5a4c3115422:176-180;d2c5d365f1478af39aefe90776226f016ddd6f2fb595c94d38e0a557ae148b8d:77-83;75ad4f7af508e8ab40004b3413ff831e331072c605d1d2ba29dc303dc29dfdc5:26-60;8479e2aa7904915ef23bcbc50eef3ac9c9a8b2588cc16dc8713f33fa0cfec35a:81-82,92;wiki:69583@1149608:4e4593cc7f581654f984a86a66309f349dfb23f19a38adf9856c625a8522c0eb:158;yeo-retained-canonical-greeting-v1";
+fn reward_callback_npcs() -> Result<&'static std::collections::BTreeSet<String>, &'static str> {
+    static NPCS: std::sync::OnceLock<Result<std::collections::BTreeSet<String>, String>> =
+        std::sync::OnceLock::new();
+    NPCS.get_or_init(|| load_reward_callback_npcs(R4_NPC_CALLBACKS))
+        .as_ref()
+        .map_err(String::as_str)
+}
 
-const YASIR: &str = "oteryn:npc.yasir";
-const MORDECAI: &str = "oteryn:npc.mordecai";
-// Retained Crystal 9f5a72c: npc/yasir.lua d189aab0.. L812-833 and
-// npc_system/npc_handler.lua 8479e2aa.. L79-81 (unoverridden default greet).
-// The ariki handler opens the shop silently; the dispatch open grants Si, Ariki!.
-const YASIR_GREET: &str = "Greetings, |PLAYERNAME|.";
-const YASIR_FAREWELL: &str = "Si, jema ze harun. <waves>";
-const YASIR_JOB: &str = "Tje hari ku ne finjala. {Ariki}?";
-const YASIR_NAME: &str = "Me Yasir.";
-const YASIR_PASSAGE: &str = "Soso yana. <shakes his head>";
-const YASIR_SOURCE: &str = "d189aab0cdedb7f00bec2977c92e116240a9ca029569f537d9b24afcefb3f8a3:812-833;8479e2aa7904915ef23bcbc50eef3ac9c9a8b2588cc16dc8713f33fa0cfec35a:79-81";
+fn reward_callback_npc(key: &str) -> bool {
+    reward_callback_npcs().is_ok_and(|npcs| npcs.contains(key))
+}
 
-fn yasir_keywords() -> Vec<crate::content::ProjectV2DialogueKeyword> {
-    [
-        ("name", YASIR_NAME),
-        ("job", YASIR_JOB),
-        ("passage", YASIR_PASSAGE),
-    ]
-    .into_iter()
-    .map(|(key, reply)| crate::content::ProjectV2DialogueKeyword {
-        key: key.into(),
-        triggers: vec![key.into()],
-        reply: vec![reply.into()],
-        fallback: false,
-        links: Vec::new(),
-        only_focus: true,
-        only_unfocus: false,
-        reset: false,
-        ungreet: false,
-        move_up: None,
-        children: Vec::new(),
-    })
-    .collect()
+/// The listed documents in order, then the entry documents by file name.
+fn with_entries<'a>(listed: &'a [&'a str], entries: &'a [(&'a str, &'a str)]) -> Vec<&'a str> {
+    listed
+        .iter()
+        .copied()
+        .chain(entries.iter().map(|(_, text)| *text))
+        .collect()
 }
 
 /// Every trigger phrase must match as whole words. Separate phrases can occur in any order.
@@ -465,6 +495,7 @@ pub struct NpcTalkBook {
     /// it changes exactly when the content the offers come from changes. Never 0.
     catalogue_revision: u64,
     mean_buy_prices: HashMap<(String, String), u64>,
+    lowest_sell_prices: HashMap<(String, String), u64>,
 }
 
 fn mean_buy_prices(model: &NpcServiceModel) -> HashMap<(String, String), u64> {
@@ -494,13 +525,54 @@ fn mean_buy_prices(model: &NpcServiceModel) -> HashMap<(String, String), u64> {
         .collect()
 }
 
+// Chip buys wood at the Fields of Glory clearing (TibiaWiki 76247, rev 893906).
+// Stan's February prices are from Dia das Máscaras, rev 419853.
+const EVENT_TRADE: &str = include_str!("../../../../content/npcs/event-trade.json");
+
+fn event_offers(text: &str) -> Option<HashMap<String, Vec<ProjectV2ServiceOffer>>> {
+    serde_json::from_str(text).ok()
+}
+
+/// Parses every embedded talk document of this crate, so an invalid one fails the boot by name
+/// and none is parsed for the first time during play.
+fn check_documents() -> Result<(), &'static str> {
+    reward_greetings()?;
+    reward_callback_npcs()?;
+    ordinary::document()?;
+    source_dialogue::catalogue()?;
+    source_dialogue::declines()?;
+    dark_trails::check()?;
+    isle_of_evil::check()?;
+    literal_contacts::check()?;
+    regional_contacts::check()?;
+    crate::quest_greetings::check()?;
+    crate::npc_voice::check_voice_lines()?;
+    event_offers(EVENT_TRADE).ok_or("event-trade.json is invalid")?;
+    world_change_journals::npc_keys(world_change_journals::SOURCE)
+        .ok_or("world-change-journals.json is invalid")?;
+    Ok(())
+}
+
 impl NpcTalkBook {
+    /// The boot binding. It also refuses a book built while an embedded talk document was
+    /// invalid, because the constructors then admit none of its rows.
     pub fn bind_source_voices(
         &mut self,
         catalogue: &crate::content::NpcDataCatalogue,
         model: &NpcServiceModel,
         qualify: impl Fn(&str) -> Option<String>,
     ) -> Result<(), crate::npc_voice::VoiceError> {
+        self.bind_with_documents(check_documents(), catalogue, model, qualify)
+    }
+
+    fn bind_with_documents(
+        &mut self,
+        documents: Result<(), &'static str>,
+        catalogue: &crate::content::NpcDataCatalogue,
+        model: &NpcServiceModel,
+        qualify: impl Fn(&str) -> Option<String>,
+    ) -> Result<(), crate::npc_voice::VoiceError> {
+        documents.map_err(crate::npc_voice::VoiceError::QuestDocument)?;
         if self.catalogue_revision != Self::from_model(model).catalogue_revision {
             return Err(crate::npc_voice::VoiceError::ContentSourceMismatch);
         }
@@ -527,7 +599,7 @@ impl NpcTalkBook {
         &self.source_voices
     }
 
-    /// Entries for NPCs with generated replies or a supported native dialogue binding.
+    /// Entries for generated replies, authored merchants and explicitly supported dialogues.
     pub fn from_model(model: &NpcServiceModel) -> Self {
         Self::from_model_with_native_quests(model, &[])
     }
@@ -535,24 +607,42 @@ impl NpcTalkBook {
     /// Admit only the caller's native quest NPCs' existing literal greetings.
     /// Stateful keywords and durable writes remain with the native dispatcher.
     pub fn from_model_with_native_quests(model: &NpcServiceModel, native_npcs: &[&str]) -> Self {
-        Self::from_model_with_journal_source(model, native_npcs, world_change_journals::SOURCE)
+        Self::from_model_with_sources(
+            model,
+            native_npcs,
+            world_change_journals::SOURCE,
+            reward_greetings().unwrap_or_default(),
+        )
     }
 
+    #[cfg(test)]
     fn from_model_with_journal_source(
         model: &NpcServiceModel,
         native_npcs: &[&str],
         source: &str,
     ) -> Self {
-        // Chip buys wood at the Fields of Glory clearing (TibiaWiki 76247, rev 893906).
-        // Stan's February prices are from Dia das Máscaras, rev 419853.
-        const EVENT_TRADE: &str = include_str!("../../../../content/npcs/event-trade.json");
-        // Malformed authored offers admit no event trade, as for the journal keys below.
-        let event_offers: HashMap<String, Vec<ProjectV2ServiceOffer>> =
-            serde_json::from_str(EVENT_TRADE).unwrap_or_default();
+        Self::from_model_with_sources(
+            model,
+            native_npcs,
+            source,
+            reward_greetings().unwrap_or_default(),
+        )
+    }
+
+    fn from_model_with_sources(
+        model: &NpcServiceModel,
+        native_npcs: &[&str],
+        source: &str,
+        greetings: &[RewardMessages],
+    ) -> Self {
+        // Malformed authored offers admit no event trade, as for the journal keys below; the
+        // boot binding refuses both.
+        let event_offers = event_offers(EVENT_TRADE).unwrap_or_default();
         let journal_npcs = world_change_journals::npc_keys(source).unwrap_or_default();
+        let talk_data = ordinary::data();
         let mut book = Self {
             catalogue_revision: revision_of(&format!(
-                "npc-trade-3:v1|npc-marriage-1|oriental-trader-v1|al-dee-exchange-v1|uzgod-knife-v1|seymour-present-v1|sinatuki-fish-v1|c16-shops-v1|valentina-focus-v1\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}",
+                "npc-trade-3:v3|npc-marriage-1|oriental-trader-v1|al-dee-exchange-v1|uzgod-knife-v1|seymour-present-v1|sinatuki-fish-v1|c16-shops-v1|valentina-focus-v1\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}",
                 crate::content::npc_catalogue::quest_access::book_digest(
                     &crate::content::npc_catalogue::quest_shops::book_digest(
                         &crate::content::npc_catalogue::grizzly_shop::book_digest(
@@ -561,30 +651,27 @@ impl NpcTalkBook {
                     )
                 ),
                 format_args!(
-                    "{}\0{}\0{}\0{}\0{}",
+                    "{}\0{}",
                     dark_trails::TEXT,
-                    format_args!("{}\0{}", SHARED_WORLD_NPC_SOURCE, YEO_GREET),
-                    BENE_GREET,
-                    OROCKLE_FAREWELL,
-                    OROCKLE_TRADE
+                    talk_data.shared_world_material()
                 ),
                 isle_of_evil::revision_material(),
-                format_args!("{}\0{}", REWARD_CALLBACKS.join("\0"), source),
-                REWARD_GREETINGS.join("\0"),
-                crate::content::npc_catalogue::healing::DATA,
                 format_args!(
                     "{}\0{}",
+                    with_entries(REWARD_CALLBACKS, R4_NPC_CALLBACKS).join("\0"),
+                    source
+                ),
+                with_entries(REWARD_GREETINGS, R4_DIALOGUES_QUESTS).join("\0"),
+                crate::content::npc_catalogue::healing::DATA,
+                format_args!(
+                    "{}\0{}\0{}",
                     crate::content::npc_catalogue::travel::revision_material(),
                     crate::content::npc_catalogue::travel::CRYSTAL_HELPERS,
+                    crate::content::npc_catalogue::travel::NIMMERSATT_PASSAGE,
                 ),
-                YASIR_SOURCE,
-                YASIR_GREET,
-                YASIR_FAREWELL,
-                YASIR_JOB,
-                YASIR_NAME,
-                YASIR_PASSAGE,
+                talk_data.trader_material(),
                 format_args!(
-                    "{}\0{}\0{}\0{}\0{}\0{}\0{}",
+                    "{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}",
                     literal_contacts::REVISION_MATERIAL,
                     source_dialogue::SOURCE,
                     source_dialogue::TRAVEL_DECLINES,
@@ -592,47 +679,34 @@ impl NpcTalkBook {
                     regional_contacts::DATA,
                     crate::content::npc_catalogue::subtype_trades::REGIONAL_DATA,
                     EVENT_TRADE,
+                    talk_data
+                        .with_role(Role::LiteralShopFocus)
+                        .collect::<Vec<_>>()
+                        .join("\0"),
                 ),
             )),
             ..Self::default()
         };
         book.mean_buy_prices = mean_buy_prices(model);
+        book.lowest_sell_prices = sell_prices::lowest_sell_prices(model);
         for (reference, npc) in model.npcs() {
             book.display_names
                 .insert(reference.key.clone(), npc.name.clone());
-            let source_dialogue = source_dialogue::catalogue().get(&reference.key);
+            let source_dialogue = source_dialogue::catalogue()
+                .ok()
+                .and_then(|rows| rows.get(&reference.key));
             let dark_messages = dark_trails::messages(&reference.key);
             let isle_messages = isle_of_evil::messages(&reference.key);
-            let reward_messages = reward_messages(&reference.key);
-            let stag = matches!(
-                reference.key.as_str(),
-                "oteryn:npc.captain_marie_denise_banner"
-                    | "oteryn:npc.eldoran_the_ambitious"
-                    | "oteryn:npc.guard_captain_hartford"
-                    | "oteryn:npc.kesar_the_younger_day"
-                    | "oteryn:npc.lieutenant_harlan"
-                    | "oteryn:npc.second_in_command_demeron"
-            );
+            let reward_messages = admitted_messages(greetings, &reference.key, native_npcs);
+            let key = reference.key.as_str();
+            let row = ordinary::row(key);
+            let has = |role| ordinary::has(key, role);
+            let stag = has(Role::NativeQuestSpeaker);
             let native_quest = stag || native_npcs.contains(&reference.key.as_str());
             if !caller_scope::allows(&reference.key, native_quest) {
                 continue;
             }
-            let rune_shop = !native_quest
-                && matches!(
-                    reference.key.as_str(),
-                    "oteryn:npc.alexander"
-                        | "oteryn:npc.asima"
-                        | "oteryn:npc.aurelia"
-                        | "oteryn:npc.chartan"
-                        | "oteryn:npc.fenech"
-                        | "oteryn:npc.frederik"
-                        | "oteryn:npc.ghorza"
-                        | "oteryn:npc.gnomegica"
-                        | "oteryn:npc.nelly"
-                        | "oteryn:npc.tandros"
-                        | "oteryn:npc.topsy"
-                        | "oteryn:npc.xodet"
-                );
+            let rune_shop = !native_quest && has(Role::RuneShop);
             let premium_services = crate::content::npc_catalogue::premium_services::resolve(
                 &reference.key,
                 &npc.services,
@@ -650,10 +724,7 @@ impl NpcTalkBook {
                 // These quest-specific conversations still need their native
                 // executor. Ordinary ferries retain the paid owner's gate checks.
                 native_quest
-                    || !matches!(
-                        reference.key.as_str(),
-                        "oteryn:npc.dalbrect" | "oteryn:npc.rapanaio_boat"
-                    )
+                    || !has(Role::QuestGatedFerry)
                     || (route.quest_gate.is_none() && route.route.required_quest_tracks.is_empty())
             })
             .collect::<Vec<_>>();
@@ -710,116 +781,20 @@ impl NpcTalkBook {
                     })
             };
             let mut merged_regional_keywords = false;
-            let valentina = reference.key == "oteryn:npc.valentina";
-            let literal_shop_focus = matches!(
-                reference.key.as_str(),
-                "oteryn:npc.alexander"
-                    | "oteryn:npc.asima"
-                    | "oteryn:npc.aurelia"
-                    | "oteryn:npc.billy"
-                    | "oteryn:npc.carlos"
-                    | "oteryn:npc.dixi"
-                    | "oteryn:npc.frodo"
-                    | "oteryn:npc.hyacinth"
-                    | "oteryn:npc.lily"
-                    | MORDECAI
-                    | "oteryn:npc.obi"
-                    | "oteryn:npc.sinatuki"
-                    | "oteryn:npc.willie"
-                    | "oteryn:npc.zethra"
-            );
+            let job_focus_merchant = has(Role::JobFocusMerchant);
+            let literal_shop_focus = has(Role::LiteralShopFocus);
             let mut journal_fallback = false;
+            let mut merchant_dialogue = None;
             let mut regional_source = false;
             let mut regional_walkaway = None;
-            let messages = if native_quest
-                && matches!(
-                    reference.key.as_str(),
-                    "oteryn:npc.strange_pipe"
-                        | "oteryn:npc.strange_pipe_1"
-                        | "oteryn:npc.strange_pipe_2"
-                        | "oteryn:npc.strange_pipe_3"
-                ) {
-                // Crystal201189f: each pipe's unconditional storage callback
-                // inherits these NpcHandler messages; it declares no override.
-                // The native dispatcher still commits the access write first.
-                (
-                    "Greetings, |PLAYERNAME|.".into(),
-                    "Good bye, |PLAYERNAME|.".into(),
-                    None,
-                    Vec::new(),
-                )
-            } else if reference.key == "oteryn:npc.grizzly_adams" {
-                // W15c: the existing NPC owner opens the conversation; confirmed task
-                // choices and their stateful replies belong to native Grizzly dispatch.
-                (
-                    "Welcome to the Paw and Fur - Hunting Elite. Would you like to join?".into(),
-                    "Good hunting!".into(),
-                    Some("Ask me about tasks, points, rank, promotion or bosses.".into()),
-                    Vec::new(),
-                )
-            } else if reference.key == "oteryn:npc.lynda" {
-                // Crystal201189f lynda.lua:307-309; only the native marriage caller opens.
-                (
-                    "Welcome in the name of the gods, pilgrim |PLAYERNAME|!".into(),
-                    "Be careful on your journeys.".into(),
-                    Some(
-                        "Ask me about marriage, celebration, removing a proposal, or divorce."
-                            .into(),
-                    ),
-                    Vec::new(),
-                )
-            } else if reference.key == DEEP_SEAS_GUARDIAN {
-                // Retained Crystal Guardian is an NPC stub with FocusModule and no overrides
-                // or shop. The same pinned default handler supplies greeting and farewell;
-                // the native quest adapter owns its authored stateful mission conversation.
-                (
-                    YASIR_GREET.into(),
-                    OROCKLE_FAREWELL.into(),
-                    None,
-                    Vec::new(),
-                )
-            } else if reference.key == "oteryn:npc.yeo" {
-                // Retained canonical Yeo dialogue supplies these greeting/farewell lines.
-                // Wiki supplies the ten-shrimp barter; native dispatch owns confirmation.
-                (YEO_GREET.into(), "Mhm.".into(), None, Vec::new())
-            } else if reference.key == "oteryn:npc.benevola" {
-                (BENE_GREET.into(), "Good bye.".into(), None, Vec::new())
-            } else if reference.key == OROCKLE {
-                // Canonical catalogue offers remain the sole shop source; no mission mint.
-                (
-                    YASIR_GREET.into(),
-                    OROCKLE_FAREWELL.into(),
-                    Some(OROCKLE_TRADE.into()),
-                    Vec::new(),
-                )
-            } else if reference.key == YASIR {
-                // Closed native consumer: no other Dialogue-backed merchant is admitted.
-                (
-                    YASIR_GREET.into(),
-                    YASIR_FAREWELL.into(),
-                    Some(YASIR_JOB.into()),
-                    yasir_keywords(),
-                )
-            } else if matches!(
-                reference.key.as_str(),
-                "oteryn:npc.ambassador_manop" | "oteryn:npc.enpa_deia_pema"
-            ) {
-                // MONKQUEST3: greeting belongs to the NPC owner; stateful pilgrimage
-                // replies and all writes belong to the native quest caller in dispatch.
-                (
-                    format!(
-                        "Harmony, friend. I am {}. Ask me about the pilgrimage.",
-                        npc.name
-                    ),
-                    "May your path lead to enlightenment.".into(),
-                    Some("Ask me about your pilgrimage or progress on the Three-Fold Path.".into()),
-                    Vec::new(),
-                )
-            } else if matches!(
-                reference.key.as_str(),
-                "oteryn:npc.mayor_pocaro" | "oteryn:npc.wayland_smythers"
-            ) && npc.services.is_empty()
+            let messages = if let Some(lines) = row
+                .and_then(|row| row.native_opening.as_ref())
+                .filter(|_| native_quest)
             {
+                lines.messages(&npc.name)
+            } else if let Some(lines) = row.and_then(|row| row.opening.as_ref()) {
+                lines.messages(&npc.name)
+            } else if has(Role::AuthoredLore) && npc.services.is_empty() {
                 // SUMMER: the model's historical `bank_dialogue` carrier holds the
                 // admitted messages for every Dialogue-backed NPC. Only these Summer NPCs'
                 // literal, single-line lore is qualified here. Quest callbacks and
@@ -842,7 +817,7 @@ impl NpcTalkBook {
                         .collect(),
                 )
             } else if let Some(greeting) = crate::quest_greetings::get(&reference.key)
-                .filter(|_| reference.key != "oteryn:npc.spectulus")
+                .filter(|_| !has(Role::QuestGreetingHeld))
             {
                 // Only the closed source NPCs with native quest callers open here.
                 // Their conditional topics and writes remain with dispatch.
@@ -858,20 +833,28 @@ impl NpcTalkBook {
                 // branches; dispatch owns every confirmation and durable write.
                 (greeting.into(), "Farewell.".into(), None, Vec::new())
             } else if let Some(messages) = reward_messages {
-                // Stateful exchanges now have a real consumer in dispatch.
-                // Open only their source-authored greeting; no scripted branch
-                // or unconfirmed item/storage effect is admitted by this book.
+                // An authored focus message takes precedence over quest contact copy.
+                // Dispatch still owns the stateful exchanges.
+                let authored_greeting = npc.bank_dialogue.as_ref().and_then(|dialogue| {
+                    match dialogue.greet.as_slice() {
+                        [line] if !line.is_empty() => Some(line.as_str()),
+                        _ => None,
+                    }
+                });
+                // Black Bert's row keeps the contact greeting over an authored one.
+                let greet = match row.and_then(|row| row.reward_greet.as_deref()) {
+                    Some(line) => line,
+                    None if has(Role::ContactGreeting) => &messages.greet,
+                    None => authored_greeting.unwrap_or(&messages.greet),
+                };
+                let keywords = ordinary::keywords(row.map_or(&[][..], |row| &row.reward_keywords));
+                (greet.into(), messages.farewell.clone(), None, keywords)
+            } else if let Some(lines) = row.and_then(|row| row.late_opening.as_ref()) {
+                lines.messages(&npc.name)
+            } else if reference.key == "oteryn:npc.arito" {
                 (
-                    messages.greet.clone(),
-                    messages.farewell.clone(),
-                    None,
-                    Vec::new(),
-                )
-            } else if reference.key == "oteryn:npc.seymour" {
-                // TIBIAWIKI_STRUCTURED: Present Quest/Spoiler, Seymour transcript.
-                (
-                    "Hello, |PLAYERNAME|. Welcome to the Academy of Rookgaard. May I sign you up as a student?".into(),
-                    "Good bye, |PLAYERNAME|! And remember: No running up and down in the academy!".into(),
+                    crate::quest_greetings::ARITO_GREETING.into(),
+                    crate::quest_greetings::ARITO_FAREWELL.into(),
                     None,
                     Vec::new(),
                 )
@@ -896,53 +879,9 @@ impl NpcTalkBook {
                     dialogue
                         .keywords
                         .iter()
-                        .filter(|keyword| {
-                            literal_keyword(keyword) && !keyword.reply[0].contains("|TIME|")
-                        })
+                        .filter(|keyword| literal_keyword(keyword))
                         .cloned()
                         .collect(),
-                )
-            } else if reference.key == "oteryn:npc.uzgod" {
-                // Source Obsidian Knife transcript; the confirmed item exchange is native.
-                (
-                    "Hiho |PLAYERNAME|! Wanna weapon, eh?".into(),
-                    "Guut bye. Coming back soon.".into(),
-                    None,
-                    Vec::new(),
-                )
-            } else if reference.key == "oteryn:npc.al_dee" {
-                // npc-br snapshot, Al Dee revid420190. Stateful exchange belongs to dispatch.
-                (
-                    "Hello, hello, |PLAYERNAME|! Please come in, look, and buy!".into(),
-                    "Bye, bye |PLAYERNAME|.".into(),
-                    None,
-                    Vec::new(),
-                )
-            } else if reference.key == "oteryn:npc.yasir" {
-                // TIBIAWIKI_STRUCTURED: npc-br/2026-09-28 snapshot, Yasir
-                // revid433385, npc_lines. Only his literal trade dialogue is
-                // admitted here; dispatch grants Si, Ariki! when the window opens.
-                let keywords = ["ariki", "trade"]
-                    .into_iter()
-                    .map(|word| crate::content::ProjectV2DialogueKeyword {
-                        key: word.into(),
-                        triggers: vec![word.into()],
-                        reply: vec!["Si! Haneka ariki!".into()],
-                        fallback: false,
-                        links: Vec::new(),
-                        only_focus: true,
-                        only_unfocus: false,
-                        reset: false,
-                        ungreet: false,
-                        move_up: None,
-                        children: Vec::new(),
-                    })
-                    .collect();
-                (
-                    "Yasu me halaka. <greets you friendly>".into(),
-                    "Si, jema ze harun. <waves>".into(),
-                    None,
-                    keywords,
                 )
             } else if let Some(contact) = regional.filter(|_| !bank) {
                 merged_regional_keywords = true;
@@ -976,7 +915,7 @@ impl NpcTalkBook {
                     passage,
                     messages.keywords,
                 )
-            } else if valentina {
+            } else if job_focus_merchant {
                 // Crystal 201189f8 valentina.lua:80-85. Prices still come from the
                 // ordinary trade Service in the native catalogue.
                 let Some(dialogue) = &npc.bank_dialogue else {
@@ -1011,13 +950,11 @@ impl NpcTalkBook {
                     (!lines.is_empty()).then(|| lines.join(" ")),
                     Vec::new(),
                 )
-            } else if !travel_routes.is_empty() {
+            } else if !travel_routes.is_empty() && !has(Role::LiteralTopicsBesidePassage) {
                 let mut greeting = format!("Greetings, I am {}.", npc.name);
                 let mut farewell = "Farewell.".to_owned();
-                if matches!(
-                    reference.key.as_str(),
-                    "oteryn:npc.arden_cole" | "oteryn:npc.mira_sedge"
-                ) && let Some(dialogue) = &npc.bank_dialogue
+                if has(Role::AuthoredPassageFocus)
+                    && let Some(dialogue) = &npc.bank_dialogue
                     && let ([greet], [bye]) =
                         (dialogue.greet.as_slice(), dialogue.farewell.as_slice())
                 {
@@ -1102,10 +1039,10 @@ impl NpcTalkBook {
                     None,
                     Vec::new(),
                 )
-            } else if native_quest && reference.key == "oteryn:npc.kevin" {
+            } else if native_quest && has(Role::NativeDefaultFocus) {
                 (
-                    YASIR_GREET.into(),
-                    "Good bye, |PLAYERNAME|.".into(),
+                    regional_contacts::GREET.into(),
+                    regional_contacts::FAREWELL.into(),
                     None,
                     Vec::new(),
                 )
@@ -1130,8 +1067,8 @@ impl NpcTalkBook {
                 // pinned default handler's focus text, never a generic value-bearing topic.
                 journal_fallback = true;
                 (
-                    YASIR_GREET.into(),
-                    "Good bye, |PLAYERNAME|.".into(),
+                    regional_contacts::GREET.into(),
+                    regional_contacts::FAREWELL.into(),
                     None,
                     Vec::new(),
                 )
@@ -1154,7 +1091,25 @@ impl NpcTalkBook {
                     Vec::new(),
                 )
             } else {
-                continue;
+                let Some(dialogue) = npc.bank_dialogue.as_ref().filter(|_| {
+                    npc.services
+                        .iter()
+                        .filter_map(|reference| model.services().get(reference))
+                        .any(|service| {
+                            !service.offers.is_empty() || !service.held_offers.is_empty()
+                        })
+                }) else {
+                    continue;
+                };
+                // Catalogue merchants can open focus and use their existing offers.
+                // Stateful keywords still need their native callers.
+                merchant_dialogue = Some(dialogue);
+                (
+                    dialogue.greet.first().cloned().unwrap_or_default(),
+                    dialogue.farewell.first().cloned().unwrap_or_default(),
+                    None,
+                    Vec::new(),
+                )
             };
             let (mut greeting_reply, mut farewell_reply, topic_reply, mut dialogue_keywords) =
                 messages;
@@ -1211,8 +1166,10 @@ impl NpcTalkBook {
                 }
             }
             offers.retain(|offer| !held_rune_shop_offer(&reference.key, offer));
+            if let Some(greet) = row.and_then(|row| row.greet_override.as_ref()) {
+                greeting_reply.clone_from(greet);
+            }
             if rotem_valos {
-                greeting_reply = literal_contacts::ROTEM_GREETING.into();
                 literal_contacts::add_promotion_alias(&mut dialogue_keywords);
             }
             book.npcs.insert(
@@ -1220,10 +1177,11 @@ impl NpcTalkBook {
                 NpcTalkEntry {
                     name: npc.name.clone(),
                     admitted_dialogue: !journal_fallback
-                        && !matches!(reference.key.as_str(), YASIR | OROCKLE)
+                        && !has(Role::NativeDialogue)
                         && (npc.dialogue.is_some() || regional.is_some())
                         && (premium_services.is_empty() || rotem_valos)
-                        && travel_routes.is_empty(),
+                        // Rascalio keeps his literal topics beside the event passage.
+                        && (travel_routes.is_empty() || has(Role::LiteralTopicsBesidePassage)),
                     travel_declines,
                     travel_routes,
                     premium_services,
@@ -1232,35 +1190,30 @@ impl NpcTalkBook {
                         .iter()
                         .filter_map(|reference| model.services().get(reference))
                         .any(|service| service.bank),
-                    greetings: source_dialogue
-                        .and_then(|source| source.greetings.clone())
-                        .or_else(|| {
-                            reward_messages
-                                .filter(|messages| !messages.greeting_words.is_empty())
-                                .map(|messages| messages.greeting_words.clone())
-                        })
-                        .unwrap_or_else(|| {
-                            match reference.key.as_str() {
-                                "oteryn:npc.alesar" => &["hi", "hello", "hail", "djanni'hah"][..],
-                                "oteryn:npc.baa_leal"
-                                | "oteryn:npc.bo_ques"
-                                | "oteryn:npc.gabel"
-                                | "oteryn:npc.malor"
-                                | "oteryn:npc.ubaid"
-                                | "oteryn:npc.umar" => &["djanni'hah"][..],
-                                "oteryn:npc.maryza" => &["hi maryza"],
-                                "oteryn:npc.rata_mari" => &["piedpiper", "hi", "hello", "hail"],
-                                _ => &GREETINGS[..],
-                            }
-                            .iter()
-                            .map(|word| (*word).to_owned())
-                            .chain(
-                                regional
+                    greetings: if has(Role::SilentMerchantGreeting) && merchant_dialogue.is_some() {
+                        Vec::new()
+                    } else {
+                        source_dialogue
+                            .and_then(|source| source.greetings.clone())
+                            .or_else(|| {
+                                reward_messages
+                                    .filter(|messages| !messages.greeting_words.is_empty())
+                                    .map(|messages| messages.greeting_words.clone())
+                            })
+                            .unwrap_or_else(|| {
+                                row.and_then(|row| row.greetings.clone())
+                                    .unwrap_or_else(|| {
+                                        GREETINGS.iter().map(|word| (*word).to_owned()).collect()
+                                    })
                                     .into_iter()
-                                    .flat_map(|contact| contact.greet_aliases.iter().cloned()),
-                            )
-                            .collect()
-                        }),
+                                    .chain(
+                                        regional.into_iter().flat_map(|contact| {
+                                            contact.greet_aliases.iter().cloned()
+                                        }),
+                                    )
+                                    .collect()
+                            })
+                    },
                     farewells: source_dialogue
                         .and_then(|source| source.farewells.clone())
                         .unwrap_or_else(|| {
@@ -1277,18 +1230,14 @@ impl NpcTalkBook {
                         || regional_dialogue.is_some()
                         || regional.is_some()
                         || regional_source
+                        || merchant_dialogue.is_some()
                         || literal_contacts::greeting(&reference.key).is_some()
-                        || reference.key == "oteryn:npc.lynda"
-                        || matches!(reference.key.as_str(), YASIR | OROCKLE | DEEP_SEAS_GUARDIAN)
+                        || has(Role::NameTemplates)
                         || dark_messages.is_some()
                         || isle_messages.is_some()
                         || native_quest
                         || reward_callback_npc(&reference.key)
                         || rune_shop
-                        || matches!(
-                            reference.key.as_str(),
-                            "oteryn:npc.al_dee" | "oteryn:npc.seymour" | "oteryn:npc.uzgod"
-                        )
                         || literal_shop_focus
                         || quest_merchant::contains(&reference.key)
                         || native_npcs.contains(&reference.key.as_str())
@@ -1299,16 +1248,18 @@ impl NpcTalkBook {
                         Some(line)
                     } else if dark_messages.is_some() {
                         Some(dark_trails::WALKAWAY.into())
-                    } else if rune_shop
-                        || reference.key == MORDECAI
-                        || valentina
-                        || reference.key == "oteryn:npc.zella_fenwick"
-                    {
+                    } else if rune_shop || has(Role::AuthoredWalkaway) {
                         npc.bank_dialogue
                             .as_ref()
                             .and_then(|dialogue| dialogue.walkaway.first().cloned())
                     } else {
                         regional_walkaway
+                            // An authored merchant without a walkaway line closes silently.
+                            .or_else(|| {
+                                merchant_dialogue.map(|dialogue| {
+                                    dialogue.walkaway.first().cloned().unwrap_or_default()
+                                })
+                            })
                             .or_else(|| isle_messages.map(|messages| messages.walkaway))
                             .or_else(|| reward_messages.map(|messages| messages.walkaway.clone()))
                             .or_else(|| {
@@ -1372,44 +1323,14 @@ impl NpcTalkBook {
 }
 
 fn held_rune_shop_offer(npc: &str, offer: &ProjectV2ServiceOffer) -> bool {
-    // The retained Global Cyclopedia capture (items.jsonl:552,1441,2869)
-    // identifies these donor rows as different items or sellers.
     offer.direction == crate::content::ProjectV2ServiceOfferDirection::SellToPlayer
-        && matches!(
-            (npc, offer.item.key.as_str()),
-            ("oteryn:npc.aurelia", "oteryn:item.tibia.i3178")
-                | (
-                    "oteryn:npc.topsy" | "oteryn:npc.xodet",
-                    "oteryn:item.tibia.i8084"
-                )
-        )
+        && ordinary::row(npc).is_some_and(|row| row.held_offers.contains(&offer.item.key))
 }
 
 /// Source-qualified native finale speakers. A script-backed NPC outside this exact
 /// set remains unavailable through the native conversation consumer.
 fn endgame_greeting(key: &str) -> Option<&'static str> {
-    Some(match key {
-        // SRV6: exact final-report speaker; Crystal kesar_the_younger_day.lua:286.
-        "oteryn:npc.kesar_the_younger_day" => {
-            "Hail, traveller. What brings you here during these dire times under {siege}? The fair Bounac is suffering greatly."
-        }
-        // Retained current-Tibia source identifies this canonical NPC. Its final
-        // sequence is native; unavailable intermediate story copy stays suppressed.
-        "oteryn:npc.planestrider_npc" => "Planestrider",
-        // data-global/npc/flickering_soul.lua:198.
-        "oteryn:npc.flickering_soul" => "Be greeted, living soul!",
-        // data-global/npc/torkada.lua:96.
-        "oteryn:npc.torkada" => "Greetings! This isn't the {time} to chitchat though.",
-        // data-global/npc/bloodshade_rotten.lua:148.
-        "oteryn:npc.bloodshade_rotten" => {
-            "Mortal! If you are on a {quest} to serve the blood god, my master - be greeted! I can also cleanse you from rotten {taints} that burden your soul."
-        }
-        // data-global/npc/bloodshade_sacrifice.lua:93.
-        "oteryn:npc.bloodshade_sacrifice" => {
-            "Mortal! If you are on a {quest} to serve the blood god, my master - be greeted!"
-        }
-        _ => return None,
-    })
+    ordinary::row(key)?.endgame_greeting.as_deref()
 }
 
 /// FNV-1a over the digest text; 1 in place of 0.
@@ -1454,10 +1375,9 @@ pub fn asks_to_trade(text: &str) -> bool {
 
 /// Source-specific shop keyword; ordinary merchants retain the standard trade words.
 pub fn asks_to_trade_for(npc_key: &str, text: &str) -> bool {
-    let source_keyword = match npc_key {
-        YASIR => "ariki",
-        crate::content::npc_catalogue::quest_shops::ALBINIUS => "buy",
-        _ => return asks_to_trade(text),
+    let Some(source_keyword) = ordinary::row(npc_key).and_then(|row| row.trade_keyword.as_deref())
+    else {
+        return asks_to_trade(text);
     };
     let said = words(text);
     says_any(&said, &TRADE_WORDS) || says_any(&said, &[source_keyword])
@@ -1603,6 +1523,18 @@ fn start<K: Copy + PartialEq>(
 #[allow(clippy::expect_used, reason = "test fixtures")]
 mod tests {
     use super::*;
+
+    const YASIR: &str = "oteryn:npc.yasir";
+    const OROCKLE: &str = "oteryn:npc.orockle";
+    const DEEP_SEAS_GUARDIAN: &str = "oteryn:npc.guardian_of_the_deep_seas";
+    const YEO_GREET: &str = "Ah, it's you. Nice to see you.";
+    const BENE_GREET: &str = "Greetings. I hope you are here on a {mission} for nature!";
+    const OROCKLE_TRADE: &str = "Of course, just browse through my wares.";
+    const YASIR_GREET: &str = "Greetings, |PLAYERNAME|.";
+    const YASIR_FAREWELL: &str = "Si, jema ze harun. <waves>";
+    const YASIR_JOB: &str = "Tje hari ku ne finjala. {Ariki}?";
+    const YASIR_NAME: &str = "Me Yasir.";
+    const YASIR_PASSAGE: &str = "Soso yana. <shakes his head>";
 
     #[test]
     fn classic_reward_contacts_use_their_authored_messages() -> Result<(), &'static str> {
@@ -1777,6 +1709,51 @@ mod tests {
                 .contains("student of the arcane arts")
         );
         assert!(!reward_callback_npc("oteryn:npc.unqualified"));
+        Ok(())
+    }
+
+    #[test]
+    fn authored_focus_greetings_take_precedence_over_reward_greetings() -> Result<(), String> {
+        let catalogue = crate::content::NpcDataCatalogue::load(
+            std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content")),
+            std::ffi::OsStr::new("world"),
+            crate::content::npc_catalogue_preproduction_limits(),
+        )
+        .map_err(|e| format!("{e:?}"))?;
+        let model = catalogue
+            .service_model_for_project()
+            .map_err(|e| format!("{e:?}"))?;
+        let names = [
+            "a_prisoner",
+            "boozer",
+            "bron",
+            "charles",
+            "domizian",
+            "eroth",
+            "oswald",
+            "padreia",
+            "para_norbert",
+            "rashid",
+            "rhargu",
+            "servant_sentry",
+            "spectulus",
+            "uzgod",
+            "willard",
+            "zalamon",
+        ];
+        let keys = names.map(|name| format!("oteryn:npc.{name}"));
+        let native_keys = keys.each_ref().map(String::as_str);
+        let book = NpcTalkBook::from_model_with_native_quests(&model, &native_keys);
+        for key in native_keys {
+            let authored = model
+                .npcs()
+                .iter()
+                .find(|(reference, _)| reference.key == key)
+                .and_then(|(_, npc)| npc.bank_dialogue.as_ref())
+                .and_then(|dialogue| dialogue.greet.first())
+                .ok_or_else(|| format!("no authored greeting for {key}"))?;
+            assert_eq!(&book.get(key).ok_or(key)?.greeting_reply, authored, "{key}");
+        }
         Ok(())
     }
 

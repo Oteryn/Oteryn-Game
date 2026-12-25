@@ -59,6 +59,14 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Widgets {
         content: None,
     }
 }
+fn operation_label(operation: Operation) -> &'static str {
+    match operation {
+        Operation::Transfer => tr!("Transfer"),
+        Operation::ConvergenceFusion => tr!("Convergence fusion"),
+        Operation::ConvergenceTransfer => tr!("Convergence transfer"),
+        _ => tr!("Fusion"),
+    }
+}
 pub(super) fn render(
     commands: &mut Commands,
     skins: &Skins,
@@ -437,7 +445,8 @@ fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel:
             skins,
             parent,
             format!(
-                "Cost: {} gold, {} dust, {} cores\nTarget tier: {}; success: {}%; protection: {}%",
+                "{}\nCost: {} gold, {} dust, {} cores\nTarget tier: {}; success: {}%; protection: {}%",
+                operation_label(panel.operation),
                 quote.cost.gold,
                 quote.cost.dust,
                 quote.cost.cores,
@@ -447,6 +456,23 @@ fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel:
             ),
         );
     } else if panel.preview.selected {
+        if let Some(page) = &panel.preview.page {
+            let resources = page.resources;
+            let bank_availability = if resources.bank_spendable {
+                ""
+            } else {
+                " (unavailable)"
+            };
+            text(
+                commands,
+                skins,
+                parent,
+                format!(
+                    "Available: {} carried gold; {} bank gold{bank_availability}",
+                    resources.carried_gold, resources.bank_gold
+                ),
+            );
+        }
         text(
             commands,
             skins,
@@ -463,7 +489,11 @@ fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel:
         key,
         Kind::Quote,
         "Request quote",
-        panel.editing() && panel.preview.selected && panel.preview.pending.is_none() && pair_valid,
+        panel.editing()
+            && panel.preview.selected
+            && panel.preview.pending.is_none()
+            && pair_valid
+            && key.tab.wanted(panel.operation).is_none(),
     );
     button(
         commands,
@@ -472,7 +502,7 @@ fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel:
         key,
         Kind::Submit,
         "Forge selected pair",
-        forge_action_enabled(panel),
+        forge_action_enabled(panel) && key.tab.wanted(panel.operation).is_none(),
     );
     if panel.preview.selected && panel.preview.item(panel.first_item).is_some() {
         let button = commands
@@ -483,7 +513,7 @@ fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel:
             .observe(activate_effects)
             .id();
         if !panel.editing() || panel.preview.pending.is_some() {
-            commands.entity(button).insert(InteractionDisabled);
+            commands.entity(button).try_insert(InteractionDisabled);
         }
         let caption = commands
             .spawn(source::button_caption(
@@ -585,7 +615,7 @@ fn row(commands: &mut Commands, parent: Entity) -> Entity {
 fn text(commands: &mut Commands, skins: &Skins, parent: Entity, value: impl Into<String>) {
     let entity = commands
         .spawn(source::text(value, source::font(skins.font.clone(), false)))
-        .insert((
+        .try_insert((
             TextLayout::default(),
             Node {
                 max_width: percent(100.),
@@ -610,7 +640,7 @@ fn button(
         Control { key, kind },
     ));
     if !enabled {
-        entity.insert(InteractionDisabled);
+        entity.try_insert(InteractionDisabled);
     }
     let entity = entity.observe(activate).id();
     let caption = commands

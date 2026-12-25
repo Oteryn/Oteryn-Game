@@ -115,3 +115,29 @@ fn every_local_refusal_is_typed() {
         Err(QuoteRefusal::PerCharacterLimitReached { limit: 2 })
     );
 }
+
+#[test]
+fn store_quote_admits_the_exact_minimum_level() {
+    for required in [1, 10, u32::MAX - 1] {
+        let catalogue = catalogue(Eligibility {
+            minimum_level: Some(required),
+            ..Default::default()
+        });
+        let quote_at = |level| {
+            build_quote(
+                &catalogue,
+                "offer",
+                &CharacterStoreView {
+                    level,
+                    ..Default::default()
+                },
+            )
+        };
+        assert_eq!(
+            quote_at(required - 1),
+            Err(QuoteRefusal::LevelTooLow { required })
+        );
+        assert!(quote_at(required).is_ok());
+        assert!(quote_at(required + 1).is_ok());
+    }
+}

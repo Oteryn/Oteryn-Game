@@ -137,6 +137,35 @@ fn visible_new_rat_at(
     })
 }
 
+/// The new Rat of this spawn point among entities that just entered the view. It starts chasing
+/// before the first frame reaches the player, so it may already stand up to two tiles from its
+/// authored tile; a Rat no farther from another authored point is that point's.
+fn entered_from(
+    entered: &[WorldSpatialEntity],
+    spawn: TilePos,
+    points: &[TilePos],
+    previous: &BTreeSet<EntityRef>,
+) -> Option<EntityRef> {
+    let gap = |a: TilePos, b: TilePos| {
+        (a.floor == b.floor).then(|| a.x.abs_diff(b.x).max(a.y.abs_diff(b.y)))
+    };
+    entered
+        .iter()
+        .filter(|entity| is_rat(entity) && !previous.contains(&entity.entity))
+        .find(|entity| {
+            tile(entity.position)
+                .ok()
+                .and_then(|at| Some((at, gap(at, spawn)?)))
+                .is_some_and(|(at, home)| {
+                    home <= 2
+                        && !points.iter().any(|&other| {
+                            other != spawn && gap(at, other).is_some_and(|d| d <= home)
+                        })
+                })
+        })
+        .map(|entity| entity.entity)
+}
+
 async fn pump(client: &mut DevClientSession) -> TestResult<Vec<oteryn_dev_client::SessionEvent>> {
     client.service_liveness(Duration::from_millis(100)).await?;
     Ok(client.take_events())
@@ -169,6 +198,13 @@ fn rest_route(client: &DevClientSession, world: &BundleWorld) -> TestResult<Vec<
     .ok_or_else(|| "no legitimate route to a protection zone that admits logout".into())
 }
 
+/// The server warns this long before a replacement appears (`SPAWN_WARNING_MICROS`).
+const SPAWN_WARNING_MS: u64 = 4_200;
+
+/// One occupancy retry of the server, its warning and the pulse that runs it.
+const OCCUPIED_RETRY_MS: u64 =
+    crate::map::boot::BUNDLE_OCCUPANCY_RETRY_MS + SPAWN_WARNING_MS + 5_000;
+
 fn spawn_visible(observer: TilePos, spawn: TilePos) -> bool {
     let position = |at: TilePos| {
         VisibilityPosition::new(i32::from(at.x), i32::from(at.y), -i16::from(at.floor)).ok()
@@ -181,16 +217,16 @@ fn spawn_visible(observer: TilePos, spawn: TilePos) -> bool {
 async fn logout(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
     let path = rest_route(client, world)?;
     walk_town_actions(client, world, &path).await?;
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("logout reply={reply:?}").into());
+    let (result, detail, _, _) = fixture_logout_retrying_busy(client).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("logout reply={detail}").into());
     }
     Ok(())
 }
 
 async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -401,40 +437,10 @@ async fn spawn_journey(
     progress.begin("kill-deltas");
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
-    let mut damaged = false;
-    let mut removed = false;
-    while !removed || !damaged {
-        for event in pump(client).await? {
-            match event {
-                SessionEvent::WorldSpatialEntities(delta) => {
-                    removed |= delta.value.leave.contains(&target);
-                    damaged |= delta.value.update.iter().any(|entry| entry.entity == target
-                        && matches!(entry.detail, EntityDetail::Actor { health_percent, .. }
-                            | EntityDetail::ActorWithIcons { health_percent, .. } if health_percent < 100));
-                    previous_rats.extend(
-                        delta
-                            .value
-                            .enter
-                            .iter()
-                            .filter(|entry| is_rat(entry))
-                            .map(|entry| entry.entity),
-                    );
-                }
-                // A lethal hit can publish the removal and corpse together. The analyser
-                // still publishes the committed damage from our selected attack.
-                SessionEvent::AnalyserFacts(delta) => {
-                    damaged |= delta.value.iter().any(outgoing_damage)
-                }
-                SessionEvent::AnalyserAttributedFacts(delta) => {
-                    damaged |= delta.value.iter().any(|entry| outgoing_damage(&entry.fact))
-                }
-                _ => {}
-            }
-        }
-        if (!removed || !damaged) && tokio::time::Instant::now() >= deadline {
-            return Err(format!("ATTACK_TARGET accepted but kill delta timed out: damage={damaged} removal={removed}").into());
-        }
-    }
+    wait_for_kill_deltas(target, &mut previous_rats, deadline, async || {
+        pump(client).await
+    })
+    .await?;
     // The exact death receipt binds the corpse to this target and attacker even
     // when the visibility owner coalesces the Rat's final movement with removal.
     let death = committed_hunt_death(
@@ -467,14 +473,15 @@ async fn spawn_journey(
         .and_then(|entities| entities.get(&corpse_ref))
         .ok_or("the selected Rat's corpse disappeared before its position was read")?
         .position;
-    let committed =
-        tokio::time::timeout_at(deadline, corpse_position(clients, death.actor)).await??;
-    if observed != committed {
-        return Err(format!(
-            "corpse position {observed:?} does not match the committed death position {committed:?}"
-        )
-        .into());
-    }
+    // The game shows a corpse at once and saves it behind the play.
+    let committed = loop {
+        let stored = tokio::time::timeout_at(deadline, corpse_position(clients, death.actor));
+        if let Some(stored) = stored.await?? {
+            break stored;
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
+    verify_corpse_position(observed, committed)?;
     progress.pass("kill-deltas", (target, corpse_ref, observed));
 
     progress.begin("nearby-refusal");
@@ -515,7 +522,10 @@ async fn spawn_journey(
     progress.pass("leave-interest", outside);
     // Keep answering liveness while the interval runs out; a bare sleep lets
     // the server drop the session as unresponsive.
-    let until = tokio::time::Instant::now() + Duration::from_millis(u64::from(respawn_ms) + 1_000);
+    // The spawn warning runs after the interval. Coming back during it draws a
+    // neighbour onto the spawn tile, and an occupied tile postpones the replacement.
+    let until = tokio::time::Instant::now()
+        + Duration::from_millis(u64::from(respawn_ms) + SPAWN_WARNING_MS + 1_000);
     verdict::Harness::global().bounded_wait(until, "bounded-observation");
     while tokio::time::Instant::now() < until {
         client.service_liveness(Duration::from_millis(500)).await?;
@@ -525,32 +535,113 @@ async fn spawn_journey(
         at == stand
     })
     .ok_or("no legitimate return route to rat spawn")?;
-    walk_town_actions(client, world, &back).await?;
-    progress.begin("replacement-delta");
-    wait_until(
-        client,
-        tokio::time::Instant::now() + Duration::from_secs(10),
-        |client| visible_new_rat_at(client, spawn, &previous_rats).is_some(),
-    )
+    // The replacement starts chasing as soon as it sees the returning player, so
+    // its authored tile is read from the delta that brings it into interest.
+    let points: Vec<_> = rat_points(spawns).map(|(at, _)| at).collect();
+    let mut replacement = None;
+    town_actions::walk_town_actions_observed(client, world, &back, None, |event| {
+        if replacement.is_none()
+            && let SessionEvent::WorldSpatialEntities(delta) = event
+        {
+            replacement = entered_from(&delta.value.enter, spawn, &points, &previous_rats);
+        }
+    })
     .await?;
-    let replacement =
-        visible_new_rat_at(client, spawn, &previous_rats).ok_or("replacement disappeared")?;
+    progress.begin("replacement-delta");
+    if replacement.is_none() {
+        // An occupied spawn tile postpones the Rat by one server retry and its warning.
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(OCCUPIED_RETRY_MS);
+        verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
+        while replacement.is_none() {
+            replacement = visible_new_rat_at(client, spawn, &previous_rats);
+            for event in pump(client).await? {
+                if replacement.is_none()
+                    && let SessionEvent::WorldSpatialEntities(delta) = event
+                {
+                    replacement = entered_from(&delta.value.enter, spawn, &points, &previous_rats);
+                }
+            }
+            if tokio::time::Instant::now() >= deadline {
+                break;
+            }
+        }
+    }
+    let replacement = replacement
+        .filter(|entity| {
+            client
+                .world_entities()
+                .is_some_and(|entities| entities.get(entity).is_some())
+        })
+        .ok_or("no replacement Rat entered from the spawn, or it left the view again")?;
     progress.pass("replacement-delta", replacement);
     Ok((stand, target, replacement))
+}
+
+async fn wait_for_kill_deltas(
+    target: EntityRef,
+    previous_rats: &mut BTreeSet<EntityRef>,
+    deadline: tokio::time::Instant,
+    mut observe: impl AsyncFnMut() -> TestResult<Vec<SessionEvent>>,
+) -> TestResult {
+    let mut damaged = false;
+    let mut removed = false;
+    while !removed || !damaged {
+        for event in observe().await? {
+            match event {
+                SessionEvent::WorldSpatialEntities(delta) => {
+                    removed |= delta.value.leave.contains(&target);
+                    damaged |= delta.value.update.iter().any(|entry| entry.entity == target
+                        && matches!(entry.detail, EntityDetail::Actor { health_percent, .. }
+                            | EntityDetail::ActorWithIcons { health_percent, .. } if health_percent < 100));
+                    previous_rats.extend(
+                        delta
+                            .value
+                            .enter
+                            .iter()
+                            .filter(|entry| is_rat(entry))
+                            .map(|entry| entry.entity),
+                    );
+                }
+                // A lethal hit can publish the removal and corpse together. The analyser
+                // still publishes the committed damage from our selected attack.
+                SessionEvent::AnalyserFacts(delta) => {
+                    damaged |= delta.value.iter().any(outgoing_damage)
+                }
+                SessionEvent::AnalyserAttributedFacts(delta) => {
+                    damaged |= delta.value.iter().any(|entry| outgoing_damage(&entry.fact))
+                }
+                _ => {}
+            }
+        }
+        if (!removed || !damaged) && tokio::time::Instant::now() >= deadline {
+            return Err(format!("ATTACK_TARGET accepted but kill delta timed out: damage={damaged} removal={removed}").into());
+        }
+    }
+    Ok(())
 }
 
 fn outgoing_damage(fact: &AnalyserFact) -> bool {
     matches!(fact, AnalyserFact::Impact(AnalyserImpact::Damage { .. }))
 }
 
+fn verify_corpse_position(observed: ActorPosition, committed: ActorPosition) -> TestResult {
+    if observed != committed {
+        return Err(format!(
+            "corpse position {observed:?} does not match the committed death position {committed:?}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
 async fn corpse_position(
     clients: &SeamClients<'_>,
     actor: crate::foundation::ExactActorRef,
-) -> TestResult<ActorPosition> {
+) -> TestResult<Option<ActorPosition>> {
     use sqlx::Connection as _;
 
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let position: Vec<u8> = sqlx::query_scalar(
+    let position: Option<Vec<u8>> = sqlx::query_scalar(
         "SELECT g.spatial_position FROM game_item_mint_receipts m
          JOIN game_item_ground_locations g USING (item_instance_id)
          WHERE m.death_world_id=encode($1,'hex')::uuid AND m.death_channel_id=encode($2,'hex')::uuid
@@ -565,14 +656,17 @@ async fn corpse_position(
     .bind(i64::from(actor.actor_local_id()))
     .bind(actor.actor_local_generation().to_string())
     .bind(clients.characters[1].as_slice())
-    .fetch_one(&mut database)
+    .fetch_optional(&mut database)
     .await?;
+    let Some(position) = position else {
+        return Ok(None);
+    };
     let bytes: [u8; 10] = position.try_into().map_err(|_| "invalid corpse position")?;
-    Ok(ActorPosition {
+    Ok(Some(ActorPosition {
         x: i32::from_be_bytes(bytes[..4].try_into()?),
         y: i32::from_be_bytes(bytes[4..8].try_into()?),
         floor: i16::from_be_bytes(bytes[8..].try_into()?),
-    })
+    }))
 }
 
 #[cfg(test)]
@@ -618,6 +712,101 @@ mod tests {
         assert!(!matches!(path.first(), Some(TownAction::Step(direction))
             if destination(&world, from, *direction) == Some(blocked)));
         Ok(())
+    }
+
+    #[test]
+    fn kill_wait_accepts_a_lethal_hit_away_from_spawn_without_a_live_update() -> TestResult {
+        use oteryn_dev_client::AppliedDelta;
+        use oteryn_protocol_oteryn::damage_element::DamageElement;
+        use oteryn_protocol_oteryn::world_spatial_entities::WorldSpatialEntitiesDelta;
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()?;
+        runtime.block_on(async {
+            let spawn = ActorPosition {
+                x: 10,
+                y: 10,
+                floor: 7,
+            };
+            let last = ActorPosition { x: 12, ..spawn };
+            let target = EntityRef {
+                identity: v7(10, 2),
+                generation: 1,
+            };
+            let corpse = WorldSpatialEntity {
+                detail: EntityDetail::Object {
+                    item_definition_ref: 1,
+                    item_handle: None,
+                    quantity: 1,
+                },
+                kind: EntityKind::Corpse,
+                entity: EntityRef {
+                    identity: v7(10, 3),
+                    generation: 0,
+                },
+                position: last,
+                display_name: None,
+                motion: None,
+            };
+            let mut frames = [
+                vec![SessionEvent::WorldSpatialEntities(AppliedDelta {
+                    server_sequence: 1,
+                    base_revision: 1,
+                    new_revision: 2,
+                    value: WorldSpatialEntitiesDelta {
+                        content_generation: [1; 32],
+                        actor_position: spawn,
+                        enter: vec![corpse],
+                        update: vec![],
+                        leave: vec![target],
+                    },
+                })],
+                vec![SessionEvent::AnalyserFacts(AppliedDelta {
+                    server_sequence: 2,
+                    base_revision: 2,
+                    new_revision: 3,
+                    value: vec![AnalyserFact::Impact(AnalyserImpact::Damage {
+                        value: std::num::NonZeroU32::MIN,
+                        element: DamageElement::Physical,
+                    })],
+                })],
+            ]
+            .into_iter();
+            let mut previous_rats = BTreeSet::from([target]);
+            let mut observed_corpse = None;
+            wait_for_kill_deltas(
+                target,
+                &mut previous_rats,
+                tokio::time::Instant::now() + Duration::from_secs(1),
+                async || {
+                    let batch = frames.next().ok_or("all kill deltas were consumed")?;
+                    for event in &batch {
+                        if let SessionEvent::WorldSpatialEntities(delta) = event {
+                            observed_corpse = delta
+                                .value
+                                .enter
+                                .iter()
+                                .find(|entry| {
+                                    entry.entity == corpse.entity
+                                        && entry.kind == EntityKind::Corpse
+                                })
+                                .copied();
+                        }
+                    }
+                    Ok(batch)
+                },
+            )
+            .await?;
+            let observed = observed_corpse.ok_or("corpse was not published with the lethal hit")?;
+            assert_eq!((observed.entity, observed.position), (corpse.entity, last));
+            verify_corpse_position(observed.position, last)?;
+            assert!(verify_corpse_position(observed.position, spawn).is_err());
+            assert_eq!(frames.len(), 0, "removal alone must not prove damage");
+            assert_eq!(previous_rats, BTreeSet::from([target]));
+            Ok(())
+        })
     }
 
     #[test]

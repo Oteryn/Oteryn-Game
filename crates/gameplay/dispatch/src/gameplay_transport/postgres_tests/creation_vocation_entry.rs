@@ -237,6 +237,11 @@ fn creation_vocation_entry(regression: Option<FamiliarRegression>) -> TestResult
                     FirstEntryOutcome::Positioned,
                     "{vocation} with_premium={with_premium}",
                 );
+                if regression.is_none() {
+                    check_login_reads(&h, &owner, active, session).await?;
+                    super::login_join_reads::check_join_reads(&h, &owner, session).await?;
+                    check_entry_state(&h, &owner, active, session).await?;
+                }
                 if let Some(regression) = regression {
                     let progression = h.root.read_character_progression(&authority, character).await?
                         .ok_or("historical progression")?;
@@ -280,6 +285,150 @@ fn creation_vocation_entry(regression: Option<FamiliarRegression>) -> TestResult
             Ok(())
         })
     })
+}
+
+/// The locked read a later login uses to skip the steps the entry above just finished: it
+/// names each step done, notices one that is missing, and never answers for a stale fence.
+async fn check_entry_state(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    active: &crate::content::ActiveGeneration,
+    session: GameSessionId,
+) -> TestResult {
+    use crate::durability::login_entry_state::{EntryGrants, EntryState};
+    let digest = active
+        .native_gameplay()
+        .ok_or("native gameplay")?
+        .source_digest();
+    let fence = super::death_ml_loss_composed_fixtures::current_fence(owner, session).await?;
+    let grants = EntryGrants {
+        main_backpack: true,
+        newhaven_kit: true,
+    };
+    let read = async |fence| {
+        h.root
+            .read_entry_state(owner.character, &h.node, fence, digest, grants)
+            .await
+    };
+    let done = read(fence).await?;
+    assert!(done.equipment && done.starter_items && done.familiar_group && done.no_pending_death);
+    let mut stale = fence;
+    stale.connection_generation =
+        crate::foundation::ConnectionGeneration::new(fence.connection_generation.get() + 1)
+            .map_err(debug)?;
+    assert_eq!(read(stale).await?, EntryState::default());
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await?;
+    for table in ["game_character_starter_grants", "game_character_home_towns"] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM {table} WHERE character_id=encode($1,'hex')::uuid"
+        )))
+        .bind(fence.character_id.as_bytes().as_slice())
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    let missing = read(fence).await?;
+    assert!(missing.equipment && missing.familiar_group);
+    assert!(!missing.starter_items && !missing.home_town);
+    eprintln!("PG_EXECUTED entry_state");
+    Ok(())
+}
+
+/// The reads a login takes from a read connection answer as the locked reads do, and refuse a
+/// stale fence as they do.
+async fn check_login_reads(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    active: &crate::content::ActiveGeneration,
+    session: GameSessionId,
+) -> TestResult {
+    use crate::durability::character_tutorial::TutorialProgressOutcome;
+    let digest = active
+        .native_gameplay()
+        .ok_or("native gameplay")?
+        .source_digest();
+    let fence = super::death_ml_loss_composed_fixtures::current_fence(owner, session).await?;
+    let item = fence.item_fence();
+    let (character, node) = (owner.character, &h.node);
+    let respawn = h.root.pending_respawn(character, node, fence).await?;
+    let last = h
+        .root
+        .read_character_last_position(character, node, fence)
+        .await?;
+    let arrival = h
+        .root
+        .read_npc_pending_arrival(character, node, fence)
+        .await
+        .map_err(debug)?;
+    let TutorialProgressOutcome::Read(tutorial) = h
+        .root
+        .character_tutorial_progress(character, node, fence, None)
+        .await
+        .map_err(debug)?
+    else {
+        return Err("tutorial read".into());
+    };
+    let build = h
+        .root
+        .read_character_build_state(character, fence.character_id)
+        .await
+        .map_err(debug)?;
+    let combat = h
+        .root
+        .read_combat_loyalty_build(character, node, &item, digest, None)
+        .await?;
+    let worn = h
+        .root
+        .read_worn_imbuements(character, node, fence)
+        .await
+        .map_err(debug)?;
+    let scope = fence.runtime_scope;
+    let assignment = h
+        .root
+        .read_runtime_scope_assignment(scope)
+        .await
+        .map_err(debug)?;
+    assert!(assignment.is_some());
+
+    let reads = h.root.clone().with_test_read_connections(2);
+    let read = reads.read_login_position(character, node, fence).await?;
+    assert_eq!(read.respawn, respawn);
+    assert_eq!(read.last, last);
+    assert_eq!(read.arrival, arrival);
+    assert_eq!(read.tutorial, tutorial);
+    assert_eq!(read.vocation, build.vocation());
+    let observed = reads
+        .observe_combat_loyalty_build(character, node, &item, digest)
+        .await?;
+    assert_eq!(observed, combat);
+    let observed = reads
+        .observe_worn_imbuements(character, node, fence)
+        .await
+        .map_err(debug)?;
+    assert_eq!(observed, worn);
+    let observed = reads
+        .observe_runtime_scope_assignment(scope)
+        .await
+        .map_err(debug)?;
+    assert_eq!(observed, assignment);
+
+    let mut stale = fence;
+    stale.connection_generation =
+        crate::foundation::ConnectionGeneration::new(fence.connection_generation.get() + 1)
+            .map_err(debug)?;
+    let refused = reads.read_login_position(character, node, stale).await;
+    assert!(refused.is_err());
+    let refused = reads
+        .observe_combat_loyalty_build(character, node, &stale.item_fence(), digest)
+        .await;
+    assert!(refused.is_err());
+    let refused = reads.observe_worn_imbuements(character, node, stale).await;
+    assert!(refused.is_err());
+    eprintln!("PG_EXECUTED login_reads");
+    Ok(())
 }
 
 async fn seed_checkout_look(
@@ -517,7 +666,7 @@ async fn bootstrap(
         "operation_id": uuid(&id(character)),
         "operation": "INITIAL_CHARACTER_BOOTSTRAP", "account_id": account_text,
         "target_world_id": uuid(&id(42)),
-        "requested_sex":"Male","requested_vocation":vocation,"requested_name": format!("House Reclaimer {}{}", char::from(b'A' + character / 26), char::from(b'a' + character % 26)),
+        "requested_sex":"Male","requested_vocation":vocation,"requested_name": format!("House Reclaimer {}x{}", char::from(b'A' + character / 26), char::from(b'a' + character % 26)),
         "interpretation_context": {"profile_revision":"profile-1", "ruleset_revision":"ruleset-1",
             "content_revision":"content-1", "starter_template_revision":"newhaven-starter-r1"},
         "issued_at_source": (now - 1).to_string(), "expires_at_source": (now + 120).to_string(),
@@ -708,13 +857,97 @@ async fn check_familiar_regression(
             target: SpellTarget::None,
             aim_at_target: false,
         };
+        use crate::gameplay_transport::actor_spell::native_combat_cast::CastCaller;
+        let lane = super::held_spell_lane_fixtures::HeldSpellLane::take(owner).await?;
+        for (caller, refused) in [(CastCaller::Foreground, true), (CastCaller::Reconcile, false)] {
+            let busy = lane
+                .past_deadline(
+                    owner.cast_native_familiar(actor, session, 1, &intent, &access, caller),
+                )
+                .await?;
+            assert!(
+                match busy {
+                    NativeCastDispatch::Outcome(outcome) =>
+                        refused && outcome.disposition == SpellCastDisposition::Rejected,
+                    NativeCastDispatch::Pending => !refused,
+                    _ => false,
+                },
+                "{caller:?}: {busy:?}"
+            );
+        }
+        lane.release().await?;
         let cast = owner
-            .cast_native_familiar(actor, session, 1, &intent, &access)
+            .cast_native_familiar(actor, session, 1, &intent, &access, CastCaller::Foreground)
             .await;
         assert!(
             matches!(cast, NativeCastDispatch::Outcome(outcome)
                 if outcome.disposition == SpellCastDisposition::Cast),
             "{cast:?}"
+        );
+        // Only a cast has an answer for a lane that stays held past the command's window. Every
+        // other command, such as an NPC line, waits: its missing permit ended the session.
+        let lane = super::held_spell_lane_fixtures::HeldSpellLane::take(owner).await?;
+        let window = crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
+        let refused = tokio::time::timeout(window * 5, owner.cast_spell_lane_permit()).await?;
+        assert!(matches!(
+            refused,
+            Err(crate::durability::DurabilityError::HolderBusy(_))
+        ));
+        let mut waiting = owner.spell_lane_permit();
+        let early = tokio::time::timeout(window * 2, &mut waiting).await;
+        assert!(early.is_err(), "the wait ended while the lane was held");
+        lane.release().await?;
+        drop(waiting.await?);
+        // A paid cast whose reply was lost is never refused: neither a held lane nor a failed
+        // read before the committed-record lookup may answer it.
+        let lane = super::held_spell_lane_fixtures::HeldSpellLane::take(owner).await?;
+        let owed = lane
+            .past_deadline(owner.cast_native_familiar(
+                actor,
+                session,
+                1,
+                &intent,
+                &access,
+                CastCaller::Foreground,
+            ))
+            .await?;
+        assert!(matches!(owed, NativeCastDispatch::Pending), "{owed:?}");
+        lane.release().await?;
+        let crate::durability::CheckoutOutcome::Acquired(held) =
+            h.root.checkout_semantic_pass().checkout_outcome()
+        else {
+            return Err("could not hold the PostgreSQL pass".into());
+        };
+        let mut unread = Vec::new();
+        for command in [1, 2] {
+            unread.push(
+                crate::durability::with_holder_deadline(
+                    tokio::time::Instant::now() + std::time::Duration::from_millis(500),
+                    owner.cast_native_familiar(
+                        actor,
+                        session,
+                        command,
+                        &intent,
+                        &access,
+                        CastCaller::Foreground,
+                    ),
+                )
+                .await,
+            );
+        }
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        assert!(
+            matches!(&unread[..], [NativeCastDispatch::Pending, NativeCastDispatch::Outcome(fresh)]
+                if fresh.disposition == SpellCastDisposition::Rejected),
+            "{unread:?}"
+        );
+        let replay = owner
+            .cast_native_familiar(actor, session, 1, &intent, &access, CastCaller::Foreground)
+            .await;
+        assert!(
+            matches!(replay, NativeCastDispatch::Outcome(outcome)
+                if outcome.disposition == SpellCastDisposition::Cast),
+            "{replay:?}"
         );
         return assert_swift_familiar_speed(owner, actor, session).await;
     }

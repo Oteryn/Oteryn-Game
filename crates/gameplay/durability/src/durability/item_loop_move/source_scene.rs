@@ -12,6 +12,7 @@ pub struct SourceSceneItemMove {
     pub command: CommandRef,
     pub request: LoopMoveRequest,
     pub mint: Option<MapItemMintCandidate>,
+    pub exact_ground: Option<TypedDefinitionRef>,
 }
 
 /// The final exact receipt proves the result of the complete atomic batch.
@@ -59,6 +60,7 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         content: &C,
         mut moves: Vec<SourceSceneItemMove>,
+        materialize_before_moving: bool,
     ) -> Result<Result<(), LoopMoveRefusal>, DurabilityError> {
         permit.check_scope(fence.runtime_scope)?;
         if moves.is_empty() || moves.len() > MAX_SOURCE_SCENE_ITEM_MOVES || moves.iter().any(|movement| {
@@ -71,40 +73,43 @@ impl DurabilityRoot {
             return Ok(Err(LoopMoveRefusal::Rejected));
         }
         let record = recovery.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
-        for movement in &mut moves {
-            if let Some(mint) = &mut movement.mint
-                && let Err(error) = self.charge_map_item_mint_work_unit(record.clone(), mint).await
-            {
-                return match error {
-                    MapItemMintError::Unavailable(error) => Err(error),
-                    _ => Ok(Err(LoopMoveRefusal::Rejected)),
-                };
+        let mut mints: Vec<_> = moves.iter_mut().filter_map(|movement| movement.mint.as_mut()).collect();
+        let pass = if mints.is_empty() {
+            self.issue_semantic_pass_in_turn().await?.last()
+        } else {
+            match self.charge_map_item_mint_work_units(record.clone(), &mut mints).await {
+                Ok(pass) => pass,
+                Err(MapItemMintError::Unavailable(error)) => return Err(error),
+                Err(_) => return Ok(Err(LoopMoveRefusal::Rejected)),
             }
-        }
+        };
         let node = node.clone();
         let mut commit_started = false;
         let mut context = (permit, content, &mut commit_started);
-        let result = self.try_issue_semantic_pass()?
+        let result = pass
             .run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
                 let (permit, content, commit_started) = context;
                 let mut tx = super::super::db::begin_type2_transaction(holder, deadline).await?;
                 let attempt: LoopResult<()> = async {
-                    for SourceSceneItemMove { command, mut request, mint } in moves {
-                        // Each MINT must prove its initial Ground state before
-                        // the loop moves it. Each loop MOVE likewise proves its
-                        // after-state before another stack can merge into it.
-                        sqlx::query("SET CONSTRAINTS ALL DEFERRED").execute(&mut **tx).await?;
-                        if let Some(mint) = mint {
-                            request.item = match commit_reserved_map_item_mint(
-                                &mut tx, permit, &record, &node, &fence, &mint,
-                            ).await {
-                                Ok(minted) => minted.item_instance_id,
-                                Err(MapItemMintError::Unavailable(error)) => return Err(error.into()),
-                                Err(_) => return refuse(LoopMoveRefusal::Rejected),
-                            };
-                            sqlx::query("SET CONSTRAINTS ALL IMMEDIATE").execute(&mut **tx).await?;
-                            sqlx::query("SET CONSTRAINTS ALL DEFERRED").execute(&mut **tx).await?;
+                    // A board rotation can move onto the next mint's source cell.
+                    // Materialize those sources before a move puts a runtime-frame
+                    // Ground row on a cell whose mint is admitted in the bundle frame.
+                    if materialize_before_moving {
+                        for movement in &mut moves {
+                            if let Some(mint) = movement.mint.take() {
+                                movement.request.item = materialize_scene_source(
+                                    &mut tx, permit, &record, &node, &fence, &mint,
+                                ).await?;
+                            }
                         }
+                    }
+                    for SourceSceneItemMove { command, mut request, mint, exact_ground } in moves {
+                        if let Some(mint) = mint {
+                            request.item = materialize_scene_source(
+                                &mut tx, permit, &record, &node, &fence, &mint,
+                            ).await?;
+                        }
+                        sqlx::query("SET CONSTRAINTS ALL DEFERRED").execute(&mut **tx).await?;
                         let intent = intent_bytes(fence.character_id, &request)?;
                         lock_loop_command(&mut tx, command).await?;
                         if let Some(replay) = committed_loop_move(&mut tx, command, fence.character_id, &intent).await? {
@@ -112,7 +117,7 @@ impl DurabilityRoot {
                         } else {
                             apply_loop_move_with_source_policy(
                                 &mut tx, Some(permit), &record, &node, &fence, command, *content,
-                                &request, &intent, None, None, None, None, true, &[],
+                                &request, &intent, None, None, None, None, true, &[], None, exact_ground.as_ref(), None,
                             ).await?;
                         }
                     }
@@ -166,7 +171,8 @@ impl DurabilityRoot {
         }
         let record = recovery.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let mut request = request;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut request, move |holder, deadline, request| Box::pin(async move {
                 let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
                 if !super::super::character_authority::recovery_fence_is_current(&mut tx, &record, true).await? {
@@ -188,4 +194,27 @@ impl DurabilityRoot {
             }))
             .await
     }
+}
+
+/// Validate each mint while its source is still at the original Ground location.
+async fn materialize_scene_source(
+    tx: &mut crate::durability::item_mint_audit::Type2Transaction<'_>,
+    permit: &SpellLanePermit,
+    record: &crate::character_recovery_fence::CharacterRecoveryFenceV1,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    mint: &MapItemMintCandidate,
+) -> LoopResult<[u8; 16]> {
+    sqlx::query("SET CONSTRAINTS ALL DEFERRED")
+        .execute(&mut ***tx)
+        .await?;
+    let item = match commit_reserved_map_item_mint(tx, permit, record, node, fence, mint).await {
+        Ok(minted) => minted.item_instance_id,
+        Err(MapItemMintError::Unavailable(error)) => return Err(error.into()),
+        Err(_) => return refuse(LoopMoveRefusal::Rejected),
+    };
+    sqlx::query("SET CONSTRAINTS ALL IMMEDIATE")
+        .execute(&mut ***tx)
+        .await?;
+    Ok(item)
 }

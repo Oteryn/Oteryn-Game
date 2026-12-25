@@ -85,6 +85,7 @@ const RUST_KEY33_SITES: &[(&str, &str)] = &[
     ("crates/gameplay/durability/src/durability/item_loop_move/dreamer_ring.rs", "commit_item_loop_dreamer_ring"),
     ("crates/gameplay/durability/src/durability/item_loop_move/floor_assembly.rs", "commit_item_loop_floor_assembly"),
     ("crates/gameplay/durability/src/durability/item_loop_move/floor_transform.rs", "apply"),
+    ("crates/gameplay/durability/src/durability/item_loop_move/ground_add.rs", "commit_item_loop_ground_add"),
     ("crates/gameplay/durability/src/durability/item_loop_move/seed_drop.rs", "commit_item_loop_seed_drop"),
     ("crates/gameplay/durability/src/durability/item_mint.rs", "insert_corpse_loot_mint"),
     ("crates/gameplay/durability/src/durability/item_mint.rs", "insert_mint_with_corpse_attribution"),
@@ -97,17 +98,21 @@ const RUST_KEY33_SITES: &[(&str, &str)] = &[
     ("crates/gameplay/durability/src/durability/player_death_items.rs", "write"),
     ("crates/gameplay/durability/src/durability/quest_world_callback.rs", "apply_input_in_scope"),
     ("crates/gameplay/durability/src/durability/quest_world_callback/definition_target.rs", "require"),
+    ("crates/gameplay/durability/src/durability/quest_world_callback/floor_reward.rs", "write"),
     ("crates/gameplay/durability/src/durability/quest_world_callback/ground_read.rs", "matches"),
     ("crates/gameplay/durability/src/durability/quest_world_callback/ground_stack.rs", "matches"),
     ("crates/gameplay/durability/src/durability/quest_world_callback/ground_stack.rs", "read_requirements"),
     ("crates/gameplay/durability/src/durability/quest_world_callback/ground_stack.rs", "require"),
+    ("crates/gameplay/durability/src/durability/quest_world_callback/portable_output.rs", "write"),
     ("crates/gameplay/durability/src/durability/reward_claim_mint/quest_corpse.rs", "record"),
-    ("crates/gameplay/durability/src/durability/spell_item_temporal.rs", "drain_due_field_chains_in_transaction"),
+    ("crates/gameplay/durability/src/durability/reward_claim_mint/quest_corpse.rs", "transform"),
     ("crates/gameplay/durability/src/durability/spell_item_temporal.rs", "drain_due_items_in_transaction"),
+    ("crates/gameplay/durability/src/durability/spell_item_temporal.rs", "drain_field_chains_in_transaction"),
     ("crates/gameplay/durability/src/durability/spell_item_transaction.rs", "apply_consumption_operation"),
     ("crates/gameplay/durability/src/durability/spell_item_transaction.rs", "apply_physical_item_line"),
     ("crates/gameplay/durability/src/durability/spell_item_transaction.rs", "expire_due_spell_items_bounded"),
     ("crates/gameplay/durability/src/durability/spell_item_transaction.rs", "lock_ground_scope"),
+    ("crates/gameplay/durability/src/durability/torch_lifecycle.rs", "use_torch"),
 ];
 
 /// Non-lane readers use key 33 to stabilize custody, never to write a key-33 table.
@@ -699,16 +704,33 @@ fn no_cast_writer_awaits_after_its_window_gives_up_the_attempt() {
     let lock = text
         // LOOP-PROGRESS-1: the guard is `mut` because the committed batch also records
         // shared-experience activity under it; the lock order this pins is unchanged.
-        .find("letmutattack=owner.states.attack.lock().await;")
+        // Animate Dead hands in the guard it already holds; otherwise the pass takes it here.
+        .find("letmutattack=matchanimate_attack{Some(attack)=>attack,None=>owner.states.attack.lock().await,};")
         .expect("native takes the attack guard");
     let install = text
         .find("letmutattempt=window.install();")
         .expect("native installs");
     let record = text
         .find(
-            "owner.record_spell_kills_locked(&attack,&states,&mutruntime,std::iter::once(&batch));",
+            "owner.record_installed_cast((&mut*runtime,&mut*states,&mut*attack),spell,&attempt.prepared,&batch);",
         )
-        .expect("native records its kills under the guard");
+        .expect("native records the installed cast under the guard");
+    // A cast from memory records through the same function, which takes no lock of its own.
+    let shared = fs::read_to_string(root().join(
+        "../../crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast/from_memory.rs",
+    ))
+    .expect("source");
+    let shared = collapse(&shared).replace(' ', "");
+    let at = shared
+        .find("fnrecord_installed_cast(")
+        .expect("the shared record of an installed cast");
+    let kills = shared[at..]
+        .find("self.record_spell_kills_locked(attack,states,runtime,std::iter::once(batch));")
+        .expect("an installed cast records its kills under the caller's guards");
+    assert!(
+        !shared[at..at + kills].contains(".await") && !shared[at..at + kills].contains(".lock("),
+        "recording an installed cast neither waits nor locks"
+    );
     assert!(
         lock < install && install < record,
         "native takes the attack guard before the window gives up the attempt"

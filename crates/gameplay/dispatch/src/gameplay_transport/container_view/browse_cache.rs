@@ -60,7 +60,7 @@ impl BrowseFields {
         }
     }
 
-    /// `fresh` is the complete initial browse order, after filtering and reversal.
+    /// `fresh` is the complete initial browse order, filtered from the bottom-first stack.
     /// Crystal `game.cpp:5064-5072` reuses a live tile container; `tile.cpp:379-393`
     /// appends later additions while retaining the order of surviving entries.
     pub(in crate::gameplay_transport) fn observe(
@@ -90,8 +90,8 @@ impl BrowseFields {
                     ordered.push(current);
                 }
             }
-            // Reverse the initial projection back to tile insertion order for new entries.
-            for entry in fresh.iter().rev() {
+            // New entries are already in tile order.
+            for entry in &fresh {
                 if remaining.remove(&entry.key).is_some() {
                     ordered.push(*entry);
                 }
@@ -147,7 +147,7 @@ mod tests {
             .observe([1; 32], 0, tile(), items(&[3, 2, 1]))
             .ok_or("first")?;
         assert_eq!(first, items(&[3, 2, 1]));
-        let mut changed = items(&[5, 4, 3, 1]);
+        let mut changed = items(&[4, 5, 3, 1]);
         changed[2].count = NonZeroU32::new(7).ok_or("count")?;
         let (second, lease_b) = cache
             .observe([1; 32], 0, tile(), changed.clone())
@@ -165,7 +165,7 @@ mod tests {
     }
 
     #[test]
-    fn browse_cache_last_close_recreates_initial_reverse_order() -> TestResult {
+    fn browse_cache_last_close_recreates_current_tile_order() -> TestResult {
         let cache = BrowseFields::default();
         let (_, lease_a) = cache
             .observe([1; 32], 0, tile(), items(&[2, 1]))

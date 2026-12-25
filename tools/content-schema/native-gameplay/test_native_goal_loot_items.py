@@ -52,10 +52,12 @@ class NativeGoalLootProof(unittest.TestCase):
 
     def test_selected_source_tables_have_complete_finite_custody(self):
         ids = native.selected()
-        self.assertEqual(len(ids), 120)
+        # Recount: native.selected() yields 180 source-table items on this tree
+        # (120 before the train 2 loot tables), each with one definition.
+        self.assertEqual(len(ids), 180)
         self.assertTrue({44158, 3082, 2824, 3031, 3035, 13429} <= ids)
         items = definitions()
-        self.assertEqual(len(items), 120)
+        self.assertEqual(len(items), 180)
         self.assertEqual(set(items), {f'oteryn:item.tibia.i{i}' for i in ids})
         self.assertTrue(all(d['materializable'] for d in items.values()))
         amulet = items['oteryn:item.tibia.i3082']

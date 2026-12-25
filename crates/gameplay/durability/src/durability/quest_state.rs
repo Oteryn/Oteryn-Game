@@ -63,7 +63,9 @@ use crate::domain::progression::FiniteProgressionPolicy;
 use crate::domain::{CharacterId, CharacterRevision};
 use crate::foundation::{CommandId, CommandRef, GameSessionId, RuntimeScopeRefV1};
 
+mod competitive_trial;
 mod counter_alias;
+pub mod escort;
 mod map_marks;
 pub use map_marks::{PersonalQuestMapMark, QuestMapMarksSnapshot};
 pub mod npc_program;
@@ -90,6 +92,10 @@ impl SourceThinkOccurrence {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SourceStepOccurrence([u8; 16]);
 impl SourceStepOccurrence {
+    pub const fn as_bytes(&self) -> &[u8; 16] {
+        &self.0
+    }
+
     fn from_binding_digest(digest: [u8; 32]) -> Self {
         let mut id = [0; 16];
         id.copy_from_slice(&digest[..16]);
@@ -99,9 +105,6 @@ impl SourceStepOccurrence {
     }
     fn from_bytes(id: [u8; 16]) -> Option<Self> {
         (id[6] >> 4 == 8 && id[8] & 0xc0 == 0x80).then_some(Self(id))
-    }
-    pub const fn as_bytes(&self) -> &[u8; 16] {
-        &self.0
     }
 }
 
@@ -125,6 +128,10 @@ pub enum QuestCause {
     /// A sealed actual native onThink callback, in its own occurrence namespace.
     SourceThink(SourceThinkOccurrence),
     SourceStep(SourceStepOccurrence),
+    /// One exact creature translation, shared by all quest credit recipients.
+    MonsterStep(SourceStepOccurrence),
+    /// The exact durable burn receipt of a committed Ground AddItem callback.
+    GroundAdd([u8; 16]),
 }
 
 impl QuestCause {
@@ -139,6 +146,8 @@ impl QuestCause {
             Self::CreatureDeath(_) => "creature_death",
             Self::SourceThink(_) => "source_think",
             Self::SourceStep(_) => "source_step",
+            Self::MonsterStep(_) => "monster_step",
+            Self::GroundAdd(_) => "ground_add",
         }
     }
 
@@ -157,7 +166,8 @@ impl QuestCause {
             Self::NativeHit(occurrence) => (*occurrence.as_bytes(), 0),
             Self::CreatureDeath(occurrence) => (*occurrence.as_bytes(), 0),
             Self::SourceThink(occurrence) => (*occurrence.as_bytes(), 0),
-            Self::SourceStep(occurrence) => (*occurrence.as_bytes(), 0),
+            Self::SourceStep(occurrence) | Self::MonsterStep(occurrence) => (*occurrence.as_bytes(), 0),
+            Self::GroundAdd(transaction) => (transaction, 0),
         }
     }
 
@@ -181,6 +191,10 @@ impl QuestCause {
             "creature_death" if ordinal == 0 => {
                 Self::CreatureDeath(ExperienceRewardOccurrence::from_bytes(id).map_err(invalid)?)
             }
+            "monster_step" if ordinal == 0 => Self::MonsterStep(
+                SourceStepOccurrence::from_bytes(id).ok_or(DurabilityError::InvalidStoredState)?,
+            ),
+            "ground_add" if ordinal == 0 && super::spell_item_transaction::uuid_v7(&id) => Self::GroundAdd(id),
             "source_step" if ordinal == 0 => Self::SourceStep(
                 SourceStepOccurrence::from_bytes(id).ok_or(DurabilityError::InvalidStoredState)?,
             ),
@@ -231,6 +245,8 @@ impl QuestXpObligation {
 pub struct CommittedQuestTransition {
     /// Fresh-commit feedback for the primary item selected from a dragon hoard.
     pub hoard_reward: Option<String>,
+    /// The ticket recorded by the selected-item consumption proof, including empty draws.
+    pub reward_roll: Option<i32>,
     pub character_id: CharacterId,
     pub cause: QuestCause,
     pub transition_key: String,
@@ -317,6 +333,7 @@ pub struct QuestStateCopy {
     tracks: BTreeMap<String, i64>,
     projected_initials: BTreeSet<String>,
     pirate_repeat_reported: bool,
+    crystal_warlord_grants: [bool; 3],
     states: BTreeMap<String, QuestStateRecord>,
     obligations: Vec<QuestObligationRecord>,
     xp_obligations: Vec<QuestXpObligation>,
@@ -644,6 +661,29 @@ pub async fn admit_character_quest_state<G: grizzly::GrizzlyPremiumGate>(
     catalogue: Option<&Arc<QuestStateCatalogue>>,
     premium: &G,
 ) -> QuestAdmission {
+    admit_character_quest_state_with(
+        sequencer, root, authority, node, fence, catalogue, premium, true,
+    )
+    .await
+}
+
+/// [`admit_character_quest_state`] for a refresh: `makeshift_recovery` is false for a refresh
+/// that cannot follow a Makeshift consume, which then skips the consume-receipt read
+/// ([`request_pending_obligations`]).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the admission step forwards the transaction-scoped admission authority"
+)]
+pub async fn admit_character_quest_state_with<G: grizzly::GrizzlyPremiumGate>(
+    sequencer: &CharacterRevisionSequencer,
+    root: &DurabilityRoot,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    node: &NodeIncarnationProof,
+    fence: CurrentCharacterGameplayFence,
+    catalogue: Option<&Arc<QuestStateCatalogue>>,
+    premium: &G,
+    makeshift_recovery: bool,
+) -> QuestAdmission {
     let Ok(mut copy) = root
         .read_character_quest_state(authority, fence.character_id)
         .await
@@ -659,7 +699,15 @@ pub async fn admit_character_quest_state<G: grizzly::GrizzlyPremiumGate>(
         return QuestAdmission { copy: None, retry: false };
     }
     match request_pending_obligations(
-        sequencer, root, authority, node, fence, catalogue, premium, &mut copy,
+        sequencer,
+        root,
+        authority,
+        node,
+        fence,
+        catalogue,
+        premium,
+        &mut copy,
+        makeshift_recovery,
     )
     .await
     {
@@ -678,6 +726,8 @@ pub async fn admit_character_quest_state<G: grizzly::GrizzlyPremiumGate>(
 /// and apply each outcome to `copy`. `Some(true)` when an attempt failed without an outcome
 /// (retry after the backoff); `None` when a committed receipt would take `copy` over
 /// `QUESTSTATE0-RL-08` (the copy is then unusable). A refusal is final (§5.4).
+/// `makeshift_recovery` is true only for a refresh that may follow a Makeshift consume
+/// (admission, the retry cadence, a Makeshift use): only that refresh reads its consume receipts.
 #[allow(
     clippy::too_many_arguments,
     reason = "claim settlement forwards the existing transaction-scoped admission authority"
@@ -691,6 +741,7 @@ pub async fn request_pending_obligations<G: grizzly::GrizzlyPremiumGate>(
     catalogue: Option<&Arc<QuestStateCatalogue>>,
     premium: &G,
     copy: &mut QuestStateCopy,
+    makeshift_recovery: bool,
 ) -> Option<bool> {
     let Some(catalogue) = catalogue else {
         return Some(false);
@@ -727,7 +778,93 @@ pub async fn request_pending_obligations<G: grizzly::GrizzlyPremiumGate>(
             Err(_) => retry = true,
         }
     }
+    // Makeshift's immutable consume receipt is the recovery evidence. The
+    // qualification track is the cursor, so recovery can replay after relog
+    // and still applies the base before the final addon when both are owed.
+    use oteryn_gameplay_quests::quest::reward_callbacks::{
+        MAKESHIFT_BASE_USE, MAKESHIFT_FINAL_USE, MAKESHIFT_QUALIFICATION,
+    };
+    let keys = [MAKESHIFT_BASE_USE, MAKESHIFT_FINAL_USE];
+    let qualification = |copy: &QuestStateCopy| {
+        copy.tracks()
+            .get(MAKESHIFT_QUALIFICATION)
+            .copied()
+            .unwrap_or(0)
+    };
+    // One read covers both transitions, and only on a refresh that may follow a consume while
+    // one of them is still owed.
+    if makeshift_recovery_due(makeshift_recovery, catalogue, copy) {
+        match root
+            .read_makeshift_consumes(authority, fence.character_id, keys)
+            .await
+        {
+            Ok(commands) => {
+                for ((key, next), command) in keys.into_iter().zip([2, 3]).zip(commands) {
+                    let Some(command) = command else { continue };
+                    if qualification(copy) >= next {
+                        continue;
+                    }
+                    let mut slot = sequencer.acquire(fence.character_id).await;
+                    let outcome = slot
+                        .commit_quest_transition_with_admission(
+                            root,
+                            authority,
+                            node,
+                            fence,
+                            QuestTransitionRequest {
+                                transition_key: key.into(),
+                                cause: QuestCause::Use(command),
+                            },
+                            Arc::clone(catalogue),
+                            premium,
+                        )
+                        .await;
+                    drop(slot);
+                    match outcome {
+                        Ok(
+                            QuestTransitionOutcome::Committed(receipt)
+                            | QuestTransitionOutcome::AlreadyCommitted(receipt),
+                        ) => {
+                            if !copy.apply(&receipt) {
+                                return None;
+                            }
+                        }
+                        // A refusal is final (§5.4): the final use cannot follow a refused base.
+                        Ok(_) => break,
+                        Err(_) => {
+                            retry = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            Err(_) => retry = true,
+        }
+    }
     Some(retry)
+}
+
+/// Whether a refresh reads Makeshift's consume receipts: only when the refresh may follow a
+/// consume (`recover`), the catalogue serves both Makeshift transitions and the qualification
+/// cursor still owes one of them. Every other refresh skips the read.
+fn makeshift_recovery_due(
+    recover: bool,
+    catalogue: &QuestStateCatalogue,
+    copy: &QuestStateCopy,
+) -> bool {
+    use oteryn_gameplay_quests::quest::reward_callbacks::{
+        MAKESHIFT_BASE_USE, MAKESHIFT_FINAL_USE, MAKESHIFT_QUALIFICATION,
+    };
+    recover
+        && [MAKESHIFT_BASE_USE, MAKESHIFT_FINAL_USE]
+            .iter()
+            .all(|key| catalogue.transition(key).is_some())
+        && copy
+            .tracks()
+            .get(MAKESHIFT_QUALIFICATION)
+            .copied()
+            .unwrap_or(0)
+            < 3
 }
 
 /// Request every pending quest XP obligation of `copy` once (QUEST-GATE-0 §5.5), each in the
@@ -769,20 +906,24 @@ pub(super) fn report_refused_experience(
     }
 }
 
-mod authored_admission;
+pub(super) mod authored_admission;
 /// Insert the quest XP obligation of a committing transition: a fresh UUIDv7 occurrence (the
 /// transaction's statement time and database randomness), the amount and the quest's pin.
+pub mod adventurers_stone;
 pub(super) mod capacity;
+pub mod capture_pickup;
 mod collection;
 pub mod collect_outcome;
 pub mod encounter_deaths;
 pub mod grizzly;
 pub mod grizzly_boss;
+pub(super) mod ground_add;
 mod hero_of_bounac;
 pub mod native_doors;
 pub mod kill_objectives;
 pub mod carlos_trade;
-mod persist;
+pub(super) mod committed_actions;
+pub(super) mod persist;
 mod lost_palace_raider;
 mod planegazer_finale;
 pub mod native_kills;
@@ -799,7 +940,8 @@ pub mod rotten_flame;
 pub mod soul_war;
 pub mod source_deaths;
 pub mod soul_war_source;
-mod storage;
+mod step_in_reuse;
+pub(super) mod storage;
 mod task_board_use;
 pub(super) mod terrain_use;
 pub use terrain_use::TerrainUseObservation;
@@ -816,6 +958,58 @@ pub(super) mod travora;
 mod world_access;
 mod writer;
 use storage::*;
+
+/// Complete the personal journal from a qualified native catch under the craft root lock.
+pub(super) async fn credit_variant_fishing(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: CharacterId,
+    command: CommandRef,
+    credit: &super::item_craft::FishingQuestCredit,
+) -> StoredResult<()> {
+    use oteryn_gameplay_quests::quest::{QuestComparison, QuestEffect, QuestEffectKind, QuestTransition};
+    let site = credit.site;
+    let id = character.as_bytes().as_slice();
+    let revision: Option<String> = sqlx::query_scalar(
+        "SELECT r.character_revision::text FROM game_character_roots r
+         WHERE r.character_id=encode($1,'hex')::uuid
+           AND NOT EXISTS (SELECT 1 FROM game_character_quest_states q
+                           WHERE q.character_id=r.character_id AND q.quest_key=$2)",
+    ).bind(id).bind(site.quest).fetch_optional(&mut **tx).await?;
+    let Some(revision) = revision else { return Ok(()); };
+    if !capacity::new_state_fits(tx, character).await?
+        || !capacity::tracks_fit(tx, character, &[site.track], 0).await?
+    {
+        return Err(DurabilityError::InvalidStoredState);
+    }
+    let transition = QuestTransition {
+        key: site.transition.into(),
+        quest: site.quest.into(),
+        effects: vec![QuestEffect {
+            track: site.track.into(),
+            from: QuestComparison::Eq(0),
+            effect: QuestEffectKind::Add(1),
+        }],
+        completes: true,
+        experience: None,
+        world_change: None,
+    };
+    let request = QuestTransitionRequest {
+        transition_key: transition.key.clone(),
+        cause: QuestCause::Command(command),
+    };
+    persist::persist(tx, persist::QuestWrite {
+        character,
+        root_revision: revision.parse().map_err(|_| DurabilityError::InvalidStoredState)?,
+        request: &request,
+        transition: &transition,
+        pin: &credit.pin,
+        hash: &credit.hash,
+        changes: &[QuestTrackChange { track: site.track.into(), before: 0, after: 1 }],
+        binding: &request_binding(character, &request),
+        state_exists: false,
+    }).await?;
+    Ok(())
+}
 
 /// Credit an in-order Postman passage under the paid travel owner's Character root lock.
 pub(super) async fn credit_postman_passage(

@@ -133,7 +133,7 @@ class S10TravelBankTests(unittest.TestCase):
                     any(service["key"] in bank_services for service in npcs[key]["services"]),
                     f"Missing bank service for {key}",
                 )
-        self.assertEqual(absent, ["elgar", "hireling", "plunderpurse"])
+        self.assertEqual(absent, ["hireling", "plunderpurse"])
 
 
 if __name__ == "__main__":

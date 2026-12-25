@@ -1,18 +1,38 @@
 //! Source, spatial, legality and payment phases of ordinary cast preparation.
 use super::*;
-use oteryn_gameplay_spell_rules::dispatch_plans::cast_legality::reach_refusal;
 
-struct SpatialPhase {
-    position: MovementPositionSnapshot,
+#[path = "prepare/targets.rs"]
+mod targets;
+use targets::{judges_players, qualify_targets};
+
+/// The tiles and sight lines a cast needs, resolved from the Channel state alone.
+struct SpatialPlan {
+    direction_available: bool,
     caster_position: TilePosition,
     origin: TilePosition,
     facing: Direction,
-    /// WU26-14: the direction comes from the aim, so it is available without a facing.
-    aimed: bool,
+    bindings: Vec<LiveActorBinding>,
+    chain_creatures: Vec<ChainCreature>,
+    sight_origin: TilePosition,
+    footprint: BTreeSet<TilePosition>,
+    /// The part of the footprint whose occupants the cast can hit. The rest is only looked
+    /// through. A chain resolves its own creatures.
+    hit_tiles: BTreeSet<TilePosition>,
+    paths: BTreeMap<(TilePosition, TilePosition), Vec<(TilePosition, bool)>>,
+    attack_target_actor: Option<ExactActorRef>,
+    attack_target_tile: Option<TilePosition>,
+}
+
+struct SpatialPhase {
+    direction_available: bool,
+    caster_position: TilePosition,
+    origin: TilePosition,
+    facing: Direction,
     bindings: Vec<LiveActorBinding>,
     chain_creatures: Vec<ChainCreature>,
     sight_origin: TilePosition,
     tiles: BTreeMap<TilePosition, TileFlags>,
+    hit_tiles: BTreeSet<TilePosition>,
     sight: BTreeSet<(TilePosition, TilePosition)>,
     attack_target_actor: Option<ExactActorRef>,
     attack_target_tile: Option<TilePosition>,
@@ -66,11 +86,8 @@ pub(in crate::gameplay_transport) fn aimed_origin(
     facing: Option<Direction>,
     point: Option<TilePosition>,
 ) -> Result<(TilePosition, Direction), SpellCastDisposition> {
-    let d = point
-        .and_then(|p| plans::aimed_cardinal(plan_position(caster), plan_position(p)))
-        .map(cast_direction)
-        .or(facing)
-        .ok_or(SpellCastDisposition::TargetRequired)?;
+    let aim = point.and_then(|p| plans::aimed_cardinal(plan_position(caster), plan_position(p)));
+    let d = cast_direction(plans::player_spell_direction(aim, facing.map(delta)));
     let (dx, dy) = delta(d);
     Ok((offset(caster, dx, dy)?, d))
 }
@@ -182,7 +199,7 @@ struct PaidPreparation {
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn prepare_inner(
-    tx: &mut Transaction<'_, Postgres>,
+    reads: &mut CastReads<'_, '_>,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     authority: &SpellItemAuthority,
     runtime: &mut ChannelRuntimeV1,
@@ -206,7 +223,7 @@ pub(super) async fn prepare_inner(
         &oteryn_protocol_oteryn::actor_spell_v2::ParameterSpellCastIntent,
     )>,
     attack_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
-    pvp_modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+    pvp: SpellPvp<'_>,
     protection: &mut SpellProtection,
     refusal_detail: &mut Option<oteryn_protocol_oteryn::actor_spell::SpellCastRefusalDetail>,
     draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
@@ -249,7 +266,7 @@ pub(super) async fn prepare_inner(
         return Err(SpellCastDisposition::TargetIllegal);
     }
     let cast_origin_tile = qualify_aggressive_cast_origin(
-        tx,
+        reads,
         authority,
         room,
         runtime,
@@ -262,7 +279,7 @@ pub(super) async fn prepare_inner(
     )
     .await?;
     let caster = owned
-        .caster(
+        .caster_for_admission(
             &before,
             spell,
             content,
@@ -294,8 +311,8 @@ pub(super) async fn prepare_inner(
             crate::spell::Vocation::Monk | crate::spell::Vocation::ExaltedMonk
         ) {
         Some(
-            crate::gameplay_transport::party_spell_owner::read_source_party_world_in_transaction(
-                tx, root, authority, runtime, states, actor, session,
+            crate::gameplay_transport::party_spell_owner::cast_party_world(
+                reads, root, authority, runtime, states, actor, session,
             )
             .await
             .map_err(|_| SpellCastDisposition::Rejected)?,
@@ -322,7 +339,7 @@ pub(super) async fn prepare_inner(
         .cloned()
         .collect::<Vec<_>>();
     let spatial = prepare_spatial(
-        tx,
+        reads,
         authority,
         runtime,
         room,
@@ -334,22 +351,29 @@ pub(super) async fn prepare_inner(
         actor,
         attack_target,
         &roster,
+        &creatures,
         states,
         now,
         cast_origin_tile,
     )
     .await?;
+    let carnage = outgoing_charms::carnage_tiles(runtime, states, actor, &roster, |at| {
+        spatial.tiles.contains_key(at)
+    });
+    let carnage =
+        outgoing_charms::read_carnage_tiles(reads, authority, room, runtime, objects, carnage)
+            .await?;
     let caster_position = spatial.caster_position;
     let TargetPhase {
-        world,
+        mut world,
         operational,
         pvp_targets,
         equipment,
         chain_start,
         bindings,
     } = qualify_targets(
-        tx, owner, authority, runtime, states, room, objects, spell, &targeted, profile, actor,
-        named, pvp_modes, &players, &creatures, spatial, now,
+        reads, owner, authority, runtime, states, room, objects, spell, &targeted, profile, actor,
+        named, pvp, &players, &creatures, spatial, now,
     )
     .await?;
     let PaidPreparation {
@@ -391,11 +415,18 @@ pub(super) async fn prepare_inner(
         equipment,
         spends: output.charge_spends,
     };
+    world.tiles.extend(carnage);
     Ok(PreparedNativeCombatCast {
         shield_slam_debuff: None,
         outgoing_charms: None,
         leech_inputs: Vec::new(),
-        item_spell_leech: item_spell_augments::leech(owned, spell, &before, now),
+        item_spell_leech: item_spell_augments::leech(
+            owned,
+            spell,
+            &before,
+            now,
+            item_spell_augments::world_event_leech(runtime),
+        ),
         corpse_companion: None,
         direct_companion: None,
         field_policy_revision: None,
@@ -421,12 +452,8 @@ pub(super) async fn prepare_inner(
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn prepare_spatial(
-    tx: &mut Transaction<'_, Postgres>,
-    authority: &SpellItemAuthority,
+fn plan_spatial(
     runtime: &ChannelRuntimeV1,
-    room: &QualifiedNativeEntryRoom,
-    objects: &LocalObjectRuntime,
     spell: &SpellDefinition,
     intent: &SpellCastIntent,
     aim: Option<Aim>,
@@ -438,10 +465,10 @@ async fn prepare_spatial(
         MovementPositionSnapshot,
         Option<GameSessionId>,
     )],
+    creatures: &[crate::foundation::CompanionSnapshot],
     states: &ChannelSpellStates,
     now: SemanticTimeMicros,
-    cast_origin_tile: Option<TileFlags>,
-) -> Result<SpatialPhase, SpellCastDisposition> {
+) -> Result<SpatialPlan, SpellCastDisposition> {
     let position = runtime
         .read_actor_position(actor)
         .map_err(|_| SpellCastDisposition::Rejected)?;
@@ -513,7 +540,7 @@ async fn prepare_spatial(
             let d = position
                 .facing()
                 .map(direction)
-                .ok_or(SpellCastDisposition::TargetRequired)?;
+                .unwrap_or(cast_direction(plans::DEFAULT_PLAYER_SPELL_DIRECTION));
             let (dx, dy) = delta(d);
             offset(caster_position, dx, dy)?
         }
@@ -535,18 +562,41 @@ async fn prepare_spatial(
     } else {
         position.facing().map(direction)
     };
-    let facing = facing.unwrap_or(Direction::North);
+    let direction_available = directional || position.facing().is_some() || aimed.is_some();
+    let facing = facing.unwrap_or(if directional {
+        cast_direction(plans::DEFAULT_PLAYER_SPELL_DIRECTION)
+    } else {
+        Direction::North
+    });
     let mut candidates = BTreeSet::from([caster_position, origin]);
     for a in &profile.dependencies.abilities {
         candidates.extend(geometry(a, origin, facing)?);
     }
+    // A non-chain rune only acts on its authored footprint. An unrelated
+    // creature's tile and sight path cannot qualify or veto this cast.
+    let rune_footprint =
+        matches!(spell.carrier, crate::spell::Carrier::Rune { .. }) && spell.chain.is_none();
+    // A direct cast with no held target can fall back to an occupant of the
+    // caster's front tile, including when its explicit position has no target.
+    let fallback_front = (spell.target_or_direction
+        && !spell.self_target
+        && attack_target_actor.is_none()
+        && profile
+            .dependencies
+            .abilities
+            .iter()
+            .any(|ability| ability.area.is_none()))
+    .then(|| caster_front(caster_position, position.facing()))
+    .transpose()?;
     let mut bindings = Vec::new();
     let mut chain_creatures = Vec::new();
+    let mut chain_tiles = BTreeSet::new();
     for (a, p, _) in roster {
         let p = tile(p.position());
         if p.floor != caster_position.floor
             || p.x.abs_diff(caster_position.x) > MAX_SIGHT_DISTANCE
             || p.y.abs_diff(caster_position.y) > MAX_SIGHT_DISTANCE
+            || (rune_footprint && !candidates.contains(&p) && attack_target_tile != Some(p))
         {
             continue;
         }
@@ -568,18 +618,18 @@ async fn prepare_spatial(
             actor: atom,
             position: p,
         });
-        candidates.insert(p);
-        if spell.chain.is_some() {
-            for dx in -9..=9 {
-                for dy in -9..=9 {
-                    candidates.insert(offset(p, dx, dy)?);
-                }
-            }
+        plans::add_chain_search_tiles(&mut chain_tiles, plan_position(p), spell.chain.is_some())
+            .map_err(|_| SpellCastDisposition::Rejected)?;
+        if Some(p) == fallback_front {
+            candidates.insert(p);
         }
     }
+    candidates.extend(chain_tiles.into_iter().map(cast_position));
     if bindings.len() > crate::spell::combat_batch::MAX_EFFECTS {
         return reject();
     }
+    let mut hit_tiles = candidates.clone();
+    hit_tiles.extend(attack_target_tile);
     let mut paths = BTreeMap::new();
     let sight_origin = if profile.header.targeting.needs_direction {
         caster_position
@@ -600,40 +650,180 @@ async fn prepare_spatial(
         );
         candidates.insert(target);
     }
-    if spell.chain.is_some() {
-        for a in chain_creatures
+    let mut visual_tiles = BTreeSet::new();
+    let explicit_chain_target = match intent.target {
+        SpellTarget::AttackTarget => attack_target_tile,
+        SpellTarget::Position(_) => Some(origin),
+        _ => None,
+    }
+    .filter(|_| spell.takes_target());
+    if let Some(chain) = spell
+        .chain
+        .as_ref()
+        .filter(|_| spell.chains(explicit_chain_target.is_some()))
+    {
+        // Aggressive chains use the same creature admission as the target phase.
+        let eligible = creatures
             .iter()
-            .chain(std::iter::once(&ChainCreature {
-                id: u64::from(actor.actor_local_id()),
-                actor: String::new(),
-                position: caster_position,
-            }))
-        {
-            for c in &chain_creatures {
-                if a.position.x.abs_diff(c.position.x) <= 9
-                    && a.position.y.abs_diff(c.position.y) <= 9
-                {
-                    paths.insert(
-                        (a.position, c.position),
-                        sight_steps(a.position, c.position)?,
-                    );
-                }
-            }
+            .filter(|c| c.health > 0 && c.state.master.is_none() && c.state.policy.flags.attackable)
+            .map(|c| u64::from(c.actor.actor_local_id()))
+            .collect::<BTreeSet<_>>();
+        let caster_id = u64::from(actor.actor_local_id());
+        let possible = chain_creatures
+            .iter()
+            .filter(|c| c.id != caster_id && (!spell.aggressive || eligible.contains(&c.id)))
+            .map(|c| plan_position(c.position))
+            .collect();
+        let explicit = explicit_chain_target.map(|p| {
+            (
+                plan_position(p),
+                spell.range_tiles.unwrap_or(chain.initial_range_tiles),
+            )
+        });
+        let search = plans::ordinary_chain_search(
+            Some(chain),
+            plan_position(caster_position),
+            explicit,
+            possible,
+        )
+        .map_err(|_| SpellCastDisposition::Rejected)?;
+        candidates.extend(search.tiles.into_iter().map(cast_position));
+        visual_tiles.extend(search.visual_tiles.into_iter().map(cast_position));
+        for (from, to) in search.sight {
+            let (from, to) = (cast_position(from), cast_position(to));
+            paths.insert((from, to), sight_steps(from, to)?);
         }
     }
     for steps in paths.values() {
         candidates.extend(steps.iter().map(|(p, _)| *p));
     }
-    if candidates.len() > MAX_WORLD_TILES {
+    visual_tiles.retain(|position| !candidates.contains(position));
+    if candidates.len() + visual_tiles.len() > MAX_WORLD_TILES {
         return reject();
     }
+    Ok(SpatialPlan {
+        direction_available,
+        caster_position,
+        origin,
+        facing,
+        bindings,
+        chain_creatures,
+        sight_origin,
+        footprint: candidates,
+        hit_tiles,
+        paths,
+        attack_target_actor,
+        attack_target_tile,
+    })
+}
+
+/// ARCH-SPELL-LOCK-2 §1.5: what this cast would read if it were prepared now. The guarded
+/// preparation plans again, so a stale answer costs reads and decides nothing.
+pub(in crate::gameplay_transport) fn planned_reads(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    spell: &SpellDefinition,
+    intent: &SpellCastIntent,
+    actor: ExactActorRef,
+    attack_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
+    now: SemanticTimeMicros,
+) -> Result<PlannedReads, SpellCastDisposition> {
+    let profile = spell
+        .authored
+        .as_ref()
+        .ok_or(SpellCastDisposition::Rejected)?;
+    let roster = runtime
+        .positioned_actor_census()
+        .map_err(|_| SpellCastDisposition::Rejected)?;
+    // Only a chain looks at the creatures' own state here.
+    let creatures = if spell.chain.is_some() {
+        roster
+            .iter()
+            .filter(|(_, _, session)| session.is_none())
+            .filter_map(|(creature, _, _)| runtime.companion_snapshot(*creature).ok())
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+    plan_spatial(
+        runtime,
+        spell,
+        intent,
+        aim(spell, intent)?,
+        profile,
+        actor,
+        attack_target,
+        &roster,
+        &creatures,
+        states,
+        now,
+    )
+    .map(|plan| PlannedReads {
+        tiles: plan.footprint,
+        players_on: if judges_players(spell, profile) {
+            plan.hit_tiles
+        } else {
+            BTreeSet::new()
+        },
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn prepare_spatial(
+    reads: &mut CastReads<'_, '_>,
+    authority: &SpellItemAuthority,
+    runtime: &ChannelRuntimeV1,
+    room: &QualifiedNativeEntryRoom,
+    objects: &LocalObjectRuntime,
+    spell: &SpellDefinition,
+    intent: &SpellCastIntent,
+    aim: Option<Aim>,
+    profile: &crate::spell::executable_catalog::OperationalProfile,
+    actor: ExactActorRef,
+    attack_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
+    roster: &[(
+        ExactActorRef,
+        MovementPositionSnapshot,
+        Option<GameSessionId>,
+    )],
+    creatures: &[crate::foundation::CompanionSnapshot],
+    states: &ChannelSpellStates,
+    now: SemanticTimeMicros,
+    cast_origin_tile: Option<TileFlags>,
+) -> Result<SpatialPhase, SpellCastDisposition> {
+    let SpatialPlan {
+        direction_available,
+        caster_position,
+        origin,
+        facing,
+        bindings,
+        chain_creatures,
+        sight_origin,
+        footprint,
+        hit_tiles,
+        paths,
+        attack_target_actor,
+        attack_target_tile,
+    } = plan_spatial(
+        runtime,
+        spell,
+        intent,
+        aim,
+        profile,
+        actor,
+        attack_target,
+        roster,
+        creatures,
+        states,
+        now,
+    )?;
     #[cfg(test)]
     eprintln!("SEAM_EVIDENCE ordinary_combat_prepare stage=tile_reads");
     let mut tiles = BTreeMap::new();
-    for p in candidates {
+    for p in footprint {
         let flags = match cast_origin_tile {
             Some(flags) if p == caster_position => flags,
-            _ => read_tile(tx, authority, room, runtime, objects, p).await?,
+            _ => cast_tile(reads, authority, room, runtime, objects, p).await?,
         };
         tiles.insert(p, flags);
     }
@@ -656,251 +846,19 @@ async fn prepare_spatial(
         })
         .collect::<BTreeSet<_>>();
     Ok(SpatialPhase {
-        position,
+        direction_available,
         caster_position,
         origin,
         facing,
-        aimed: aimed.is_some(),
         bindings,
         chain_creatures,
         sight_origin,
         tiles,
+        hit_tiles,
         sight,
         attack_target_actor,
         attack_target_tile,
         caster_protection,
-    })
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn qualify_targets(
-    tx: &mut Transaction<'_, Postgres>,
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    authority: &SpellItemAuthority,
-    runtime: &ChannelRuntimeV1,
-    states: &ChannelSpellStates,
-    room: &QualifiedNativeEntryRoom,
-    objects: &LocalObjectRuntime,
-    spell: &SpellDefinition,
-    intent: &SpellCastIntent,
-    profile: &crate::spell::executable_catalog::OperationalProfile,
-    actor: ExactActorRef,
-    named: Option<(ExactActorRef, &ParameterSpellCastIntent)>,
-    pvp_modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
-    players: &[(ExactActorRef, GameSessionId, PlayerSpellState)],
-    creatures: &[crate::foundation::CompanionSnapshot],
-    spatial: SpatialPhase,
-    now: SemanticTimeMicros,
-) -> Result<TargetPhase, SpellCastDisposition> {
-    let SpatialPhase {
-        position,
-        caster_position,
-        origin,
-        facing,
-        aimed,
-        bindings,
-        chain_creatures,
-        sight_origin,
-        tiles,
-        sight,
-        attack_target_actor,
-        attack_target_tile,
-        caster_protection,
-    } = spatial;
-    let mut pvp_targets = Vec::new();
-    let mut equipment = Vec::new();
-    // Direct damage and the single-target paralyze rune share the real PvP legality owner.
-    let basic_pvp = spell.aggressive
-        && spell.chain.is_none()
-        && profile.dependencies.effects.iter().all(|e| {
-            e.operation == "damage"
-                || (matches!(
-                    spell.carrier,
-                    crate::spell::Carrier::Rune { item: 3165, .. }
-                ) && e.operation == "condition"
-                    && e.condition.as_ref().is_some_and(|c| c.kind == "paralyze"))
-        })
-        && profile
-            .dependencies
-            .abilities
-            .iter()
-            .all(|a| a.chain.is_none());
-    if basic_pvp {
-        for (target, session, _) in players {
-            if *target == actor {
-                continue;
-            }
-            if let Ok(facts) = crate::gameplay_transport::pvp_live::legal_player(
-                tx, owner.root, authority, runtime, states, room, objects, actor, *target,
-                pvp_modes,
-            )
-            .await
-            {
-                if profile
-                    .dependencies
-                    .effects
-                    .iter()
-                    .any(|effect| effect.operation == "damage")
-                    && let Some(gear) = owner
-                        .capture_spell_equipment(
-                            tx,
-                            &facts,
-                            *target,
-                            *session,
-                            runtime.content_pin().server_artifact_digest(),
-                        )
-                        .await?
-                {
-                    equipment.push(gear);
-                }
-                pvp_targets.push((*target, facts.target_black));
-            }
-        }
-    }
-    let legal = chain_creatures
-        .iter()
-        .filter(|c| {
-            let Some(t) = tiles.get(&c.position) else {
-                return false;
-            };
-            if !t.present || t.floor_change || t.solid {
-                return false;
-            }
-            if spell.aggressive {
-                creatures
-                    .iter()
-                    .find(|m| u64::from(m.actor.actor_local_id()) == c.id)
-                    .is_some_and(|m| {
-                        m.health > 0
-                            && m.state.master.is_none()
-                            && m.state.policy.flags.attackable
-                            && !t.protection
-                            && !caster_protection
-                    })
-                    || pvp_targets
-                        .iter()
-                        .any(|(a, _)| u64::from(a.actor_local_id()) == c.id)
-            } else {
-                true
-            }
-        })
-        .map(|c| c.id)
-        .collect::<BTreeSet<_>>();
-    let selected = if matches!(
-        intent.target,
-        SpellTarget::Position(_) | SpellTarget::AttackTarget
-    ) {
-        chain_creatures
-            .iter()
-            .filter(|c| {
-                attack_target_actor.is_none_or(|t| u64::from(t.actor_local_id()) == c.id)
-                    && c.position == attack_target_tile.unwrap_or(origin)
-                    && legal.contains(&c.id)
-                    && named.is_none_or(|(a, _)| u64::from(a.actor_local_id()) == c.id)
-            })
-            .min_by_key(|c| c.id)
-    } else {
-        None
-    };
-    let selected_actor = selected.and_then(|c| bindings.iter().find(|b| b.source_id == c.id));
-    // A position or player name cannot bypass direct-target visibility. Untargeted
-    // area effects still resolve their tiles, including unseen occupants.
-    if (profile.header.targeting.needs_target
-        || named.is_some()
-        || intent.target == SpellTarget::AttackTarget)
-        && selected_actor
-            .is_some_and(|target| states.player_hidden_from(runtime, actor, target.actor, now))
-    {
-        return Err(SpellCastDisposition::TargetIllegal);
-    }
-    if let Some(target) = attack_target_tile
-        && (selected_actor.is_none()
-            || !(caster_position == target || sight.contains(&(caster_position, target)))
-            || reach_refusal(
-                profile,
-                (caster_position.x, caster_position.y, caster_position.floor),
-                (target.x, target.y, target.floor),
-            )
-            .is_some())
-    {
-        return Err(SpellCastDisposition::TargetIllegal);
-    }
-    if named.is_some_and(|(a, _)| selected_actor.is_none_or(|b| b.actor != a)) {
-        return Err(SpellCastDisposition::TargetIllegal);
-    }
-    if selected_actor.is_some_and(|t| t.actor == actor) && !profile.header.targeting.allow_on_self {
-        return Err(SpellCastDisposition::TargetIllegal);
-    }
-    // Name-directed healing uses player owners; rune self/own-summon rules
-    // remain explicitly owned by allowed_targets and the actual master binding.
-    if profile.header.targeting.parameter == "player_name"
-        && selected_actor.is_some_and(|t| runtime.contains_live_creature(t.actor))
-    {
-        return Err(SpellCastDisposition::TargetIllegal);
-    }
-    let target = selected.map(|c| crate::spell::target::CastTarget {
-        caster: u64::from(actor.actor_local_id()),
-        creature: c.id,
-        actor: c.actor.clone(),
-        master: creatures
-            .iter()
-            .find(|m| u64::from(m.actor.actor_local_id()) == c.id)
-            .and_then(|m| m.state.master.map(|m| u64::from(m.actor.actor_local_id()))),
-    });
-    // Self origin satisfies target qualification without adding the caster to damage selection.
-    let target = if intent.target == SpellTarget::SelfOrigin {
-        let caster = u64::from(actor.actor_local_id());
-        Some(crate::spell::target::CastTarget {
-            caster,
-            creature: caster,
-            actor: crate::spell::combat_execution::actor_atom(actor),
-            master: None,
-        })
-    } else {
-        target
-    };
-    let operational = OperationalCastFacts {
-        caster_position,
-        target_position: matches!(
-            intent.target,
-            SpellTarget::Position(_) | SpellTarget::AttackTarget | SpellTarget::SelfOrigin
-        )
-        .then_some(origin),
-        target,
-        line_of_sight_clear: Some(
-            caster_position == origin || sight.contains(&(caster_position, origin)),
-        ),
-        direction_available: position.facing().is_some() || aimed,
-        wheel_unlocked: None,
-        in_protection_zone: caster_protection,
-        target_tile_solid: tiles.get(&origin).map(|t| t.solid),
-        target_tile_creature: Some(chain_creatures.iter().any(|c| c.position == origin)),
-    };
-    let world = World {
-        origin,
-        sight_origin,
-        direction: facing,
-        caster: ChainCreature {
-            id: u64::from(actor.actor_local_id()),
-            actor: crate::spell::combat_execution::actor_atom(actor),
-            position: caster_position,
-        },
-        creatures: chain_creatures,
-        legal,
-        sight,
-        tiles,
-    };
-    let chain_start = ChainStart {
-        target: selected_actor.map(|b| b.source_id),
-        attacked: None,
-    };
-    Ok(TargetPhase {
-        world,
-        operational,
-        pvp_targets,
-        equipment,
-        chain_start,
-        bindings,
     })
 }
 
@@ -945,12 +903,13 @@ fn prepare_payment(
         now.get(),
     )
     .map_err(|_| SpellCastDisposition::Rejected)?;
-    let rune_player_target =
+    let rune_support_target =
         oteryn_gameplay_spell_rules::dispatch_plans::rune_use::ultimate_healing(spell)
             && legacy
                 .zip(operational.target.as_ref())
                 .is_some_and(|(use_with, target)| {
                     use_with.targets_player(runtime, target.creature)
+                        || use_with.targets_protected_actor(runtime, target.creature)
                 });
     let mut prepare_paid = |draw: &mut dyn FnMut(i64, i64) -> i64| {
         let mut paid = crate::spell::cast::prepare_ordinary_owner_cast_with_refusal(
@@ -969,7 +928,7 @@ fn prepare_payment(
                 .map(|_| (world as &dyn ChainWorld, chain_start)),
             draw,
             wheel,
-            rune_player_target,
+            rune_support_target,
         )
         .map_err(|refusal| {
             *refusal_detail = refusal.detail;

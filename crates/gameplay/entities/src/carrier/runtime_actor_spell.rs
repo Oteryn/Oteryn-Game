@@ -150,7 +150,27 @@ pub struct ActorCombatState {
     pub maximum_health: i64,
     pub echo: Option<oteryn_gameplay_domain::domain::echo_warden::EchoVariant>,
     pub soulpit: Option<super::soulpit::SoulpitCreatureTag>,
+    pub(super) encounter_move_locked: bool,
+    pub(super) encounter_damage_rule: Option<super::encounter_damage::EncounterDamageRule>,
+    pub(super) encounter_rebirth: Option<super::encounter_access::RebirthGuard>,
+    pub(super) linked_wave_parent: Option<(ExactActorRef, [u8; 32])>,
+    pub(super) linked_waves: Option<super::native_encounter_waves::LinkedWaves>,
+    /// Minimum HP this exact creature can reach through native damage.
+    pub(super) encounter_damage_floor: Option<i64>,
+    pub(super) encounter_reflection_percent: u32,
+    pub(super) encounter_health_floor: i64,
+    pub(super) encounter_hits: u64,
+    pub(super) encounter_hit_range: Option<(MovementLocalPosition, u8)>,
+    pub(super) activity_boss_forms: Option<super::activity_boss_forms::ActivityBossForms>,
+    /// None for ordinary creatures, an empty range while an encounter shield is raised.
+    pub(super) encounter_vulnerability_ms: Option<std::ops::Range<u64>>,
     pub(super) arbaziloth_shields: Option<super::arbaziloth::ShieldSequence>,
+    pub(super) mimar_shield: Option<super::mimar::MimarShield>,
+    pub(super) moonsnow: super::moonsnow::Revival,
+    pub(super) thalassara_fanatic_armed: bool,
+    pub(super) phosphorus_hall: Option<super::phosphorus::PhosphorusHall>,
+    pub(super) phosphorus_difficulty: Option<([u8; 16], u8)>,
+    pub(super) mimar_soul_charges: u8,
     /// Additive source reflection on the exact Soul War monster incarnation.
     pub soul_war_reflection: u32,
     /// Source Hatred empowerment on this exact Instance boss incarnation.
@@ -159,6 +179,11 @@ pub struct ActorCombatState {
     pub(super) soul_war_defense_delta: u32,
     /// Set only by the closed Greed/Malice source immunity stat owner.
     pub(super) soul_war_source_immunity: bool,
+    pub(super) herald_fire_field_map: Option<oteryn_gameplay_content::content::native_cell_lookup::BundleCollisionIndex>,
+    pub(super) herald_uncredited_death_at: Option<i64>,
+    pub(super) herald_uncredited_defeat_settled: bool,
+    pub(super) herald_periodic_kill_queued: bool,
+    pub(super) herald_periodic_party_at_death: Option<Vec<super::runtime_actor_party::PartySnapshot>>,
     /// Literal absent-KV state differs from an explicitly reduced zero.
     pub(super) soul_war_cruelty_drain: Option<u64>,
     pub(super) soul_war_player_source: Option<Arc<super::soul_war_player_source::CurrentPlayerSource>>,
@@ -186,7 +211,16 @@ impl ActorCombatState {
     /// gameplay conditions/vitals remain with their existing physical owners.
     pub(super) fn reset_for_scope_handoff(&mut self) {
         self.reentry = None;
+        self.activity_boss_forms = None;
         self.arbaziloth_shields = None;
+        self.encounter_damage_rule = None;
+        self.encounter_move_locked = false;
+        self.mimar_shield = None;
+        self.encounter_health_floor = 0;
+        self.encounter_hits = 0;
+        self.encounter_hit_range = None;
+        self.encounter_rebirth = None;
+        self.encounter_vulnerability_ms = None;
         self.pending_owner = None;
         self.pending_source = None;
         self.party = super::runtime_actor_party::PartyActorState::default();
@@ -854,6 +888,15 @@ impl ChannelRuntimeV1 {
     pub fn actor_spell_reserved(&self, actor: ExactActorRef) -> bool {
         self.assert_actor_spell_unreserved(actor).is_err()
     }
+    /// Whether an unresolved spell or PvP batch holds `actor`. Its install replaces exactly the
+    /// state it staged, so no other writer may replace that state before the batch resolves.
+    pub fn spell_batch_pending(&self, actor: ExactActorRef) -> bool {
+        self.carrier
+            .validate_ref(&self.continuity, actor.0)
+            .ok()
+            .and_then(|index| state(&self.carrier.slots[index]).ok())
+            .is_some_and(|state| state.pending_owner.is_some())
+    }
     /// Reserve the actual touched slots after all owner seals/capacity have been staged,
     /// before SQL may COMMIT. Existing identical reservation is retained across retries.
     #[allow(
@@ -1312,6 +1355,13 @@ impl ChannelRuntimeV1 {
             y: relocation.destination.y,
             floor: relocation.destination.floor,
         };
+        if self
+            .carrier
+            .jail_cell(relocation.actor.0)
+            .is_some_and(|jail| jail != destination)
+        {
+            return Err(Error::SnapshotChanged);
+        }
         if position.position != destination {
             position.last_translation_revision = position.revision;
         }

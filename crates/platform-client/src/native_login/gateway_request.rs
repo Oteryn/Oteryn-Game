@@ -100,9 +100,7 @@ impl<'a> GatewayOffer<'a> {
         character_id: &'a str,
         device_proof: Option<&'a RecoveryDeviceProof<'a>>,
     ) -> Result<Vec<u8>, PlatformClientError> {
-        if !handle
-            .strip_prefix("otr1.")
-            .is_some_and(|value| base64url(value, 43, 32))
+        if !valid_recovery_handle(handle)
             || super::parse_uuid_v7(character_id).is_none()
             || device_proof
                 .is_some_and(|proof| !base64url(proof.kid, 43, 32) || !base64url(proof.sig, 86, 64))
@@ -118,6 +116,12 @@ impl<'a> GatewayOffer<'a> {
             device_proof,
         })
     }
+}
+
+pub(super) fn valid_recovery_handle(handle: &str) -> bool {
+    handle
+        .strip_prefix("otr1.")
+        .is_some_and(|value| base64url(value, 43, 32))
 }
 
 fn base64url(value: &str, encoded_len: usize, decoded_len: usize) -> bool {

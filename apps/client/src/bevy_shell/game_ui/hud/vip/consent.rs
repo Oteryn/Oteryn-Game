@@ -106,7 +106,7 @@ pub(super) fn project(
             id,
         );
         if model.disabled {
-            commands.entity(entity).insert(InteractionDisabled);
+            commands.entity(entity).try_insert(InteractionDisabled);
         }
         commands.entity(section).add_child(entity);
     };

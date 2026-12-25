@@ -25,7 +25,7 @@ pub(in crate::bevy_shell::game_ui::npc_shop) fn build(
 ) -> Widgets {
     let transcript = commands
         .spawn(source::text("", source::font(skin.font.clone(), false)))
-        .insert((
+        .try_insert((
             TextLayout::default(),
             Node {
                 width: percent(100.),
@@ -190,7 +190,7 @@ pub(super) fn keywords(
             word,
             100.,
         );
-        commands.entity(entity).insert(Node {
+        commands.entity(entity).try_insert(Node {
             width: px(100.),
             height: px(35.),
             flex_shrink: 0.,

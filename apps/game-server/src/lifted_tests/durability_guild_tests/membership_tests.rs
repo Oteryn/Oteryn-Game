@@ -357,10 +357,26 @@ fn native_member_limit_accepts_2000_and_refuses_2001() -> TestResult {
             prepare(&h).await?;
             historical_character(&h, 90, id(WORLD)).await?;
             initial_guild(&h, 1, 90).await?;
-            for n in 100..100 + count - 1 {
+            // Every member row rebuilds the whole public roster, so seeding a full Guild row by
+            // row costs the square of its size. Only the last member's row rebuilds it here.
+            let last = 100 + count - 2;
+            h.pool
+                .execute("ALTER TABLE game_guild_members DISABLE TRIGGER public_v2_guild_members")
+                .await?;
+            for n in 100..=last {
                 historical_character(&h, n, id(WORLD)).await?;
+                if n == last {
+                    h.pool
+                        .execute(
+                            "ALTER TABLE game_guild_members ENABLE TRIGGER public_v2_guild_members",
+                        )
+                        .await?;
+                }
                 initial_member(&h, 1, n, 3).await?;
             }
+            // 2,000 characters in one go: the server's autovacuum has not seen them yet, and
+            // without statistics the check of the whole store takes longer than one pass may.
+            h.pool.execute("ANALYZE").await?;
             initial_invitation(&h, 1, 0, 90, false).await?;
             guard(&h).await?;
             let r = result(apply(&h, request(1, 1, GuildCommand::Accept), fence()?).await?);
@@ -597,6 +613,11 @@ fn audit_is_closed_and_schema_keeps_native_bank_prerequisite_columns() -> TestRe
     wrong.revision = 3;
     assert!(wrong.checked_bytes().is_none());
     // Shape only, not a claim to execute or admit the separately published Bank writer.
+    let tables = include_str!("../../../migrations/0132_guild_core.sql")
+        .split("-- GUILD TABLES BEGIN")
+        .nth(1)
+        .and_then(|sql| sql.split("-- GUILD GUARDS BEGIN").next())
+        .ok_or("Guild tables section missing")?;
     for name in [
         "game_guilds",
         "guild_id",
@@ -609,7 +630,7 @@ fn audit_is_closed_and_schema_keeps_native_bank_prerequisite_columns() -> TestRe
         "rank_level SMALLINT",
         "game_guild_one_leader",
     ] {
-        assert!(GUILD_TABLES_PROPOSAL.contains(name));
+        assert!(tables.contains(name));
     }
     Ok(())
 }

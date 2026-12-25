@@ -61,6 +61,10 @@ For this contract, a **durable ItemInstance** is a concrete GAME-ITEM ItemInstan
 
 A runtime-only transient object/loot candidate that has never become acknowledged durable gameplay value may remain under FND/gameplay runtime ownership until its owning gameplay/content contract defines a materialization operation. DUR-03 does not silently turn every transient runtime object into a persisted item.
 
+**Amendment (pending independent review; owner decision 2026-12-22 "Tak, 5 s i limit 10 s", build ordered and on by default 2026-12-24;
+`reviews/OTERYN_GAME_CHANNEL_MEMORY_SAVE_DESIGN_2026-12-22.md` §6.2).** Loot, conjured or rewarded items created by a channel-batched MINT are runtime-only until the
+commit of their batch. Their ItemInstanceId is allocated when the MINT is applied and is not reused if the batch is lost.
+
 ### 3.2 Runtime projection
 
 A runtime ground/corpse/instance representation may be authoritative for immediate simulation/interactability under FND-03 while still being a projection/reconstruction of the same semantic item location for durability purposes.
@@ -84,6 +88,11 @@ For every committed logical durable value transaction `T`, a conforming implemen
 11. Runtime projection/checkpoint disagreement after a durable commit cannot authorize a second value mutation.
 
 If one property cannot be proven for an operation class, that class is not DUR-03-conforming.
+
+**Amendment (pending independent review; owner decision 2026-12-22 "Tak, 5 s i limit 10 s", build ordered and on by default 2026-12-24;
+`reviews/OTERYN_GAME_CHANNEL_MEMORY_SAVE_DESIGN_2026-12-22.md` §6.2).** For a channel-batched transaction (DUR-02 §6.1) `T` counts as
+committed with its batch. Properties 1-11 hold for every durable state that DUR-02 §6.1(a) allows. Several uses of one
+stack may form one BURN `T` that lists every covered command.
 
 ## 5. Canonical immediate-location model
 
@@ -267,6 +276,14 @@ DB completion arrives as a new normalized authoritative input.
 - ambiguous => reserved value remains non-spendable until DUR-03 reconciliation classifies durable outcome;
 - stale completion under old ownership generation cannot mutate new runtime authority; replacement/current owner reconciles durable receipt/state.
 
+**Amendment (pending independent review; owner decision 2026-12-22 "Tak, 5 s i limit 10 s", build ordered and on by default 2026-12-24;
+`reviews/OTERYN_GAME_CHANNEL_MEMORY_SAVE_DESIGN_2026-12-22.md` §6.2).** For a channel-batched transaction between
+owned locations of one scope this replaces §7.1 item 4, §7.2 and §7.3: the affected value stays available to later
+mutations **of the same scope**, which are ordered after it. It is not available to a transaction outside the class,
+unless that commits in one transaction with the outstanding prefix or after it. An ambiguous batch blocks all later
+commits of the scope until it is classified. The batch's PostgreSQL transaction is the durable linearization point.
+FND-03's rule that no database work holds the mutation lane is unchanged.
+
 ### 7.4 Crash after durable commit before runtime completion
 
 If durable commit succeeds and runtime fails before consuming the result:
@@ -291,6 +308,11 @@ When an acknowledged durable ItemInstance moves from Character inventory/equipme
 - ordinary GameNode crash after durable success cannot make the item disappear or reappear at old Character location;
 - if runtime cannot safely establish/recover the ground projection, the operation fails/holds according to its transaction state rather than acknowledging a lossy drop.
 
+**Amendment (pending independent review; owner decision 2026-12-22 "Tak, 5 s i limit 10 s", build ordered and on by default 2026-12-24;
+`reviews/OTERYN_GAME_CHANNEL_MEMORY_SAVE_DESIGN_2026-12-22.md` §6.2).** A channel-batched drop is acknowledged as a runtime result. A crash before the
+commit restores the item at its previous location together with the whole scope; it never leaves the item at both or at
+neither. After the commit this section applies without change.
+
 ## 9. Pickup semantics
 
 ### 9.1 Pickup of an already durable ground ItemInstance
@@ -300,6 +322,28 @@ When an acknowledged durable ItemInstance moves from Character inventory/equipme
 - commit also records receipt/audit where required;
 - runtime removes/reconciles stale ground projection after known commit;
 - lost response/crash reconciles same TransactionId/committed location, never a second copy.
+
+**Amendment (pending independent review; owner decision 2026-12-22 "Tak, 5 s i limit 10 s", build ordered and on by default 2026-12-24;
+`reviews/OTERYN_GAME_CHANNEL_MEMORY_SAVE_DESIGN_2026-12-22.md` §6.2).** The same applies to a channel-batched
+pickup. A pickup by another Character is ordered after the drop. A crash may leave the drop durable without the pickup, never the
+pickup without the drop, because a save is a prefix of the order of the whole scope (DUR-02 §6.1 (h)). Test:
+`a_crash_between_two_saves_leaves_a_prefix_across_characters`. Independently of the writer, `game_item_location_exclusivity_guard()` refuses at commit
+a live item that does not have exactly one location. The item classes that are declared channel-batched are listed in
+DUR-02 §6.1, second declaration (pending as well). Each is one of the ordinary logical transactions with all its guards (design §8.3.1). A drop is among them, a pickup
+is not: it waits until the drop below it is durable and then commits first.
+
+The proof against duplicates and losses is the ItemInstanceId. After any crash the set of live ids, each with amount and holder, equals the set
+that a prefix of play had, and `SELECT * FROM game_item_custody_findings()` (migration 5282, read only) returns no row: no id in two places, none in
+no place, none without an owner at the end of its container chain, no retired id with a place. For stacks:
+
+| Change | Source stack | Other stack |
+|---|---|---|
+| Split, or a drop of a part | keeps its id with the rest | the part gets a **new** id |
+| Whole stack onto a stack with room for all | is retired, quantity 0, in no place | keeps its id with the sum |
+| Whole stack onto a stack with room for a part | keeps its id with the rest | keeps its id, now full |
+| Whole stack to the Ground, trade, corpse loot into free space | keeps its id | none |
+
+The sum of the quantities of a definition is the same before and after each of them. Tests: `apps/game-server/tests/support/authority_cases/channel_save_items.rs`.
 
 ### 9.2 Pickup/materialization of runtime-only loot candidate
 
@@ -461,6 +505,12 @@ one §18 dust ledger `SPEND` entry (cause `proficiency`, the receipt's occurrenc
 occurrence) in the receipt's transaction; no item is touched. Migration 0060 requires the entry's
 amount to equal the line's `dust_spent`, and no entry when it is 0. The Lunar Ascension Orb BURN is
 not admitted yet: every line's orb cost stays 0 and ORB_RANK is refused `NOT_ADMITTED`.
+
+**Amendment (pending independent review; owner decision 2026-12-22 "Tak, 5 s i limit 10 s", build ordered and on by default 2026-12-24;
+`reviews/OTERYN_GAME_CHANNEL_MEMORY_SAVE_DESIGN_2026-12-22.md` §6.2).** In amendment TIMED-RT-1b "A physical transaction carries at most one timed
+write" becomes "A *logical* transaction carries at most one timed write". A physical transaction may carry several only
+for channel-batched mutations, at most one per item. The guard of migration 0058 keeps its refusal for every physical
+transaction **without** a row in `game_channel_batches`.
 
 ## 16. Transform semantics
 
@@ -1935,6 +1985,38 @@ these shapes only:
   `DUR03-RL-06-NPC-TRADE-EXCHANGE-EFFECT-WORK-UNITS` (15); the audit event stays under
   `DUR03-RL-07-NPC-TRADE-*`.
 
+**Amendment (nested sale and imbuement sources, migration 5227, 2026-12-23).** An NPC SELL or
+SELL_ALL and an imbuement take their source stacks from the main backpack and from every bag inside
+it (Crystal 201189f8 `Npc::onPlayerSellItem`, `Player::removeItemOfType`). For these two shapes only
+it supersedes the direct-entry rule for item sources; coins are still paid from and placed into
+direct entries.
+
+- **Source.** A stack inside a bag names that bag: `OneItemNpcTradeLineV1` field 6 and
+  `OneItemImbuementMaterialV1` field 4, both `source_parent_item_instance_id`. The
+  `placement_ordinal` is then the real entry of that bag. A direct source has no such field and
+  keeps its exact bytes, so every older event stays valid. A bag counts only when it lies at most
+  seven bags deep in the acting Character's main backpack: an equipped quiver, the inboxes and the
+  bags of another Character are refused. The walk refuses a tree of 510 items or more.
+- **Order and count.** Stacks go in display order, a bag's contents at the bag's own place. A SELL
+  takes the first stack that holds all units, or as many stacks as they span, at most 20. A SELL_ALL
+  takes the first 20 stacks; only a trade of exactly 20 may leave sellable stock. One exception: the
+  database accepts a SELL_ALL that names no bag while a bag still holds stock, because an older
+  server cannot name one; the server of this change never plans such a trade. An imbuement takes
+  at most 18 stacks of at most 3 source kinds; with its coin stacks it stays inside `DUR03-RL-01`,
+  `-02` and `-06` of the fee burn. Too few units in total refuse the command and consume nothing.
+- **Eligible stacks.** An item with a tier, an imbuement, contents, changed charges or duration, or
+  a binding is neither sold nor used as a material. The database proves this for every stack of a
+  bag; a tier or binding of a direct entry keeps its older checks there.
+- **Proof.** The deferred guards of the trade, the imbuement and both custody tables prove each
+  nested BURN by its bag, its ordinal, its counts and the same transaction, from the item side and
+  from the record side.
+- **Deployment order.** Migration first, then the server. The statements of a running older server
+  work on the new schema: they write no source parent, and a line or material without one keeps its
+  older checks. The migration ledger check stays as it is for every migration: a database session
+  opened after the migration needs the newer server. That check also refuses the newer server on
+  the older schema, before any trade. An audit reader without these fields refuses the events that
+  carry them and reads all others.
+
 Every other §39 obligation (fences, idempotency, current authority, conservation) is unchanged.
 
 ## 40. Durable acknowledgement
@@ -1951,6 +2033,11 @@ success acknowledged
 Runtime checkpoint, network send or in-memory projection is not durable success.
 
 For runtime-ground transactions, user-visible completion may additionally wait for current runtime reconciliation as required by owning gameplay/FND implementation, but no acknowledgement may precede durable commit or claim a result that cannot safely recover.
+
+**Amendment (pending independent review; owner decision 2026-12-22 "Tak, 5 s i limit 10 s", build ordered and on by default 2026-12-24;
+`reviews/OTERYN_GAME_CHANNEL_MEMORY_SAVE_DESIGN_2026-12-22.md` §6.2).** For a channel-batched mutation the reply to the player is a *runtime
+result*, not `success acknowledged` in the sense of this section. The implication holds from the commit of its batch. A
+receipt, an audit record, an outbox event and any answer to another service are given only after that commit.
 
 ## 41. Restore and disaster recovery
 
@@ -1977,6 +2064,22 @@ On a stack with Store operations, pass `--node-config` to
 the node's Store mTLS identity to republish retained Store decisions while
 waiting for the restore notice acknowledgement. Run it again with the same
 restore request if Platform is temporarily unavailable.
+
+Units of the kind `SERVICE` need the node's runtime login: only that role may write
+a service decision together with its effect. Give it to the tool in the optional
+section `[store_services.database]` of the ops config, with the same keys as
+`[database]`. Without the section, `character restore` refuses a store that holds
+service decisions before it writes anything; a store without them restores as
+before. When Platform reopened services, `character restore` stops after the notice
+is recorded and asks for `oteryn-game-ops character restore-services
+--notice-config <path> --node-config <path>`. That command decides every reopened
+service against the restored state, publishes the receipts and can run again. A
+unit that Platform has refunded is closed locally without a receipt. The command
+refuses while a node or another ops command holds the Character recovery fence, so
+stop every node first.
+Then re-run `character restore` with the same request. A service that names a
+catalogue revision unknown to the build stops the command before its first
+decision: install a build that knows the revision.
 
 Before booting **every node** of a stack restored from backup, set the top-level
 node TOML option `store_purchases = "disabled_restored_backup"`. Restore detection
@@ -2347,13 +2450,15 @@ never native ItemInstance UUIDs. Unresolvable selections produce retained refusa
 
 Inputs may be recursively carried but unequipped, with no imbuements. Materials reuse native
 carried items and the existing supply stash. Tier mutation preserves ItemInstance and custody;
-a consumed source is retired and loses its placement, with no Exaltation Chest. No extra slot
-is required for identity-preserving pairs. Fresh conversion outputs require original room before
+a consumed source is retired and loses its placement. A successful pair mints one Exaltation
+Chest in a free carried slot and moves its surviving ItemInstances into it (nested ordinals 1 and
+2) in the same transaction, after the fee; the pair is refused before spending when no slot or
+carried capacity is available ([TibiaWiki Exaltation Chest](https://tibia.fandom.com/wiki/Exaltation_Chest): "One is obtained containing the resulting item(s) when using the Exaltation Forge to fuse items or transfer tiers"; owner decision 2026-12-14). Fresh conversion outputs require original room before
 source consumption. Gold still uses the established fee owner's eligible direct-main-backpack
 coin stacks, then Account/World bank balance; its existing conservation and custody guards remain.
 
-The full Forge child admits at most109 touched items/location lines, three value lines, two tier
-state transitions,112 participants and331 effect work units. Its proof is bounded4096 bytes.
+The full Forge child admits at most109 touched items,113 location lines (four for the two chest
+moves), three value lines, two tier state transitions,112 participants and335 effect work units. Its proof is bounded4096 bytes.
 Zero-gold operation19 keeps the7936/9216 payload/envelope ceilings. The Forge fee child adds at
 most4096 bytes to the existing25398/25712 fee bounds:29494/29808, below the34816 SQL parent ceiling.
 Other fee shapes retain their original bounds. Native migration guards prove the exact same

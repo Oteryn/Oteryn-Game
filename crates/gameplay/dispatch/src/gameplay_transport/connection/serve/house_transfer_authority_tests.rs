@@ -64,7 +64,7 @@ fn house_idle_rechecks_staff_and_account_closure() -> Result<(), String> {
                         let mut integrity = integrity::Integrity::default();
                         let result = tokio::time::timeout(Duration::from_secs(6), serve(
                             &mut server, admitted, &authority, &authority, &mut messages,
-                            Join { policy: IDLE_LIVENESS, integrity: &mut integrity, require_session_binding: false, deadline: None, repaired_io: None },
+                            Join { policy: IDLE_LIVENESS, integrity: &mut integrity, require_session_binding: false, deadline: None, repaired_io: None, liveness: &mut Liveness::new(IDLE_LIVENESS) },
                         )).await;
                         assert!(result.is_ok(), "House failed to recheck authority: staff={staff}");
                         assert!(matches!(result, Ok(Err(end)) if matches!(*end, ConnectionEnd::AdmittedThenDisconnected(_))));
@@ -702,6 +702,7 @@ fn house_store_claim_retry_keeps_serving_during_map_read_failure() -> Result<(),
                     require_session_binding: false,
                     deadline: None,
                     repaired_io: None,
+                    liveness: &mut Liveness::new(IDLE_LIVENESS),
                 },
             )
             .await;
@@ -968,6 +969,7 @@ fn house_base_rotation_replays_commit_after_lost_acknowledgement() -> Result<(),
                         require_session_binding: false,
                         deadline: None,
                         repaired_io: None,
+                        liveness: &mut Liveness::new(IDLE_LIVENESS),
                     },
                 )
                 .await;
@@ -1136,6 +1138,7 @@ fn house_receipt_replay(policy: LivenessPolicy) -> Result<(), String> {
                     require_session_binding: false,
                     deadline: None,
                     repaired_io: None,
+                    liveness: &mut Liveness::new(policy),
                 },
             )
             .await;
@@ -1324,6 +1327,7 @@ fn house_receipt_preempts_podium_walk(read_failed: bool) -> Result<(), String> {
                     require_session_binding: false,
                     deadline: None,
                     repaired_io: None,
+                    liveness: &mut Liveness::new(IDLE_LIVENESS),
                 },
             )
             .await;
@@ -1519,6 +1523,7 @@ fn negotiated_house_move_only_sequences_proven_outcomes() -> Result<(), String> 
                             require_session_binding: false,
                             deadline: None,
                             repaired_io: None,
+                            liveness: &mut Liveness::new(IDLE_LIVENESS),
                         },
                     )
                     .await;
@@ -1745,6 +1750,7 @@ fn house_packed_purchase(outcome: PackedPurchase) -> Result<(), String> {
                     require_session_binding: false,
                     deadline: None,
                     repaired_io: None,
+                    liveness: &mut Liveness::new(IDLE_LIVENESS),
                 },
             )
             .await;
@@ -2134,6 +2140,7 @@ fn expired_house_input_without_write(item_move: bool) -> Result<(), String> {
                     require_session_binding: false,
                     deadline: None,
                     repaired_io: None,
+                    liveness: &mut Liveness::new(IDLE_LIVENESS),
                 },
             )
             .await;
@@ -2353,6 +2360,7 @@ fn house_wake_runs_through_input_gate(park: bool) -> Result<(), String> {
                     require_session_binding: false,
                     deadline: None,
                     repaired_io: None,
+                    liveness: &mut Liveness::new(IDLE_LIVENESS),
                 },
             )
             .await;
@@ -2474,7 +2482,7 @@ fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn 
     }
     assert_eq!(
         ids.len(),
-        245,
+        247,
         "review the parked exit codec for each new command ID before updating this count"
     );
     use crate::gameplay_transport::WriteState;
@@ -2485,6 +2493,7 @@ fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn 
         house_podium::{COMMAND_PROJECTION, COMMAND_QUERY},
         item_rotate::COMMAND_TYPE_ITEM_ROTATE,
         item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
+        quick_loot::{COMMAND_TYPE_QUICK_LOOT, COMMAND_TYPE_QUICK_LOOT_V2},
         weapon_proficiency_receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT,
         world_object::COMMAND_TYPE_USE_INTENT,
     };
@@ -2493,6 +2502,8 @@ fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn 
         COMMAND_TYPE_ITEM_MOVE_INTENT,
         COMMAND_TYPE_HOTKEY_EQUIP,
         COMMAND_TYPE_HOUSE_TRANSFER,
+        COMMAND_TYPE_QUICK_LOOT,
+        COMMAND_TYPE_QUICK_LOOT_V2,
         oteryn_protocol_oteryn::house_sale::COMMAND,
         oteryn_protocol_oteryn::house_rotation::COMMAND,
         COMMAND_TYPE_ITEM_ROTATE,
@@ -2527,6 +2538,8 @@ fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn 
             id,
             COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT
                 | COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER
+                | COMMAND_TYPE_QUICK_LOOT
+                | COMMAND_TYPE_QUICK_LOOT_V2
         ) {
             assert!(
                 selected.command_selected(id),
@@ -2740,6 +2753,7 @@ async fn boundary_serve(
             require_session_binding: true,
             deadline: None,
             repaired_io: None,
+            liveness: &mut Liveness::new(IDLE_LIVENESS),
         },
     )
     .await
@@ -3221,6 +3235,7 @@ fn house_mount_rejects_invalid_request_with_negotiated_detail() -> Result<(), St
                         require_session_binding: true,
                         deadline: None,
                         repaired_io: None,
+                        liveness: &mut Liveness::new(IDLE_LIVENESS),
                     },
                 )
                 .await;

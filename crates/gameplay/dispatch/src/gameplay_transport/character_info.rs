@@ -1,5 +1,5 @@
 //! CHARACTER-INFO-1 transport seam. Native owners resolve identity and facts.
-use crate::durability::character_title::CharacterInfoReadError;
+use crate::durability::character_title::{CharacterInfoReadError, TitleSelection};
 use oteryn_protocol_oteryn::character_info::{CharacterInfoOperation, CharacterInfoRefusal, CharacterTitle, PageRequest};
 
 use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
@@ -31,6 +31,7 @@ pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<Offere
 pub enum CharacterInfoReply {
     Payload(Vec<u8>),
     Refused(CharacterInfoRefusal),
+    TitleIneligible(CharacterTitle),
     Rejected,
     Terminal(oteryn_protocol_oteryn::FoundationProtocolError),
 }
@@ -88,6 +89,10 @@ macro_rules! authority_methods {
 }
 pub(super) use authority_methods;
 
+pub(super) fn badge_now_ms() -> Option<i64> {
+    crate::world_clock::now_utc_ms().and_then(|ms| i64::try_from(ms).ok())
+}
+
 pub(super) fn unix_now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -132,13 +137,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 item_fence,
                 now,
                 self.appearance_context().map(|(_, content)| content),
-                self.bundle_map().map(|map| &map.overlay.base().subareas),
+                self.bundle_map().map(super::cyclopedia::discovery_roster),
             )
             .await;
-        // PAR-P12b: badges share the trigger points (Crystal checks both at login).
+        // PAR-P12b: badges share the title refresh triggers and use the World clock.
+        let Some(badge_now) = badge_now_ms() else {
+            return false;
+        };
         let badges = self
             .root
-            .refresh_account_badges(self.character, self.holder, item_fence, now)
+            .refresh_account_badges(self.character, self.holder, item_fence, badge_now)
             .await;
         titles.is_ok() && badges.is_ok()
     }
@@ -161,7 +169,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             character
         };
-        if !self.states.title_refresh.is_marked(character) {
+        if !self.states.title_refresh.is_marked(character) || self.states.owes_level(session) {
             return;
         }
         self.states.title_refresh.unmark(character);
@@ -183,6 +191,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let character = fence.character_id;
         if !self.states.title_refresh.is_marked(character)
             || fence.game_session_id != session
+            || self.states.owes_level(session)
             || fence.connection_generation.get() != generation
             || !self.states.spell_states.lock().await.current_cooldown_transport(
                 actor, session, generation,
@@ -233,7 +242,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         title,
                         now,
                         self.appearance_context().map(|(_, content)| content),
-                        self.bundle_map().map(|map| &map.overlay.base().subareas),
+                        self.bundle_map().map(super::cyclopedia::discovery_roster),
                     )
                     .await
                 {
@@ -243,14 +252,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             CharacterInfoOperation::Select(title) => match self
                 .root
-                .select_character_title_at(self.character, self.holder, fence, title, now)
+                .select_character_title_outcome_at(
+                    self.character, self.holder, fence, title, now,
+                    self.bundle_map().map(super::cyclopedia::discovery_roster),
+                )
                 .await
             {
-                Ok(revision) => {
+                Ok(TitleSelection::Selected(revision)) => {
                     let mut bytes = vec![3];
                     bytes.extend_from_slice(&revision.to_le_bytes());
                     CharacterInfoReply::Payload(bytes)
                 }
+                Ok(TitleSelection::Ineligible(title)) => CharacterInfoReply::TitleIneligible(title),
                 Err(_) => CharacterInfoReply::Rejected,
             },
             CharacterInfoOperation::QuerySelf(page) => {
@@ -300,7 +313,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     fence,
                     now,
                     self.appearance_context().map(|(_, content)| content),
-                    self.bundle_map().map(|map| &map.overlay.base().subareas),
+                    self.bundle_map().map(super::cyclopedia::discovery_roster),
                 )
                 .await
                 .is_err()
@@ -321,7 +334,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(bytes) => bytes,
             Err(error) => return refuse(error),
         };
-        let titles = match self
+        let mut titles = match self
             .root
             .read_and_requalify_character_titles(
                 self.character,
@@ -330,16 +343,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 target,
                 now,
                 self.appearance_context().map(|(_, content)| content),
-                self.bundle_map().map(|map| &map.overlay.base().subareas),
+                self.bundle_map().map(super::cyclopedia::discovery_roster),
             )
             .await
         {
             Ok(titles) => titles,
             Err(error) => return refuse(error),
         };
+        // Capability 97 peers can still have the catalogue that ends at Big Boss.
+        // Project both fields to that catalogue without changing durable ownership.
+        let v1_title = |title: &CharacterTitle| title.id() <= CharacterTitle::BigBoss.id();
+        titles.earned.retain(|(title, _)| v1_title(title));
         bytes.push(u8::try_from(titles.earned.len()).unwrap_or(u8::MAX));
         bytes.extend(titles.earned.into_iter().map(|(title, _)| title.id()));
-        bytes.push(titles.selected.map_or(0, CharacterTitle::id));
+        bytes.push(titles.selected.filter(v1_title).map_or(0, CharacterTitle::id));
         CharacterInfoReply::Payload(bytes)
     }
 }

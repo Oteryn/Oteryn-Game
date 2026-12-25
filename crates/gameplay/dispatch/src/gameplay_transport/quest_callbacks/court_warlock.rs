@@ -181,6 +181,70 @@ tokio::task_local! {
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
+impl ComposedFreshAdmission<'_, '_, '_> {
+    /// Crystal actions_herald_lever.lua:29-30 registers the physical lever.
+    /// This room uses the published W02 Instance owner and its retained handoff.
+    pub(in crate::gameplay_transport) async fn use_herald_source_lever(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        target: &WorldObjectTarget,
+    ) -> Result<Option<UseOutcome>, ()> {
+        use super::super::world_map::{MapViewSource, resolve_map_target};
+        if !matches!(
+            actor.runtime_scope(),
+            crate::foundation::RuntimeScopeRefV1::Channel { .. }
+        ) {
+            return Ok(None);
+        }
+        let (Some(map), Some(active)) = (self.bundle_map(), self.active_generation) else {
+            return Ok(None);
+        };
+        let source = MapViewSource {
+            overlay: &map.overlay,
+            facts: &map.facts,
+            content_generation: active.identity().client_artifact_digest(),
+            reset_epoch: self.reset_epoch,
+        };
+        let Ok(target) = resolve_map_target(&source, target, |_| None::<()>) else {
+            return Ok(None);
+        };
+        if (target.pos.x, target.pos.y, target.pos.floor) != (32435, 32653, -15)
+            || map
+                .overlay
+                .base()
+                .tile(target.pos.x, target.pos.y, target.pos.floor)
+                .and_then(|tile| tile.appearance(target.ordinal))
+                != Some(8911)
+        {
+            return Ok(None);
+        }
+        let disposition = if let Some(admitted) =
+            self.activity_runtimes.connection(command.game_session_id)
+            && admitted.runtime_actor == Some(actor)
+            && admitted.item_fence.is_some()
+            && admitted.item_fence == command.item_fence
+        {
+            self.boss_activity_source_lever(
+                admitted,
+                command.command_id,
+                crate::content::LogicalCell {
+                    x: i32::from(target.pos.x),
+                    y: i32::from(target.pos.y),
+                    z: -i32::from(target.pos.floor),
+                },
+            )
+            .await?
+        } else {
+            UseDisposition::Rejected
+        };
+        Ok(Some(UseOutcome {
+            disposition,
+            ..UseOutcome::rejected()
+        }))
+    }
+}
+
 #[cfg(test)]
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Holds `session` in a publishing source-boss party, with a room no tile is in, until
@@ -209,8 +273,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     room_max: nowhere,
                     spectator_bounds: None,
                     return_after_ms: None,
+                    group_lease: None,
+                    return_position: None,
+                    visit_timeout: None,
                     timing: None,
                     phase: None,
+                    skirmish: None,
+                    sequence: None,
                 },
             });
         }
@@ -355,7 +424,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // authorize the write but are never part of the command identity.
         let mut identity = match lever {
             SourceBossLever::CourtWarlock => b"cwarlock:lever:v2".to_vec(),
+            SourceBossLever::Cradle => b"cradle:lever:v1".to_vec(),
             SourceBossLever::Arbaziloth => b"arbaziloth:lever:v2".to_vec(),
+            SourceBossLever::FacelessBane => b"faceless-bane:lever:v1".to_vec(),
+            SourceBossLever::NightmareBeast => b"nightmare-beast:lever:v1".to_vec(),
+            SourceBossLever::Drume => b"drume:lever:v1".to_vec(),
+            lever => lever.boss().as_bytes().to_vec(),
         };
         identity.extend_from_slice(&key.to_be_bytes());
         identity.extend_from_slice(&revision.to_be_bytes());
@@ -952,8 +1026,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
 pub(super) fn source_boss_lever(callback: &Callback) -> Option<SourceBossLever> {
     match callback.key.as_str() {
+        "oteryn:quest-callback/lion-drume-entry" => Some(SourceBossLever::Drume),
         source::KEY => Some(SourceBossLever::CourtWarlock),
+        oteryn_gameplay_quests::quest::world_callbacks::cradle::KEY => {
+            Some(SourceBossLever::Cradle)
+        }
+        "oteryn:quest-callback/dream-courts/faceless-bane" => Some(SourceBossLever::FacelessBane),
+        "oteryn:quest-callback/dream-courts/the-nightmare-beast" => {
+            Some(SourceBossLever::NightmareBeast)
+        }
         "oteryn:quest-callback/nrwicked/arbaziloth" => Some(SourceBossLever::Arbaziloth),
+        "oteryn:quest-callback/q115-feaster-dread-maiden" => Some(SourceBossLever::DreadMaiden),
+        "oteryn:quest-callback/q115-feaster-fear-feaster" => Some(SourceBossLever::FearFeaster),
+        "oteryn:quest-callback/q115-feaster-pale-worm" => Some(SourceBossLever::PaleWorm),
+        "oteryn:quest-callback/q115-feaster-unwelcome" => Some(SourceBossLever::Unwelcome),
+        "oteryn:quest-callback/questpc7-grave-krule-lever" => Some(SourceBossLever::DukeKrule),
+        "oteryn:quest-callback/questpc7-grave-osam-lever" => Some(SourceBossLever::EarlOsam),
+        "oteryn:quest-callback/questpc7-grave-azaram-lever" => Some(SourceBossLever::LordAzaram),
+        "oteryn:quest-callback/questpc7-grave-scarlett-lever" => {
+            Some(SourceBossLever::ScarlettEtzel)
+        }
         _ => None,
     }
 }

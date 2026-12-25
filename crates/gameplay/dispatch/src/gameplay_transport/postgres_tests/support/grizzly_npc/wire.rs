@@ -1,19 +1,25 @@
-use tokio::io::AsyncWriteExt;
 use super::*;
+use tokio::io::AsyncWriteExt;
 
 use crate::foundation::{MessageType, decode_wire_envelope};
 
-use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+use crate::gameplay_transport::HOLDER_TICKET_REGISTERED;
+use crate::gameplay_transport::connection::{
+    AFTER_COMMAND_INPUT_GUARDS, ConnectionEnd, IDLE_LIVENESS, serve_admitted,
+};
+use tokio::sync::Notify;
 
 use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
 
 use oteryn_protocol_oteryn::npc_service::{
-    NpcIntentDisposition, NpcTalkIntent, NpcTradeIntent, decode_npc_intent_result,
-    encode_npc_talk_intent, encode_npc_trade_intent,
+    NpcIntentDisposition, NpcTalkIntent, NpcTradeIntent, STATE_DOMAIN_NPC_CONVERSATION,
+    decode_npc_conversation, decode_npc_intent_result, encode_npc_talk_intent,
+    encode_npc_trade_intent,
 };
 
 use oteryn_protocol_oteryn::{
-    ClientCommandValue, CommandStatus, decode_command_result, encode_client_command,
+    ClientCommandValue, CommandStatus, decode_command_result, decode_state_delta,
+    encode_client_command,
 };
 
 /// Capability 3 is offered only on a bundle World. Keep the native NPC test on
@@ -107,6 +113,26 @@ pub(in crate::gameplay_transport::monk_save::postgres_tests) async fn talk(
         commands,
         Some(NpcIntentDisposition::Ok),
         None,
+        None,
+    )
+    .await
+}
+
+pub(in crate::gameplay_transport::monk_save::postgres_tests) async fn talk_with_final_reply(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    npc: EntityRef,
+    commands: &[(u64, &str)],
+    reply: &str,
+) -> TestResult {
+    conversation(
+        owner,
+        admitted,
+        npc,
+        commands,
+        Some(NpcIntentDisposition::Ok),
+        None,
+        Some(reply),
     )
     .await
 }
@@ -123,6 +149,7 @@ pub(in crate::gameplay_transport::monk_save::postgres_tests) async fn talk_refus
         npc,
         commands,
         Some(NpcIntentDisposition::Rejected),
+        None,
         None,
     )
     .await
@@ -145,7 +172,40 @@ pub(super) async fn talk_refused_with_parked_confirmation(
         npc,
         commands,
         Some(NpcIntentDisposition::Rejected),
-        Some(*command_id),
+        Some(ConfirmationBlock::ParkLane(*command_id)),
+        None,
+    )
+    .await
+}
+
+#[derive(Clone, Copy)]
+enum ConfirmationBlock {
+    ParkLane(u64),
+    Hold { command_id: u64, exhaust: bool },
+}
+
+pub(super) async fn talk_with_busy_holder(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    npc: EntityRef,
+    exhaust: bool,
+) -> TestResult {
+    let commands = if exhaust {
+        [(1, "hi"), (2, "yes"), (3, "yes")]
+    } else {
+        [(1, "hi"), (2, "yes"), (3, "hi")]
+    };
+    conversation(
+        owner,
+        admitted,
+        npc,
+        &commands,
+        Some(NpcIntentDisposition::Ok),
+        Some(ConfirmationBlock::Hold {
+            command_id: 2,
+            exhaust,
+        }),
+        None,
     )
     .await
 }
@@ -156,7 +216,7 @@ pub(super) async fn talk_interrupted(
     npc: EntityRef,
     commands: &[(u64, &str)],
 ) -> TestResult {
-    conversation(owner, admitted, npc, commands, None, None).await
+    conversation(owner, admitted, npc, commands, None, None, None).await
 }
 
 async fn conversation(
@@ -165,25 +225,34 @@ async fn conversation(
     npc: EntityRef,
     commands: &[(u64, &str)],
     expected_last: Option<NpcIntentDisposition>,
-    park_before: Option<u64>,
+    block: Option<ConfirmationBlock>,
+    expected_reply: Option<&str>,
 ) -> TestResult {
-    let fresh = commands
-        .iter()
-        .filter(|(id, _)| *id >= admitted.continuity.next_command_id)
-        .map(|(id, _)| *id)
-        .collect::<std::collections::BTreeSet<_>>();
-    // Retained command replay exits ingress before NPC dispatch and does not consume
-    // the four-utterance source window.
-    assert!(fresh.len() <= 4, "source NPC talk window");
     owner.clock_origin = owner
         .clock_origin
         .checked_sub(std::time::Duration::from_secs(2))
         .ok_or("clock")?;
     let before = *admitted;
-    let parked_lane = park_before.map(|id| (id, owner.spell_lane.clone()));
+    let parked_lane = match block {
+        Some(ConfirmationBlock::ParkLane(id)) => Some((id, owner.spell_lane.clone())),
+        _ => None,
+    };
+    let holder_test = matches!(block, Some(ConfirmationBlock::Hold { .. }));
+    let gate = Arc::new((Notify::new(), Notify::new()));
+    let queued = Arc::new(Notify::new());
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
-        let ended = serve_admitted(&mut server, before, owner, IDLE_LIVENESS).await;
+        let serve = serve_admitted(&mut server, before, owner, IDLE_LIVENESS);
+        let ended = if holder_test {
+            AFTER_COMMAND_INPUT_GUARDS
+                .scope(
+                    Arc::clone(&gate),
+                    HOLDER_TICKET_REGISTERED.scope(Arc::clone(&queued), serve),
+                )
+                .await
+        } else {
+            serve.await
+        };
         drop(server);
         ended
     };
@@ -197,11 +266,18 @@ async fn conversation(
                 break;
             }
         }
+        let mut sent = 0_usize;
         for (offset, (command_id, text)) in commands.iter().enumerate() {
             let last = offset + 1 == commands.len();
             let replay = *command_id < expected_next;
             if !replay {
                 expected_next = command_id.checked_add(1).ok_or("command exhaustion")?;
+                // The server takes four utterances a second (a retained replay does not
+                // count), so a longer conversation waits out the window like a player.
+                sent += 1;
+                if sent > 1 && sent % 4 == 1 {
+                    tokio::time::sleep(std::time::Duration::from_millis(1_100)).await;
+                }
             }
             if let Some((target, lane)) = parked_lane.as_ref()
                 && command_id == target
@@ -226,6 +302,30 @@ async fn conversation(
             )
             .map_err(debug)?;
             write_frame(&mut client, &frame).await?;
+            let mut holder = None;
+            let mut exhaust = false;
+            if holder_test {
+                gate.0.notified().await;
+                if let Some(ConfirmationBlock::Hold {
+                    command_id: target,
+                    exhaust: held_until_reply,
+                }) = block
+                    && *command_id == target
+                {
+                    owner.root.await_ready().await?;
+                    holder = Some(owner.root.issue_ready_semantic_pass().await?);
+                    exhaust = held_until_reply;
+                }
+                gate.1.notify_one();
+                if holder.is_some() {
+                    queued.notified().await;
+                    if !exhaust && let Some(held) = holder.take() {
+                        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                    }
+                }
+            }
+            let mut result_received = false;
+            let mut lines = None;
             loop {
                 let frame = match read_frame(&mut client).await {
                     Err(error)
@@ -241,7 +341,9 @@ async fn conversation(
                 if envelope.message_type() == MessageType::CommandResult {
                     let result = decode_command_result(envelope.payload()).map_err(debug)?;
                     assert_eq!(result.command_id, *command_id);
-                    let expected = if last {
+                    let expected = if exhaust {
+                        NpcIntentDisposition::RateLimited
+                    } else if last {
                         expected_last.ok_or("unknown command was sequenced")?
                     } else {
                         NpcIntentDisposition::Ok
@@ -263,8 +365,27 @@ async fn conversation(
                         expected,
                         "{command_id}: {text}"
                     );
+                    if let Some(held) = holder.take() {
+                        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                    }
+                    result_received = true;
+                } else if expected_reply.is_some()
+                    && envelope.message_type() == MessageType::StateDelta
+                {
+                    let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+                    if delta.domain_id == STATE_DOMAIN_NPC_CONVERSATION {
+                        let reply = decode_npc_conversation(delta.payload).map_err(debug)?;
+                        if !reply.lines.is_empty() {
+                            lines = Some(reply.lines);
+                        }
+                    }
+                }
+                if result_received && (expected_reply.is_none() || lines.is_some()) {
                     break;
                 }
+            }
+            if let Some(expected) = expected_reply.filter(|_| last) {
+                assert_eq!(lines.ok_or("Grizzly reply")?, [expected], "{text}");
             }
         }
         client.shutdown().await?;
@@ -285,7 +406,7 @@ async fn conversation(
 
 /// Real command 8 after command 7 opens the standard window. A fixture-only point change
 /// between those commands proves that the display cache is never mutation authority.
-pub(super) async fn trade(
+pub(in crate::gameplay_transport::monk_save::postgres_tests) async fn trade(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,

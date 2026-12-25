@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "transitions": [
+        "oteryn:quest-callback/alawars-vault-cross-open-magic-wall"
+      ],
+      "tracks": [
+        "oteryn:quest-progress/alawars-vault/lever"
+      ]
+    },
+    {
+      "transitions": [
+        "oteryn:quest-callback/paradox-tower/native-skulls"
+      ],
+      "tracks": [
+        "oteryn:quest-progress/first_paradox_access",
+        "oteryn:quest-progress/quest/u7_24/the_paradox_tower/the_feared_hugo",
+        "oteryn:quest-progress/quest/u7_24/the_paradox_tower/mathemagics"
+      ]
+    },
+    {
+      "transitions": [
+        "oteryn:quest-callback/authored-bewitched/ward",
+        "oteryn:quest-callback/authored-bewitched/finish"
+      ],
+      "tracks": [
+        "oteryn:quest-progress/authored/bewitched/defense"
+      ]
+    },
+    {
+      "transitions": [
+        "oteryn:quest-transition/native-kills/authored-bewitched-bane-bringer"
+      ],
+      "tracks": [
+        "oteryn:quest-progress/authored/bewitched/defense",
+        "oteryn:quest-progress/authored/bewitched/bane-bringer"
+      ]
+    }
+  ]
+}

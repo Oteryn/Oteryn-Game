@@ -258,6 +258,7 @@ fn browse_toggle_closes_all_aliases_without_reopening_on_seek_or_refresh() -> Te
     let retired = [field_key(), key(1), key(31)]
         .map(|key| view.table().handle(&key).ok_or("visible alias handle"));
     let ordinary = ContainerObservation::Container {
+        carried: false,
         parent: None,
         capacity: 20,
         entries: vec![item(2001)],
@@ -374,6 +375,7 @@ fn browse_up_replaces_the_ground_container_in_the_same_slot_at_first_page() -> T
             &mut view,
             PendingOpen::new_view(key(1000)),
             Some(ContainerObservation::Container {
+                carried: false,
                 parent: Some(field_key()),
                 capacity: 20,
                 entries: vec![item(1001)],
@@ -437,6 +439,7 @@ fn browse_extension_does_not_expose_legacy_parent_or_expand_ordinary_capacity() 
             &mut view,
             PendingOpen::new_view(key(1000)),
             Some(ContainerObservation::Container {
+                carried: false,
                 parent: Some(field_key()),
                 capacity: MAX_CONTAINER_VIEW_ENTRIES as u8,
                 entries: vec![],
@@ -453,6 +456,7 @@ fn browse_extension_does_not_expose_legacy_parent_or_expand_ordinary_capacity() 
                 &mut view,
                 PendingOpen::new_view(key(1000)),
                 Some(ContainerObservation::Container {
+                    carried: false,
                     parent: None,
                     capacity: 30,
                     entries: vec![],
@@ -476,7 +480,7 @@ fn browse_refresh_coalesces_removals_additions_counts_and_range_closure() -> Tes
     third.count = NonZeroU32::new(7).ok_or("count")?;
     let current = ContainerObservation::BrowseField {
         position: position(),
-        entries: vec![item(5), item(4), third, item(2)],
+        entries: vec![item(4), item(5), third, item(2)],
         lease: None,
     };
     let delta = state
@@ -548,7 +552,7 @@ fn browse_seek_preserves_append_order_for_coalesced_new_items() -> TestResult {
             view_id: 15,
             index: 0,
         },
-        Some(observation([4, 3, 2, 1])),
+        Some(observation([3, 4, 2, 1])),
     )?;
     assert_eq!(outcome, ContainerViewOutcome::Opened);
     let shown = single(&delta.ok_or("seek delta")?, true)?;
@@ -664,6 +668,7 @@ fn browse_up_preserves_existing_alias_with_independent_pages_and_shared_refresh(
             &mut view,
             pending,
             Some(ContainerObservation::Container {
+                carried: false,
                 parent: Some(field_key()),
                 capacity: 20,
                 entries: vec![],
@@ -803,7 +808,7 @@ fn browse_aliases_reuse_previous_order_when_an_observation_has_no_cache_lease() 
             view_id: 0,
             index: 0,
         },
-        Some(observation([4, 3, 2, 1])),
+        Some(observation([3, 4, 2, 1])),
     )?;
     assert_eq!(outcome, ContainerViewOutcome::Opened);
     let shown = decode_container_views_for(&delta.ok_or("aliases delta")?.payload, true)

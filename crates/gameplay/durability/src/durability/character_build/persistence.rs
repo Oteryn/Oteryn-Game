@@ -74,7 +74,7 @@ impl DurabilityRoot {
 
         let pass = match pass {
             Some(pass) => pass,
-            None => self.try_issue_semantic_pass()?,
+            None => self.issue_semantic_pass_in_turn().await?,
         };
         pass.run_with_context(&mut kit, move |holder, deadline, kit| {
                 Box::pin(async move {
@@ -127,7 +127,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -169,6 +170,57 @@ impl DurabilityRoot {
         command: crate::foundation::CommandRef,
         content_digest: [u8; 32],
     ) -> Result<(DurableBuildState, u32, Option<SkillDisplayProgression>)> {
+        let (build, loyalty, progression) = self
+            .read_fenced_skill_state(authority, node, fence, command, content_digest, None)
+            .await?;
+        Ok((build, loyalty.points, progression))
+    }
+
+    /// The committed build and Platform revision used by combat admission and refresh.
+    /// Named House residents prove the origin Channel pin and current House custody.
+    pub async fn read_combat_loyalty_build(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: &super::item_transfer::CurrentCharacterItemFence,
+        content_digest: [u8; 32],
+        house_origin: Option<crate::foundation::ChannelId>,
+    ) -> Result<(DurableBuildState, CombatLoyaltyProjection)> {
+        // The scope fence needs the session identity. The read consumes no command.
+        let command_id = crate::foundation::CommandId::new(1)
+            .map_err(|_| CharacterProgressionError::InvalidInput)?;
+        let command = crate::foundation::CommandRef::new(fence.game_session_id, command_id);
+        let (build, loyalty, _) = self
+            .read_fenced_skill_state(
+                authority,
+                node,
+                fence,
+                command,
+                content_digest,
+                house_origin,
+            )
+            .await?;
+        Ok((build, loyalty))
+    }
+
+    /// The build and loyalty one login projects, from a read connection. The login proves the
+    /// Character revision again before it publishes them.
+    pub async fn observe_combat_loyalty_build(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: &super::item_transfer::CurrentCharacterItemFence,
+        content_digest: [u8; 32],
+    ) -> Result<(DurableBuildState, CombatLoyaltyProjection)> {
+        let RuntimeScopeRefV1::Channel {
+            world_id,
+            channel_id,
+        } = fence.runtime_scope
+        else {
+            return self
+                .read_combat_loyalty_build(authority, node, fence, content_digest, None)
+                .await;
+        };
         if content_digest == [0; 32] {
             return Err(CharacterProgressionError::AuthorityRejected);
         }
@@ -177,14 +229,84 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         let fence = *fence;
-        self.try_issue_semantic_pass()?
+        self.run_pooled_read(&mut (), move |connection, deadline, ()| {
+            Box::pin(async move {
+                use super::character_equipment::{EquipmentError, assert_equipment_content};
+                let mut tx =
+                    crate::durability::db::begin_observation_transaction(connection, deadline)
+                        .await?;
+                super::character_authority::observe_recovery_fence(&mut tx, &recovery).await?;
+                if super::character_progression::observe_item_only_fence(&mut tx, &fence, &node)
+                    .await?
+                    .is_err()
+                {
+                    return Ok(Err(CharacterProgressionError::AuthorityRejected));
+                }
+                match assert_equipment_content(
+                    &mut tx,
+                    world_id.as_bytes(),
+                    channel_id.as_bytes(),
+                    content_digest,
+                )
+                .await
+                {
+                    Ok(()) => {}
+                    Err(EquipmentError::Rejected(_)) => {
+                        return Ok(Err(CharacterProgressionError::AuthorityRejected));
+                    }
+                    Err(EquipmentError::Durability(error)) => return Err(error),
+                    Err(EquipmentError::Database(error)) => return Err(error.into()),
+                }
+                let (build, loyalty, _) = load_skill_state(&mut tx, fence.character_id).await?;
+                crate::durability::db::commit_semantic_read(tx, deadline).await?;
+                Ok(Ok((build, loyalty)))
+            })
+        })
+        .await?
+    }
+
+    async fn read_fenced_skill_state(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: &super::item_transfer::CurrentCharacterItemFence,
+        command: crate::foundation::CommandRef,
+        content_digest: [u8; 32],
+        house_origin: Option<crate::foundation::ChannelId>,
+    ) -> Result<(
+        DurableBuildState,
+        CombatLoyaltyProjection,
+        Option<SkillDisplayProgression>,
+    )> {
+        use super::character_equipment::{
+            EquipmentError, HouseEquipmentAccess, assert_house_equipment_content,
+        };
+        if content_digest == [0; 32] {
+            return Err(CharacterProgressionError::AuthorityRejected);
+        }
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
+        let node = node.clone();
+        let fence = *fence;
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_admission_relations(&mut tx).await?;
-                    let current = match fence.runtime_scope {
-                        RuntimeScopeRefV1::Channel { world_id, channel_id } => {
+                    let current = match (fence.runtime_scope, house_origin) {
+                        (RuntimeScopeRefV1::Instance { .. }, Some(origin)) => {
+                            match assert_house_equipment_content(&mut tx, &node, &fence, *origin.as_bytes(), content_digest, HouseEquipmentAccess::Service).await {
+                                Ok(()) => true,
+                                Err(EquipmentError::Rejected(_)) => false,
+                                Err(EquipmentError::Durability(error)) => return Err(error),
+                                Err(EquipmentError::Database(error)) => return Err(error.into()),
+                            }
+                        }
+                        (RuntimeScopeRefV1::Channel { .. }, Some(_)) => false,
+                        (RuntimeScopeRefV1::Channel { world_id, channel_id }, None) => {
                             // Same lock order as the existing equipment read; activation
                             // cannot advance between its proof and the projection read.
                             sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended('oteryn:content-activation:' || encode($1::bytea, 'hex')::uuid::text || ':' || encode($2::bytea, 'hex')::uuid::text, 0))")
@@ -202,7 +324,7 @@ impl DurabilityRoot {
                                 .fetch_optional(&mut *tx).await?;
                             digest.as_deref() == Some(content_digest.as_slice())
                         }
-                        RuntimeScopeRefV1::Instance { .. } => {
+                        (RuntimeScopeRefV1::Instance { .. }, None) => {
                             // Private activities use their own assignment and immutable
                             // content binding; an origin Channel never grants authority.
                             super::item_transfer::assert_activity_item_content(
@@ -213,33 +335,10 @@ impl DurabilityRoot {
                     if !current {
                         return Ok(Err(CharacterProgressionError::AuthorityRejected));
                     }
-                    let row = sqlx::query(concat!(
-                        "SELECT b.vocation, ", family_columns!("b.", ""),
-                        ", COALESCE(l.loyalty_points,0)::bigint AS loyalty_points, p.level, p.total_experience, p.profile_revision, p.ruleset_revision, p.content_revision ",
-                        "FROM game_character_roots r ",
-                        "LEFT JOIN game_character_build_state b USING(character_id) ",
-                        "LEFT JOIN game_account_loyalty_projections l ON l.account_id=r.account_id ",
-                        "LEFT JOIN game_character_progression_state p USING(character_id) ",
-                        "WHERE r.character_id=encode($1,'hex')::uuid"
-                    )).bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
-                    let build = if row.try_get::<Option<String>, _>("vocation")?.is_some() {
-                        DurableBuildState::stored(&row, "vocation", "")?
-                    } else {
-                        DurableBuildState::default()
-                    };
-                    let points = u32::try_from(row.try_get::<i64, _>("loyalty_points")?)
-                        .map_err(|_| DurabilityError::InvalidStoredState)?;
-                    let progression = row.try_get::<Option<i64>, _>("level")?.map(|level| {
-                        Ok::<_, DurabilityError>(SkillDisplayProgression {
-                            level: u32::try_from(level).map_err(|_| DurabilityError::InvalidStoredState)?,
-                            experience: u64::try_from(row.try_get::<i64, _>("total_experience")?).map_err(|_| DurabilityError::InvalidStoredState)?,
-                            profile_revision: row.try_get("profile_revision")?,
-                            ruleset_revision: row.try_get("ruleset_revision")?,
-                            content_revision: row.try_get("content_revision")?,
-                        })
-                    }).transpose()?;
+                    let (build, loyalty, progression) =
+                        load_skill_state(&mut tx, fence.character_id).await?;
                     crate::durability::db::commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok((build, points, progression)))
+                    Ok(Ok((build, loyalty, progression)))
                 })
             })
             .await?
@@ -257,7 +356,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let vocation = vocation.to_owned();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -294,29 +394,175 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    let state = sqlx::query(concat!(
-                        "SELECT vocation, ",
-                        family_columns!("", ""),
-                        " FROM game_character_build_state \
-                          WHERE character_id = encode($1,'hex')::uuid"
-                    ))
-                    .bind(character_id.as_bytes().as_slice())
-                    .fetch_optional(&mut *tx)
-                    .await?
-                    .map(|row| DurableBuildState::stored(&row, "vocation", ""))
-                    .transpose()?
-                    .unwrap_or_default();
+                    let state = read_current_build_state(&mut tx, character_id).await?;
                     crate::durability::db::commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(state))
                 })
             })
             .await?
     }
+
+    /// One fenced holder pass for the build and offline stamina used by training admission.
+    /// Both values are decoded from the same locked row and returned only after the read commits.
+    /// An error names the step that failed.
+    pub async fn read_training_admission_projection(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character_id: CharacterId,
+    ) -> std::result::Result<(DurableBuildState, u16), (&'static str, CharacterProgressionError)> {
+        use super::offline_training_state::OfflineTrainingState;
+
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| ("loop_training_build", CharacterProgressionError::AuthorityRejected))?;
+        let pass = self
+            .issue_semantic_pass_in_turn().await
+            .map_err(|error| ("loop_training_build", error.into()))?;
+        let mut step = "loop_training_build";
+        let result = pass
+            .run_with_context(&mut step, move |holder, deadline, step| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    let row = sqlx::query(concat!(
+                        "SELECT b.vocation, ", family_columns!("b.", ""),
+                        ", ", durable_build_binding_column!(),
+                        ", b.stamina_minutes, b.offline_pool_s, b.offline_skill
+                         FROM game_character_build_state b
+                         WHERE b.character_id = encode($1,'hex')::uuid FOR UPDATE OF b"
+                    ))
+                    .bind(character_id.as_bytes().as_slice())
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    let (build, offline) = match row {
+                        Some(row) => {
+                            let build = DurableBuildState::stored_with_mana_policy(&row)?;
+                            *step = "loop_training_stamina";
+                            (build, OfflineTrainingState::decode(&row)?)
+                        }
+                        None => (DurableBuildState::default(), OfflineTrainingState::default()),
+                    };
+                    super::db::commit_semantic_read(tx, deadline).await?;
+                    Ok((build, offline.stamina_minutes))
+                })
+            })
+            .await;
+        result.map_err(|error| (step, error.into()))
+    }
+
+    /// Keep the Character revision bracket and its owned reads in one holder pass.
+    pub async fn read_character_cast_inputs(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character_id: CharacterId,
+    ) -> Result<CharacterCastInputs> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
+        self.issue_semantic_pass_in_turn()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    let Some(inputs) =
+                        read_cast_inputs_in_transaction(&mut tx, character_id).await?
+                    else {
+                        return Ok(Err(CharacterProgressionError::AuthorityRejected));
+                    };
+                    super::db::commit_semantic_read(tx, deadline).await?;
+                    Ok(Ok(inputs))
+                })
+            })
+            .await?
+    }
+}
+
+/// `None` when the Character has no live root.
+pub(in crate::durability) async fn read_cast_inputs_in_transaction(
+    tx: &mut sqlx::Transaction<'_, Postgres>,
+    character_id: CharacterId,
+) -> std::result::Result<Option<CharacterCastInputs>, DurabilityError> {
+    let character = *character_id.as_bytes();
+    let Some(before) = read_current_character_in_transaction(tx, character).await? else {
+        return Ok(None);
+    };
+    let build = read_current_build_state(tx, character_id).await?;
+    let progression = read_current_progression(tx, character_id).await?;
+    let Some(after) = read_current_character_in_transaction(tx, character).await? else {
+        return Ok(None);
+    };
+    Ok(Some(CharacterCastInputs {
+        before,
+        build,
+        progression,
+        after,
+    }))
+}
+
+async fn load_skill_state(
+    tx: &mut sqlx::Transaction<'_, Postgres>,
+    character: CharacterId,
+) -> std::result::Result<
+    (
+        DurableBuildState,
+        CombatLoyaltyProjection,
+        Option<SkillDisplayProgression>,
+    ),
+    DurabilityError,
+> {
+    let row = sqlx::query(concat!(
+        "SELECT b.vocation, ", family_columns!("b.", ""),
+        ", ", durable_build_binding_column!(), ", COALESCE(l.loyalty_points,0)::bigint AS loyalty_points, COALESCE(l.platform_revision,0)::bigint AS platform_revision, p.level, p.total_experience, p.profile_revision, p.ruleset_revision, p.content_revision ",
+        "FROM game_character_roots r ",
+        "LEFT JOIN game_character_build_state b USING(character_id) ",
+        "LEFT JOIN game_account_loyalty_projections l ON l.account_id=r.account_id ",
+        "LEFT JOIN game_character_progression_state p USING(character_id) ",
+        "WHERE r.character_id=encode($1,'hex')::uuid"
+    )).bind(character.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
+    let build = if row.try_get::<Option<String>, _>("vocation")?.is_some() {
+        DurableBuildState::stored_with_mana_policy(&row)?
+    } else {
+        DurableBuildState::default()
+    };
+    let points = u32::try_from(row.try_get::<i64, _>("loyalty_points")?)
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    let platform_revision = u64::try_from(row.try_get::<i64, _>("platform_revision")?)
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    let loyalty = CombatLoyaltyProjection { points, platform_revision };
+    let progression = row.try_get::<Option<i64>, _>("level")?.map(|level| {
+        Ok::<_, DurabilityError>(SkillDisplayProgression {
+            level: u32::try_from(level).map_err(|_| DurabilityError::InvalidStoredState)?,
+            experience: u64::try_from(row.try_get::<i64, _>("total_experience")?).map_err(|_| DurabilityError::InvalidStoredState)?,
+            profile_revision: row.try_get("profile_revision")?,
+            ruleset_revision: row.try_get("ruleset_revision")?,
+            content_revision: row.try_get("content_revision")?,
+        })
+    }).transpose()?;
+    Ok((build, loyalty, progression))
+}
+
+pub(in crate::durability) async fn read_current_build_state(
+    tx: &mut sqlx::Transaction<'_, Postgres>,
+    character_id: CharacterId,
+) -> std::result::Result<DurableBuildState, DurabilityError> {
+    Ok(sqlx::query(concat!(
+        "SELECT b.vocation, ", family_columns!("b.", ""),
+        ", ", durable_build_binding_column!(), " FROM game_character_build_state b
+          WHERE b.character_id = encode($1,'hex')::uuid"
+    ))
+    .bind(character_id.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?
+    .map(|row| DurableBuildState::stored_with_mana_policy(&row))
+    .transpose()?
+    .unwrap_or_default())
 }
 
 /// The complete intent (A13 §4.2 "Occurrence key"): character, expected revision, occurrence,
@@ -379,6 +625,8 @@ fn decode_receipt(
     row: &sqlx::postgres::PgRow,
 ) -> std::result::Result<CommittedBuildChange, DurabilityError> {
     let invalid = |_| DurabilityError::InvalidStoredState;
+    let binding: Vec<u8> = row.try_get("command_binding")?;
+    let (legacy_before, legacy_after) = mana_policies(Some(&binding));
     Ok(CommittedBuildChange {
         occurrence: BuildOccurrence(uuid_text(row.try_get("build_occurrence_id")?)?),
         character_id: CharacterId::from_bytes(uuid_text(row.try_get("character_id")?)?)
@@ -396,9 +644,11 @@ fn decode_receipt(
         cause: BuildCause::parse(row.try_get("cause")?)
             .ok_or(DurabilityError::InvalidStoredState)?,
         before: DurableBuildState::stored_array(row, "vocation_before", "families_before")?
-            .ok_or(DurabilityError::InvalidStoredState)?,
+            .ok_or(DurabilityError::InvalidStoredState)?
+            .with_legacy_mana(legacy_before),
         after: DurableBuildState::stored_array(row, "vocation_after", "families_after")?
-            .ok_or(DurabilityError::InvalidStoredState)?,
+            .ok_or(DurabilityError::InvalidStoredState)?
+            .with_legacy_mana(legacy_after),
         pruned_stance: row.try_get("stance_before")?,
     })
 }

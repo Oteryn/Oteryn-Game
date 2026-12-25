@@ -83,3 +83,15 @@ fn oberon_tables_match_the_donor() {
     let mut owner = OberonThinkOwner::default();
     assert_eq!(owner.think(0, 0, |_| 0), Ok(vec![]));
 }
+
+#[test]
+fn oberon_only_accepts_the_current_challenge_once() {
+    let mut owner = OberonThinkOwner::default();
+    assert!(!owner.answer(RESPONSES[0]));
+    assert!(owner.think(20, 100, |_| 0).is_ok());
+    assert!(!owner.answer(RESPONSES[1]));
+    assert_eq!(owner.asking(), Some(1));
+    assert!(owner.answer(RESPONSES[0]));
+    assert!(!owner.answer(RESPONSES[0]));
+    assert_eq!(owner.asking(), None);
+}

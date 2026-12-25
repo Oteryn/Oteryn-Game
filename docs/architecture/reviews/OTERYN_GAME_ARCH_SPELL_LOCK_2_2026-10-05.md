@@ -247,12 +247,58 @@ The pass keeps the cast visible to `has_pending_spell_commit` from the start of 
    protocol result code.
 6. Prepare reads the database only through the prefetch view. A request outside the prefetch is
    a refusal, never an await.
+7. **Tile rows are an exception to 3 to 6** (amended 2026-12-23). A tile that the plan did not
+   name is read inside S, in place and in the same transaction, as before 2b. A target that
+   steps between the plan and S changes the sight line, and refusing or repeating such a cast
+   would punish an ordinary fight. The one-root-holder condition of §1.6 already covers an await
+   there. The prefetch is therefore only a cache:
+   - `SpellItemAuthority` serves it from the moment S holds the guards until S ends, before the
+     first ground Item is written. It is dropped when the transaction, the scope, the content
+     pin or the blocking entry cells are not the ones it was read for.
+   - The transaction is proved when the tiles are read. A served tile is not proved again,
+     because it costs no statement.
+   - The Item rows stay locked by the transaction, so a tile that S asks for twice has one
+     answer. This includes the check of the footprint after the installation is staged.
+   - A row lock does not stop a new Item from appearing on a tile that was read as empty. That
+     is safe only while the process has one write holder: no other transaction can commit
+     between the read and S. Parallel writers need another answer here first.
+
+**Built so far (2026-12-23), native casts except Animate Dead, which has its own snapshot read:**
+
+- Read with no Channel guard held: `begin`, the authority step, the owned facts, the promotion,
+  the black skull, the bounty talisman, the rune reservation and the reconnect proof. The guards
+  are then taken again in the usual order, `attack` last. The pass proves the owner, the control
+  and the content pin again, repeats the checks of a fresh rune use, and reads the held target
+  and the fight modes again. The pose-bound health observations are taken only after that.
+- A held target that changed is not a miss here, because nothing read so far depends on it. S
+  uses the target it reads. A caster that stepped reserves its rune again inside S.
+- Tile rows of ordinary and native from-owners casts are planned under the first guards and read
+  with none held (rule 7). The plan is the preparation's own function, so both name the same
+  tiles for the same Channel state. A native plan assumes the highest Wheel stage and leaves out
+  the monk equipment area, because both depend on rows that are read later. A retained attempt
+  reads the tiles it recorded. The other families prefetch only the caster's tile.
+- An aggressive ordinary cast asks the PvP rule only about players, and owners of summons, that
+  stand on a tile it can hit. It used to ask about every player in view, each with some ten
+  statements. The facts of those players are read with none of the guards held, in the cast's
+  own transaction. The rule itself runs inside S, with the fight modes of that moment. A pair is
+  read in place when a position, level, lease, life or the visible set changed since. The harm
+  record asks the same rule and uses the same facts.
+- Still awaited inside S: tiles the plan did not name and players who changed since, tile reads
+  that do not go through `read_projectile_tile` (summon owners, field creations, companion and
+  world-item targets), the worn equipment of a player who may be hit, the monk party world, party
+  and field-policy re-reads, the quest command source, companion restrictions and the writes of
+  the PvP harm record.
 
 In 2a the held target is read inside S, as today, so no stale read can occur. The re-read is
 needed only once 2b releases the guards before S.
 
 ### 1.6 Unknown outcome and restart
 
+- **Condition: one root holder.** Taking the Channel guards again while a transaction is open
+  (§1.5, and the PvP hit) holds only while the process has one root holder connection. The
+  transaction owns that connection, so no task that holds a Channel guard can be waiting for SQL
+  that this transaction blocks. With more than one root holder connection this argument no longer
+  holds, and the lock order between Channel guards and database rows must be decided first.
 - The reservation is kept on `CommitOutcomeUnknown`, as today. The retry re-runs the retained
   attempt, when the client resends the same command or when control loss reconciles
   (`reconcile_pending_native_for_control_loss` for a native cast). It takes the AlreadyCommitted
@@ -348,6 +394,16 @@ needed only once 2b releases the guards before S.
 - If 2a finds a committing writer whose retained retry path cannot be resumed this way (an input
   only the caster's request carries, or no AlreadyCommitted branch that can finish its install),
   the worker returns a BLOCKER naming it. It does not invent one.
+- **The check after a proven `COMMIT` asks only for what the reservation keeps** (amended
+  2026-12-23). The Channel guards are free while the transaction runs, so by the install another
+  login or logout may have moved a player's entry in `spell_states`, and monsters may have moved
+  around a defender. Neither may refuse a batch that has already committed: that would park the
+  attempt and fence the lane. All committing writers therefore use `check_committed_owner_batch`
+  after `COMMIT`. It finds each player's entry again by actor and session, still requires that
+  entry to equal the state the batch was staged from, and keeps `validate_staged_spell_batch`
+  unchanged. The facts around the actors are checked before `COMMIT`, by `check_owner_batch`.
+  The guarantee holds because `ChannelSpellStates` refuses to replace the state of a player whose
+  slot is reserved.
 - **A parked attempt is always complete.** Today the world-item and parameter casts take `paid`,
   `player` and `physical` out of the attempt before later fallible steps
   (`world_item_cast.rs` after `COMMIT`, `parameter_cast.rs` likewise). A failure there would park

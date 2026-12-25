@@ -20,7 +20,7 @@ pub(super) fn banner(commands: &mut Commands, skin: &Skins, parent: Entity, bann
     commands.entity(parent).add_child(image);
     commands
         .entity(caption)
-        .insert(Banner::new(banners.clone(), image));
+        .try_insert(Banner::new(banners.clone(), image));
 }
 
 pub(super) fn name_change(
@@ -42,5 +42,5 @@ pub(super) fn name_change(
         ready,
     );
     let entity = label(commands, skin, parent, "");
-    commands.entity(entity).insert(NameFeedback);
+    commands.entity(entity).try_insert(NameFeedback);
 }

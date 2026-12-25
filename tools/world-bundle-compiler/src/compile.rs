@@ -12,7 +12,7 @@ use crate::bundle::{
     self, BuildClass, Extent, Family, Identity, Manifest, PaletteEntry, Sector, Terrain,
 };
 use crate::npc;
-use crate::project::{CreatureFacts, Families, LegacyPosition};
+use crate::project::{CreatureFacts, Families, LegacyPosition, SpawnOwner};
 use crate::sector::{Item, Tile};
 use crate::spawn;
 
@@ -505,11 +505,21 @@ fn spawns_with(
         }
         let mut points = Vec::with_capacity(source.points.len());
         for point in &source.points {
+            let encounter_owned = match point.owner {
+                Some(SpawnOwner::Encounter) => true,
+                Some(SpawnOwner::World) => false,
+                None => families
+                    .creatures
+                    .get(&point.creature)
+                    .is_some_and(|creature| creature.encounter_bound),
+            };
+            // A weighted open-world boss is invalid. Weighted points of an unbound or
+            // encounter-owned creature are dropped below like any other such point.
             if point.weight.is_some()
                 && families
                     .creatures
                     .get(&point.creature)
-                    .is_none_or(|creature| creature.boss || creature.encounter_bound)
+                    .is_some_and(|creature| creature.boss && !encounter_owned)
             {
                 return Err(Error::Format(format!(
                     "weighted spawn {} requires an ordinary creature: {}",
@@ -518,7 +528,7 @@ fn spawns_with(
             }
             if let Some(creature) = families.creatures.get(&point.creature)
                 && point.boss_policy.is_some()
-                && (!creature.boss || creature.encounter_bound)
+                && (!creature.boss || encounter_owned)
             {
                 return Err(Error::Format(
                     "boss policy requires an open-world boss".into(),
@@ -534,6 +544,7 @@ fn spawns_with(
                 && point.cell == (33271, 32406, 12)
                 && point.respawn_ms == 15_000;
             let reason = match families.creatures.get(&point.creature) {
+                _ if encounter_owned => Some(SpawnReason::EncounterBound),
                 None => Some(SpawnReason::UnboundCreature),
                 Some(creature)
                     if creature.boss && point.boss_policy.is_none() && !koshei_respawn =>
@@ -542,7 +553,6 @@ fn spawns_with(
                         "boss spawn requires a scheduling policy".into(),
                     ));
                 }
-                Some(creature) if creature.encounter_bound => Some(SpawnReason::EncounterBound),
                 Some(creature) => {
                     let cell = facts.get(&point.cell).copied().unwrap_or_default();
                     let reason = if !input.world.contains(x, y, native_floor(z)?) {
@@ -605,6 +615,11 @@ fn spawns_with(
     for (key, (source, points)) in kept {
         let (cx, cy, cz) = source.centre;
         let floor = native_floor(cz)?;
+        let weighted_cells: BTreeSet<_> = points
+            .iter()
+            .filter(|point| point.weight.is_some())
+            .map(|point| point.cell)
+            .collect();
         let mut list = Vec::with_capacity(points.len());
         for point in points {
             if creatures[point.creature.as_str()].period != "All" {
@@ -617,7 +632,12 @@ fn spawns_with(
                 direction: point.direction,
                 respawn_ms: point.respawn_ms,
                 boss_policy: point.boss_policy,
-                weight: point.weight,
+                weight: point.weight.or_else(|| {
+                    (point.boss_policy.is_none()
+                        && !creatures[point.creature.as_str()].boss
+                        && weighted_cells.contains(&point.cell))
+                    .then_some(std::num::NonZeroU32::MIN)
+                }),
             });
         }
         report.realized_points += list.len();

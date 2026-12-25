@@ -52,6 +52,8 @@ fn mana_training_gain(paid: u32) -> u64 {
     scale_gain(u64::from(paid), current_rates().skill)
 }
 
+const CHECKPOINT_CADENCE_MICROS: u64 = 60_000_000;
+
 impl LiveManaTraining {
     pub fn from_owned_build(build: &DurableBuildState) -> Self {
         Self {
@@ -87,6 +89,7 @@ impl LiveManaTraining {
             self.durable.vocation(),
             self.durable.magic(),
             self.pending_mana,
+            self.durable.legacy_mana(),
             self.durable.skills(),
             self.pending_skills,
         )
@@ -112,6 +115,21 @@ impl LiveManaTraining {
         let pending = &mut self.pending_skills[family.index()];
         *pending = pending.saturating_add(tries).min(MAX_BUILD_PROGRESS);
         self.checkpoint_started_micros.get_or_insert(now);
+        self.last_cast_micros = Some(now);
+        Ok(())
+    }
+    /// Bank the mana of one paid action live. Whoever saves the training takes it along.
+    fn bank_mana(&mut self, paid_mana: u32, now: u64) -> Result<(), TrainingError> {
+        if self.last_cast_micros.is_some_and(|previous| now < previous) {
+            return Err(TrainingError::StaleTime);
+        }
+        self.pending_mana = self
+            .pending_mana
+            .saturating_add(mana_training_gain(paid_mana))
+            .min(MAX_BUILD_PROGRESS);
+        if self.pending_mana > 0 {
+            self.checkpoint_started_micros.get_or_insert(now);
+        }
         self.last_cast_micros = Some(now);
         Ok(())
     }
@@ -158,11 +176,11 @@ impl LiveManaTraining {
         if formula.required(vocation, 0, 1).is_none() {
             return Err(TrainingError::UnknownVocation);
         }
-        let magic = advance(
+        let (magic, legacy) = advance_magic(
             formula,
             vocation,
-            0,
             self.durable.magic(),
+            self.durable.legacy_mana(),
             live.pending_mana,
         );
         let mut advanced = magic.0 != self.durable.magic().0;
@@ -180,11 +198,12 @@ impl LiveManaTraining {
                 *skill = next;
             }
         }
-        if !force && !advanced && now.saturating_sub(started) < 60_000_000 {
+        if !force && !advanced && now.saturating_sub(started) < CHECKPOINT_CADENCE_MICROS {
             return Ok(TrainingStage::Live(live));
         }
         let after = DurableBuildState::new(vocation, magic, skills)
-            .map_err(|_| TrainingError::InvalidBuild)?;
+            .map_err(|_| TrainingError::InvalidBuild)?
+            .with_legacy_mana(legacy);
         // A cast leaves the skill tries pending in their original checkpoint window, so casting
         // never postpones them: the next tick past that window banks them.
         let (pending_skills, checkpoint_started_micros) = if with_skills || !skills_pending {
@@ -231,7 +250,9 @@ impl LiveManaTraining {
 
 /// Bank `pending` onto `(level, progress)` of `family` (0 magic, 1..=7 the skills): every level
 /// the formula reaches advances; progress saturates at the stored bound.
-pub use oteryn_gameplay_progression::mana_training::{advance, level_due, skill_level_due};
+pub use oteryn_gameplay_progression::mana_training::{
+    advance, advance_magic, level_due, skill_level_due,
+};
 
 impl PreparedManaTraining {
     pub fn commit(
@@ -269,489 +290,8 @@ impl PreparedManaTraining {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::panic)]
-    mod first_vocation_vitals_tests;
-    use super::*;
-    fn formula() -> CompiledTrainingFormula {
-        CompiledTrainingFormula::from_profile(
-            include_bytes!(
-                "../../../../../tools/content-schema/native-gameplay/build-training.json"
-            ),
-            "actual-content-r1",
-        )
-        .unwrap()
-    }
-    fn occurrence() -> BuildOccurrence {
-        BuildOccurrence::from_bytes([0, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 1]).unwrap()
-    }
-    fn seed() -> DurableBuildState {
-        DurableBuildState::new("druid", (0, 0), [(10, 0); 7]).unwrap()
-    }
-    #[test]
-    fn double_skill_credits_paid_mana_once() {
-        use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
-        let schedule = Schedule::parse(
-            r#"{"events":[{"name":"double","startdate":"01/01/2030","enddate":"01/01/2030","ingame":{"skillrate":200}}]}"#,
-        )
-        .unwrap();
-        let _clock = test_clock::set(schedule, 1_893_456_000);
-        let formula = formula();
-        let live = LiveManaTraining::from_owned_build(&seed());
-        let TrainingStage::Live(first) = live
-            .prepare_paid_cast(20, 0, &formula, occurrence())
-            .unwrap()
-        else {
-            panic!()
-        };
-        assert_eq!(first.pending_mana(), 40);
-        let TrainingStage::Durable(checkpoint) = first
-            .prepare_paid_cast(10, 60_000_000, &formula, occurrence())
-            .unwrap()
-        else {
-            panic!()
-        };
-        assert_eq!(checkpoint.request.after.magic(), (0, 60));
-    }
-    #[test]
-    fn paid_cast_and_weapon_shot_bank_the_scheduled_magic_gain() {
-        use super::super::cast::{CharacterCastFacts, PlayerSpellState};
-        use oteryn_gameplay_foundation::scheduled_events::{content_schedule, test_clock};
-
-        const START: i64 = 1_788_494_400; // September 4, 04:00 UTC.
-        let formula = formula();
-        let mut before = PlayerSpellState::new(
-            CharacterCastFacts {
-                vocation: super::super::Vocation::Druid,
-                level: 10,
-                magic_level: 0,
-                max_health: 150,
-                max_mana: 55,
-                max_soul: 100,
-            },
-            0,
-            0,
-        )
-        .unwrap();
-        before.enable_owned_training(&seed(), &formula).unwrap();
-        let mut paid = before.clone();
-        paid.mana -= 20;
-        paid.revision += 1;
-        let anchor = paid.payment_anchor_from(&before).unwrap();
-        for (instant, expected) in [(START - 1, 20), (START, 40)] {
-            let _clock = test_clock::set(content_schedule().clone(), instant);
-            let cast = before
-                .prepare_paid_training(&paid, &anchor, &formula, occurrence(), 1)
-                .unwrap()
-                .qualified_preview(&paid)
-                .unwrap();
-            let shot = before.after_weapon_shot(20, 1).unwrap();
-            for after in [cast, shot] {
-                assert_eq!(after.vitals().mana, 35);
-                assert_eq!(after.training.unwrap().pending_mana(), expected);
-            }
-        }
-    }
-
-    #[test]
-    fn live_cost_does_not_write_until_advance_or_sixty_second_checkpoint() {
-        let f = formula();
-        let initial = LiveManaTraining::from_owned_build(&seed());
-        let TrainingStage::Live(first) = initial
-            .prepare_paid_cast(20, 100, &f, occurrence())
-            .unwrap()
-        else {
-            panic!()
-        };
-        assert_eq!(first.pending_mana(), 20);
-        assert!(matches!(
-            first
-                .prepare_paid_cast(20, 60_000_099, &f, occurrence())
-                .unwrap(),
-            TrainingStage::Live(_)
-        ));
-        let TrainingStage::Durable(checkpoint) = first
-            .prepare_paid_cast(20, 60_000_100, &f, occurrence())
-            .unwrap()
-        else {
-            panic!()
-        };
-        assert_eq!(checkpoint.request.after.magic(), (0, 40));
-        assert!(first.prepare_paid_cast(20, 99, &f, occurrence()).is_err());
-        let TrainingStage::Durable(advance) = first
-            .prepare_paid_cast(1580, 101, &f, occurrence())
-            .unwrap()
-        else {
-            panic!()
-        };
-        assert_eq!(advance.request.after.magic(), (1, 0));
-        assert_eq!(first.pending_mana(), 20);
-    }
-    #[test]
-    fn zero_cost_skips_a_receipt_and_multi_level_advance_is_exact() {
-        let f = formula();
-        let live = LiveManaTraining::from_owned_build(&seed());
-        let TrainingStage::Live(zero) = live.prepare_paid_cast(0, 1, &f, occurrence()).unwrap()
-        else {
-            panic!()
-        };
-        assert_eq!(zero.pending_mana(), 0);
-        let TrainingStage::Durable(advance) =
-            zero.prepare_paid_cast(3360, 2, &f, occurrence()).unwrap()
-        else {
-            panic!()
-        };
-        assert_eq!(advance.request.after.magic(), (2, 0));
-    }
-    #[test]
-    fn skill_tries_bank_on_a_checkpoint_and_a_reached_level_writes_at_once() {
-        let f = formula();
-        let mut live = LiveManaTraining::from_owned_build(&seed());
-        live.record_skill_tries(SkillFamily::Sword, 10, 5).unwrap();
-        assert!(
-            live.prepare_checkpoint(6, &f, occurrence(), false)
-                .unwrap()
-                .is_none()
-        );
-        // The 60 s window from the first try, then a forced (logout) checkpoint.
-        let window = live
-            .prepare_checkpoint(60_000_005, &f, occurrence(), false)
-            .unwrap()
-            .unwrap();
-        assert_eq!(window.request.after.skills()[2], (10, 10));
-        assert_eq!(window.request.after.magic(), (0, 0));
-        assert_eq!(window.after.pending_skills(), [0; 7]);
-        let forced = live
-            .prepare_checkpoint(6, &f, occurrence(), true)
-            .unwrap()
-            .unwrap();
-        assert_eq!(forced.request.after, window.request.after);
-        // Druid sword level 11 needs 50 tries (SKILLS-0 §2): reaching it writes before 60 s,
-        // with any leftover kept and every family banked in the one receipt.
-        live.record_skill_tries(SkillFamily::Sword, 45, 7).unwrap();
-        live.record_skill_tries(SkillFamily::Fishing, 3, 7).unwrap();
-        let advance = live
-            .prepare_checkpoint(8, &f, occurrence(), false)
-            .unwrap()
-            .unwrap();
-        assert_eq!(advance.request.after.skills()[2], (11, 5));
-        assert_eq!(advance.request.after.skills()[6], (10, 3));
-        assert_eq!(advance.request.cause, BuildCause::Training);
-        assert!(live.record_skill_tries(SkillFamily::Fist, 1, 6).is_err());
-    }
-    #[test]
-    fn a_cast_banks_mana_only_and_keeps_skill_tries_pending() {
-        let f = formula();
-        let mut live = LiveManaTraining::from_owned_build(&seed());
-        live.record_skill_tries(SkillFamily::Sword, 60, 1).unwrap();
-        let TrainingStage::Durable(cast) =
-            live.prepare_paid_cast(1600, 2, &f, occurrence()).unwrap()
-        else {
-            panic!()
-        };
-        assert_eq!(cast.request.after.magic(), (1, 0));
-        assert_eq!(cast.request.after.skills(), seed().skills());
-        assert_eq!(cast.after.pending_skills()[2], 60);
-        // The cast keeps the skill window opened by the first try at t=1.
-        assert!(
-            cast.after
-                .prepare_checkpoint(60_000_001, &f, occurrence(), false)
-                .unwrap()
-                .is_some()
-        );
-        let mut slow = LiveManaTraining::from_owned_build(&seed());
-        slow.record_skill_tries(SkillFamily::Sword, 5, 1).unwrap();
-        let TrainingStage::Durable(slow_cast) =
-            slow.prepare_paid_cast(1600, 2, &f, occurrence()).unwrap()
-        else {
-            panic!()
-        };
-        assert!(
-            slow_cast
-                .after
-                .prepare_checkpoint(60_000_000, &f, occurrence(), false)
-                .unwrap()
-                .is_none()
-        );
-        let window = slow_cast
-            .after
-            .prepare_checkpoint(60_000_001, &f, occurrence(), false)
-            .unwrap()
-            .unwrap();
-        assert_eq!(window.request.after.skills()[2], (10, 5));
-        let TrainingStage::Live(only_mana) =
-            live.prepare_paid_cast(20, 3, &f, occurrence()).unwrap()
-        else {
-            panic!()
-        };
-        assert_eq!(only_mana.pending_skills()[2], 60);
-        let bank = cast
-            .after
-            .prepare_checkpoint(4, &f, occurrence(), false)
-            .unwrap()
-            .unwrap();
-        assert_eq!(bank.request.after.skills()[2], (11, 10));
-        assert_eq!(bank.request.after.magic(), (1, 0));
-    }
-    #[test]
-    fn a_skill_level_is_live_only_after_its_checkpoint_receipt() {
-        use crate::domain::{CharacterId, CharacterRevision};
-        let f = formula();
-        let facts = crate::spell::cast::CharacterCastFacts {
-            vocation: crate::spell::Vocation::Druid,
-            level: 8,
-            magic_level: 0,
-            max_health: 185,
-            max_mana: 90,
-            max_soul: 100,
-        };
-        let mut state = crate::spell::cast::PlayerSpellState::new(facts, 0, 0).unwrap();
-        // Without owned training (the production off switch) nothing trains.
-        assert_eq!(
-            state
-                .train_skill(SkillFamily::Sword, 1, &f, |c| c.melee_hit(
-                    oteryn_gameplay_progression::hit_training::HitBlock::Unblocked
-                ))
-                .unwrap(),
-            TrainedSkill::default()
-        );
-        state.load_owned_build(&seed()).unwrap();
-        state.enable_owned_training(&seed(), &f).unwrap();
-        assert!(!state.has_training_to_flush());
-        // 49 of the 50 druid sword tries wait for the cadence; the 50th is due at once.
-        assert_eq!(
-            state
-                .train_skill(SkillFamily::Sword, 2, &f, |_| 49)
-                .unwrap(),
-            TrainedSkill {
-                tries: 49,
-                checkpoint_due: false
-            }
-        );
-        assert!(
-            state
-                .prepare_training_checkpoint(2, &f, occurrence(), false)
-                .unwrap()
-                .is_none()
-        );
-        assert_eq!(
-            state.train_skill(SkillFamily::Sword, 2, &f, |_| 1).unwrap(),
-            TrainedSkill {
-                tries: 1,
-                checkpoint_due: true
-            }
-        );
-        assert!(state.has_training_to_flush());
-        assert_eq!(state.owned_skills.unwrap()[2], 10);
-        let prepared = state
-            .prepare_training_checkpoint(3, &f, occurrence(), false)
-            .unwrap()
-            .unwrap();
-        let receipt = CommittedBuildChange {
-            occurrence: occurrence(),
-            character_id: CharacterId::from_bytes([
-                7, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 7,
-            ])
-            .unwrap(),
-            original_character_revision: CharacterRevision::new(1).unwrap(),
-            committed_character_revision: CharacterRevision::new(2).unwrap(),
-            cause: BuildCause::Training,
-            before: prepared.request.before.clone(),
-            after: prepared.request.after.clone(),
-            pruned_stance: None,
-        };
-        state
-            .commit_training_checkpoint(prepared, &receipt)
-            .unwrap();
-        assert_eq!(state.owned_skills.unwrap()[2], 11);
-        assert!(!state.has_training_to_flush());
-    }
-    fn test_fence() -> crate::durability::character_progression::CurrentCharacterGameplayFence {
-        use crate::domain::{CharacterId, CharacterRevision};
-        use crate::foundation::{
-            ChannelId, ConnectionGeneration, GameSessionId, RuntimeScopeRefV1,
-            ScopeOwnershipGeneration, WorldId,
-        };
-        let id = |seed: u8| {
-            [
-                seed, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, seed,
-            ]
-        };
-        crate::durability::character_progression::CurrentCharacterGameplayFence {
-            character_id: CharacterId::from_bytes(id(7)).unwrap(),
-            game_session_id: GameSessionId::decode(&id(3)).unwrap(),
-            connection_generation: ConnectionGeneration::new(1).unwrap(),
-            character_lease_generation: 1,
-            runtime_scope: RuntimeScopeRefV1::channel(
-                WorldId::decode(&id(4)).unwrap(),
-                ChannelId::decode(&id(5)).unwrap(),
-            ),
-            scope_ownership_generation: ScopeOwnershipGeneration::new(1).unwrap(),
-            expected_character_revision: CharacterRevision::new(1).unwrap(),
-        }
-    }
-    #[test]
-    fn hits_during_a_retained_checkpoint_merge_and_their_level_commits() {
-        use crate::domain::{CharacterId, CharacterRevision};
-        let f = formula();
-        let facts = crate::spell::cast::CharacterCastFacts {
-            vocation: crate::spell::Vocation::Druid,
-            level: 8,
-            magic_level: 0,
-            max_health: 185,
-            max_mana: 90,
-            max_soul: 100,
-        };
-        let mut state = crate::spell::cast::PlayerSpellState::new(facts, 0, 0).unwrap();
-        state.load_owned_build(&seed()).unwrap();
-        state.enable_owned_training(&seed(), &f).unwrap();
-        let receipt_for = |prepared: &PreparedManaTraining, revision: u64| CommittedBuildChange {
-            occurrence: prepared.request.occurrence,
-            character_id: CharacterId::from_bytes([
-                7, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 7,
-            ])
-            .unwrap(),
-            original_character_revision: CharacterRevision::new(revision).unwrap(),
-            committed_character_revision: CharacterRevision::new(revision + 1).unwrap(),
-            cause: BuildCause::Training,
-            before: prepared.request.before.clone(),
-            after: prepared.request.after.clone(),
-            pruned_stance: None,
-        };
-        // A forced checkpoint is retained: its save returned `Unknown`.
-        state
-            .train_skill(SkillFamily::Sword, 1, &f, |_| 10)
-            .unwrap();
-        let prepared = state
-            .prepare_training_checkpoint(2, &f, occurrence(), true)
-            .unwrap()
-            .unwrap();
-        state
-            .retain_training_checkpoint(RetainedTrainingCheckpoint::new(
-                test_fence(),
-                prepared.clone(),
-                f.digest(),
-            ))
-            .unwrap();
-        // Hits after it are kept, and the one that reaches a level is still due at once.
-        assert_eq!(
-            state
-                .train_skill(SkillFamily::Sword, 3, &f, |_| 39)
-                .unwrap(),
-            TrainedSkill {
-                tries: 39,
-                checkpoint_due: false
-            }
-        );
-        assert_eq!(
-            state.train_skill(SkillFamily::Sword, 4, &f, |_| 1).unwrap(),
-            TrainedSkill {
-                tries: 1,
-                checkpoint_due: true
-            }
-        );
-        // The retry commits the retained receipt and merges the later tries.
-        let retained = state.pending_training_checkpoint().unwrap().clone();
-        let receipt = receipt_for(&retained.prepared, 1);
-        state
-            .commit_training_checkpoint(retained.prepared, &receipt)
-            .unwrap();
-        assert_eq!(state.owned_skills.unwrap()[2], 10);
-        assert!(state.has_training_to_flush());
-        // The save drains it before reporting `Saved`: the reached level writes at once, without waiting for the cadence.
-        let level = state
-            .prepare_training_checkpoint(5, &f, occurrence(), false)
-            .unwrap()
-            .unwrap();
-        assert!(state.training_successor_due(&f, false));
-        assert_eq!(level.request.after.skills()[2], (11, 0));
-        let receipt = receipt_for(&level, 2);
-        state.commit_training_checkpoint(level, &receipt).unwrap();
-        assert_eq!(state.owned_skills.unwrap()[2], 11);
-        assert!(!state.has_training_to_flush());
-        assert!(!state.training_successor_due(&f, false));
-    }
-    #[test]
-    fn a_forced_save_drains_post_checkpoint_tries_below_a_level() {
-        use crate::domain::{CharacterId, CharacterRevision};
-        let f = formula();
-        let facts = crate::spell::cast::CharacterCastFacts {
-            vocation: crate::spell::Vocation::Druid,
-            level: 8,
-            magic_level: 0,
-            max_health: 185,
-            max_mana: 90,
-            max_soul: 100,
-        };
-        let mut state = crate::spell::cast::PlayerSpellState::new(facts, 0, 0).unwrap();
-        state.load_owned_build(&seed()).unwrap();
-        state.enable_owned_training(&seed(), &f).unwrap();
-        let receipt_for = |prepared: &PreparedManaTraining| CommittedBuildChange {
-            occurrence: prepared.request.occurrence,
-            character_id: CharacterId::from_bytes([
-                7, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 7,
-            ])
-            .unwrap(),
-            original_character_revision: CharacterRevision::new(1).unwrap(),
-            committed_character_revision: CharacterRevision::new(2).unwrap(),
-            cause: BuildCause::Training,
-            before: prepared.request.before.clone(),
-            after: prepared.request.after.clone(),
-            pruned_stance: None,
-        };
-        state
-            .train_skill(SkillFamily::Sword, 1, &f, |_| 10)
-            .unwrap();
-        let prepared = state
-            .prepare_training_checkpoint(2, &f, occurrence(), true)
-            .unwrap()
-            .unwrap();
-        state
-            .retain_training_checkpoint(RetainedTrainingCheckpoint::new(
-                test_fence(),
-                prepared,
-                f.digest(),
-            ))
-            .unwrap();
-        // Tries after the retained checkpoint that reach no level.
-        assert!(
-            !state
-                .train_skill(SkillFamily::Sword, 3, &f, |_| 5)
-                .unwrap()
-                .checkpoint_due
-        );
-        let retained = state.pending_training_checkpoint().unwrap().clone();
-        let receipt = receipt_for(&retained.prepared);
-        state
-            .commit_training_checkpoint(retained.prepared, &receipt)
-            .unwrap();
-        // A cadence save may leave them; a forced (logout) save writes them before `Saved`.
-        assert!(!state.training_successor_due(&f, false));
-        assert!(state.training_successor_due(&f, true));
-        let rest = state
-            .prepare_training_checkpoint(4, &f, occurrence(), true)
-            .unwrap()
-            .unwrap();
-        assert_eq!(rest.request.after.skills()[2], (10, 15));
-        let receipt = receipt_for(&rest);
-        state.commit_training_checkpoint(rest, &receipt).unwrap();
-        assert!(!state.training_successor_due(&f, true));
-    }
-    #[test]
-    fn hit_streaks_feed_the_pending_tries() {
-        let mut live = LiveManaTraining::from_owned_build(&seed());
-        let tries = live
-            .hits_mut()
-            .melee_hit(oteryn_gameplay_progression::hit_training::HitBlock::Unblocked);
-        live.record_skill_tries(SkillFamily::Club, tries, 1)
-            .unwrap();
-        let tries = live.hits_mut().block_hit(true);
-        live.record_skill_tries(SkillFamily::Shielding, tries, 2)
-            .unwrap();
-        live.record_skill_tries(SkillFamily::Fist, 0, 3).unwrap();
-        assert_eq!(live.pending_skills(), [0, 1, 0, 0, 0, 1, 0]);
-    }
-}
+#[path = "mana_training_tests.rs"]
+mod tests;
 
 /// A paid caster's training transition, staged without changing the actor.
 /// The durable branch cannot install its new level without a real build receipt.
@@ -848,11 +388,17 @@ impl super::cast::PlayerSpellState {
             return Err(TrainingError::InvalidBuild);
         }
         let current = self.training.as_ref().ok_or(TrainingError::InvalidBuild)?;
-        let (live_after, durable) =
-            match current.prepare_paid_cast(source_training_mana, now, formula, occurrence)? {
-                TrainingStage::Live(live) => (Some(live), None),
-                TrainingStage::Durable(prepared) => (None, Some(prepared)),
-            };
+        let stage = if self.training_listed {
+            let mut live = current.clone();
+            live.bank_mana(source_training_mana, now)?;
+            TrainingStage::Live(live)
+        } else {
+            current.prepare_paid_cast(source_training_mana, now, formula, occurrence)?
+        };
+        let (live_after, durable) = match stage {
+            TrainingStage::Live(live) => (Some(live), None),
+            TrainingStage::Durable(prepared) => (None, Some(prepared)),
+        };
         // Every successor/witness allocation is complete before the committing
         // SQL await. The eventual receipt only qualifies these exact data.
         let after = match (&live_after, &durable) {
@@ -1120,6 +666,26 @@ impl super::cast::PlayerSpellState {
     }
 }
 impl super::cast::PlayerSpellState {
+    /// From here on the list of the Channel saves the training. A paid action then banks its mana
+    /// and never writes the build, also when it reaches a level: the stored build that such a
+    /// write starts from is behind memory until the list is saved. The next record of the list
+    /// takes the level. A list that is off leaves it to the checkpoint of the training tick.
+    /// Never while a cast of the actor is prepared: its snapshot must stay the live state.
+    pub fn train_through_the_list(&mut self) {
+        self.training_listed = true;
+    }
+    /// The build that the actor plays with. `stored` is what the database holds, which is behind
+    /// while an entry of the list with training waits.
+    pub fn played_build<'a>(&'a self, stored: &'a DurableBuildState) -> &'a DurableBuildState {
+        match &self.training {
+            Some(training)
+                if self.training_listed && training.durable.vocation() == stored.vocation() =>
+            {
+                &training.durable
+            }
+            _ => stored,
+        }
+    }
     /// Whether a forced checkpoint now has anything to write: a retained checkpoint to replay or
     /// unbanked training mana or skill tries. A read-only in-memory check (OPS-SAVE-2 shutdown
     /// pre-filter).
@@ -1142,15 +708,7 @@ impl super::cast::PlayerSpellState {
             && !self.drome_practice
             && let Some(training) = next.training.as_mut()
         {
-            if training.last_cast_micros.is_some_and(|last| now < last) {
-                return None;
-            }
-            training.pending_mana = training
-                .pending_mana
-                .saturating_add(mana_training_gain(mana))
-                .min(MAX_BUILD_PROGRESS);
-            training.checkpoint_started_micros.get_or_insert(now);
-            training.last_cast_micros = Some(now);
+            training.bank_mana(mana, now).ok()?;
         }
         Some(next)
     }
@@ -1251,6 +809,23 @@ impl super::cast::PlayerSpellState {
                     .is_some_and(|value| value.level_due(formula))
             }
     }
+    pub fn training_checkpoint_due_at(
+        &self,
+        formula: &CompiledTrainingFormula,
+        now: u64,
+        force: bool,
+    ) -> bool {
+        self.training_checkpoint.is_some()
+            || (self.has_training_to_flush()
+                && (force
+                    || self.training.as_ref().is_some_and(|training| {
+                        training.level_due(formula)
+                            || training.checkpoint_started_micros.is_some_and(|started| {
+                                now.saturating_sub(started) >= CHECKPOINT_CADENCE_MICROS
+                            })
+                    })))
+    }
+
     pub fn pending_training_checkpoint(&self) -> Option<&RetainedTrainingCheckpoint> {
         self.training_checkpoint.as_deref()
     }

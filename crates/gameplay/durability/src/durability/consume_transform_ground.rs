@@ -169,6 +169,51 @@ impl GroundActionContext {
     }
 }
 
+/// Operands resolved by the active Channel owner for a flask-on-dispenser action:
+/// the placed dispenser (if any) and the actor's own tile for potions that do
+/// not fit the carried tree.
+#[derive(Debug)]
+pub struct DispenserActionContext {
+    pub(super) target: Option<GroundActionContext>,
+    pub(super) overflow: Option<LoopGround>,
+}
+
+impl DispenserActionContext {
+    pub fn from_native_owner(
+        room: Option<&crate::content::QualifiedNativeEntryRoom>,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        source: Option<GroundActionSource>,
+        map_revision: Option<&str>,
+    ) -> Result<Self, &'static str> {
+        let target = source
+            .map(|source| {
+                GroundActionContext::from_native_owner(
+                    room.ok_or("dispenser Ground room missing")?,
+                    runtime,
+                    actor,
+                    session,
+                    source,
+                )
+            })
+            .transpose()?;
+        let overflow = room.zip(map_revision).and_then(|(room, revision)| {
+            let (current, position) = runtime.positioned_player_for_session(session).ok()??;
+            if current != actor {
+                return None;
+            }
+            LoopGround::from_native_owner(room, runtime, position.position(), revision).ok()
+        });
+        Ok(Self { target, overflow })
+    }
+
+    /// Whether a commit may change the Channel Ground projection.
+    pub fn touches_ground(&self) -> bool {
+        self.target.is_some() || self.overflow.is_some()
+    }
+}
+
 impl DurabilityRoot {
     pub async fn read_ground_action_source(
         &self,
@@ -201,7 +246,7 @@ impl DurabilityRoot {
         let record = recovery
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = crate::durability::db::begin_semantic_transaction(holder, deadline).await?;
             crate::durability::character_authority::assert_recovery_fence(&mut tx, &record).await?;
             // Reuse the existing Ground owner lock before any item/location row lock.
@@ -237,7 +282,7 @@ impl DurabilityRoot {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub async fn consume_dispenser_on_ground<C: ItemLoopContent>(
+    pub async fn consume_dispenser<C: ItemLoopContent>(
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         recovery: &ReconciledCharacterAuthority<'_, '_>,
@@ -246,7 +291,7 @@ impl DurabilityRoot {
         request: ConsumeTransformRequest,
         native: &NativeGameplayState,
         content: &C,
-        target: &GroundActionContext,
+        context: &DispenserActionContext,
     ) -> Result<Option<ConsumeTransformResult>, DurabilityError> {
         self.consume_transform_inner(
             permit,
@@ -258,7 +303,8 @@ impl DurabilityRoot {
             content,
             false,
             None,
-            ActionContext::DispenserTarget(target),
+            ActionContext::Dispenser(context),
+            None,
         )
         .await
     }
@@ -286,6 +332,7 @@ impl DurabilityRoot {
             false,
             None,
             ActionContext::Ground(source),
+            None,
         )
         .await
     }
@@ -314,6 +361,7 @@ impl DurabilityRoot {
             false,
             premium,
             ActionContext::Ground(source),
+            None,
         )
         .await
     }
@@ -698,6 +746,13 @@ async fn write_reward<C: ItemLoopContent>(
         .filter(|ordinal| *ordinal > 0)
         .ok_or(DurabilityError::InvalidStoredState)?
         .to_string();
+    let placement = crate::durability::item_mint::GroundPlacement {
+        spatial_position: source.target.spatial_position.clone(),
+        corpse_ref: source.corpse_ref.clone(),
+        map_revision: source.target.map_revision.clone(),
+        content_revision: source.target.content_revision.clone(),
+        native_room_placement_context: source.target.placement_context.clone(),
+    };
     persist_action(
         Some(ground_fences.permit),
         tx,
@@ -713,36 +768,24 @@ async fn write_reward<C: ItemLoopContent>(
         capacity,
         &outputs,
         &source.location,
-        ground.then_some((ground_fences, context)),
+        ground.then_some((ground_fences, &placement)),
     )
     .await
 }
 
-/// Reserve the exact new reward root through the existing native census. The
-/// caller has already applied its real source debit under the Ground owner lock.
-pub(super) async fn admit_reward_output(
+/// Reserve the exact new Ground root (an event reward at its source, or a
+/// dispenser overflow at the actor) through the existing native census. The
+/// caller has already applied its real source debits under the Ground owner lock.
+pub(super) async fn admit_output(
     tx: &mut crate::durability::item_mint_audit::Type2Transaction<'_>,
     fence: CurrentCharacterItemFence,
     fences: &ActionGroundFences<'_>,
-    context: &GroundActionContext,
+    placement: &crate::durability::item_mint::GroundPlacement,
     output: &Value,
 ) -> Result<Option<UseDisposition>, DurabilityError> {
     use crate::durability::ground_cell_limit::{GroundCellAdmissionError, GroundCellLimitError};
     use crate::durability::spell_item_transaction::SpellItemError;
 
-    let source = &context.source;
-    if !oteryn_gameplay_items::event_items::ground_output_at_source(
-        &source.definition.production_key,
-    ) {
-        return Err(DurabilityError::InvalidStoredState);
-    }
-    let placement = crate::durability::item_mint::GroundPlacement {
-        spatial_position: source.target.spatial_position.clone(),
-        corpse_ref: source.corpse_ref.clone(),
-        map_revision: source.target.map_revision.clone(),
-        content_revision: source.target.content_revision.clone(),
-        native_room_placement_context: source.target.placement_context.clone(),
-    };
     let item = crate::durability::item_mint::uuid_text(
         output
             .get("item")
@@ -755,7 +798,7 @@ pub(super) async fn admit_reward_output(
         fences.recovery,
         fences.node,
         (fence.runtime_scope, fence.scope_ownership_generation.get()),
-        &placement,
+        placement,
         &item,
     )
     .await

@@ -83,13 +83,19 @@ fn maximum(owner: &HostOwner, ui: &InventoryUi, prompt: Prompt) -> Option<u32> {
     if expected.handle != prompt.item.handle {
         return None;
     }
-    let item = super::current_drag_item(
-        owner,
-        super::super::ItemDragSource {
-            generation: prompt.generation,
-            item: expected,
-        },
-    )?;
+    if owner.modal_active()
+        || owner
+            .play
+            .as_ref()
+            .is_some_and(|play| play.link.server_modal_active())
+    {
+        return None;
+    }
+    // The same sources as the prompt's entry, so a corpse stack can be split too.
+    let item = source_entry(owner, prompt).filter(|item| {
+        item.item_definition_ref == expected.item_definition_ref
+            && item.sub_type == expected.sub_type
+    })?;
     Some(item.count.get().min(prompt.item.count).min(100))
 }
 fn value(ui: &InventoryUi) -> String {

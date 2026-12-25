@@ -59,9 +59,14 @@ pub(super) async fn execute(
     }
     let mut products = Vec::new();
     let mut offer_orders = BTreeMap::new();
+    let prey_v2 = super::prey_v2::sells(owner, admitted).await;
     for catalogue in catalogues {
+let tier=services::visible_xp_tier(owner,admitted,catalogue).await;
         for offer in catalogue.entries() {
-            if !character_services::visible(&offer.key, admitted) {
+            if !catalogue.visible(&offer.key,tier)|| !character_services::visible(&offer.key, admitted) {
+                continue;
+            }
+            if prey_v2 && service_worker::prey_service(catalogue.rules.revision(), &offer.key) {
                 continue;
             }
             if let Some(order) = catalogue.offer_order(&offer.key) {

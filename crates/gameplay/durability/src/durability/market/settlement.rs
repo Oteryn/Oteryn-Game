@@ -16,6 +16,7 @@ use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 use oteryn_protocol_oteryn::market::{self as wire, MarketReply, MarketRequest};
 use prost::Message;
 use sha2::{Digest, Sha256};
+use sqlx::Acquire;
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -23,6 +24,7 @@ use tokio::time::Instant;
 /// reaches its ten-second frame deadline.
 pub const MARKET_REQUEST_BUDGET: Duration = Duration::from_secs(8);
 
+#[derive(Clone)]
 pub struct MarketMutation {
     pub command: CommandRef,
     pub request: MarketRequest,
@@ -355,12 +357,12 @@ impl DurabilityRoot {
             } else if visible_offset(request.action, request.page).is_none() {
                 Vec::new()
             } else if request.action == 2 {
-                sqlx::query("WITH visible AS (SELECT o.*,row_number() OVER(PARTITION BY side ORDER BY CASE WHEN side=2 THEN piece_price END ASC,CASE WHEN side=1 THEN piece_price END DESC,created_at_us,offer_id) AS side_row FROM game_market_offers o WHERE world_id=encode($1,'hex')::uuid AND definition_key=$2 AND state=1 AND expires_at_us>floor(extract(epoch FROM clock_timestamp())*1000000)::bigint) SELECT o.offer_id::text,o.world_id::text,o.definition_key,o.definition_revision,o.side,o.account_id::text,o.character_id::text,o.piece_price::text,o.amount,o.remaining,o.anonymous,o.created_at_us,o.expires_at_us,o.state,o.ended_as,o.escrow_gold::text,o.held_credit_gold::text,o.matching_pending,NULL::integer AS history_amount FROM visible o WHERE side_row<=$3 ORDER BY side,CASE WHEN side=2 THEN piece_price END ASC,CASE WHEN side=1 THEN piece_price END DESC,created_at_us,offer_id LIMIT 32 OFFSET $4")
+                sqlx::query("WITH visible AS (SELECT o.*,row_number() OVER(PARTITION BY side ORDER BY CASE WHEN side=2 THEN piece_price END ASC,CASE WHEN side=1 THEN piece_price END DESC,created_at_us,offer_id) AS side_row FROM game_market_offers o WHERE world_id=encode($1,'hex')::uuid AND definition_key=$2 AND state=1 AND expires_at_us>public.game_market_now_us()) SELECT o.offer_id::text,o.world_id::text,o.definition_key,o.definition_revision,o.side,o.account_id::text,o.character_id::text,o.piece_price::text,o.amount,o.remaining,o.anonymous,o.created_at_us,o.expires_at_us,o.state,o.ended_as,o.escrow_gold::text,o.held_credit_gold::text,o.matching_pending,NULL::integer AS history_amount FROM visible o WHERE side_row<=$3 ORDER BY side,CASE WHEN side=2 THEN piece_price END ASC,CASE WHEN side=1 THEN piece_price END DESC,created_at_us,o.offer_id LIMIT 32 OFFSET $4")
                     .bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(definition_key).bind(i64::from(MAX_VISIBLE_OFFERS_PER_ITEM_SIDE)).bind(visible_offset(request.action,request.page).ok_or_else(invalid)?).fetch_all(&mut *tx).await?
             } else if request.action == 3 {
                 // An offer still consumes a placement slot until settlement changes its state.
                 sqlx::query("WITH visible AS (SELECT o.*,row_number() OVER(PARTITION BY side ORDER BY created_at_us DESC,offer_id DESC) AS side_row FROM game_market_offers o WHERE world_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid AND state=1)
-                    SELECT o.offer_id::text,o.world_id::text,o.definition_key,o.definition_revision,o.side,o.account_id::text,o.character_id::text,o.piece_price::text,o.amount,o.remaining,o.anonymous,o.created_at_us,o.expires_at_us,o.state,o.ended_as,o.escrow_gold::text,o.held_credit_gold::text,o.matching_pending,NULL::integer AS history_amount FROM visible o WHERE side_row<=$3 ORDER BY side,created_at_us DESC,offer_id DESC LIMIT 32 OFFSET $4")
+                    SELECT o.offer_id::text,o.world_id::text,o.definition_key,o.definition_revision,o.side,o.account_id::text,o.character_id::text,o.piece_price::text,o.amount,o.remaining,o.anonymous,o.created_at_us,o.expires_at_us,o.state,o.ended_as,o.escrow_gold::text,o.held_credit_gold::text,o.matching_pending,NULL::integer AS history_amount FROM visible o WHERE side_row<=$3 ORDER BY side,created_at_us DESC,o.offer_id DESC LIMIT 32 OFFSET $4")
                     .bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(i64::from(MAX_VISIBLE_OWN_OFFERS_PER_SIDE)).bind(visible_offset(request.action,request.page).ok_or_else(invalid)?).fetch_all(&mut *tx).await?
             } else {
                 Vec::new()
@@ -369,7 +371,7 @@ impl DurabilityRoot {
             let settlement_pending = personal && sqlx::query_scalar(
                 "SELECT EXISTS(SELECT 1 FROM game_market_offers
                  WHERE world_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid
-                   AND state=1 AND expires_at_us<=floor(extract(epoch FROM statement_timestamp())*1000000)::bigint)"
+                   AND state=1 AND expires_at_us<=public.game_market_statement_us())"
             )
             .bind(world.as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice())
             .fetch_one(&mut *tx).await?;
@@ -404,8 +406,8 @@ impl DurabilityRoot {
                     let offers = sqlx::query_scalar(
                         "SELECT offer_id::text FROM game_market_offers
                          WHERE world_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid
-                           AND state=1 AND expires_at_us<=floor(extract(epoch FROM statement_timestamp())*1000000)::bigint
-                         ORDER BY expires_at_us,offer_id LIMIT 100",
+                           AND state=1 AND expires_at_us<=public.game_market_statement_us()
+                         ORDER BY expires_at_us,game_market_offers.offer_id LIMIT 100",
                     )
                     .bind(world.as_bytes().as_slice())
                     .bind(fence.character_id.as_bytes().as_slice())
@@ -430,7 +432,7 @@ impl DurabilityRoot {
                         // The definer owns the book lock. A busy book leaves the
                         // offer open for another pass without undoing earlier expiries.
                         bound_periodic_lock_wait(&mut tx).await?;
-                        match expire_offer(&mut tx, world, offer).await {
+                        match expire_offer(&mut tx, world, MarketOfferId(offer)).await {
                             Ok(()) if reprove() => {
                                 commit_semantic_transaction(tx, deadline).await?;
                                 Ok(true)
@@ -490,49 +492,64 @@ async fn advance_jobs(
     tx: &mut Transaction<'_, Postgres>,
     world: crate::foundation::WorldId,
 ) -> Result<bool> {
-    let rows = sqlx::query("SELECT o.offer_id::text,o.state,o.definition_key,o.matching_pending,o.expires_at_us<=floor(extract(epoch FROM clock_timestamp())*1000000)::bigint AS expired FROM game_market_offers o LEFT JOIN game_account_bank_balances b ON b.account_id=o.account_id AND b.world_id=o.world_id WHERE o.world_id=encode($1,'hex')::uuid AND ((o.state=1 AND o.expires_at_us<=floor(extract(epoch FROM clock_timestamp())*1000000)::bigint) OR (o.state=5 AND NOT EXISTS(SELECT 1 FROM game_market_operations attempted WHERE attempted.occurrence=decode('0102','hex')||uuid_send(o.offer_id)||decode('03','hex')||int8send(floor(extract(epoch FROM clock_timestamp())/86400)::bigint)) AND (o.held_credit_gold+coalesce(b.balance,0)<=9000000000000000 OR EXISTS(SELECT 1 FROM game_item_market_escrow_locations e WHERE e.offer_id=o.offer_id))) OR (o.state=1 AND o.matching_pending)) ORDER BY o.expires_at_us,o.offer_id LIMIT 100")
-        .bind(world.as_bytes().as_slice()).fetch_all(&mut **tx).await?;
-    for row in rows {
-        let offer = uuid_text(row.try_get("offer_id")?)?;
-        let book=sqlx::query("SELECT 1 FROM game_market_books WHERE world_id=encode($1,'hex')::uuid AND definition_key=$2 FOR UPDATE SKIP LOCKED")
-            .bind(world.as_bytes().as_slice()).bind(row.try_get::<String,_>("definition_key")?).fetch_optional(&mut **tx).await?;
-        if book.is_none() {
-            continue;
-        }
-
-        // The book serializes native writers. Compare the current state under that lock,
-        // since a candidate selected earlier can have become a no-op while waiting.
-        let snapshot = "SELECT state,remaining,held_credit_gold::text,matching_pending,(SELECT count(*) FROM game_item_market_escrow_locations e WHERE e.offer_id=o.offer_id) FROM game_market_offers o WHERE offer_id=encode($1,'hex')::uuid";
-        let before: (i16, i32, String, bool, i64) = sqlx::query_as(snapshot)
-            .bind(offer.as_slice())
-            .fetch_one(&mut **tx)
+    let mut after = None;
+    for _ in 0..100 {
+        // Release the book when a stale candidate does no work.
+        let mut job = tx.begin().await?;
+        let Some(offer) = lock_job_candidate(&mut job, world, after).await? else {
+            job.rollback().await?;
+            break;
+        };
+        after = Some(offer);
+        // A fresh statement observes the offer and clock after discovery acquired the book.
+        let snapshot = "SELECT state,remaining,held_credit_gold::text,matching_pending,
+                               (SELECT count(*) FROM game_item_market_escrow_locations e WHERE e.offer_id=o.offer_id),
+                               expires_at_us<=public.game_market_statement_us()
+                        FROM game_market_offers o
+                        WHERE world_id=encode($1,'hex')::uuid AND offer_id=encode($2,'hex')::uuid";
+        let before: Option<(i16, i32, String, bool, i64, bool)> = sqlx::query_as(snapshot)
+            .bind(world.as_bytes().as_slice())
+            .bind(offer.as_bytes().as_slice())
+            .fetch_optional(&mut *job)
             .await?;
-        if before.3 && !row.try_get::<bool, _>("expired")? {
+        let Some((state, remaining, held_gold, pending, escrow_count, expired)) = before else {
+            job.rollback().await?;
+            continue;
+        };
+
+        if state == 1 && expired {
+            expire_offer(&mut job, world, offer).await?;
+        } else if state == 1 && pending {
             sqlx::query("SELECT game_market_match(encode($1,'hex')::uuid,encode($2,'hex')::uuid)")
                 .bind(world.as_bytes().as_slice())
-                .bind(offer.as_slice())
-                .execute(&mut **tx)
+                .bind(offer.as_bytes().as_slice())
+                .execute(&mut *job)
                 .await?;
-        } else if before.0 == 5 {
+        } else if state == 5 {
             sqlx::query(
                 "SELECT game_market_release(encode($1,'hex')::uuid,encode($2,'hex')::uuid)",
             )
             .bind(world.as_bytes().as_slice())
-            .bind(offer.as_slice())
-            .execute(&mut **tx)
+            .bind(offer.as_bytes().as_slice())
+            .execute(&mut *job)
             .await?;
-        } else if before.0 == 1 && row.try_get::<bool, _>("expired")? {
-            expire_offer(tx, world, offer).await?;
         } else {
+            job.rollback().await?;
             continue;
         }
-        let after: (i16, i32, String, bool, i64) = sqlx::query_as(snapshot)
-            .bind(offer.as_slice())
-            .fetch_one(&mut **tx)
-            .await?;
-        if before != after {
+        let (after_state, after_remaining, after_held, after_pending, after_escrow, _):
+            (i16, i32, String, bool, i64, bool) = sqlx::query_as(snapshot)
+                .bind(world.as_bytes().as_slice())
+                .bind(offer.as_bytes().as_slice())
+                .fetch_one(&mut *job)
+                .await?;
+        if (state, remaining, held_gold, pending, escrow_count)
+            != (after_state, after_remaining, after_held, after_pending, after_escrow)
+        {
+            job.commit().await?;
             return Ok(true);
         }
+        job.rollback().await?;
     }
     Ok(false)
 }
@@ -542,11 +559,11 @@ async fn advance_jobs(
 async fn expire_offer(
     tx: &mut Transaction<'_, Postgres>,
     world: crate::foundation::WorldId,
-    offer: [u8; 16],
+    offer: MarketOfferId,
 ) -> Result<(), sqlx::Error> {
     sqlx::query("SELECT game_market_write(encode($1,'hex')::uuid,NULL,NULL,NULL,NULL,NULL,game_market_identity(encode($2,'hex')::uuid,'expire'),4::smallint,encode($2,'hex')::uuid,NULL,NULL,NULL,NULL,NULL,NULL,NULL,sha256($2),NULL)")
         .bind(world.as_bytes().as_slice())
-        .bind(offer.as_slice())
+        .bind(offer.as_bytes().as_slice())
         .execute(&mut **tx)
         .await?;
     Ok(())

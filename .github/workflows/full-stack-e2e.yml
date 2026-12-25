@@ -10,21 +10,101 @@ on:
       client_artifact_run_id:
         description: Optional Actions run with a full-stack-native-client artifact
         type: string
+  push:
+    branches: [main, staging]
   schedule:
     - cron: '41 3 * * *'
   pull_request:
-    types: [labeled, synchronize]
+    types: [opened, reopened, labeled, synchronize]
 
 permissions:
   contents: read
 
 concurrency:
-  group: full-stack-e2e-${{ github.ref }}
-  cancel-in-progress: true
+  group: full-stack-e2e-${{ github.ref }}-${{ github.event_name == 'push' && 'publish' || 'qualify' }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
+  # Push, schedule and dispatch always run. A pull request runs the suite when
+  # it carries the full-stack-e2e label or when its diff touches the
+  # Game-Platform seam (paths below); an unrelated label on a PR outside the
+  # seam starts no run. A diff of crates/platform-client/Cargo.toml that only
+  # moves exact version pins is not a seam change; the push to staging covers it.
+  # The Platform pin lives in tools/qualification/game_platform/lifecycle.sh.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      run: ${{ steps.seam.outputs.run }}
+    steps:
+      - name: Decide whether the pull request touches the Platform seam
+        id: seam
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          EVENT: ${{ github.event_name }}
+          LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'full-stack-e2e') }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT" != pull_request || "$LABELLED" == true ]]; then
+            echo run=true >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Any other label event shares the concurrency group and cancels a
+          # running qualification, so it reclassifies the diff instead of skipping.
+          files="$RUNNER_TEMP/pr-files.txt"
+          : > "$files"
+          # The files API stops at 3000 entries; an incomplete list runs the suite.
+          complete=false
+          # Emits every changed path, minus the platform-client manifest when each
+          # of its changes replaces exact version pins in place: a block of removed
+          # lines followed by as many added lines, equal pair by pair once the pins
+          # are masked. A missing or cut patch keeps the path.
+          paths='
+            def signed: startswith("-") or startswith("+");
+            def masked: .[1:] | gsub("\"=[0-9]+\\.[0-9]+\\.[0-9]+[^\"]*\""; "PIN");
+            def lines: (.patch // "") | split("\n");
+            def blocks: reduce lines[] as $line ([[]];
+                if ($line | signed) then .[-1] += [$line] else . + [[]] end)
+              | map(select(length > 0));
+            def in_place: . as $block | (length / 2) as $half
+              | length % 2 == 0 and all(range($half);
+                  $block[.] as $old | $block[. + $half] as $new
+                  | ($old | startswith("-")) and ($new | startswith("+"))
+                  and $old[1:] != $new[1:] and ($old | masked) == ($new | masked));
+            def only_pins: .status == "modified"
+              and ([lines[] | select(startswith("-"))] | length) == .deletions
+              and ([lines[] | select(startswith("+"))] | length) == .additions
+              and (blocks | length > 0 and all(.[]; in_place));
+            .[]
+            | select((.filename == "crates/platform-client/Cargo.toml" and only_pins) | not)
+            | .filename, (.previous_filename // empty)'
+          for page in $(seq 1 30); do
+            gh api "repos/$REPO/pulls/$PR/files?per_page=100&page=$page" > "$RUNNER_TEMP/page.json"
+            jq -r "$paths" "$RUNNER_TEMP/page.json" >> "$files"
+            if (( $(jq length "$RUNNER_TEMP/page.json") < 100 )); then
+              complete=true
+              break
+            fi
+          done
+          if [[ "$complete" != true ]]; then
+            echo run=true >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          seam='^(crates/platform-client/|crates/gameplay/.*/platform_streams(/|\.rs$)|docs/contracts/fixtures/platform-[^/]*/|tools/qualification/full_stack/|tools/qualification/game_platform/)'
+          if grep -Eq "$seam" "$files"; then
+            echo run=true >> "$GITHUB_OUTPUT"
+          else
+            echo run=false >> "$GITHUB_OUTPUT"
+          fi
+
   resolve:
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-stack-e2e')
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -84,15 +164,55 @@ jobs:
           df -h
           sudo rm -rf -- /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h
-      - name: Build and package both production images
-        working-directory: game
+      - name: Add swap for the release Rust build
+        run: |
+          set -euo pipefail
+          free -h
+          sudo swapoff -a
+          sudo rm -f /mnt/swapfile
+          sudo fallocate -l 16G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+          free -h
+      - uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3.11.1
+
+      # No layer cache: the source revision precedes both compile steps, so they never hit it, and
+      # several GB of layers per run evict the shared Cargo cache of the merge gate.
+      - name: Build Game runtime
+        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
+        with:
+          context: game
+          file: game/deploy/oracle/game.Dockerfile
+          target: runtime
+          build-args: GAME_SOURCE_SHA=${{ github.sha }}
+          tags: oteryn-full-stack-game:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/Oteryn/Oteryn-Game
+          load: true
+          push: false
+
+      - name: Build Platform runtime
+        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
+        with:
+          context: platform/portal-rs
+          file: platform/deploy/oracle/staging.Dockerfile
+          target: runtime
+          build-args: OTERYN_BUILD_COMMIT=${{ needs.resolve.outputs.platform_sha }}
+          tags: oteryn-full-stack-portal:${{ needs.resolve.outputs.platform_sha }}
+          labels: |
+            org.opencontainers.image.revision=${{ needs.resolve.outputs.platform_sha }}
+            org.opencontainers.image.source=https://github.com/Oteryn/Oteryn-Platform
+          load: true
+          push: false
+
+      - name: Package both production images
         env:
           GAME_SOURCE_SHA: ${{ github.sha }}
           GAME_PLATFORM_REF: ${{ needs.resolve.outputs.platform_sha }}
-          PLATFORM_SOURCE: ${{ github.workspace }}/platform
         run: |
           set -euo pipefail
-          bash tools/qualification/full_stack/docker.sh build
           docker save "oteryn-full-stack-game:$GAME_SOURCE_SHA" "oteryn-full-stack-portal:$GAME_PLATFORM_REF" |
             zstd -T2 -3 -o "$RUNNER_TEMP/full-stack-images.tar.zst"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -103,7 +223,56 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  publish_images:
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/staging') && github.repository == 'Oteryn/Oteryn-Game'
+    needs: [resolve, build_images]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: full-stack-images
+          path: ${{ runner.temp }}/full-stack-images
+      - name: Load and verify both images before publishing
+        env:
+          GAME_SHA: ${{ github.sha }}
+          PLATFORM_SHA: ${{ needs.resolve.outputs.platform_sha }}
+        run: |
+          set -euo pipefail
+          zstd -dc "$RUNNER_TEMP/full-stack-images/full-stack-images.tar.zst" | docker load
+          revision='{{index .Config.Labels "org.opencontainers.image.revision"}}'
+          test "$(docker image inspect -f "$revision" "oteryn-full-stack-game:$GAME_SHA")" = "$GAME_SHA"
+          test "$(docker image inspect -f "$revision" "oteryn-full-stack-portal:$PLATFORM_SHA")" = "$PLATFORM_SHA"
+      - uses: docker/login-action@184bdaa0721073962dff0199f1fb9940f07167d1 # v3.5.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish source SHA tags, and latest from main only
+        env:
+          GAME_SHA: ${{ github.sha }}
+          PLATFORM_SHA: ${{ needs.resolve.outputs.platform_sha }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          game=ghcr.io/oteryn/oteryn-full-stack-game
+          portal=ghcr.io/oteryn/oteryn-full-stack-portal
+          docker tag "oteryn-full-stack-game:$GAME_SHA" "$game:$GAME_SHA"
+          docker tag "oteryn-full-stack-portal:$PLATFORM_SHA" "$portal:$PLATFORM_SHA"
+          docker push "$game:$GAME_SHA"
+          docker push "$portal:$PLATFORM_SHA"
+          printf 'Published `%s:%s`\n' "$game" "$GAME_SHA" >> "$GITHUB_STEP_SUMMARY"
+          [[ "$REF" == refs/heads/main ]] || exit 0
+          docker tag "$game:$GAME_SHA" "$game:latest"
+          docker tag "$portal:$PLATFORM_SHA" "$portal:latest"
+          docker push "$game:latest"
+          docker push "$portal:latest"
+
   portal:
+    if: github.event_name != 'push'
     name: Full-stack / ${{ matrix.suite }}
     needs: [resolve, build_images]
     runs-on: ubuntu-24.04
@@ -155,7 +324,7 @@ jobs:
           zstd -dc "$archive" | docker load
           rm -- "$archive"
 
-      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -224,7 +393,7 @@ jobs:
           zstd -dc "$archive" | docker load
           rm -- "$archive"
 
-      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -254,3 +423,44 @@ jobs:
           path: ${{ runner.temp }}/full-stack-failure
           if-no-files-found: warn
           retention-days: 7
+
+  # One standing Issue tracks a red nightly run: opened or refreshed on red,
+  # closed on the next green night. It never adds per-run comments.
+  nightly_alarm:
+    if: always() && github.event_name == 'schedule' && github.repository == 'Oteryn/Oteryn-Game'
+    needs: [resolve, build_images, portal, pg_chaos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      - name: Open, refresh or close the nightly red Issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHA: ${{ github.sha }}
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          title='full-stack nightly red'
+          failed="$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | "- \(.name) (\(.conclusion)): \(.html_url)"')"
+          upstream="$(jq -r 'to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | "- \(.key) (\(.value.result))"' <<< "$RESULTS")"
+          issue="$(gh api "repos/$REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" |
+            jq -r --arg title "$title" 'map(select(.title == $title and .pull_request == null)) | first | .number // empty')"
+          if [[ -z "$failed$upstream" ]]; then
+            if [[ -n "$issue" ]]; then
+              gh api -X PATCH "repos/$REPO/issues/$issue" -f state=closed -f state_reason=completed > /dev/null
+            fi
+            exit 0
+          fi
+          body="$(printf 'The scheduled full-stack run on `%s` is red.\n\nRun: %s\n\nFailing jobs:\n%s\n%s\n\nThis Issue is updated by each red nightly run and closed by the next green one.\n' \
+            "$SHA" "$RUN_URL" "$failed" "$upstream")"
+          if [[ -n "$issue" ]]; then
+            gh api -X PATCH "repos/$REPO/issues/$issue" -f body="$body" > /dev/null
+          else
+            gh api "repos/$REPO/issues" -f title="$title" -f body="$body" > /dev/null
+          fi

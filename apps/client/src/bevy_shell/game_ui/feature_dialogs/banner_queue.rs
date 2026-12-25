@@ -106,7 +106,7 @@ fn spawn_banner(commands: &mut Commands, font: Handle<Font>) {
             },
             GlobalZIndex(31),
         ))
-        .insert((Pickable::default(), TextLayout::default()))
+        .try_insert((Pickable::default(), TextLayout::default()))
         .observe(click);
 }
 fn feed(mut owner: NonSendMut<HostOwner>, time: Res<Time>, mut queue: ResMut<Queue>) {

@@ -305,7 +305,7 @@ pub(super) async fn apply_plan(
         return Ok(());
     }
     let (_, root_message) = audit::decode_reward_claim_mint_envelope(root_envelope)
-        .map_err(|_| DurabilityError::InvalidStoredState)?;
+        .map_err(|error| super::quest::invalid_mint("root event", error))?;
     let root_entry = root_message
         .destination
         .as_ref()
@@ -361,7 +361,7 @@ pub(super) async fn apply_plan(
             message,
             tuple.tuple(),
         )
-        .map_err(|_| DurabilityError::InvalidStoredState)?;
+        .map_err(|error| super::quest::invalid_mint("child event", error))?;
         sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,\
             definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) \
             VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4,$5,$6,1,encode($7,'hex')::uuid)")

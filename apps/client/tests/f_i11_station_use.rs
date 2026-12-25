@@ -10,7 +10,7 @@ use oteryn_session::world_context::world_object::{
 };
 use oteryn_session::{ActorPosition, item_view, read_frame, world_map, write_frame};
 use std::time::Duration;
-use wire::{BoxError, ORIGIN, envelope, field, handle, message, scalar};
+use wire::{BoxError, GAME_SESSION, ORIGIN, envelope, field, handle, message, scalar};
 
 fn delta(sequence: u64, domain: u32, base: u64, kind: u32, payload: &[u8]) -> Vec<u8> {
     envelope(
@@ -147,6 +147,7 @@ fn station_use_reply_clears_targeted_use_and_renders_bread() -> Result<(), BoxEr
             scalar(1, 7),
             scalar(2, u64::from(COMMAND_TYPE_USE_INTENT)),
             field(4, &payload),
+            field(16, &GAME_SESSION),
         ]);
         assert_eq!(
             tokio::time::timeout(Duration::from_secs(5), read_frame(&mut peer)).await??,

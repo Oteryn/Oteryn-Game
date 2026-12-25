@@ -18,6 +18,11 @@ pub(super) async fn dispatch(
     authority.world_event(command).await
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static STALL_QUERY_COMMIT: std::cell::Cell<bool>;
+}
+
 pub(super) async fn query(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     command: UseCommand,
@@ -31,17 +36,16 @@ pub(super) async fn query(
     {
         return Some(Err(()));
     }
-    match owner
-        .root
-        .query_world_event(
-            owner.character,
-            owner.holder,
-            fence,
-            command.command_id,
-            owner.reset_epoch,
-        )
-        .await
-    {
+    let query = owner.root.query_world_event(
+        owner.character,
+        owner.holder,
+        fence,
+        command.command_id,
+        owner.reset_epoch,
+    );
+    #[cfg(test)]
+    let query = stall_commit(&STALL_QUERY_COMMIT, query);
+    match query.await {
         Ok(bytes) => Some(Ok(bytes)),
         Err(CharacterProgressionError::Unavailable(_)) => None,
         Err(_) => Some(Err(())),
@@ -88,15 +92,19 @@ pub(super) async fn use_board(
     let items = active.native_gameplay()?.item_index()?;
     // Crystal's world_board.lua registers 19236. The Fandom World Board
     // article identifies 19245 as the second orientation of the same object.
+    let matches_item = |key: &str| {
+        items
+            .revision(key)
+            .and_then(|revision| items.definition_ref("Item", key, revision))
+            == Some(reference)
+    };
     let is_board = ["oteryn:item.tibia.i19236", "oteryn:item.tibia.i19245"]
-        .iter()
-        .any(|key| {
-            items
-                .revision(key)
-                .and_then(|revision| items.definition_ref("Item", key, revision))
-                == Some(reference)
-        });
-    if !is_board || entry.pickupable {
+        .into_iter()
+        .any(matches_item);
+    let memorial = (31518..=31523)
+        .any(|id| matches_item(&format!("oteryn:item.tibia.i{id}")))
+        .then_some("oteryn:quest.golden_outfits_quest");
+    if (!is_board && memorial.is_none()) || entry.pickupable {
         return None;
     }
     if owner.states.spell_states.lock().await.is_dead(actor)
@@ -141,12 +149,24 @@ pub(super) async fn use_board(
         }) else {
             return Some(UseOutcome::rejected());
         };
-        let Ok(lines) = owner
-            .root
-            .world_board_announcements(owner.character, owner.holder, fence, owner.reset_epoch)
-            .await
-        else {
-            return Some(UseOutcome::rejected());
+        let lines = if let Some(quest) = memorial {
+            let Ok(names) = owner
+                .root
+                .quest_memorial_names(owner.holder, fence, quest.into())
+                .await
+            else {
+                return Some(UseOutcome::rejected());
+            };
+            vec![std::borrow::Cow::Owned(memorial_feedback(&names))]
+        } else {
+            let Ok(lines) = owner
+                .root
+                .world_board_announcements(owner.character, owner.holder, fence, owner.reset_epoch)
+                .await
+            else {
+                return Some(UseOutcome::rejected());
+            };
+            lines
         };
         let runtime = owner.runtime.lock().await;
         if owner.states.spell_states.lock().await.is_dead(actor)
@@ -174,4 +194,33 @@ pub(super) async fn use_board(
         disposition,
         ..UseOutcome::rejected()
     })
+}
+
+fn memorial_feedback(names: &[String]) -> String {
+    if names.is_empty() {
+        return "The Golden Outfit memorial has no inscriptions yet.".into();
+    }
+    let mut line = format!(
+        "Golden Outfit commissioners: {}",
+        names[..names.len().min(20)].join(", ")
+    );
+    if names.len() > 20 {
+        line.push_str(", and others");
+    }
+    line.push('.');
+    line
+}
+
+#[cfg(test)]
+pub(super) async fn stall_commit<F: std::future::Future>(
+    fault: &'static tokio::task::LocalKey<std::cell::Cell<bool>>,
+    commit: F,
+) -> F::Output {
+    if fault.try_with(|_| ()).is_ok() {
+        let (result, stalled) = crate::durability::with_stalled_commit_response(commit).await;
+        fault.with(|reached| reached.set(stalled));
+        result
+    } else {
+        commit.await
+    }
 }

@@ -30,7 +30,7 @@ use super::project::{
 };
 use super::spell_data::{SpellBook, executable_catalog};
 use crate::content::creature_policy::{CompiledCreaturePolicies, CompiledCreaturePolicy};
-use oteryn_gameplay_domain::domain::condition::{ConditionType, DotElement};
+use oteryn_gameplay_domain::domain::condition::{ConditionType, DotElement, StatusKind};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -791,6 +791,18 @@ impl NativeGameplayState {
     pub fn item_policy(&self, key: &str, revision: &str) -> Option<QualifiedItemPolicy<'_>> {
         qualified_item_policy(self.items.as_ref()?, self.source_digest, key, revision)
     }
+
+    /// Resolve a creature's object appearance to a wire Item definition.
+    pub fn object_look_item_ref(&self, source_id: u32) -> Option<std::num::NonZeroU32> {
+        let index = self.item_index()?;
+        if let Some(policy) = self.item_policy_for_source_id(source_id) {
+            let item = &policy.record().production_definition;
+            return index.definition_ref("Item", &item.production_key, &item.revision_ref);
+        }
+        let key = format!("oteryn:item.tibia.i{source_id}");
+        index.definition_ref("Item", &key, index.revision(&key)?)
+    }
+
     pub fn item_policy_for_source_id(&self, id: u32) -> Option<QualifiedItemPolicy<'_>> {
         let items = self.items.as_ref()?;
         let record = &items.records[*items.by_external_id.get(&id.to_string())?];
@@ -1492,22 +1504,30 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
         {
             return Err(invalid("ITEMHOLD-Q Wiki identity collision"));
         }
-        // S06's Global identity is qualified by the Golden Box proof, independently
-        // of the older Crystal and candidate binding inventories.
-        let golden_box_proof: serde_json::Value = serde_json::from_slice(include_bytes!(
-            "../../../../../tools/content-schema/native-gameplay/s06-golden-box-profile.json"
-        ))
-        .map_err(|_| invalid("S06 Golden Box proof"))?;
-        let golden_box_binding: super::project::ProjectV2SourceIdentityBinding =
-            serde_json::from_value(golden_box_proof["records"][0]["production_binding"].clone())
-                .map_err(|_| invalid("S06 Golden Box binding"))?;
-        if golden_box_binding.external_id != "50063"
-            || golden_box_binding.target.key != "oteryn:item.tibia.i50063"
-            || admitted
-                .insert(golden_box_binding.external_id.clone(), golden_box_binding)
-                .is_some()
-        {
-            return Err(invalid("S06 Golden Box exact identity"));
+        // Each Global Demonosaur Box has a separate Wiki and client appearance proof.
+        for (id, key, proof) in [
+            (
+                "50062",
+                "oteryn:item.tibia.i50062",
+                include_bytes!("../../../../../tools/content-schema/native-gameplay/s06-red-box-profile.json").as_slice(),
+            ),
+            (
+                "50063",
+                "oteryn:item.tibia.i50063",
+                include_bytes!("../../../../../tools/content-schema/native-gameplay/s06-golden-box-profile.json").as_slice(),
+            ),
+        ] {
+            let proof: serde_json::Value = serde_json::from_slice(proof)
+                .map_err(|_| invalid("S06 Demonosaur Box proof"))?;
+            let binding: super::project::ProjectV2SourceIdentityBinding =
+                serde_json::from_value(proof["records"][0]["production_binding"].clone())
+                    .map_err(|_| invalid("S06 Demonosaur Box binding"))?;
+            if binding.external_id != id
+                || binding.target.key != key
+                || admitted.insert(binding.external_id.clone(), binding).is_some()
+            {
+                return Err(invalid("S06 Demonosaur Box exact identity"));
+            }
         }
         let loot_bindings: Vec<super::project::ProjectV2SourceIdentityBinding> =
             serde_json::from_slice(include_bytes!(
@@ -1778,6 +1798,28 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
                 return Err(invalid("native ordinary corpse exact binding conflict"));
             }
             source_reward_items.push(expected);
+        }
+        #[derive(Deserialize)]
+        struct W4CorpseCapture {
+            rootthing_bodies: Vec<W4Corpse>,
+        }
+        #[derive(Deserialize)]
+        struct W4Corpse {
+            record: ItemProfileRecord,
+        }
+        let w4: W4CorpseCapture = serde_json::from_slice(include_bytes!(
+            "../../../../../imports/canary/w4-content.json"
+        ))
+        .map_err(|_| invalid("native W4 Rootthing corpse records"))?;
+        for body in w4.rootthing_bodies {
+            let binding = &body.record.production_binding;
+            if admitted
+                .insert(binding.external_id.clone(), binding.clone())
+                .is_some()
+            {
+                return Err(invalid("native W4 Rootthing corpse binding conflict"));
+            }
+            source_reward_items.push(body.record);
         }
         let legacy_galthen_robes = galthen_loot::legacy_robes()?;
         let item_detail_weights: BTreeMap<String, u32> = serde_json::from_slice(include_bytes!(
@@ -2265,13 +2307,9 @@ fn exact(reference: &ProjectV2DefinitionRef, family: ProjectV2Family) -> Result<
     super::DefinitionRevisionRef::new(&reference.revision)?;
     Ok(())
 }
-fn condition(text: &str) -> Result<Option<ConditionType>, ContentError> {
-    // Source-only families have no accepted speed/DOT analogue. Preserve them in the complete
-    // decoded details rather than inventing a typed immunity for another effect family.
-    if text == "drunk" {
-        return Ok(None);
-    }
-    Ok(Some(match text {
+fn condition(text: &str) -> Result<ConditionType, ContentError> {
+    Ok(match text {
+        "drunk" => ConditionType::Status(StatusKind::Drunk),
         "invisible" | "invisibility" => ConditionType::Invisible,
         "haste" => ConditionType::Haste,
         "paralysis" | "paralyze" => ConditionType::Paralysis,
@@ -2290,7 +2328,7 @@ fn condition(text: &str) -> Result<Option<ConditionType>, ContentError> {
         "attributes" => ConditionType::Attributes,
         "outfit" => ConditionType::Outfit,
         _ => return Err(invalid("native gameplay unsupported condition immunity")),
-    }))
+    })
 }
 // tools/content-schema/encounters/import_boss_levers.py:68-69,135 hashes canonical original records,
 // including explicit nulls. Typed serialization may omit those facts. Keep the
@@ -2432,10 +2470,7 @@ fn creature_policies(
             .condition_immunities
             .iter()
             .map(|c| condition(c))
-            .collect::<Result<Vec<_>, _>>()?
-            .into_iter()
-            .flatten()
-            .collect();
+            .collect::<Result<Vec<_>, _>>()?;
         let (outfit_look_type, object_look_type) = *appearance.get(&record.presentation).ok_or(
             invalid("native gameplay exact creature presentation missing"),
         )?;
@@ -2653,11 +2688,11 @@ pub mod test_support {
 
     mod activation_fixture;
     pub use activation_fixture::{
-        activated_boss_slot_loot_fixture, activated_loop_monster,
-        activated_loop_monster_missing_child, activated_nested_reward_boss_fixture,
-        activated_reward_boss_corpse_capacity_fixture, activated_reward_boss_fixture,
-        activated_with_custom_loot_tables, activated_with_loot_tables, loop_monster_inner_digest,
-        try_activate_input,
+        activated_boss_slot_loot_fixture, activated_corpse_free_rat_fixture,
+        activated_loop_monster, activated_loop_monster_missing_child,
+        activated_nested_reward_boss_fixture, activated_reward_boss_corpse_capacity_fixture,
+        activated_reward_boss_fixture, activated_with_custom_loot_tables,
+        activated_with_loot_tables, loop_monster_inner_digest, try_activate_input,
     };
 }
 
@@ -2989,6 +3024,96 @@ mod tests {
                     ));
                     continue;
                 }
+                if id == 9042 {
+                    // The inventory grant source gives the magical torch the same
+                    // extra-slot claim as the Crystal lamp. This audit still holds its decay.
+                    assert_eq!(row["held"], "absolute_deadline_creation");
+                    let ok_claims = |key: &str| {
+                        native
+                            .equipment_policy(key, "definition-r1")
+                            .map(|policy| {
+                                policy
+                                    .claims()
+                                    .iter()
+                                    .filter_map(|(slot, claim)| {
+                                        claim.as_ref().ok().map(|claim| {
+                                            (
+                                                *slot,
+                                                claim.level,
+                                                claim.slots.clone(),
+                                                claim.groups.is_empty()
+                                                    && claim.vocations.is_empty(),
+                                            )
+                                        })
+                                    })
+                                    .collect::<Vec<_>>()
+                            })
+                            .unwrap_or_default()
+                    };
+                    let torch = ok_claims(&key);
+                    assert_eq!(torch.len(), 1, "{key}");
+                    assert_eq!(torch, ok_claims("oteryn:item.tibia.i16094"), "{key}");
+                    continue;
+                }
+                // The two-handed elemental weapons can be worn; only their charge debit is held.
+                let two_handed_level = match id {
+                    673 | 692 | 792 | 809 => Some(35),
+                    664 | 683 | 783 | 798 => Some(45),
+                    674 | 693 | 793 | 810 => Some(50),
+                    669 | 688 | 788 | 805 => Some(65),
+                    _ => None,
+                };
+                if let Some(level) = two_handed_level {
+                    assert_eq!(row["held"], "weapon_charge_consumption", "{key}");
+                    let equipment = equipment.unwrap_or_else(|| panic!("missing {key}"));
+                    let claims = equipment
+                        .claims()
+                        .iter()
+                        .filter_map(|(slot, claim)| claim.as_ref().ok().map(|claim| (*slot, claim)))
+                        .collect::<Vec<_>>();
+                    let [(slot, claim)] = claims.as_slice() else {
+                        panic!("{key} must have one equipment claim");
+                    };
+                    assert_eq!((*slot, claim.level), (5, level), "{key}");
+                    assert_eq!(claim.slots, [5, 6], "{key}");
+                    assert!(claim.groups.is_empty(), "{key}");
+                    let vocations = if level == 35 {
+                        vec![]
+                    } else {
+                        vec![EquipmentBaseVocation::Knight]
+                    };
+                    assert_eq!(claim.vocations, vocations, "{key}");
+                    continue;
+                }
+                // xdecay admits these held items as Crystal decay stages.
+                let decay_claim = match id {
+                    9446 => Some((2, 0, vec![], false)),
+                    9447 => Some((6, 0, vec![], true)),
+                    11585 => Some((1, 0, vec![], false)),
+                    12731 => Some((5, 40, vec![], false)),
+                    12732 => Some((5, 40, vec![EquipmentBaseVocation::Druid], false)),
+                    12733 => Some((5, 40, vec![EquipmentBaseVocation::Paladin], true)),
+                    12741 => Some((5, 40, vec![EquipmentBaseVocation::Sorcerer], false)),
+                    _ => None,
+                };
+                if let Some((slot, level, vocations, reserves_left_hand_group)) = decay_claim {
+                    let equipment = equipment.unwrap_or_else(|| panic!("missing {key}"));
+                    let mut claims = equipment.claims().iter().filter_map(|(slot, claim)| {
+                        claim.as_ref().ok().map(|claim| (*slot, claim))
+                    });
+                    let (actual_slot, claim) = claims.next().unwrap_or_else(|| panic!("{key}"));
+                    assert!(claims.next().is_none(), "{key}");
+                    assert_eq!((actual_slot, claim.level), (slot, level), "{key}");
+                    assert_eq!(claim.slots, [slot], "{key}");
+                    assert_eq!(claim.vocations, vocations, "{key}");
+                    let groups = if reserves_left_hand_group {
+                        &["oteryn:equipment-group.non_quiver_left_hand"][..]
+                    } else {
+                        &[]
+                    };
+                    assert_eq!(claim.groups, groups, "{key}");
+                    continue;
+                }
                 assert!(
                     equipment.is_none_or(|policy| policy
                         .claims()
@@ -3243,7 +3368,8 @@ mod tests {
             }
         }
         assert_eq!(usable, 150);
-        for (base, active, duration) in [(6299, 6300, 480_000), (9019, 9018, 3_600_000)] {
+        // 6300: client Cyclopedia capture "Total Expire Time" 7 minutes, 30 seconds.
+        for (base, active, duration) in [(6299, 6300, 450_000), (9019, 9018, 3_600_000)] {
             let base_key = format!("oteryn:item.tibia.i{base}");
             let active_key = format!("oteryn:item.tibia.i{active}");
             let carried = &native
@@ -3264,6 +3390,39 @@ mod tests {
             assert!(matches!(&worn.temporal, F::Known(temporal) if
                 temporal.consumption_mode == F::Known(crate::content::ReferenceTemporalMode::AuthoritativeActiveTimeBudget) &&
                 temporal.duration == F::Known(crate::content::ReferenceMilliseconds(duration))));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn library_corpse_profiles_are_materializable_from_the_native_manifest()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/spells.manifest.json");
+        let input = NativeGameplayInput::from_manifest(&path)?;
+        let profiles: ItemProfilesDocument = serde_json::from_slice(
+            &input
+                .item_profiles
+                .ok_or("pinned native Item profiles")?
+                .bytes,
+        )?;
+        for id in [
+            "4191", "4192", "4193", "6023", "12333", "12334", "12335", "12336", "26133", "26134",
+            "26135", "28599", "28600", "28601", "36840", "36841", "36842", "36843",
+        ] {
+            let key = format!("oteryn:item.tibia.i{id}");
+            let mut matching = profiles.records.iter().filter(|row| {
+                row.production_binding.external_id == id
+                    && row.production_definition.production_key == key
+            });
+            let row = matching
+                .next()
+                .ok_or_else(|| format!("missing library corpse profile {id}"))?;
+            assert!(row.admission.materializable, "library corpse profile {id}");
+            assert!(
+                matching.next().is_none(),
+                "duplicate library corpse profile {id}"
+            );
         }
         Ok(())
     }
@@ -3379,6 +3538,12 @@ mod tests {
                     "{key}"
                 );
             }
+            // The Isle of Evil quest binds its plain quest body in place of the source
+            // corpse (isle_of_evil_item_profiles.py CORPSES).
+            let body = crate::content::creature_reward::ISLE_PLAIN_CORPSES
+                .iter()
+                .find(|(owner, _)| *owner == key)
+                .map_or(item.as_str(), |(_, body)| *body);
             match native.reward_table().row(&key) {
                 Ok(row) => {
                     assert_eq!(
@@ -3386,7 +3551,7 @@ mod tests {
                             .as_ref()
                             .ok_or("physical corpse")?
                             .production_key,
-                        item
+                        body
                     );
                 }
                 // A coupled loot table independently refuses unavailable yields
@@ -3629,6 +3794,33 @@ mod tests {
     }
 
     #[test]
+    fn active_item_details_preserve_canonical_elemental_bonds() {
+        use crate::content::{
+            ReferenceItemField::Known, ReferenceModifierElement, ReferenceModifierParameter,
+            ReferenceSkillModifierKind,
+        };
+        let world = test_source(1).unwrap().world_id;
+        let (controller, _) = activated_with_loot_tables(world, None);
+        let generation = controller.active().unwrap();
+        let native = generation.native_gameplay().unwrap();
+        for (id, element) in [
+            (3289, ReferenceModifierElement::Earth),
+            (50166, ReferenceModifierElement::Energy),
+        ] {
+            let key = format!("oteryn:item.tibia.i{id}");
+            let item = native.item_policy(&key, "definition-r1").unwrap();
+            let has_bond = matches!(
+                &item.record().semantics.skill_modifiers,
+                Known(group) if matches!(&group.modifiers, Known(modifiers) if modifiers.iter().any(|modifier| {
+                    modifier.kind == ReferenceSkillModifierKind::ElementalBond &&
+                    modifier.parameter == Known(ReferenceModifierParameter::Element(element))
+                }))
+            );
+            assert!(has_bond, "{key}");
+        }
+    }
+
+    #[test]
     fn creature_source_identity_preserves_nulls_and_rejects_changed_pinned_bytes() {
         let baseline = qualify_native_entry_room(test_source(1).unwrap().world_id).unwrap();
         let mut supplied = input();
@@ -3778,7 +3970,58 @@ mod tests {
             .collect();
         assert_eq!(admitted.len(), 1_196);
         // The Radiant loot custody source qualifies nine additional portable Items outside ITEMCAP.
-        assert_eq!(state.item_profiles().count(), 10_818 + admitted.len() + 9);
+        // The q115 quest ports qualify three more: i11590, i36810 and i36813.
+        // The q115 Thornfire owner publishes its two pond tools (i12722, i12819),
+        // What a Foolish Quest admits three more (i118, i119 and i130), and the
+        // integration 6 quest rewards, draws and world contributions qualify ten more.
+        // Two quest ports add one native profile each: the Sea of Light collector body i9695
+        // (quest_corpse_profiles.py COLLECTOR_BODY) and the Roshamuul bone-pile reward i20055
+        // (roshamuul_journey.py, Crystal actions_bone.lua:9-31). The Isle of Evil quest
+        // qualifies seven more: i9389 and the six boss bodies i9402-i9407 (isle_of_evil_item_profiles.py).
+        // Verified ordinary-creature loot corpses and carried inventory grants add 35 spell-native
+        // profiles, 29 of them portable Items.
+        // The Herald field custody port adds two boss-movement profiles (i6383 and i25051,
+        // boss_movement_item_profiles.py).
+        // Quest inventory grants admit seven more (inventory_grant_sources.py: i9042, i12669,
+        // i12672, i12724, i12784, i28483, i31306) and the Dark Trails key i21124 one more
+        // (qengine_reward_item_profiles.py).
+        // q115 train 2 admits 23 more quest, reward and world profiles: i7872,
+        // i24943-i24947, i25302, i25303, i25780, i25797, i25975-i25977, i26181, i38844,
+        // i39571, i39754, i44525, i44527, i44528, i50062, i54610 and the worn Star Ring
+        // i12670 (timed_item_profiles.py; i21124 is the Dark Trails term above).
+        // Recounted against origin/staging 06e9e18eed, which already holds
+        // i54396-i54399, i54412-i54415 and i54678-i54681 in spell-native-profiles.json.
+        // xdecay adds 201 distinct Items against staging 1ba2acf1cc:
+        // 208 original primary keys minus five already in SRX-1 and two held lamp forms.
+        // W4 adds i48397 and i48402. Cradle adds i2184 alongside the retained i42075.
+        // Seasonal raids add i349 and the four Undead Jester corpse forms i18238-i18241.
+        // The Chyllfroest melting horn adds its output i20355.
+        // Quest callback rewards add six (quest_callback_profiles.py: i3547, i3548, i6113,
+        // i9626, i9627, i12740) and the storm arrows five (storm_arrow_profiles.py:
+        // i53168-i53172).
+        assert_eq!(
+            state.item_profiles().count(),
+            10_818
+                + admitted.len()
+                + 9
+                + 2
+                + 2
+                + 3
+                + 10
+                + 29
+                + 2
+                + 7
+                + 1
+                + 23
+                + 3
+                + 7
+                + 201
+                + 3
+                + 5
+                + 1
+                + 6
+                + 5
+        );
         for key in admitted {
             let policy = state.item_policy(key, "definition-r1").unwrap();
             let record = policy.record();
@@ -4942,6 +5185,9 @@ mod tests {
                     (21401, "defense") => 15, // 2877
                     (22755, "defense") => 29, // 3099
                     (22758, "defense") => 50, // 3102
+                    // Crystal gives its whole 22043-22050 ammunition range attack 20.
+                    (22046, "attack") => 24,
+                    (22050, "attack") => 16,
                     _ => points.parse()?,
                 };
                 assert_eq!(
@@ -4974,8 +5220,10 @@ mod tests {
         assert_eq!(
             abilities.abilities,
             [
+                // Client Cyclopedia capture and TibiaWiki: 22130 is the knight
+                // axe fighting helmet; 22127 carries the magic level.
                 ItemAbility::SkillBoost {
-                    skill: AbilitySkill::MagicLevel,
+                    skill: AbilitySkill::Axe,
                     points: 1
                 },
                 ItemAbility::Protection {
@@ -6431,6 +6679,25 @@ mod tests {
         assert!(empty.loot_table.entries.is_empty());
     }
     #[test]
+    fn object_look_uses_the_pinned_item_without_a_gameplay_policy() {
+        let world = test_source(1).unwrap().world_id;
+        let baseline = qualify_native_entry_room(world).unwrap();
+        let keys = br#"{"schema":"OTERYN_NATIVE_ITEM_KEYS/v1","records":[["oteryn:item.tibia.i24227","definition-r1"]]}"#;
+        let compiled = compile_native_gameplay(baseline.compiled(), &v7_input(Some(keys))).unwrap();
+        let state = decode(&compiled.server_artifact).unwrap().state;
+
+        // Animated Sword's Crystal presentation uses lookTypeEx 24227. The
+        // exact Item is pinned even when it has no spell-use policy.
+        assert!(state.item_policy_for_source_id(24227).is_none());
+        assert_eq!(
+            state.object_look_item_ref(24227).map(|item| item.get()),
+            Some(1)
+        );
+        assert_eq!(state.object_look_item_ref(0), None);
+        assert_eq!(state.object_look_item_ref(24228), None);
+    }
+
+    #[test]
     fn item_key_set_section_is_pinned_digest_bound_and_absent_or_empty_offers_no_index() {
         let world = test_source(1).unwrap().world_id;
         let baseline = qualify_native_entry_room(world).unwrap();
@@ -7240,6 +7507,34 @@ mod equipment_projection_tests {
         ReferenceBaseVocation, ReferenceEquipmentPattern, ReferenceEquipmentSlot,
         ReferenceItemEquipment, ReferenceItemField, ReferenceItemSemantics,
     };
+
+    #[test]
+    fn shipped_crystal_armor_and_necklace_project_slot_requirements() {
+        use oteryn_gameplay_domain::domain::equipment_policy_abi::EquipmentBaseVocation::{
+            Knight, Paladin,
+        };
+        let profiles = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../content/items/definitions/spell-native-profiles.json");
+        let document: ItemProfilesDocument =
+            serde_json::from_slice(&std::fs::read(profiles).expect("native item profiles"))
+                .expect("native item profile JSON");
+        for (key, slot, vocations) in [
+            ("oteryn:item.tibia.i10385", 1, &[Knight, Paladin][..]),
+            ("oteryn:item.tibia.i10387", 3, &[][..]),
+            ("oteryn:item.tibia.i10412", 7, &[][..]),
+        ] {
+            let record = document
+                .records
+                .iter()
+                .find(|record| record.production_definition.production_key == key)
+                .expect("active equipped item");
+            let claims = projected_equipment_claims(&record.semantics, slot, true).expect(key);
+            assert_eq!(claims.slots, vec![slot], "{key}");
+            assert_eq!(claims.level, 0, "{key}");
+            assert_eq!(claims.vocations, vocations, "{key}");
+        }
+    }
+
     #[test]
     fn crystal_equipment_slice_4_loads_inventory_and_combat_policies()
     -> Result<(), Box<dyn std::error::Error>> {
@@ -7255,7 +7550,7 @@ mod equipment_projection_tests {
         use crate::content::item_abilities::{AbilitySkill, ItemAbility, item_ability_profile};
         use crate::content::{
             ReferenceItemField as Field, ReferenceRationalPercent, ReferenceResistanceKind,
-            ReferenceSignedPoints, qualify_native_entry_room,
+            qualify_native_entry_room,
         };
         use oteryn_gameplay_domain::domain::equipment_policy_abi::{
             EquipmentBaseVocation, EquipmentPolicyLookup,
@@ -7275,55 +7570,49 @@ mod equipment_projection_tests {
         let room = qualify_native_entry_room(world)?;
         let artifact = compile_native_gameplay(room.compiled(), &input)?;
         let content = decode(&artifact.server_artifact)?.state;
-        let packet: Packet = serde_json::from_str(include_str!(concat!(
+        let mut packet: serde_json::Value = serde_json::from_str(include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../tools/content-schema/native-gameplay/crystal-equipment-slice-4.json"
         )))?;
+        // Current Global client values supersede the older Crystal ones.
+        let global: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../tools/content-schema/native-gameplay/crystal-equipment-slice-4-global.json"
+        )))?;
+        for row in global["values"].as_array().ok_or("Global values")? {
+            let pointer = row["pointer"].as_str().ok_or("Global pointer")?;
+            let field = packet["records"]
+                .as_array_mut()
+                .ok_or("Crystal records")?
+                .iter_mut()
+                .find(|record| record["production_binding"]["external_id"] == row["id"])
+                .and_then(|record| record.pointer_mut(pointer))
+                .ok_or_else(|| format!("missing {} {pointer}", row["id"]))?;
+            assert_ne!(*field, row["value"], "{} {pointer}", row["id"]);
+            *field = row["value"].clone();
+        }
+        let packet: Packet = serde_json::from_value(packet)?;
         assert_eq!(packet.records.len(), 177);
         assert_eq!(packet.held_ranged.len(), 4);
-        for mut expected in packet.records {
+        for expected in packet.records {
             let key = &expected.production_definition.production_key;
             let revision = &expected.production_definition.revision_ref;
             if packet
                 .held_ranged
                 .contains(&expected.production_binding.external_id.parse()?)
             {
-                assert!(
-                    content.item_policy(key, revision).is_none(),
-                    "{key} requires area shots"
-                );
+                // Not admitted from this slice: storm_arrow_profiles.py admits the area
+                // arrows, whose area and element the shot owner settles (train T15).
+                let details = content
+                    .item_policy(key, revision)
+                    .ok_or_else(|| format!("missing storm arrow policy {key}"))?;
+                assert!(details.record().authoring.ranged.is_some(), "{key}");
                 continue;
             }
             let details = content
                 .item_policy(key, revision)
                 .ok_or_else(|| format!("missing Crystal item policy {key}"))?;
             let actual = details.record();
-            // Global lists a single defense value for these three weapons.
-            if matches!(
-                expected.production_binding.external_id.as_str(),
-                "49524" | "49526" | "49530"
-            ) {
-                let Field::Known(weapon) = &mut expected.semantics.weapon else {
-                    return Err("expected Crystal weapon defense".into());
-                };
-                weapon.extra_defense = Field::Known(ReferenceSignedPoints(0));
-            }
-            // Global Cyclopedia base defence supersedes the older Crystal values.
-            // Line numbers refer to docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl.
-            let global_defence = match expected.production_binding.external_id.as_str() {
-                "40594" => Some(32), // 4753
-                "52355" => Some(34), // 6121
-                "52356" => Some(34), // 6122
-                "52357" => Some(52), // 6123
-                "52649" => Some(54), // 6137
-                _ => None,
-            };
-            if let Some(defence) = global_defence {
-                let Field::Known(weapon) = &mut expected.semantics.weapon else {
-                    return Err(format!("expected Crystal weapon defense for {key}").into());
-                };
-                weapon.defense = Field::Known(ReferenceSignedPoints(defence));
-            }
             assert_eq!(actual.admission, expected.admission, "{key}");
             assert_eq!(
                 actual.semantics.physical, expected.semantics.physical,
@@ -7446,8 +7735,78 @@ mod equipment_projection_tests {
             );
         }
 
-        assert!(content.item_policy_for_source_id(50192).is_none());
+        // xdecay admits the enchanted werewolf helmet as a Crystal decay stage.
+        let helmet = content
+            .item_policy_for_source_id(50192)
+            .ok_or("xdecay helmet")?;
+        let Field::Known(temporal) = &helmet.record().semantics.temporal else {
+            return Err("missing xdecay helmet deadline".into());
+        };
+        assert_eq!(
+            temporal.consumption_mode,
+            Field::Known(crate::content::ReferenceTemporalMode::DurableAbsoluteDeadline),
+        );
+        assert_eq!(
+            temporal.duration,
+            Field::Known(crate::content::ReferenceMilliseconds(3_600_000))
+        );
+        assert!(matches!(&temporal.decay_target, Field::Known(target)
+            if target.key == "oteryn:item.tibia.i22114" && target.revision == "definition-r1"));
         Ok(())
+    }
+
+    #[test]
+    fn shipped_crystal_two_handed_weapons_project_claims_with_shield_reserved() {
+        use oteryn_gameplay_domain::domain::equipment_policy_abi::EquipmentBaseVocation::{
+            Knight, Paladin,
+        };
+        let profiles = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../content/items/definitions/spell-native-profiles.json");
+        let document: ItemProfilesDocument =
+            serde_json::from_slice(&std::fs::read(profiles).expect("native item profiles"))
+                .expect("native item profile JSON");
+        for (id, level, vocation) in [
+            (3342, 65, Knight),
+            (7402, 45, Knight),
+            (34083, 400, Knight),
+            (34085, 400, Knight),
+            (34087, 400, Knight),
+            (34088, 400, Paladin),
+            (34089, 400, Paladin),
+            (43870, 600, Knight),
+            (43871, 600, Knight),
+            (43872, 600, Knight),
+            (43873, 600, Knight),
+            (43874, 600, Knight),
+            (43875, 600, Knight),
+            (43877, 600, Paladin),
+            (43878, 600, Paladin),
+            (43879, 600, Paladin),
+            (43880, 600, Paladin),
+        ] {
+            let key = format!("oteryn:item.tibia.i{id}");
+            let record = document
+                .records
+                .iter()
+                .find(|record| record.production_definition.production_key == key)
+                .expect("active equipped item");
+            let claims = projected_equipment_claims(&record.semantics, 5, true).expect(&key);
+            if vocation == Paladin {
+                // Two-handed bows leave the left hand to a quiver only (Crystal
+                // player.cpp quiver check), so they claim the non-quiver group.
+                assert_eq!(claims.slots, vec![5], "{key}");
+                assert_eq!(
+                    claims.groups,
+                    vec!["oteryn:equipment-group.non_quiver_left_hand".to_owned()],
+                    "{key}"
+                );
+            } else {
+                assert_eq!(claims.slots, vec![5, 6], "{key}");
+                assert!(claims.groups.is_empty(), "{key}");
+            }
+            assert_eq!(claims.level, level, "{key}");
+            assert_eq!(claims.vocations, vec![vocation], "{key}");
+        }
     }
 
     #[test]
@@ -7852,7 +8211,7 @@ mod source_item_closure_tests {
                 }
             }
         }
-        assert_eq!((create, remove), (64, 21));
+        assert_eq!((create, remove), (64, 26));
         Ok(())
     }
     #[test]
@@ -7938,11 +8297,12 @@ pub struct CallbackNativePolicyFixture {
 }
 #[cfg(any(test, feature = "test-support"))]
 impl CallbackNativePolicyFixture {
-    pub fn source_digest(&self) -> [u8; 32] {
-        self.policies.source_digest()
-    }
     pub fn policies(&self) -> &CompiledCreaturePolicies {
         &self.policies
+    }
+
+    pub fn source_digest(&self) -> [u8; 32] {
+        self.policies.source_digest()
     }
     pub fn catalog_digest(&self) -> [u8; 32] {
         self.catalog_digest

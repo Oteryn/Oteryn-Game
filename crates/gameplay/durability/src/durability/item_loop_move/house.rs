@@ -203,10 +203,12 @@ pub(super) async fn prepare<C: ItemLoopContent>(
         if quantity != 1 {
             return refuse(LoopMoveRefusal::Stale);
         }
-        let capacity = content
+        let Some(capacity) = content
             .loop_facts(&definition)
-            .and_then(|facts| facts.container_capacity)
-            .ok_or(LoopError::Refused(LoopMoveRefusal::NotSupported))?;
+            .and_then(|facts| facts.container_capacity) else {
+            return refuse(LoopMoveRefusal::NotSupported);
+        };
+        let capacity = rotated_drawer_capacity(tx, root, &definition).await?.map_or(capacity, u32::from);
         if capacity > context.capacity_limit() {
             return refuse(LoopMoveRefusal::NotSupported);
         }
@@ -297,8 +299,42 @@ impl DurabilityRoot {
         slot: Option<u32>,
         binding: Option<HouseMoveBinding<'_>>,
     ) -> crate::durability::CheckoutResult<Result<LoopMoveReceipt, LoopMoveRefusal>> {
+        self.commit_house_item_loop_drag_at(
+            permit,
+            recovery,
+            node,
+            context,
+            command,
+            content,
+            request,
+            house_capacity_v2,
+            slot,
+            binding,
+            None,
+        )
+        .await
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "binds the named-House destination and exact equipped source"
+    )]
+    pub async fn commit_house_item_loop_drag_at<C: ItemLoopContent>(
+        &self,
+        permit: &SpellLanePermit,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        context: &HouseActionContext,
+        command: CommandRef,
+        content: &C,
+        request: LoopMoveRequest,
+        house_capacity_v2: bool,
+        slot: Option<u32>,
+        binding: Option<HouseMoveBinding<'_>>,
+        equipped_slot: Option<u8>,
+    ) -> crate::durability::CheckoutResult<Result<LoopMoveReceipt, LoopMoveRefusal>> {
         crate::durability::CheckoutResult::classify(
-            self.commit_loop_with_depot(
+            self.commit_loop_with_source(
                 Some(permit),
                 recovery,
                 node,
@@ -316,6 +352,7 @@ impl DurabilityRoot {
                 &[],
                 None,
                 None,
+                equipped_slot,
             )
             .await,
         )
@@ -343,7 +380,8 @@ impl DurabilityRoot {
         let node = node.clone();
         let context = context.clone();
         let wire = key.payload.to_vec();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx =
@@ -407,7 +445,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let context = context.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
             let read: LoopResult<Option<LoopContainer>> = async {
                 assert_recovery_fence(&mut tx,&record).await?;
@@ -422,8 +460,9 @@ impl DurabilityRoot {
                     .bind(container.as_slice()).fetch_optional(&mut *tx).await?;
                 let entries = load_nested_entries_with_limit(&mut tx,container,capacity_limit).await?;
                 let fluids = super::super::item_transfer::load_fluids(&mut tx,&entries).await?;
+                let capacity_override = rotated_drawer_capacity(&mut tx,container,&definition).await?;
                 Ok(Some(LoopContainer { container: InventoryItem {item_instance_id:container,definition,quantity},
-                    parent: parent.as_deref().map(uuid_text).transpose()?,entries,fluids }))
+                    parent: parent.as_deref().map(uuid_text).transpose()?,entries,fluids,capacity_override }))
             }.await;
             let result = match read {
                 Ok(value) => value,

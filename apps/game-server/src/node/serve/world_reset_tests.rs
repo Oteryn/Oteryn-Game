@@ -1,6 +1,22 @@
 use super::*;
 
 #[test]
+fn gameplay_owner_failure_retains_its_serve_error() -> Result<(), Box<dyn std::error::Error>> {
+    let error = classify_exit(
+        &ResetWatch::default(),
+        Some(crate::gameplay_transport::GameplayServeError::OwnerUnavailable),
+    )
+    .err()
+    .ok_or("a failed gameplay owner must restart")?;
+    assert!(matches!(
+        error,
+        BootError::GameplayServe(crate::gameplay_transport::GameplayServeError::OwnerUnavailable)
+    ));
+    assert!(error.to_string().contains("gameplay owner unavailable"));
+    Ok(())
+}
+
+#[test]
 fn reset_drain_exit_is_retryable_and_retains_the_observed_reset()
 -> Result<(), Box<dyn std::error::Error>> {
     let state = ResetWatch::default();
@@ -10,7 +26,9 @@ fn reset_drain_exit_is_retryable_and_retains_the_observed_reset()
             &state,
             Some(crate::gameplay_transport::GameplayServeError::InvalidLimits)
         ),
-        Err(BootError::Serve)
+        Err(BootError::GameplayServe(
+            crate::gameplay_transport::GameplayServeError::InvalidLimits
+        ))
     ));
     state.requested.store(true, Ordering::Release);
     let error = classify_exit(&state, None)
@@ -256,7 +274,7 @@ fn highscore_epoch_upgrade_replaces_unproven_cut_and_retains_history()
                 let previous = first.snapshots.iter().find(|s| s.category == 1).ok_or("missing experience snapshot")?.snapshot_id;
                 let mut legacy = h.pool.begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ").await?;
                 let _: String = sqlx::query_scalar("SELECT pg_current_snapshot()::text").fetch_one(&mut *legacy).await?;
-                h.pool.execute("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) SELECT world_id,1,sha256('epoch'::bytea),'map-1',sha256('server'::bytea),sha256('client'::bytea),sha256('frame'::bytea),'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char((statement_timestamp() AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM') FROM game_character_roots; INSERT INTO game_world_reset_active SELECT world_id,reset_epoch FROM game_world_reset_epochs").await?;
+                h.pool.execute("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) SELECT world_id,1,sha256('epoch'::bytea),'map-1',sha256('server'::bytea),sha256('client'::bytea),sha256('frame'::bytea),'TIBIA_SERVER_SAVE_BERLIN_06',1,statement_timestamp(),to_char(game_server_save_day(statement_timestamp()),'YYYY-MM') FROM game_character_roots; INSERT INTO game_world_reset_active SELECT world_id,reset_epoch FROM game_world_reset_epochs").await?;
                 let visible_epochs: i64 = sqlx::query_scalar("SELECT count(*) FROM game_world_reset_active").fetch_one(&mut *legacy).await?;
                 assert_eq!(visible_epochs, 0, "the legacy read snapshot predates activation");
                 let stale = publish_in_transaction(&mut legacy, world, &catalogues).await.map_err(debug)?;

@@ -29,6 +29,10 @@ const REQUIRED: &[&str] = &[
     "special-food",
 ];
 
+// Tibia Fandom, Health Potion: npcprice = 50. The row buys two from a regular seller.
+const HEALTH_POTION_PRICE: u64 = 50;
+const POTION_PURCHASE_QUANTITY: u32 = 2;
+
 struct Row {
     passed: BTreeSet<&'static str>,
     started: std::time::Instant,
@@ -162,7 +166,16 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let missing = provisioning::item_reference(&index, 268)?;
     let mut client = connect_world(clients, 0xb4).await?;
     let purchase_meat = acquire(&mut client, world, 3577, 2).await?;
-    let purchase_potion = acquire(&mut client, world, 266, 2).await?;
+    full_e2ef7::earn_gold(
+        &mut client,
+        world,
+        HEALTH_POTION_PRICE * u64::from(POTION_PURCHASE_QUANTITY),
+    ).await?;
+    let potion_before = quantity(&client, potion)?;
+    let purchase_potion = acquire(&mut client, world, 266, POTION_PURCHASE_QUANTITY).await?;
+    if quantity(&client, potion)? != potion_before + u64::from(POTION_PURCHASE_QUANTITY) {
+        return Err("buy item=266 did not credit exactly two health potions".into());
+    }
     row.pass("npc-purchase", format!("meat_sequence={purchase_meat} potion_sequence={purchase_potion}"));
     let (food_reply, _) = use_one(&mut client, meat).await?;
     if food_reply != UseDisposition::Committed { return Err(format!("food USE reply={food_reply:?}").into()); }
@@ -190,7 +203,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let payload = oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent).map_err(|error| format!("variant encoder: {error:?}"))?;
     let before_missing = quantities(&client)?;
     let reply = client.session_mut().world_context_use(&payload).await?;
-    let disposition = oteryn_protocol_oteryn::world_object::decode_use_result(&reply.payload).map_err(|error| format!("variant reply decode status={:?}: {error:?}", reply.status))?;
+    let disposition = crate::qualification::decode_use_reply(&reply.payload).map_err(|error| format!("variant reply decode status={:?}: {error:?}", reply.status))?;
     if disposition != UseDisposition::NothingToUse || quantities(&client)? != before_missing { return Err(format!("missing variant USE status={:?} reply={disposition:?}", reply.status).into()); }
     row.pass("missing-variant-refusal", format!("status={:?} reply={disposition:?} no-delta", reply.status));
     let refill = refill_keg(&mut client, world, flask, potion).await;
@@ -207,7 +220,9 @@ async fn refill_keg(
     flask: std::num::NonZeroU32,
     potion: std::num::NonZeroU32,
 ) -> TestResult {
-    use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseIntent, UseTarget, decode_use_result, encode_item_use_intent};
+    use oteryn_protocol_oteryn::world_object::{
+        MapUseTarget, UseIntent, UseTarget, encode_item_use_intent,
+    };
 
     let keg_id = 25903;
     acquire(client, world, keg_id, 1).await.map_err(|error| {
@@ -230,7 +245,8 @@ async fn refill_keg(
     let payload = encode_item_use_intent(&intent).map_err(|error| format!("keg-use encode: {error:?}"))?;
     client.take_events();
     let reply = client.session_mut().world_context_use(&payload).await?;
-    let disposition = decode_use_result(&reply.payload).map_err(|error| format!("keg-use decode: {error:?}"))?;
+    let disposition = crate::qualification::decode_use_reply(&reply.payload)
+        .map_err(|error| format!("keg-use decode: {error:?}"))?;
     if reply.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
         return Err(format!("keg-use status={:?} disposition={disposition:?}", reply.status).into());
     }

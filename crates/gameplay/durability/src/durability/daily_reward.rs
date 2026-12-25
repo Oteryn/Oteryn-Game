@@ -21,8 +21,35 @@ pub(super) async fn load_state(
     character: &[u8; 16],
     world: &[u8; 16],
 ) -> Result<DailyRewardState, DurabilityError> {
-    let row = sqlx::query("SELECT lane_day, streak, last_claim_epoch::text FROM public.game_character_daily_rewards WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid FOR UPDATE")
-        .bind(character.as_slice()).bind(world.as_slice()).fetch_optional(&mut **tx).await?;
+    state(tx, character, world, true).await
+}
+
+/// The same row without its lock, for a read that decides no write.
+pub(super) async fn observe_state(
+    tx: &mut Transaction<'_, Postgres>,
+    character: &[u8; 16],
+    world: &[u8; 16],
+) -> Result<DailyRewardState, DurabilityError> {
+    state(tx, character, world, false).await
+}
+
+async fn state(
+    tx: &mut Transaction<'_, Postgres>,
+    character: &[u8; 16],
+    world: &[u8; 16],
+    lock: bool,
+) -> Result<DailyRewardState, DurabilityError> {
+    let sql = "SELECT lane_day, streak, last_claim_epoch::text FROM public.game_character_daily_rewards WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid FOR UPDATE";
+    let sql = if lock {
+        sql
+    } else {
+        sql.trim_end_matches(" FOR UPDATE")
+    };
+    let row = sqlx::query(sql)
+        .bind(character.as_slice())
+        .bind(world.as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
     let Some(row) = row else {
         return Ok(DailyRewardState::default());
     };

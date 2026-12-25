@@ -35,6 +35,8 @@ mod capacity_case;
 mod cosmetic_cases;
 #[path = "task_board/new_balance_case.rs"]
 mod currency_case;
+#[path = "task_board/delivery_publication.rs"]
+mod delivery_publication;
 #[path = "task_board/depot_case.rs"]
 mod depot_case;
 #[path = "task_board/elite_case.rs"]
@@ -51,6 +53,8 @@ mod rollback_cases;
 mod scenarios;
 #[path = "task_board/token_case.rs"]
 mod token_case;
+#[path = "task_board/training_holder.rs"]
+mod training_holder;
 use rollback_cases::{RollbackFault, assert_rollback_refusal};
 use scenarios::*;
 
@@ -120,6 +124,19 @@ async fn serve_attempt_kind(
     payloads: &[Vec<u8>],
     kind: u32,
 ) -> TestResult<(ConnectionEnd, CommandReplies)> {
+    serve_exchange(owner, admitted, first, payloads, kind, false).await
+}
+
+/// A closed client side ends the connection before a parked command gets its turn, so
+/// `await_replies` keeps that side open until every command has its result.
+async fn serve_exchange(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    first: u64,
+    payloads: &[Vec<u8>],
+    kind: u32,
+    await_replies: bool,
+) -> TestResult<(ConnectionEnd, CommandReplies)> {
     let mut input = Vec::new();
     for (command_id, payload) in (first..).zip(payloads) {
         let bytes = oteryn_protocol_oteryn::encode_client_command(
@@ -136,10 +153,27 @@ async fn serve_attempt_kind(
     }
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     client.write_all(&input).await?;
-    client.shutdown().await?;
-    let end = serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS).await;
-    drop(server);
     let mut output = Vec::new();
+    let end = if await_replies {
+        let current = *admitted;
+        let serving =
+            async move { serve_admitted(&mut server, current, owner, IDLE_LIVENESS).await };
+        let reading = async {
+            while command_replies(&output)?.len() < payloads.len()
+                && client.read_buf(&mut output).await? > 0
+            {}
+            client.shutdown().await?;
+            TestResult::Ok(())
+        };
+        let (end, read) = tokio::join!(Box::pin(serving), reading);
+        read?;
+        end
+    } else {
+        client.shutdown().await?;
+        let end = serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS).await;
+        drop(server);
+        end
+    };
     client.read_to_end(&mut output).await?;
     if let ConnectionEnd::AdmittedThenDisconnected(current)
     | ConnectionEnd::AdmittedThenClosed(current, _) = &end
@@ -151,12 +185,19 @@ async fn serve_attempt_kind(
         );
         *admitted = *current;
     }
+    Ok((end, command_replies(&output)?))
+}
+
+/// The command results of every complete frame in `output`.
+fn command_replies(output: &[u8]) -> TestResult<CommandReplies> {
     let mut cursor = 0;
     let mut values = Vec::new();
-    while cursor < output.len() {
-        let length = u32::from_be_bytes(output[cursor..cursor + 4].try_into()?) as usize;
-        let envelope =
-            decode_wire_envelope(&output[cursor + 4..cursor + 4 + length]).map_err(debug)?;
+    while let Some(prefix) = output.get(cursor..cursor + 4) {
+        let length = u32::from_be_bytes(prefix.try_into()?) as usize;
+        let Some(frame) = output.get(cursor + 4..cursor + 4 + length) else {
+            break;
+        };
+        let envelope = decode_wire_envelope(frame).map_err(debug)?;
         cursor += length + 4;
         if envelope.message_type() == MessageType::CommandResult {
             let value =
@@ -164,7 +205,7 @@ async fn serve_attempt_kind(
             values.push((value.command_id, value.status, value.payload.to_vec()));
         }
     }
-    Ok((end, values))
+    Ok(values)
 }
 
 async fn task_board_lost_ack(
@@ -467,6 +508,26 @@ async fn board(
     wire::decode_task_board_reply(&values[0].2).map_err(debug)
 }
 
+/// The legacy query of a client that waits for a busy holder.
+async fn parked_board(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult<wire::TaskBoardReply> {
+    let first = admitted.continuity.next_command_id;
+    let (end, values) = serve_exchange(
+        owner,
+        admitted,
+        first,
+        &[request(0, 0)],
+        wire::COMMAND_TYPE_TASK_BOARD,
+        true,
+    )
+    .await?;
+    assert_eq!(values.len(), 1, "{end:?}; {values:?}");
+    assert_eq!(values[0].1, CommandStatus::Accepted, "{values:?}");
+    wire::decode_task_board_reply(&values[0].2).map_err(debug)
+}
+
 async fn experience(harness: &Harness) -> TestResult<i64> {
     Ok(
         sqlx::query_scalar("SELECT total_experience FROM game_character_progression_state")
@@ -535,8 +596,21 @@ fn task_board_production_mount_offers_purchase_and_unlock() -> TestResult {
 #[derive(Clone, Copy)]
 enum BoardUpdateCase {
     CanonicalDelivery,
+    TrainingHolderBusy,
     DailyBounty,
+    DeliveryPublication,
     ReadFailure(read_failures::Fault),
+}
+
+fn delivery_publication_scenario() -> TestResult {
+    scenario_with_bootstrap(
+        None,
+        false,
+        BootstrapCase::Standard,
+        Some(BoardUpdateCase::DeliveryPublication),
+        false,
+        None,
+    )
 }
 
 #[test]
@@ -549,7 +623,13 @@ fn task_board_canonical_delivery_uses_active_catalogue_in_dispatch() -> TestResu
 
 #[test]
 fn task_board_daily_bounty_claim_is_fenced_replayable_and_once_per_reset_in_dispatch() -> TestResult {
-    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else { return Ok(()) };
+    match std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") {
+        Ok(_) => {}
+        Err(std::env::VarError::NotPresent) => return Ok(()),
+        Err(std::env::VarError::NotUnicode(_)) => {
+            return Err("OTERYN_TEST_POSTGRES_ADMIN_URL is not valid Unicode".into());
+        }
+    }
     super::kill_reward_e2e_fixtures::scenario_thread::run("task-board-daily-bounty", || {
         scenario_with_bootstrap(None, false, BootstrapCase::Standard, Some(BoardUpdateCase::DailyBounty), false, None)
     })
@@ -585,6 +665,11 @@ enum BootstrapCase {
 }
 
 #[allow(clippy::too_many_lines)]
+fn training_holder_contention_scenario() -> TestResult {
+    scenario_with_bootstrap(None, false, BootstrapCase::Standard,
+        Some(BoardUpdateCase::TrainingHolderBusy), false, None)
+}
+
 fn scenario_with_bootstrap(
     fault: Option<RollbackFault>,
     elite_case_enabled: bool,
@@ -597,6 +682,8 @@ fn scenario_with_bootstrap(
         let tag = match update_case {
             Some(BoardUpdateCase::CanonicalDelivery) => "task_board_canonical_delivery",
             Some(BoardUpdateCase::DailyBounty) => "task_board_daily_bounty",
+            Some(BoardUpdateCase::TrainingHolderBusy) => "p04_training_holder_busy",
+            Some(BoardUpdateCase::DeliveryPublication) => "task_board_delivery_publication",
             Some(BoardUpdateCase::ReadFailure(fault)) => fault.tag(),
             None => fault.map_or("task_board_e2e", RollbackFault::tag),
         };
@@ -962,8 +1049,21 @@ fn scenario_with_bootstrap(
                     assert!(started.weekly.started);
                     canonical_delivery_refs_use_active_catalogue(&owner, &mut admitted, &started).await?;
                 }
+                BoardUpdateCase::TrainingHolderBusy => {
+                    training_holder::exercise(&owner, &harness, (actor, session), (rat, rat_actor)).await?;
+                }
                 BoardUpdateCase::DailyBounty => {
                     daily_bounty_token_dispatch_claims_once_per_reset(&owner, &harness, &mut admitted).await?;
+                }
+                BoardUpdateCase::DeliveryPublication => {
+                    progression_case::fixture_admitted_level(&owner, &harness, 8).await?;
+                    assert_eq!(full_board(&owner, &mut admitted, 5, 0, "").await?.refusal, 0);
+                    let result = delivery_publication::exercise(&owner, &harness, admitted).await;
+                    drop(owner);
+                    drop(authority);
+                    drop(seal);
+                    harness.cleanup().await?;
+                    return result;
                 }
                 BoardUpdateCase::ReadFailure(fault) => {
                     let result = read_failures::check(&owner, &harness, &mut admitted, fault).await;
@@ -1008,7 +1108,26 @@ fn scenario_with_bootstrap(
             return harness.cleanup().await;
         }
 
-        let legacy = board(&owner, &mut admitted, 0, 0).await?;
+        let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
+        let legacy = {
+            // The connection parks the busy query itself and registers its holder ticket.
+            let (registered, mut queued) = tokio::sync::mpsc::unbounded_channel();
+            let mut query = std::pin::pin!(crate::gameplay_transport::ROPE_HOLDER_REGISTRATIONS.scope(
+                registered,
+                parked_board(&owner, &mut admitted),
+            ));
+            tokio::select! {
+                result = query.as_mut() => {
+                    return Err(format!("legacy query finished before holder return: {result:?}").into());
+                }
+                wait = tokio::time::timeout(
+                    crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+                    queued.recv(),
+                ) => assert!(wait?.is_some(), "the parked query registers its holder ticket"),
+            }
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            query.await?
+        };
         assert!(!legacy.refused);
         assert!(
             legacy.tasks.is_empty(),
@@ -1473,11 +1592,9 @@ fn scenario_with_bootstrap(
         println!(
             "<TASK_BOARD> POSTGRES_CASE_COMPLETED: second_start_preserves_progress_and_accrued_rewards"
         );
-        let mint_fault = fault.filter(|fault| {
-            matches!(fault, RollbackFault::TalismanMint | RollbackFault::TalismanTimeout | RollbackFault::TalismanSerialization)
-        });
-        item_shop_and_talisman_cases(&owner, &harness, &mut admitted, mint_fault).await?;
-        if mint_fault.is_some() {
+        item_shop_and_talisman_cases(&owner, &harness, &mut admitted).await?;
+        if fault == Some(RollbackFault::TalismanUpgrade) {
+            rollback_cases::talisman_upgrade_rollback(&owner, &harness, &mut admitted).await?;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -1633,15 +1750,16 @@ fn scenario_with_bootstrap(
             let replay = serve_from(&owner, &mut admitted, upgrade_id, &[request(3, path)]).await?;
             assert_eq!(replay[0].1, CommandStatus::DuplicateReplay);
         }
-        let upgraded = board(&owner, &mut admitted, 3, 1).await?;
-        assert!(!upgraded.refused);
+        let upgraded = full_board(&owner, &mut admitted, 18, 0, "").await?;
+        assert_eq!(upgraded.refusal, 0);
         assert_eq!(upgraded.bounty_points, 0);
-        assert_eq!(upgraded.talisman_levels, [2, 1, 1, 1]);
-        assert_eq!(upgraded.talisman_next_costs, [29, 17, 17, 17]);
+        assert_eq!(upgraded.points, settled_points);
+        assert_eq!(upgraded.talisman.map(|path| path.level), [2, 1, 1, 1]);
+        assert_eq!(upgraded.talisman.map(|path| path.next_cost), [29, 17, 17, 17]);
         assert!(board(&owner, &mut admitted, 3, 1).await?.refused);
         owner.refresh_quest_session(session, false).await;
         let reloaded = board(&owner, &mut admitted, 0, 0).await?;
-        assert_eq!(reloaded.talisman_levels, upgraded.talisman_levels);
+        assert_eq!(reloaded.talisman_levels, [2, 1, 1, 1]);
         assert_eq!(reloaded.bounty_points, 0);
         assert_eq!(reloaded.points, settled_points as i64);
 

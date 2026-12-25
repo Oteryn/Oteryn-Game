@@ -1,0 +1,137 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "key": "blue-djinns",
+      "source_track": "canary:quest-progress/quest/u8_5/killing_in_the_name_of/blue_djinn_task",
+      "phase": "oteryn:quest-progress/hunting-tasks/blue-djinns/phase",
+      "count": "oteryn:quest-progress/hunting-tasks/blue-djinns/count",
+      "quota": 500,
+      "report_to": "Malor",
+      "creatures": [
+        "oteryn:creature.blue_djinn",
+        "oteryn:creature.marid"
+      ]
+    },
+    {
+      "key": "cyclops",
+      "source_track": "canary:quest-progress/quest/u8_5/killing_in_the_name_of/cyclops_task",
+      "phase": "oteryn:quest-progress/hunting-tasks/cyclops/phase",
+      "count": "oteryn:quest-progress/hunting-tasks/cyclops/count",
+      "quota": 500,
+      "report_to": "Daniel Steelsoul",
+      "creatures": [
+        "oteryn:creature.cyclops",
+        "oteryn:creature.cyclops_drone",
+        "oteryn:creature.cyclops_smith"
+      ]
+    },
+    {
+      "key": "goblins",
+      "source_track": "canary:quest-progress/quest/u8_5/killing_in_the_name_of/goblin_task",
+      "phase": "oteryn:quest-progress/hunting-tasks/goblins/phase",
+      "count": "oteryn:quest-progress/hunting-tasks/goblins/count",
+      "quota": 150,
+      "report_to": "Daniel Steelsoul",
+      "creatures": [
+        "oteryn:creature.goblin",
+        "oteryn:creature.goblin_scavenger",
+        "oteryn:creature.goblin_assassin"
+      ]
+    },
+    {
+      "key": "green-djinns",
+      "source_track": "canary:quest-progress/quest/u8_5/killing_in_the_name_of/green_djinn_task",
+      "phase": "oteryn:quest-progress/hunting-tasks/green-djinns/phase",
+      "count": "oteryn:quest-progress/hunting-tasks/green-djinns/count",
+      "quota": 500,
+      "report_to": "Gabel",
+      "creatures": [
+        "oteryn:creature.green_djinn",
+        "oteryn:creature.efreet"
+      ]
+    },
+    {
+      "key": "minotaurs",
+      "source_track": "canary:quest-progress/quest/u8_5/killing_in_the_name_of/budrik_minos",
+      "phase": "oteryn:quest-progress/hunting-tasks/minotaurs/phase",
+      "count": "oteryn:quest-progress/hunting-tasks/minotaurs/count",
+      "quota": 5000,
+      "report_to": "Budrik",
+      "creatures": [
+        "oteryn:creature.minotaur",
+        "oteryn:creature.minotaur_guard",
+        "oteryn:creature.minotaur_mage",
+        "oteryn:creature.minotaur_archer"
+      ]
+    },
+    {
+      "key": "necromancers",
+      "source_track": "canary:quest-progress/quest/u8_5/killing_in_the_name_of/lugri_necromancers",
+      "phase": "oteryn:quest-progress/hunting-tasks/necromancers/phase",
+      "count": "oteryn:quest-progress/hunting-tasks/necromancers/count",
+      "quota": 4000,
+      "report_to": "Lugri",
+      "creatures": [
+        "oteryn:creature.necromancer",
+        "oteryn:creature.priestess",
+        "oteryn:creature.blood_priest",
+        "oteryn:creature.blood_hand",
+        "oteryn:creature.shadow_pupil"
+      ]
+    },
+    {
+      "key": "necromancers-repeat",
+      "source_track": "canary:quest-progress/quest/u8_5/killing_in_the_name_of/lugri_repeat",
+      "phase": "oteryn:quest-progress/hunting-tasks/necromancers-repeat/phase",
+      "count": "oteryn:quest-progress/hunting-tasks/necromancers-repeat/count",
+      "quota": 1000,
+      "report_to": "Lugri",
+      "creatures": [
+        "oteryn:creature.necromancer",
+        "oteryn:creature.priestess",
+        "oteryn:creature.blood_priest",
+        "oteryn:creature.blood_hand",
+        "oteryn:creature.shadow_pupil"
+      ]
+    },
+    {
+      "key": "pirates",
+      "source_track": "canary:quest-progress/quest/u8_5/killing_in_the_name_of/pirate_task",
+      "phase": "oteryn:quest-progress/hunting-tasks/pirates/phase",
+      "count": "oteryn:quest-progress/hunting-tasks/pirates/count",
+      "quota": 3000,
+      "report_to": "Raymond Striker",
+      "creatures": [
+        "oteryn:creature.pirate_marauder",
+        "oteryn:creature.pirate_cutthroat",
+        "oteryn:creature.pirate_buccaneer",
+        "oteryn:creature.pirate_corsair"
+      ]
+    },
+    {
+      "key": "rotworms",
+      "source_track": "canary:quest-progress/quest/u8_5/killing_in_the_name_of/rotworm_task",
+      "phase": "oteryn:quest-progress/hunting-tasks/rotworms/phase",
+      "count": "oteryn:quest-progress/hunting-tasks/rotworms/count",
+      "quota": 300,
+      "report_to": "Daniel Steelsoul",
+      "creatures": [
+        "oteryn:creature.rotworm",
+        "oteryn:creature.carrion_worm"
+      ]
+    },
+    {
+      "key": "trolls",
+      "source_track": "canary:quest-progress/quest/u8_5/killing_in_the_name_of/troll_task",
+      "phase": "oteryn:quest-progress/hunting-tasks/trolls/phase",
+      "count": "oteryn:quest-progress/hunting-tasks/trolls/count",
+      "quota": 100,
+      "report_to": "Daniel Steelsoul",
+      "creatures": [
+        "oteryn:creature.troll",
+        "oteryn:creature.troll_champion"
+      ]
+    }
+  ]
+}

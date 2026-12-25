@@ -16,6 +16,11 @@ class WikiDescriptions(unittest.TestCase):
         cls.definitions, cls.owners, _, cls.indexed, cls.pages = (
             lane.strict.names.load_inputs(lane.ROOT, cls.proof)
         )
+        # Qualify against the pre-overlay definitions, as the compiler does;
+        # later Item admissions (What a Foolish Quest's i118) change current headers.
+        cls.definitions = lane.strict.pre_overlay_definitions(
+            lane.ROOT, cls.definitions
+        )
 
     def fixture(self):
         s = copy.deepcopy(self.proof["records"][0])

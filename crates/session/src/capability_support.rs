@@ -252,6 +252,8 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::depot::CAPABILITY_CROSS_TOWN_DEPOT_V1,
     npc_service::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1,
     property_services::house_podium::CAPABILITY_HOUSE_PODIUM_PROJECTION_V2,
+    guild_guest::CAPABILITY_CHAT_GUILD_GUEST_V1,
+    guild::activity::CAPABILITY_GUILD_ACTIVITY_V1,
     oteryn_protocol_oteryn::highscores_loyalty::CAPABILITY_HIGHSCORES_LOYALTY_V2,
     property_services::character_info::CAPABILITY_CHARACTER_INFO_REFUSAL_V1,
     vip::CAPABILITY_VIP_UNAVAILABLE_DETAIL_V1,
@@ -285,6 +287,21 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     property_services::guild_war::CAPABILITY_GUILD_WAR_STAKES_V1,
     oteryn_protocol_oteryn::depot_search::CAPABILITY_DEPOT_SEARCH_LOCATIONS_V1,
     oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1,
+    // Party invitation and disband notices on the same delta (754, requires 576).
+    party::CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V2,
+    // Outgoing charm damage names the charm and exact target (755, requires 6 and 10).
+    analyser_transport::CAPABILITY_ANALYSER_CHARM_SOURCE_V1,
+    // Typed title-selection refusal on command 113 (756, requires 97).
+    property_services::character_info::CAPABILITY_TITLE_SELECTION_REFUSAL_V1,
+    // Committed corpse count on the quick-loot result (757, requires 98).
+    oteryn_protocol_oteryn::quick_loot::CAPABILITY_QUICK_LOOT_CORPSE_COUNT_V1,
+    // Perfect-shot marker on ValueText field 7 (758, requires 23).
+    oteryn_protocol_oteryn::presentation::CAPABILITY_PERFECT_SHOT_PRESENTATION_V1,
+    // Guild message of the day text intent (763).
+    guild::CAPABILITY_GUILD_TEXT_V1,
+    oteryn_protocol_oteryn::zones_nologout::CAPABILITY_PARTY_LOOT_NOTICE_V1,
+    // Guild invitation and chat guest actions by character name (801, requires 36, 40 and 656).
+    guild::CAPABILITY_GUILD_BY_NAME_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in
@@ -452,6 +469,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::container_tree::CAPABILITY_INBOX_CONTAINER_V1,
     oteryn_protocol_oteryn::weapon_proficiency_receipt::CAPABILITY_WEAPON_PROFICIENCY_RECEIPT_V1,
     cyclopedia_character::achievements::CAPABILITY_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER_V1,
+    guild::CAPABILITY_GUILD_TEXT_V1,
 ];
 
 pub(super) fn gated_routes() -> impl Iterator<Item = (u32, &'static [u32], &'static [u32])> {
@@ -668,3 +686,13 @@ fn battle_metadata_uses_existing_attack_capability() -> Result<(), &'static str>
 
 #[cfg(test)]
 mod action_bar_cooldown_tests;
+
+#[cfg(test)]
+#[test]
+fn gmotd_is_negotiated_and_gated_as_guild_text() {
+    assert!(CLIENT_SUPPORTED_CAPABILITIES.contains(&guild::CAPABILITY_GUILD_TEXT_V1));
+    assert!(
+        gated_routes().any(|(id, commands, _)| id == guild::CAPABILITY_GUILD_TEXT_V1
+            && commands.contains(&guild::COMMAND_TYPE_GUILD_TEXT_INTENT))
+    );
+}

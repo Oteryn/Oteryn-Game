@@ -2,12 +2,25 @@
 use super::*;
 
 pub fn world() -> BundleWorld {
-    rectangle((0, 0), (127, 127), -7)
+    world_with_protection_zones(&[])
+}
+
+pub fn world_with_protection_zones(protected_tiles: &[(u16, u16)]) -> BundleWorld {
+    rectangle_with_protection_zones((0, 0), (127, 127), -7, protected_tiles)
 }
 
 /// The same real bundle fixture at donor coordinates. Every authored test tile
 /// has ground and no house/PZ/collision; production geometry is never replaced.
 pub fn rectangle(from: (u16, u16), to: (u16, u16), native_floor: i8) -> BundleWorld {
+    rectangle_with_protection_zones(from, to, native_floor, &[])
+}
+
+fn rectangle_with_protection_zones(
+    from: (u16, u16),
+    to: (u16, u16),
+    native_floor: i8,
+    protected_tiles: &[(u16, u16)],
+) -> BundleWorld {
     use oteryn_world_bundle::sector::{Attrs, Item, Tile};
     use oteryn_world_bundle::writer::Sector;
     let mut sectors = std::collections::BTreeMap::new();
@@ -19,7 +32,11 @@ pub fn rectangle(from: (u16, u16), to: (u16, u16), native_floor: i8) -> BundleWo
                 .push(Tile {
                     x,
                     y,
-                    flags: 0,
+                    flags: if protected_tiles.contains(&(x, y)) {
+                        PROTECTION_ZONE
+                    } else {
+                        0
+                    },
                     house: 0,
                     zones: vec![],
                     items: vec![Item {

@@ -8,6 +8,7 @@ use serde::Deserialize;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod any_topic_tests;
+pub(in crate::gameplay_transport) mod dice;
 #[cfg(test)]
 mod fixture_offers;
 mod offer_match;
@@ -65,6 +66,8 @@ pub(super) struct Offer {
     #[serde(default)]
     cooldown: Option<OfferCooldown>,
     next_topic: u16,
+    #[serde(default)]
+    weekday: Option<reward_callbacks::RewardWeekday>,
     // A dialogue alias can select the NPC's existing fenced reward callback.
     #[serde(default)]
     transition: Option<String>,
@@ -376,6 +379,30 @@ pub(super) fn needs_quest_clock(
     })
 }
 
+fn cartography_map_admitted(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    runtime: &ChannelRuntimeV1,
+) -> bool {
+    use crate::content::native_gameplay::NativeItemDestination;
+
+    const MAP: &str = "oteryn:item.tibia.i22107";
+    const REVISION: &str = "definition-r1";
+    let generation = admission.active_generation;
+    super::super::item_ref_admission::pinned_index(runtime, generation)
+        .and_then(|index| index.definition_ref("Item", MAP, REVISION))
+        .is_some()
+        && generation
+            .and_then(|active| active.native_gameplay())
+            .and_then(|native| native.item_policy(MAP, REVISION))
+            .is_some_and(|policy| {
+                let admission = &policy.record().admission;
+                admission.materializable
+                    && admission
+                        .legal_destinations
+                        .contains(&NativeItemDestination::CharacterInventory)
+            })
+}
+
 pub(super) fn prepare(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -390,14 +417,14 @@ pub(super) fn prepare(
         quest_now,
     } = observation;
     let catalogue = admission.quest_catalogue.as_deref()?;
-    let callbacks = reward_callbacks::offered_for(catalogue).ok()?;
+    let callbacks = reward_callbacks::offered_rows(catalogue).ok()?;
     #[cfg(test)]
     let callbacks = admission
         .states
         .npc_conversations
         .fixture_callback_rows
         .get()
-        .unwrap_or(&callbacks);
+        .map_or(callbacks, |rows| rows.iter().collect());
     let offers = offers::load(admission)?;
     let context = admission.states.npc_conversations.current_npc(
         &admission.states.chat,
@@ -406,6 +433,32 @@ pub(super) fn prepare(
         command.game_session_id,
         intent,
     )?;
+    use oteryn_gameplay_entities::rashid_schedule::{
+        RASHID_NPC_KEY, server_save_weekday_index, trade_available,
+    };
+
+    let scheduled_now = if context.2 == RASHID_NPC_KEY {
+        admission
+            .states
+            .npc_conversations
+            .schedule_now()
+            .filter(|&now| {
+                runtime.visible_players_and_npcs().npcs.iter().any(|npc| {
+                    npc.actor.placement_identity() == intent.npc_actor.identity
+                        && npc.generation == intent.npc_actor.generation
+                        && trade_available(RASHID_NPC_KEY, npc.position, now)
+                })
+            })
+    } else {
+        None
+    };
+    let available = |weekday: Option<reward_callbacks::RewardWeekday>| {
+        weekday.is_none_or(|day| {
+            scheduled_now.is_some_and(|now| day.monday_index() == server_save_weekday_index(now))
+        })
+    };
+    let cartography_map_available =
+        context.2 != "oteryn:npc.rotem_valos" || cartography_map_admitted(admission, runtime);
     let placement = twenty_miles_placement(
         &context.2,
         runtime,
@@ -483,6 +536,7 @@ pub(super) fn prepare(
             )
             && offers.clone().any(|offer| {
                 offer.matches_npc(&context.2)
+                    && available(offer.weekday)
                     && !(awaiting_amount && offer.next_topic == 5)
                     && (phase == Phase::Offers || spike_commission || offer.reward_order.is_some())
                     && offer.matches_keyword(requests_offer)
@@ -549,6 +603,16 @@ pub(super) fn prepare(
             });
             let callbacks = callbacks
                 .iter()
+                .copied()
+                .filter(|callback| {
+                    cartography_map_available
+                        || !matches!(
+                            callback.key.as_str(),
+                            "oteryn:quest-reward/cartography-101/assign"
+                                | "oteryn:quest-reward/cartography-101/replace"
+                        )
+                })
+                .filter(|callback| available(callback.weekday))
                 .filter(|callback| {
                     callback.npc_area.as_ref().is_none_or(|area| {
                         super::service_context::npc_in_talk_range(
@@ -590,14 +654,16 @@ pub(super) fn prepare(
                     });
                 }
             }
-            let offers = offers.filter(|offer| {
-                eroth_uses_authored != Some(true)
-                    || !offer.matches_npc(&context.2)
-                    || !offer
-                        .storage
-                        .iter()
-                        .any(|gate| gate.track == EROTH_LEGACY_TRACK)
-            });
+            let offers = offers
+                .filter(|offer| available(offer.weekday))
+                .filter(|offer| {
+                    eroth_uses_authored != Some(true)
+                        || !offer.matches_npc(&context.2)
+                        || !offer
+                            .storage
+                            .iter()
+                            .any(|gate| gate.track == EROTH_LEGACY_TRACK)
+                });
             // The Cyclops keeps each metal quote on refusal. Apply a failure
             // topic where the source changes it, including skirt delivery.
             failure_topic = match (context.2.as_str(), topic.number, text.as_str()) {
@@ -652,6 +718,25 @@ pub(super) fn prepare(
                         .is_some_and(|value| (s.minimum..=s.maximum).contains(&value))
                 })
             };
+            if matches!(phase, Phase::Rewards { .. })
+                && context.2 == "oteryn:npc.minzy"
+                && catalogue
+                    .track(oteryn_gameplay_quests::quest::bewitched::FAVOUR)
+                    .is_some()
+                && matches!(text.as_str(), "favour" | "favor" | "trade")
+            {
+                let balance =
+                    track_value(oteryn_gameplay_quests::quest::bewitched::FAVOUR).unwrap_or(0);
+                return Some(Choice {
+                    transition: None,
+                    next_topic: None,
+                    reply: vec![
+                        format!("You have {balance} Favor."),
+                        "Ask for a potion by name, or for a black, grey, or white raven kit."
+                            .into(),
+                    ],
+                });
+            }
             let account_matches = |offer: &Offer| {
                 offer.requires_premium.is_none_or(|required| {
                     let premium = admission
@@ -771,6 +856,38 @@ pub(super) fn prepare(
                     let matching_stage = matching_stage.filter(|c| {
                         !appease_greeting || c.key != "oteryn:quest-reward/marid-melchior-greeting"
                     });
+                    if let Some(result) = dice::select(command, matching_stage.clone()) {
+                        let Ok(dice::Round {
+                            callback,
+                            player,
+                            npc,
+                        }) = result
+                        else {
+                            return refusal(&["Sorry, not possible.".into()], None);
+                        };
+                        if !meets_level(callback.minimum_level, callback.maximum_level)
+                            || !callback.inventory.iter().all(|rule| {
+                                inventory.is_some_and(|facts| rule.holds(&facts.quantities))
+                            })
+                        {
+                            return refusal(&["Sorry, not possible.".into()], None);
+                        }
+                        failure_reply = callback.failure_reply.clone();
+                        let player = player.to_string();
+                        let npc = npc.to_string();
+                        return Some(Choice {
+                            transition: Some(callback.key.clone()),
+                            next_topic: Some(Topic::from(callback.next_topic)),
+                            reply: callback
+                                .reply
+                                .iter()
+                                .map(|line| {
+                                    line.replace("|PLAYER_ROLL|", &player)
+                                        .replace("|NPC_ROLL|", &npc)
+                                })
+                                .collect(),
+                        });
+                    }
                     let mut selected = matching_stage.clone().filter(|c| {
                         (c.quest != TWENTY_MILES || meets_requirements(c))
                             && c.inventory.iter().all(|rule| {
@@ -1032,17 +1149,26 @@ pub(super) fn prepare(
             // through to an unrelated legacy dialogue with the same text.
             let mut matching = callbacks.filter(|c| {
                 matches_reward_request(c, &context.2, topic.number, &text)
-                    // The wolf and swan also use "mission" to start their chapters.
-                    // Their hand-ins claim it only in the eligible reward pass above.
+                    && c.dice_outcome.is_none()
+                    && c.greeting_encounter.is_empty()
+                    // These Threatened Dreams NPCs also use "mission" to start
+                    // their chapters. Claim that word only for an eligible hand-in.
                     && !matches!(
                         c.key.as_str(),
                         "oteryn:quest-reward/threatened-dreams/wolf-fur-report"
                             | "oteryn:quest-reward/threatened-dreams/swan-feather-return"
+                            | "oteryn:quest-reward/threatened-dreams/stone-report"
                     )
             });
-            let callback = matching.next()?;
+            let mut callback = matching.next()?;
             // Iriana greets normally until a wrong bridge has actually lost the pursuit.
             if callback.key == "oteryn:quest-reward/authored/top-of-the-city/restart-pursuit"
+                && !eligible(&callback.storage)
+            {
+                return None;
+            }
+            // Jack greets normally outside the statue stage, as the source does.
+            if callback.key == "oteryn:quest-reward/tibia-tales/jack-statue-talk"
                 && !eligible(&callback.storage)
             {
                 return None;
@@ -1063,7 +1189,21 @@ pub(super) fn prepare(
                         terminal.failure_topic.or(failure_topic),
                     );
                 }
-                return None;
+                // Dedoras has two branches per addon. If that addon's track
+                // is spent, send the terminal branch to the locked owner for
+                // a stage refusal, even after a fresh session has loaded it.
+                if let Some(other) = other
+                    && context.2 == "oteryn:npc.dedoras"
+                    && callback.quest == "oteryn:quest.battle_mage_outfits_quest"
+                    && other.quest == callback.quest
+                    && matching.next().is_none()
+                    && !eligible(&callback.storage)
+                    && !eligible(&other.storage)
+                {
+                    callback = [callback, other].into_iter().find(|c| c.completes)?;
+                } else {
+                    return None;
+                }
             }
             if (!meets_level(callback.minimum_level, callback.maximum_level)
                 || !callback
@@ -1347,6 +1487,39 @@ fn regional_hunt_dialogue_earlier_offers_admit_mixed_keywords() -> Result<(), St
     Ok(())
 }
 
+// Crystal's zalamon.lua has no Premium check on the Children of the Revolution opening or on
+// the Wrath of the Emperor opening and crate, so the native rows must not add one.
+#[cfg(test)]
+#[test]
+fn zalamon_openings_have_no_premium_gate_like_the_donor() -> Result<(), String> {
+    let callbacks = reward_callbacks::load()?;
+    for key in [
+        "oteryn:quest-reward/chosen/wrath/start",
+        "oteryn:quest-reward/chosen/wrath/crate",
+    ] {
+        let row = callbacks.iter().find(|row| row.key == key).ok_or(key)?;
+        assert!(!row.requires_premium, "{key}");
+    }
+    let offers = offers::embedded().ok_or("source offers")?;
+    for (topic, next) in [(0, 1), (1, 2)] {
+        let offer = offers
+            .offers
+            .iter()
+            .find(|offer| {
+                offer.npc == "oteryn:npc.zalamon"
+                    && offer.topic == topic
+                    && offer.next_topic == next
+                    && offer
+                        .requires
+                        .iter()
+                        .any(|r| r.track.ends_with("the_new_frontier/mission08"))
+            })
+            .ok_or("Children of the Revolution opening offer")?;
+        assert_ne!(offer.requires_premium, Some(true), "topic {topic}");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 #[test]
 fn supplies_offers_require_premium_and_wait_for_the_daily_reset() -> Result<(), String> {
@@ -1448,7 +1621,7 @@ pub(super) fn unhandled_confirmation(
         command.game_session_id,
         intent.npc_actor,
     );
-    reward_callbacks::offered_for(catalogue).is_ok_and(|callbacks| {
+    reward_callbacks::offered_rows(catalogue).is_ok_and(|callbacks| {
         callbacks.iter().any(|callback| {
             callback.npc == context.2
                 && (callback.quest != TWENTY_MILES || placement)
@@ -1883,4 +2056,62 @@ fn rottin_dialogue(
         next_topic: Some(Topic::from(next_topic)),
         reply,
     })
+}
+
+#[cfg(test)]
+#[test]
+fn firewater_offer_requires_the_lazaran_handoff_and_selects_the_typed_callback()
+-> Result<(), String> {
+    use std::collections::BTreeMap;
+
+    let loaded = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    let callbacks = reward_callbacks::offered_for(catalogue)?;
+    let finale = callbacks
+        .iter()
+        .find(|row| row.key == "oteryn:quest-reward/unnatural-selection/firewater-return")
+        .ok_or("Firewater Burn finale")?;
+    let offers = &offers::embedded().ok_or("NPC offer registry")?.offers;
+    let mut tracks = BTreeMap::new();
+    let offers_finale = |tracks: &BTreeMap<String, i64>| {
+        offers.iter().any(|row| {
+            row.next_topic == finale.topic
+                && row.admits(&finale.npc, 0, "mission", catalogue, tracks, None)
+        })
+    };
+    assert!(!offers_finale(&tracks));
+    for (index, name) in ["firewater-handoff", "firewater-start"]
+        .into_iter()
+        .enumerate()
+    {
+        let key = format!("oteryn:quest-reward/unnatural-selection/{name}");
+        let row = callbacks.iter().find(|row| row.key == key).ok_or(&key)?;
+        assert!(matches_reward_keyword(row, "mission"));
+        if index == 0 {
+            for state in &row.storage {
+                tracks.insert(state.track.clone(), state.minimum);
+            }
+        }
+        let transition = catalogue.transition(&key).ok_or(&key)?;
+        for change in catalogue
+            .evaluate(transition, &tracks, 0)
+            .map_err(|error| format!("{error:?}"))?
+        {
+            tracks.insert(change.track, change.after);
+        }
+    }
+    assert!(offers_finale(&tracks));
+    assert!(matches_reward_keyword(finale, "yes"));
+    let transition = catalogue.transition(&finale.key).ok_or("fenced exchange")?;
+    assert!(transition.completes);
+    let changes = catalogue
+        .evaluate(transition, &tracks, 0)
+        .map_err(|error| format!("{error:?}"))?;
+    assert!(
+        changes
+            .iter()
+            .any(|change| change.track.ends_with("/mission06") && change.after == 3)
+    );
+    Ok(())
 }

@@ -1,4 +1,4 @@
-//! A sword cuts an untagged base placement through the current Channel owner.
+//! A sword cuts an untagged base bar or web through the current Channel owner.
 use super::{destroy_roll, destroy_roll_succeeds, is_destroy_weapon, item_id};
 use crate::content::ReferenceItemField;
 use crate::foundation::{ExactActorRef, RuntimeScopeRefV1};
@@ -14,15 +14,23 @@ use crate::map::view::{EntryFacts, MapFacts};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 use sha2::{Digest, Sha256};
 
+pub enum Source {
+    Instance([u8; 16]),
+    Definition(std::num::NonZeroU32),
+}
+
 pub enum Target {
     Object(WorldObjectTarget),
     Handle(ItemKey),
 }
 
-// Crystal 201189f8 register_actions.lua:110-116. The map timer restores the
-// exact original placement even when several bar appearances share debris.
+// Crystal 201189f8 register_actions.lua:110-116 (bars) and :236-237 (spider
+// webs). The map timer restores the exact original placement even when several
+// bar appearances share debris.
 fn debris(appearance: u16) -> Option<u16> {
     match appearance {
+        182 => Some(188),
+        183 => Some(189),
         2291 | 2292 => Some(3146),
         2293..=2296 => Some(3145),
         _ => None,
@@ -110,12 +118,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
         command: UseCommand,
-        source: ItemKey,
+        source: Source,
         target: Target,
     ) -> Option<UseOutcome> {
-        let ItemKey::Instance(weapon) = source else {
-            return None;
-        };
         let fence = command.item_fence?;
         if !matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. })
             || fence.game_session_id != command.game_session_id
@@ -137,7 +142,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .read_item_use_inventory(self.character, self.holder, fence)
             .await
             .ok()?;
-        let definition = &inventory
+        let Some(source_item) = inventory
             .equipment
             .iter()
             .chain(
@@ -148,8 +153,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .map(|entry| &entry.item),
             )
             .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
-            .find(|item| item.item_instance_id == weapon)?
-            .definition;
+            .find(|item| match source {
+                Source::Instance(id) => item.item_instance_id == id,
+                Source::Definition(reference) => {
+                    native
+                        .item_index()
+                        .and_then(|index| index.definition_at(reference))
+                        == Some((
+                            item.definition.production_key.as_str(),
+                            item.definition.revision_ref.as_str(),
+                        ))
+                }
+            })
+        else {
+            return Some(UseOutcome::rejected());
+        };
+        let definition = &source_item.definition;
         if !is_destroy_weapon(item_id(definition)?) {
             return None;
         }
@@ -184,6 +203,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || !runtime
                 .player_control_facts(actor, session)
                 .is_ok_and(|f| f.control_loss.is_none())
+            || !self.states.player_trades.permits_nonconsuming_use(
+                session,
+                fence,
+                source_item.item_instance_id,
+            )
             || states.is_dead(actor)
             || !states.spell_idle(&runtime, actor, session)
             || item_ref_admission::pinned_index(&runtime, self.active_generation).is_none()
@@ -225,7 +249,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .states
             .world_gate
             .lock()
-            .is_ok_and(|mut gate| gate.admit(actor, self.clock_origin.elapsed()))
+            .is_ok_and(|mut gate| gate.admit_use_with(actor, self.clock_origin.elapsed()))
         {
             return Some(outcome(UseDisposition::Exhausted));
         }

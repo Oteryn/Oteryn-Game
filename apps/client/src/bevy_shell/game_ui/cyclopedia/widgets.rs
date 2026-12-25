@@ -63,13 +63,34 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins) -> Widgets {
         content: None,
     }
 }
+/// One remembered row offset per tab and page.
+fn rows_key(tab: Tab, panel: &CyclopediaCharacterPanel) -> u32 {
+    let page = match tab {
+        Tab::Items => panel.items.page.as_ref().map_or(0, |p| u32::from(p.offset)),
+        Tab::Character(CharacterTab::Appearances) | Tab::Familiars => {
+            (panel.gallery.page.as_ref()).map_or(0, |p| u32::from(p.offset))
+        }
+        Tab::Character(CharacterTab::RecentDeaths | CharacterTab::RecentPvpKills) => {
+            panel.displayed_offset.map_or(0, u32::from)
+        }
+        Tab::Character(CharacterTab::Achievements) => (panel.achievements.page.as_ref())
+            .map_or(panel.achievements.catalog.page as u32, |p| p.page),
+        _ => 0,
+    };
+    let tab = (Tab::ALL.iter().position(|t| *t == tab)).map_or(0, |index| index as u32 + 1);
+    (tab << 20) | (page & 0xf_ffff)
+}
+
 pub(super) fn holdings_editor(commands: &mut Commands, skin: &Skins, search: &str) -> Entity {
+    let mut text = bevy::text::EditableText::new(search);
+    text.max_characters =
+        Some(oteryn_client_runtime::cyclopedia_character::items::filtered::MAX_SEARCH_BYTES);
     commands
         .spawn((
             HoldingsSearch,
             bevy::ui_widgets::TextInput,
             bevy::input_focus::tab_navigation::TabIndex(0),
-            bevy::text::EditableText::new(search),
+            text,
             source::font(skin.font.clone(), false),
             TextColor(source::TEXT_COLOR),
             Node {
@@ -116,6 +137,7 @@ pub(super) fn render(
         .spawn((
             Name::new("cyclopedia.tabs"),
             ScrollArea,
+            crate::bevy_shell::game_ui::install::RememberScroll("cyclopedia", 1),
             crate::bevy_shell::ui::window_layout::Scaled {
                 height: Some(36.),
                 ..default()
@@ -166,13 +188,13 @@ pub(super) fn render(
             if choice == tab { 200. } else { 140. },
         );
         if choice == tab {
-            commands.entity(button).insert(Checked);
+            commands.entity(button).try_insert(Checked);
         }
     }
     if tab == Tab::Titles {
         commands
             .entity(content)
-            .insert(super::super::feature_forms::TitlesHost);
+            .try_insert(super::super::feature_forms::TitlesHost);
         button(commands, skin, body, control, tr!("Close"), false);
         return body;
     }
@@ -281,7 +303,7 @@ pub(super) fn render(
         commands.entity(content).add_child(filters);
         if let Some((search, _)) = holdings_editor {
             if !panel.holdings_selected || panel.target.is_some() {
-                commands.entity(search).insert(InteractionDisabled);
+                commands.entity(search).try_insert(InteractionDisabled);
             } else {
                 commands.entity(search).remove::<InteractionDisabled>();
             }
@@ -317,7 +339,7 @@ pub(super) fn render(
                 !panel.holdings_selected || panel.target.is_some(),
             );
             if holdings_editor.and_then(|(_, selected)| selected) == location {
-                commands.entity(choice).insert(Checked);
+                commands.entity(choice).try_insert(Checked);
             }
         }
         if let Some(page) = &panel.items.page {
@@ -340,7 +362,7 @@ pub(super) fn render(
     let rows = commands
         .spawn((
             ScrollArea,
-            crate::bevy_shell::game_ui::install::RememberScroll("cyclopedia", 0),
+            crate::bevy_shell::game_ui::install::RememberScroll("cyclopedia", rows_key(tab, panel)),
             source::frame(skin.inset.clone(), [1.; 4]),
             Node {
                 width: percent(100.),
@@ -402,7 +424,7 @@ pub(super) fn render(
                     panel.gallery.page.is_none(),
                 );
                 if panel.gallery.outfit_source == source {
-                    commands.entity(choice).insert(Checked);
+                    commands.entity(choice).try_insert(Checked);
                 }
             }
         }
@@ -530,6 +552,8 @@ pub(super) fn render(
     let footer = commands
         .spawn(Node {
             column_gap: px(6.),
+            row_gap: px(4.),
+            flex_wrap: FlexWrap::Wrap,
             ..default()
         })
         .id();
@@ -615,7 +639,7 @@ fn achievement_controls(
         let entity = plain_button(commands, skin, controls, label, !panel.selected, 140.);
         commands
             .entity(entity)
-            .insert(AchievementControl {
+            .try_insert(AchievementControl {
                 window: control,
                 intent: Intent::AchievementPage {
                     completion: mode,
@@ -624,7 +648,7 @@ fn achievement_controls(
             })
             .observe(activate_achievement);
         if mode == completion {
-            commands.entity(entity).insert(Checked);
+            commands.entity(entity).try_insert(Checked);
         }
     }
     if let Some(page) = &panel.achievements.page {
@@ -642,7 +666,7 @@ fn achievement_controls(
             if let Some(page) = page {
                 commands
                     .entity(entity)
-                    .insert(AchievementControl {
+                    .try_insert(AchievementControl {
                         window: control,
                         intent: Intent::AchievementPage { completion, page },
                     })
@@ -694,7 +718,10 @@ fn sized_button(
     width: f32,
 ) -> Entity {
     let button = plain_button(commands, skin, parent, label, disabled, width);
-    commands.entity(button).insert(control).observe(activate);
+    commands
+        .entity(button)
+        .try_insert(control)
+        .observe(activate);
     button
 }
 
@@ -710,7 +737,7 @@ fn plain_button(
         .spawn(source::button(skin.buttons.clone(), width))
         .id();
     if disabled {
-        commands.entity(button).insert(InteractionDisabled);
+        commands.entity(button).try_insert(InteractionDisabled);
     }
     let caption = commands
         .spawn(source::button_caption(label, skin.font.clone()))
@@ -767,7 +794,7 @@ fn badge_filters(
             88.,
         );
         if filter == panel.badge_filter {
-            commands.entity(button).insert(Checked);
+            commands.entity(button).try_insert(Checked);
         }
     }
 }

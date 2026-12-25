@@ -192,7 +192,7 @@ impl Scene {
         }
         self.view = TileView::new(self.view.origin(), tile_px, SCENE_COLUMNS, SCENE_ROWS)?;
         let cells = vec![BLACK_CELL; (SCENE_COLUMNS * SCENE_ROWS) as usize];
-        self.tiles = TileBatch::from_cells(&self.view, self.world.atlas(), &cells)?;
+        self.tiles = TileBatch::from_cells(&self.view, self.atlas(), &cells)?;
         self.rebuild_sprites()
     }
 

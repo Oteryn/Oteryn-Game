@@ -23,6 +23,7 @@ use super::world_required_capabilities::{
 use super::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY;
 use super::{
     AdmissionRetryBudget, ComposedFreshAdmission, SAME_SESSION_GRACE_SECONDS, canonical_uuid,
+    log_monster_target_protection_start,
 };
 use crate::durability::admission_authority_guards::AdmissionGuardStore;
 use crate::durability::fresh_admission::{
@@ -66,6 +67,7 @@ pub(super) struct PrepareTestBarrier {
     pub ready: tokio::sync::Notify,
     pub delay: bool,
     pub pause_before_house_placement: bool,
+    pub pause_after_house_commit: bool,
     pub pause_before_prepare: bool,
     pub entered: tokio::sync::Notify,
     pub preparing: tokio::sync::Notify,
@@ -358,17 +360,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let account =
             crate::domain::AccountId::from_bytes(controller.account_id).map_err(|_| Rejected)?;
-        if retry
-            .retry_unavailable(async || {
-                self.root
-                    .staff_account_banned(self.character, account)
-                    .await
-                    .map_err(resume_read_refusal)
-            })
-            .await?
-        {
-            return Err(Rejected);
-        }
         let store = FreshAdmissionStore::from_root(self.root.clone())
             .with_house_lifecycle_owner(self.holder);
         let session_id = lost.game_session_id;
@@ -380,6 +371,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .map_err(resume_read_refusal)
             })
             .await?;
+        let character_id =
+            crate::domain::CharacterId::from_bytes(*session.commit().character_id().as_bytes())
+                .map_err(|_| Rejected)?;
+        if retry
+            .retry_unavailable(async || {
+                self.root
+                    .staff_admission_banned(self.character, account, character_id)
+                    .await
+                    .map_err(resume_read_refusal)
+            })
+            .await?
+        {
+            return Err(Rejected);
+        }
         if fast_proof.is_some() {
             check_fast_session(
                 session.session_state(),
@@ -626,16 +631,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .map_err(resume_read_refusal)?;
         if !stash_reconciled {
-            use super::use_receipt_recovery::HouseCommandReceipt;
-            // An inline miss is not proof of absence. The House owner can
-            // recheck the ordinal under the original fence and command lock.
-            let can_recheck = matches!(
-                self.states.command_ingress.pending_use_receipt(session_id, lost.item_fence),
-                Some(Some((_, _, UseReceipt::HouseCommand(original, receipt))))
-                    if Some(original) == lost.item_fence
-                        && matches!(receipt.as_ref(), HouseCommandReceipt::Stash(..) | HouseCommandReceipt::StashRow(_))
-            );
-            if !can_recheck {
+            // An inline miss is not proof of absence. The owner rechecks the ordinal
+            // under the original fence and its command locks, then settles it.
+            let settled = retry
+                .retry_durability("resume_stash_absence", || {
+                    super::connection::serve::stash_recovery::settle_absent(self, session_id)
+                })
+                .await
+                .map_err(resume_read_refusal)?;
+            if !settled {
                 return Err(Unavailable);
             }
         }
@@ -744,6 +748,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 && Box::pin(self.prepare_quest_dialogue_resume(lost.game_session_id)).await
                 && self.prepare_grizzly_npc_resume(&lost).await
+                && retry
+                    .retry_unavailable(async || {
+                        Box::pin(self.prepare_quest_npc_resume(&lost))
+                            .await
+                            .then_some(())
+                            .ok_or(Unavailable)
+                    })
+                    .await
+                    .is_ok()
                 && self
                     .reconcile_quest_callback_receipts(lost.game_session_id)
                     .await
@@ -768,6 +781,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(None) | Err(_) => Err(Unavailable),
             }
         };
+        self.reconcile_bed_use(&lost, retry).await?;
         recover_pending().await?;
         let recovered_command = if let Some(key) = self
             .states
@@ -794,6 +808,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        self.recover_reply_receipt(retry, &lost, attempt.last_applied_server_sequence)
+            .await?;
         self.states
             .command_ingress
             .recover_trade_continuity(&mut lost)
@@ -1080,9 +1096,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_err(|_| Rejected)?;
         if capabilities
             .selected()
-            .as_slice()
-            .iter()
-            .any(|id| !lost.continuity.selected_capabilities.contains(*id))
+            .ids()
+            .any(|id| !lost.continuity.selected_capabilities.contains(id))
         {
             // Current mandatory requirements cannot widen a retained negotiation.
             return Err(missing_capability);
@@ -1182,6 +1197,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         };
         drop(prepare_permit);
+        // From the COMMIT until live memory holds the resumed session, no other result of this
+        // player is brought into memory. The place is left when this function returns.
+        let _place = match self
+            .root
+            .player_place(
+                controller.account_id,
+                *fence.character_id.as_bytes(),
+                retry.deadline,
+            )
+            .await
+        {
+            Ok(place) => place,
+            Err(_) => {
+                if !recovery_retained {
+                    let _ = store.abort_complete_reconnect(&identity).await;
+                }
+                return Err(fast_or(
+                    fast_attempt,
+                    Error::ReconnectReconciliationUnavailable,
+                    Unavailable,
+                ));
+            }
+        };
         let committed = async {
             if let Some((proof, (sampled_at, now_ms))) = successor_proof {
                 let deadline = fast_reconnect_exchange::peer_deadline(
@@ -1333,6 +1371,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // is controlled again, from the lost connection's FND-02 continuity. The durable
         // switch stands even if the runtime mark could not be cleared.
         if house_resume {
+            #[cfg(test)]
+            if let Ok(barrier) = PREPARE_TEST_BARRIER.try_with(Arc::clone)
+                && barrier.pause_after_house_commit
+            {
+                barrier.committed.notify_one();
+                barrier.readback_release.notified().await;
+            }
             let valid = retry
                 .retry_durability("resume_house_placement", || {
                     self.read_house_resume(actor, session_id)
@@ -1412,23 +1457,49 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let session_id = resumed.game_session_id;
         let successor = resumed.continuity.connection_generation;
         let reset_cooldowns = {
+            // A PvP hit or spell batch that still holds the actor would refuse the restore and
+            // leave it without control. Its owner keeps the lane until the batch is resolved.
+            // Without such a batch the lane belongs to unrelated work: wait one command window.
+            let mut lane =
+                super::with_fresh_command_window(self.optional_spell_lane_permit()).await;
             let mut runtime = self.runtime.lock().await;
-            if house_resume {
+            if lane.is_none() && runtime.spell_batch_pending(actor) {
+                drop(runtime);
+                lane = self.optional_spell_lane_permit().await;
+                runtime = self.runtime.lock().await;
+                if lane.is_none() && runtime.spell_batch_pending(actor) {
+                    return Err(Unavailable);
+                }
+            }
+            let previous = if house_resume {
+                runtime.house_player_control_facts(actor, session_id)
+            } else {
+                runtime.player_control_facts(actor, session_id)
+            };
+            // A replay of an already restored epoch returns success without starting a window.
+            let starts_protection = previous.is_ok_and(|facts| {
+                facts
+                    .control_loss
+                    .is_some_and(|loss| loss.epoch == epoch.get())
+            });
+            let now = self.owner_now().get();
+            let restored = if house_resume {
                 runtime
                     .restore_house_control_after_committed_reentry(
                         actor,
                         session_id,
                         epoch.get(),
-                        self.owner_now().get(),
+                        now,
                     )
                     .map_err(|_| Unavailable)?;
+                true
             } else {
-                let _ = runtime.restore_control_after_committed_reentry(
-                    actor,
-                    session_id,
-                    epoch.get(),
-                    self.owner_now().get(),
-                );
+                runtime
+                    .restore_control_after_committed_reentry(actor, session_id, epoch.get(), now)
+                    .is_ok()
+            };
+            if starts_protection && restored {
+                log_monster_target_protection_start("reentry", now);
             }
             // A resumed connection starts with an empty tutorial notice snapshot.
             self.states.tutorial_sessions.discard_notices(session_id);
@@ -1460,6 +1531,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             entered,
                             origin,
                             true,
+                            None,
                         );
                     }
                 }

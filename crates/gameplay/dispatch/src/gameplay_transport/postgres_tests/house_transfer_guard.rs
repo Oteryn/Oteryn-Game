@@ -137,7 +137,10 @@ fn house_transfer_guard_busy_budget_preserves_connection_postgres() -> TestResul
                 let mut transport = admitted;
                 // Only durable guard calls are delegated. Snapshot/step fixtures keep
                 // this test at the guard seam, through the production command dispatcher.
-                transport.continuity = SessionContinuity::FRESH;
+                transport.continuity = SessionContinuity {
+                    house_input_pending: Some(true),
+                    ..SessionContinuity::FRESH
+                };
                 transport.first_entry = FirstEntryOutcome::Positioned;
                 let (mut server, mut client) = tokio::io::duplex(1 << 20);
                 let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
@@ -155,8 +158,11 @@ fn house_transfer_guard_busy_budget_preserves_connection_postgres() -> TestResul
                     }
                     let refusal = result(&mut client).await?;
                     assert_eq!(refusal.0, CommandStatus::Rejected);
-                    assert_eq!(decode_step_result(&refusal.1), Ok(StepDisposition::Rejected));
-                    assert_eq!(refusal.1, [0x08, 0x03]);
+                    // STEP keeps its typed refusal under a busy holder (as `guard_deferral` pins).
+                    assert_eq!(
+                        decode_step_result(&refusal.1),
+                        Ok(StepDisposition::Rejected)
+                    );
                     assert_eq!(
                         result(&mut client).await?,
                         (CommandStatus::DuplicateReplay, refusal.1)

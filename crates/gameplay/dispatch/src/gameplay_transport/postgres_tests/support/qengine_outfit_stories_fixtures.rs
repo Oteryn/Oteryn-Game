@@ -402,6 +402,9 @@ pub(super) async fn earn_level(
         .await
         .map_err(debug)?
         .ok_or("progression state")?;
+    if current.total_experience.get() == target {
+        return Ok(());
+    }
     let mut occurrence = super::fixture::id(105);
     occurrence[12..].copy_from_slice(&carrying_level.to_be_bytes());
     let outcome = owner
@@ -528,8 +531,10 @@ async fn seed_quest_revision_with_experience(
     crate::durability::character_progression::CurrentCharacterGameplayFence,
     u64,
 )> {
+    use crate::durability::DurabilityError::CommitOutcomeUnknown;
     use crate::durability::character_progression::{
-        ExperienceAwardRequest, ExperienceCommitOutcome, ExperienceRewardOccurrence,
+        CharacterProgressionError, ExperienceAwardRequest, ExperienceCommitOutcome,
+        ExperienceRewardOccurrence,
     };
     let binding = owner.progression_binding(session).ok_or("progression")?;
     let fence = owner
@@ -537,31 +542,53 @@ async fn seed_quest_revision_with_experience(
         .await
         .map_err(|_| "prerequisite fence")?
         .ok_or("prerequisite fence")?;
-    let outcome = owner
-        .revision_sequencer
-        .acquire(fence.character_id)
-        .await
+    let request = ExperienceAwardRequest {
+        occurrence: ExperienceRewardOccurrence::from_bytes(super::fixture::id(occurrence))
+            .map_err(debug)?,
+        amount: oteryn_simulation_determinism::ExactI64::new(experience.unwrap_or(1)),
+        context: binding.context.clone(),
+        policy_revision: binding.policy_revision.clone(),
+        reward_revision: binding.reward_revision.clone(),
+        policy: binding.policy.clone(),
+    };
+    let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
+    let first = slot
         .commit_experience(
             owner.root,
             owner.character,
             owner.holder,
             fence,
-            ExperienceAwardRequest {
-                occurrence: ExperienceRewardOccurrence::from_bytes(super::fixture::id(occurrence))
-                    .map_err(debug)?,
-                amount: oteryn_simulation_determinism::ExactI64::new(experience.unwrap_or(1)),
-                context: binding.context.clone(),
-                policy_revision: binding.policy_revision.clone(),
-                reward_revision: binding.reward_revision.clone(),
-                policy: binding.policy.clone(),
-            },
+            request.clone(),
             None,
         )
-        .await
-        .map_err(debug)?;
-    let ExperienceCommitOutcome::Committed(receipt) = outcome else {
-        return Err("prerequisite history did not commit".into());
+        .await;
+    let receipt = match first {
+        Ok(ExperienceCommitOutcome::Committed(receipt)) => receipt,
+        Ok(ExperienceCommitOutcome::AlreadyCommitted(_)) => {
+            return Err("prerequisite history did not commit".into());
+        }
+        // A lost COMMIT answer is settled by the same occurrence at its original revision.
+        Err(CharacterProgressionError::Unavailable(CommitOutcomeUnknown)) => {
+            owner.root.await_ready().await?;
+            match slot
+                .commit_experience(
+                    owner.root,
+                    owner.character,
+                    owner.holder,
+                    fence,
+                    request,
+                    Some(fence.expected_character_revision),
+                )
+                .await
+                .map_err(debug)?
+            {
+                ExperienceCommitOutcome::Committed(receipt)
+                | ExperienceCommitOutcome::AlreadyCommitted(receipt) => receipt,
+            }
+        }
+        Err(error) => return Err(debug(error)),
     };
+    drop(slot);
     assert_eq!(
         receipt.original_character_revision,
         fence.expected_character_revision
@@ -652,7 +679,7 @@ async fn seed_quest_prerequisites_with_completions(
     for quest in completed_quests {
         let hash = catalogue
             .definition_hash(quest)
-            .ok_or("canonical prerequisite quest")?;
+            .ok_or_else(|| format!("missing canonical prerequisite quest {quest}"))?;
         let changed = sqlx::query(
             "INSERT INTO game_character_quest_states(
                 character_id, quest_key, pinned_content_revision, definition_hash,
@@ -1407,9 +1434,10 @@ pub(super) async fn exercise(
             ],
             138,
         ),
-        "qengine-rewards-l8-dream-warden-story" => (
+        "qengine-rewards-l8-dream-warden-story" | "qengine-rewards-l8-dream-warden-reset-story" => (
             "dream-warden",
             &[
+                ("base", None, None, Some(0)),
                 ("mask", Some((20276, 1)), None, Some(1)),
                 ("claw", Some((20275, 1)), None, Some(2)),
             ],
@@ -1610,6 +1638,8 @@ pub(super) async fn exercise(
         };
         let mut key = if family == "hunter" && *suffix == "gloves" && name.contains("-female-") {
             "oteryn:quest-reward/chosen/hunter-outfits/elane-gloves".into()
+        } else if family == "dream-warden" && *suffix == "base" {
+            "oteryn:quest-reward/q115-dream-warden-base".into()
         } else if family == "knight" && *suffix == "sword" {
             "oteryn:quest-reward/knight-sword".into()
         } else if family == "pirate" && *suffix == "sabre" {
@@ -1830,6 +1860,13 @@ pub(super) async fn exercise(
                     maximum: if complete { done } else { done - 1 },
                 },
             ]
+        } else if family == "dream-warden" && *suffix == "base" {
+            ["waters-of-life", "private-investigator", "mend-broken-dreams", "ancient-dreams"]
+                .iter().map(|name| Requirement {
+                    track: format!("oteryn:quest-progress/roshamuul/dream-warden/{name}"),
+                    minimum: 1,
+                    maximum: 1,
+                }).collect()
         } else if family == "pirate" && *suffix == "base" {
             vec![
                 Requirement {
@@ -2017,6 +2054,9 @@ pub(super) async fn exercise(
         .into_iter()
         .map(|(key, value)| (format!("{LIBRARY}{key}"), value))
         .collect()
+    } else if family == "dream-warden" {
+        requirements(callbacks.first().ok_or("base outfit")?)?
+            .into_iter().map(|r| (r.track, r.minimum)).collect()
     } else if family == "festive" {
         vec![(FEATHERS.into(), 1)]
     } else if family == "norseman" {
@@ -2054,9 +2094,10 @@ pub(super) async fn exercise(
     } else {
         vec![]
     };
-    // Ice Islands and Ape City own these prerequisite tracks. Arrange their
-    // prior progress as saved state before exercising the outfit hand-ins.
-    let import_prerequisites = matches!(family, "norseman" | "knight");
+    // Ice Islands, Ape City, The Secret Library and The Demon Oak own these
+    // prerequisite tracks. Arrange their prior progress as saved state before
+    // exercising the outfit hand-ins.
+    let import_prerequisites = matches!(family, "battle-mage" | "demon" | "norseman" | "knight");
     let mut setup = BTreeMap::<String, Vec<QuestEffect>>::new();
     for (key, value) in initial.iter().filter(|_| !import_prerequisites) {
         let track = tracks.get(key).ok_or("setup track")?;
@@ -2368,6 +2409,20 @@ pub(super) async fn exercise(
         let [actor] =
             super::classic_quests_fixtures::install(owner, admitted, [key.as_str()]).await?;
         npcs.insert(key, actor);
+    }
+    if family == "dream-warden" {
+        let npc = *npcs.get("oteryn:npc.eruaran").ok_or("Eruaran")?;
+        let base = callbacks.first().ok_or("base outfit")?;
+        let before = counts(h).await?;
+        for epoch in [0, 1, 2] {
+            if epoch != 0 {
+                set_dream_warden_reset(h, owner, epoch).await?;
+            }
+            if epoch < 2 {
+                super::qengine_rewards_fixtures::wire_reward(owner, admitted, npc, base, false).await?;
+                assert_eq!(counts(h).await?, before, "base refused without an earlier defeat");
+            }
+        }
     }
     let mut checked_stale = false;
     let mut earned_base = false;
@@ -3333,5 +3388,35 @@ pub(super) async fn exercise(
             "forged late participant transaction rolled back"
         );
     }
+    Ok(())
+}
+
+async fn set_dream_warden_reset(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    epoch: i64,
+) -> TestResult {
+    let world = owner.world_id;
+    let key = "raid:roshamuul.gaz_haragoth_opening";
+    let firing = super::fixture::id(97);
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month)
+                 VALUES(encode($1,'hex')::uuid,$2::bigint,$3,'q115-test-map',$3,$3,$3,'TIBIA_SERVER_SAVE_BERLIN_06',1,to_timestamp(0),'1970-01')")
+        .bind(world.as_bytes().as_slice()).bind(epoch).bind([7_u8; 32].as_slice())
+        .execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,$2::bigint)
+                 ON CONFLICT(world_id) DO UPDATE SET reset_epoch=EXCLUDED.reset_epoch")
+        .bind(world.as_bytes().as_slice()).bind(epoch).execute(&mut *tx).await?;
+    if epoch == 1 {
+        sqlx::query("INSERT INTO game_world_raid_schedules VALUES(encode($1,'hex')::uuid,$2,2,1,1,2,60000,0,NULL,false)")
+            .bind(world.as_bytes().as_slice()).bind(key).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_world_raid_firings VALUES(encode($1,'hex')::uuid,$2,1,encode($3,'hex')::uuid,1,0,0,$4,2)")
+            .bind(world.as_bytes().as_slice()).bind(key).bind(firing.as_slice()).bind([7_u8; 32].as_slice())
+            .execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_world_raid_first_defeats VALUES(encode($1,'hex')::uuid,$2,1,encode($3,'hex')::uuid)")
+            .bind(world.as_bytes().as_slice()).bind(key).bind(firing.as_slice()).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
     Ok(())
 }

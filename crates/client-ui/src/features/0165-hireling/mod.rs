@@ -40,10 +40,11 @@ pub fn request(panel: &mut HirelingPanel, intent: Intent) -> Option<HirelingComm
         match intent {
             Intent::Refresh => Ok(HirelingCommand(hireling::Request::Query)),
             Intent::Dismiss => Ok(HirelingCommand(hireling::Request::Dismiss)),
-            Intent::Summon => panel.target.map_or(
-                Err(tr!("Select an adjacent summon location")),
-                |(x, y, floor)| Ok(HirelingCommand(hireling::Request::Summon { x, y, floor })),
-            ),
+            // The session replaces the location with the player's own tile.
+            Intent::Summon => {
+                let (x, y, floor) = panel.target.unwrap_or_default();
+                Ok(HirelingCommand(hireling::Request::Summon { x, y, floor }))
+            }
         }
     };
     match result {

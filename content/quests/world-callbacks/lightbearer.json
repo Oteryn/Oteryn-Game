@@ -1,0 +1,784 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/lightbearer/basin-0-dwacatra",
+      "quest": "oteryn:quest.authored.the_lightbearer",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32597,
+          "y": 31900,
+          "floor": -14
+        },
+        "appearance": 9043
+      },
+      "requires_world_admission": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/lightbearer/mission",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/41/definition:sha256:7275e80bebe2ab65d71e844354416f9e42766ff651b48a217e84d800514d4d6e",
+        "https://www.tibiawiki.com.br/index.php?title=The_Lightbearer&oldid=450104"
+      ],
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You renewed the basin for three hours.",
+      "failure_message": "You need an active torch and a basin you have not renewed this year.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9042",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/lightbearer/basin-1-hero-cave",
+      "quest": "oteryn:quest.authored.the_lightbearer",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33229,
+          "y": 31639,
+          "floor": -13
+        },
+        "appearance": 9043
+      },
+      "requires_world_admission": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/lightbearer/mission",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/41/definition:sha256:7275e80bebe2ab65d71e844354416f9e42766ff651b48a217e84d800514d4d6e",
+        "https://www.tibiawiki.com.br/index.php?title=The_Lightbearer&oldid=450104"
+      ],
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You renewed the basin for three hours.",
+      "failure_message": "You need an active torch and a basin you have not renewed this year.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9042",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/lightbearer/basin-2-magician-quarter",
+      "quest": "oteryn:quest.authored.the_lightbearer",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32824,
+          "y": 31032,
+          "floor": -8
+        },
+        "appearance": 9043
+      },
+      "requires_world_admission": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/lightbearer/mission",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/41/definition:sha256:7275e80bebe2ab65d71e844354416f9e42766ff651b48a217e84d800514d4d6e",
+        "https://www.tibiawiki.com.br/index.php?title=The_Lightbearer&oldid=450104"
+      ],
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You renewed the basin for three hours.",
+      "failure_message": "You need an active torch and a basin you have not renewed this year.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9042",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/lightbearer/basin-3-morguthis-tomb",
+      "quest": "oteryn:quest.authored.the_lightbearer",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33192,
+          "y": 32690,
+          "floor": -11
+        },
+        "appearance": 9043
+      },
+      "requires_world_admission": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/lightbearer/mission",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/41/definition:sha256:7275e80bebe2ab65d71e844354416f9e42766ff651b48a217e84d800514d4d6e",
+        "https://www.tibiawiki.com.br/index.php?title=The_Lightbearer&oldid=450104"
+      ],
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You renewed the basin for three hours.",
+      "failure_message": "You need an active torch and a basin you have not renewed this year.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9042",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/lightbearer/basin-4-drefia",
+      "quest": "oteryn:quest.authored.the_lightbearer",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33018,
+          "y": 32442,
+          "floor": -7
+        },
+        "appearance": 9043
+      },
+      "requires_world_admission": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/lightbearer/mission",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/41/definition:sha256:7275e80bebe2ab65d71e844354416f9e42766ff651b48a217e84d800514d4d6e",
+        "https://www.tibiawiki.com.br/index.php?title=The_Lightbearer&oldid=450104"
+      ],
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You renewed the basin for three hours.",
+      "failure_message": "You need an active torch and a basin you have not renewed this year.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9042",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/lightbearer/basin-5-forbidden-lands",
+      "quest": "oteryn:quest.authored.the_lightbearer",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33021,
+          "y": 32556,
+          "floor": -7
+        },
+        "appearance": 9043
+      },
+      "requires_world_admission": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/lightbearer/mission",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/41/definition:sha256:7275e80bebe2ab65d71e844354416f9e42766ff651b48a217e84d800514d4d6e",
+        "https://www.tibiawiki.com.br/index.php?title=The_Lightbearer&oldid=450104"
+      ],
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You renewed the basin for three hours.",
+      "failure_message": "You need an active torch and a basin you have not renewed this year.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9042",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/lightbearer/basin-6-formorgar-glacier",
+      "quest": "oteryn:quest.authored.the_lightbearer",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32117,
+          "y": 31158,
+          "floor": -1
+        },
+        "appearance": 9043
+      },
+      "requires_world_admission": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/lightbearer/mission",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/41/definition:sha256:7275e80bebe2ab65d71e844354416f9e42766ff651b48a217e84d800514d4d6e",
+        "https://www.tibiawiki.com.br/index.php?title=The_Lightbearer&oldid=450104"
+      ],
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You renewed the basin for three hours.",
+      "failure_message": "You need an active torch and a basin you have not renewed this year.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9042",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/lightbearer/basin-7-hellgate",
+      "quest": "oteryn:quest.authored.the_lightbearer",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32675,
+          "y": 31647,
+          "floor": -10
+        },
+        "appearance": 9043
+      },
+      "requires_world_admission": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/lightbearer/mission",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/41/definition:sha256:7275e80bebe2ab65d71e844354416f9e42766ff651b48a217e84d800514d4d6e",
+        "https://www.tibiawiki.com.br/index.php?title=The_Lightbearer&oldid=450104"
+      ],
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You renewed the basin for three hours.",
+      "failure_message": "You need an active torch and a basin you have not renewed this year.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9042",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/lightbearer/basin-8-plains-of-havoc",
+      "quest": "oteryn:quest.authored.the_lightbearer",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32734,
+          "y": 32296,
+          "floor": -7
+        },
+        "appearance": 9043
+      },
+      "requires_world_admission": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/lightbearer/mission",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/41/definition:sha256:7275e80bebe2ab65d71e844354416f9e42766ff651b48a217e84d800514d4d6e",
+        "https://www.tibiawiki.com.br/index.php?title=The_Lightbearer&oldid=450104"
+      ],
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You renewed the basin for three hours.",
+      "failure_message": "You need an active torch and a basin you have not renewed this year.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9042",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/lightbearer/basin-9-ramoa",
+      "quest": "oteryn:quest.authored.the_lightbearer",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 31932,
+          "y": 32567,
+          "floor": -7
+        },
+        "appearance": 9043
+      },
+      "requires_world_admission": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/lightbearer/mission",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/41/definition:sha256:7275e80bebe2ab65d71e844354416f9e42766ff651b48a217e84d800514d4d6e",
+        "https://www.tibiawiki.com.br/index.php?title=The_Lightbearer&oldid=450104"
+      ],
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You renewed the basin for three hours.",
+      "failure_message": "You need an active torch and a basin you have not renewed this year.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9042",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/lightbearer/entry",
+      "quest": "oteryn:quest.authored.the_lightbearer",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32893,
+          "y": 31088,
+          "floor": -7
+        },
+        "appearance": 8524
+      },
+      "requires_world_admission": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/lightbearer/mission",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/41/definition:sha256:7275e80bebe2ab65d71e844354416f9e42766ff651b48a217e84d800514d4d6e",
+        "https://www.tibiawiki.com.br/index.php?title=The_Lightbearer&oldid=450104"
+      ],
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32440,
+        "y": 31852,
+        "floor": -12
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You enter the Temple of Light.",
+      "failure_message": "The Temple of Light is closed for this event."
+    },
+    {
+      "key": "oteryn:quest-callback/lightbearer/exit",
+      "quest": "oteryn:quest.authored.the_lightbearer",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32446,
+          "y": 31851,
+          "floor": -12
+        },
+        "appearance": 8524,
+        "native": {
+          "position": {
+            "x": 32446,
+            "y": 31851,
+            "floor": -12
+          },
+          "appearance": 8524,
+          "ordinal": 1
+        }
+      },
+      "requires_world_admission": false,
+      "storage": [],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/41/definition:sha256:7275e80bebe2ab65d71e844354416f9e42766ff651b48a217e84d800514d4d6e",
+        "https://www.tibiawiki.com.br/index.php?title=The_Lightbearer&oldid=450104"
+      ],
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32893,
+        "y": 31089,
+        "floor": -7
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You return to Yalahar."
+    },
+    {
+      "key": "oteryn:quest-callback/lightbearer/torch",
+      "quest": "oteryn:quest.authored.the_lightbearer",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32439,
+          "y": 31853,
+          "floor": -12
+        },
+        "appearance": 8524,
+        "native": {
+          "position": {
+            "x": 32439,
+            "y": 31853,
+            "floor": -12
+          },
+          "appearance": 8524,
+          "ordinal": 1
+        }
+      },
+      "requires_world_admission": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/lightbearer/mission",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/41/definition:sha256:7275e80bebe2ab65d71e844354416f9e42766ff651b48a217e84d800514d4d6e",
+        "https://www.tibiawiki.com.br/index.php?title=The_Lightbearer&oldid=450104"
+      ],
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "Carry the magical torch to the basins within 24 hours.",
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i9042",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        }
+      },
+      "failure_message": "Torches are issued once each year while the basins are burning."
+    },
+    {
+      "key": "oteryn:quest-callback/lightbearer/reward",
+      "quest": "oteryn:quest.authored.the_lightbearer",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32441,
+          "y": 31848,
+          "floor": -12
+        },
+        "appearance": 9625,
+        "native": {
+          "position": {
+            "x": 32441,
+            "y": 31848,
+            "floor": -12
+          },
+          "appearance": 9625,
+          "ordinal": 1
+        }
+      },
+      "requires_world_admission": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/lightbearer/mission",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 2
+        }
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/41/definition:sha256:7275e80bebe2ab65d71e844354416f9e42766ff651b48a217e84d800514d4d6e",
+        "https://www.tibiawiki.com.br/index.php?title=The_Lightbearer&oldid=450104"
+      ],
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "Fafnar honours your service. You are a Lightbearer.",
+      "completes": true,
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i8860",
+          "count": 1,
+          "contents": [
+            {
+              "item": "oteryn:item.tibia.i6299",
+              "count": 1
+            },
+            {
+              "item": "oteryn:item.tibia.i3098",
+              "count": 1
+            },
+            {
+              "item": "oteryn:item.tibia.i6526",
+              "count": 50
+            },
+            {
+              "item": "oteryn:item.tibia.i9058",
+              "count": 2
+            },
+            {
+              "item": "oteryn:item.tibia.i281",
+              "count": 1
+            },
+            {
+              "item": "oteryn:item.tibia.i9057",
+              "count": 30
+            },
+            {
+              "item": "oteryn:item.tibia.i3053",
+              "count": 1
+            },
+            {
+              "item": "oteryn:item.tibia.i3049",
+              "count": 1
+            }
+          ],
+          "additional": [
+            {
+              "item": "oteryn:item.tibia.i9615",
+              "count": 20
+            },
+            {
+              "item": "oteryn:item.tibia.i9627",
+              "count": 1
+            }
+          ]
+        }
+      },
+      "failure_message": "A successful world and at least one renewed basin are required."
+    },
+    {
+      "key": "oteryn:quest-callback/lightbearer/all",
+      "quest": "oteryn:quest.authored.the_lightbearer",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32443,
+          "y": 31853,
+          "floor": -12
+        },
+        "appearance": 8524,
+        "native": {
+          "position": {
+            "x": 32443,
+            "y": 31853,
+            "floor": -12
+          },
+          "appearance": 8524,
+          "ordinal": 1
+        }
+      },
+      "requires_world_admission": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/lightbearer/mission",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/41/definition:sha256:7275e80bebe2ab65d71e844354416f9e42766ff651b48a217e84d800514d4d6e",
+        "https://www.tibiawiki.com.br/index.php?title=The_Lightbearer&oldid=450104"
+      ],
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You earned the reward for renewing every basin.",
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i9605",
+          "count": 1,
+          "contents": [
+            {
+              "item": "oteryn:item.tibia.i3098",
+              "count": 2
+            },
+            {
+              "item": "oteryn:item.tibia.i3048",
+              "count": 1
+            },
+            {
+              "item": "oteryn:item.tibia.i9058",
+              "count": 4
+            },
+            {
+              "item": "oteryn:item.tibia.i6499",
+              "count": 50
+            },
+            {
+              "item": "oteryn:item.tibia.i3036",
+              "count": 1
+            },
+            {
+              "item": "oteryn:item.tibia.i3028",
+              "count": 40
+            }
+          ],
+          "additional": [
+            {
+              "item": "oteryn:item.tibia.i9615",
+              "count": 10
+            },
+            {
+              "item": "oteryn:item.tibia.i9626",
+              "count": 1
+            }
+          ]
+        }
+      },
+      "failure_message": "Renew every basin on a successful world to claim this reward."
+    },
+    {
+      "key": "oteryn:quest-callback/lightbearer/deed",
+      "quest": "oteryn:quest.authored.the_lightbearer",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32436,
+          "y": 31851,
+          "floor": -12
+        },
+        "appearance": 8524,
+        "native": {
+          "position": {
+            "x": 32436,
+            "y": 31851,
+            "floor": -12
+          },
+          "appearance": 8524,
+          "ordinal": 1
+        }
+      },
+      "requires_world_admission": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/lightbearer/deed",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/41/definition:sha256:7275e80bebe2ab65d71e844354416f9e42766ff651b48a217e84d800514d4d6e",
+        "https://www.tibiawiki.com.br/index.php?title=The_Lightbearer&oldid=450104"
+      ],
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You received the Blazebringer deed.",
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i9604",
+          "count": 1,
+          "contents": [
+            {
+              "item": "oteryn:item.tibia.i7866",
+              "count": 1
+            }
+          ],
+          "additional": []
+        },
+        "mount_reward": {
+          "mount": "oteryn:content.mount.blazebringer"
+        }
+      },
+      "failure_message": "This deed is awarded once for renewing every basin on a successful world."
+    }
+  ]
+}

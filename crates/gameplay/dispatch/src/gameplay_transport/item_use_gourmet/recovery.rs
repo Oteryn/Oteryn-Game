@@ -9,6 +9,7 @@ use crate::gameplay_transport::spell_character_facts::{self, CastFactsLoad};
 /// Acquiring another permit here would deadlock that same owner lane.
 pub(in crate::gameplay_transport) async fn restore_house(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
+    budget: &crate::gameplay_transport::AdmissionRetryBudget<'_>,
     admitted: &AdmittedSession,
     saved: &LastPositionRecord,
     fresh: bool,
@@ -47,10 +48,12 @@ pub(in crate::gameplay_transport) async fn restore_house(
         } => (facts, character_revision),
         CastFactsLoad::Unavailable => return None,
     };
-    let monk = owner.load_monk_state(character).await?;
-    let build = owner
-        .root
-        .read_character_build_state(owner.character, character)
+    let monk = crate::gameplay_transport::monk_save::monk_values_of(
+        facts.vocation,
+        owner.load_monk_state(character).await?,
+    );
+    let combat_build = owner
+        .load_admission_combat_build(budget, fence, Some(owner.channel_id))
         .await
         .ok()?;
     let learned = owner
@@ -86,6 +89,14 @@ pub(in crate::gameplay_transport) async fn restore_house(
         .read_house_admission_effects(actor, session, fence)
         .await
         .ok()?;
+    let wheel_bonus = owner
+        .admission_wheel_vital_bonuses(
+            character,
+            Some(admitted.controller?.account_id),
+            combat_build.build.vocation(),
+            facts.level,
+        )
+        .await;
     let latest = owner
         .root
         .read_current_character(owner.character, character)
@@ -117,24 +128,15 @@ pub(in crate::gameplay_transport) async fn restore_house(
     let mut prepared = crate::spell::cast::PlayerSpellState::new(facts, monk.0, monk.1)?;
     prepared.install_learned_spells(learned);
     prepared.make_playable(now).ok()?;
-    if let Some(vitals) = saved.vitals {
-        prepared.restore_saved_vitals(vitals.health(), vitals.mana());
-    }
+    prepared.restore_admitted_vitals(saved.vitals.map(|v| (v.health(), v.mana())), wheel_bonus);
     if let Some(rest) = saved.rest {
         prepared.restore_bed_rest(rest, now.get())?;
     }
-    prepared.load_owned_build(&build).ok()?;
     prepared.load_owned_stance(&stance, owner.spells).ok()?;
-    if let Some(formula) = owner
-        .active_generation
-        .and_then(|a| a.native_gameplay())
-        .and_then(|native| native.training_formula())
-    {
-        prepared.enable_owned_training(&build, formula).ok()?;
-    }
+    combat_build.install(&mut prepared)?;
     crate::gameplay_transport::condition_persistence::restore(
         &mut prepared,
-        restored_conditions.as_ref(),
+        restored_conditions,
         gourmet,
         now.get(),
         saved.rest,
@@ -144,6 +146,10 @@ pub(in crate::gameplay_transport) async fn restore_house(
         states.load_house_stamina(&runtime, actor, session, fence, stamina, now.get())?;
     }
     drop(states);
+    owner
+        .restore_pve_logout_block(&runtime, actor, session, saved_conditions.as_ref())
+        .await
+        .then_some(())?;
     owner
         .install_house_admission_suppressions(&runtime, actor, session, fence, effects)
         .await?;

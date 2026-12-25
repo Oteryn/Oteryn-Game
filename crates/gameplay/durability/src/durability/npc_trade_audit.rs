@@ -9,10 +9,12 @@
 //!   then display order; only the last keeps units), the change MINT (platinum, then gold) and the
 //!   bought item's MINT, each MINT a fresh stack in a new direct backpack entry;
 //! - SELL: one BURN of the sold item (part of a stack or the whole item), then the coin MINT
-//!   (crystal, platinum, gold, each only when positive) in new entries.
+//!   (crystal, platinum, gold, each only when positive) in new entries. A stack sold out of a bag
+//!   inside the backpack names that bag (`source_parent_item_instance_id`, migration 5227).
 //!
 //! - SELL_ALL (NPC-TRADE-SELLALL-1, `sell_all`): a SELL whose BURN lines are 1..=20 whole stacks
-//!   of the sold item in display order (highest ordinal first), `quantity` being their units.
+//!   of the sold item in display order (highest ordinal first inside one container), `quantity`
+//!   being their units.
 //!
 //! The shape has its own `DUR03-RL-*-NPC-TRADE-*` rows (BUY 23 participants / 66 work units, SELL
 //! 4 / 9, SELL_ALL 23 / 66); every bound is checked before encode allocation and oversize input is
@@ -20,7 +22,8 @@
 
 use super::item_mint_audit::{
     self as mint, AuditError, EventEnvelopeV1, ITEM_LIFECYCLE_LIVE, OneItemOperationV1,
-    OneItemStateV1, OneItemTransactionV1, TransactionEventRefV1, TransactionResourceUsage,
+    OneItemStateV1, OneItemTransactionV1, OneItemTypedDefinitionRevisionV1, TransactionEventRefV1,
+    TransactionResourceUsage,
     Type2EventTuple, check_content_key, check_definition, check_uuid_v7, encode_bounded,
 };
 use super::item_transfer_audit::{ITEM_LIFECYCLE_RETIRED, OneItemCommandRefV1};
@@ -122,16 +125,23 @@ pub struct OneItemNpcTradeLineV1 {
     pub before: Option<OneItemStateV1>,
     #[prost(message, optional, tag = "3")]
     pub after: Option<OneItemStateV1>,
-    /// The entry before a BURN (and after a partial one), or the MINT's new entry.
+    /// The entry before a BURN (and after a partial one), or the MINT's new entry: of the
+    /// backpack, or of `source_parent_item_instance_id` when that is present.
     #[prost(uint64, tag = "4")]
     pub placement_ordinal: u64,
     /// When present, the storage slot removed by this whole equipment burn.
     #[prost(uint32, optional, tag = "5")]
     pub source_equipment_slot: Option<u32>,
+    /// When present, the bag inside the backpack that held the item of this SELL burn.
+    #[prost(bytes = "vec", optional, tag = "6")]
+    pub source_parent_item_instance_id: Option<Vec<u8>>,
 }
 
 #[derive(Clone, PartialEq, Eq, Message)]
 pub struct OneItemNpcTradeV1 {
+    /// Exact item price denomination. The gold summary stays zero for these trades.
+    #[prost(message, optional, tag = "23")]
+    pub item_currency: Option<OneItemTypedDefinitionRevisionV1>,
     /// NPC-TRADE-3: Item fluid state, including an explicitly empty container.
     #[prost(uint32, optional, tag = "19")]
     pub fluid_subtype: Option<u32>,
@@ -367,6 +377,7 @@ fn check_mint(line: &OneItemNpcTradeLineV1, world_id: &[u8]) -> Result<u32, Audi
     check_state(after, world_id)?;
     if line.before.is_some()
         || line.source_equipment_slot.is_some()
+        || line.source_parent_item_instance_id.is_some()
         || after.lifecycle != ITEM_LIFECYCLE_LIVE
         || after.quantity == 0
         || line.placement_ordinal == 0
@@ -382,6 +393,31 @@ fn line_item(line: &OneItemNpcTradeLineV1) -> Option<&[u8]> {
         .as_ref()
         .or(line.after.as_ref())
         .map(|state| state.item_instance_id.as_slice())
+}
+
+/// The source bag of a line belongs to an item BURN of a SELL alone. It is neither the backpack
+/// nor an item of this trade, and a worn item has none.
+fn check_source_parent(
+    value: &OneItemNpcTradeV1,
+    side: u32,
+    line: &OneItemNpcTradeLineV1,
+) -> Result<(), AuditError> {
+    let Some(parent) = &line.source_parent_item_instance_id else {
+        return Ok(());
+    };
+    check_uuid_v7(parent)?;
+    if side != SIDE_SELL
+        || line.kind != LINE_ITEM_BURN
+        || line.source_equipment_slot.is_some()
+        || parent == &value.backpack_item_instance_id
+        || value
+            .lines
+            .iter()
+            .any(|other| line_item(other) == Some(parent.as_slice()))
+    {
+        return Err(AuditError::InvalidInput);
+    }
+    Ok(())
 }
 
 /// Complete closed trade shape, conservation and every registered bound.
@@ -440,6 +476,9 @@ fn check_npc_trade_shape(value: &OneItemNpcTradeV1) -> Result<(), AuditError> {
         .as_ref()
         .is_some_and(|cause| cause.npc_key == super::npc_trade::yeo::NPC)
     {
+        if value.item_currency.is_some() {
+            return Err(AuditError::InvalidInput);
+        }
         return yeo::check(value);
     }
     check_ordinary_npc_trade(value)
@@ -504,6 +543,33 @@ fn check_ordinary_npc_trade(value: &OneItemNpcTradeV1) -> Result<(), AuditError>
         SIDE_EXCHANGE => (LINE_ITEM_BURN, [LINE_ITEM_MINT, LINE_ITEM_MINT], 0),
         _ => return Err(AuditError::InvalidInput),
     };
+    let currency = value.item_currency.as_ref();
+    let expected_currency_units = if let Some(currency) = currency {
+        use super::npc_trade::item_currency::UNITS_MAX;
+        check_definition(Some(currency))?;
+        if currency.family != COIN_DEFINITION_FAMILY
+            || Coin::from_production_key(&currency.production_key).is_some()
+            || !matches!(side, SIDE_BUY | SIDE_SELL)
+            || value.house_key.is_some()
+            || value.bank_debit.is_some()
+            || value.shopping_bag.is_some()
+            || value.include_equipped
+            || value.total_gold_units != 0
+        {
+            return Err(AuditError::InvalidInput);
+        }
+        value.unit_price
+            .checked_mul(u64::from(value.quantity))
+            .filter(|total| (1..=UNITS_MAX).contains(total))
+            .ok_or(AuditError::InvalidInput)?
+    } else {
+        0
+    };
+    let (burn_kind, mint_kinds) = if currency.is_some() {
+        (LINE_ITEM_BURN, [LINE_ITEM_MINT; 2])
+    } else {
+        (burn_kind, mint_kinds)
+    };
     let sell_all = value.sell_all;
     let quantity_max = if sell_all {
         SELL_ALL_UNITS_MAX
@@ -533,11 +599,9 @@ fn check_ordinary_npc_trade(value: &OneItemNpcTradeV1) -> Result<(), AuditError>
         || value.runtime_scope_ownership_generation == 0
         || (sell_all && side != SIDE_SELL)
         || !(1..=quantity_max).contains(&value.quantity)
-        || value
-            .unit_price
-            .checked_mul(u64::from(value.quantity))
-            .and_then(|price| price.checked_add(bag_fee))
-            != Some(value.total_gold_units)
+        || (currency.is_none()
+            && value.unit_price.checked_mul(u64::from(value.quantity))
+                .and_then(|price| price.checked_add(bag_fee)) != Some(value.total_gold_units))
         || value.total_gold_units > total_max
     {
         return Err(AuditError::InvalidInput);
@@ -553,6 +617,7 @@ fn check_ordinary_npc_trade(value: &OneItemNpcTradeV1) -> Result<(), AuditError>
         {
             return Err(AuditError::InvalidInput);
         }
+        check_source_parent(value, side, line)?;
         let state = line
             .before
             .as_ref()
@@ -572,6 +637,8 @@ fn check_ordinary_npc_trade(value: &OneItemNpcTradeV1) -> Result<(), AuditError>
     if (side == SIDE_SELL && burns == 0)
         || (sell_all && burns == 0)
         || burns > FEE_INPUTS_MAX
+        || (currency.is_some()
+            && mint_lines.len() > super::npc_trade::item_currency::STACKS_MAX)
         || mint_lines
             .iter()
             .any(|line| !mint_kinds.contains(&line.kind))
@@ -584,15 +651,28 @@ fn check_ordinary_npc_trade(value: &OneItemNpcTradeV1) -> Result<(), AuditError>
     }
 
     // BURN lines. BUY: the fee plan's coin order, only the last keeps units. SELL: one item.
-    // SELL_ALL: whole stacks of one item, highest ordinal first.
+    // SELL_ALL: whole stacks of one item, highest ordinal first inside each container.
     let mut burned: u64 = 0;
+    let mut currency_units = 0_u64;
     let mut item_units: Option<u32> = None;
     let mut item_definition = None;
     let mut previous: Option<(u64, u64)> = None;
+    let mut sold_from = std::collections::BTreeMap::new();
     for (index, line) in burn_lines.iter().enumerate() {
         let units = check_burn(line, &value.world_id)?;
         let before = line.before.as_ref().ok_or(AuditError::InvalidInput)?;
-        if side == SIDE_BUY {
+        if let Some(currency) = currency.filter(|_| side == SIDE_BUY) {
+            let last = index + 1 == burn_lines.len();
+            let whole = line.after.as_ref().is_some_and(|after| after.quantity == 0);
+            if before.definition.as_ref() != Some(currency)
+                || previous.is_some_and(|(_, ordinal)| line.placement_ordinal >= ordinal)
+                || !(whole || last)
+            {
+                return Err(AuditError::InvalidInput);
+            }
+            previous = Some((0, line.placement_ordinal));
+            currency_units += u64::from(units);
+        } else if side == SIDE_BUY {
             let coin = state_coin(before)?;
             let last = index + 1 == burn_lines.len();
             let ordered = previous.is_none_or(|(worth, ordinal)| {
@@ -610,12 +690,16 @@ fn check_ordinary_npc_trade(value: &OneItemNpcTradeV1) -> Result<(), AuditError>
             }
             if sell_all || (side == SIDE_SELL && burns > 1) {
                 let whole = line.after.as_ref().is_some_and(|after| after.quantity == 0);
-                let ordered = previous.is_none_or(|(_, ordinal)| line.placement_ordinal < ordinal);
+                let ordered = sold_from
+                    .insert(
+                        line.source_parent_item_instance_id.as_deref(),
+                        line.placement_ordinal,
+                    )
+                    .is_none_or(|ordinal| line.placement_ordinal < ordinal);
                 let same = item_definition.is_none() || item_definition == before.definition;
                 if (!whole && (sell_all || index + 1 != burn_lines.len())) || !ordered || !same {
                     return Err(AuditError::InvalidInput);
                 }
-                previous = Some((0, line.placement_ordinal));
             }
             item_units = Some(
                 item_units
@@ -628,10 +712,14 @@ fn check_ordinary_npc_trade(value: &OneItemNpcTradeV1) -> Result<(), AuditError>
     }
 
     // MINT lines: BUY's change then the item; SELL's coins. Consecutive new entries after every
-    // BURN line's entry.
+    // BURN line's entry of the backpack.
     let mut minted: u64 = 0;
     let mut coins = Vec::new();
-    let last_burn_ordinal = burn_lines.iter().map(|line| line.placement_ordinal).max();
+    let last_burn_ordinal = burn_lines
+        .iter()
+        .filter(|line| line.source_parent_item_instance_id.is_none())
+        .map(|line| line.placement_ordinal)
+        .max();
     let mut previous_ordinal: Option<u64> = None;
     for line in mint_lines {
         let units = check_mint(line, &value.world_id)?;
@@ -644,7 +732,12 @@ fn check_ordinary_npc_trade(value: &OneItemNpcTradeV1) -> Result<(), AuditError>
             return Err(AuditError::InvalidInput);
         }
         previous_ordinal = Some(line.placement_ordinal);
-        if line.kind == LINE_ITEM_MINT {
+        if let Some(currency) = currency.filter(|_| side == SIDE_SELL) {
+            if after.definition.as_ref() != Some(currency) {
+                return Err(AuditError::InvalidInput);
+            }
+            currency_units += u64::from(units);
+        } else if line.kind == LINE_ITEM_MINT {
             // Bought stacks are consecutive after all change, of one definition.
             if is_coin(after)
                 || (side == SIDE_BUY
@@ -678,7 +771,10 @@ fn check_ordinary_npc_trade(value: &OneItemNpcTradeV1) -> Result<(), AuditError>
     // Quantity counts purchase units; a stackable offer contains `count` item units per
     // purchase (NPC0 §3.4/§5.3/§5.4). The bound catalogue/writer owns exact count;
     // this payload carries only its revision/index, so validate the integral bundle shape.
-    if item_definition.is_none()
+    if item_definition.as_ref().is_none_or(|item| {
+        currency.is_some_and(|currency| currency.production_key == item.production_key)
+    })
+        || currency_units != expected_currency_units
         || units == 0
         || !units.is_multiple_of(value.quantity)
         || (sell_all && units != value.quantity)
@@ -703,7 +799,11 @@ fn check_ordinary_npc_trade(value: &OneItemNpcTradeV1) -> Result<(), AuditError>
     // Conservation and the exact coin outputs.
     let expected = if side == SIDE_BUY {
         // The change is below the last burned coin's worth: no unit burned beyond the plan.
-        let change_bound = previous.map_or(1, |(worth, _)| worth);
+        let change_bound = if currency.is_some() {
+            1
+        } else {
+            previous.map_or(1, |(worth, _)| worth)
+        };
         let change = burned
             .checked_add(bank)
             .and_then(|paid| paid.checked_sub(value.total_gold_units));
@@ -741,7 +841,7 @@ fn check_ordinary_npc_trade(value: &OneItemNpcTradeV1) -> Result<(), AuditError>
         value.hireling_package.is_some(),
         value.house_furniture_kit.is_some(),
         hireling_sell,
-        (packed || ordinary_bulk(value), packed),
+        (packed || ordinary_bulk(value) || currency.is_some(), packed),
         &npc_trade_usage(value),
     )
 }

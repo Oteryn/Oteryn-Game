@@ -75,7 +75,7 @@ impl PlayView {
         let age = now.saturating_duration_since(self.party_icon_epoch);
         let (graphics, icon_cells) = self.scene.hud_graphics();
         let font = graphics.as_deref().map(|graphics| graphics.font());
-        let actor_options = actor_hud::Options::new(
+        let mut actor_options = actor_hud::Options::new(
             self.preferences(),
             self.floor,
             own_ref,
@@ -83,6 +83,12 @@ impl PlayView {
             self.shared_frontend,
             icon_cells,
         );
+        actor_options.offsets = self
+            .entities
+            .iter()
+            .filter(|entity| entity.motion.is_some())
+            .map(|entity| (entity.entity, self.scene.actor_offset(entity.entity)))
+            .collect();
         let opponent = self.combat_target.and_then(|target| self.entities.iter().find(|held| held.entity == target && held.position.floor == self.floor));
         let opponent = opponent.map(|e| (TileCoord::new(e.position.x, e.position.y), self.scene.actor_offset(e.entity)));
         let hit_flash = self.hit_flash;
@@ -161,6 +167,7 @@ impl PlayView {
                     position,
                     primary,
                     secondary,
+                    perfect_shot,
                     ..
                 } if position.floor == self.floor && progress < 1.0 => {
                     let tile = TileCoord::new(position.x, position.y);
@@ -171,11 +178,16 @@ impl PlayView {
                     let center = x + view.tile_px() as f32 / 2.0;
                     let line = lines.entry((position.x, position.y)).or_insert(0_u32);
                     let top = y - progress * 32.0 - 12.0 * *line as f32;
-                    *line += 1 + u32::from(secondary.is_some());
+                    *line += 1 + u32::from(secondary.is_some()) + u32::from(perfect_shot);
                     let start = batch.len();
                     number(batch, view, atlas, font, [center, top], primary)?;
                     if let Some(value) = secondary {
                         number(batch, view, atlas, font, [center, top - 12.0], value)?;
+                    }
+                    if perfect_shot {
+                        let above = top - 12.0 * (1 + u32::from(secondary.is_some())) as f32;
+                        let marker = tr!("Perfect Shot");
+                        visual::label(batch, view, atlas, font, [center, above], marker, primary.color)?;
                     }
                     if progress > 1. / 1.2 && batch.len() > start {
                         let alpha = ((1. - progress) * 6. * 100.).clamp(0., 100.) as u8;

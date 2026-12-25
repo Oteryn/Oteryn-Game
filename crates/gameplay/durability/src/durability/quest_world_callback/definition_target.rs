@@ -81,6 +81,47 @@ pub(super) async fn require(
         && floor == target_floor)
 }
 
+pub(super) async fn require_cult_corpse(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    permit: &SpellLanePermit,
+    fence: CurrentCharacterGameplayFence,
+    callback: &Callback,
+    context: &QuestWorldToolContext,
+) -> Result<bool, DurabilityError> {
+    use oteryn_gameplay_quests::quest::make_believe::{CULT_CORPSE, CULT_INITIATE, recifar};
+    let Some(tool) = context.selected_tool.as_ref().filter(|tool| tool.direct) else {
+        return Ok(false);
+    };
+    let Some(target) = tool
+        .target
+        .as_ref()
+        .filter(|target| target.item == tool.source)
+    else {
+        return Ok(false);
+    };
+    let [x, y, floor] = target.target_position;
+    let Ok(floor) = i16::try_from(floor) else {
+        return Ok(false);
+    };
+    if !recifar(x, y, floor)
+        || callback.selector.target_definition.as_deref() != Some(CULT_CORPSE)
+        || !require(tx, permit, fence, callback, context).await?
+    {
+        return Ok(false);
+    }
+    // A Cult Initiate and a Moonsilver Custodian leave the same visible Item.
+    // Only the original mint's Creature provenance can qualify the disguise.
+    super::super::spell_item_transaction::corpse_target::original_fresh_race(
+        tx,
+        target.item,
+        CULT_INITIATE,
+        "definition-r1",
+        std::num::NonZeroU32::MAX,
+    )
+    .await
+    .map_err(DurabilityError::from)
+}
+
 impl crate::durability::DurabilityRoot {
     /// A handle comes from the wire view. Resolve only its current Ground row;
     /// the committing owner independently locks and proves its custody.
@@ -96,7 +137,7 @@ impl crate::durability::DurabilityRoot {
         else {
             return Ok(None);
         };
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
             let target = sqlx::query_as(
                 "SELECT i.definition_production_key, g.map_revision, g.spatial_position
@@ -109,7 +150,7 @@ impl crate::durability::DurabilityRoot {
             .bind(world_id.as_bytes().as_slice())
             .bind(channel_id.as_bytes().as_slice())
             .fetch_optional(&mut *tx).await?;
-            super::super::db::commit_semantic_transaction(tx, deadline).await?;
+            super::super::db::commit_semantic_read(tx, deadline).await?;
             Ok(target)
         })).await
     }
@@ -166,7 +207,7 @@ impl crate::durability::DurabilityRoot {
             return Ok(None);
         };
         permit.check_channel(world_id, channel_id)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn().await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = async {
@@ -190,7 +231,7 @@ impl crate::durability::DurabilityRoot {
                     .bind(fence.scope_ownership_generation.get().to_string())
                     .fetch_optional(&mut *tx)
                     .await?;
-                    super::super::db::commit_semantic_transaction(tx, deadline).await?;
+                    super::super::db::commit_semantic_read(tx, deadline).await?;
                     Ok(millis
                         .and_then(|ms| u64::try_from(ms).ok())
                         .and_then(|ms| observed.checked_add(std::time::Duration::from_millis(ms))))

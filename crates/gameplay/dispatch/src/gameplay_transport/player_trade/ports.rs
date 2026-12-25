@@ -82,20 +82,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .await?;
         let fences = self.trade_fences(&lives).await?;
-        if !sight
-            .read(
-                self.root,
-                self.character,
-                self.holder,
-                room,
-                &fences[side],
-                command,
-            )
-            .await
-            .map_err(CheckError::from)?
-        {
-            return Err(ResultCode::TooFar.into());
-        }
+        self.read_trade_sight(&sight, &fences, command).await?;
         self.trade_unchanged(&record, fences).await?;
         self.trade_fences(&lives).await?;
 
@@ -148,6 +135,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             })
                     })
                 {
+                    return Err(ResultCode::Stale.into());
+                }
+                let mut lifecycle = current.lifecycle.clone();
+                lifecycle.observe(self.owner_now().get() / 1000)?;
+                if !matches!(lifecycle.phase(), Phase::Offered | Phase::Ready) {
                     return Err(ResultCode::Stale.into());
                 }
                 let selected = if counter { 1 - side } else { side };
@@ -260,7 +252,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 super::super::container_view::refresh::refresh(
                     self,
                     actor,
-                    admitted.item_fence,
+                    Some(admitted),
                     containers,
                     view,
                 )
@@ -274,74 +266,114 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         session: GameSessionId,
     ) -> Option<(u64, State, bool)> {
-        let permit = self.optional_spell_lane_permit().await?;
-        let runtime = self.runtime.lock().await;
         let record = self.states.player_trades.0.lock().ok()?.record(session);
-        if let Some(mut record) = record {
-            let now = self.owner_now().get() / 1000;
-            record.lifecycle.observe(now).ok()?;
-            let reason = if matches!(record.lifecycle.phase(), Phase::Closed(_)) {
-                Some(ResultCode::Cancelled)
-            } else if record.request.is_some() {
-                None
-            } else {
-                let check: Result<(), CheckError> = async {
-                    if record.binding != runtime.binding()
-                        || record.digest != runtime.content_pin().server_artifact_digest()
-                    {
-                        return Err(ResultCode::Stale.into());
-                    }
-                    let lives = self.trade_lives(&record).ok_or(ResultCode::Stale)?;
-                    let side = usize::from(session == record.sessions[1]);
-                    self.trade_pair(&permit, &runtime, &lives, record.commands[side])
-                        .await?;
-                    let fences = self.trade_fences(&lives).await?;
-                    self.trade_unchanged(&record, fences).await?;
-                    for (side, item) in record.items.iter().enumerate() {
-                        if let Some(item) = item {
-                            let leaf = self
-                                .root
-                                .observe_player_trade_offer(
-                                    self.character,
-                                    self.holder,
-                                    fences[side],
-                                    record.commands[side],
-                                    *item,
-                                    record.digest,
-                                )
-                                .await
-                                .map_err(CheckError::from)?
-                                .map_err(CheckError::from)?;
-                            if record.offers[side].as_ref() != Some(&leaf) {
-                                return Err(ResultCode::Stale.into());
-                            }
-                            self.trade_projection(&runtime, &leaf)?;
-                        }
-                    }
-                    Ok(())
-                }
-                .await;
-                match check {
-                    // No new authority is granted by retaining an observation. In particular,
-                    // a logout can be using the root before it reaches its runtime fence;
-                    // let that fence cancel the trade with the contracted logout reason.
-                    Ok(()) | Err(CheckError::Unavailable) => None,
-                    Err(CheckError::Refused(reason)) => Some(reason),
-                    Err(CheckError::Caused(outcome)) => Some(outcome.code),
-                }
+        if let Some(mut record) = record
+            && record.request.is_none()
+        {
+            record.lifecycle.observe(self.owner_now().get() / 1000).ok()?;
+            let Some(lives) = self.trade_lives(&record) else {
+                // A vanished partner closes the trade, as an expired one does.
+                let reason = if matches!(record.lifecycle.phase(), Phase::Closed(_)) {
+                    ResultCode::Cancelled
+                } else {
+                    ResultCode::Stale
+                };
+                let _runtime = self.runtime.lock().await;
+                self.states.player_trades.0.lock().ok()?.close(&record, reason)?;
+                let book = self.states.player_trades.0.lock().ok()?;
+                let live = book.live.get(&session)?;
+                return Some((live.revision, live.state.clone(), live.inventory_changed));
             };
-            if let Some(reason) = reason {
-                self.states
-                    .player_trades
-                    .0
-                    .lock()
-                    .ok()?
-                    .close(&record, reason)?;
+            if matches!(record.lifecycle.phase(), Phase::Closed(_)) {
+                let _runtime = self.runtime.lock().await;
+                let mut book = self.states.player_trades.0.lock().ok()?;
+                if book.matches_accept_snapshot(&record, &lives) {
+                    book.close(&record, ResultCode::Cancelled)?;
+                }
+            } else {
+                self.refresh_trade_observation(session, &record, &lives).await?;
             }
         }
         let book = self.states.player_trades.0.lock().ok()?;
         let live = book.live.get(&session)?;
         Some((live.revision, live.state.clone(), live.inventory_changed))
+    }
+
+    async fn refresh_trade_observation(
+        &self,
+        session: GameSessionId,
+        record: &Record,
+        lives: &[Live; 2],
+    ) -> Option<()> {
+        let Ok(runtime) = self.runtime.try_lock() else {
+            return Some(());
+        };
+        let captured = if record.binding != runtime.binding()
+            || record.digest != runtime.content_pin().server_artifact_digest()
+        {
+            Err(ResultCode::Stale.into())
+        } else {
+            self.capture_trade_read(&runtime, lives).await
+        };
+        let (runtime, check) = match captured {
+            Ok(captured) => {
+                drop(runtime);
+                let check = self.read_trade_observation(session, record, lives, &captured).await;
+                let Ok(runtime) = self.runtime.try_lock() else {
+                    return Some(());
+                };
+                if self.validate_trade_read(&runtime, lives, &captured).await.is_err() {
+                    return Some(());
+                }
+                let check = check.and_then(|()| {
+                    for leaf in record.offers.iter().flatten() {
+                        self.trade_projection(&runtime, leaf)?;
+                    }
+                    Ok(())
+                });
+                (runtime, check)
+            }
+            Err(error) => (runtime, Err(error)),
+        };
+        let reason = match check {
+            // A root user such as logout may still be on its way to the runtime fence.
+            Ok(()) | Err(CheckError::Unavailable) => None,
+            Err(CheckError::Refused(reason)) => Some(reason),
+            Err(CheckError::Caused(outcome)) => Some(outcome.code),
+        };
+        if let Some(reason) = reason {
+            let mut book = self.states.player_trades.0.lock().ok()?;
+            if book.matches_accept_snapshot(record, lives) {
+                book.close(record, reason)?;
+            }
+        }
+        drop(runtime);
+        Some(())
+    }
+
+    async fn read_trade_observation(
+        &self,
+        session: GameSessionId,
+        record: &Record,
+        lives: &[Live; 2],
+        captured: &super::observation::TradeRead,
+    ) -> Result<(), CheckError> {
+        let side = usize::from(session == record.sessions[1]);
+        let fences = self.trade_fences(lives).await?;
+        self.read_trade_sight(&captured.sight, &fences, record.commands[side]).await?;
+        self.trade_unchanged(record, fences).await?;
+        for (side, item) in record.items.iter().enumerate() {
+            if let Some(item) = item {
+                let leaf = self.root.observe_player_trade_offer(
+                    self.character, self.holder, fences[side], record.commands[side],
+                    *item, record.digest,
+                ).await??;
+                if record.offers[side].as_ref() != Some(&leaf) {
+                    return Err(ResultCode::Stale.into());
+                }
+            }
+        }
+        Ok(())
     }
 }
 macro_rules! authority_methods {
@@ -351,6 +383,7 @@ macro_rules! authority_methods {
         fn player_trade_observation(&self, _session: $crate::foundation::GameSessionId) -> impl std::future::Future<Output=Option<(u64, oteryn_protocol_oteryn::player_trade::State, bool)>> { async { None } }
         fn player_trade_inventory(&self, _admitted: $crate::gameplay_transport::connection::AdmittedSession, _view: &mut $crate::gameplay_transport::item_view::SessionItemView, _containers: Option<&mut $crate::gameplay_transport::container_view::ContainerViewState>) -> impl std::future::Future<Output=Option<Vec<$crate::gameplay_transport::item_view::ItemViewDelta>>> { async { None } }
         fn player_trade_item_available(&self, _actor: $crate::foundation::ExactActorRef, _command: $crate::gameplay_transport::connection::UseCommand, _item: Option<$crate::gameplay_transport::item_view::ItemKey>) -> impl std::future::Future<Output=Option<bool>> { async { Some(true) } }
+        fn player_trade_source_closed(&self, _admitted: $crate::gameplay_transport::connection::AdmittedSession, _source: $crate::gameplay_transport::item_view::ItemKey) -> Option<()> { Some(()) }
         fn player_trade_terminalized(&self, _session: $crate::foundation::GameSessionId, _command: u64) {}
         fn player_trade_delivered(&self, _session: $crate::foundation::GameSessionId, _revision: u64) {}
         fn player_trade_disconnected(&self, _session: $crate::foundation::GameSessionId) {}
@@ -396,6 +429,13 @@ macro_rules! composed_methods {
             item: Option<$crate::gameplay_transport::item_view::ItemKey>,
         ) -> Option<bool> {
             self.trade_item_available(actor, command, item).await
+        }
+        fn player_trade_source_closed(
+            &self,
+            admitted: $crate::gameplay_transport::connection::AdmittedSession,
+            source: $crate::gameplay_transport::item_view::ItemKey,
+        ) -> Option<()> {
+            self.trade_source_closed(admitted, source)
         }
         fn player_trade_terminalized(
             &self,
