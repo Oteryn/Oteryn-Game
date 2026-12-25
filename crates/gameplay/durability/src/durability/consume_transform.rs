@@ -13,6 +13,7 @@ use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
 use crate::foundation::CommandRef;
 use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
+use oteryn_gameplay_items::novelty_items::WATERING_RECIPE;
 use oteryn_gameplay_items::reward_bag::reward_bag_bounded_draw;
 use oteryn_gameplay_items::rust_lottery::{lottery_conversion, rust_conversion};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
@@ -29,9 +30,8 @@ mod dispenser;
 mod ground;
 #[path = "consume_transform_planting.rs"]
 mod planting;
-mod mimar;
-mod personal;
 mod talisman;
+mod watering;
 mod world_contribution;
 pub use world_contribution::WorldContributionContext;
 pub use ground::{DispenserActionContext, GroundActionContext, GroundActionSource};
@@ -704,7 +704,11 @@ async fn write<C: ItemLoopContent>(
                     UseDisposition::NothingToUse,
                 ));
             }
-            None => planting::prepare_carried(tx, fence, request, &definition, native).await?,
+            None => match watering::prepare(tx, fence, request, &definition, native, None).await? {
+                Some(watering::Watering::Ready(plan)) => Some(plan),
+                Some(watering::Watering::Refused(refused)) => return Ok(refused),
+                None => planting::prepare_carried(tx, fence, request, &definition, native).await?,
+            },
         }
     };
     let mut targeted_request = request.clone();
@@ -880,7 +884,8 @@ async fn write<C: ItemLoopContent>(
     }
     if !equipped_lantern
         && conversion.recipe != cake::RECIPE
-        && ((require_head || worn) != (source_kind == 2) || (source_kind == 2 && conversion.consume_source))
+        && ((require_head || worn) != (source_kind == 2)
+            || (source_kind == 2 && conversion.consume_source))
     {
         return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible));
     }
@@ -1208,7 +1213,11 @@ async fn write<C: ItemLoopContent>(
         };
         let mut output = json!({"item": item, "key": definition.production_key, "revision": definition.revision_ref,
             "count": count, "ordinal": output_ordinal, "decay": decay});
-        if conversion.recipe == "oteryn:planting.ice-flower" {
+        let watered = conversion.recipe == WATERING_RECIPE;
+        if watered && !authored_pot_decay(native, definition)? {
+            return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible));
+        }
+        if watered || conversion.recipe == "oteryn:planting.ice-flower" {
             super::spell_item_temporal::event_items::decorate_output(native, &mut output)?;
         }
         outputs.push(output);
@@ -1235,6 +1244,25 @@ async fn write<C: ItemLoopContent>(
         overflow.as_ref().map(|placement| (ground_fences, placement)),
     )
     .await
+}
+
+fn authored_pot_decay(
+    native: &NativeGameplayState,
+    definition: &TypedDefinitionRef,
+) -> Result<bool, DurabilityError> {
+    let policy = native
+        .item_policy(&definition.production_key, &definition.revision_ref)
+        .ok_or(DurabilityError::InvalidStoredState)?;
+    let qualified = super::spell_items_abi::QualifiedItemDefinition::from_native_policy(policy)
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    let decay = qualified.decay.as_ref().map(|decay| {
+        let target = decay.target.as_ref();
+        (
+            decay.duration_millis,
+            target.map(|target| target.production_key.as_str()),
+        )
+    });
+    Ok(watering::decays_as_authored(definition, decay))
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]

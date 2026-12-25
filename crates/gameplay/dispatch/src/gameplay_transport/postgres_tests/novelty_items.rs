@@ -36,7 +36,6 @@ enum Case {
     Blackjack,
     Amulet,
     AmuletInBag,
-    Claw,
     DefinitionWatch(u32),
     DefinitionWatchReadFailure,
     DefinitionLanternBusyWrite,
@@ -89,7 +88,6 @@ impl Case {
             Self::ChristmasCard => "oteryn:item.tibia.i6387",
             Self::Blackjack => "oteryn:item.tibia.i11586",
             Self::Amulet | Self::AmuletInBag => "oteryn:item.tibia.i22767",
-            Self::Claw => "oteryn:item.tibia.i9392",
             Self::FeroxaTrap | Self::FeroxaTrapOutside => "oteryn:item.tibia.i22074",
         }
     }
@@ -98,7 +96,6 @@ impl Case {
         match self {
             Self::Hat => Some(1),
             Self::Amulet => Some(2),
-            Self::Claw => Some(9),
             Self::EquippedLantern => Some(10),
             _ => None,
         }
@@ -147,7 +144,11 @@ impl Case {
     fn refused(self) -> bool {
         matches!(
             self,
-            Self::HatInBag | Self::AmuletInBag | Self::VoodooWithoutTarget | Self::VoodooFarTarget | Self::FeroxaTrapOutside
+            Self::HatInBag
+                | Self::AmuletInBag
+                | Self::VoodooWithoutTarget
+                | Self::VoodooFarTarget
+                | Self::FeroxaTrapOutside
         )
     }
 }
@@ -213,10 +214,6 @@ fn novelty_worn_amulet_works_once_and_then_recharges() -> TestResult {
 #[test]
 fn novelty_amulet_in_backpack_refuses_without_receipt() -> TestResult {
     run_case(Case::AmuletInBag)
-}
-#[test]
-fn novelty_worn_claw_works_once_and_then_rests() -> TestResult {
-    run_case(Case::Claw)
 }
 #[test]
 fn novelty_voodoo_success_targets_player_without_consumption() -> TestResult {

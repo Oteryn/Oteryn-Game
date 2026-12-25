@@ -118,8 +118,8 @@ pub mod personal_trial;
 pub mod phase;
 mod puzzle;
 pub use puzzle::{
-    BlastRoom, EjectPlayers, FUSE_ITEMS, FuseItem, Gathering, GatheringStation, MAX_SWAP_ITEMS, MAX_SWAP_TILES,
-    StagedDeath, SwapTile, TimedSwap,
+    BlastRoom, EjectPlayers, FUSE_ITEMS, FuseItem, Gathering, GatheringStation, MAX_SWAP_ITEMS,
+    MAX_SWAP_TILES, StagedDeath, SwapTile, TimedSwap,
 };
 #[cfg(test)]
 mod puzzle_tests;

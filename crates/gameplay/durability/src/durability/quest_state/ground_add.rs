@@ -67,19 +67,27 @@ pub(in crate::durability) async fn apply(
 
     let mut current = BTreeMap::new();
     for key in &keys {
-        let track = catalogue.track(key).ok_or(DurabilityError::InvalidStoredState)?;
+        let track = catalogue
+            .track(key)
+            .ok_or(DurabilityError::InvalidStoredState)?;
         current.insert(*key, stored.get(*key).copied().unwrap_or(track.initial));
     }
     let mut values = current.clone();
     let notice = rule.apply(&mut values);
     let mut changes = Vec::new();
     for ((key, before), after) in current.into_iter().zip(values.into_values()) {
-        let track = catalogue.track(key).ok_or(DurabilityError::InvalidStoredState)?;
+        let track = catalogue
+            .track(key)
+            .ok_or(DurabilityError::InvalidStoredState)?;
         if track.quest != rule.quest || !(track.min..=track.max).contains(&after) {
             return Err(DurabilityError::InvalidStoredState);
         }
         if before != after {
-            changes.push(QuestTrackChange { track: key.to_owned(), before, after });
+            changes.push(QuestTrackChange {
+                track: key.to_owned(),
+                before,
+                after,
+            });
         }
     }
     if changes.is_empty() {

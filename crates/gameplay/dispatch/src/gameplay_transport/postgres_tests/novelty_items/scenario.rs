@@ -350,11 +350,7 @@ pub(super) fn scenario(case: Case) -> TestResult {
         } else {
             seeded
         };
-        if source != seeded
-            || case.slot().is_some()
-            || case.ground()
-            || case.nested()
-        {
+        if source != seeded || case.slot().is_some() || case.ground() || case.nested() {
             let mut tx = harness.pool.begin().await?;
             sqlx::query("SET LOCAL session_replication_role=replica")
                 .execute(&mut *tx)
@@ -876,7 +872,7 @@ pub(super) fn scenario(case: Case) -> TestResult {
                 1
             );
         }
-        if matches!(case, Case::Amulet | Case::Claw) {
+        if matches!(case, Case::Amulet) {
             // The receipt of the first use is the wait of the second one.
             owner
                 .states
@@ -908,7 +904,15 @@ pub(super) fn scenario(case: Case) -> TestResult {
                 case == Case::Amulet,
                 "{lines:?}"
             );
-            assert!(owner.states.spell_states.lock().await.pending_item_effects.is_empty());
+            assert!(
+                owner
+                    .states
+                    .spell_states
+                    .lock()
+                    .await
+                    .pending_item_effects
+                    .is_empty()
+            );
             let (receipts, held): (i64, i64) = sqlx::query_as(
                 "SELECT (SELECT count(*) FROM game_item_consume_transform_records),
                         (SELECT count(*) FROM game_character_equipment_slots e
