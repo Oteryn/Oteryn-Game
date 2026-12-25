@@ -832,6 +832,15 @@ further entry 50 ms after it took the admission relations, because that lock sto
 **Under the spell lane.** Loot and a drop change rows of the Ground or of a corpse. Their owner lock is only safe under the spell lane. The saver takes the lane before `BEGIN`, once for a group of them. Entries that need the lane and entries that do not are never in one group, and kills and training are not in a group under the lane, so the lane is held for item work only. Of a mixed round the list makes two saves, each a closed set: whatever an entry depends on is in its save or in an earlier one (`GT/channel_journal/list.rs`).
 Order: lane, free connection, audit activation, recovery gate, admission relations, then the rest (header of `DU/channel_batch/store.rs`). Nobody waits for the saver while he holds the lane.
 
+**Saves at the same time** (written, not run). The order that counts is between entries that share a Character, an item or a container; there is no order between the others. With more than two write connections
+the list has a stream of save numbers for each connection that is not kept for waiting players, at most seven (`SAVE_STREAMS`, `M/5284`). A free stream takes the next group, but no entry that shares an owner with a save on its way
+or with an older entry that waits (`List::pick`). So an entry goes out only when what it depends on is committed or in the same save, and it does not matter which save ends first. The Ground and the corpses of a Channel count
+as one owner, because the store counts 40 corpses in a scope and 32 things on a cell under one lock for the Channel (key 33): one save under the lane at a time. While a refused save is taken apart the others wait. Whoever waits
+for his own entries waits for those only (`List::reached_by`).
+
+**Several Channel processes on one database** (written, not run). A save and a player's own pass lock the admission relations in the shared mode with one write connection as well, and one lock for each owner (`DU/db/pass_locks.rs`). So the
+processes do not wait for each other. A pass that names no owner locks them `EXCLUSIVE` as before, and so does every pass of an older version, which is correct beside a new one and only slower.
+
 **The corpse of an ordinary kill** (`DU/item_mint/queued.rs`, `GT/kill_reward/list_kill.rs`; written, not run). The settle still plans the loot. Then it gives the corpse and every item in it their ids, puts all of
 them as one entry into the list and binds the corpse at once: it can be opened, and its killer loots it before its save. Loot names the corpse, so it is saved behind it and goes when it goes. The save writes the
 reservations and the mints of the ordinary kill in one transaction with these ids. One read before it finds the room on the Ground; unsaved corpses count as stored ones. With 40 corpses in the scope or 32 things

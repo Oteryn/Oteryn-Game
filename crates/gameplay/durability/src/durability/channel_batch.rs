@@ -9,9 +9,11 @@
 //!
 //! Three things keep a save from writing twice or too late:
 //!
-//! - its number. The save first locks the row of its scope in `game_channel_batches`. Its own
-//!   id there means that an earlier, unanswered send of it was committed; anything but the number
-//!   before it means that another owner saves this scope now;
+//! - its number. The save first locks the row of its stream of numbers, `game_channel_batches` or
+//!   `game_channel_batch_streams`. Its own id there means that an earlier, unanswered send of it
+//!   was committed; anything but the number before it means that another owner saves this scope
+//!   now. With several write connections a scope has several streams, and saves of different
+//!   streams have no Character and no item in common;
 //! - the session, lease and scope generation of each Character. The connection generation is left
 //!   out on purpose: a short reconnect keeps the same play;
 //! - the stored values. XP and skills are written only over the values they started from, a
@@ -21,7 +23,7 @@ mod bestiary;
 mod store;
 mod write;
 
-pub use store::{ChannelStore, DurableChannelStore, OpenFailure, SaveOutcome};
+pub use store::{ChannelStore, DurableChannelStore, LastSaves, OpenFailure, SaveOutcome};
 
 use super::bestiary_progress::BestiaryCredit;
 use super::character_build::{
@@ -50,6 +52,8 @@ use std::time::{Duration, Instant};
 type Result<T> = std::result::Result<T, CharacterProgressionError>;
 
 const INVALID: CharacterProgressionError = CharacterProgressionError::InvalidInput;
+/// The most saves of one scope at once. Each has its own stream of numbers.
+pub const SAVE_STREAMS: usize = 7;
 /// The most Characters and kills of one save. A longer list is saved in several.
 pub const MAX_BATCH_CHARACTERS: usize = 1_024;
 pub const MAX_BATCH_KILLS: usize = 2_048;
@@ -384,7 +388,7 @@ impl KillFacts {
 pub struct ChannelBatch {
     pub scope: RuntimeScopeRefV1,
     pub generation: ScopeOwnershipGeneration,
-    /// One more than the last saved number of this scope.
+    /// One more than the last saved number of its stream.
     pub number: u64,
     pub id: ChannelBatchId,
     /// Needed when a Character has experience or a Bestiary kill in this save.
@@ -490,6 +494,9 @@ impl ChannelBatch {
 pub struct ChannelSave {
     pub scope: RuntimeScopeRefV1,
     pub generation: ScopeOwnershipGeneration,
+    /// The stream whose number the batch has, below [`SAVE_STREAMS`]. A resend keeps it. Two
+    /// saves at once have different ones.
+    pub stream: u8,
     pub batch: Option<Arc<ChannelBatch>>,
     pub items: Vec<Arc<QueuedItem>>,
     /// The shorter saves that may be committed in its place. `None` for a save that is written
@@ -510,6 +517,7 @@ impl From<Arc<ChannelBatch>> for ChannelSave {
         Self {
             scope: batch.scope,
             generation: batch.generation,
+            stream: 0,
             batch: Some(batch),
             items: Vec::new(),
             shorter: None,
@@ -524,6 +532,7 @@ impl ChannelSave {
         let owner = (self.scope, self.generation);
         let mut keys = GroupKeys::default();
         (self.batch.is_some() || !self.items.is_empty())
+            && usize::from(self.stream) < SAVE_STREAMS
             && self
                 .batch
                 .as_ref()

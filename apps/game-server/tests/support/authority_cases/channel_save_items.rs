@@ -53,7 +53,7 @@ use crate::durability::runtime_scope_assignment::{
 };
 use crate::durability::spell_owner_commit::{SpellLane, SpellLanePermit};
 use crate::durability::{
-    CheckoutOutcome, DurabilityRoot, with_commit_transport_loss,
+    CheckoutOutcome, DurabilityRoot, WriteSettings, with_commit_transport_loss,
     with_single_stalled_commit_response,
 };
 use crate::foundation::{
@@ -323,7 +323,18 @@ impl Stage<'_, '_, '_> {
         owner: &Owner,
         play: impl Future<Output = TestResult<T>>,
     ) -> TestResult<T> {
-        let store = DurableChannelStore::new(&self.h.root, self.authority, &self.h.node);
+        self.beside_on(&self.h.root, journal, owner, play).await
+    }
+
+    /// As [`Self::beside`], with the saver on another root.
+    async fn beside_on<T>(
+        &self,
+        root: &DurabilityRoot,
+        journal: &ChannelJournal,
+        owner: &Owner,
+        play: impl Future<Output = TestResult<T>>,
+    ) -> TestResult<T> {
+        let store = DurableChannelStore::new(root, self.authority, &self.h.node);
         let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
         tokio::select! {
             biased;
@@ -3015,6 +3026,108 @@ fn the_custody_check_names_every_broken_item() -> TestResult {
         .map(|(item, finding)| (item, finding.to_owned()));
         expected.sort();
         assert_eq!(stage.findings().await?, expected);
+        Ok(())
+    })
+}
+
+/// A root of its own on the database of `stage`, with several write connections.
+async fn wide_root(stage: &Stage<'_, '_, '_>) -> TestResult<DurabilityRoot> {
+    let root = DurabilityRoot::connect_test_runtime(&stage.h.database.url)?.with_test_writes(
+        WriteSettings {
+            connections: 4,
+            member_lock: true,
+            ..WriteSettings::default()
+        },
+    )?;
+    root.await_ready().await?;
+    Ok(root)
+}
+
+/// Another writer has the row of `item` until the answer is dropped.
+async fn hold_item(
+    stage: &Stage<'_, '_, '_>,
+    item: [u8; 16],
+) -> TestResult<sqlx::Transaction<'static, sqlx::Postgres>> {
+    let mut held = stage.h.pool.begin().await?;
+    sqlx::query("SELECT 1 FROM game_item_instances WHERE item_instance_id = $1::uuid FOR UPDATE")
+        .bind(uuid_text(item))
+        .execute(&mut *held)
+        .await?;
+    Ok(held)
+}
+
+/// The save of A waits for a row that somebody else has. B shares nothing with it and is saved on
+/// another connection meanwhile.
+#[test]
+fn two_independent_saves_run_on_two_connections_postgres() -> TestResult {
+    run("channel_save_streams", async |stage| {
+        let dropped = stage.carry(A, 2, STONE, 1).await?;
+        let bag = stage.carry(B, 3, BAG, 1).await?;
+        let moved = stage.carry(B, 4, STONE, 1).await?;
+        let mut memory = stage.stored().await?;
+        let (journal, owner) = (journal_of(CHANNEL, RARELY)?, Owner::new(&[]));
+        for who in [A, B] {
+            stage.load(&journal, who).await?;
+        }
+        let root = wide_root(stage).await?;
+        let (a, b) = (A.save()?, B.save()?);
+        let held = hold_item(stage, dropped).await?;
+        stage
+            .beside_on(&root, &journal, &owner, async {
+                drop_now(&journal, A, (dropped, None), 0)?;
+                move_now(&journal, B, &into(moved, bag), 1)?;
+                assert!(journal.items_saved(&[b], &[], soon()).await);
+                assert!(!journal.owes_items(b.game_session));
+                assert!(journal.owes_items(a.game_session), "A still waits");
+                held.rollback().await?;
+                assert!(journal.items_saved(&[a], &[], soon()).await);
+                Ok(())
+            })
+            .await?;
+        put(&mut memory, dropped, 1, "ground");
+        stage.same(&memory, "both are saved").await?;
+        stage.same_tree(&journal, B, "both are saved").await?;
+        root.close_test_pools().await;
+        Ok(())
+    })
+}
+
+/// Both loot one corpse. The save of A is on its way and waits. That of B is not sent past it,
+/// although other connections are free, and follows when A is saved.
+#[test]
+fn two_saves_of_one_corpse_keep_their_order_postgres() -> TestResult {
+    run("channel_save_corpse_order", async |stage| {
+        let h = stage.h;
+        let corpse = mint_corpse(h, stage.authority, 1_000, id(A.character)).await?;
+        let first = put_loot(h, corpse, 1_000, 1, 100).await?;
+        let second = put_loot(h, corpse, 1_000, 2, 104).await?;
+        set_materialized_ago(h, corpse, 60_000).await?;
+        let mut memory = stage.stored().await?;
+        let journal = stage.beside_corpse(corpse).await?;
+        let owner = Owner::new(&[]);
+        let root = wide_root(stage).await?;
+        let (a, b) = (A.save()?, B.save()?);
+        let held = hold_item(stage, first).await?;
+        stage
+            .beside_on(&root, &journal, &owner, async {
+                assert!(loot_now(&journal, A, (corpse, first), 0)?);
+                journal.save_early();
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                assert!(loot_now(&journal, B, (corpse, second), 1)?);
+                journal.save_early();
+                tokio::time::sleep(Duration::from_millis(400)).await;
+                assert!(journal.owes_items(a.game_session));
+                assert!(journal.owes_items(b.game_session), "B waits behind A");
+                stage.same(&memory, "nothing is saved").await?;
+                held.rollback().await?;
+                assert!(journal.items_saved(&[a, b], &[], soon()).await);
+                Ok(())
+            })
+            .await?;
+        put(&mut memory, first, 1, &A.place());
+        put(&mut memory, second, 1, &B.place());
+        stage.same(&memory, "both are saved").await?;
+        root.close_test_pools().await;
         Ok(())
     })
 }

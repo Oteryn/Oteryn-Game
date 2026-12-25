@@ -7,7 +7,16 @@ use super::pass_locks::{PassKey, PassKeys};
 const LOCKED_FOR: Duration = Duration::from_millis(400);
 
 async fn lane_root(url: &str, connections: u32) -> Result<super::DurabilityRoot, Box<dyn Error>> {
-    let root = super::DurabilityRoot::connect_test_runtime_with_slot(url, 131)?.with_test_writes(
+    lane_root_of(url, 131, connections).await
+}
+
+/// The root of another process on the same database when `slot` differs.
+async fn lane_root_of(
+    url: &str,
+    slot: i32,
+    connections: u32,
+) -> Result<super::DurabilityRoot, Box<dyn Error>> {
+    let root = super::DurabilityRoot::connect_test_runtime_with_slot(url, slot)?.with_test_writes(
         super::WriteSettings {
             connections,
             member_lock: connections > 1,
@@ -103,6 +112,56 @@ fn passes_of_two_characters_run_beside_each_other_and_of_one_after_each_other() 
         eprintln!("HOLDER_PG lanes_owner_lock");
         root.close_test_pools().await;
         database.cleanup(&root.pool).await
+    })
+}
+
+/// Two Channel processes with one write connection each: a save of the one does not wait for a
+/// save of the other, the passes of one Character still do, and so does a pass that locks the
+/// relations for itself, as every pass of an older version does.
+#[test]
+fn two_processes_with_one_connection_each_save_beside_each_other() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("lanes_two_processes").await?;
+        lane_probe(&url).await?;
+        let (one, two) = (
+            lane_root_of(&url, 131, 1).await?,
+            lane_root_of(&url, 132, 1).await?,
+        );
+        // Who comes second, what it is, and what it sees of the two rows of each round.
+        for (round, (other, alone, expected)) in [(2, false, 0), (1, false, 3), (2, true, 5)]
+            .into_iter()
+            .enumerate()
+        {
+            let round = i64::try_from(round)?;
+            let (locked, wait) = tokio::sync::oneshot::channel();
+            let first = one.issue_owned_pass(PassKeys::new([owner(1)])).await?;
+            let (_, seen) = tokio::try_join!(
+                counted(first, 2 * round, Some((locked, LOCKED_FOR))),
+                async {
+                    let _ = wait.await;
+                    let pass = if alone {
+                        two.issue_ready_semantic_pass().await?
+                    } else {
+                        two.issue_owned_pass(PassKeys::new([owner(other)])).await?
+                    };
+                    counted(pass, 2 * round + 1, None).await
+                }
+            )?;
+            assert_eq!(seen, expected, "round {round}");
+        }
+        // The other way round: the older process first.
+        let (locked, wait) = tokio::sync::oneshot::channel();
+        let old = two.issue_ready_semantic_pass().await?;
+        let (_, seen) = tokio::try_join!(counted(old, 6, Some((locked, LOCKED_FOR))), async {
+            let _ = wait.await;
+            let pass = one.issue_owned_pass(PassKeys::new([owner(1)])).await?;
+            counted(pass, 7, None).await
+        })?;
+        assert_eq!(seen, 7, "it waits for the pass that is alone");
+        eprintln!("HOLDER_PG lanes_two_processes");
+        one.close_test_pools().await;
+        two.close_test_pools().await;
+        database.cleanup(&one.pool).await
     })
 }
 
@@ -340,6 +399,7 @@ fn one_write_connection_keeps_every_pass_on_the_holder() -> TestResult {
         let root = lane_root(&url, 1).await?;
         let first = root.issue_owned_pass(PassKeys::new([owner(1)])).await?;
         assert!(first.lane.is_none());
+        assert!(first.keys.is_some(), "it keeps out no other process");
         let refused = root.issue_owned_pass(PassKeys::new([owner(2)])).await;
         assert!(
             matches!(&refused, Err(error) if error.is_holder_unavailable()),

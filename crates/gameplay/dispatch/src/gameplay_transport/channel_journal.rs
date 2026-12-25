@@ -536,7 +536,10 @@ impl ChannelJournal {
             return true;
         };
         self.wake.notify_one();
-        let reached = self.until(|list| list.reached(until, &[]));
+        let reached = self.until(|list| match corpses {
+            Corpses::These(ids) => list.reached_by(until, &[], ids),
+            Corpses::Any => list.reached(until, &[]),
+        });
         matches!(
             tokio::time::timeout_at(deadline, reached).await,
             Ok(Some(true))
@@ -757,7 +760,7 @@ impl ChannelJournal {
             return true;
         };
         self.wake.notify_one();
-        let reached = self.until(|list| list.reached(until, parties));
+        let reached = self.until(|list| list.reached_by(until, parties, items));
         matches!(
             tokio::time::timeout_at(deadline, reached).await,
             Ok(Some(true))
@@ -872,6 +875,7 @@ impl ChannelJournal {
         Ok(CommitFirst {
             journal: self,
             parties: parties.to_vec(),
+            items: items.to_vec(),
             until,
         })
     }
@@ -1000,6 +1004,7 @@ pub struct CarriedRead {
 pub struct CommitFirst<'a> {
     journal: &'a ChannelJournal,
     parties: Vec<SaveSession>,
+    items: Vec<[u8; 16]>,
     until: u64,
 }
 
@@ -1012,7 +1017,7 @@ impl CommitFirst<'_> {
         }
         let reached = self
             .journal
-            .until(|list| list.reached(self.until, &self.parties));
+            .until(|list| list.reached_by(self.until, &self.parties, &self.items));
         tokio::time::timeout_at(deadline, reached).await.ok()?
     }
 

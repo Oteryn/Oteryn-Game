@@ -2920,6 +2920,7 @@ impl DurabilityRoot {
                 end: None,
             },
             owner: PassOwner::new(caller, issued),
+            keys: None,
             lane: None,
         }))
     }
@@ -3067,6 +3068,7 @@ impl DurabilityRoot {
                 end: None,
             },
             owner: PassOwner::new(caller, issued),
+            keys: None,
             lane: None,
         }))
     }
@@ -3105,6 +3107,7 @@ impl DurabilityRoot {
                 end: Some(deadline),
             },
             owner: PassOwner::new(caller, issued),
+            keys: None,
             lane: None,
         })
     }
@@ -3140,7 +3143,9 @@ pub struct IssuedSemanticPass {
     budget: PassBudget,
     /// When the holder was checked out, and by which call site (NBDIAG-3, NBDIAG-4).
     owner: PassOwner,
-    /// The owners of a pass on a write lane; `None` on the holder.
+    /// The owners of a shared pass; `None` for one that is alone in the whole database.
+    keys: Option<pass_locks::PassKeys>,
+    /// What a pass on a write lane has beside it; `None` on the holder.
     lane: Option<Arc<LanePass>>,
 }
 
@@ -3237,6 +3242,13 @@ impl<T> SemanticPassReturn<T> {
 }
 
 impl IssuedSemanticPass {
+    /// The pass of these owners. It has the one holder, so it is alone in this process, and in the
+    /// database it keeps out only the passes of the same owners.
+    pub(super) fn of_owners(mut self, keys: pass_locks::PassKeys) -> Self {
+        self.keys = Some(keys);
+        self
+    }
+
     /// Decision A: a join deadline may extend this pass's existing deadline,
     /// never shorten it; the outer timer and the SQL timeouts both use it.
     pub(crate) fn extended_to_join(mut self, join: Option<TokioInstant>) -> Self {
@@ -3411,7 +3423,7 @@ impl IssuedSemanticPass {
             || holder_recovery::UnsettledWrites::new(&self.recovery),
             holder_recovery::UnsettledWrites::lane,
         );
-        let keys = self.lane.as_ref().map(|lane| lane.keys());
+        let keys = self.keys.clone();
         let future = tokio::time::timeout_at(
             self.deadline,
             pass_locks::owned(keys, operation(&mut self.holder, self.deadline, context)),

@@ -202,6 +202,14 @@ While it is off every mutation is written at once as in section 6. Because no se
 change that also gives **every** commit-first action its call of (j). Tests: `the_background_save_is_on_unless_it_is_turned_off`,
 `while_it_is_off_everything_is_written_at_once`.
 
+**What "prefix" means when mutations share nothing.** Two mutations depend on each other when they have a Character, an item or a container in common, and
+through a chain of such mutations. In (a), (c) and (h) only this order counts. A mutation is committed with or after every earlier one that it depends on; two that do not depend
+on each other have no order, and their saves may run at once on several connections. What is durable is then a set that is closed under "depends on": it never holds
+an effect without its cause, for one Character or across several. No save is sent while one that it depends on has no answer, and the drops, pickups, loot and corpses of a Channel are one owner, so one save of them runs at a time.
+Each scope has up to seven streams of save numbers (migrations 5280 and 5284); within one stream a save is sent only after the answer to the one before it, and an unknown COMMIT is asked
+again with the same number in the same stream. (b) counts the oldest mutation of all. Tests: `an_entry_waits_for_every_save_that_shares_an_owner`, `independent_groups_are_saved_at_once`,
+`two_independent_saves_run_on_two_connections_postgres`, `two_saves_of_one_corpse_keep_their_order_postgres`.
+
 Never channel-batched: player trade, market, mail, Store, bank, NPC purchase and sale, houses, depot and stash, bazaar, forge,
 imbuing, NPC dice, Character deletion, rename and World transfer, login and session fences, receipts that Platform acknowledges, and
 any other operation in which value is paid for a random result. A class that no accepted contract

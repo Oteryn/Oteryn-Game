@@ -10,12 +10,19 @@
 //! Entries that share nothing have no order. A save takes what fits together ([`Picked`]) and
 //! leaves the rest for the next one, so one action that needs a save of another kind does not cut
 //! the groups of everybody else.
+//!
+//! For the same reason several saves may be on their way at once ([`Flight`]), each in its own
+//! stream of save numbers. An entry goes out only when it shares nothing with any save on its way
+//! and with no older entry that waits. So of two entries that share something the later one is
+//! sent when the earlier one is committed, or with it, and it does not matter which of the saves
+//! ends first.
 use super::{Change, Corpses, Ended, Kinds, NotRecorded, Play, SavedCredits, Timing};
 use crate::domain::CharacterId;
 use crate::durability::channel_batch::{
     ChannelBatch, ChannelBatchId, ChannelSave, CharacterSave, ExperienceGroup, ExperiencePoint,
-    ExperienceRules, KillFacts, MAX_BATCH_CHARACTERS, MAX_BATCH_KILLS, MAX_GROUP_ITEMS,
-    SaveOutcome, SaveRefusal, SaveRefusalReason, SaveSession, SavedTraining, ShorterSaves,
+    ExperienceRules, KillFacts, LastSaves, MAX_BATCH_CHARACTERS, MAX_BATCH_KILLS, MAX_GROUP_ITEMS,
+    SAVE_STREAMS, SaveOutcome, SaveRefusal, SaveRefusalReason, SaveSession, SavedTraining,
+    ShorterSaves,
 };
 use crate::durability::character_progression::ExperienceRewardOccurrence;
 use crate::durability::experience_gate::Hold;
@@ -113,6 +120,13 @@ impl Entry {
 }
 
 impl Touched {
+    fn by(parties: &[SaveSession], items: &[[u8; 16]]) -> Self {
+        Self {
+            characters: parties.iter().map(|party| party.character).collect(),
+            items: items.iter().copied().collect(),
+        }
+    }
+
     fn add(&mut self, entry: &Entry) {
         let characters = entry.sessions.iter().map(|session| session.character);
         self.characters.extend(characters);
@@ -213,13 +227,14 @@ struct ServerWrite {
     kept: Option<Carried>,
 }
 
-/// A save on its way. A resend passes the same save again.
+/// A save on its way. A resend passes the same save again. No two of them share an owner.
 struct Flight {
     entries: Arc<Vec<Entry>>,
     save: ChannelSave,
     /// The refusal of this save was answered with one repeat already.
     repeated: bool,
-    /// The answer of a COMMIT is missing. Until the same save told it, nothing else may be sent.
+    /// The answer of a COMMIT is missing. Until the same save told it, nothing that shares an
+    /// owner with it may be sent, and nothing at all in its stream.
     unknown: bool,
     /// Sends that surely wrote nothing.
     failed: u8,
@@ -389,12 +404,12 @@ pub(super) struct List {
     next: u64,
     /// Every entry up to this one is saved or dropped.
     settled: u64,
-    /// The number of the last committed save.
-    saved_batch: u64,
+    /// The number of the last committed save of each stream.
+    saved_batch: LastSaves,
     waiting: VecDeque<Entry>,
     /// The earliest `born` of all entries. Every step and hit asks for it, so it is kept.
     oldest: Option<Instant>,
-    flight: Option<Flight>,
+    flights: Vec<Flight>,
     tails: BTreeMap<CharacterId, Tail>,
     /// The newest session of every Character that was here.
     newest: BTreeMap<CharacterId, Newest>,
@@ -452,9 +467,9 @@ impl List {
             timing,
             next: 1,
             settled: 0,
-            saved_batch: 0,
+            saved_batch: [0; SAVE_STREAMS],
             waiting: VecDeque::new(),
-            flight: None,
+            flights: Vec::new(),
             tails: BTreeMap::new(),
             newest: BTreeMap::new(),
             frozen: BTreeMap::new(),
@@ -484,8 +499,8 @@ impl List {
         }
     }
 
-    /// The store told the number of the last save of this owner.
-    pub(super) const fn opened(&mut self, saved_batch: u64) {
+    /// The store told the number of the last save of this owner in each stream.
+    pub(super) const fn opened(&mut self, saved_batch: LastSaves) {
         self.saved_batch = saved_batch;
     }
 
@@ -657,18 +672,15 @@ impl List {
     }
 
     fn entries(&self) -> impl Iterator<Item = &Entry> {
-        self.flight
+        self.flights
             .iter()
             .flat_map(|flight| flight.entries.iter())
             .chain(&self.waiting)
     }
 
     pub(super) fn unsaved(&self) -> usize {
-        self.waiting.len()
-            + self
-                .flight
-                .as_ref()
-                .map_or(0, |flight| flight.entries.len())
+        let sent = self.flights.iter().map(|flight| flight.entries.len());
+        self.waiting.len() + sent.sum::<usize>()
     }
 
     /// The play went back for this session, or the whole list was thrown away.
@@ -708,6 +720,18 @@ impl List {
     pub(super) const fn begin_round(&mut self) {
         self.early = false;
         self.round = self.next - 1;
+    }
+
+    /// Somebody waits for an entry that came after the round began: the round takes all entries.
+    pub(super) const fn widen_round(&mut self) {
+        if self.early {
+            self.begin_round();
+        }
+    }
+
+    /// Whether another owner has this scope.
+    pub(super) const fn is_lost(&self) -> bool {
+        self.lost
     }
 
     /// Whether the present round has entries left.
@@ -770,7 +794,8 @@ impl List {
 
     /// Freeze all of `parties` or none. The answer is the entry to wait for: the last one that
     /// touches any of them, or any of `items`. [`Self::reached`] waits until no entry up to it is
-    /// left, so then everything is saved that these Characters could have from anybody else.
+    /// left that touches them. An entry is saved behind everything it depends on, so then all is
+    /// saved that these Characters could have from anybody else.
     pub(super) fn freeze(
         &mut self,
         parties: &[SaveSession],
@@ -787,10 +812,7 @@ impl List {
 
     /// The last unsaved entry that touches any of these, or 0.
     pub(super) fn last_touching(&self, parties: &[SaveSession], items: &[[u8; 16]]) -> u64 {
-        let touched = Touched {
-            characters: parties.iter().map(|party| party.character).collect(),
-            items: items.iter().copied().collect(),
-        };
+        let touched = Touched::by(parties, items);
         self.entries()
             .filter(|entry| entry.touches(&touched))
             .map(|entry| entry.number)
@@ -1369,12 +1391,32 @@ impl List {
         self.end(session);
     }
 
-    /// `None` while the entry waits, then whether the play of all `parties` still stands.
+    /// `None` while any entry up to `number` waits, then whether the play of all `parties` still
+    /// stands.
     pub(super) fn reached(&self, number: u64, parties: &[SaveSession]) -> Option<bool> {
         if self.lost {
             return Some(false);
         }
         (self.settled >= number).then(|| parties.iter().all(|party| !self.is_ended(*party)))
+    }
+
+    /// As [`Self::reached`], but only entries that touch `parties` or `items` count. The saves of
+    /// others may still be on their way.
+    pub(super) fn reached_by(
+        &self,
+        number: u64,
+        parties: &[SaveSession],
+        items: &[[u8; 16]],
+    ) -> Option<bool> {
+        if self.lost {
+            return Some(false);
+        }
+        let touched = Touched::by(parties, items);
+        let waits = self.settled < number
+            && self
+                .entries()
+                .any(|entry| entry.number <= number && entry.touches(&touched));
+        (!waits).then(|| parties.iter().all(|party| !self.is_ended(*party)))
     }
 
     /// The receipts of saved training, once.
@@ -1386,21 +1428,30 @@ impl List {
         std::mem::take(&mut self.credited)
     }
 
-    /// The save to send now: the one on its way, or the next one. `None` when nothing waits or no
-    /// identifier could be made.
+    /// The save to send now in `stream`: the one on its way there, or the next one. `None` when
+    /// nothing waits that may go beside the saves of the other streams, or no identifier could be
+    /// made.
+    ///
+    /// `round`: only what waited when the present round began. Several streams keep to it, or a
+    /// free one would send each new entry alone.
     pub(super) fn cut(
         &mut self,
+        stream: u8,
+        round: bool,
         new_id: &mut dyn FnMut() -> Option<[u8; 16]>,
     ) -> Option<ChannelSave> {
-        if let Some(flight) = &self.flight {
+        let sent = |flight: &&Flight| flight.save.stream == stream;
+        if let Some(flight) = self.flights.iter().find(sent) {
             return Some(flight.save.clone());
         }
-        if self.lost {
+        // While a refused save is taken apart, one save at a time says which entry it is.
+        if self.lost || (self.suspect.is_some() && !self.flights.is_empty()) {
             return None;
         }
-        let places = self.pick();
+        let up_to = if round { self.round } else { u64::MAX };
+        let places = self.pick(up_to);
         let last = *places.last()?;
-        let mut save = self.fold(&places, new_id)?;
+        let mut save = self.fold(stream, &places, new_id)?;
         let mut places = places.into_iter().peekable();
         let (mut entries, mut rest) = (Vec::new(), Vec::new());
         for (place, entry) in self.waiting.drain(..=last).enumerate() {
@@ -1420,7 +1471,7 @@ impl List {
                 whole: save.clone(),
             }));
         }
-        self.flight = Some(Flight {
+        self.flights.push(Flight {
             entries,
             save: save.clone(),
             repeated: false,
@@ -1430,13 +1481,16 @@ impl List {
         Some(save)
     }
 
-    /// The places in `waiting` of the entries that the next save takes, in their order. The first
-    /// one that waits is always among them.
+    /// The places in `waiting` of the entries that the next save takes, in their order, all with a
+    /// number up to `up_to`. The first one is always among them while no other save is on its way.
     ///
-    /// `left` holds what the entries touch that stay behind. An entry that touches any of it stays
-    /// too. So whatever an entry of the save could depend on is saved already or goes with it, and
-    /// this also holds for each [`Prefixes`] of the save.
-    fn pick(&mut self) -> Vec<usize> {
+    /// `left` holds what the saves on their way touch, and the entries that stay behind. An entry
+    /// that touches any of it stays too. So whatever an entry of the save could depend on is saved
+    /// already or goes with it, and this also holds for each [`Prefixes`] of the save.
+    ///
+    /// The Ground and the corpses of a Channel are one owner for the store, so of all saves on
+    /// their way one at most is under the spell lane.
+    fn pick(&mut self, up_to: u64) -> Vec<usize> {
         let (mut look, mut items_alone) = (MAX_LOOK, false);
         match self.suspect {
             Some(Suspect::Item(number)) => {
@@ -1466,7 +1520,17 @@ impl List {
         }
         let (mut places, mut picked, mut left) =
             (Vec::new(), Picked::default(), Touched::default());
-        for (place, entry) in self.waiting.iter().take(look.min(MAX_LOOK)).enumerate() {
+        for flight in &self.flights {
+            flight.entries.iter().for_each(|entry| left.add(entry));
+            if flight.save.items.iter().any(|item| item.lane.is_some()) {
+                picked.under_lane = Some(false);
+            }
+        }
+        let waiting = self
+            .waiting
+            .iter()
+            .take_while(|entry| entry.number <= up_to);
+        for (place, entry) in waiting.take(look.min(MAX_LOOK)).enumerate() {
             if items_alone && matches!(entry.change, Change::Item(_)) {
                 if places.is_empty() {
                     places.push(place);
@@ -1488,6 +1552,7 @@ impl List {
     /// The waiting entries at `places` as one save.
     fn fold(
         &self,
+        stream: u8,
         places: &[usize],
         new_id: &mut dyn FnMut() -> Option<[u8; 16]>,
     ) -> Option<ChannelSave> {
@@ -1502,7 +1567,7 @@ impl List {
             Some(Arc::new(ChannelBatch {
                 scope: self.scope,
                 generation: self.generation,
-                number: self.saved_batch.checked_add(1)?,
+                number: self.saved_batch.get(usize::from(stream))?.checked_add(1)?,
                 id: id.with_items(folded.items.len()).ok()?,
                 rules: self.rules.clone(),
                 characters: folded.characters,
@@ -1512,17 +1577,25 @@ impl List {
         Some(ChannelSave {
             scope: self.scope,
             generation: self.generation,
+            stream,
             batch,
             items: folded.items,
             shorter: None,
         })
     }
 
-    /// Take the answer to the save on its way.
-    pub(super) fn settle(&mut self, outcome: SaveOutcome, now: Instant) -> Settled {
-        let Some(mut flight) = self.flight.take() else {
-            return Settled::Again;
+    /// Take the answer to the save on its way in `stream`.
+    pub(super) fn settle(&mut self, stream: u8, outcome: SaveOutcome, now: Instant) -> Settled {
+        let sent = |flight: &Flight| flight.save.stream == stream;
+        let Some(at) = self.flights.iter().position(sent) else {
+            // The answer to another save told that the scope is lost, and the list is empty.
+            return if self.lost {
+                Settled::LostRight
+            } else {
+                Settled::Again
+            };
         };
+        let mut flight = self.flights.swap_remove(at);
         match outcome {
             SaveOutcome::Saved(saved) | SaveOutcome::AlreadySaved(saved) => {
                 // The store may have stopped before the last item action. What it wrote is a
@@ -1531,8 +1604,9 @@ impl List {
                 let written = || flight.entries.iter().take(done);
                 if let Some(batch) = &flight.save.batch
                     && written().any(|entry| !matches!(entry.change, Change::Item(_)))
+                    && let Some(number) = self.saved_batch.get_mut(usize::from(stream))
                 {
-                    self.saved_batch = batch.number;
+                    *number = batch.number;
                 }
                 let characters: BTreeSet<_> = written()
                     .flat_map(|entry| &entry.sessions)
@@ -1607,7 +1681,7 @@ impl List {
         if !flight.save.items.is_empty() {
             flight.repeated = false;
         }
-        self.flight = Some(flight);
+        self.flights.push(flight);
         Settled::Again
     }
 
@@ -1646,7 +1720,7 @@ impl List {
             let halving = matches!(self.suspect, Some(Suspect::UpTo(_)));
             if !flight.repeated && (alone || !halving) {
                 flight.repeated = true;
-                self.flight = Some(flight);
+                self.flights.push(flight);
                 return Settled::Again;
             }
             if !alone {
@@ -1669,6 +1743,9 @@ impl List {
     /// Drop the refused entries and every later entry of every Character, item and container they
     /// touch, and so on until nothing is added. What stays never saw a dropped value: an item that
     /// A drops and B picks up takes the later play of B with it.
+    ///
+    /// No other save on its way holds such a later entry: it would have been sent past the refused
+    /// one, or past an entry that waited between them.
     fn drop_refused(&mut self, flight: Flight, refusal: SaveRefusal, now: Instant) -> Settled {
         let characters = if refusal.characters.is_empty() {
             flight
@@ -1735,6 +1812,7 @@ impl List {
     pub(super) fn lose(&mut self) {
         self.drops_lost += 1;
         self.waiting.clear();
+        self.flights.clear();
         self.tails.clear();
         self.forget_all_carried();
         self.forget_corpses();

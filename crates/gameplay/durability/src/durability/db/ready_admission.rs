@@ -2,7 +2,7 @@
 use super::{
     DurabilityError, DurabilityRoot, HOLDER_RETURN_POLL, HolderPlace, IssuedSemanticPass,
     ROOT_RECOVERY_WINDOW, Site, holder_deadline, holder_metrics::Tag, holder_queue,
-    holder_wait_forbidden,
+    holder_wait_forbidden, pass_locks::PassKeys,
 };
 use crate::durability::SqlxFailureClass;
 use std::{cell::Cell, future::Future, panic::Location, time::Duration};
@@ -148,21 +148,43 @@ impl DurabilityRoot {
     pub(in crate::durability) fn issue_semantic_pass_in_turn(
         &self,
     ) -> impl Future<Output = Result<IssuedSemanticPass, DurabilityError>> {
-        let caller = Location::caller();
-        async move {
-            loop {
-                let issued = if super::holder_queue::is_background() {
-                    self.try_issue_semantic_pass_at(caller)
-                } else {
-                    let turn = Instant::now() + OWNER_TURN;
-                    self.issue_ready_semantic_pass_at(caller, None, None, Some(turn))
-                        .await
+        self.issue_in_turn_at(Location::caller(), None)
+    }
+
+    /// [`Self::issue_semantic_pass_in_turn`] for a pass that names its owners. It locks and
+    /// writes rows of nobody else (see [`Self::issue_owned_pass`]).
+    #[track_caller]
+    pub(in crate::durability) fn issue_owned_pass_in_turn(
+        &self,
+        keys: PassKeys,
+    ) -> impl Future<Output = Result<IssuedSemanticPass, DurabilityError>> {
+        self.issue_in_turn_at(Location::caller(), Some(keys))
+    }
+
+    async fn issue_in_turn_at(
+        &self,
+        caller: Site,
+        keys: Option<PassKeys>,
+    ) -> Result<IssuedSemanticPass, DurabilityError> {
+        let lanes = self.has_write_lanes();
+        loop {
+            let issued = if let Some(keys) = keys.as_ref().filter(|_| lanes) {
+                let turn = Instant::now() + OWNER_TURN;
+                Box::pin(self.issue_lane_pass_in_turn(keys.clone(), turn, caller)).await
+            } else if super::holder_queue::is_background() {
+                self.try_issue_semantic_pass_at(caller)
+            } else {
+                let turn = Instant::now() + OWNER_TURN;
+                self.issue_ready_semantic_pass_at(caller, None, None, Some(turn))
+                    .await
+            };
+            // A step of a settlement goes on waiting until the time of the settlement.
+            let refused = matches!(&issued, Err(error) if error.is_holder_unavailable());
+            if !refused || !self.wait_step_turn(caller).await {
+                return match keys {
+                    Some(keys) if !lanes => issued.map(|pass| pass.of_owners(keys)),
+                    _ => issued,
                 };
-                // A step of a settlement goes on waiting until the time of the settlement.
-                let refused = matches!(&issued, Err(error) if error.is_holder_unavailable());
-                if !refused || !self.wait_step_turn(caller).await {
-                    return issued;
-                }
             }
         }
     }

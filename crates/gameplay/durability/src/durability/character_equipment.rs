@@ -22,6 +22,7 @@ pub(crate) use house_read::{HouseEquipmentAccess, assert_house_equipment_content
 pub use swing_read::{SwingInputsRead, TalismanRead};
 
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
+use super::db::pass_locks::{PassKey, PassKeys};
 use super::equipment_policy_abi::{EquipmentPolicyLookup, claims};
 use super::item_mint::TypedDefinitionRef;
 use super::item_transfer::{CurrentCharacterItemFence, character_item_fence_is_current, scope_of};
@@ -157,6 +158,11 @@ pub struct EquipmentSnapshot {
     pub items: Vec<EquippedItem>,
 }
 
+/// The owner of a pass that locks only the rows of the Character of `fence`.
+fn own_keys(fence: &CurrentCharacterItemFence) -> PassKeys {
+    PassKeys::new([PassKey::Character(*fence.character_id.as_bytes())])
+}
+
 /// The equipment owner's established depth-first order, shared by ammunition hotkeys.
 pub fn select_carried_hotkey_item(
     inventory: &super::item_use::ItemUseInventory,
@@ -181,7 +187,7 @@ impl DurabilityRoot {
         let node = node.clone();
         let fence = *fence;
         let mut context = content;
-        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context,move |holder,deadline,content| Box::pin(async move {
+        self.issue_owned_pass_in_turn(own_keys(&fence)).await?.run_with_context(&mut context,move |holder,deadline,content| Box::pin(async move {
             let content=*content;
             let mut tx=super::db::begin_semantic_transaction(holder,deadline).await?;
             let actual=read_current_equipment_snapshot_in_transaction(&mut tx,&record,&node,&fence,content.loop_content_digest()).await.map_err(|_| DurabilityError::Unavailable)?;
@@ -1542,7 +1548,7 @@ impl DurabilityRoot {
             .map_err(|_| rejected("equipment recovery root"))?;
         let node = node.clone();
         let fence = *fence;
-        self.issue_semantic_pass_in_turn()
+        self.issue_owned_pass_in_turn(own_keys(&fence))
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
@@ -1718,7 +1724,7 @@ impl DurabilityRoot {
             .map_err(|_| rejected("equipment recovery root"))?;
         let node = node.clone();
         let fence = *fence;
-        self.issue_semantic_pass_in_turn()
+        self.issue_owned_pass_in_turn(own_keys(&fence))
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
@@ -1767,7 +1773,7 @@ impl DurabilityRoot {
             runtime_scope: fence.runtime_scope,
             scope_ownership_generation: fence.scope_ownership_generation,
         };
-        self.issue_semantic_pass_in_turn()
+        self.issue_owned_pass_in_turn(own_keys(&fence))
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
