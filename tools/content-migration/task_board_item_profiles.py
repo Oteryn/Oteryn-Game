@@ -25,7 +25,7 @@ import build_source_item_profiles as source
 from build_spell_item_identities import BINDINGS, binding_index, bind_profiles
 
 PATH = 'tools/content-schema/native-gameplay/task-board-item-profiles.json'
-CATALOGUE = 'crates/gameplay/quests/src/quest/task_board_catalogue.rs'
+CATALOGUE = "content/quests/task-board-catalogue.json"
 PIN = '201189f871d23597b82caf88fd611454a2ddefb8'
 XML = 'data/items/items.xml'
 APPEARANCES = 'data/items/appearances.dat'
@@ -80,18 +80,19 @@ def canonical_bytes(value):
 
 
 def delivery_item_ids(root=ROOT):
-    text = (root / CATALOGUE).read_text()
-    body = text.split('pub const DELIVERY_ITEMS:', 1)[1].split('];', 1)[0]
-    rows = [tuple(int(value.replace('_', '')) for value in row)
-            for row in re.findall(
-                r'WeeklyDeliveryItem::new\(\s*([0-9_]+),\s*([0-9_]+),\s*([0-9_]+)\s*\)',
-                body)]
-    ids = [item for item, _, _ in rows]
+    rows = json.loads((root / CATALOGUE).read_bytes())["delivery_items"]
+    ids = [row["item_id"] for row in rows]
     if len(ids) != 489 or len(set(ids)) != 489:
-        raise ValueError('TASK_BOARD_DELIVERY_COHORT')
-    if any(not 0 < item <= 65535 or not 0 < low <= high <= 2**32 - 1
-           for item, low, high in rows):
-        raise ValueError('TASK_BOARD_DELIVERY_BOUNDS')
+        raise ValueError("TASK_BOARD_DELIVERY_COHORT")
+    for row in rows:
+        item = row["item_id"]
+        low, high = row["quantity"]
+        if (
+            any(type(value) is not int for value in (item, low, high))
+            or not 0 < item <= 65535
+            or not 0 < low <= high <= 2**32 - 1
+        ):
+            raise ValueError("TASK_BOARD_DELIVERY_BOUNDS")
     return ids
 
 

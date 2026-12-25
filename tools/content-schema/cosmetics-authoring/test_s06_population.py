@@ -6,6 +6,20 @@ import s06_population as audit
 
 
 class CosmeticPopulation(unittest.TestCase):
+    def test_task_board_routes_match_pre_move_manifest(self):
+        def task_board_routes(rows):
+            return [
+                (row["kind"], row["name"], row.get("addon"), route)
+                for row in rows
+                if isinstance(row["oteryn"], list)
+                for route in row["oteryn"]
+                if route["kind"] == "task_board"
+            ]
+
+        expected = task_board_routes(audit.read(audit.OUTPUT)["rows"])
+        self.assertTrue(expected)
+        self.assertEqual(task_board_routes(audit.generate()["rows"]), expected)
+
     def test_manifest_matches_the_captured_catalogues_and_live_bindings(self):
         manifest = audit.OUTPUT.read_text(encoding='utf-8')
         self.assertEqual(manifest, audit.render())
