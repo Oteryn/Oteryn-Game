@@ -140,12 +140,22 @@ pub async fn read_current_allocation_in_transaction(
     let raw = super::character_equipment::read_raw_cast_facts_in_transaction(tx, authority)
         .await
         .map_err(|_| DurabilityError::Unavailable)?;
+    allocation_beside(tx, raw, ruleset).await
+}
+
+/// The allocation beside `raw`, which this transaction has read. It takes no lock of its own: the
+/// caller holds the Character root lock, or reads both from one snapshot.
+pub(super) async fn allocation_beside(
+    tx: &mut Transaction<'_>,
+    raw: super::character_equipment::RawCastDurableFacts,
+    ruleset: &WheelRuleset,
+) -> std::result::Result<CurrentWheelCastRead, DurabilityError> {
     let promoted =
         super::character_promotion::read_durable_promotion(tx, raw.fence.character_id).await?;
     let stored = read_wheel_state(tx, raw.fence.character_id, false).await?;
     let allocation = allocation_from_stored(tx, stored, ruleset).await?;
-    // The equipment authority already holds the Character root lock; Atelier writers use
-    // that same lock, so vessel/grade effects and allocation are one current snapshot.
+    // Atelier writers use the Character root lock too, so vessel/grade effects and allocation
+    // are one current snapshot.
     let atelier = super::character_atelier::load_in_transaction(tx, raw.fence.character_id).await?;
     Ok(CurrentWheelCastRead {
         raw,

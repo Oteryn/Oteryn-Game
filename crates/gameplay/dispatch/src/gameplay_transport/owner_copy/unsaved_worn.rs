@@ -28,6 +28,11 @@ pub(super) struct UnsavedWorn {
 }
 
 impl UnsavedWorn {
+    /// As [`OwnerCopies::owes_worn`].
+    pub(super) const fn owed(&self) -> bool {
+        self.owed
+    }
+
     /// Whether a proof read found the worn rows without a change that memory made. Otherwise
     /// every change is saved.
     pub(super) fn await_save(&mut self, found: Option<&str>) -> bool {

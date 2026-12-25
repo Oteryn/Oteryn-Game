@@ -1,11 +1,11 @@
 //! A spell without items, or the charge of a carried rune, cast from the memory of the Channel
 //! (channel memory save design 8.3).
 //!
-//! The caster is what its last stored cast read ([`OwnerCopies::caster`]), brought to this
-//! command; the Ground, the parties and the taints are the copy that monster turns decide from.
-//! Soul, mana, cooldowns, conditions and training change in the memory that every other action of
-//! the Character already plays from, so the cast makes no holder pass, takes no lane and writes
-//! no receipt. A repeated command finds the receipt of the runtime.
+//! The caster is what its last stored cast or a read in the background found
+//! ([`OwnerCopies::caster`]), brought to this command; the Ground, the parties and the taints are
+//! the copy that monster turns decide from. Soul, mana, cooldowns, conditions and training change
+//! in the memory that every other action of the Character already plays from, so the cast makes no
+//! holder pass, takes no lane and writes no receipt. A repeated command finds the receipt of the runtime.
 //!
 //! The rune is the one item a cast may take here. Its charge is one entry of the list, recorded
 //! under the same guards as the last step before the cast is installed ([`CarriedRune`]).
@@ -246,7 +246,7 @@ fn release(
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Whether casts of this Channel may run without the database.
-    pub(super) fn casts_from_memory(&self) -> bool {
+    pub(in crate::gameplay_transport) fn casts_from_memory(&self) -> bool {
         self.states
             .journal
             .get()
@@ -268,8 +268,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && self.knows_caster(session)
     }
 
-    /// Whether memory holds what a cast asks about its caster.
+    /// Whether memory holds what a cast asks about its caster. Only a cast asks this, so the
+    /// caster is read again in the background for the next ones.
     fn knows_caster(&self, session: GameSessionId) -> bool {
+        self.states.owner_copies.expect_casts(session);
         self.states.owner_copies.caster(session).is_some()
             // Without this copy the access of the caster is read.
             && (self.premium_coordinator.is_none()

@@ -29,7 +29,7 @@ impl CastEquipmentReader {
             return Err(rejected("cast quiver content"));
         }
         let ammunition = if needs_ammunition(&facts.equipment) {
-            read_quiver_entries(tx, &self.authority.world, &facts.equipment, content)
+            read_quiver_entries(tx, &self.authority.world, &facts.equipment, content, true)
                 .await
                 .map_err(EquipmentError::from)?
                 .entries

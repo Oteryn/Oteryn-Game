@@ -312,6 +312,20 @@ impl OwnedCastRead {
         }
     }
 
+    /// What a background read found about its caster, before a command asks for it.
+    pub(super) fn ahead(
+        raw: crate::durability::character_equipment::RawCastDurableFacts,
+        quiver_ammunition: Vec<EquippedItem>,
+        wheel: Option<crate::durability::character_wheel::CurrentWheelCastRead>,
+        ruleset: Option<std::sync::Arc<crate::durability::character_wheel::WheelRuleset>>,
+    ) -> Self {
+        Self {
+            quiver_ammunition,
+            raw,
+            wheel: wheel.zip(ruleset),
+        }
+    }
+
     /// The fence that this read was made under.
     pub(super) fn fence(&self) -> &CurrentCharacterItemFence {
         &self.raw.fence
@@ -357,7 +371,23 @@ impl OwnedCastRead {
     }
 }
 
-fn draws_from_a_quiver(
+/// The embedded Wheel ruleset, parsed once. Absent when it cannot be read.
+pub(super) fn cast_wheel_ruleset()
+-> Option<std::sync::Arc<crate::durability::character_wheel::WheelRuleset>> {
+    static RULESET: std::sync::OnceLock<
+        Option<std::sync::Arc<crate::durability::character_wheel::WheelRuleset>>,
+    > = std::sync::OnceLock::new();
+    RULESET
+        .get_or_init(|| {
+            crate::wheel_gem_data::WheelGemData::embedded()
+                .ok()
+                .and_then(|data| data.wheel_ruleset().ok())
+                .map(std::sync::Arc::new)
+        })
+        .clone()
+}
+
+pub(super) fn draws_from_a_quiver(
     native: &crate::content::native_gameplay::NativeGameplayState,
     equipment: &crate::durability::character_equipment::EquipmentSnapshot,
 ) -> bool {
@@ -423,12 +453,10 @@ pub async fn read_owned_cast_facts_in_transaction(
             |equipment| draws_from_a_quiver(native, equipment),
         )
         .await?;
-    let ruleset = crate::wheel_gem_data::WheelGemData::embedded()
-        .ok()
-        .and_then(|data| data.wheel_ruleset().ok());
-    let wheel = match ruleset {
-        Some(ruleset) => retain_wheel_read(reader.read_wheel(tx, &ruleset).await)?
-            .map(|read| (read, std::sync::Arc::new(ruleset))),
+    let wheel = match cast_wheel_ruleset() {
+        Some(ruleset) => {
+            retain_wheel_read(reader.read_wheel(tx, &ruleset).await)?.map(|read| (read, ruleset))
+        }
         None => None,
     };
     Ok(OwnedCastRead {
