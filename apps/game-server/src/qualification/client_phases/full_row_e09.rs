@@ -221,7 +221,7 @@ pub(super) async fn depot_search(
             .await?;
         if reply.status == CommandStatus::Rejected
             && (reply.payload.is_empty()
-                || reply.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL)
+                || character_prep::is_busy_refusal(reply.status, &reply.payload))
             && tokio::time::Instant::now() < until
         {
             client.service_liveness(Duration::from_millis(250)).await?;

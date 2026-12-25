@@ -8020,8 +8020,7 @@ async fn forge_hunt_inner(
                     )
                     .await?;
                 // A busy server refuses the USE and changes nothing.
-                let busy = reply.status == CommandStatus::Rejected
-                    && reply.payload == native::COMMAND_BUSY_REFUSAL;
+                let busy = character_prep::is_busy_refusal(reply.status, &reply.payload);
                 if !busy && reply.status != CommandStatus::Accepted {
                     return Err(format!("forge corpse open refused:{reply:?}").into());
                 }
