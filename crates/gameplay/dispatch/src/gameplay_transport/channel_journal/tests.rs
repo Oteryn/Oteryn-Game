@@ -230,6 +230,7 @@ fn item(number: u8, actor: u8, touches: &[u8]) -> QueuedItem {
         lane: None,
         ground: None,
         lifted: None,
+        corpse: None,
         beside: false,
         write: Arc::new(NoStatements),
     }
@@ -2203,4 +2204,141 @@ async fn a_refused_drop_goes_from_the_ground() {
     assert_eq!(store.with(|durable| durable.items.clone()), [id(3)]);
     assert!(journal.ending(session(A)).is_some());
     assert_eq!(journal.ending(session(B)), None);
+}
+
+/// The Ground cell of [`slay`].
+const CELL: [u8; 1] = [5];
+
+/// `actor` kills a monster with action `number`. `entries` lie in its corpse.
+fn slay(
+    journal: &ChannelJournal,
+    (number, actor): (u8, u8),
+    entries: &[u8],
+) -> Result<(), NotRecorded> {
+    let touches: Vec<_> = std::iter::once(CORPSE)
+        .chain(entries.iter().copied())
+        .collect();
+    let killed = item(number, actor, &touches)
+        .alone_under(SpellLane::for_scope(scope()))
+        .beside_the_carried()
+        .with_corpse(NewCorpse {
+            copy: Arc::new(corpse(entries)),
+            cell: CELL.to_vec(),
+        });
+    journal.record_kill_corpse(killed)
+}
+
+/// The killer loots the corpse at once. The others wait, and their time runs from the save, as the
+/// store counts it. The loot is saved behind the corpse that it came from.
+#[tokio::test(start_paused = true)]
+async fn the_corpse_of_a_kill_is_looted_before_its_save() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    load(&journal, A);
+    slay(&journal, (1, A), &[81, 82]).expect("a kill");
+    assert_eq!(lies_in_the_corpse(&journal), Some(vec![id(81), id(82)]));
+    assert_eq!(journal.unsaved_corpses().len(), 1);
+    take_now(&journal, 2, A, 81).expect("loot");
+    assert_eq!(lies_in_the_corpse(&journal), Some(vec![id(82)]));
+    seconds(11).await;
+    assert!(!journal.corpse_is_free(id(CORPSE)), "it is not saved");
+    assert_eq!(journal.drops_lost(), 0);
+    beside(&journal, &store, &owner, seconds(6)).await;
+    store.with(|durable| {
+        assert_eq!(durable.items, [id(1), id(2)]);
+        assert_eq!(durable.groups, [1, 1], "the lane is held for one of them");
+    });
+    assert!(journal.unsaved_corpses().is_empty());
+    assert_eq!(lies_in_the_corpse(&journal), Some(vec![id(82)]));
+    assert_eq!(journal.drops_lost(), 1, "the stored Ground has it now");
+    assert!(!journal.corpse_is_free(id(CORPSE)));
+    seconds(10).await;
+    assert!(journal.corpse_is_free(id(CORPSE)));
+}
+
+/// The save of a corpse is refused for good. Whoever took from it loses that too, and nobody else
+/// loses anything.
+#[tokio::test(start_paused = true)]
+async fn a_refused_corpse_takes_only_the_loot_out_of_it() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    store.with(|durable| durable.bad_item = Some(id(1)));
+    for actor in [A, B, C] {
+        load(&journal, actor);
+    }
+    slay(&journal, (1, A), &[81, 82]).expect("refused later");
+    take_now(&journal, 2, B, 82).expect("shared loot");
+    act(&journal, 3, C, &[70]).expect("independent");
+    beside(&journal, &store, &owner, seconds(6)).await;
+    assert_eq!(store.with(|durable| durable.items.clone()), [id(3)]);
+    assert!(journal.unsaved_corpses().is_empty());
+    assert!(journal.corpse(id(CORPSE)).is_none(), "it never was");
+    assert!(journal.ending(session(A)).is_some());
+    assert!(journal.ending(session(B)).is_some());
+    assert_eq!(journal.ending(session(C)), None);
+}
+
+/// The answer to the COMMIT of the corpse is lost. It is found by its id and not made again, and
+/// the loot goes on behind it. The session of the killer ends only when both are saved.
+#[tokio::test(start_paused = true)]
+async fn a_corpse_with_an_unknown_commit_is_made_once() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    store.with(|durable| {
+        durable
+            .faults
+            .extend([Fault::LostAfter, Fault::LostBefore, Fault::LostAfter]);
+    });
+    load(&journal, A);
+    slay(&journal, (1, A), &[81]).expect("a kill");
+    take_now(&journal, 2, A, 81).expect("loot");
+    beside(&journal, &store, &owner, async {
+        journal
+            .leave(session(A), Instant::now() + Duration::from_secs(20))
+            .await
+            .expect("saved")
+            .released(session(A));
+    })
+    .await;
+    assert_eq!(store.with(|durable| durable.items.clone()), [id(1), id(2)]);
+    assert!(owner.dropped().is_empty());
+    assert_eq!(slay(&journal, (3, A), &[82]), Err(NotRecorded::Ended));
+}
+
+/// A decay pass or a sweep works on the stored corpses. It waits for an unsaved one, and no corpse
+/// is made in memory while it works.
+#[tokio::test(start_paused = true)]
+async fn a_corpse_of_a_kill_and_a_writer_of_corpses_wait_for_each_other() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    let other = [id(90)];
+    let writer = journal
+        .write_corpses(Corpses::These(&other))
+        .expect("nothing is unsaved");
+    assert_eq!(slay(&journal, (1, A), &[81]), Err(NotRecorded::Differs));
+    assert!(journal.corpse(id(CORPSE)).is_none());
+    drop(writer);
+
+    slay(&journal, (2, A), &[81]).expect("a kill");
+    assert!(journal.begin_corpse_read(id(CORPSE)).is_none());
+    let made = [id(CORPSE)];
+    assert!(journal.write_corpses(Corpses::These(&made)).is_none());
+    assert!(journal.write_corpses(Corpses::Any).is_none());
+    assert_eq!(
+        slay(&journal, (3, B), &[82]),
+        Err(NotRecorded::Differs),
+        "the sweep gets its turn"
+    );
+    let near = |cell: &[u8]| cell == CELL;
+    assert!(!journal.drops_saved(near, Instant::now()).await);
+    assert!(
+        journal
+            .drops_saved(|cell| cell == [6], Instant::now())
+            .await
+    );
+    beside(&journal, &store, &owner, async {
+        let deadline = soon();
+        assert!(journal.drops_saved(near, deadline).await);
+        assert!(journal.loot_saved(Corpses::Any, deadline).await);
+        assert!(Instant::now() < deadline, "the save came early");
+    })
+    .await;
+    assert_eq!(store.with(|durable| durable.items.clone()), [id(2)]);
+    assert!(journal.write_corpses(Corpses::Any).is_some());
 }

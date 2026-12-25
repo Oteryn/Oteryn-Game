@@ -583,6 +583,22 @@ async fn corpse_copy(
 }
 
 impl CorpseCopy {
+    /// A corpse as its MINT makes it. `entries` are in loot order, and only the transaction takes
+    /// one of `special`.
+    pub(in crate::durability) const fn minted(
+        corpse: [u8; 16],
+        owner: [u8; 16],
+        entries: Vec<BackpackEntry>,
+        special: Vec<[u8; 16]>,
+    ) -> Self {
+        Self {
+            corpse,
+            entries,
+            owner,
+            special,
+        }
+    }
+
     /// Whether `character` may take from it, and this copy knows enough of every entry.
     pub(in crate::durability) fn is_plain_for(&self, character: CharacterId, free: bool) -> bool {
         (free || self.owner == *character.as_bytes()) && self.special.is_empty()

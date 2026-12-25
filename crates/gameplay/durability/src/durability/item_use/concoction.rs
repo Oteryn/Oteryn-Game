@@ -316,27 +316,35 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    let active: bool = sqlx::query_scalar(
-                        "WITH instant AS (SELECT public.game_daily_effect_now() AS at), \
-                         latest AS (SELECT e.character_id, e.started_at \
-                           FROM game_character_concoction_effects e, instant \
-                          WHERE e.character_id=encode($1,'hex')::uuid \
-                            AND e.concoction='wealth_duplex' AND e.started_at<=instant.at \
-                          ORDER BY e.started_at DESC LIMIT 1) \
-                         SELECT COALESCE((SELECT public.game_character_online_us(\
-                             latest.character_id, latest.started_at, instant.at) < $2 \
-                           FROM latest, instant), false)",
-                    )
-                    .bind(character_id.as_bytes().as_slice())
-                    .bind(WEALTH_DUPLEX_ONLINE_MICROS)
-                    .fetch_one(&mut *tx)
-                    .await?;
+                    let active = wealth_duplex_active_in(&mut tx, character_id).await?;
                     commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(active))
                 })
             })
             .await?
     }
+}
+
+/// As [`DurabilityRoot::wealth_duplex_active`], in a transaction of the caller.
+pub(in crate::durability) async fn wealth_duplex_active_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character_id: CharacterId,
+) -> std::result::Result<bool, DurabilityError> {
+    Ok(sqlx::query_scalar(
+        "WITH instant AS (SELECT public.game_daily_effect_now() AS at), \
+         latest AS (SELECT e.character_id, e.started_at \
+           FROM game_character_concoction_effects e, instant \
+          WHERE e.character_id=encode($1,'hex')::uuid \
+            AND e.concoction='wealth_duplex' AND e.started_at<=instant.at \
+          ORDER BY e.started_at DESC LIMIT 1) \
+         SELECT COALESCE((SELECT public.game_character_online_us(\
+             latest.character_id, latest.started_at, instant.at) < $2 \
+           FROM latest, instant), false)",
+    )
+    .bind(character_id.as_bytes().as_slice())
+    .bind(WEALTH_DUPLEX_ONLINE_MICROS)
+    .fetch_one(&mut **tx)
+    .await?)
 }
 
 /// One authoritative current effect; the Store and Daily Reward XP boosts are one line each.

@@ -124,7 +124,7 @@ pub(super) async fn loot_all(
         before,
         "a process that ends now loses the loot and leaves the corpse"
     );
-    assert_eq!(harness.count("game_quick_loot_receipts").await?, 1);
+    assert_eq!(receipts(harness).await?, 1);
 
     // The answer to the COMMIT is lost, and the save runs again.
     let stop = CancellationToken::new();
@@ -141,7 +141,7 @@ pub(super) async fn loot_all(
     assert!(lost, "a save reached COMMIT");
     assert!(released, "the loot is saved");
     assert_eq!(end, RunEnd::Saved);
-    assert_eq!(harness.count("game_quick_loot_receipts").await?, 2);
+    assert_eq!(receipts(harness).await?, 2);
     let after = stored(harness, items).await?;
     assert_eq!(
         after
@@ -152,4 +152,13 @@ pub(super) async fn loot_all(
         "both stacks once, in the assigned bag"
     );
     Ok(())
+}
+
+/// The stored Quick Loot commands.
+async fn receipts(harness: &Harness) -> TestResult<i64> {
+    Ok(
+        sqlx::query_scalar("SELECT count(*) FROM game_quick_loot_receipts")
+            .fetch_one(&harness.pool)
+            .await?,
+    )
 }

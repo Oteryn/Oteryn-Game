@@ -616,6 +616,7 @@ fn input(
     character_revision: u64,
 ) -> TestResult<CreatureDeathRewardInput<2>> {
     Ok(CreatureDeathRewardInput {
+        recorded: None,
         boss_achievement: None,
         tutorial_corruptor: None,
         atomic_source_loot: false,

@@ -11,6 +11,7 @@ mod types;
 
 pub(super) use decode::decode_xp_slot;
 pub use draw::PreyCatalogue;
+pub use loot_value::loot_value;
 pub use store_v2::PreyStorePublication;
 pub use types::{
     PreyCheckpoint, PreyCheckpointBatch, PreyCommandError, PreyExpansionError, PreyMutation,

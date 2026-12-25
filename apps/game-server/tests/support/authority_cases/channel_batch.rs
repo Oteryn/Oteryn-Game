@@ -20,11 +20,17 @@ use crate::durability::character_last_position::{
 use crate::durability::character_progression::{
     ExperienceCommitOutcome, ExperienceRewardOccurrence,
 };
+use crate::durability::character_revision_sequencer::CharacterRevisionSequencer;
 use crate::durability::hunting_xp::HuntingXpModifiers;
 use crate::durability::party_kill_xp::reconcile_in_transaction;
 use crate::durability::spell_item_transaction::assert_spell_item_scope_in_transaction;
 use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::durability::with_single_stalled_commit_response;
 use crate::foundation::{GameSessionId, ScopeOwnershipGeneration, WorldId};
+use crate::gameplay_transport::channel_journal::{
+    ChannelJournal, ChannelOwner, SaveReport, Timing,
+};
+use oteryn_foundation::CancellationToken;
 use oteryn_simulation_determinism::{ExactI64, RoundingMode};
 use std::sync::Arc;
 use std::time::Duration;
@@ -543,6 +549,75 @@ fn a_passing_failure_of_the_commit_repeats_the_same_save() -> TestResult {
                 "{code}"
             );
             assert!(stored(h).await?.ends_with(&format!("|{number}")));
+        }
+        Ok(())
+    })
+}
+
+/// Nothing new to record, and no save of this owner may be refused.
+struct Resting;
+
+impl ChannelOwner for Resting {
+    async fn collect(&self, _: &ChannelJournal) {}
+
+    fn report(&self, report: SaveReport) {
+        assert!(
+            !matches!(report, SaveReport::Dropped { .. }),
+            "refused: {report:?}"
+        );
+    }
+}
+
+/// Two shots of tries wait in the list when the session ends. The first round loses the answer
+/// of the COMMIT that opens the list, the second one that of the save. Each round is one receipt
+/// and one step of the Character, and the next one continues it.
+#[test]
+fn training_without_an_answer_is_saved_once_postgres() -> TestResult {
+    run("channel_batch_training_lost", async |h, authority| {
+        let rounds = [
+            (0, 80, [0, 5, 12], 2_520, "2|9|6500|0|0|0|12/2518|-|0|1"),
+            (1, 90, [12, 15, 20], 2_518, "3|9|6500|0|0|0|20/2516|-|0|2"),
+        ];
+        for (lost, tag, [from, half, to], minutes, written) in rounds {
+            let journal = ChannelJournal::new(
+                true,
+                scope()?,
+                ScopeOwnershipGeneration::new(1).map_err(debug)?,
+                Some(Arc::new(rules()?)),
+                Timing::default(),
+            );
+            for change in [
+                training(tag, from, half, (minutes, minutes - 1))?,
+                training(tag + 1, half, to, (minutes - 1, minutes - 2))?,
+            ] {
+                journal.record_training(session()?, change).map_err(debug)?;
+            }
+            let store = DurableChannelStore::new(&h.root, authority, &h.node);
+            let (sequencer, stop) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+            let play = async {
+                let until = tokio::time::Instant::now() + Duration::from_secs(20);
+                tokio::select! {
+                    biased;
+                    left = journal.leave(session()?, until) => {
+                        left.map_err(debug)?.released(session()?);
+                        Ok::<(), Box<dyn std::error::Error>>(())
+                    }
+                    end = journal.run(&store, &Resting, &sequencer, &stop) => {
+                        Err(format!("the saver ended with {end:?}").into())
+                    }
+                }
+            };
+            let (left, reached): (TestResult, bool) =
+                with_single_stalled_commit_response(lost, play).await;
+            left?;
+            assert!(reached, "no COMMIT was answered late");
+            h.root.await_ready().await?;
+            assert_eq!(stored(h).await?, written);
+            let receipts: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM game_character_build_receipts")
+                    .fetch_one(&h.pool)
+                    .await?;
+            assert_eq!(receipts, i64::try_from(lost)? + 1);
         }
         Ok(())
     })

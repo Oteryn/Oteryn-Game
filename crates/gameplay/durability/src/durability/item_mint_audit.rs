@@ -1269,6 +1269,12 @@ pub mod golden {
 }
 
 #[cfg(test)]
+impl SelectedType2Tuple {
+    /// For the tests of what is planned before its transaction.
+    pub(in crate::durability) const FOR_TEST: Self = Self(Type2EventTuple::V1);
+}
+
+#[cfg(test)]
 pub(super) mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used)]
     mod oneof_wire_tests;
