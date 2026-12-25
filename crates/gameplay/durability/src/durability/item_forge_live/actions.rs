@@ -85,8 +85,8 @@ pub(super) async fn plan(
     let Some(sliver) = inventory::current_definition(native, FORGE_SLIVER_KEY) else {
         return Ok(Err((RefusalReason::UnsupportedItem, "UNSUPPORTED_ITEM")));
     };
-    let cores = inventory::material_count(tx, fence, inventory, &core).await?;
-    let slivers = inventory::material_count(tx, fence, inventory, &sliver).await?;
+    let cores = inventory::material_count(tx, fence, inventory, &core, true).await?;
+    let slivers = inventory::material_count(tx, fence, inventory, &sliver, true).await?;
     let mut inputs = Vec::new();
     let mut outputs = Vec::new();
     let mut stash = None;

@@ -220,6 +220,39 @@ impl DurabilityRoot {
         self.run_read_at(std::panic::Location::caller(), pooled, context, operation)
     }
 
+    /// [`Self::run_pooled_read`] for a player's look that borrows its context, so
+    /// [`Self::run_look_in_turn`] cannot take it. Without read connections it gives the write
+    /// holder the same short turn.
+    #[track_caller]
+    pub(in crate::durability) fn run_pooled_read_in_turn<'r, T, C, F>(
+        &'r self,
+        context: &'r mut C,
+        operation: F,
+    ) -> impl Future<Output = Result<T, DurabilityError>> + Send + 'r
+    where
+        T: Send + 'r,
+        C: Send,
+        F: for<'a> FnOnce(
+                &'a mut PoolConnection<Postgres>,
+                TokioInstant,
+                &'a mut C,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
+            + Send
+            + 'r,
+    {
+        let caller = std::panic::Location::caller();
+        async move {
+            if self.has_read_connections() {
+                return self.run_read_at(caller, true, context, operation).await;
+            }
+            self.issue_in_turn_at(caller, None)
+                .await?
+                .run_with_context(context, operation)
+                .await
+        }
+    }
+
     fn run_read_at<'r, T, C, F>(
         &'r self,
         caller: Site,

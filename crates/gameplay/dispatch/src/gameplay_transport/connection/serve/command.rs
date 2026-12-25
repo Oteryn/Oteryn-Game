@@ -755,8 +755,8 @@ fn answers_from_memory(command_type: u32) -> bool {
 }
 
 /// A look at rows that no action in memory changes, so it waits for no save: Market offers and
-/// depots, the balances and the ledger of a Guild bank, the offers of an NPC shop, the Store, and
-/// the lists, the access lists and the move-out notices of Houses.
+/// depots, the balances and the ledger of a Guild bank, the offers of an NPC shop, the Store, the
+/// Forge history, and the lists, the access lists and the move-out notices of Houses.
 /// An old Store purchase that opening the Store completes waits for the save itself.
 fn looks_past_memory(command: ClientCommandView<'_>, selected: &SelectedCapabilities) -> bool {
     match command.command_type {
@@ -774,6 +774,11 @@ fn looks_past_memory(command: ClientCommandView<'_>, selected: &SelectedCapabili
         | wire::house::COMMAND_TYPE_HOUSE_AUCTION_LIST
         | wire::house_move_out::COMMAND_TYPE_HOUSE_MOVE_OUT_QUERY => true,
         wire::npc_shop::COMMAND_TYPE_NPC_SHOP => looks_at_npc_shop(command, selected),
+        wire::item_forge::COMMAND_TYPE_ITEM_FORGE => {
+            wire::item_forge::Request::decode(command.payload).is_some_and(|request| {
+                request.operation == wire::item_forge::Operation::QueryHistory
+            })
+        }
         _ => false,
     }
 }
