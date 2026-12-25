@@ -1,6 +1,9 @@
 //! Food and potions through the real command loop while no save runs at all.
 use super::*;
-use crate::durability::channel_batch::SaveSession;
+use crate::durability::channel_batch::{
+    ChannelSave, ChannelStore, DurableChannelStore, GROUP_TIME, OpenFailure, SaveOutcome,
+    SaveSession,
+};
 use crate::gameplay_transport::channel_journal::{ChannelJournal, RunEnd};
 use crate::gameplay_transport::container_view::ContainerObservation;
 use crate::gameplay_transport::item_move::{LoopMove, LoopMoveRefusal, LoopMoveResult, LoopTarget};
@@ -9,6 +12,36 @@ use crate::gameplay_transport::last_position::AdmissionPosition;
 use oteryn_foundation::CancellationToken;
 use oteryn_protocol_oteryn::item_look::ItemLookResult;
 use oteryn_protocol_oteryn::world_object::{UseIntent, UseTarget, encode_item_use_intent};
+
+/// The store of the node. It notes of each save with item actions how many it was given, how many
+/// it wrote, and how long that took.
+struct Noted<'a, 'f, 's> {
+    store: DurableChannelStore<'a, 'f, 's>,
+    saves: std::sync::Mutex<Vec<(usize, usize, Duration)>>,
+}
+
+impl ChannelStore for Noted<'_, '_, '_> {
+    async fn open(
+        &self,
+        scope: crate::foundation::RuntimeScopeRefV1,
+        generation: crate::foundation::ScopeOwnershipGeneration,
+        deadline: tokio::time::Instant,
+    ) -> Result<u64, OpenFailure> {
+        self.store.open(scope, generation, deadline).await
+    }
+
+    async fn save(&self, save: &ChannelSave, deadline: tokio::time::Instant) -> SaveOutcome {
+        let sent = tokio::time::Instant::now();
+        let outcome = self.store.save(save, deadline).await;
+        if let SaveOutcome::Saved(saved) = &outcome
+            && !save.items.is_empty()
+            && let Ok(mut saves) = self.saves.lock()
+        {
+            saves.push((save.items.len(), saved.items, sent.elapsed()));
+        }
+        outcome
+    }
+}
 
 async fn findings(harness: &Harness) -> TestResult<Vec<String>> {
     Ok(sqlx::query_scalar(
@@ -285,7 +318,11 @@ pub(super) async fn verify(
     assert_eq!(harness.count("game_character_last_positions").await?, 0);
     let stop = CancellationToken::new();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
-    let (end, saved) = tokio::join!(owner.run_list_saver(&stop), async {
+    let store = Noted {
+        store: DurableChannelStore::new(owner.root, owner.character, owner.holder),
+        saves: std::sync::Mutex::default(),
+    };
+    let (end, saved) = tokio::join!(owner.run_list_with(&store, &stop), async {
         let saved = journal.items_saved(&[session], &[], deadline).await;
         stop.cancel();
         saved
@@ -331,7 +368,15 @@ pub(super) async fn verify(
         sqlx::query_scalar("SELECT count(DISTINCT created_xact_id) FROM game_item_use_records")
             .fetch_one(&harness.pool)
             .await?;
-    assert_eq!(transactions, 1, "two stacks of one Character share a save");
+    let saves = store.saves.into_inner().map_err(debug)?;
+    let (given, written, took) = *saves.first().ok_or("a save of item actions")?;
+    assert_eq!(given, 2, "two stacks of one Character share a save");
+    // Only a group whose time is over leaves the second one to the next save.
+    assert!(
+        written == 2 || (written == 1 && took >= GROUP_TIME),
+        "{saves:?}"
+    );
+    assert_eq!(transactions, if written == 2 { 1 } else { 2 }, "{saves:?}");
     assert_eq!(quantities(harness).await?, [2, 1]);
     assert_eq!(harness.count("game_item_loop_move_receipts").await?, 1);
     let parent: Vec<u8> = sqlx::query_scalar("SELECT decode(replace(parent_item_instance_id::text,'-',''),'hex') FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid")
