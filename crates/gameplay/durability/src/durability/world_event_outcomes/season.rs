@@ -17,6 +17,29 @@ pub struct Contribution {
     pub withdraw: bool,
 }
 
+/// Every creature whose death [`capture_kill`] may record for a guild season of `world` that has
+/// not ended. A season that is not open yet counts too.
+pub(crate) async fn counted_creatures(
+    tx: &mut Transaction<'_, Postgres>,
+    world: &str,
+) -> Result<Vec<String>> {
+    if !native::enabled(tx).await? {
+        return Ok(Vec::new());
+    }
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT jsonb_object_keys(CASE WHEN jsonb_typeof(b.body->'rules') = 'object' \
+                THEN b.body->'rules' ELSE '{}'::jsonb END) \
+           FROM (SELECT convert_from(binding,'UTF8')::jsonb AS body FROM game_t94_bindings \
+                  WHERE family = 'guild_season' AND world_id = $1::text::uuid AND approved \
+                 OFFSET 0) b \
+          WHERE (b.body->'season'->>'ends_at')::numeric \
+                > floor(extract(epoch FROM clock_timestamp()))",
+    )
+    .bind(world)
+    .fetch_all(&mut **tx)
+    .await?)
+}
+
 /// Called in the sealed lethal occurrence's transaction, after all participating
 /// Character/session fences passed. No later membership lookup can reattribute it.
 pub(crate) async fn capture_kill<const N: usize>(

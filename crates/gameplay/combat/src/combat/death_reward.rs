@@ -34,6 +34,7 @@ use crate::durability::DurabilityRoot;
 use crate::durability::bestiary_progress::{
     BestiaryKillOccurrence, BestiaryKillOutcome, BestiaryKillRequest, BestiaryProgressError,
 };
+use crate::durability::channel_batch::{ExperiencePoint, ExperienceRules};
 use crate::durability::character_authority::{
     CharacterAuthorityError, ReconciledCharacterAuthority,
 };
@@ -226,6 +227,32 @@ impl<const N: usize> RewardProgressionBinding<N> {
             reward_revision: self.reward_revision.clone(),
             policy: self.policy.clone(),
         }
+    }
+}
+
+impl<const N: usize> ExperienceRules for RewardProgressionBinding<N> {
+    fn award(
+        &self,
+        from: ExperiencePoint,
+        amount: i64,
+    ) -> Result<ExperiencePoint, CharacterProgressionError> {
+        self.policy.award(from, amount)
+    }
+
+    fn digest(&self) -> Result<[u8; 32], CharacterProgressionError> {
+        self.policy.digest()
+    }
+
+    fn context(&self) -> &ProgressionRevisionContext<String> {
+        &self.context
+    }
+
+    fn policy_revision(&self) -> &str {
+        &self.policy_revision
+    }
+
+    fn reward_revision(&self) -> &str {
+        &self.reward_revision
     }
 }
 
@@ -1082,6 +1109,8 @@ pub struct CreatureDeathBestiaryInput {
     pub boss: Option<crate::domain::bosstiary::BosstiaryBoss>,
     /// Current owner-qualified eligibility, retained with the unresolved death.
     pub talisman: Option<crate::durability::bestiary_progress::CapturedBountyTalismanKill>,
+    /// The background save writes this kill, together with its experience.
+    pub listed: bool,
 }
 
 impl CreatureDeathBestiaryInput {
@@ -1126,6 +1155,8 @@ pub enum CombatBestiaryOutcome {
     /// The principal's last damage is older than the credit window, or no
     /// clocked damage of the principal was recorded. Nothing was written.
     OutsideCreditWindow,
+    /// The background save writes it. Nothing was written here.
+    Listed,
     Recorded(BestiaryKillOutcome),
 }
 
@@ -1300,6 +1331,21 @@ struct BestiaryProgressionBinding {
     reward_revision: String,
 }
 
+/// Whether the principal hurt the creature lately enough. An unclocked principal fails closed: no
+/// evidence, no credit.
+pub fn bestiary_kill_is_credited(
+    facts: &ProjectedCreatureDeathFacts,
+) -> Result<bool, BestiaryError> {
+    let Some(principal_last_damage_at_ms) = facts.principal_last_damage_at_ms else {
+        return Ok(false);
+    };
+    BestiaryKillCredit {
+        principal_last_damage_at_ms,
+        death_at_ms: facts.death_at_ms,
+    }
+    .is_credited()
+}
+
 /// The Bestiary write takes the slot's cursor: the revision the XP award
 /// committed when it did, else the Character's current one. Its binding
 /// excludes the revision, so a replay resolves at either.
@@ -1314,18 +1360,10 @@ async fn settle_bestiary(
     let Some(race) = input.race else {
         return Ok(CombatBestiaryOutcome::NotABestiaryRace);
     };
-    // An unclocked principal fails closed: no evidence, no credit.
-    let Some(principal_last_damage_at_ms) = facts.principal_last_damage_at_ms else {
-        return Ok(CombatBestiaryOutcome::OutsideCreditWindow);
-    };
-    let credit = BestiaryKillCredit {
-        principal_last_damage_at_ms,
-        death_at_ms: facts.death_at_ms,
-    };
-    if !credit
-        .is_credited()
-        .map_err(CombatDeathRewardBestiaryError::Credit)?
-    {
+    if input.listed {
+        return Ok(CombatBestiaryOutcome::Listed);
+    }
+    if !bestiary_kill_is_credited(facts).map_err(CombatDeathRewardBestiaryError::Credit)? {
         return Ok(CombatBestiaryOutcome::OutsideCreditWindow);
     }
     // The same (death, character) occurrence the XP award is keyed by, so a

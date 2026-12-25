@@ -22,6 +22,14 @@ fn party_xp_real_dispatch_prey_then_stamina() -> TestResult {
     run(Case::Modifiers)
 }
 #[test]
+fn party_xp_from_memory_is_the_equal_split() -> TestResult {
+    run(Case::SharedListed)
+}
+#[test]
+fn party_xp_from_memory_has_prey_then_stamina() -> TestResult {
+    run(Case::ModifiersListed)
+}
+#[test]
 fn party_xp_real_dispatch_inactive_member_disables_sharing() -> TestResult {
     run(Case::Inactive)
 }

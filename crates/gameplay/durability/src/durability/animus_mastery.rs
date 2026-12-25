@@ -124,7 +124,7 @@ impl DurabilityRoot {
     }
 }
 
-async fn read_in_transaction(
+pub(super) async fn read_in_transaction(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     character: CharacterId,
 ) -> Result<Vec<String>, DurabilityError> {

@@ -169,7 +169,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             character
         };
-        if !self.states.title_refresh.is_marked(character) {
+        if !self.states.title_refresh.is_marked(character) || self.states.owes_level(session) {
             return;
         }
         self.states.title_refresh.unmark(character);
@@ -191,6 +191,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let character = fence.character_id;
         if !self.states.title_refresh.is_marked(character)
             || fence.game_session_id != session
+            || self.states.owes_level(session)
             || fence.connection_generation.get() != generation
             || !self.states.spell_states.lock().await.current_cooldown_transport(
                 actor, session, generation,

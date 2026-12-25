@@ -57,12 +57,14 @@ use {
 
 use super::attack::ChannelAttackStates;
 use super::{ComposedFreshAdmission, operator_event};
+use list_experience::{ExperienceRoute, FromMemory};
 use list_kill::CorpseRoute;
 
 #[path = "boss_reward_contribution.rs"]
 mod boss_reward_contribution;
 #[path = "boss_reward_settlement.rs"]
 mod boss_reward_settlement;
+mod list_experience;
 mod list_kill;
 pub(super) mod loot_notice;
 mod orc_sam_backpack;
@@ -160,6 +162,8 @@ pub struct PendingKillSettlement {
     source_drop_rates: Option<oteryn_gameplay_foundation::scheduled_events::EventRates>,
     /// The copied Quest callback and ordinary drain must replay the same XP input.
     prepared_experience: Arc<OnceLock<PreparedKillExperience>>,
+    /// Where the experience of this death goes, chosen before anything of it is written.
+    experience_route: Arc<OnceLock<ExperienceRoute>>,
     /// The effective table and one-shot claim are frozen before the first MINT attempt.
     prepared_loot: Arc<OnceLock<PreparedKillLoot>>,
     /// The corpse waits in the list of the Channel. A repeated settle goes on with it.
@@ -228,6 +232,8 @@ struct CorpseBonusLoot {
 pub(super) struct TaskBoardKillRecipient {
     pub fence: crate::durability::character_progression::CurrentCharacterGameplayFence,
     pub occurrence: [u8; 16],
+    /// Memory knows that no task of the board wants this kill, so there is nothing to write.
+    pub unwanted: bool,
 }
 
 /// Carrier floors use the positive spawn-floor convention; map overlay floors are separate.
@@ -269,6 +275,17 @@ impl PendingKillSettlement {
     /// The corpse that players see and that the settle does not commit.
     pub(super) fn recorded_corpse(&self) -> Option<&crate::combat::RecordedCorpseLoot> {
         self.recorded_corpse.get()
+    }
+
+    /// A transaction is about to write the experience of this death. `false`: the list has it, and
+    /// nothing may be written. A death that was here once is never put into the list, whatever
+    /// became of the transaction.
+    pub(super) fn commits_experience(&self) -> bool {
+        matches!(
+            self.experience_route
+                .get_or_init(|| ExperienceRoute::Commit),
+            ExperienceRoute::Commit
+        )
     }
 
     fn corpse_bonus_mint_count(&self) -> usize {
@@ -392,6 +409,7 @@ impl PendingKillSettlement {
             source_drop_rates: None,
             prepared_experience: Arc::default(),
             prepared_loot: Arc::default(),
+            experience_route: Arc::default(),
             recorded_corpse: Arc::default(),
             boss_clock_settled: Arc::default(),
             boss_clock_only: false,
@@ -408,11 +426,6 @@ pub(super) async fn prepare_experience(
     entry: &mut PendingKillSettlement,
     rates: oteryn_gameplay_foundation::scheduled_events::EventRates,
 ) -> Result<Arc<CreatureRewardRow>, CharacterProgressionError> {
-    let row = entry
-        .row
-        .as_mut()
-        .ok_or(CharacterProgressionError::InvalidInput)?;
-    let base = row.xp_amount.get();
     let character = *entry.facts.principal.character.as_bytes();
     if entry.prepared_experience.get().is_none() {
         let principal = crate::domain::CharacterId::from_bytes(character)
@@ -421,19 +434,13 @@ pub(super) async fn prepare_experience(
             .root
             .read_animus_masteries(owner.character, principal)
             .await?;
-        let mastered = masteries.iter().any(|key| key == &entry.creature);
-        let animus =
-            animus_mastery_experience(u64::try_from(base).unwrap_or(0), masteries.len(), mastered);
-        let _ = entry.prepared_experience.set(PreparedKillExperience {
-            creature: entry.creature.clone(),
-            character,
-            base,
-            event_rate: rates.experience,
-            amount: oteryn_simulation_determinism::ExactI64::new(
-                i64::try_from(animus).unwrap_or(i64::MAX),
-            ),
-        });
+        freeze_experience(entry, &masteries, rates)?;
     }
+    let row = entry
+        .row
+        .as_mut()
+        .ok_or(CharacterProgressionError::InvalidInput)?;
+    let base = row.xp_amount.get();
     let prepared = entry
         .prepared_experience
         .get()
@@ -448,6 +455,32 @@ pub(super) async fn prepare_experience(
     Arc::make_mut(row).xp_amount = prepared.amount;
     entry.source_drop_rates.get_or_insert(rates);
     Ok(Arc::clone(row))
+}
+
+/// Freeze the experience of the death with the masteries that its principal has now.
+fn freeze_experience(
+    entry: &PendingKillSettlement,
+    masteries: &[String],
+    rates: oteryn_gameplay_foundation::scheduled_events::EventRates,
+) -> Result<(), CharacterProgressionError> {
+    let row = entry
+        .row
+        .as_ref()
+        .ok_or(CharacterProgressionError::InvalidInput)?;
+    let base = row.xp_amount.get();
+    let mastered = masteries.iter().any(|key| key == &entry.creature);
+    let animus =
+        animus_mastery_experience(u64::try_from(base).unwrap_or(0), masteries.len(), mastered);
+    let _ = entry.prepared_experience.set(PreparedKillExperience {
+        creature: entry.creature.clone(),
+        character: *entry.facts.principal.character.as_bytes(),
+        base,
+        event_rate: rates.experience,
+        amount: oteryn_simulation_determinism::ExactI64::new(
+            i64::try_from(animus).unwrap_or(i64::MAX),
+        ),
+    });
+    Ok(())
 }
 
 /// Immutable classification and bounded recipient positions captured with the lethal event.
@@ -2838,6 +2871,7 @@ fn record_quest_encounter_kill(
                             source_drop_rates: None,
                             prepared_experience: Arc::default(),
                             prepared_loot: Arc::default(),
+                            experience_route: Arc::default(),
                             recorded_corpse: Arc::default(),
                             boss_clock_settled: Arc::default(),
                             boss_clock_only: false,
@@ -3297,6 +3331,7 @@ fn record_quest_encounter_kill(
         source_drop_rates: None,
         prepared_experience: Arc::default(),
         prepared_loot: Arc::default(),
+        experience_route: Arc::default(),
         recorded_corpse: Arc::default(),
         boss_clock_settled: Arc::default(),
         boss_clock_only: false,
@@ -5224,6 +5259,16 @@ impl DurableKillSettle<'_, '_, '_, '_> {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
+        let from_memory = match self.experience_from_memory(entry).await? {
+            FromMemory::No => None,
+            FromMemory::Listed(party) => Some(party),
+            FromMemory::Wait => {
+                return Ok(SettleReport {
+                    verdict: SettleVerdict::Retry,
+                    no_progression: false,
+                });
+            }
+        };
         let permit = admission.spell_lane_permit().await?;
         if entry.row.as_ref().is_some_and(|row| row.race.is_some()) {
             admission
@@ -5340,7 +5385,9 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         let row = prepare_experience(admission, &mut entry, event_rates)
             .await
             .map_err(progression_failure)?;
-        let party = if admission
+        let party = if from_memory.is_some() {
+            from_memory
+        } else if admission
             .progression_binding(self.fence.game_session_id)
             .is_some()
         {
@@ -5430,6 +5477,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
             },
             boss: row.boss.clone(),
             talisman: entry.talisman.get().cloned(),
+            listed: entry.lists_bestiary(),
         };
         let listed_corpse = self.listed_corpse(&entry, &row, &bestiary);
         let corpse_facts = if entry.prepared_loot.get().is_some() {
@@ -5756,8 +5804,10 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         }
         // P12a: completed Bestiary entries can unlock Beastly or a class title even when
         // the race has no individual kill-count title (PR #2782 Q2).
+        // A kill in the list marks them after its save (`list_saver.rs`).
         let titled = row.race.as_ref().is_some_and(|race| {
-            oteryn_protocol_oteryn::character_info::TRACKED_CREATURES.contains(&race.key())
+            !entry.lists_bestiary()
+                && oteryn_protocol_oteryn::character_info::TRACKED_CREATURES.contains(&race.key())
         }) || row.boss.is_some()
             || outcome.as_ref().is_ok_and(|settled| {
                 matches!(&settled.bestiary, Ok(CombatBestiaryOutcome::Recorded(kill))
@@ -5889,6 +5939,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(DurabilityError::CommitRejected);
         };
         for recipient in recipients {
+            if recipient.unwanted {
+                self.restore_quest_copy(recipient.fence.game_session_id)
+                    .await;
+                continue;
+            }
             let Some(current) = self
                 .current_quest_fence_durable(recipient.fence.game_session_id)
                 .await?

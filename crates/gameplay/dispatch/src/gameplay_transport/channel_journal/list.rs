@@ -4,7 +4,7 @@
 //! touch several Characters and is saved for all of them or for none. The one exception is a
 //! refused entry, which goes together with everything after it that could depend on it: every
 //! later entry of a Character, item or container that it touches, and so on.
-use super::{Change, Corpses, Ended, Kinds, NotRecorded, Play, Timing};
+use super::{Change, Corpses, Ended, Kinds, NotRecorded, Play, SavedCredits, Timing};
 use crate::domain::CharacterId;
 use crate::durability::channel_batch::{
     ChannelBatch, ChannelBatchId, ChannelSave, CharacterSave, ExperienceGroup, ExperiencePoint,
@@ -12,6 +12,7 @@ use crate::durability::channel_batch::{
     SaveOutcome, SaveRefusal, SaveRefusalReason, SaveSession, SavedTraining, ShorterSaves,
 };
 use crate::durability::character_progression::ExperienceRewardOccurrence;
+use crate::durability::experience_gate::Hold;
 use crate::durability::item_loop_move::LoopGroundItem;
 use crate::durability::item_queue::{GroupKeys, NewCorpse, QueuedItem};
 use crate::durability::item_transfer::CORPSE_EXCLUSIVE_WINDOW_MS;
@@ -231,7 +232,7 @@ fn fold<'e>(
             .first()
             .and_then(|session| characters.get_mut(&session.character));
         match &entry.change {
-            Change::Kill { facts, steps } => {
+            Change::Kill { facts, steps, .. } => {
                 for step in steps {
                     let save = characters.get_mut(&step.character)?;
                     if let Some(group) = &mut save.experience {
@@ -361,6 +362,7 @@ pub(super) struct List {
     /// and doubles again with every save.
     group_items: usize,
     trained: BTreeMap<CharacterId, SavedTraining>,
+    credited: SavedCredits,
     drops: VecDeque<Instant>,
     held_since: Option<Instant>,
     resume_at: Option<Instant>,
@@ -404,6 +406,7 @@ impl List {
             suspect: None,
             group_items: MAX_GROUP_ITEMS,
             trained: BTreeMap::new(),
+            credited: SavedCredits::default(),
             drops: VecDeque::new(),
             oldest: None,
             held_since: None,
@@ -478,7 +481,7 @@ impl List {
         Ok(())
     }
 
-    fn may_push(
+    pub(super) fn may_push(
         &mut self,
         sessions: &[SaveSession],
         change: &Change,
@@ -512,7 +515,7 @@ impl List {
                 return Err(NotRecorded::Differs);
             }
         }
-        if let Change::Kill { facts, steps } = change
+        if let Change::Kill { facts, steps, .. } = change
             && (steps.iter().any(|step| {
                 self.tails
                     .get(&step.character)
@@ -560,6 +563,18 @@ impl List {
             return Err(NotRecorded::Differs);
         }
         Ok(())
+    }
+
+    pub(super) fn rules_like(
+        &mut self,
+        offered: &Arc<dyn ExperienceRules>,
+    ) -> Option<Arc<dyn ExperienceRules>> {
+        let known = self.rules.get_or_insert_with(|| Arc::clone(offered));
+        (Arc::ptr_eq(known, offered)
+            || (known.context() == offered.context()
+                && known.policy_revision() == offered.policy_revision()
+                && known.reward_revision() == offered.reward_revision()))
+        .then(|| Arc::clone(known))
     }
 
     pub(super) fn award(
@@ -778,9 +793,23 @@ impl List {
         })
     }
 
-    /// Whether experience of `game_session` is not saved.
-    pub(super) fn has_unsaved_experience(&self, game_session: GameSessionId) -> bool {
-        self.has_unsaved(game_session, |change| matches!(change, Change::Kill { .. }))
+    /// Whether a level that `game_session` gained is not saved. Later kills do not count, so a
+    /// Character that never stops to hunt still sees its level installed.
+    pub(super) fn has_unsaved_level(&self, game_session: GameSessionId) -> bool {
+        self.entries().any(|entry| {
+            let Change::Kill { steps, .. } = &entry.change else {
+                return false;
+            };
+            entry
+                .sessions
+                .iter()
+                .filter(|own| own.game_session == game_session)
+                .any(|own| {
+                    steps.iter().any(|step| {
+                        step.character == own.character && step.after.level > step.before.level
+                    })
+                })
+        })
     }
 
     fn has_unsaved(&self, game_session: GameSessionId, kind: fn(&Change) -> bool) -> bool {
@@ -980,8 +1009,9 @@ impl List {
         self.commanded.insert(game_session);
     }
 
-    pub(super) fn end_command(&mut self, game_session: GameSessionId) {
-        self.commanded.remove(&game_session);
+    /// Whether a command had begun.
+    pub(super) fn end_command(&mut self, game_session: GameSessionId) -> bool {
+        self.commanded.remove(&game_session)
     }
 
     /// Add one action on items that the carried copy does not name. A shot is no command of its
@@ -1285,6 +1315,10 @@ impl List {
         std::mem::take(&mut self.trained).into_values().collect()
     }
 
+    pub(super) fn take_credited(&mut self) -> SavedCredits {
+        std::mem::take(&mut self.credited)
+    }
+
     /// The save to send now: the one on its way, or the next prefix. `None` when nothing waits
     /// or no identifier could be made.
     pub(super) fn cut(
@@ -1434,6 +1468,17 @@ impl List {
                     .flat_map(|entry| &entry.sessions)
                     .map(|session| session.character)
                     .collect();
+                for entry in written() {
+                    let Change::Kill { facts, holds, .. } = &entry.change else {
+                        continue;
+                    };
+                    holds.iter().for_each(Hold::saved);
+                    if let Some(credit) = &facts.bestiary {
+                        let race = credit.race().key().to_owned();
+                        self.credited.kills.insert((facts.principal, race));
+                    }
+                }
+                self.credited.completed.extend(saved.completed);
                 for corpse in written().filter_map(Entry::corpse) {
                     if let Some(known) = self.corpses.get_mut(&corpse.copy.corpse) {
                         let own = CORPSE_EXCLUSIVE_WINDOW_MS.unsigned_abs();

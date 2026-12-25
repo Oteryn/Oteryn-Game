@@ -178,6 +178,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if let Some(tokens) = &icon_recipients {
                     self.states.party_icon_updates.publish(tokens);
                 }
+                self.states.kill_copies.forget_all();
                 if runtime.project_world_party(actor, session, source).is_err() {
                     return Ok(result(ChatDisposition::ChatUnavailable));
                 }

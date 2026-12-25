@@ -1,8 +1,11 @@
 #![allow(clippy::expect_used)]
 //! The rules of a save that need no database. The statements are proven by
 //! `apps/game-server/tests/support/authority_cases/channel_batch.rs`.
+use super::super::bestiary_progress::BestiaryKillOccurrence;
 use super::super::character_build::skill_tries_required;
+use super::super::task_board::BountyTalismanSnapshot;
 use super::*;
+use crate::domain::bestiary::BestiaryRace;
 use crate::domain::progression::LevelThreshold;
 use crate::foundation::{ChannelId, WorldId};
 use oteryn_simulation_determinism::RoundingMode;
@@ -98,6 +101,7 @@ fn kill(
             },
             reward: Some(reward),
         }],
+        bestiary: None,
     }
 }
 
@@ -167,6 +171,29 @@ fn a_reward_is_in_one_save_only_once() {
         group.rewards[0].0 = group.occurrence;
     }
     assert!(!same_id.valid(), "the group has the id of a reward");
+}
+
+#[test]
+fn a_bestiary_kill_needs_the_rules_that_its_receipt_names() {
+    let race =
+        BestiaryRace::new("oteryn:creature.rat", "definition-1", vec![1, 2, 3]).expect("race");
+    let mut credited = batch();
+    credited.kills[1].bestiary = Some(BestiaryCredit::of(
+        BestiaryKillOccurrence::from_bytes(id(12)).expect("occurrence"),
+        &race,
+        &BountyTalismanSnapshot::default(),
+    ));
+    assert!(credited.valid());
+    assert!(credited.progressing().contains(&session(1).character));
+
+    // Without experience, so that nothing else asks for the rules.
+    credited.characters[0].experience = None;
+    for kill in &mut credited.kills {
+        kill.members[0].reward = None;
+    }
+    assert!(credited.valid(), "a kill without experience still counts");
+    credited.rules = None;
+    assert!(!credited.valid(), "no rules for the receipt");
 }
 
 #[test]
