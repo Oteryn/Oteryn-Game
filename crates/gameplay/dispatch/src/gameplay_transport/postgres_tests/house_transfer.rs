@@ -1626,6 +1626,7 @@ enum SavedHouseJoinCase {
     TempleRelocation,
     Tracker,
     WideSelectionRestore,
+    ViewsHolderReplaced,
     OtherContent,
     OtherContentTileGone,
     OtherContentRecovery,
@@ -1712,6 +1713,11 @@ fn house_join_publishes_selected_cyclopedia_tracker_postgres() -> TestResult {
 #[test]
 fn saved_house_badge_retry_runs_on_cadence_without_hireling_postgres() -> TestResult {
     run_saved_house_join_case("saved_house_badge_retry", SavedHouseJoinCase::BadgeRetry)
+}
+
+#[test]
+fn saved_house_login_repeats_its_view_reads_after_a_replaced_holder_postgres() -> TestResult {
+    run_saved_house_join_case("saved_house_views_holder", SavedHouseJoinCase::ViewsHolderReplaced)
 }
 
 #[test]
@@ -2624,6 +2630,47 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
         assert!(persisted.iter().copied().map(i64::from).eq(supported.iter().copied().map(i64::from)));
         assert_retained_selection_bound(&h.pool, admitted.game_session_id.as_bytes().as_slice()).await?;
         eprintln!("CAPABILITY_HANDOFF POSTGRES_CASE_COMPLETED saved_house_restore selected={}", persisted.len());
+        return Ok(());
+    }
+    if case == SavedHouseJoinCase::ViewsHolderReplaced {
+        // The handoff is committed and placed; the holder goes before the views are read.
+        let barrier = Arc::new(SavedHouseJoinBarrier {
+            stage: SavedHouseJoinPause::BeforeViews,
+            reached: Notify::new(),
+            release: Notify::new(),
+        });
+        let (mut server, _client) = tokio::io::duplex(1 << 20);
+        let admit = SAVED_HOUSE_JOIN_BARRIER.scope(
+            Arc::clone(&barrier),
+            admit_frame_by(
+                &mut server,
+                &frame,
+                &owner,
+                &Candidate(source_session),
+                tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW,
+            ),
+        );
+        let replace = async {
+            barrier.reached.notified().await;
+            h.root.await_ready().await.map_err(debug)?;
+            crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())
+                .map_err(debug)?
+                .close()
+                .await
+                .map_err(debug)?;
+            assert!(!h.root.is_ready());
+            barrier.release.notify_one();
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (admitted, replaced) = Box::pin(async { tokio::join!(admit, replace) }).await;
+        replaced?;
+        let admitted =
+            admitted.map_err(|end| format!("a replaced holder refused the House login: {end:?}"))?;
+        let fence = admitted.item_fence.ok_or("saved House fence")?;
+        assert!(matches!(
+            fence.runtime_scope,
+            crate::foundation::RuntimeScopeRefV1::Instance { .. }
+        ));
         return Ok(());
     }
     if let Some((x, y, floor)) = other_content

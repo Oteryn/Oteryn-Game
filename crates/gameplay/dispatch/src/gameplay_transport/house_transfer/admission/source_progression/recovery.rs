@@ -6,7 +6,7 @@ use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::house_scope_handoff::HouseId;
 use crate::foundation::{ChannelRuntimeV1, GameSessionState};
 use crate::gameplay_transport::{
-    ComposedFreshAdmission, QuestSession, SessionProgressionBinding,
+    AdmissionRetryBudget, ComposedFreshAdmission, QuestSession, SessionProgressionBinding,
     character_progression_binding::ProgressionUnbound,
     connection::{AdmissionRefusal, AdmittedSession},
     item_fence_of, operator_event,
@@ -18,6 +18,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// holding its existing spell lane. The retired source is never reopened.
     /// Each durable read below is Character-owned and grants no gameplay fence.
     pub(in crate::gameplay_transport::house_transfer::admission) async fn restore_house_progression_views(
+        &self,
+        admitted: &AdmittedSession,
+    ) -> Result<(), AdmissionRefusal> {
+        AdmissionRetryBudget::for_root(&admitted.game_session_id, self.root)
+            .retry_unavailable(async || Box::pin(self.read_house_progression_views(admitted)).await)
+            .await
+    }
+
+    async fn read_house_progression_views(
         &self,
         admitted: &AdmittedSession,
     ) -> Result<(), AdmissionRefusal> {

@@ -165,7 +165,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .await?;
         self.finish_house_source_quests(&source, &budget).await?;
-        current_source(self, &source).await?;
+        budget
+            .retry_unavailable(async || current_source(self, &source).await)
+            .await?;
         Ok(HouseSourceViews { source })
     }
 
@@ -178,6 +180,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<(), AdmissionRefusal> {
         self.carry_house_session_views(&prepared.source, admitted)
             .await?;
+        #[cfg(test)]
+        super::pause_saved_house_join(super::SavedHouseJoinPause::BeforeViews).await;
         self.restore_house_actor_admission_views(admitted).await
     }
 
@@ -201,7 +205,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok(())
     }
 
+    /// The handoff is committed: a busy holder ends none of these reads for good. Each round
+    /// reads everything afresh and installs only a complete set.
     async fn restore_house_actor_admission_views(
+        &self,
+        admitted: &AdmittedSession,
+    ) -> Result<(), AdmissionRefusal> {
+        AdmissionRetryBudget::for_root(&admitted.game_session_id, self.root)
+            .retry_unavailable(async || {
+                Box::pin(self.read_house_actor_admission_views(admitted)).await
+            })
+            .await
+    }
+
+    async fn read_house_actor_admission_views(
         &self,
         admitted: &AdmittedSession,
     ) -> Result<(), AdmissionRefusal> {
