@@ -1,10 +1,10 @@
 //! Timing of the node's primary Channel: completed source-owner ticks, the wait and hold time
-//! of the Channel runtime lock by a fixed set of callers, and whole polls of the gameplay
-//! listener.
+//! of the Channel runtime lock by a fixed set of callers, whole polls of the gameplay
+//! listener, and the frames of its socket tasks.
 //!
-//! The lock and listener times are taken only while the `[metrics]` endpoint is configured.
-//! Otherwise a measured place costs one relaxed load. They are counted in atomics, without an
-//! allocation or a lock, over a window of about ten seconds; the end of a window writes one
+//! The lock, listener and socket figures are taken only while the `[metrics]` endpoint is
+//! configured. Otherwise a measured place costs one relaxed load. They are counted in atomics,
+//! without a lock, over a window of about ten seconds; the end of a window writes one
 //! `runtime_load` line and publishes its figures to the endpoint.
 
 use oteryn_error_codes::{
@@ -190,8 +190,62 @@ struct Window {
     millis: u64,
     connections: u64,
     listener: Figures,
+    sockets: Traffic,
     wait: [Figures; RuntimeUser::ALL.len()],
     hold: [Figures; RuntimeUser::ALL.len()],
+}
+
+/// What all socket tasks moved in one window.
+struct Sockets {
+    frames_in: AtomicU64,
+    bytes_in: AtomicU64,
+    bytes_out: AtomicU64,
+    /// Frames that found the queue of their client full and waited.
+    queue_full: AtomicU64,
+    /// From queueing a frame to the end of its socket write, once for each frame.
+    written: Times,
+}
+
+impl Sockets {
+    const fn new() -> Self {
+        Self {
+            frames_in: AtomicU64::new(0),
+            bytes_in: AtomicU64::new(0),
+            bytes_out: AtomicU64::new(0),
+            queue_full: AtomicU64::new(0),
+            written: Times::new(),
+        }
+    }
+
+    fn take(&self) -> Traffic {
+        Traffic {
+            frames_in: self.frames_in.swap(0, Ordering::Relaxed),
+            bytes_in: self.bytes_in.swap(0, Ordering::Relaxed),
+            bytes_out: self.bytes_out.swap(0, Ordering::Relaxed),
+            queue_full: self.queue_full.swap(0, Ordering::Relaxed),
+            written: self.written.take(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Traffic {
+    frames_in: u64,
+    bytes_in: u64,
+    bytes_out: u64,
+    queue_full: u64,
+    written: Figures,
+}
+
+impl Traffic {
+    fn counts(self) -> [(&'static str, u64); 4] {
+        [
+            ("socket_frames_in", self.frames_in),
+            ("socket_bytes_in", self.bytes_in),
+            ("socket_bytes_out", self.bytes_out),
+            ("socket_queue_full", self.queue_full),
+        ]
+    }
 }
 
 struct Load {
@@ -199,6 +253,7 @@ struct Load {
     /// Milliseconds from [`started`] to the begin of the window; zero before the first one.
     window_from: AtomicU64,
     listener: Times,
+    sockets: Sockets,
     wait: [Times; RuntimeUser::ALL.len()],
     hold: [Times; RuntimeUser::ALL.len()],
     /// Written once in a window and read by a scrape, never on a measured path.
@@ -211,6 +266,7 @@ impl Load {
             enabled: AtomicBool::new(false),
             window_from: AtomicU64::new(0),
             listener: Times::new(),
+            sockets: Sockets::new(),
             wait: [const { Times::new() }; RuntimeUser::ALL.len()],
             hold: [const { Times::new() }; RuntimeUser::ALL.len()],
             last: Mutex::new(None),
@@ -229,6 +285,33 @@ impl Load {
         }
     }
 
+    fn socket_read(&self, frames: u64, bytes: usize) {
+        if !self.enabled.load(Ordering::Relaxed) {
+            return;
+        }
+        let bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
+        self.sockets.frames_in.fetch_add(frames, Ordering::Relaxed);
+        self.sockets.bytes_in.fetch_add(bytes, Ordering::Relaxed);
+    }
+
+    /// `queued` has no entry for a frame that was queued while nothing was measured.
+    fn socket_written(&self, bytes: usize, queued: &[Instant]) {
+        if !self.enabled.load(Ordering::Relaxed) {
+            return;
+        }
+        let bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
+        self.sockets.bytes_out.fetch_add(bytes, Ordering::Relaxed);
+        for since in queued {
+            self.sockets.written.add(since.elapsed());
+        }
+    }
+
+    fn socket_queue_full(&self) {
+        if self.enabled.load(Ordering::Relaxed) {
+            self.sockets.queue_full.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
     /// Counts one listener poll and returns the window that it ended, if any.
     fn listener_polled(&self, polled: Duration, connections: usize, now_ms: u64) -> Option<Window> {
         self.listener.add(polled);
@@ -244,6 +327,7 @@ impl Load {
             millis: now_ms.saturating_sub(from),
             connections: u64::try_from(connections).unwrap_or(u64::MAX),
             listener: self.listener.take(),
+            sockets: self.sockets.take(),
             wait: self.wait.each_ref().map(Times::take),
             hold: self.hold.each_ref().map(Times::take),
         };
@@ -266,6 +350,26 @@ pub fn measure_load() {
     LOAD.enabled.store(true, Ordering::Relaxed);
 }
 
+/// The time at which a frame is queued for its socket, while the load is measured.
+pub(super) fn socket_frame_queued() -> Option<Instant> {
+    LOAD.start()
+}
+
+/// Counts what a socket task read: `frames` ended in these `bytes`.
+pub(super) fn socket_read(frames: u64, bytes: usize) {
+    LOAD.socket_read(frames, bytes);
+}
+
+/// Counts one finished socket write of the frames `queued` at these times.
+pub(super) fn socket_written(bytes: usize, queued: &[Instant]) {
+    LOAD.socket_written(bytes, queued);
+}
+
+/// Counts a frame that has to wait for a place in the queue of its client.
+pub(super) fn socket_queue_full() {
+    LOAD.socket_queue_full();
+}
+
 /// The begin of a listener poll, while the load is measured.
 pub(super) fn listener_poll_started() -> Option<Instant> {
     LOAD.start()
@@ -281,7 +385,10 @@ pub(super) fn listener_polled(poll: Option<Instant>, connections: usize) {
 }
 
 fn report(window: &Window) {
-    let mut figures = vec![("listener_poll".to_owned(), window.listener)];
+    let mut figures = vec![
+        ("listener_poll".to_owned(), window.listener),
+        ("socket_written".to_owned(), window.sockets.written),
+    ];
     for (index, user) in RuntimeUser::ALL.into_iter().enumerate() {
         let name = user.name();
         figures.push((format!("{name}_wait"), window.wait[index]));
@@ -298,6 +405,13 @@ fn report(window: &Window) {
     let line = Line::new(Level::Info, "gameplay_transport", "runtime_load")
         .field("window_ms", FieldValue::U64(window.millis))
         .field("connections", FieldValue::U64(window.connections));
+    let line = window
+        .sockets
+        .counts()
+        .into_iter()
+        .fold(line, |line, (name, value)| {
+            line.field(name, FieldValue::U64(value))
+        });
     let line = fields.iter().fold(line, |line, (name, value)| {
         line.field(name, FieldValue::U64(*value))
     });
@@ -317,6 +431,12 @@ fn exposition(window: &Window) -> String {
     let _ = writeln!(body, "runtime_load_window_ms {}", window.millis);
     for (figure, value) in window.listener.values() {
         let _ = writeln!(body, "listener_poll_{figure} {value}");
+    }
+    for (count, value) in window.sockets.counts() {
+        let _ = writeln!(body, "{count} {value}");
+    }
+    for (figure, value) in window.sockets.written.values() {
+        let _ = writeln!(body, "socket_written_{figure} {value}");
     }
     for (metric, users) in [
         ("runtime_lock_wait", &window.wait),

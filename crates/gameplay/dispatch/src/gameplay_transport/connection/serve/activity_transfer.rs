@@ -84,6 +84,10 @@ where
             .await
             .map_err(|_| ServeEnd::Disconnected)?;
     }
+    // The switch is finished by the barrier's socket write, not by its place in the queue.
+    delivered(stream)
+        .await
+        .map_err(|_| ServeEnd::Disconnected)?;
     if !authority.finish_activity_switch(source, switch.destination) {
         return Err(ServeEnd::Disconnected);
     }
