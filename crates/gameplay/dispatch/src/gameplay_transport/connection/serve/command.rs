@@ -669,7 +669,7 @@ where
             session.commands.track_reply_receipt(command);
             let selected = session.selected_capabilities;
             if !answers_from_memory(command.command_type)
-                && !looks_past_memory(command)
+                && !looks_past_memory(command, &selected)
                 && authority.before_stored_items(session.admitted).await == StoredItems::Behind
             {
                 return Ok(integrity::refusal(&selected, command.command_type));
@@ -755,15 +755,24 @@ fn answers_from_memory(command_type: u32) -> bool {
 }
 
 /// A look at rows that no action in memory changes, so it waits for no save: Market offers and
-/// depots, and the balances and the ledger of a Guild bank.
-fn looks_past_memory(command: ClientCommandView<'_>) -> bool {
+/// depots, the balances and the ledger of a Guild bank, and the offers of an NPC shop.
+fn looks_past_memory(command: ClientCommandView<'_>, selected: &SelectedCapabilities) -> bool {
     match command.command_type {
         wire::market_details::COMMAND_TYPE_MARKET_DETAILS => true,
         wire::market::COMMAND_TYPE_MARKET => wire::market::decode_request(command.payload)
             .is_ok_and(|request| matches!(request.action, 1..=4)),
         wire::guild_bank::COMMAND_TYPE_GUILD_BANK_QUERY => true,
+        wire::npc_shop::COMMAND_TYPE_NPC_SHOP => looks_at_npc_shop(command, selected),
         _ => false,
     }
+}
+
+fn looks_at_npc_shop(command: ClientCommandView<'_>, selected: &SelectedCapabilities) -> bool {
+    wire::npc_shop::decode_npc_shop_intent_for(
+        command.payload,
+        selected.contains(wire::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1),
+    )
+    .is_ok_and(|(intent, _)| intent.action == wire::npc_shop::NpcShopAction::Look)
 }
 
 /// An owner that found the holder busy has no result to report, which used to end the connection
@@ -2094,7 +2103,7 @@ fn is_read_request(command: wire::ClientCommandView<'_>, selected: &SelectedCapa
         ),
         wire::stash::COMMAND_TYPE_STASH_INTENT => wire::stash::decode_stash_query(payload)
             .is_ok_and(|(intent, _)| intent.action == wire::stash::StashAction::Browse),
-        wire::market::COMMAND_TYPE_MARKET => looks_past_memory(command),
+        wire::market::COMMAND_TYPE_MARKET => looks_past_memory(command, selected),
         wire::charm_progression::COMMAND_TYPE_CHARM_PROGRESSION => matches!(
             wire::charm_progression::decode_charm_progression_request(payload),
             Ok(wire::charm_progression::CharmProgressionAction::Query)
@@ -2107,11 +2116,7 @@ fn is_read_request(command: wire::ClientCommandView<'_>, selected: &SelectedCapa
             wire::task_board::decode_task_board_request(payload)
                 .is_ok_and(|request| request.action == 0)
         }
-        wire::npc_shop::COMMAND_TYPE_NPC_SHOP => wire::npc_shop::decode_npc_shop_intent_for(
-            payload,
-            selected.contains(wire::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1),
-        )
-        .is_ok_and(|(intent, _)| intent.action == wire::npc_shop::NpcShopAction::Look),
+        wire::npc_shop::COMMAND_TYPE_NPC_SHOP => looks_at_npc_shop(command, selected),
         wire::inspection::COMMAND_TYPE_INSPECTION => wire::inspection::decode_request(payload)
             .is_ok_and(|request| {
                 !matches!(

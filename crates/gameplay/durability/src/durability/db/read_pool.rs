@@ -29,6 +29,14 @@ pub const MAX_READ_CONNECTIONS: u32 = 32;
 /// root with one connection, so it holds without a measurement of its own.
 const READ_CONNECTION_RESIDENT_BYTES: usize = ROOT_TOTAL_RESIDENT_BYTES;
 
+/// How a look waits for the write holder on a root without read connections.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HolderTurn {
+    Ready,
+    Short,
+    Once,
+}
+
 /// The resident budget of the read connections, separate from the write holder's.
 struct ReadBudget(RootResidentLedger);
 
@@ -278,7 +286,12 @@ impl DurabilityRoot {
             + Send
             + 'static,
     {
-        self.run_look_at(std::panic::Location::caller(), true, recovery, look)
+        self.run_look_at(
+            std::panic::Location::caller(),
+            HolderTurn::Ready,
+            recovery,
+            look,
+        )
     }
 
     /// [`Self::run_look`] for a caller that keeps the Channel waiting or repeats the look
@@ -298,13 +311,43 @@ impl DurabilityRoot {
             + Send
             + 'static,
     {
-        self.run_look_at(std::panic::Location::caller(), false, recovery, look)
+        self.run_look_at(
+            std::panic::Location::caller(),
+            HolderTurn::Once,
+            recovery,
+            look,
+        )
+    }
+
+    /// [`Self::run_look`] for a caller with its own repetitions, which gives the write holder one
+    /// short turn (see [`Self::issue_semantic_pass_in_turn`]).
+    #[track_caller]
+    pub(in crate::durability) fn run_look_in_turn<T, F>(
+        &self,
+        recovery: CharacterRecoveryFenceV1,
+        look: F,
+    ) -> impl Future<Output = Result<T, DurabilityError>> + Send + '_
+    where
+        T: Send + 'static,
+        F: for<'t> FnOnce(
+                &'t mut Transaction<'_, Postgres>,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 't>>
+            + Send
+            + 'static,
+    {
+        self.run_look_at(
+            std::panic::Location::caller(),
+            HolderTurn::Short,
+            recovery,
+            look,
+        )
     }
 
     async fn run_look_at<T, F>(
         &self,
         caller: Site,
-        waits: bool,
+        turn: HolderTurn,
         recovery: CharacterRecoveryFenceV1,
         look: F,
     ) -> Result<T, DurabilityError>
@@ -317,10 +360,14 @@ impl DurabilityRoot {
             + Send
             + 'static,
     {
-        if waits && !self.has_read_connections() {
-            return self
-                .issue_ready_semantic_pass_at(caller, None, None, None)
-                .await?
+        if turn != HolderTurn::Once && !self.has_read_connections() {
+            let pass = if turn == HolderTurn::Short {
+                self.issue_in_turn_at(caller, None).await
+            } else {
+                self.issue_ready_semantic_pass_at(caller, None, None, None)
+                    .await
+            };
+            return pass?
                 .run(move |connection, deadline| {
                     Box::pin(answer_look(connection, deadline, recovery, look))
                 })

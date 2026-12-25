@@ -281,7 +281,7 @@ pub(super) async fn talk(
     };
     let backpack = match admission
         .root
-        .read_character_backpack(admission.character, fence.character_id)
+        .observe_character_backpack(admission.character, fence.character_id)
         .await
     {
         Ok(Some(current)) => match super::super::item_ref_admission::generation_item_facts(

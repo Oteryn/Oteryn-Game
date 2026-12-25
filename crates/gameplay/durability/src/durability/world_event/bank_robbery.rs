@@ -687,7 +687,7 @@ impl DurabilityRoot {
         let recovery = authority.record_for(self).map_err(|_| ProgressionError::AuthorityRejected)?;
         let node = node.clone();
         // The hand-in proves the occurrence, the player and the bag again under their locks.
-        self.run_look(recovery, move |tx| Box::pin(async move {
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
             let Some(o) = observe_current(tx, fence.runtime_scope.world_id()).await? else { return Ok(Ok(None)); };
             if city != o.city || o.epoch != conversation.reset_epoch {
                 return Ok(Ok(None));

@@ -161,7 +161,7 @@ impl DurabilityRoot {
         self.issue_in_turn_at(Location::caller(), Some(keys))
     }
 
-    async fn issue_in_turn_at(
+    pub(super) async fn issue_in_turn_at(
         &self,
         caller: Site,
         keys: Option<PassKeys>,

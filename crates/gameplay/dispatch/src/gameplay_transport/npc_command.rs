@@ -140,27 +140,10 @@ fn busy(
     NpcReadRefusal::Durability(error).reply(intent, command, stage)
 }
 
+/// The facts a conversation answers from, each as of one snapshot and beside the Channel's shared
+/// holder when the root has read connections. They decide nothing: a purchase or a hand-in proves
+/// the session, the revision and the backpack again under its own locks.
 pub(super) async fn read_npc_quest_fence(
-    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
-    command: super::connection::UseCommand,
-    budget: &super::AdmissionRetryBudget<'_>,
-) -> Result<crate::durability::character_progression::CurrentCharacterGameplayFence, NpcReadRefusal>
-{
-    budget
-        .retry_command_guard(async || {
-            admission
-                .current_quest_fence_durable(command.game_session_id)
-                .await
-        })
-        .await
-        .map_err(NpcReadRefusal::Durability)?
-        .ok_or(NpcReadRefusal::Stale)
-}
-
-/// The facts a confirmed purchase is built from, each as of one snapshot and beside the
-/// Channel's shared holder when the root has read connections. They decide nothing: the
-/// purchase proves the session, the revision and the backpack again under its own locks.
-pub(super) async fn observe_npc_quest_fence(
     admission: &super::ComposedFreshAdmission<'_, '_, '_>,
     command: super::connection::UseCommand,
     budget: &super::AdmissionRetryBudget<'_>,
@@ -186,20 +169,6 @@ pub(super) async fn observe_npc_backpack(
         admission
             .root
             .observe_character_backpack(admission.character, character)
-            .await
-    })
-    .await
-}
-
-pub(super) async fn read_npc_backpack(
-    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
-    character: crate::domain::CharacterId,
-    budget: &super::AdmissionRetryBudget<'_>,
-) -> Result<Option<crate::durability::item_transfer::CharacterBackpack>, NpcReadRefusal> {
-    npc_backpack(budget, async || {
-        admission
-            .root
-            .read_character_backpack(admission.character, character)
             .await
     })
     .await
