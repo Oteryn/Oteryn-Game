@@ -585,23 +585,29 @@ async fn scenario(h: &Harness, case: Scenario) -> TestResult {
                     tokio::task::yield_now().await;
                 }
             }).await??;
-            let movement_owner = owner.runtime.lock();
-            tokio::pin!(movement_owner);
-            tokio::select! {
-                biased;
-                _ = &mut movement_owner => return Err("range change acquired the runtime during the roster read".into()),
-                () = tokio::task::yield_now() => {}
-            }
+            // The roster is read without the Channel guards, so nobody waits for this read: the
+            // runtime is free here. The recipients are chosen under the guards after it.
+            drop(owner.runtime.try_lock().map_err(debug)?);
             blocker.rollback().await?;
-            let mut runtime = movement_owner.await;
+            // The cast has chosen its recipients once the member is reserved for it, and the
+            // member moves as soon as that reservation is gone.
             let end = tokio::time::Instant::now() + Duration::from_secs(2);
-            while matches!(
-                runtime.assert_actor_spell_unreserved(players[1].0),
-                Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict)
-            ) {
+            let mut chosen = false;
+            let mut runtime = owner.runtime.lock().await;
+            loop {
+                let reserved = matches!(
+                    runtime.assert_actor_spell_unreserved(players[1].0),
+                    Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict)
+                );
+                if chosen && !reserved {
+                    break;
+                }
+                chosen |= reserved;
                 drop(runtime);
                 if tokio::time::Instant::now() >= end {
-                    return Err("spell kept the member reserved after the roster read".into());
+                    return Err(
+                        format!("the member was chosen: {chosen}, and is still held").into(),
+                    );
                 }
                 tokio::task::yield_now().await;
                 runtime = owner.runtime.lock().await;

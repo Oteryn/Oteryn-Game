@@ -4,8 +4,12 @@ use crate::bestiary_postgres_harness::{
     CHANNEL, CHARACTER, Harness, SESSION, TestResult, WORLD, configured_admin, context, debug,
     fence, id, runtime, scope,
 };
+use crate::domain::bestiary::BestiaryRace;
 use crate::domain::progression::{FiniteProgressionPolicy, LevelThreshold};
 use crate::domain::{CharacterId, character_build::skill_tries_required};
+use crate::durability::bestiary_progress::{
+    BestiaryCredit, BestiaryKillOccurrence, BestiaryKillOutcome, BestiaryKillRequest,
+};
 use crate::durability::channel_batch::{
     ChannelBatch, ChannelBatchId, ChannelStore, CharacterSave, ConditionValue, DurableChannelStore,
     ExperienceGroup, ExperiencePoint, ExperienceRules, KillFacts, KillMember, PositionValue,
@@ -25,6 +29,7 @@ use crate::durability::hunting_xp::HuntingXpModifiers;
 use crate::durability::party_kill_xp::reconcile_in_transaction;
 use crate::durability::spell_item_transaction::assert_spell_item_scope_in_transaction;
 use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::durability::task_board::BountyTalismanSnapshot;
 use crate::durability::with_single_stalled_commit_response;
 use crate::foundation::{GameSessionId, ScopeOwnershipGeneration, WorldId};
 use crate::gameplay_transport::channel_journal::{
@@ -158,6 +163,7 @@ fn hunt(batch: &mut ChannelBatch, before: ExperiencePoint, tag: u8, amounts: &[i
                 },
                 reward: Some((reward(tag)?, *amount)),
             }],
+            bestiary: None,
         });
     }
     batch.characters[0].experience = Some(ExperienceGroup {
@@ -353,6 +359,81 @@ fn a_save_is_written_once_whatever_is_sent_again() -> TestResult {
         }
         tx.rollback().await?;
         assert_eq!(stored(h).await?, written);
+        Ok(())
+    })
+}
+
+/// Four kills of one race whose Bestiary entry is complete after the third. Each counted kill has
+/// a receipt of its own, and the direct writer finds the same one.
+#[test]
+fn bestiary_kills_of_a_save_count_once() -> TestResult {
+    run("channel_batch_bestiary", async |h, authority| {
+        let store = DurableChannelStore::new(&h.root, authority, &h.node);
+        let generation = ScopeOwnershipGeneration::new(1).map_err(debug)?;
+        store
+            .open(scope()?, generation, deadline())
+            .await
+            .map_err(debug)?;
+        let race = BestiaryRace::new("oteryn:creature.rat", "definition-r1", vec![1, 2, 3])
+            .map_err(debug)?;
+        let occurrence = |tag: u8| BestiaryKillOccurrence::from_bytes(id(tag)).map_err(debug);
+        let mut first = batch(1, 60)?;
+        hunt(&mut first, START, 70, &[1, 1, 1, 1])?;
+        for (tag, kill) in (71..).zip(&mut first.kills) {
+            kill.bestiary = Some(BestiaryCredit::of(
+                occurrence(tag)?,
+                &race,
+                &BountyTalismanSnapshot::default(),
+            ));
+        }
+        let first = Arc::new(first);
+        let SaveOutcome::Saved(saved) = store.save(&first.clone().into(), deadline()).await else {
+            return Err("the save was not written".into());
+        };
+        assert_eq!(saved.completed, [session()?.character]);
+        // One step for the experience and one for each counted kill.
+        let counted = async || -> TestResult<(String, i64, i64, i64)> {
+            Ok(sqlx::query_as(
+                "SELECT r.character_revision::text, b.kill_count, \
+                        (SELECT count(*) FROM game_character_bestiary_kill_receipts), \
+                        (SELECT count(*) FROM game_character_bestiary_kill_receipts k \
+                          WHERE k.kill_count_after = k.kill_count_before + 1 \
+                            AND k.committed_character_revision = k.kill_count_after + 2) \
+                   FROM game_character_roots r \
+                   JOIN game_character_bestiary_progress b USING (character_id)",
+            )
+            .fetch_one(&h.pool)
+            .await?)
+        };
+        assert_eq!(counted().await?, ("5".to_owned(), 3, 3, 3));
+        assert_eq!(
+            store.save(&first.clone().into(), deadline()).await,
+            SaveOutcome::AlreadySaved(saved)
+        );
+        assert_eq!(counted().await?, ("5".to_owned(), 3, 3, 3));
+
+        let settled = h
+            .root
+            .commit_bestiary_kill(
+                authority,
+                &h.node,
+                fence(5)?,
+                BestiaryKillRequest {
+                    occurrence: occurrence(72)?,
+                    race,
+                    context: context(),
+                    policy_revision: "policy-1".into(),
+                    reward_revision: "reward-1".into(),
+                },
+            )
+            .await
+            .map_err(debug)?;
+        assert!(
+            matches!(&settled, BestiaryKillOutcome::AlreadyCommitted(kill)
+                if (kill.kill_count_before, kill.kill_count_after) == (1, 2)),
+            "{settled:?}"
+        );
+        assert_eq!(counted().await?, ("5".to_owned(), 3, 3, 3));
         Ok(())
     })
 }

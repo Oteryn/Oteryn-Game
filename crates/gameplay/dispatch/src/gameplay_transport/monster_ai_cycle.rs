@@ -837,15 +837,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .ghulosh_profile_return_pause
                         .take();
                     drop((attack, states, runtime, permit));
-                    if let Some(returning) = returning {
-                        #[cfg(test)]
-                        if let Some((entered, resume)) = pause {
-                            entered.notify_one();
-                            resume.notified().await;
-                        }
-                        if returning.finish().await.is_err() {
-                            return Ok(());
-                        }
+                    // A turn from memory has no pass to return; the owners are free here all the same.
+                    #[cfg(test)]
+                    if let Some((entered, resume)) = pause {
+                        entered.notify_one();
+                        resume.notified().await;
+                    }
+                    if let Some(returning) = returning
+                        && returning.finish().await.is_err()
+                    {
+                        return Ok(());
                     }
                     let _ = self
                         .drain_detached_ghulosh_beam(&lane_fence, room, content, now.get())

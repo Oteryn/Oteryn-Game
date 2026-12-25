@@ -6,8 +6,8 @@
 //! list and never the middle: whatever two Characters gave each other is durable for both or for
 //! neither.
 //!
-//! In this stage (C1) the list carries experience from ordinary kills, skill and magic tries
-//! with the hunting stamina, position with HP and mana, and conditions with cooldowns.
+//! The list carries experience from ordinary kills, skill and magic tries with the hunting
+//! stamina, position with HP and mana, and conditions with cooldowns.
 //!
 //! An item action enters the list as one entry that is one of the ordinary item transactions
 //! with all its proofs ([`QueuedItem`]). The saver commits these one after the other, in the order
@@ -35,12 +35,14 @@ use crate::durability::channel_batch::{
     SavedTraining, TrainingChange,
 };
 use crate::durability::character_progression::ExperienceRewardOccurrence;
+use crate::durability::experience_gate::{ExperienceGate, Hold};
 use crate::durability::item_loop_move::LoopGroundItem;
 use crate::durability::item_queue::{NewCorpse, QueuedItem};
 use crate::durability::item_transfer::queued::CorpseCopy;
 use crate::durability::item_use::ItemUseInventory;
 use crate::foundation::{GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use list::{Freeze, List};
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::sync::Notify;
@@ -149,12 +151,24 @@ pub struct ExperienceStep {
     pub after: ExperiencePoint,
 }
 
+/// Bestiary kills that are stored now. What shows them reads the store.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SavedCredits {
+    /// The Character and the race of each kill, once.
+    pub kills: BTreeSet<(CharacterId, String)>,
+    /// Who completed a race.
+    pub completed: BTreeSet<CharacterId>,
+}
+
 /// One kind of change, as it waits in the list.
 #[derive(Debug, Clone)]
 enum Change {
     Kill {
         facts: KillFacts,
         steps: Vec<ExperienceStep>,
+        /// Dropped with the last copy of an entry that was not saved, and then memory reads the
+        /// stored experience again.
+        holds: Arc<Vec<Hold>>,
     },
     Training(Box<TrainingChange>),
     Position(PositionValue),
@@ -263,8 +277,18 @@ impl ChannelJournal {
             .push(sessions, change, Instant::now())
     }
 
+    /// The experience rules of this list, which `offered` becomes when it has none. `None` when
+    /// it has others: a save has one set of rules, so such a kill is written at once.
+    pub fn rules_like(
+        &self,
+        offered: &Arc<dyn ExperienceRules>,
+    ) -> Option<Arc<dyn ExperienceRules>> {
+        self.lock()?.rules_like(offered)
+    }
+
     /// An ordinary kill: one entry for all its members. `starts` has the experience in memory of
     /// every member with a reward. The answer is what memory holds now, a level-up included.
+    /// `gate` keeps that value until the kill is saved, and refuses a start that it does not have.
     ///
     /// Every kill whose transaction records anything else (boss room, Soul War, Primal hazard,
     /// Rotten Blood, a quest objective, a world event, forge or bounty dust), and every kind that
@@ -273,7 +297,9 @@ impl ChannelJournal {
         &self,
         facts: KillFacts,
         starts: &[(CharacterId, ExperiencePoint)],
+        gate: Option<ExperienceGate>,
     ) -> Result<Vec<ExperienceStep>, NotRecorded> {
+        let now = Instant::now();
         let mut list = self.lock().ok_or(NotRecorded::Off)?;
         let (scope, generation) = list.scope();
         if !facts.valid(scope, generation) {
@@ -298,12 +324,31 @@ impl ChannelJournal {
                 after: list.award(before, amount)?,
             });
         }
-        let sessions = facts.members.iter().map(|member| member.session).collect();
-        let change = Change::Kill {
+        let sessions: Vec<_> = facts.members.iter().map(|member| member.session).collect();
+        let mut change = Change::Kill {
             facts,
             steps: steps.clone(),
+            holds: Arc::default(),
         };
-        list.push(sessions, change, Instant::now())?;
+        if let Some(gate) = gate {
+            // A hold that is given back makes memory forget the value, so everything that can
+            // refuse is asked first.
+            list.may_push(&sessions, &change, now)?;
+            if steps
+                .iter()
+                .any(|step| gate.point(step.character) != Some(step.before))
+            {
+                return Err(NotRecorded::Differs);
+            }
+            let taken: Option<Vec<Hold>> = steps
+                .iter()
+                .map(|step| gate.take_step(step.character, step.before, step.after))
+                .collect();
+            if let Change::Kill { holds, .. } = &mut change {
+                *holds = Arc::new(taken.ok_or(NotRecorded::Differs)?);
+            }
+        }
+        list.push(sessions, change, now)?;
         drop(list);
         if steps
             .iter()
@@ -374,10 +419,10 @@ impl ChannelJournal {
         }
     }
 
-    pub fn end_command(&self, session: GameSessionId) {
-        if let Some(mut list) = self.lock() {
-            list.end_command(session);
-        }
+    /// Whether a command had begun.
+    pub fn end_command(&self, session: GameSessionId) -> bool {
+        self.lock()
+            .is_some_and(|mut list| list.end_command(session))
     }
 
     /// One loot that was planned from the carried items and the corpse in `from`, and leaves
@@ -678,10 +723,11 @@ impl ChannelJournal {
             .is_some_and(|list| list.has_unsaved_gear(session))
     }
 
-    /// Whether experience of `session` is unsaved. A save writes its item actions first.
-    pub fn owes_experience(&self, session: GameSessionId) -> bool {
+    /// Whether a level of `session` is unsaved. What reads the stored level waits for it, and an
+    /// equip too: a save writes its item actions first.
+    pub fn owes_level(&self, session: GameSessionId) -> bool {
         self.lock()
-            .is_some_and(|list| list.has_unsaved_experience(session))
+            .is_some_and(|list| list.has_unsaved_level(session))
     }
 
     /// The server changed carried items and does not know whose.
@@ -751,6 +797,12 @@ impl ChannelJournal {
     pub fn take_saved_training(&self) -> Vec<SavedTraining> {
         self.lock()
             .map_or_else(Vec::new, |mut list| list.take_trained())
+    }
+
+    /// The Bestiary kills that were saved since the last call.
+    pub fn take_saved_credits(&self) -> SavedCredits {
+        self.lock()
+            .map_or_else(SavedCredits::default, |mut list| list.take_credited())
     }
 
     /// Prepare an action that commits by itself: freeze all `parties`, then save everything that
@@ -840,6 +892,13 @@ impl ChannelJournal {
             }
             moved.await;
         }
+    }
+
+    /// Until nothing waits and no save is under way: a saver may be dropped now without a stop,
+    /// which would close the list.
+    #[cfg(test)]
+    pub(super) async fn all_saved(&self) {
+        let _ = self.until(|list| (list.unsaved() == 0).then_some(())).await;
     }
 }
 

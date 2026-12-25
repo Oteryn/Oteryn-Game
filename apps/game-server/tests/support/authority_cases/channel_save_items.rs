@@ -702,7 +702,7 @@ impl Stage<'_, '_, '_> {
         .bind(id(OTHER_CHANNEL).as_slice())
         .execute(&h.pool)
         .await?;
-        let writer = RuntimeScopeAssignmentWriter::open(h.root.clone(), "channel-save-writer")
+        let writer = RuntimeScopeAssignmentWriter::open(h.root.clone(), "item-transfer-writer")
             .await
             .map_err(debug)?;
         let assigned = writer
@@ -1258,8 +1258,8 @@ fn a_slow_group_is_committed_in_parts() -> TestResult {
 /// How long one owner of [`keep_busy`] keeps the connection.
 const BUSY: Duration = Duration::from_millis(2);
 
-/// An owner that always waits for the write connection with a place in its queue. With a `lane` it
-/// has the lane from before that wait to the end of its pass, as the commands of players do.
+/// An owner that always waits for the write connection, with a place in its queue. With a `lane`
+/// it has the lane from before that wait to the end of its pass, and no place.
 async fn keep_busy(
     root: &DurabilityRoot,
     lane: Option<&SpellLane>,
@@ -1271,9 +1271,11 @@ async fn keep_busy(
             None => None,
         };
         let deadline = Instant::now() + Duration::from_secs(10);
-        let place = root
-            .holder_waiter_by(deadline)
-            .ok_or("a place in the queue")?;
+        // Whoever has the lane may not queue for the connection, and asks for it again instead.
+        let place = root.holder_waiter_by(deadline);
+        if lane.is_none() && place.is_none() {
+            return Err("a place in the queue".into());
+        }
         loop {
             let now = Instant::now();
             if now >= deadline {
@@ -2188,7 +2190,10 @@ fn a_trade_waits_for_the_moves_after_a_pickup_postgres() -> TestResult {
                 .same_tree(&journal, A, "saved before the trade")
                 .await?;
             let trade = stage.trade(0, [stone, theirs]).await?;
-            stage.send(&trade, true).await?;
+            assert!(
+                stage.send(&trade, true).await.is_err(),
+                "the answer of its COMMIT is lost"
+            );
             drop(ready);
             Ok(())
         });

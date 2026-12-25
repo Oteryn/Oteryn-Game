@@ -603,6 +603,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if map.overlay.runtime_scope() != scope {
             return Ok(None);
         }
+        // A step cut by its deadline runs this callback again. A travel it already started keeps
+        // its record: finish that one, because a second travel never starts beside it.
+        if self.states.guild_stone_moves.held(session) {
+            if !self.resume_guild_stone_move(actor, session).await {
+                return Ok(None);
+            }
+            return Ok(self.runtime.lock().await.read_actor_position(actor).ok());
+        }
         let budget = super::AdmissionRetryBudget::for_command(self.root);
         let fence = match budget
             .retry_command_guard(async || self.current_quest_fence_durable(session).await)

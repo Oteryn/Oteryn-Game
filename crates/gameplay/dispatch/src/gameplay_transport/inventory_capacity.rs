@@ -88,18 +88,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             (house, clock.map(|clock| clock.revision), weights)
         };
         let house_origin = house.then(|| *admitted.channel_id.as_bytes());
-        let (capacity, carried) = AdmissionRetryBudget::for_command(owner.root)
+        let budget = AdmissionRetryBudget::for_command(owner.root);
+        // Each attempt waits for its turn at the holder. The wait ends one backoff before the
+        // budget does, so a last attempt cannot hold the connection past it.
+        let turns_end = budget
+            .deadline
+            .checked_sub(budget.backoff)
+            .unwrap_or(budget.deadline);
+        let (capacity, carried) = budget
             .retry_command_guard(async || {
-                owner
-                    .root
-                    .read_inventory_capacity(
+                crate::durability::with_holder_deadline(
+                    turns_end,
+                    owner.root.read_inventory_capacity(
                         owner.character,
                         owner.holder,
                         fence,
                         house_origin,
                         &weights,
-                    )
-                    .await
+                    ),
+                )
+                .await
             })
             .await
             .ok()??;

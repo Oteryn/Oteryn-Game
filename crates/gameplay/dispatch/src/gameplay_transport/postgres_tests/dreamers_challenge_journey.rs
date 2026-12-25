@@ -10,7 +10,7 @@ use super::{
 };
 use crate::content::{CollisionClass, LogicalCell};
 use crate::gameplay_transport::connection::{
-    ControllerBinding, FirstEntryOutcome, LogoutReply, SessionContinuity,
+    ConnectionEnd, ControllerBinding, FirstEntryOutcome, LogoutReply, SessionContinuity,
 };
 use crate::gameplay_transport::quest_log::QuestLogLines;
 use crate::gameplay_transport::spell_premium_coordinator::{
@@ -1048,12 +1048,17 @@ impl Journey<'_, '_, '_> {
         .map_err(debug)?;
         let mut input = u32::try_from(frame.len())?.to_be_bytes().to_vec();
         input.extend(frame);
-        let (_, output) = super::weather_wire_fixtures::fixture_access::serve_input(
+        let (end, output) = super::weather_wire_fixtures::fixture_access::serve_input_session(
             &self.owner,
             self.admitted,
             &input,
         )
         .await?;
+        // The query used a command id: the next conversation continues from the ended session.
+        let ConnectionEnd::AdmittedThenDisconnected(ended) = end else {
+            return Err(format!("quest log connection ended with {end:?}").into());
+        };
+        self.admitted = ended;
         let mut reader = output.as_slice();
         while !reader.is_empty() {
             let message = crate::gameplay_transport::tcp_tls::read_frame(&mut reader).await?;

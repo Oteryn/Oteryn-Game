@@ -160,6 +160,15 @@ impl FrozenGrizzlyDeath {
                 .is_some_and(|roster| roster.contains(recipient))
     }
 
+    /// Whether a quest of somebody gets anything from this death. Every accepted death is
+    /// captured, most of them with nothing in it.
+    pub(super) fn has_credit(&self) -> bool {
+        !self.recipients.is_empty()
+            || !self.native.is_empty()
+            || self.native_goals.is_some()
+            || self.sequence_terminal
+    }
+
     pub(super) fn loot_objectives(&self, principal: &[u8; 16]) -> Vec<&str> {
         self.recipients
             .iter()

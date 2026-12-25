@@ -216,7 +216,7 @@ other: a use of plain food or of a plain potion outside of the Tibiadrome; a dri
 the backpack tree of one Character; a drop of a carried item on a plain Ground tile; a TRANSFER of one entry of a monster's corpse into the main backpack, by hand or by one Quick Loot command for several
 entries; a pickup of a stack whose own drop still waits in the same order; one shot from the quiver with the ammunition it spends; one
 charge of a rune cast on a monster; a conjure with the stack it makes;
-a piece of gear put on, changed or taken off between the main backpack and its slot, when it has no imbuement, no timed state, no charges and no contents;
+a piece of gear put on, changed or taken off between the main backpack and its slot, by hand or with an equipment hotkey, when it has no imbuement, no timed state, no charges and no contents;
 the MINT of the corpse of an ordinary kill in a Channel with its loot, by the Character who did the most damage.
 Their proof is that nothing is proven anew: each is one entry of the order and is written by its ordinary writer with every guard of its tables, with ids and expected
 values that were fixed before it entered the order. Several share a physical transaction only while no two change the same item, the worn items of

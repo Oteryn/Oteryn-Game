@@ -18,6 +18,7 @@ use oteryn_gameplay_quests::quest::task_board::{
     full::{BountyBoard, BountyStatus, BountyTask, TaskBoardData},
 };
 use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+use std::sync::atomic::Ordering::Relaxed;
 
 const RAT: &str = "oteryn:creature.rat";
 const RAT_HEALTH: i64 = 1_000_000;
@@ -475,8 +476,15 @@ async fn quiver(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> Tes
     Ok(())
 }
 
+/// What the crowd did with the write connection: the passes it ended, and whether one runs now.
+#[derive(Default)]
+struct Crowd {
+    served: std::sync::atomic::AtomicU32,
+    holds: std::sync::atomic::AtomicBool,
+}
+
 /// One owner that always waits for the write connection with a place in its queue.
-async fn keep_busy(root: &DurabilityRoot, served: &std::sync::atomic::AtomicU32) -> TestResult {
+async fn keep_busy(root: &DurabilityRoot, crowd: &Crowd) -> TestResult {
     loop {
         let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
         let place = root.holder_waiter_by(deadline).ok_or("a queue place")?;
@@ -487,6 +495,7 @@ async fn keep_busy(root: &DurabilityRoot, served: &std::sync::atomic::AtomicU32)
             }
             root.wait_holder_turn(now, deadline).await;
             if let Ok(pass) = fixture_checkout(root.checkout_semantic_pass()) {
+                crowd.holds.store(true, Relaxed);
                 pass.run(|_, _| {
                     Box::pin(async {
                         tokio::time::sleep(Duration::from_millis(2)).await;
@@ -494,7 +503,8 @@ async fn keep_busy(root: &DurabilityRoot, served: &std::sync::atomic::AtomicU32)
                     })
                 })
                 .await?;
-                served.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                crowd.holds.store(false, Relaxed);
+                crowd.served.fetch_add(1, Relaxed);
                 break;
             }
             tokio::time::sleep(Duration::from_millis(1)).await;
@@ -540,18 +550,23 @@ async fn crowded(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> Te
     drop(holder);
     paid(h, owner, fight, stored - 1).await?;
     let stored = stored - 1;
-    let served = std::sync::atomic::AtomicU32::new(0);
-    let busy = || DurabilityRoot::with_holder_owner(keep_busy(&h.root, &served));
+    let waiting = Crowd::default();
+    let busy = || DurabilityRoot::with_holder_owner(keep_busy(&h.root, &waiting));
     let shots = async {
-        while served.load(std::sync::atomic::Ordering::Relaxed) < 8 {
+        while waiting.served.load(Relaxed) < 8 {
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
         for shot in 1..=8 {
-            let others = served.load(std::sync::atomic::Ordering::Relaxed);
+            // A shot needs one pass now. Each starts while another owner holds the connection, or a
+            // tick that comes between two owners pays it at once and proves nothing.
+            while !waiting.holds.load(Relaxed) {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            let others = waiting.served.load(Relaxed);
             DurabilityRoot::with_background_holder(swing(owner, fight)).await?;
             paid(h, owner, fight, stored - shot).await?;
             assert!(
-                served.load(std::sync::atomic::Ordering::Relaxed) > others,
+                waiting.served.load(Relaxed) > others,
                 "the connection was not contended"
             );
         }

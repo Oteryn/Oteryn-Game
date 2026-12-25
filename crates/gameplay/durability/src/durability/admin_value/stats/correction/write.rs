@@ -1,5 +1,6 @@
 use super::{CorrectionPlan, Error, LockedCharacter, Refusal, Uuid};
 use crate::durability::DurabilityError;
+use crate::durability::experience_gate::direct_write;
 use serde_json::json;
 
 pub struct CorrectionAudit<'a> {
@@ -29,6 +30,8 @@ impl LockedCharacter<'_, '_> {
         if self.target != plan.target || self.read_stats().await? != plan.before {
             return Err(Error::Refused(Refusal::PreviewStale));
         }
+        // No kill in memory may count from the value that changes here.
+        direct_write(None, plan.target.character.as_bytes()).map_err(Error::WriteFailed)?;
         let event_id = sqlx::query_scalar::<_, Option<Uuid>>(
             "SELECT game_admin_apply_offline_stats($1,$2,$3,$4,$5,$6)",
         )
@@ -59,6 +62,7 @@ impl LockedCharacter<'_, '_> {
         let character = plan.target.character;
         let before = &plan.before;
         let after = &plan.after;
+        direct_write(None, character.as_bytes()).map_err(Error::WriteFailed)?;
         let occurrence: Uuid = sqlx::query_scalar("SELECT game_character_uuid_v7()")
             .fetch_one(&mut **self.tx)
             .await?;

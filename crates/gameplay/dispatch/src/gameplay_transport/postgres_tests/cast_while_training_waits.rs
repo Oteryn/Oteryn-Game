@@ -48,6 +48,8 @@ async fn cast_after_a_level(
     {
         let runtime = owner.runtime.lock().await;
         let mut states = owner.states.spell_states.lock().await;
+        // As a login does: the list carries tries only together with the stored stamina.
+        states.load_stamina(&runtime, actor, session, 2520);
         let trained = states
             .get_mut(&runtime, actor, session)
             .ok_or("caster")?

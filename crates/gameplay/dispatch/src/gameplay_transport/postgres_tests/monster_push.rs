@@ -197,8 +197,13 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
     // The pinned Thalom map has a movable blocking crate at (8,1,-6).
     // For a southward step, the west candidate is an authored wall and
     // the east candidate is clear unless the fixture player stands there.
+    let memory = matches!(case, Case::Memory(_));
     let (start, blocked) = if case == Case::MoveCreature {
         (cell(2), cell(3))
+    } else if memory {
+        // Turns from memory run on bundle maps only, so this case has its own small one.
+        let at = |y| MovementLocalPosition { x: 2, y, floor: 7 };
+        (at(2), at(3))
     } else {
         (
             MovementLocalPosition {
@@ -271,14 +276,27 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
     input.creature_profiles = pinned(serde_json::to_vec(&profiles)?);
     let (controller, pin) = try_activate_input(deps.admitted.world_id, &input).map_err(debug)?;
     let active = controller.active().ok_or("active")?;
-    deps.room = pin.qualified_room().clone();
+    deps.room = if memory {
+        let player = MovementLocalPosition {
+            x: landing.x,
+            ..start
+        };
+        memory_room(
+            pin.qualified_room(),
+            deps.admitted.world_id,
+            deps.admitted.channel_id,
+            [start, player, blocked, landing],
+        )?
+    } else {
+        pin.qualified_room().clone()
+    };
     deps.combat_room = Some(deps.room.clone());
     let channel_pin = ChannelContentPin::from_activation(
         deps.admitted.world_id,
         pin.activation_sequence(),
         active.identity().server_artifact_digest(),
         active.identity().client_artifact_digest(),
-        pin.frame_binding().digest(),
+        deps.room.frame_binding().digest(),
         deps.room.map_revision_digest(),
         entry,
     );
@@ -369,7 +387,25 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
             .bind(id(42).as_slice()).bind(id(43).as_slice())
             .bind(pin.identity().server_artifact_digest().as_slice())
             .bind(pin.identity().client_artifact_digest().as_slice())
-            .bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
+            .bind(deps.room.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
+        if let Case::Memory(push) = case {
+            let item = seed_ground_crate(harness, &deps, blocked).await?;
+            return crate::gameplay_transport::monster_profile_cycle::with_native_ai_seed(
+                [1; 32],
+                MemoryScene {
+                    harness,
+                    owner: &owner,
+                    player: (deps.actor, deps.admitted.game_session_id),
+                    rat,
+                    item,
+                    start,
+                    blocked,
+                    landing,
+                }
+                .run(push),
+            )
+            .await;
+        }
         let permit = owner
             .optional_spell_lane_permit()
             .await
@@ -415,24 +451,6 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
     } else {
         None
     };
-    if let Case::Memory(push) = case {
-        let item = item.ok_or("blocker fixture")?;
-        return crate::gameplay_transport::monster_profile_cycle::with_native_ai_seed(
-            [1; 32],
-            MemoryScene {
-                harness,
-                owner: &owner,
-                player: (deps.actor, deps.admitted.game_session_id),
-                rat,
-                item,
-                start,
-                blocked,
-                landing,
-            }
-            .run(push),
-        )
-        .await;
-    }
     let extra_blocker = if peer_due_case {
         let blocker = item.as_deref().ok_or("blocker fixture")?;
         match case {
@@ -864,6 +882,113 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
     Ok(())
 }
 
+/// A bundle map of exactly these grass tiles, in ascending order; every other tile is absent.
+/// As on the Thalom map, the pushed crate then has one landing.
+fn memory_room(
+    entry: &crate::content::QualifiedNativeEntryRoom,
+    world: crate::foundation::WorldId,
+    channel: crate::foundation::ChannelId,
+    tiles: [MovementLocalPosition; 4],
+) -> TestResult<crate::content::QualifiedNativeEntryRoom> {
+    let start = tiles[0];
+    let (bytes, mut bundle_pin) = crate::map::boot::tests::bundle();
+    let mut bundle = oteryn_world_bundle::bundle::read(&bytes).map_err(debug)?;
+    bundle.manifest.palette.truncate(1);
+    bundle.manifest.palette[0].key = "oteryn:terrain.tibia.i100".into();
+    let grass = bundle.sectors[0].tiles[0].clone();
+    bundle.sectors[0].tiles.clear();
+    for at in tiles {
+        let mut tile = grass.clone();
+        tile.x = at.x.try_into()?;
+        tile.y = at.y.try_into()?;
+        bundle.sectors[0].tiles.push(tile);
+    }
+    let bytes =
+        oteryn_world_bundle::writer::write(&bundle.manifest, &bundle.sectors, &bundle.spawns)
+            .map_err(debug)?;
+    bundle_pin.digest = oteryn_world_bundle::bundle::read(&bytes)
+        .map_err(debug)?
+        .digest;
+    let base = crate::map::load(&bytes, &bundle_pin).map_err(debug)?;
+    let map = crate::map::boot::boot(
+        &bytes,
+        &crate::map::boot::BootPins {
+            map_revision: crate::map::overlay::map_revision(&base),
+            bundle: bundle_pin,
+            start: crate::map::overlay::TilePos {
+                x: start.x.try_into()?,
+                y: start.y.try_into()?,
+                floor: -7,
+            },
+        },
+        world,
+        channel,
+        |_| None,
+    )
+    .map_err(debug)?;
+    Ok(entry
+        .bundle_view(
+            map.movement_cells(entry.movement_cells()).map_err(debug)?,
+            map.frame_binding_digest(world),
+            map.map_revision_digest(),
+            crate::content::NativeEntryStart {
+                x: start.x,
+                y: start.y,
+                floor: start.floor,
+            },
+        )
+        .ok_or("bundle view")?)
+}
+
+/// The crate of the memory cases, as a player's drop leaves it: a bundle map has no map
+/// initialization that could mint it. Returns its Item instance.
+async fn seed_ground_crate(
+    harness: &Harness,
+    deps: &Dependencies,
+    at: MovementLocalPosition,
+) -> TestResult<String> {
+    use crate::durability::item_fee_burn::test_support::item as seed_item;
+    let target = {
+        let runtime = deps.runtime.lock().await;
+        crate::durability::native_world_items::SpellGroundTarget::for_native_tile_read(
+            &deps.room, &runtime, at,
+        )
+        .map_err(debug)?
+    };
+    let mut tx = harness.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(seed_item(
+        76,
+        CRATE,
+        "definition-r1",
+        1,
+    )))
+    .execute(&mut *tx)
+    .await?;
+    let item = sqlx::query_scalar(
+        "INSERT INTO game_item_ground_locations
+            (item_instance_id,world_id,channel_id,runtime_scope_ownership_generation,spatial_position,
+             corpse_ref,map_revision,content_revision,native_room_placement_context,stack_ordinal)
+         VALUES (encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,1,$4,
+                 convert_to('OTERYN_ITEM_LOOP_DROP/v1:fixture','UTF8'),$5,$6,$7,
+                 nextval('game_item_ground_stack_ordinal_seq'))
+         RETURNING item_instance_id::text",
+    )
+    .bind(id(76).as_slice())
+    .bind(id(42).as_slice())
+    .bind(id(43).as_slice())
+    .bind(&target.spatial_position)
+    .bind(&target.map_revision)
+    .bind(&target.content_revision)
+    .bind(&target.placement_context)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(item)
+}
+
 /// Where the blocker is and how often a push of it was committed.
 #[derive(Debug, PartialEq, Eq)]
 struct Blocker {
@@ -873,7 +998,7 @@ struct Blocker {
     carried: i64,
 }
 
-/// The authored crate between a rat and its step, with turns from memory. Each turn
+/// A crate between a rat and its step, with turns from memory. Each turn
 /// uses the copy loaded before it, so a change made after the load is one that a
 /// player committed between the turn and its write.
 struct MemoryScene<'a, 'f, 's, 'o> {
@@ -894,7 +1019,7 @@ impl MemoryScene<'_, '_, '_, '_> {
     async fn run(&self, push: MemoryPush) -> TestResult {
         use crate::durability::{with_commit_transport_loss, with_single_stalled_commit_response};
         use std::sync::atomic::{AtomicBool, Ordering};
-        // The first cycle admits the rat; only the turns after it run from memory.
+        // The first cycle admits the rat and lets it choose its step.
         self.owner.drain_monster_melee().await;
         let unmoved = Blocker {
             receipts: 0,
@@ -955,6 +1080,13 @@ impl MemoryScene<'_, '_, '_, '_> {
                 assert!(!self.settled(due).await?, "an unknown push stays open");
                 self.owner.root.await_ready().await?;
                 // This turn still sees the crate where it was, so it asks again.
+                self.owner
+                    .states
+                    .spell_states
+                    .lock()
+                    .await
+                    .native_profile_pass
+                    .serve_turn_facts_again();
                 self.turn().await?;
                 assert!(self.settled(due).await?, "the receipt answers the repeat");
                 pushed

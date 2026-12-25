@@ -1,11 +1,15 @@
 //! The background save of the running Channel: its list, the task that saves it, and what the log
 //! says about it.
-use super::channel_journal::{ChannelJournal, ChannelOwner, RunEnd, SaveReport, Timing};
+use super::channel_journal::{
+    ChannelJournal, ChannelOwner, RunEnd, SaveReport, SavedCredits, Timing,
+};
 use super::{ComposedFreshAdmission, operator_event};
-use crate::durability::channel_batch::DurableChannelStore;
+use crate::durability::channel_batch::{ChannelStore, DurableChannelStore};
+use crate::durability::cyclopedia_tracker::TrackerKind;
 use crate::foundation::RuntimeScopeRefV1;
 use oteryn_error_codes::{FieldValue, Level, Line};
 use oteryn_foundation::CancellationToken;
+use oteryn_protocol_oteryn::character_info::TRACKED_CREATURES;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::time::Instant;
@@ -30,7 +34,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// Make the list of this Channel, before the first session enters. Without `on` there is none,
     /// and every action is written at once. `None`: this owner has a list already.
     ///
-    /// Experience is not recorded in it, so it gets no experience rules.
+    /// The first kill of a session that has experience rules gives them to the list.
     pub(super) async fn open_list(&self, on: bool) -> Option<()> {
         let (scope, generation) = {
             let runtime = self.runtime.lock().await;
@@ -56,16 +60,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// Save the list until `stop`, and then what is left of it. Only then the owner may end.
     pub(super) async fn run_list_saver(&self, stop: &CancellationToken) -> RunEnd {
+        let store = DurableChannelStore::new(self.root, self.character, self.holder);
+        self.run_list_with(&store, stop).await
+    }
+
+    /// As [`Self::run_list_saver`], with the store given.
+    pub(super) async fn run_list_with(
+        &self,
+        store: &impl ChannelStore,
+        stop: &CancellationToken,
+    ) -> RunEnd {
         let Some(journal) = self.states.journal.get() else {
             return RunEnd::Off;
         };
-        let store = DurableChannelStore::new(self.root, self.character, self.holder);
         let owner = ListOwner {
             owner: self,
             log: Mutex::new(Log::new(Instant::now())),
         };
         let end = journal
-            .run(&store, &owner, &self.revision_sequencer, stop)
+            .run(store, &owner, &self.revision_sequencer, stop)
             .await;
         if let RunEnd::Unsaved(entries) = end {
             operator_event(&format!("event=channel_save_incomplete unsaved={entries}"));
@@ -77,6 +90,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 struct ListOwner<'o, 'a, 'f, 's> {
     owner: &'o ComposedFreshAdmission<'a, 'f, 's>,
     log: Mutex<Log>,
+}
+
+impl ListOwner<'_, '_, '_, '_> {
+    /// The trackers and the titles read the store, so they are asked again only now.
+    fn show_saved_credits(&self) {
+        let states = &self.owner.states;
+        let Some(journal) = states.journal.get() else {
+            return;
+        };
+        let SavedCredits { kills, completed } = journal.take_saved_credits();
+        for (character, race) in &kills {
+            let tracker = &states.cyclopedia_tracker_refresh;
+            tracker.mark(*character, TrackerKind::Bestiary, race);
+        }
+        let tracked = kills
+            .iter()
+            .filter(|(_, race)| TRACKED_CREATURES.contains(&race.as_str()))
+            .map(|(character, _)| *character);
+        states.title_refresh.mark(tracked.chain(completed));
+    }
 }
 
 impl ChannelOwner for ListOwner<'_, '_, '_, '_> {
@@ -98,6 +131,9 @@ impl ChannelOwner for ListOwner<'_, '_, '_, '_> {
     }
 
     fn report(&self, report: SaveReport) {
+        if matches!(report, SaveReport::Saved { .. }) {
+            self.show_saved_credits();
+        }
         let Ok(mut log) = self.log.lock() else { return };
         let (alarm, summary) = log.note(&report, Instant::now());
         drop(log);

@@ -354,6 +354,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // First the gate, then the save: no shot comes between the two.
         if let Some((journal, session)) = self.journal_of(fence) {
             journal.begin_command(session.game_session);
+            // What a kill reads of this Character may change with the command.
+            self.states.kill_copies.forget(session.game_session);
             self.states
                 .owner_copies
                 .forget_loot_settings(session.game_session);

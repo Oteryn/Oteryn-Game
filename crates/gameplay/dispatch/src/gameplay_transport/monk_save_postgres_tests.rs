@@ -126,6 +126,25 @@ fn reset() {
 mod fresh_session;
 use fresh_session_fixtures::prepare_current_session;
 
+/// Commits the typed admission of the fixture's session and returns its fence. The seeded rows of
+/// a harness have no admission receipt, so no owner reads a current session from them.
+pub(in crate::gameplay_transport) async fn admitted_item_fence(
+    root: &crate::durability::DurabilityRoot,
+    pool: &sqlx::PgPool,
+    node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
+) -> TestResult<crate::durability::item_transfer::CurrentCharacterItemFence> {
+    let now: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+            .fetch_one(pool)
+            .await?;
+    let request =
+        fresh_session_fixtures::commit_typed_admission((root, pool, node), now, id(40)).await?;
+    let (current, _) = FreshAdmissionStore::from_root(root.clone())
+        .current_session_at(request.binding().candidate_session)
+        .await?;
+    crate::gameplay_transport::item_fence_of(current).ok_or_else(|| "typed session fence".into())
+}
+
 struct Dependencies {
     runtime: Mutex<ChannelRuntimeV1>,
     clock_origin: std::time::Instant,

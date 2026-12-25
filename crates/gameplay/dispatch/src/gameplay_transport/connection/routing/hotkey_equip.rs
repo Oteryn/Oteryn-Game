@@ -4,6 +4,7 @@ use super::super::{
     UseCommand,
 };
 use super::Dispatch;
+use crate::gameplay_transport::item_use::from_memory::StoredItems;
 use crate::gameplay_transport::{hotkey_equip::RejectionStage, item_move};
 use oteryn_protocol_oteryn::{
     ClientCommandView,
@@ -51,15 +52,35 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         command_id: command.command_id,
         item_fence: admitted.item_fence,
     };
-    let outcome = if let Some(tier) = upgrade_tier {
+    let carried = upgrade_tier.is_some()
+        || admitted
+            .continuity
+            .selected_capabilities
+            .contains(oteryn_protocol_oteryn::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_CARRIED_V1);
+    let known = Box::pin(authority.hotkey_equip_from_memory(
+        actor,
+        command,
+        request,
+        carried,
+        upgrade_tier,
+    ))
+    .await;
+    // The owner reads the stored items, so it needs what the player was shown before.
+    if known.is_none() && authority.before_stored_items(*admitted).await == StoredItems::Behind {
+        return Ok(Dispatch::ItemMove(
+            ItemMoveOutcome::Rejected,
+            Vec::new(),
+            None,
+        ));
+    }
+    let outcome = if let Some(outcome) = known {
+        crate::gameplay_transport::record_committed();
+        ReceiptOutcome::Committed(outcome)
+    } else if let Some(tier) = upgrade_tier {
         authority
             .hotkey_equip_tiered(actor, command, request, tier)
             .await?
-    } else if admitted
-        .continuity
-        .selected_capabilities
-        .contains(oteryn_protocol_oteryn::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_CARRIED_V1)
-    {
+    } else if carried {
         authority
             .hotkey_equip_carried(actor, command, request)
             .await?

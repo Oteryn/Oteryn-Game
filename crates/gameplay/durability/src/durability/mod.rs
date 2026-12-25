@@ -51,6 +51,7 @@ pub mod dawnport_departure;
 pub mod endgame_terminal;
 mod event_instances;
 pub mod exercise_training;
+pub mod experience_gate;
 pub mod field_removal;
 pub mod guild_chat;
 #[cfg(feature = "test-support")]
@@ -66,6 +67,7 @@ pub mod inspection;
 pub mod inventory_capacity;
 pub mod item_rotate;
 pub mod journal;
+pub mod kill_picture;
 pub mod login_entry_state;
 pub mod login_position;
 pub mod login_reads;

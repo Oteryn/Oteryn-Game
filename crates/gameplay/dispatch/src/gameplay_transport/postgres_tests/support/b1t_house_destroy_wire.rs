@@ -251,9 +251,6 @@ pub(super) async fn with_refused_use_checkout<T: std::fmt::Debug>(
         })
     }))
     .await;
-    // The selected checkout has run. Release before the serve fixture's end-of-stream
-    // readiness check, which also needs the holder if the command closes on error.
-    holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
     assert!(refused.is_some(), "USE_WITH did not reach the busy checkout");
     if let Some(result) = finished {
         return Err(format!("USE_WITH ended before waiting at the busy checkout: {result:?}").into());
@@ -269,6 +266,9 @@ pub(super) async fn with_refused_use_checkout<T: std::fmt::Debug>(
             }
         }
     }
+    // The holder stays busy until the command waits as `waits` names: a read that takes its turn
+    // at the holder first (up to 250 ms) would otherwise get it and finish without that wait.
+    holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
     eprintln!("USE_WITH_PG_WAITED {waits:?}");
     barrier.1.notify_one();
     Ok(operation.await)

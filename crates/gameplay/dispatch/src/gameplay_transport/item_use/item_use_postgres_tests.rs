@@ -406,14 +406,25 @@ async fn scenario(
         Some(Case::ClosedBag) => "bags_use_closed",
         Some(Case::WithoutContainerCapability) => "bags_use_no_views",
     };
-    let harness = Harness::create(admin, tag, false).await?;
+    // This case reads the current session as the live game does, so it needs a real admission.
+    let admitted_session = matches!(drink_case, Some(DrinkCase::FromMemory));
+    let harness = Harness::create_with_admission_seed(admin, tag, false, !admitted_session).await?;
+    let fence = if admitted_session {
+        crate::gameplay_transport::monk_save::postgres_tests::admitted_item_fence(
+            &harness.root,
+            &harness.pool,
+            &harness.node,
+        )
+        .await?
+    } else {
+        item_fence()?
+    };
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
         .root
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
-    let fence = item_fence()?;
     let world = WorldId::decode(&id(42)).map_err(debug)?;
     let channel = ChannelId::decode(&id(43)).map_err(debug)?;
     let session = GameSessionId::decode(&id(50)).map_err(debug)?;

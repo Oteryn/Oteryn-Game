@@ -30,6 +30,7 @@ pub(crate) use soulseal_debit::spend_soulseals_in_transaction;
 mod talisman;
 mod writer;
 pub use entitlements::read_promotion_points_in_transaction;
+pub(super) use talisman::observe_board;
 pub use talisman::{
     BountyTalismanSnapshot, read_talisman_in_item_transaction, read_talisman_in_transaction,
 };

@@ -48,8 +48,8 @@
     "crates/gameplay/durability/src/durability/highscore_snapshot/job.rs:106",
     "crates/gameplay/durability/src/durability/highscore_snapshot/job.rs:160",
     "crates/gameplay/durability/src/durability/house_ownership/guildhall.rs:132",
-    "crates/gameplay/durability/src/durability/world_event_outcomes.rs:246",
-    "crates/gameplay/durability/src/durability/world_event_outcomes.rs:360",
+    "crates/gameplay/durability/src/durability/world_event_outcomes.rs:247",
+    "crates/gameplay/durability/src/durability/world_event_outcomes.rs:361",
     "crates/gameplay/durability/src/durability/world_event_outcomes/delivery.rs:300"
   ],
   "crates/gameplay/monster-ai": [

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use oteryn_gameplay_quests::quest::task_board::{
     self,
-    full::{BountyStatus, TaskBoardData},
+    full::{BountyStatus, TaskBoardData, WantedKills},
 };
 use sqlx::{Postgres, Row, Transaction};
 
@@ -26,6 +26,29 @@ pub struct BountyTalismanSnapshot {
     elite: bool,
     completion_dust: u32,
     selection_serial: u64,
+}
+
+// The statements, for `concat!` with their row lock.
+macro_rules! board_sql {
+    () => {
+        "SELECT body,uuid_send(world_id) AS world FROM game_character_task_boards \
+         WHERE character_id=encode($1,'hex')::uuid"
+    };
+}
+macro_rules! levels_sql {
+    () => {
+        "SELECT track_key,value FROM game_character_quest_tracks \
+         WHERE character_id=encode($1,'hex')::uuid AND track_key=ANY($2::text[]) \
+         ORDER BY track_key LIMIT 4"
+    };
+}
+macro_rules! item_sql {
+    () => {
+        "SELECT i.definition_family,i.definition_production_key,i.lifecycle, \
+         uuid_send(i.world_id) AS item_world,uuid_send(s.world_id) AS slot_world \
+         FROM game_character_equipment_slots s JOIN game_item_instances i USING(item_instance_id) \
+         WHERE s.character_id=encode($1,'hex')::uuid AND s.slot=10"
+    };
 }
 
 impl BountyTalismanSnapshot {
@@ -116,22 +139,77 @@ async fn read_talisman_for_character(
     character: &[u8; 16],
     world: &[u8; 16],
 ) -> Result<BountyTalismanSnapshot, DurabilityError> {
-    let character = character.as_slice();
-    let row = sqlx::query("SELECT body,uuid_send(world_id) AS world FROM game_character_task_boards WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
-        .bind(character).fetch_optional(&mut **tx).await?;
-    let Some(row) = row else {
+    let board = concat!(board_sql!(), " FOR UPDATE");
+    let Some(data) = read_board(tx, character, world, board).await? else {
         return Ok(BountyTalismanSnapshot::default());
+    };
+    let statements = [
+        concat!(levels_sql!(), " FOR UPDATE"),
+        concat!(item_sql!(), " FOR UPDATE OF i"),
+    ];
+    read_talisman(tx, character, world, &data, statements).await
+}
+
+/// The same projection for a copy in memory, which writes nothing from it: no row is locked. With
+/// it the kills that the board counts.
+pub(in crate::durability) async fn observe_board(
+    tx: &mut Transaction<'_, Postgres>,
+    character: &[u8; 16],
+    world: &[u8; 16],
+) -> Result<(BountyTalismanSnapshot, WantedKills), DurabilityError> {
+    let Some(data) = read_board(tx, character, world, board_sql!()).await? else {
+        return Ok(Default::default());
+    };
+    let statements = [levels_sql!(), item_sql!()];
+    let talisman = read_talisman(tx, character, world, &data, statements).await?;
+    let period: Option<i64> = if data.weekly.as_ref().is_some_and(|board| !board.finished) {
+        sqlx::query_scalar("SELECT game_task_board_period(encode($1,'hex')::uuid)")
+            .bind(world.as_slice())
+            .fetch_one(&mut **tx)
+            .await?
+    } else {
+        None
+    };
+    Ok((talisman, data.wanted_kills(period)))
+}
+
+async fn read_board(
+    tx: &mut Transaction<'_, Postgres>,
+    character: &[u8; 16],
+    world: &[u8; 16],
+    statement: &'static str,
+) -> Result<Option<TaskBoardData>, DurabilityError> {
+    let row = sqlx::query(statement)
+        .bind(character.as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
+    let Some(row) = row else {
+        return Ok(None);
     };
     if row.try_get::<Vec<u8>, _>("world")? != world.as_slice() {
         return Err(DurabilityError::InvalidStoredState);
     }
-    let data: TaskBoardData = serde_json::from_value(row.try_get("body")?)
-        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    serde_json::from_value(row.try_get("body")?)
+        .map(Some)
+        .map_err(|_| DurabilityError::InvalidStoredState)
+}
+
+async fn read_talisman(
+    tx: &mut Transaction<'_, Postgres>,
+    character: &[u8; 16],
+    world: &[u8; 16],
+    data: &TaskBoardData,
+    [tracks_of, extra_slot]: [&'static str; 2],
+) -> Result<BountyTalismanSnapshot, DurabilityError> {
+    let character = character.as_slice();
     if data.bounty.state != BountyStatus::Active {
         return Ok(BountyTalismanSnapshot::default());
     }
-    let levels = sqlx::query("SELECT track_key,value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=ANY($2::text[]) ORDER BY track_key LIMIT 4 FOR UPDATE")
-        .bind(character).bind(task_board::TALISMAN_PATHS.as_slice()).fetch_all(&mut **tx).await?;
+    let levels = sqlx::query(tracks_of)
+        .bind(character)
+        .bind(task_board::TALISMAN_PATHS.as_slice())
+        .fetch_all(&mut **tx)
+        .await?;
     let mut tracks = BTreeMap::new();
     for level in levels {
         let value: i64 = level.try_get("value")?;
@@ -143,8 +221,10 @@ async fn read_talisman_for_character(
     // Crystal player.cpp:9913-9916: item 51978 must occupy the extra/ammo slot.
     // Slot custody can only change while its Character root is held. Lock the
     // item itself as the existing equipment reader does, without changing custody.
-    let item = sqlx::query("SELECT i.definition_family,i.definition_production_key,i.lifecycle,uuid_send(i.world_id) AS item_world,uuid_send(s.world_id) AS slot_world FROM game_character_equipment_slots s JOIN game_item_instances i USING(item_instance_id) WHERE s.character_id=encode($1,'hex')::uuid AND s.slot=10 FOR UPDATE OF i")
-        .bind(character).fetch_optional(&mut **tx).await?;
+    let item = sqlx::query(extra_slot)
+        .bind(character)
+        .fetch_optional(&mut **tx)
+        .await?;
     let equipped = if let Some(item) = item {
         item.try_get::<i16, _>("lifecycle")? == 1
             && item.try_get::<String, _>("definition_family")? == "Item"
@@ -154,7 +234,7 @@ async fn read_talisman_for_character(
     } else {
         false
     };
-    Ok(BountyTalismanSnapshot::from_board(&data, &tracks, equipped))
+    Ok(BountyTalismanSnapshot::from_board(data, &tracks, equipped))
 }
 
 impl DurabilityRoot {

@@ -143,20 +143,30 @@ impl PlannedWornMove {
             .collect()
     }
 
-    /// The entry of the list, and what the Character carries after it.
+    /// The entry of the list, and what the Character carries after it. `press` is the hotkey that
+    /// asked for the move. Its receipt keeps the words of the command.
     #[must_use]
     pub fn into_queued<C: EquipmentMoveContent + Send + Sync + 'static>(
         self,
         fence: &CurrentCharacterItemFence,
         command: CommandRef,
+        press: Option<&HotkeyPress>,
         content: Arc<C>,
     ) -> (QueuedItem, ItemUseInventory) {
         let moved = self.moved();
+        let resolved = EquipmentIntent::Move {
+            item: self.request.item,
+            from_slot: self.request.from_slot,
+            to_slot: self.request.to_slot,
+        };
+        let asked = press.map_or_else(|| resolved.clone(), |press| press.intent(self.request));
         let touches = moved.iter().copied().chain([self.backpack]).collect();
         let write = QueuedWornMove {
             command,
             content,
             request: self.request,
+            resolved,
+            asked,
             prepared: self.prepared,
         };
         let entry = QueuedItem::new(self.prepared.transaction, fence, touches, Arc::new(write))
@@ -257,7 +267,9 @@ pub fn plan_worn_move(
                 )?
                 .container_capacity()?;
             let tree = bag.entries.len().checked_add(carried.nested.len())?;
-            let limit = usize::try_from(ITEM_LOOP_TREE_ITEMS_MAX).ok()?;
+            // A hotkey counts the main backpack too. The one place that a drag still has is left
+            // to its owner.
+            let limit = usize::try_from(ITEM_LOOP_TREE_ITEMS_MAX - 1).ok()?;
             if !hotkey::room_for(bag.entries.len(), 0, 1, usize::from(capacity.min(20)))
                 || !hotkey::room_for(tree, 0, 1, limit)
             {
@@ -356,6 +368,10 @@ struct QueuedWornMove<C> {
     command: CommandRef,
     content: Arc<C>,
     request: EquipmentMove,
+    /// `request` as the writer takes it.
+    resolved: EquipmentIntent,
+    /// What the player asked for. The receipt is bound to it.
+    asked: EquipmentIntent,
     prepared: PreparedWornMove,
 }
 
@@ -364,6 +380,7 @@ impl<C> std::fmt::Debug for QueuedWornMove<C> {
         formatter
             .debug_struct("QueuedWornMove")
             .field("command", &self.command)
+            .field("asked", &self.asked)
             .field("request", &self.request)
             .field("prepared", &self.prepared)
             .finish_non_exhaustive()
@@ -377,14 +394,14 @@ impl<C: EquipmentMoveContent + Send + Sync + 'static> QueuedWornMove<C> {
         context: &QueuedWriteContext,
     ) -> Result<()> {
         let fence = &context.fence;
-        let intent = EquipmentIntent::Move {
-            item: self.request.item,
-            from_slot: self.request.from_slot,
-            to_slot: self.request.to_slot,
-        };
         lock_equipment_command(tx, self.command).await?;
-        if let Some(earlier) =
-            committed_move(tx, self.command, *fence.character_id.as_bytes(), &intent).await?
+        if let Some(earlier) = committed_move(
+            tx,
+            self.command,
+            *fence.character_id.as_bytes(),
+            &self.asked,
+        )
+        .await?
         {
             return match earlier {
                 Ok(receipt) if receipt.transaction_id == self.prepared.transaction => Ok(()),
@@ -410,7 +427,13 @@ impl<C: EquipmentMoveContent + Send + Sync + 'static> QueuedWornMove<C> {
         }
         let time = MoveTime::Before(&self.prepared);
         apply_resolved_equipment_in_transaction(
-            tx, &authority, &worn, content, &intent, &intent, time,
+            tx,
+            &authority,
+            &worn,
+            content,
+            &self.resolved,
+            &self.asked,
+            time,
         )
         .await?;
         Ok(())

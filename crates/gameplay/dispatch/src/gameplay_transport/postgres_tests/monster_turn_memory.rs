@@ -258,6 +258,8 @@ async fn actors_gone(
         .remove_terminal_session(player.1, player.0)
         .map_err(debug)?;
     let before = after;
+    // Fewer players: the arena's next poll reads its leases once more, as after a login.
+    owner.drain_arena_matches(4_000_000).await;
     install_late(owner, request).await?;
     let (_, passes) = observe_passes(async {
         turns_at(owner, 4).await;

@@ -17,6 +17,7 @@ mod instance_read;
 #[path = "character_equipment/swing_read.rs"]
 mod swing_read;
 pub use cast_read::{CastEquipmentReader, read_cast_equipment_in_transaction};
+pub use hotkey::HotkeyPress;
 pub(crate) use house_read::{HouseEquipmentAccess, assert_house_equipment_content, read_house_equipment_in_transaction};
 pub use swing_read::{SwingInputsRead, TalismanRead};
 
@@ -1250,6 +1251,13 @@ async fn apply_resolved_equipment_in_transaction(
         }
         // The player was answered with these ids and places. They may not differ now.
         MoveTime::Before(prepared) => {
+            // Memory moves gear only between a slot and the main backpack.
+            if nested_source_parent.is_some()
+                || managed_destination.is_some()
+                || hand_displacement.is_some()
+            {
+                return Err(rejected("equipment result differs from memory"));
+            }
             let replaced = swap
                 .as_ref()
                 .map(|(old, target)| (old.item_instance_id, *target));

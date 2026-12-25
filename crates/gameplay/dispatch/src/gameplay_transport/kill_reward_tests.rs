@@ -188,6 +188,7 @@ fn pending(channel: u8, session_seed: u8, lease: u64, drops: usize) -> PendingKi
         source_drop_rates: None,
         prepared_experience: Arc::default(),
         prepared_loot: Arc::default(),
+        experience_route: Arc::default(),
         recorded_corpse: Arc::default(),
         boss_clock_settled: Arc::default(),
         boss_clock_only: false,
@@ -257,6 +258,21 @@ fn a_death_is_queued_once() {
     assert_eq!(queue.append(pending(2, 50, 3, 0)), AppendOutcome::Duplicate);
     in_flight.finish();
     assert_eq!(queue.counts(), (0, 0, 0));
+}
+
+/// A copy of the entry settles the same death, so both have the same route.
+#[test]
+fn the_route_of_the_experience_of_a_death_is_chosen_once() {
+    let listed = || ExperienceRoute::Listed(Default::default());
+    let committed = pending(2, 50, 3, 0);
+    assert!(committed.commits_experience());
+    assert!(committed.clone().experience_route.set(listed()).is_err());
+    assert!(committed.commits_experience());
+
+    let entry = pending(3, 50, 3, 0);
+    entry.experience_route.set(listed()).expect("first choice");
+    assert!(!entry.commits_experience());
+    assert!(!entry.clone().commits_experience());
 }
 
 #[test]

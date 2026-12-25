@@ -714,8 +714,9 @@ where
 }
 
 /// Commands that no stored item decides, or that save the actions before them themselves: USE,
-/// the item move, Quick Loot, a look and an open container. The last two only read. They show what
-/// memory knows, wait for the save when they need more, and leave the copy in memory as it is.
+/// the item move, the equipment hotkey, Quick Loot, a look and an open container. The last two
+/// only read. They show what memory knows, wait for the save when they need more, and leave the
+/// copy in memory as it is.
 /// Before every other command the actions of the session are saved, so an owner that reads and
 /// writes the database never meets rows that are behind what the player was shown. Without a list
 /// of the Channel that costs nothing.
@@ -729,6 +730,7 @@ fn answers_from_memory(command_type: u32) -> bool {
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
             | wire::world_object::COMMAND_TYPE_USE_INTENT
             | COMMAND_TYPE_ITEM_MOVE_INTENT
+            | wire::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP
             | wire::quick_loot::COMMAND_TYPE_QUICK_LOOT
             | wire::quick_loot::COMMAND_TYPE_QUICK_LOOT_V2
             | wire::capability_tables::COMMAND_TYPE_ITEM_LOOK_INTENT
