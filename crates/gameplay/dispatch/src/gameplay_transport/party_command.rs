@@ -189,6 +189,10 @@ impl SessionPartyView {
 fn bytes(disposition: PartyDisposition) -> Option<Vec<u8>> {
     encode_party_result(&PartyResult::refused(disposition)).ok()
 }
+/// Whether an answer of the owner is its `Unavailable`, which a busy holder also gives.
+pub(super) fn is_unavailable(payload: &[u8]) -> bool {
+    bytes(PartyDisposition::Unavailable).is_some_and(|refused| refused == payload)
+}
 fn unavailable(step: &'static str) -> Option<Vec<u8>> {
     super::operator_event(&format!("event=party_refused step={step}"));
     bytes(PartyDisposition::Unavailable)

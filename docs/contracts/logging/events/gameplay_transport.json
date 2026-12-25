@@ -1433,6 +1433,16 @@
       "note": "An expired grace release was put off on this attempt (LOGDBG-C): closed reason set, ms since the grace deadline, generation numbers only; rate-limited per reason."
     },
     {
+      "event": "release_without_position",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A session ended and its last position kept the state of an earlier save, with its food and vitals. The reason is dead, gone, vocation, dawnport, guild_stone, paid_quest_callback or the kind of the pending spell commit."
+    },
+    {
       "event": "resume_bootstrap_failed",
       "level": "warn",
       "span": false,
