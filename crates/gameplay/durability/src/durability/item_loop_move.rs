@@ -287,6 +287,17 @@ pub(super) async fn rotated_drawer_capacity(
         .map_err(|_| DurabilityError::InvalidStoredState)
 }
 
+/// Which connection reads the Ground rows of a scope, and whether it waits for a writer.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GroundRows {
+    /// On the write holder.
+    Settled,
+    /// On the write holder, after a sculpture transaction has ended.
+    AfterSculpture,
+    /// On a read connection.
+    Observed,
+}
+
 /// One live loop drop or map-MINT Ground item with its persisted append ordinal, for the overlay.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoopGroundItem {
@@ -3415,7 +3426,17 @@ impl DurabilityRoot {
         &self,
         scope: RuntimeScopeRefV1,
     ) -> std::result::Result<Vec<LoopGroundItem>, DurabilityError> {
-        self.read_item_loop_ground_for_scope_inner(scope, false)
+        self.read_item_loop_ground_for_scope_inner(scope, GroundRows::Settled)
+            .await
+    }
+
+    /// [`Self::read_item_loop_ground_for_scope`] for a picture: on a read connection. It takes
+    /// no lock and decides no write.
+    pub async fn observe_item_loop_ground_for_scope(
+        &self,
+        scope: RuntimeScopeRefV1,
+    ) -> std::result::Result<Vec<LoopGroundItem>, DurabilityError> {
+        self.read_item_loop_ground_for_scope_inner(scope, GroundRows::Observed)
             .await
     }
 
@@ -3424,21 +3445,20 @@ impl DurabilityRoot {
         &self,
         scope: RuntimeScopeRefV1,
     ) -> std::result::Result<Vec<LoopGroundItem>, DurabilityError> {
-        self.read_item_loop_ground_for_scope_inner(scope, true)
+        self.read_item_loop_ground_for_scope_inner(scope, GroundRows::AfterSculpture)
             .await
     }
 
     async fn read_item_loop_ground_for_scope_inner(
         &self,
         scope: RuntimeScopeRefV1,
-        synchronize_sculpture: bool,
+        read: GroundRows,
     ) -> std::result::Result<Vec<LoopGroundItem>, DurabilityError> {
         let world = scope.world_id();
         let (scope_kind, channel, instance) = ground_scope_columns(scope);
-        self.issue_semantic_pass_in_turn().await?
-            .run(move |holder, deadline| {
+        self.run_read_in_turn(read == GroundRows::Observed, &mut (), move |holder, deadline, _| {
                 Box::pin(async move {
-                    let mut tx = if synchronize_sculpture {
+                    let mut tx = if read == GroundRows::AfterSculpture {
                         let mut tx = super::db::begin_sculpture_observation(holder, deadline)
                             .await?;
                         #[cfg(test)]

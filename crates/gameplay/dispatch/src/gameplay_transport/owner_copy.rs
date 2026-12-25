@@ -1156,7 +1156,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// Proves the Channel's ownership, and beside it keeps the casters read that the proof
-    /// allows, and the Market. Ends only when another owner holds the scope; the Channel then
+    /// allows, the Market, and the Ground that live map polls show. Ends only when another owner holds the scope; the Channel then
     /// takes no further step and must stop.
     pub(super) async fn run_owner_watch(&self) {
         tokio::select! {
@@ -1164,6 +1164,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             () = self.keep_owner_proven() => {}
             () = DurabilityRoot::with_background_holder(self.keep_casters_read()) => {}
             () = DurabilityRoot::with_background_holder(self.keep_market_read()) => {}
+            // Players wait for it, so without read connections it takes its turn at the holder.
+            () = self.keep_ground_read() => {}
         }
     }
 

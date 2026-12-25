@@ -69,8 +69,8 @@ use super::character_authority::{
     ReconciledCharacterAuthority, SERVER_BUILD_ID, assert_recovery_fence,
 };
 use super::db::{
-    FinalSemanticPass, begin_semantic_transaction, begin_type2_transaction,
-    commit_semantic_transaction, lock_admission_relations,
+    FinalSemanticPass, begin_observation_transaction, begin_semantic_transaction,
+    begin_type2_transaction, commit_semantic_transaction, lock_admission_relations,
 };
 use super::item_mint::uuid_text;
 use super::item_mint_audit::{
@@ -800,6 +800,38 @@ impl DurabilityRoot {
         .await
     }
 
+    /// [`Self::read_map_item_mint_projection`] for a picture: on a read connection.
+    pub async fn observe_map_item_mint_projection(
+        &self,
+        world_id: WorldId,
+        channel_id: ChannelId,
+        base_bundle_digest: [u8; 32],
+        reset_epoch: u64,
+        max_entries: usize,
+    ) -> Result<(Vec<(u64, bool)>, Option<std::time::Duration>)> {
+        let limit = i64::try_from(max_entries.saturating_add(1)).unwrap_or(i64::MAX);
+        let keys = self
+            .run_read_in_turn(true, &mut (), move |holder, deadline, _| {
+                Box::pin(async move {
+                    let mut tx = begin_observation_transaction(holder, deadline).await?;
+                    let keys = placement_rows(
+                        &mut tx,
+                        world_id,
+                        channel_id,
+                        base_bundle_digest,
+                        reset_epoch,
+                        limit,
+                        false,
+                    )
+                    .await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(keys)
+                })
+            })
+            .await?;
+        placement_states(keys, max_entries)
+    }
+
     /// Read only the placements whose authored blocker has been retired.
     pub async fn checkout_retired_map_cask_placements(
         &self,
@@ -836,26 +868,37 @@ impl DurabilityRoot {
         })
     }
 
+    /// The committed seal removal whose wave the Channel shows. `observed` reads it on a read
+    /// connection without a lock, for a picture; the locked read is for the writer's own publish.
     pub async fn read_parchment_wave(
         &self,
         node: &NodeIncarnationProof,
-        scope: RuntimeScopeRefV1,
-        generation: ScopeOwnershipGeneration,
+        (scope, generation): (RuntimeScopeRefV1, ScopeOwnershipGeneration),
         map_digest: [u8; 32],
         content_digest: [u8; 32],
         epoch: u64,
+        observed: bool,
     ) -> Result<Option<[u8; 16]>> {
         let RuntimeScopeRefV1::Channel { world_id, channel_id } = scope else {
             return Err(MapItemMintError::AuthorityRejected);
         };
         let node = node.clone();
-        let removed = self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| {
+        let removed = self.run_read_in_turn(observed, &mut (), move |holder, deadline, _| {
             Box::pin(async move {
-                let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                lock_admission_relations(&mut tx).await?;
-                if !super::character_progression::assert_runtime_scope_fence(
-                    &mut tx, scope, generation, &node,
-                ).await? {
+                let mut tx;
+                let current = if observed {
+                    tx = begin_observation_transaction(holder, deadline).await?;
+                    super::character_progression::observe_runtime_scope_fence(
+                        &mut tx, scope, generation, &node,
+                    ).await?
+                } else {
+                    tx = begin_semantic_transaction(holder, deadline).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    super::character_progression::assert_runtime_scope_fence(
+                        &mut tx, scope, generation, &node,
+                    ).await?
+                };
+                if !current {
                     return Err(DurabilityError::Unavailable);
                 }
                 let removed: Option<String> = sqlx::query_scalar(
@@ -867,15 +910,23 @@ impl DurabilityRoot {
                      WHERE m.world_id=encode($1,'hex')::uuid AND m.channel_id=encode($2,'hex')::uuid \
                      AND a.ownership_generation=$3::text::numeric AND a.state=1 \
                      AND m.base_bundle_digest=$4 AND m.reset_epoch=$5::text::numeric \
-                     AND game_world_reset_map_epoch_current(m.world_id,m.reset_epoch) \
+                     AND CASE WHEN $7 THEN \
+                       m.reset_epoch=coalesce((SELECT ra.reset_epoch FROM game_world_reset_active ra WHERE ra.world_id=m.world_id),0) \
+                       AND NOT EXISTS(SELECT 1 FROM game_world_reset_jobs j WHERE j.world_id=m.world_id AND j.phase='RETIRING') \
+                     ELSE game_world_reset_map_epoch_current(m.world_id,m.reset_epoch) END \
                      AND m.content_revision='sha256:'||encode($6,'hex') \
                      AND p.reset_at>statement_timestamp() \
                      ORDER BY m.committed_at DESC,m.transaction_id DESC LIMIT 1",
                 ).bind(world_id.as_bytes().as_slice()).bind(channel_id.as_bytes().as_slice())
                   .bind(generation.get().to_string())
                   .bind(map_digest.as_slice()).bind(epoch.to_string()).bind(content_digest.as_slice())
+                  .bind(observed)
                   .fetch_optional(&mut *tx).await?;
-                commit_semantic_transaction(tx, deadline).await?;
+                if observed {
+                    commit_semantic_read(tx, deadline).await?;
+                } else {
+                    commit_semantic_transaction(tx, deadline).await?;
+                }
                 Ok(removed)
             })
         }).await?;
@@ -897,48 +948,84 @@ impl DurabilityRoot {
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let keys: Vec<(String, bool, Option<i64>)> = sqlx::query_as(
-                        "SELECT placement_key::text, retired_cask, reset_left FROM (
-                           SELECT m.placement_key, m.definition_production_key=$6 AND EXISTS (
-                              SELECT 1 FROM game_item_instances i WHERE i.item_instance_id=m.item_instance_id
-                                AND i.world_id=m.world_id AND i.lifecycle=2) AS retired_cask, ceil(extract(epoch FROM (r.reset_at-statement_timestamp()))*1000)::bigint AS reset_left
-                           FROM game_map_item_mint_receipts m LEFT JOIN game_parchment_removals r ON r.mint_transaction_id=m.transaction_id
-                           WHERE (r.reset_at IS NULL OR r.reset_at>statement_timestamp()) AND world_id = encode($1,'hex')::uuid
-                             AND channel_id = encode($2,'hex')::uuid
-                             AND base_bundle_digest = $3
-                             AND reset_epoch = $4::text::numeric(20,0)
-                         ) placements WHERE NOT $7 OR retired_cask
-                         ORDER BY placements.placement_key LIMIT $5",
+                    let keys = placement_rows(
+                        &mut tx,
+                        world_id,
+                        channel_id,
+                        base_bundle_digest,
+                        reset_epoch,
+                        limit,
+                        only_retired_casks,
                     )
-                    .bind(world_id.as_bytes().as_slice())
-                    .bind(channel_id.as_bytes().as_slice())
-                    .bind(base_bundle_digest.as_slice())
-                    .bind(reset_epoch.to_string())
-                    .bind(limit)
-                    .bind(MAP_DISPENSER_KEY)
-                    .bind(only_retired_casks)
-                    .fetch_all(&mut *tx)
                     .await?;
                     commit_semantic_read(tx, deadline).await?;
                     Ok(keys)
                 })
             })
             .await?;
-        if keys.len() > max_entries {
-            return Err(MapItemMintError::CapacityExceeded);
-        }
-        let mut rearm_in = None;
-        let mut placements = Vec::with_capacity(keys.len());
-        for (key, retired, reset_left) in keys {
-            placements.push((key.parse::<u64>().map_err(|_| DurabilityError::InvalidStoredState)?, retired));
-            if let Some(delay) = reset_left {
-                let delay = u64::try_from(delay).map_err(|_| DurabilityError::InvalidStoredState)?;
-                let delay = std::time::Duration::from_millis(delay);
-                rearm_in = Some(rearm_in.map_or(delay, |current: std::time::Duration| current.min(delay)));
-            }
-        }
-        Ok((placements, rearm_in))
+        placement_states(keys, max_entries)
     }
+}
+
+type PlacementRow = (String, bool, Option<i64>);
+
+/// The hidden origins of one Channel, from the snapshot of `tx`. It takes no lock.
+async fn placement_rows(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    world_id: WorldId,
+    channel_id: ChannelId,
+    base_bundle_digest: [u8; 32],
+    reset_epoch: u64,
+    limit: i64,
+    only_retired_casks: bool,
+) -> std::result::Result<Vec<PlacementRow>, DurabilityError> {
+    sqlx::query_as(
+        "SELECT placement_key::text, retired_cask, reset_left FROM (
+           SELECT m.placement_key, m.definition_production_key=$6 AND EXISTS (
+              SELECT 1 FROM game_item_instances i WHERE i.item_instance_id=m.item_instance_id
+                AND i.world_id=m.world_id AND i.lifecycle=2) AS retired_cask, ceil(extract(epoch FROM (r.reset_at-statement_timestamp()))*1000)::bigint AS reset_left
+           FROM game_map_item_mint_receipts m LEFT JOIN game_parchment_removals r ON r.mint_transaction_id=m.transaction_id
+           WHERE (r.reset_at IS NULL OR r.reset_at>statement_timestamp()) AND world_id = encode($1,'hex')::uuid
+             AND channel_id = encode($2,'hex')::uuid
+             AND base_bundle_digest = $3
+             AND reset_epoch = $4::text::numeric(20,0)
+         ) placements WHERE NOT $7 OR retired_cask
+         ORDER BY placements.placement_key LIMIT $5",
+    )
+    .bind(world_id.as_bytes().as_slice())
+    .bind(channel_id.as_bytes().as_slice())
+    .bind(base_bundle_digest.as_slice())
+    .bind(reset_epoch.to_string())
+    .bind(limit)
+    .bind(MAP_DISPENSER_KEY)
+    .bind(only_retired_casks)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(DurabilityError::from)
+}
+
+fn placement_states(
+    keys: Vec<PlacementRow>,
+    max_entries: usize,
+) -> Result<(Vec<(u64, bool)>, Option<std::time::Duration>)> {
+    if keys.len() > max_entries {
+        return Err(MapItemMintError::CapacityExceeded);
+    }
+    let mut rearm_in = None;
+    let mut placements = Vec::with_capacity(keys.len());
+    for (key, retired, reset_left) in keys {
+        let key = key
+            .parse::<u64>()
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        placements.push((key, retired));
+        if let Some(delay) = reset_left {
+            let delay = u64::try_from(delay).map_err(|_| DurabilityError::InvalidStoredState)?;
+            let delay = std::time::Duration::from_millis(delay);
+            rearm_in =
+                Some(rearm_in.map_or(delay, |current: std::time::Duration| current.min(delay)));
+        }
+    }
+    Ok((placements, rearm_in))
 }
 
 /// Materialize a reserved source inside the caller's scene custody transaction.

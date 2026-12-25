@@ -288,6 +288,24 @@ enum GroundRead {
     Lane,
     /// The live map poll under the Channel lane: both are retried outside the lane.
     LanePoll,
+    /// The background read for live polls. It holds no lane, uses a read connection, and leaves a
+    /// refused read to its next turn.
+    Refresh,
+}
+
+/// The scope and the pin that a projection of the Ground belongs to now.
+async fn ground_pin(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+) -> (crate::foundation::RuntimeScopeRefV1, GroundPin) {
+    let runtime = admission.runtime.lock().await;
+    (
+        runtime.binding().runtime_scope(),
+        (
+            runtime.content_pin().server_artifact_digest(),
+            runtime.content_pin().frame_binding_digest(),
+            runtime.binding().scope_generation().get(),
+        ),
+    )
 }
 
 async fn loop_ground_with_policy(
@@ -296,7 +314,8 @@ async fn loop_ground_with_policy(
     index: Option<&ItemDefinitionIndex>,
     read: GroundRead,
 ) -> Option<Arc<LoopGroundOverlay>> {
-    let lane_held = read != GroundRead::Unlocked;
+    let lane_held = matches!(read, GroundRead::Lane | GroundRead::LanePoll);
+    let refresh = read == GroundRead::Refresh;
     let refusal = |error: &crate::durability::DurabilityError| {
         if read == GroundRead::LanePoll {
             super::repeatable_read_refusal(error)
@@ -304,25 +323,12 @@ async fn loop_ground_with_policy(
             super::checkout_outcome(error)
         }
     };
-    let (scope, field_pin) = {
-        let runtime = admission.runtime.lock().await;
-        (
-            runtime.binding().runtime_scope(),
-            (
-                runtime.content_pin().server_artifact_digest(),
-                runtime.content_pin().frame_binding_digest(),
-                runtime.binding().scope_generation().get(),
-            ),
-        )
-    };
+    let (scope, field_pin) = ground_pin(admission).await;
     let (epoch, cached, synchronize_sculpture) = admission.states.loop_ground.cached();
     let journal = admission.states.journal.get();
     let drops_lost = journal.map_or(0, |journal| journal.drops_lost());
     if let Some(cached) = cached.filter(|cached| {
-        cached.field_pin == field_pin
-            && cached.drops_lost == drops_lost
-            && cached.overlay.runtime_scope() == scope
-            && cached.overlay.base().digest() == base.digest()
+        cached.drops_lost == drops_lost && cached.belongs_to(scope, field_pin, base)
     }) {
         return Some(cached);
     }
@@ -333,7 +339,7 @@ async fn loop_ground_with_policy(
             super::flag_busy(busy);
             None
         } else {
-            busy
+            busy.filter(|_| !refresh)
         }
     };
     let mint_busy = |error: &crate::durability::map_item_mint::MapItemMintError| {
@@ -353,14 +359,19 @@ async fn loop_ground_with_policy(
             ),
             // A busy holder is not an unserved map: retry the read, or the lane-held attempt.
             &mint_busy,
+            refresh,
         )
         .await
     {
         return None;
     }
     let index = index?;
+    if refresh {
+        admission.states.loop_ground.begin_refresh();
+    }
     // Taken before the stored rows: a drop that is saved meanwhile is in one of them or in both.
     let unsaved = journal.map_or_else(Vec::new, |journal| journal.unsaved_drops());
+    let mut lifted = journal.map_or_else(Default::default, |journal| journal.unsaved_pickups());
     let mut items = foreground_projection_read(
         admission.root,
         || async {
@@ -369,6 +380,11 @@ async fn loop_ground_with_policy(
                     admission
                         .root
                         .read_item_loop_ground_after_sculpture(scope)
+                        .await
+                } else if refresh {
+                    admission
+                        .root
+                        .observe_item_loop_ground_for_scope(scope)
                         .await
                 } else {
                     admission.root.read_item_loop_ground_for_scope(scope).await
@@ -395,22 +411,14 @@ async fn loop_ground_with_policy(
         |error| retry_busy(refusal(error)),
     )
     .await?;
-    // Taken after both: an item that was picked up at any time before now is in neither. The
-    // pickup ends the validity of this picture, so a later one is seen by the next.
-    let lifted = journal.map_or_else(Default::default, |journal| journal.unsaved_pickups());
-    items.retain(|item| !lifted.contains(&item.item.item_instance_id));
-    let mut top = items.iter().map(|item| item.stack_ordinal).max();
-    for drop in unsaved {
-        let id = drop.item.item_instance_id;
-        if lifted.contains(&id) || items.iter().any(|item| item.item.item_instance_id == id) {
-            continue;
-        }
-        let stack_ordinal = top.map_or(0, |top| top.saturating_add(1));
-        top = Some(stack_ordinal);
-        items.push(crate::durability::item_loop_move::LoopGroundItem {
-            stack_ordinal,
-            ..(*drop).clone()
-        });
+    // Taken before and after both: a pickup that is saved meanwhile is in one of the two lists,
+    // also where the rows were read before its save. A later one ends the validity of this
+    // picture, so the next one sees it.
+    if let Some(journal) = journal {
+        lifted.extend(journal.unsaved_pickups());
+    }
+    if let Some(merged) = live_ground::with_unsaved(&items, &unsaved, &lifted) {
+        items = merged;
     }
     let (taken, seal_reset_at) = if let crate::foundation::RuntimeScopeRefV1::Channel {
         world_id,
@@ -423,16 +431,15 @@ async fn loop_ground_with_policy(
                 // Anchor the database's remaining time to this attempt before
                 // building the overlay or waiting on the projection reply.
                 let read_at = std::time::Instant::now();
-                let (taken, reset_in) = admission
-                    .root
-                    .read_map_item_mint_projection(
-                        world_id,
-                        channel_id,
-                        base.digest(),
-                        admission.reset_epoch,
-                        base.entry_count(),
-                    )
-                    .await?;
+                let (digest, epoch) = (base.digest(), admission.reset_epoch);
+                let (root, most) = (admission.root, base.entry_count());
+                let (taken, reset_in) = if refresh {
+                    root.observe_map_item_mint_projection(world_id, channel_id, digest, epoch, most)
+                        .await?
+                } else {
+                    root.read_map_item_mint_projection(world_id, channel_id, digest, epoch, most)
+                        .await?
+                };
                 Ok((taken, reset_in.and_then(|delay| read_at.checked_add(delay))))
             },
             &mint_busy,
@@ -499,6 +506,12 @@ async fn loop_ground_with_policy(
         .keys()
         .copied()
         .collect();
+    if refresh {
+        // An origin whose write has no known end is shown as the stored rows have it. The
+        // picture then serves live polls only, not a command.
+        append_portals(admission, &mut built, index).await;
+        return live_ground::install(admission, index, epoch, pending.is_empty(), built).await;
+    }
     if pending.iter().any(|key| !valid_source(*key)) {
         return None;
     }
@@ -508,18 +521,24 @@ async fn loop_ground_with_policy(
         .filter(|key| map_sources::is_top_level(base, *key))
         .collect();
     crate::map::overlay::pickup::rehide_taken_origins(&mut built.overlay, &roots).ok()?;
-    {
-        let runtime = admission.runtime.lock().await;
-        super::echo_warden::append_portals(
-            &mut built.overlay,
-            &runtime,
-            Some(index),
-            admission.owner_now().get() / 1000,
-        );
-    }
+    append_portals(admission, &mut built, index).await;
     let built = Arc::new(built);
     admission.states.loop_ground.store(epoch, &built);
     Some(built)
+}
+
+async fn append_portals(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    built: &mut LoopGroundOverlay,
+    index: &ItemDefinitionIndex,
+) {
+    let runtime = admission.runtime.lock().await;
+    super::echo_warden::append_portals(
+        &mut built.overlay,
+        &runtime,
+        Some(index),
+        admission.owner_now().get() / 1000,
+    );
 }
 #[cfg(test)]
 tokio::task_local! {
