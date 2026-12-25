@@ -707,10 +707,11 @@ respawn is pending, because the snapshot of the death is newer; the training of 
 tries. A direct writer of training refuses while the list owes training of that session (`owes_training`).
 
 **An ordinary kill is not in the list, so `record_kill` has no caller yet.** Its XP depends on state that memory does not have and that is read
-inside its transaction: world events, talismans, boosts of the Store, prey, task board and forge dust (`DU/party_kill_xp.rs:264-429`). Its mints,
-bestiary and prey credit are further transactions with ids made in SQL (`GT/kill_reward.rs:4909`, `DU/item_mint.rs:1331`). With the XP alone in the
-list every kill would still take its turn, and every other writer of XP would meet an unsaved value. Needed first: copies of these modifiers that
-their writers invalidate, and forms of these writers that work inside a given transaction with ids from the caller.
+inside its transaction: world events, talismans, boosts of the Store, prey, task board and forge dust (`DU/party_kill_xp.rs:264-429`). Its
+bestiary, prey and task board credit are further transactions with their own steps of the Character revision, and an item entry holds no revision
+slot. With the XP alone in the list every kill would still take its turn, and every other writer of XP would meet an unsaved value. Needed first:
+copies of these modifiers that their writers invalidate, and forms of these writers that work inside a given transaction with ids from the caller.
+Its corpse with the loot is in the list (8.3.1).
 
 **A planned stop** closes the input, saves the list for at most 15 seconds (`LIST_SAVED_AT_STOP`), and only then writes the last positions and
 withdraws. It is shorter than the 60 seconds of 3.5, because the host kills the node 30 seconds after it asked for the stop. If the list is not
@@ -809,6 +810,13 @@ further entry 50 ms after it took the admission relations, because that lock sto
 **Under the spell lane.** Loot and a drop change rows of the Ground or of a corpse. Their owner lock is only safe under the spell lane. The saver takes the lane before `BEGIN`, for that entry alone, and never for a group.
 Order: lane, free connection, audit activation, recovery gate, admission relations, then the rest (header of `DU/channel_batch/store.rs`). Nobody waits for the saver while he holds the lane.
 
+**The corpse of an ordinary kill** (`DU/item_mint/queued.rs`, `GT/kill_reward/list_kill.rs`; written, not run). The settle still plans the loot. Then it gives the corpse and every item in it their ids, puts all of
+them as one entry into the list and binds the corpse at once: it can be opened, and its killer loots it before its save. Loot names the corpse, so it is saved behind it and goes when it goes. The save writes the
+reservations and the mints of the ordinary kill in one transaction with these ids. One read before it finds the room on the Ground; unsaved corpses count as stored ones. With 40 corpses in the scope or 32 things
+on the cell the kill commits as before, or first waits for the unsaved ones. The corpse is stored as before for a quest, a boss, a world event, an Instance, a body without loot rules, remains that a quest tool
+reads, and a kill in which somebody else did the most damage. The time in which only the killer may loot counts from the save, so it can be up to 5 s longer. Rare loot, a level and a shared kill ask for the early
+save. After a crash the XP and the counters of a kill can be there without its corpse.
+
 **A refused entry.** Every later entry goes that has the same session, or that touches an item of a refused one, and so on. Those sessions end and load again. The others are saved.
 
 **An action that commits first** freezes its parties and waits for their entries before it takes the lane. A command that needs stored items does the same at one gate (`GT/connection/serve/command.rs`). A writer that the server
@@ -820,7 +828,7 @@ that is 100 a second, at 20 ms 50. Above that rate the 5 s are lost once 500 or 
 ### 8.4 What still makes a player wait for the database
 
 **Behind the game since 8.3.1** (written, not run): plain food, potions outside of the Tibiadrome, fluids between carried vessels, every move and sort inside the backpack tree, a drop on a plain tile and its pickup while the drop is unsaved, Quick Loot of a monster's corpse and Loot All as one entry while everything wanted fits, one entry of a monster's corpse into
-the backpack, a look at an item, opening and scrolling a container. Map objects that need nothing stored, and a key in a door, do not ask the database for the item. The first such action after a login, or after an
+the backpack, also before that corpse is saved, a look at an item, opening and scrolling a container. Map objects that need nothing stored, and a key in a door, do not ask the database for the item. The first such action after a login, or after an
 action that commits first, still reads the carried items once, and the first loot waits for the entries before it. The rows below say what is left.
 
 Found on 2026-12-24 at `b9ed2aa0` by a search for every call in `GT` of a `DurabilityRoot` function that takes a database pass; lines are the calls. Not measured. Left out: what never
@@ -844,7 +852,7 @@ rolls back (1.3), login and logout, administration, and workers for which nobody
 | Offline and dummy training | `loop_training/exercise.rs:509,617,802`, `loop_training/mod.rs:243` | start and stop only. Shots collect their charges and tries in memory and a checkpoint saves them | nothing is needed | nobody |
 | Resting and hunting stamina | `hunting_stamina.rs:410,558` | nobody waits: the minutes of a hunt are saved with the tries in the list, resting and minutes without tries with their own receipt | nothing is needed | nobody |
 | Conditions, last position, training | `last_position/listed.rs:51`, `list_training.rs:104`; the direct writers `condition_persistence.rs`, `last_position/periodic.rs`, `training_save.rs` for what the list does not carry | nobody waits: they are in the list since 2026-12-24 (written, not run) | a House resident, the first refill of a vocation and an exercise run in a batch row | nobody |
-| Ordinary kill | `party_kill_settlement.rs:484,578,649`, `kill_reward.rs:4547`, `prey/kill.rs:55`, `quest_kills.rs:121`, `hive_shared_kills.rs:31` | XP is in C1; counters, charms and quest steps have receipts of their own | A0 moved them into the background; the caster still waits for the kills of the own spell. A dead creature leaves the view at once and its body is shown from memory (`GT/list_corpse.rs`), except while a script of its own decides; it opens after the commit. The rest needs what 8.2.1 names | lane P (`kill_reward.rs`) |
+| Ordinary kill | `party_kill_settlement.rs:484,578,649`, `kill_reward.rs:4547`, `prey/kill.rs:55`, `quest_kills.rs:121`, `hive_shared_kills.rs:31` | XP is in C1; counters, charms and quest steps have receipts of their own | A0 moved them into the background; the caster still waits for the kills of the own spell. A dead creature leaves the view at once and its body is shown from memory (`GT/list_corpse.rs`), except while a script of its own decides. It opens when the kill is settled: since 8.3.1 the settle puts the corpse into the list and no longer commits it (`kill_reward/list_kill.rs`, written, not run). XP, bestiary, prey and task board keep their transactions behind the game; one entry for all of them needs what 8.2.1 names | lane P (`kill_reward.rs`) |
 | Quest step, door, lever, collect, reward | `quest_callbacks/execute.rs:1612,1868`, `quest_callbacks.rs:1397,2253`, `quest_callbacks/rewards.rs:105`, `quest_callbacks/soul_war_reward.rs:256`, `quest_timer_cycle.rs:59`, `quest_stage_events.rs:63`, `falcon_chests.rs:197`, `viola_book.rs:184` | once per Character, reward is an item | C4 | nobody |
 | Boss rooms, Soul War, Primal, Rotten Blood, Drome, arena, Soulpit, raids | `boss_rewards.rs:143,214`, `boss_reward_settlement.rs:533`, `primal_callbacks.rs:556-828`, `rotten_blood_callbacks/advanced/*.rs`, `soul_war_callbacks/*.rs`, `tibiadrome.rs:214,458,961`, `arena_match.rs:646,697,758`, `soulpit.rs:162,291`, `raid_live.rs:290-705` | shared state of an occurrence | stay; per fight, not per hit. The per-step parts already run behind the step: `soul_war_cloak_blood/step.rs:57-70` and `spite_step/creature.rs` only queue, and `rotten_blood_callbacks/advanced/footprints.rs` drains `native_move_events` in a background unit or after the step | `raid_*` lane M, else nobody |
 | Outfit, mount, prey, bestiary, wheel, task board, daily reward, titles, VIP, exiva | `mount_taming.rs:1031`, `composed_admission/wheel_gift.rs:119`, `daily_reward.rs:455`, `cyclopedia_character.rs:139-308`, `cyclopedia_tracker.rs:237,361`, `character_info.rs:134-338`, `quest_log_source.rs:142,219`, `vip.rs:101`, `exiva_settings.rs:75`, spells learned at a level `automatic_spell_progression.rs:120` | rare, or a list opened by the player | stay. Nobody but the one who clicked waits, if the pass runs outside the runtime lock | nobody |

@@ -213,10 +213,11 @@ declared only by a later amendment that shows its table by table proof.
 
 **Second declaration, PENDING as well (design section 8.3.1; ordered by the owner on 2026-12-24).** These item classes, and no
 other: a use of plain food or of a plain potion outside of the Tibiadrome; a drink from, or a pour between, carried vessels; a move or sort inside
-the backpack tree of one Character; a drop of a carried item on a plain Ground tile; a TRANSFER of one entry of a monster's corpse into the main backpack.
+the backpack tree of one Character; a drop of a carried item on a plain Ground tile; a TRANSFER of one entry of a monster's corpse into the main backpack;
+the MINT of the corpse of an ordinary kill in a Channel with its loot, by the Character who did the most damage.
 Their proof is that nothing is proven anew: each is one entry of the order and is written by its ordinary writer with every guard of its tables, with ids and expected
 values that were fixed before it entered the order. Several share a physical transaction only while no two change the same item, the worn items of
-the same Character or the order of a container, and the deferred constraints are checked after each. A drop and a loot are committed alone under
+the same Character or the order of a container, and the deferred constraints are checked after each. A drop, a loot and a corpse are committed alone under
 the spell lane of the Channel. Equip, pickup, quick loot, craft, timed state and quest rewards are not declared.
 
 The node records less than what is declared: these item classes, position with HP, mana and rest, conditions, and skill and magic tries with

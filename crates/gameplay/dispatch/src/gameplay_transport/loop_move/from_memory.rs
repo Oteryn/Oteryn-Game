@@ -448,6 +448,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // The last picture may be a moment old, so memory uses only half of each limit.
         let cell = ground_cell(to.x, to.y, to.floor);
         let unsaved = journal.unsaved_drops();
+        let corpses = journal.unsaved_corpses();
         let lying = ground
             .overlay()
             .tile(tile)
@@ -455,7 +456,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             + unsaved
                 .iter()
                 .filter(|drop| drop.item.ground.spatial_position == cell)
-                .count();
+                .count()
+            + corpses.iter().filter(|corpse| corpse.cell == cell).count();
         let all = ground.ordinals.len() + unsaved.len();
         if ground.overlay().base().digest() != base.digest()
             || lying >= GROUND_CELL_ROOT_LIMIT / 2

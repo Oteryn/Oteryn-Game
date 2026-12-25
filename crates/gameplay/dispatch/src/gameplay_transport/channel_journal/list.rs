@@ -13,7 +13,8 @@ use crate::durability::channel_batch::{
 };
 use crate::durability::character_progression::ExperienceRewardOccurrence;
 use crate::durability::item_loop_move::LoopGroundItem;
-use crate::durability::item_queue::{GroupKeys, QueuedItem};
+use crate::durability::item_queue::{GroupKeys, NewCorpse, QueuedItem};
+use crate::durability::item_transfer::CORPSE_EXCLUSIVE_WINDOW_MS;
 use crate::durability::item_transfer::queued::CorpseCopy;
 use crate::durability::item_use::ItemUseInventory;
 use crate::foundation::{GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration};
@@ -76,6 +77,14 @@ impl Entry {
         }
     }
 
+    /// The corpse that this entry makes.
+    fn corpse(&self) -> Option<&Arc<NewCorpse>> {
+        match &self.change {
+            Change::Item(item) => item.corpse.as_ref(),
+            _ => None,
+        }
+    }
+
     fn touches(&self, touched: &Touched) -> bool {
         self.sessions
             .iter()
@@ -122,8 +131,9 @@ struct Carried {
 /// What a corpse on the Ground holds, unsaved loot included. One copy for all players.
 struct KnownCorpse {
     copy: Arc<CorpseCopy>,
-    /// From then on everybody may loot it.
-    free: Instant,
+    /// From then on everybody may loot it. The store counts the time of the owner from the save,
+    /// so nobody knows it before.
+    free: Option<Instant>,
 }
 
 /// One writer of the server at work, see [`List::begin_carried_write`].
@@ -337,7 +347,8 @@ pub(super) struct List {
     corpse_writes: usize,
     /// Until then all loot is left to its transaction.
     loot_paused: Option<Instant>,
-    /// How often drops went back that players saw on the Ground.
+    /// How often the stored Ground came to differ from a picture that is not old by itself: drops
+    /// went back that players saw, or a corpse was saved after it was shown.
     drops_lost: u64,
     /// Reads of carried items that run now. One is good only while its number still stands here.
     reading: BTreeMap<CharacterId, (GameSessionId, u64)>,
@@ -1041,7 +1052,7 @@ impl List {
     pub(super) fn is_free(&self, corpse: [u8; 16], now: Instant) -> bool {
         self.corpses
             .get(&corpse)
-            .is_some_and(|known| known.free <= now)
+            .is_some_and(|known| known.free.is_some_and(|free| free <= now))
     }
 
     /// Whether loot may be answered from memory now.
@@ -1067,19 +1078,63 @@ impl List {
             return false;
         }
         self.corpse_reads.remove(&id);
-        if self.corpses.len() >= MAX_CORPSES && !self.corpses.contains_key(&id) {
-            // The identifiers begin with a time. A corpse with unsaved loot has to stay.
-            let unsaved: BTreeSet<_> = self.unsaved_items().into_iter().collect();
-            let oldest = self
-                .corpses
-                .keys()
-                .find(|known| !unsaved.contains(*known))
-                .copied();
-            let Some(oldest) = oldest else { return false };
-            self.corpses.remove(&oldest);
+        if !self.make_room_for_corpse(id) {
+            return false;
         }
+        let free = Some(free);
         self.corpses.insert(id, KnownCorpse { copy, free });
         true
+    }
+
+    /// Forget the oldest known corpse when there is no place for `id`.
+    fn make_room_for_corpse(&mut self, id: [u8; 16]) -> bool {
+        if self.corpses.len() < MAX_CORPSES || self.corpses.contains_key(&id) {
+            return true;
+        }
+        // The identifiers begin with a time. A corpse with unsaved loot has to stay.
+        let unsaved: BTreeSet<_> = self.unsaved_items().into_iter().collect();
+        let oldest = self
+            .corpses
+            .keys()
+            .find(|known| !unsaved.contains(*known))
+            .copied();
+        oldest.is_some_and(|oldest| self.corpses.remove(&oldest).is_some())
+    }
+
+    /// Add the corpse of a kill, and let everybody see what it holds. Loot from it is planned from
+    /// this copy and names the corpse, so it is saved behind this entry and goes when it goes.
+    pub(super) fn push_kill_corpse(
+        &mut self,
+        item: QueuedItem,
+        now: Instant,
+    ) -> Result<(), NotRecorded> {
+        let session = item.session;
+        if self.is_ended(session) {
+            return Err(NotRecorded::Ended);
+        }
+        // A writer of all corpses works on what is stored. It gets its turn first.
+        let Some(corpse) = item.corpse.clone().filter(|_| {
+            (item.scope, item.generation) == self.scope()
+                && self.corpse_writes == 0
+                && self.may_loot(now)
+        }) else {
+            return Err(NotRecorded::Differs);
+        };
+        let id = corpse.copy.corpse;
+        if !self.make_room_for_corpse(id) {
+            return Err(NotRecorded::Full);
+        }
+        self.push(vec![session], Change::Item(Arc::new(item)), now)?;
+        let copy = Arc::clone(&corpse.copy);
+        self.corpses.insert(id, KnownCorpse { copy, free: None });
+        Ok(())
+    }
+
+    /// The corpses that players see and that are not saved.
+    pub(super) fn unsaved_corpses(&self) -> Vec<Arc<NewCorpse>> {
+        self.entries()
+            .filter_map(|entry| entry.corpse().cloned())
+            .collect()
     }
 
     /// The last unsaved loot from any of `corpses`, or 0.
@@ -1136,7 +1191,7 @@ impl List {
             .collect()
     }
 
-    /// The last unsaved drop or pickup on a cell that `near` accepts, or 0.
+    /// The last unsaved drop, pickup or corpse on a cell that `near` accepts, or 0.
     pub(super) fn last_drop(&self, near: &dyn Fn(&[u8]) -> bool) -> u64 {
         self.entries()
             .filter(|entry| {
@@ -1144,6 +1199,7 @@ impl List {
                     .dropped()
                     .or_else(|| entry.lifted())
                     .is_some_and(|drop| near(&drop.item.ground.spatial_position))
+                    || entry.corpse().is_some_and(|corpse| near(&corpse.cell))
             })
             .map(|entry| entry.number)
             .max()
@@ -1364,6 +1420,13 @@ impl List {
                     .flat_map(|entry| &entry.sessions)
                     .map(|session| session.character)
                     .collect();
+                for corpse in written().filter_map(Entry::corpse) {
+                    if let Some(known) = self.corpses.get_mut(&corpse.copy.corpse) {
+                        let own = CORPSE_EXCLUSIVE_WINDOW_MS.unsigned_abs();
+                        known.free = Some(now + Duration::from_millis(own));
+                    }
+                    self.drops_lost += 1;
+                }
                 if done == flight.entries.len() {
                     self.group_items = (self.group_items * 2).min(MAX_GROUP_ITEMS);
                 } else {

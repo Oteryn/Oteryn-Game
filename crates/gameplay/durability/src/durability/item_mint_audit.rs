@@ -106,6 +106,10 @@ pub const TYPE2_AUDIT_ACTIVATION_FENCE: i64 = 5_716_249_083_224_801_603;
 pub struct SelectedType2Tuple(Type2EventTuple);
 
 impl SelectedType2Tuple {
+    /// For the tests of what is planned before its transaction.
+    #[cfg(test)]
+    pub(in crate::durability) const FOR_TEST: Self = Self(Type2EventTuple::V1);
+
     pub const fn tuple(self) -> Type2EventTuple {
         self.0
     }

@@ -211,6 +211,8 @@ pub(super) fn scenario_with_client_decay(drive: CorpseClientDriver) -> TestResul
 
 #[derive(Clone, Copy)]
 enum CorpseDecayCheck {
+    /// The background save is on. The corpse is in memory first.
+    Listed,
     LiveConditionTick,
     LogoutBlock { loot_corpse: bool },
     RatTiming { held_at_due: bool },
@@ -234,6 +236,13 @@ pub(super) fn scenario_with_logout_block(loot_corpse: bool) -> TestResult {
         None,
     )
 }
+
+pub(super) fn scenario_with_listed_corpse() -> TestResult {
+    scenario_with_rat_check(CorpseDecayCheck::Listed)
+}
+
+#[path = "kill_reward_e2e/listed.rs"]
+mod listed;
 
 #[path = "kill_reward_e2e/logout_block.rs"]
 mod logout_block;
@@ -1708,6 +1717,10 @@ fn scenario_with_creature_observed(
         } else {
             None
         };
+        let listed = matches!(decay_check, Some(CorpseDecayCheck::Listed));
+        if listed {
+            owner.open_list(true).await.ok_or("one list for one Channel")?;
+        }
         super::w22a_loot_fixtures::prepare_first_reward_drain(&owner, &harness, session, rat).await?;
         let mut drains = 0;
         while owner.drain_kill_rewards(session).await != DrainOutcome::Drained {
@@ -1744,6 +1757,13 @@ fn scenario_with_creature_observed(
                 .fetch_one(&harness.pool)
                 .await?;
         assert_eq!(experience, expected_xp);
+        if listed {
+            listed::qualify(&owner, &harness).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         if matches!(
             super::w22a_loot_fixtures::CASE.get(),
             Some(super::w22a_loot_fixtures::Case::FlatExhausted)
@@ -2020,7 +2040,8 @@ fn scenario_with_creature_observed(
                     .await
                     .map_err(|error| format!("corpse decay qualification: {error}").into())
             }
-            None => Ok(()),
+            // It ended above.
+            Some(CorpseDecayCheck::Listed) | None => Ok(()),
         };
 
         drop(owner);

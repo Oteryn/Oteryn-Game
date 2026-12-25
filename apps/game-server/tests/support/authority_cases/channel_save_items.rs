@@ -7,8 +7,8 @@
 //! The process "crashes" when its future is dropped; a database crash is a killed server process.
 use crate::channel_batch::{position, rules};
 use crate::corpse_transfer_postgres_cases::{
-    SECOND_CHARACTER, SECOND_SESSION, command_of, equip_backpack, mint_corpse, put_loot,
-    seed_second_character, set_materialized_ago, take, typed,
+    SECOND_CHARACTER, SECOND_SESSION, command_of, equip_backpack, loot_facts, mint_corpse,
+    put_loot, seed_second_character, set_materialized_ago, take, typed,
 };
 use crate::domain::{CharacterId, CharacterRevision};
 use crate::durability::channel_batch::{DurableChannelStore, SaveRefusalReason, SaveSession};
@@ -24,7 +24,11 @@ use crate::durability::item_loop_move::queued::{
 use crate::durability::item_loop_move::{
     ItemLoopContent, LoopDestination, LoopGround, LoopMoveRequest,
 };
-use crate::durability::item_mint::TypedDefinitionRef;
+use crate::durability::item_mint::queued::{PlannedKillCorpse, UnsavedRoots};
+use crate::durability::item_mint::{
+    CORPSE_MATERIALIZATION_PURPOSE_KEY, CorpseContainerPlacement, CorpseLootMintRequest,
+    GroundPlacement, ItemMintCause, ItemMintRequest, TypedDefinitionRef,
+};
 use crate::durability::item_mint_audit::Type2Transaction;
 use crate::durability::item_queue::{
     QueuedFuture, QueuedItem, QueuedItemWrite, QueuedWriteContext,
@@ -69,7 +73,7 @@ use oteryn_gameplay_economy::player_trade::TradeFlag;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -1888,6 +1892,195 @@ fn loot_from_memory_has_one_owner_and_a_death_takes_it_postgres() -> TestResult 
             put(&mut memory, item, 1, "ground");
         }
         stage.same(&memory, "after the death").await
+    })
+}
+
+/// One UUIDv7 that this process has not made before.
+fn new_id() -> Option<[u8; 16]> {
+    static MADE: AtomicU32 = AtomicU32::new(1);
+    let mut bytes = id(9);
+    bytes[..4].copy_from_slice(&[0xE1, 0, 0, 0]);
+    bytes[9..13].copy_from_slice(&MADE.fetch_add(1, Ordering::Relaxed).to_be_bytes());
+    Some(bytes)
+}
+
+fn cause_of(actor: u32, purpose: &str, draw: u32) -> TestResult<ItemMintCause> {
+    Ok(ItemMintCause::for_test(
+        WorldId::decode(&id(WORLD)).map_err(debug)?,
+        ChannelId::decode(&id(CHANNEL)).map_err(debug)?,
+        ScopeOwnershipGeneration::new(1).map_err(debug)?,
+        actor,
+        1,
+        typed("LootTable", "fixture:loot.alpha", "loot-r1"),
+        purpose.into(),
+        draw,
+    ))
+}
+
+/// The body of monster `actor`.
+fn body_of(actor: u32) -> TestResult<ItemMintRequest> {
+    Ok(ItemMintRequest {
+        cause: cause_of(actor, CORPSE_MATERIALIZATION_PURPOSE_KEY, 0)?,
+        item: typed("ItemType", "fixture:corpse.rat", "corpse-r1"),
+        quantity: 1,
+        ground: GroundPlacement {
+            spatial_position: vec![0, 0, 0, 9, 0, 0, 0, 9, 0, 0],
+            corpse_ref: id(3).to_vec(),
+            map_revision: "map-1".into(),
+            content_revision: "content-1".into(),
+            native_room_placement_context: id(6).to_vec(),
+        },
+        content_revision: "content-1".into(),
+        ruleset_revision: "ruleset-1".into(),
+        sim_revision: "sim-1".into(),
+    })
+}
+
+impl Stage<'_, '_, '_> {
+    /// `who` kills monster `actor`. Memory has its corpse with two items, and nothing is stored.
+    async fn kill(
+        &self,
+        journal: &ChannelJournal,
+        who: Who,
+        actor: u32,
+    ) -> TestResult<([u8; 16], [[u8; 16]; 2])> {
+        let (fence, body) = (who.fence()?, body_of(actor)?);
+        let (root, node) = (&self.h.root, &self.h.node);
+        let read = root
+            .read_kill_corpse_room(self.authority, node, fence.character_id, &body)
+            .await
+            .map_err(debug)?;
+        let room = read
+            .room
+            .filter(|room| room.fits(UnsavedRoots::default()))
+            .ok_or("no room")?;
+        let mut planned =
+            PlannedKillCorpse::new(body, fence.character_id, room, new_id).map_err(debug)?;
+        let corpse = planned.corpse().item_instance_id;
+        let mut loot = [[0; 16]; 2];
+        for (item, ordinal) in loot.iter_mut().zip(1..) {
+            *item = planned
+                .add(CorpseLootMintRequest {
+                    cause: cause_of(actor, "fixture:purpose.drop", ordinal)?,
+                    item: loot_facts().definition,
+                    quantity: 1,
+                    placement: CorpseContainerPlacement {
+                        corpse_item_instance_id: corpse,
+                        placement_ordinal: ordinal,
+                        fluid_subtype: None,
+                    },
+                    content_revision: "content-1".into(),
+                    ruleset_revision: "ruleset-1".into(),
+                    sim_revision: "sim-1".into(),
+                })
+                .map_err(debug)?;
+        }
+        let entry = planned
+            .into_queued(&fence, SpellLane::for_scope(scope_of(CHANNEL)?))
+            .map_err(debug)?;
+        journal.record_kill_corpse(entry).map_err(debug)?;
+        Ok((corpse, loot))
+    }
+}
+
+/// A kills a monster and loots it before anything is saved. When the server ends then, there never
+/// was a corpse. When A leaves instead, corpse and loot are saved first, each once, although the
+/// answer of a COMMIT is lost. Then the stored corpse is as any other one: B loots what is left.
+#[test]
+fn a_kill_from_memory_is_minted_once_or_never_was_postgres() -> TestResult {
+    run("channel_save_kill", async |stage| {
+        let (h, owner) = (stage.h, Owner::new(&[]));
+        let mut memory = stage.stored().await?;
+
+        let journal = journal_of(CHANNEL, RARELY)?;
+        stage.load_with_limit(&journal, A).await?;
+        let (corpse, [first, _]) = stage.kill(&journal, A, 1_000).await?;
+        assert!(loot_now(&journal, A, (corpse, first), 0)?);
+        stage.same(&memory, "nothing was saved").await?;
+
+        // The next process, and the same monster once more. Each round loses another COMMIT.
+        let mut last = None;
+        for (lost, actor) in [(0, 1_000_u32), (1, 1_001)] {
+            let journal = journal_of(CHANNEL, RARELY)?;
+            for who in [A, B] {
+                stage.load_with_limit(&journal, who).await?;
+            }
+            let (corpse, [first, second]) = stage.kill(&journal, A, actor).await?;
+            let round = u64::from(actor);
+            assert!(loot_now(&journal, A, (corpse, first), round)?);
+            assert!(
+                !loot_now(&journal, B, (corpse, second), round + 100)?,
+                "the time of A is not over"
+            );
+            let left = stage.beside(&journal, &owner, async {
+                let left = journal.leave(A.save()?, soon()).await.map_err(debug)?;
+                left.released(A.save()?);
+                Ok(())
+            });
+            maybe_lost(true, lost, left).await?;
+            h.root.await_ready().await?;
+            put(&mut memory, corpse, 1, "ground");
+            put(&mut memory, first, 1, &A.place());
+            put(&mut memory, second, 1, "corpse");
+            stage.same(&memory, "corpse and loot are saved").await?;
+            let again = h
+                .root
+                .read_kill_corpse_room(
+                    stage.authority,
+                    &h.node,
+                    A.fence()?.character_id,
+                    &body_of(actor)?,
+                )
+                .await
+                .map_err(debug)?;
+            assert!(again.room.is_none(), "this death has its corpse");
+            last = Some((corpse, second));
+        }
+        assert_eq!(
+            owner.count(|report| matches!(report, SaveReport::Dropped { .. })),
+            0
+        );
+
+        let (corpse, second) = last.ok_or("no kill")?;
+        set_materialized_ago(h, corpse, 60_000).await?;
+        let journal = stage.beside_corpse(corpse).await?;
+        assert!(loot_now(&journal, B, (corpse, second), 2_000)?);
+        let saved = stage.beside(&journal, &owner, async {
+            Ok(journal.items_saved(&[B.save()?], &[], soon()).await)
+        });
+        assert!(saved.await?);
+        put(&mut memory, second, 1, &B.place());
+        stage.same(&memory, "after B").await
+    })
+}
+
+/// The corpse of this death is stored already when the one from memory is saved. The second one is
+/// refused with what A took out of it, and A plays on after a new login. B loses nothing.
+#[test]
+fn a_refused_corpse_is_not_minted_and_takes_its_loot_along_postgres() -> TestResult {
+    run("channel_save_kill_refused", async |stage| {
+        let bag = stage.carry(B, 2, BAG, 1).await?;
+        let stone = stage.carry(B, 3, STONE, 1).await?;
+        let (journal, owner) = (journal_of(CHANNEL, RARELY)?, Owner::new(&[]));
+        stage.load_with_limit(&journal, A).await?;
+        stage.load(&journal, B).await?;
+        let (corpse, [first, _]) = stage.kill(&journal, A, 1_000).await?;
+        assert!(loot_now(&journal, A, (corpse, first), 0)?);
+        move_now(&journal, B, &into(stone, bag), 1)?;
+        mint_corpse(stage.h, stage.authority, 1_000, id(A.character)).await?;
+        let memory = stage.stored().await?;
+        let (a, b) = (A.save()?, B.save()?);
+        stage
+            .beside(&journal, &owner, async {
+                assert!(journal.items_saved(&[b], &[], soon()).await);
+                until("the refusal", async || Ok(journal.ending(a).is_some())).await
+            })
+            .await?;
+        assert_eq!(journal.ending(b), None);
+        assert!(journal.corpse(corpse).is_none());
+        assert!(journal.unsaved_corpses().is_empty());
+        stage.same_tree(&journal, B, "B plays on").await?;
+        stage.same(&memory, "one corpse, and no loot").await
     })
 }
 
