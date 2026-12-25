@@ -233,6 +233,61 @@ fn live_health(client: &DevClientSession, creature: EntityRef) -> Option<u8> {
     }
 }
 
+/// The damage the shown value texts of this event took from the player, whoever dealt it.
+fn shown_damage(own: EntityRef, event: &SessionEvent) -> u64 {
+    let SessionEvent::Presentation(delta) = event else {
+        return 0;
+    };
+    delta
+        .value
+        .iter()
+        .filter_map(|shown| match shown.kind {
+            PresentationEventKind::ValueText {
+                target,
+                attacker: Some(_),
+                primary,
+                ..
+            } if target == own => Some(primary.value),
+            _ => None,
+        })
+        .sum()
+}
+
+/// The server sends a hit's value text and its vitals in separate deltas, in either order. Serve
+/// the session until neither came for `HIT_SETTLES`, so that health and shown hits agree about
+/// which hits are in. Returns the damage shown meanwhile.
+async fn settle_hits(
+    client: &mut DevClientSession,
+    own: EntityRef,
+    armor_block: &mut ArmorObservation,
+) -> TestResult<u64> {
+    const HIT_SETTLES: Duration = Duration::from_millis(1500);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let mut health = client.actor_vitals().map(|vitals| vitals.health);
+    let mut last = tokio::time::Instant::now();
+    let mut taken = 0_u64;
+    loop {
+        for event in client.take_events() {
+            armor_block.observe(&event);
+            let shown = shown_damage(own, &event);
+            if shown > 0 {
+                taken = taken.saturating_add(shown);
+                last = tokio::time::Instant::now();
+            }
+        }
+        let current = client.actor_vitals().map(|vitals| vitals.health);
+        if current < health {
+            last = tokio::time::Instant::now();
+        }
+        health = current;
+        // Without a quiet moment the caller compares what it has, as strictly as ever.
+        if last.elapsed() >= HIT_SETTLES || tokio::time::Instant::now() >= deadline {
+            return Ok(taken);
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    }
+}
+
 /// `None`: the creature died before the mode was proven, so the player needs another one.
 /// The first value is the damage the creature dealt; zero when the armor blocked every bite.
 async fn mode_attack(
@@ -241,13 +296,25 @@ async fn mode_attack(
     modes: FightModes,
 ) -> TestResult<Option<(u32, bool)>> {
     let mut creature = target(client)?;
+    let own = own(client)?;
+    client.take_events();
+    // Only a settled health is a starting value: a hit before it is in neither count.
+    settle_hits(client, own, &mut ArmorObservation::new(creature, own)).await?;
+    if target_died(client, creature) {
+        return Ok(None);
+    }
+    let starting_hp = client.actor_vitals().ok_or("step=armor observed=no-vitals")?.health;
+    let counted_from = tokio::time::Instant::now();
+    let mut taken = 0_u64;
     let EntityDetail::Actor { health_percent: mut before, .. } = client.world_entities()
         .and_then(|entities| entities.get(&creature)).ok_or("step=mode observed=target-vanished")?.detail
     else { return Err("step=mode observed=target-without-health".into()); };
-    client.take_events();
     let reply = client.session_mut().set_fight_modes(&modes).await?;
     // The state delta can follow its reply in a later frame.
-    let changed = character_prep::await_state(client, "fight modes", |client, _| {
+    let changed = character_prep::await_state(client, "fight modes", |client, events| {
+        for event in &events {
+            taken = taken.saturating_add(shown_damage(own, event));
+        }
         client.session_mut().combat_state().is_some_and(|state| state.modes == modes).then_some(())
     }).await;
     if reply.disposition != AttackIntentDisposition::Ok || changed.is_err() {
@@ -259,13 +326,10 @@ async fn mode_attack(
                 .map(|entry| (entry.item.item_definition_ref.get(), entry.item.count.get()))
         })
     });
-    let own = own(client)?;
-    let starting_hp = client.actor_vitals().ok_or("step=armor observed=no-vitals")?.health;
     let window = tokio::time::Instant::now();
     let deadline = window + Duration::from_secs(35);
     let mut target_damage = false;
     let mut attributed: Option<u64> = None;
-    let mut taken = 0_u64;
     let mut attacking = None;
     let mut targeted = false;
     let mut armor_block = ArmorObservation::new(creature, own);
@@ -294,6 +358,8 @@ async fn mode_attack(
         let mut engaged = None;
         for event in client.take_events() {
             armor_block.observe(&event);
+            // The vitals delta covers every hit taken in this window, whoever dealt it.
+            taken = taken.saturating_add(shown_damage(own, &event));
             if attacking.is_none() && engaged.is_none() {
                 engaged = other_biter(client, creature, own, &event);
             }
@@ -304,12 +370,8 @@ async fn mode_attack(
             if let SessionEvent::Presentation(delta) = event {
                 for shown in delta.value {
                     if let PresentationEventKind::ValueText { target, attacker: Some(attacker), primary, .. } = shown.kind
-                        && target == own && primary.value > 0 {
-                        // The vitals delta covers every hit taken in this window, whoever dealt it.
-                        taken = taken.saturating_add(primary.value);
-                        if attacker == creature {
-                            attributed = Some(attributed.map_or(primary.value, |sum| sum.saturating_add(primary.value)));
-                        }
+                        && target == own && attacker == creature && primary.value > 0 {
+                        attributed = Some(attributed.map_or(primary.value, |sum| sum.saturating_add(primary.value)));
                     }
                 }
             }
@@ -341,20 +403,34 @@ async fn mode_attack(
             return Err(format!("step=damage observed=target:{target_damage}/incoming:{attributed:?}/blocked:{} attack-sent:{}/targeted:{targeted} {} left_hand_ref_and_count={:?} right_hand_ref_and_count={:?} need=both-damage-deltas", armor_block.seen, attacking.is_some(), surroundings(client, creature), swing_hands[0], swing_hands[1]).into());
         }
     }
-    let ending_hp = client.actor_vitals().ok_or("step=armor observed=post-vitals-absent")?.health;
     let shown = u32::try_from(attributed.unwrap_or(0))?;
     // Natural regeneration heals without a shown event. The server completes one health tick per
     // `FED_HEALTH_PERIOD_MS` at the fastest (gameplay progression `credit_second`), and one tick
     // gives a character of this size at most one point (`credit_pool`). A window of that many
     // periods holds one tick more than its whole periods. Nothing else may differ.
-    let elapsed_ms = window.elapsed().as_millis();
-    let regenerated = u32::try_from(
-        elapsed_ms / u128::from(oteryn_gameplay_progression::regeneration::FED_HEALTH_PERIOD_MS),
-    )? + 1;
-    let expected_hp = starting_hp.checked_sub(u32::try_from(taken)?);
-    if !expected_hp.is_some_and(|low| (low..=low.saturating_add(regenerated)).contains(&ending_hp))
-    {
-        return Err(format!("step=armor observed=hp-{starting_hp}->{ending_hp}/shown-{taken}/elapsed-ms-{elapsed_ms} need=matching-observed-delta-plus-at-most-{regenerated}-regenerated").into());
+    // One half of the last hit can still be on its way, so a difference is judged once settled.
+    let mut settled = false;
+    loop {
+        let ending_hp = client
+            .actor_vitals()
+            .ok_or("step=armor observed=post-vitals-absent")?
+            .health;
+        let elapsed_ms = counted_from.elapsed().as_millis();
+        let regenerated = u32::try_from(
+            elapsed_ms
+                / u128::from(oteryn_gameplay_progression::regeneration::FED_HEALTH_PERIOD_MS),
+        )? + 1;
+        let expected_hp = starting_hp.checked_sub(u32::try_from(taken)?);
+        if expected_hp
+            .is_some_and(|low| (low..=low.saturating_add(regenerated)).contains(&ending_hp))
+        {
+            break;
+        }
+        if settled {
+            return Err(format!("step=armor observed=hp-{starting_hp}->{ending_hp}/shown-{taken}/elapsed-ms-{elapsed_ms} need=matching-observed-delta-plus-at-most-{regenerated}-regenerated").into());
+        }
+        taken = taken.saturating_add(settle_hits(client, own, &mut armor_block).await?);
+        settled = true;
     }
     if let Err(error) = chase_or_stand(client, world, creature, modes.chase, &mut armor_block).await
     {
