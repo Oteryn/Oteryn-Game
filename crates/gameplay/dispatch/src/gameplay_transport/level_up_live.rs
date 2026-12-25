@@ -1,8 +1,8 @@
 //! LEVELUP-LIVE-1: install a committed level increase into the live actor.
 //!
 //! The kill settlement marks each Character whose XP award crossed a level boundary. The
-//! actor's own vitals cadence then reads the committed cast facts and raises the live maxima,
-//! current pools and base speed (Canary `Player::addExperience`). Without it the actor keeps
+//! actor's own vitals cadence then reads the committed cast facts, raises the live maxima and
+//! base speed and fills health and mana (Crystal `Player::addExperience`). Without it the actor keeps
 //! the admission maxima until it is admitted again.
 use std::collections::BTreeSet;
 use std::sync::Mutex;
