@@ -29,10 +29,12 @@ mod dispenser;
 mod ground;
 #[path = "consume_transform_planting.rs"]
 mod planting;
+mod encounter_item;
 mod mimar;
 mod talisman;
 mod world_contribution;
 pub use world_contribution::WorldContributionContext;
+pub use encounter_item::RECIPE as ENCOUNTER_ITEM_RECIPE;
 pub use ground::{DispenserActionContext, GroundActionContext, GroundActionSource};
 #[path = "consume_transform_house.rs"]
 mod house;
@@ -133,6 +135,8 @@ enum ActionContext<'a> {
     CrystalPackage,
     SecretAgentJam,
     MimarCannon(oteryn_protocol_oteryn::world_spatial_entities::EntityRef),
+    /// The Item definition that a running encounter accepted for its target.
+    EncounterItem(&'a str),
     CakeBaker(&'a CakeBakerContext),
     CarriedDemand(&'a oteryn_gameplay_quests::quest::carried_demand::SeasonalItem, carried_demand::DemandAction),
     WorldContribution(&'a WorldContributionContext),
@@ -246,6 +250,32 @@ impl DurabilityRoot {
             false,
             None,
             ActionContext::MimarCannon(cannon),
+            None,
+        )
+        .await
+    }
+
+    /// Take one of the carried `item` that a running encounter accepted. The intent names the
+    /// target, so a replay with the same intent reads the same receipt.
+    pub async fn use_encounter_item<C: ItemLoopContent>(
+        &self,
+        fences: ConsumeTransformFences<'_, '_, '_>,
+        request: ConsumeTransformRequest,
+        item: &str,
+        native: &NativeGameplayState,
+        content: &C,
+    ) -> Result<Option<ConsumeTransformResult>, DurabilityError> {
+        self.consume_transform_inner(
+            fences.permit,
+            fences.recovery,
+            fences.node,
+            fences.item,
+            request,
+            native,
+            content,
+            false,
+            None,
+            ActionContext::EncounterItem(item),
             None,
         )
         .await
@@ -475,12 +505,15 @@ impl DurabilityRoot {
                     ActionContext::MimarCannon(cannon) => recipe == mimar::RECIPE
                         && effects.get("cannon") == Some(&json!(cannon.identity))
                         && effects.get("generation").and_then(Value::as_u64) == Some(cannon.generation),
+                    ActionContext::EncounterItem(item) => recipe == encounter_item::RECIPE
+                        && effects.get("item").and_then(Value::as_str) == Some(item),
                     ActionContext::WorldContribution(caller) => recipe == world_contribution::RECIPE
                         && effects.get("npc_key").and_then(Value::as_str) == Some(caller.npc_key.as_str())
                         && effects.get("reset_epoch").and_then(Value::as_str) == Some(caller.expected_epoch.to_string().as_str()),
                     _ => recipe != cake::RECIPE
                         && recipe != carried_demand::RECIPE
                         && recipe != mimar::RECIPE
+                        && recipe != encounter_item::RECIPE
                         && recipe != world_contribution::RECIPE,
                 };
                 let result = if caller_matches && intent == request.intent && character == fence.character_id.as_bytes() {
@@ -595,6 +628,11 @@ async fn write<C: ItemLoopContent>(
     }
     let targeted_plan = if let ActionContext::MimarCannon(cannon) = ground {
         let Some(plan) = mimar::prepare(tx, request, &definition, cannon).await? else {
+            return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible));
+        };
+        Some(plan)
+    } else if let ActionContext::EncounterItem(item) = ground {
+        let Some(plan) = encounter_item::prepare(request, &definition, item) else {
             return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible));
         };
         Some(plan)

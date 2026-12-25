@@ -208,6 +208,58 @@ fn every_rule_part_refuses_its_wrong_value() {
             only(json!({"health": {"creature": boss, "min": 3, "max": 2}})),
         ),
         (
+            when(json!({"used_on": {"creature": boss, "tools": [
+                {"item": "oteryn:item.tibia.i31203", "vocation": "knight"}],
+                "wrong_vocation": "x"}})),
+            when(json!({"used_on": {"creature": boss, "tools": [
+                {"item": "oteryn:item.tibia.i31203", "vocation": "knight"}]}})),
+        ),
+        (
+            when(json!({"used_on": {"creature": boss, "tools": [
+                {"item": "oteryn:item.tibia.i31203"}],
+                "refusals": [{"when": {"alive": {"creature": boss}}, "text": "x"}]}})),
+            when(json!({"used_on": {"creature": boss, "tools": []}})),
+        ),
+        (
+            only(
+                json!({"group": {"creatures": [boss], "min": 0, "max": 2, "within": [low, high]}}),
+            ),
+            only(json!({"group": {"creatures": [boss, boss], "min": 0, "max": 2}})),
+        ),
+        (
+            only(json!({"visitor": {"min": low, "max": high}})),
+            only(json!({"counter": {"counter": "never counted", "min": 0, "max": 2}})),
+        ),
+        (
+            act(json!({"count": {"counter": "shield", "by": -1}})),
+            act(json!({"count": {"counter": "shield", "by": 0}})),
+        ),
+        (
+            act(
+                json!({"spawn_for_players": {"by_vocation": {"knight": boss},
+                "at": {"creature": boss}, "counter": "shield"}}),
+            ),
+            act(
+                json!({"spawn_for_players": {"by_vocation": {"elite knight": boss},
+                "at": {"creature": boss}, "counter": "shield"}}),
+            ),
+        ),
+        (
+            act(
+                json!({"mend": {"healer": boss, "targets": [boss], "tiles": 1,
+                "amount": [1, 2]}}),
+            ),
+            act(json!({"mend": {"healer": boss, "targets": [], "tiles": 1, "amount": [1, 2]}})),
+        ),
+        (
+            act(json!({"reflect": {"creature": boss, "percent": 100}})),
+            act(json!({"reflect": {"creature": boss, "percent": 101}})),
+        ),
+        (
+            act(json!({"mark": {"mark": "fed", "for_ms": 0}})),
+            when(json!({"faded": {"mark": "never set"}})),
+        ),
+        (
             only(json!({"on": {"creature": boss, "item": 9192}})),
             only(json!({"on": {"creature": boss, "item": 0}})),
         ),
@@ -234,6 +286,69 @@ fn every_rule_part_refuses_its_wrong_value() {
             act(json!({"carry": {"moves": [{"min": low, "max": high, "to": low, "item": 0}]}})),
         ),
         (
+            when(json!({"used_at": {"positions": [low], "object": 27510,
+                "item": "oteryn:item.tibia.i27509", "keep": "always"}})),
+            when(json!({"used_at": {"positions": [low], "object": 27510, "item": "27509"}})),
+        ),
+        (
+            when(json!({"used_at": {"positions": [low], "object": 27510,
+                "item": "oteryn:item.tibia.i27509", "keep": {"while": {"alive": {"creature": boss}}},
+                "refusals": [{"when": {"alive": {"creature": boss}}, "text": "x"}]}})),
+            when(json!({"used_at": {"positions": [low], "object": 27510,
+                "item": "oteryn:item.tibia.i27509",
+                "keep": {"while": {"counter": {"counter": "never counted", "min": 0, "max": 1}}}}})),
+        ),
+        (
+            only(json!({"beside": {"creature": boss, "tiles": 2}})),
+            only(json!({"beside": {"creature": boss, "tiles": 16}})),
+        ),
+        (
+            act(json!({"effect": {"at": {"whole": {"min": low, "max": high}}, "effect": 12}})),
+            act(json!({"effect": {"at": {"whole": {"min": high, "max": low}}, "effect": 12}})),
+        ),
+        (
+            act(json!({"roll": {"counter": "row", "sides": 5}})),
+            act(json!({"roll": {"counter": "row", "sides": 1}})),
+        ),
+        (
+            act(json!({"limit": {"ms": 1_800_000}})),
+            act(json!({"limit": {"ms": 999}})),
+        ),
+        (
+            act(json!({"cry": {"at": {"creature": boss}, "text": "BOOOOM!", "yell": true}})),
+            act(json!({"cry": {"at": {"creature": boss}, "text": ""}})),
+        ),
+        (
+            act(json!({"dismiss": {"text": "x"}})),
+            act(json!({"dismiss": {"text": ""}})),
+        ),
+        (
+            act(json!({"drop": {"at": {"spots": [low]}, "item": 20121, "for_ms": 10_000}})),
+            act(json!({"drop": {"at": {"spots": [low]}, "item": 20121, "for_ms": 0}})),
+        ),
+        (
+            act(
+                json!({"turn": {"at": {"spots": [low]}, "from": 388, "to": 0,
+                "for_ms": [1_000, 8_000]}}),
+            ),
+            act(
+                json!({"turn": {"at": {"spots": [low]}, "from": 388, "to": 1949,
+                "for_ms": [8_000, 1_000]}}),
+            ),
+        ),
+        (
+            act(json!({"tell": {"text": "x", "within": [low, high]}})),
+            act(json!({"tell": {"text": "x", "within": [high, low]}})),
+        ),
+        (
+            act(json!({"remove": {"creature": boss, "pick": 1}})),
+            act(json!({"remove": {"creature": boss, "here": true}})),
+        ),
+        (
+            act(json!({"swap": {"at": [low], "from": 0, "to": 16169}})),
+            act(json!({"swap": {"at": [low], "from": 0, "to": 0}})),
+        ),
+        (
             act(json!({"relocate": {"creature": boss, "to": low}})),
             act(json!({"match": {"creature": boss, "other": boss}})),
         ),
@@ -250,7 +365,9 @@ fn the_fights_of_each_group_load() -> Result<(), Box<dyn std::error::Error>> {
         callbacks: Vec<Callback>,
     }
     // A plain room with levers inside, the weekday room, a staged fight, a linked fight in
-    // four rooms, two brothers, a boss whose death charges the cooldown and an open room.
+    // four rooms, two brothers, a boss whose death charges the cooldown, two fights that
+    // items on a creature drive, the six warzones, Ferumbras, the crystals of the emperor,
+    // the plants of the Keeper, a fight that wounds begin and an open room without a door.
     let file: File = serde_json::from_str(include_str!("boss_room_fights.json"))?;
     super::super::validate_callbacks(&file.callbacks)?;
     let rooms: Vec<_> = file
@@ -275,9 +392,107 @@ fn the_fights_of_each_group_load() -> Result<(), Box<dyn std::error::Error>> {
             (3_600, 604_800, false, 3),
             (1_200, 72_000, false, 0),
             (1_800, 158_400, true, 0),
+            (1_200, 72_000, false, 0),
+            (3_600, 72_000, false, 2),
+            (1_800, 72_000, false, 1),
+            (1_800, 72_000, false, 1),
+            (3_600, 72_000, false, 1),
+            (86_400, 36_000, false, 1),
+            (86_400, 36_000, false, 1),
+            (86_400, 36_000, false, 1),
+            (1_200, 1_728_000, false, 0),
+            (86_400, 0, false, 0),
+            (86_400, 0, false, 0),
+            (86_400, 0, false, 0),
+            (86_400, 0, false, 0),
+            (86_400, 0, false, 0),
+            (60, 0, false, 1),
             (300, 0, false, 0),
         ]
     );
+    // Each part of a warzone has to fit the others.
+    let row = |name: &str| {
+        file.callbacks
+            .iter()
+            .find(|row| row.key.ends_with(name))
+            .map(serde_json::to_value)
+            .ok_or_else(|| name.to_owned())
+    };
+    let low = at(33638, 32291);
+    for (name, field, wrong) in [
+        ("warzone-gnomevil", "doors", json!([])),
+        ("warzone-gnomevil", "cooldown_s", json!(0)),
+        ("warzone-gnomevil", "busy", json!("")),
+        ("warzone-gnomevil", "farewell", json!("")),
+        ("warzone-gnomevil", "limit_ms", json!(24 * 3_600_000 + 1)),
+        ("warzone-gnomevil", "kill_cooldown_s", json!(60)),
+        ("warzone-gnomevil", "annexes", json!([])),
+        (
+            "warzone-gnomevil",
+            "exit",
+            json!({"x": 33110, "y": 31950, "floor": -11}),
+        ),
+        (
+            "warzone-gnomevil",
+            "begins",
+            json!({"death": {
+            "creature": "oteryn:creature.gnomevil",
+            "min": {"x": 33097, "y": 31976, "floor": -11},
+            "max": {"x": 33097, "y": 31979, "floor": -11}}}),
+        ),
+        ("warzone-gnomevil", "begins", json!("tool")),
+        ("emperor-fury", "cooldown_s", json!(60)),
+        (
+            "ugly-monster",
+            "begins",
+            json!({"harm": {"creatures": [], "odds": 5}}),
+        ),
+        (
+            "ugly-monster",
+            "begins",
+            json!({"harm": {"creatures": ["oteryn:creature.gaffir"], "odds": 0}}),
+        ),
+        // Only a wound gives the start rules their tile.
+        ("ugly-monster", "begins", json!("use")),
+        (
+            "warzone-abyssador",
+            "begins",
+            json!({"step": {"at": low, "item": 16173}}),
+        ),
+        ("count-vlarkorth", "begins", json!("tool")),
+        ("count-vlarkorth", "kill_cooldown_s", json!(0)),
+    ] {
+        let mut row = row(name)??;
+        row["effects"]["encounter"]["phase"]["boss_room"][field] = wrong;
+        let row: Callback = serde_json::from_value(row)?;
+        assert!(
+            super::super::validate_callbacks(&[row]).is_err(),
+            "{name} {field}"
+        );
+    }
+    let mut paid = row("count-vlarkorth")??;
+    paid["effects"]["encounter"]["phase"]["boss_room"]["kill_cooldown_s"] = json!(60);
+    super::super::validate_callbacks(&[serde_json::from_value(paid)?])?;
+    // A door stands before the boss room and leads into it.
+    for (field, to) in [
+        ("at", json!({"x": 33110, "y": 31950, "floor": -11})),
+        ("to", json!({"x": 33099, "y": 31977, "floor": -11})),
+        ("back", json!({"x": 33110, "y": 31950, "floor": -11})),
+        ("item", json!(0)),
+        ("waiting", json!("")),
+        (
+            "refusals",
+            json!([{"when": {"marked": {"mark": "never set", "on": true}}, "text": "x"}]),
+        ),
+    ] {
+        let mut row = row("warzone-gnomevil")??;
+        row["effects"]["encounter"]["phase"]["boss_room"]["doors"][0][field] = to;
+        let row: Callback = serde_json::from_value(row)?;
+        assert!(
+            super::super::validate_callbacks(&[row]).is_err(),
+            "door {field}"
+        );
+    }
     // Nobody is brought into an open room, so an entry, a price or a guardian refuses it.
     let azerus = file.callbacks.last().ok_or("azerus")?;
     for (field, wrong) in [
