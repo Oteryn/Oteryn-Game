@@ -96,6 +96,23 @@ impl ChannelActorCarrier {
         &self,
         context: Option<PreProductionPositionContext>,
     ) -> Vec<VisibleRuntimeCorpse> {
+        self.bound_corpses_where(context, |_| true)
+    }
+
+    /// The corpses whose place `shown` accepts. The others are neither copied nor searched for.
+    fn bound_corpses_where(
+        &self,
+        context: Option<PreProductionPositionContext>,
+        shown: impl Fn(MovementLocalPosition) -> bool,
+    ) -> Vec<VisibleRuntimeCorpse> {
+        let bindings = self
+            .corpse_item_bindings
+            .iter()
+            .filter_map(|binding| Some((binding, binding.ground_position.filter(|at| shown(*at))?)))
+            .collect::<Vec<_>>();
+        if bindings.is_empty() {
+            return Vec::new();
+        }
         self.corpse_projections
             .iter()
             .filter(|projection| {
@@ -103,13 +120,12 @@ impl ChannelActorCarrier {
             })
             .filter_map(|projection| {
                 let actor = projection.occurrence.actor;
-                let binding = self
-                    .corpse_item_bindings
+                let (binding, position) = bindings
                     .iter()
-                    .find(|binding| binding.actor == actor)?;
+                    .find(|(binding, _)| binding.actor == actor)?;
                 Some(VisibleRuntimeCorpse {
                     identity: actor.corpse_identity(),
-                    position: binding.ground_position?,
+                    position: *position,
                     revision: binding.revision,
                     item: binding.item.clone(),
                 })
@@ -331,6 +347,20 @@ impl ChannelRuntimeV1 {
     pub fn visible_corpses(&self) -> Vec<VisibleRuntimeCorpse> {
         self.carrier
             .bound_corpses(Some(self.pinned_position_context()))
+    }
+
+    /// The part of [`Self::visible_corpses`] at most `reach` columns and rows from `centre`, on
+    /// every floor, in the same order.
+    pub fn visible_corpses_near(
+        &self,
+        centre: MovementLocalPosition,
+        reach: u16,
+    ) -> Vec<VisibleRuntimeCorpse> {
+        let reach = u32::from(reach);
+        self.carrier
+            .bound_corpses_where(Some(self.pinned_position_context()), |at| {
+                at.x.abs_diff(centre.x) <= reach && at.y.abs_diff(centre.y) <= reach
+            })
     }
 
     /// Include carried bindings so an interrupted drop can be reconciled.

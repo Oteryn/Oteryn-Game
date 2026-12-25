@@ -158,14 +158,33 @@ pub(super) fn visible_corpses(
     runtime: &ChannelRuntimeV1,
     generation: Option<&ActiveGeneration>,
 ) -> Vec<ChannelEntity> {
+    corpse_entities(runtime, generation, ChannelRuntimeV1::visible_corpses)
+}
+
+/// The part of [`visible_corpses`] at most `reach` columns and rows from `centre`.
+pub(super) fn visible_corpses_near(
+    runtime: &ChannelRuntimeV1,
+    generation: Option<&ActiveGeneration>,
+    centre: crate::foundation::MovementLocalPosition,
+    reach: u16,
+) -> Vec<ChannelEntity> {
+    corpse_entities(runtime, generation, |runtime| {
+        runtime.visible_corpses_near(centre, reach)
+    })
+}
+
+fn corpse_entities(
+    runtime: &ChannelRuntimeV1,
+    generation: Option<&ActiveGeneration>,
+    corpses: impl FnOnce(&ChannelRuntimeV1) -> Vec<VisibleRuntimeCorpse>,
+) -> Vec<ChannelEntity> {
     if !ITEM_VIEW_OFFERED {
         return Vec::new();
     }
     let Some(index) = pinned_index(runtime, generation) else {
         return Vec::new();
     };
-    runtime
-        .visible_corpses()
+    corpses(runtime)
         .into_iter()
         .filter_map(|corpse| {
             let item_definition_ref = index.definition_ref(

@@ -795,6 +795,41 @@ impl ChannelRuntimeV1 {
     pub fn positioned_melee_player_census(&self) -> Result<Vec<PositionedPlayer>, CarrierError> {
         self.player_census(true)
     }
+    /// The players of [`Self::positioned_melee_player_census`] at most `reach` columns and rows
+    /// from `centre`, on every floor, in the same order; without `include_control_lost` those of
+    /// [`Self::positioned_player_census`]. What it costs follows the players there.
+    pub fn positioned_players_near(
+        &self,
+        centre: MovementLocalPosition,
+        reach: u16,
+        include_control_lost: bool,
+    ) -> Result<Vec<PositionedPlayer>, CarrierError> {
+        let centre = LocalPosition {
+            x: centre.x,
+            y: centre.y,
+            floor: centre.floor,
+        };
+        let slots = &self.carrier.slots;
+        let players = slots
+            .indexes_near(self.pinned_position_context(), centre, reach)
+            .filter(|index| matches!(slots.get(*index), Some(Slot::Occupied { .. })));
+        Ok(self
+            .census_of(players, include_control_lost)?
+            .into_iter()
+            .filter_map(|(actor, position, session)| Some((actor, position, session?)))
+            .collect())
+    }
+    /// The session `actor` has in [`Self::positioned_melee_player_census`]. Reads one slot.
+    pub fn positioned_player_session(&self, actor: ExactActorRef) -> Option<GameSessionId> {
+        let index = usize::try_from(actor.actor_local_id())
+            .ok()?
+            .checked_sub(1)?;
+        self.census_of(std::iter::once(index), true)
+            .ok()?
+            .into_iter()
+            .find(|(found, ..)| *found == actor)?
+            .2
+    }
     fn player_census(
         &self,
         include_control_lost: bool,

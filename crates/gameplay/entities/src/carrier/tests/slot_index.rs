@@ -198,6 +198,36 @@ fn slot_census_agrees(
             .map(|row| (row.0, row.1))
             .collect::<Vec<_>>()
     );
+    // Actors just outside may be named by the index; no player there is missing or doubled.
+    for include_control_lost in [true, false] {
+        let everyone = if include_control_lost {
+            runtime.positioned_melee_player_census()
+        } else {
+            runtime.positioned_player_census()
+        }
+        .expect("player census");
+        let mut players = runtime
+            .positioned_players_near(centre, reach, include_control_lost)
+            .expect("near players");
+        assert!(players.iter().all(|row| everyone.contains(row)));
+        players.retain(|row| near(row.1.position()));
+        assert_eq!(
+            players,
+            everyone
+                .iter()
+                .copied()
+                .filter(|row| near(row.1.position()))
+                .collect::<Vec<_>>()
+        );
+        if include_control_lost {
+            for (actor, _, session) in &everyone {
+                assert_eq!(runtime.positioned_player_session(*actor), Some(*session));
+            }
+        }
+    }
+    for (actor, _, session) in &all {
+        assert_eq!(runtime.positioned_player_session(*actor), *session);
+    }
     assert_eq!(
         runtime.any_positioned_live_creature(),
         all.iter().any(|row| row.2.is_none())
