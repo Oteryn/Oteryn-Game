@@ -94,7 +94,8 @@ async fn contended_refresh(h: &Harness) -> TestResult {
     .await?;
     super::maintain_ready(owner.root).await?;
 
-    let held = super::house_transfer_fixtures::hold_holder(&h.root, Duration::from_secs(2))?;
+    // Longer than one kill turn, and well inside the two seconds one pass may run.
+    let held = super::house_transfer_fixtures::hold_holder(&h.root, Duration::from_millis(1_500))?;
     Box::pin(owner.refresh_kill_rewards(session)).await;
     assert!(
         !held.is_finished(),

@@ -107,6 +107,14 @@ async fn join_house(h: &Harness) -> TestResult {
         .map_err(|_| "House handoff outcome")?
         .0
         .ok_or("House handoff")?;
+    h.root.await_ready().await.map_err(debug)?;
+    assert!(
+        owner
+            .observe_achievement_notice_facts(inside)
+            .await
+            .is_some(),
+        "a login into the House sends the achievement notices"
+    );
 
     let mut joining = inside;
     joining.continuity.selected_capabilities = SelectedCapabilities::select(

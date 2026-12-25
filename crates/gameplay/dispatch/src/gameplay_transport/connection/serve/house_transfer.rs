@@ -335,6 +335,19 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         )
         .await
         .map_err(|()| command::house_disconnected("house_transfer.join.quick_loot", "none"))?;
+        // The first join of this socket is a login into the House: nothing was sent before it.
+        let login = server_messages.is_none();
+        let mut combat_sent = None;
+        if login {
+            stage = "login";
+            combat_sent = Box::pin(house_login::complete(
+                authority,
+                actor,
+                &mut staged,
+                &mut item_domains,
+            ))
+            .await?;
+        }
         drop(place);
         stage = "snapshot";
         let mut domains = vec![DomainSnapshot {
@@ -358,7 +371,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             payload: &domain.payload,
         }));
         services.appearance_domain(&mut domains);
-        let snapshot = encode_single_chunk_snapshot(
+        if login {
+            domains.extend(server_save_countdown_transport::snapshot(&staged));
+            domains.extend(tutorial_notices_transport::snapshot(&staged));
+        }
+        // A login carries every selected domain, which can need more than one chunk.
+        let snapshot = encode_snapshot(
             staged.continuity.connection_generation,
             sequence,
             sequence,
@@ -382,6 +400,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 command::house_disconnected("house_transfer.join.write_snapshot", "none")
             })?;
         staged.continuity.server_sequence = sequence;
+        if let Some((revision, state)) = combat_sent {
+            staged.continuity.combat.snapshot_sent(revision, state);
+        }
         let motd_was_sent = staged.continuity.server_motd_sent;
         zones_nologout_transport::delivered(&mut staged);
         let npc_active = item_domains
@@ -1650,6 +1671,10 @@ async fn refresh_staff_if_due(
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "house_transfer_authority_tests.rs"]
 mod authority_tests;
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[path = "house_login_tests.rs"]
+mod login_tests;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "house_transfer_raid_tests.rs"]

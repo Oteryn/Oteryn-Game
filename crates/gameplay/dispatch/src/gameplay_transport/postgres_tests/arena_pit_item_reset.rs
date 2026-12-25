@@ -418,14 +418,36 @@ fn scenario(case: ResetCase, test: &'static str) -> TestResult {
         }
         if let Some(tree) = tree {
             let reply = owner.arena_match_wire(admitted, entry, &payload).await;
-            let retired: (i16, i64, i64, i64) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            let retired_query = format!(
                 "SELECT i.lifecycle,
                  (SELECT count(*) FROM game_item_decay_retire_receipts WHERE ground_root_item_instance_id=i.item_instance_id AND cause_kind='ARENA_RESET'),
                  (SELECT count(*) FROM {entry_table} WHERE parent_item_instance_id=i.item_instance_id),
                  (SELECT count(*) FROM game_item_audit_outbox o JOIN game_item_decay_retire_receipts r USING(event_id)
                     WHERE r.ground_root_item_instance_id=i.item_instance_id)
                  FROM game_item_instances i WHERE i.item_instance_id=$1::uuid"
-            ))).bind(&tree).fetch_one(&h.pool).await?;
+            );
+            let mut retired: (i16, i64, i64, i64) =
+                sqlx::query_as(sqlx::AssertSqlSafe(retired_query.as_str()))
+                    .bind(&tree)
+                    .fetch_one(&h.pool)
+                    .await?;
+            // The largest tree can reach the two-second limit of one pass on a slow machine.
+            // The database then keeps all of it, and native polling repeats the reset.
+            for _ in 0..5 {
+                if retired.0 != 1 {
+                    break;
+                }
+                assert!(
+                    retired.1 == 0 && retired.2 > 0 && retired.3 == 0,
+                    "a reset that did not commit leaves the whole tree: {retired:?}"
+                );
+                h.root.maintain_ready_once().await.map_err(debug)?;
+                owner.drain_monster_melee().await;
+                retired = sqlx::query_as(sqlx::AssertSqlSafe(retired_query.as_str()))
+                    .bind(&tree)
+                    .fetch_one(&h.pool)
+                    .await?;
+            }
             assert_eq!(
                 retired,
                 (2, child_count + 1, 0, child_count + 1),
