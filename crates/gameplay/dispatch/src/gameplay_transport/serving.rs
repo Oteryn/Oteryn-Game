@@ -186,6 +186,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 fn report_channel_limits(players: ChannelPlayerLimit, limits: ListenerLimits) {
     use oteryn_error_codes::{FieldValue, Level, Line};
     let count = |value: usize| FieldValue::U64(u64::try_from(value).unwrap_or(u64::MAX));
+    let planning = monster_plan::planning_in_force();
     oteryn_error_codes::emit(
         "oteryn-game-server",
         &Line::new(Level::Info, "gameplay_transport", "channel_limits")
@@ -201,7 +202,9 @@ fn report_channel_limits(players: ChannelPlayerLimit, limits: ListenerLimits) {
                 "open_connections",
                 count(ListenerLimits::open_for(limits.connections)),
             )
-            .field("handshake_units", count(limits.handshake_units)),
+            .field("handshake_units", count(limits.handshake_units))
+            .field("monster_batch", count(planning.batch))
+            .field("monster_tasks", count(planning.tasks)),
     );
 }
 

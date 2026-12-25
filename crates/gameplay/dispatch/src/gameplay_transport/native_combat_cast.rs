@@ -59,6 +59,7 @@ use oteryn_gameplay_durability::durability::native_world_items::SpellGroundTarge
 use oteryn_gameplay_durability::durability::native_world_read::{
     CombatTileFacts, PreparedProjectileMap,
 };
+use oteryn_gameplay_entities::runtime_actor_carrier::PositionedActorsNear;
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent, SpellTarget};
 use oteryn_protocol_oteryn::actor_spell_item_v2::ItemSpellCastIntent;
 use oteryn_protocol_oteryn::actor_spell_v2::{
@@ -227,6 +228,79 @@ mod wheel_consumer_tests {
 /// Candidate work budget: exceeding it refuses the whole cast, never clips its area/chain.
 const MAX_WORLD_TILES: usize = 4096;
 const MAX_SIGHT_DISTANCE: u32 = 64;
+/// How far around the caster a cast looks for actors. Its targets stand within
+/// [`MAX_SIGHT_DISTANCE`], a chain or a Carnage kill reaches a few tiles past the last of them,
+/// and nothing farther has a say in the cast.
+const CAST_ROSTER_REACH: u16 = 96;
+
+/// The players and creatures a cast of `caster` can have to do with.
+pub(super) fn cast_roster(
+    runtime: &ChannelRuntimeV1,
+    caster: ExactActorRef,
+) -> Result<PositionedActorsNear, SpellCastDisposition> {
+    let at = runtime
+        .read_actor_position(caster)
+        .map_err(|_| SpellCastDisposition::Rejected)?
+        .position();
+    cast_roster_at(runtime, at)
+}
+
+fn cast_roster_at(
+    runtime: &ChannelRuntimeV1,
+    at: MovementLocalPosition,
+) -> Result<PositionedActorsNear, SpellCastDisposition> {
+    runtime
+        .positioned_actors_near(at, CAST_ROSTER_REACH)
+        .map_err(|_| SpellCastDisposition::Rejected)
+}
+
+/// The creatures of `roster` on the caster's floor. A cast hits nobody on another floor.
+pub(super) fn roster_creatures(
+    runtime: &ChannelRuntimeV1,
+    roster: &PositionedActorsNear,
+) -> Result<Vec<crate::foundation::CompanionSnapshot>, SpellCastDisposition> {
+    let floor = roster.centre().floor;
+    roster
+        .iter()
+        .filter(|(_, at, session)| session.is_none() && at.position().floor == floor)
+        .map(|(actor, _, _)| {
+            runtime
+                .companion_snapshot(*actor)
+                .map_err(|_| SpellCastDisposition::Rejected)
+        })
+        .collect()
+}
+
+/// The states a cast rests on: those of the players in `roster`, who are all it can hit, and of
+/// the players whose creatures stand in it. The other players of the Channel are not copied.
+pub(super) fn roster_players(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    caster: ExactActorRef,
+    roster: &PositionedActorsNear,
+    creatures: &[crate::foundation::CompanionSnapshot],
+) -> Vec<(ExactActorRef, GameSessionId, PlayerSpellState)> {
+    let masters = creatures
+        .iter()
+        .filter_map(|creature| creature.state.master.map(|master| master.actor));
+    let named = roster
+        .iter()
+        .filter(|(_, _, session)| session.is_some())
+        .map(|(actor, _, _)| *actor)
+        .chain(masters)
+        .chain(std::iter::once(caster))
+        .map(|actor| actor.actor_local_id())
+        .collect::<BTreeSet<_>>();
+    states
+        .actors
+        .iter()
+        .filter(|(actor, session, _)| {
+            named.contains(&actor.actor_local_id())
+                && states.get(runtime, *actor, *session).is_some()
+        })
+        .cloned()
+        .collect()
+}
 /// The guarded S verdict refused a new write; only this error proves the refusal.
 const NATIVE_NEW_WRITE_REFUSED: &str = "native new-write source eligibility changed";
 
@@ -829,11 +903,7 @@ pub struct PreparedNativeCombatCast {
     paid: PlayerSpellState,
     batch: OwnerCombatBatch,
     tile_facts: BTreeMap<TilePosition, TileFlags>,
-    roster: Vec<(
-        ExactActorRef,
-        MovementPositionSnapshot,
-        Option<GameSessionId>,
-    )>,
+    roster: PositionedActorsNear,
     training: PreparedPlayerTraining,
     timers: Option<ValidatedTimerInstall>,
     // Keep the expanded numerical owner out of every cast/reconciliation future frame.
@@ -921,7 +991,7 @@ impl PreparedNativeCombatCast {
         {
             return Err(Error::SnapshotChanged);
         }
-        runtime.validate_positioned_actor_census(&self.roster)?;
+        runtime.validate_positioned_actors_near(&self.roster)?;
         for creature in &self.creatures {
             runtime.validate_companion_snapshot(creature)?;
         }
@@ -1641,9 +1711,7 @@ async fn prepare_source_self_from_owners(
             append(effect);
         }
     }
-    let roster = runtime
-        .positioned_actor_census()
-        .map_err(|_| SpellCastDisposition::Rejected)?;
+    let roster = cast_roster(runtime, b.actor)?;
     let attacker = CharacterId::decode(&b.character).map_err(|_| SpellCastDisposition::Rejected)?;
     let formula = content
         .training_formula()
@@ -2281,7 +2349,7 @@ fn plan_reads(
         }
     };
     if pending.is_none()
-        && let Ok(roster) = runtime.positioned_actor_census()
+        && let Ok(roster) = cast_roster(runtime, actor)
     {
         let carnage = outgoing_charms::carnage_tiles(runtime, states, actor, &roster, |at| {
             planned.tiles.contains(at)
@@ -2754,9 +2822,7 @@ async fn prepare_named_failure(
         now_ms:now.get()/1000,effects:Vec::new(),deferred:None,
         binding:serde_json::to_vec(&json!({"intent":source_parameter_intent(&parameter.intent,parameter)?,"parameter_result":result_bytes,
             "spell":format!("{spell:?}"),"before":format!("{before:?}"),"paid":format!("{:?}",paid.next),"owned":format!("{owned:?}")})).map_err(|_|SpellCastDisposition::Rejected)?};
-    let roster = runtime
-        .positioned_actor_census()
-        .map_err(|_| SpellCastDisposition::Rejected)?;
+    let roster = cast_roster(runtime, actor)?;
     Ok(PreparedNativeCombatCast {
         shield_slam_debuff: None,
         outgoing_charms: None,

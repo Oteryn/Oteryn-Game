@@ -21,7 +21,7 @@ pub(super) fn current_players(
     states: &ChannelSpellStates,
 ) -> Option<Vec<PlayerFacts>> {
     let mut players = Vec::with_capacity(5);
-    for (actor, _, session) in runtime.positioned_melee_census().ok()? {
+    for (actor, _, session) in runtime.positioned_melee_player_rows().ok()? {
         let Some(session) = session else {
             continue;
         };

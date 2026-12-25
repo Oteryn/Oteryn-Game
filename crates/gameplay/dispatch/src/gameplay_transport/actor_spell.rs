@@ -160,7 +160,8 @@ pub struct ChannelSpellStates {
     pub(in crate::gameplay_transport) pending_gourmet: Vec<super::item_use::gourmet::PendingUse>,
     pub(in crate::gameplay_transport) pending_hireling_lamps: Vec<super::hireling::PendingLampUse>,
     pub(super) prey: Vec<super::prey::LivePrey>,
-    pub(in crate::gameplay_transport) elite_bounties: Vec<(ExactActorRef, GameSessionId, String)>,
+    pub(in crate::gameplay_transport) elite_bounties:
+        std::collections::BTreeMap<GameSessionId, (ExactActorRef, String)>,
     pub(super) hunting_stamina: Vec<super::hunting_stamina::LiveStamina>,
     pub(in crate::gameplay_transport) owner_wake: std::sync::Arc<tokio::sync::Notify>,
     pub(super) cooldown_generations: std::collections::BTreeMap<
@@ -402,7 +403,7 @@ impl Default for ChannelSpellStates {
             pending_gourmet: Vec::new(),
             pending_hireling_lamps: Vec::new(),
             prey: Vec::new(),
-            elite_bounties: Vec::new(),
+            elite_bounties: std::collections::BTreeMap::new(),
             hunting_stamina: Vec::new(),
             analyser: Default::default(),
             owner_wake: Default::default(),
@@ -796,7 +797,7 @@ impl ChannelSpellStates {
             ));
         }
         self.elite_bounties
-            .retain(|(actor, session, _)| runtime.player_control_facts(*actor, *session).is_ok());
+            .retain(|session, (actor, _)| runtime.player_control_facts(*actor, *session).is_ok());
         self.actors.retain(|(present, session, _)| {
             runtime.player_control_facts(*present, *session).is_ok()
                 || runtime
@@ -3184,9 +3185,6 @@ impl ChannelSpellStates {
         let mut damage = 0u32;
         let mut public_cause = None;
         let root = GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
-        let candidates = catalogue
-            .map(|_| runtime.visible_entities().creatures)
-            .unwrap_or_default();
         let mut reflections: Vec<(ExactActorRef, u32)> = Vec::new();
         let mut minor = None;
         let mut minor_outcomes = Vec::new();
@@ -3226,16 +3224,15 @@ impl ChannelSpellStates {
                     let source = catalogue.and_then(|_| {
                         let label = tick.provenance.source.as_deref()?;
                         let field = crate::durability::spell_items_abi::DurableCreatureFieldOrigin::from_condition_source(label);
-                        candidates.iter().find(|candidate| {
-                            if let Some(field) = &field {
-                                candidate.actor.placement_identity() == field.actor_placement
-                                    && candidate.generation == field.actor_generation
-                                    && candidate.actor.scope_generation().get() == field.source_scope_generation
+                        match &field {
+                            Some(field) => runtime.placed_actor_named(field.actor_placement).filter(|actor| {
+                                actor.actor_local_generation() == field.actor_generation
+                                    && actor.scope_generation().get() == field.source_scope_generation
                                     && field.content_digest == runtime.content_pin().server_artifact_digest()
-                            } else {
-                                label == format!("creature:{}", hex(&candidate.actor.placement_identity()))
-                            }
-                        }).map(|candidate| candidate.actor)
+                            }),
+                            None => super::task_board::bounty_talisman::placement_label(label)
+                                .and_then(|identity| runtime.placed_actor_named(identity)),
+                        }
                     });
                     let source = source.filter(|source| {
                         runtime.companion_snapshot(*source).is_ok_and(|snapshot| {

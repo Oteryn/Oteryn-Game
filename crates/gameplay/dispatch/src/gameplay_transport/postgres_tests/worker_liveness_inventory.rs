@@ -170,7 +170,7 @@ const INVENTORY: &[Worker] = &[
         name: "kill and task rewards",
         owner: "task_board_lane_after_kills",
         source: "crates/gameplay/dispatch/src/gameplay_transport/kill_reward.rs",
-        line: 3968,
+        line: 3966,
         case: Some((
             "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/task_reward_worker_liveness.rs",
             "task_reward_worker_discards_stale_lease_and_settles_current_death",
@@ -415,7 +415,7 @@ const INVENTORY: &[Worker] = &[
         name: "drain source party deadlines bounded",
         owner: "drain_source_party_deadlines_bounded",
         source: "crates/gameplay/dispatch/src/gameplay_transport/source_item_cycle.rs",
-        line: 335,
+        line: 339,
         case: None,
         finding: "",
     },

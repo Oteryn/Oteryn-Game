@@ -211,7 +211,9 @@
         "tracked_sessions",
         "entering_connections",
         "open_connections",
-        "handshake_units"
+        "handshake_units",
+        "monster_batch",
+        "monster_tasks"
       ],
       "codes": [],
       "note": "The effective limits of one Channel, once when its listener starts: scope.max_players or its default, the limits taken from it, the fixed number of sessions with a tracked position, and the budgets of the listener."

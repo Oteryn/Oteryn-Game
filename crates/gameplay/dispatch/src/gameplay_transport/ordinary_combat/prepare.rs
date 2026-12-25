@@ -154,7 +154,7 @@ fn aimed_target_tile(
     now: SemanticTimeMicros,
 ) -> Option<TilePosition> {
     let held = attack_target?;
-    let visible = runtime.visible_entities();
+    let visible = runtime.visible_entities_naming(actor, held.identity);
     let target = visible
         .creatures
         .iter()
@@ -320,24 +320,9 @@ pub(super) async fn prepare_inner(
     } else {
         None
     };
-    let roster = runtime
-        .positioned_actor_census()
-        .map_err(|_| SpellCastDisposition::Rejected)?;
-    let creatures = roster
-        .iter()
-        .filter(|(_, _, s)| s.is_none())
-        .map(|(a, _, _)| {
-            runtime
-                .companion_snapshot(*a)
-                .map_err(|_| SpellCastDisposition::Rejected)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let players = states
-        .actors
-        .iter()
-        .filter(|(a, s, _)| states.get(runtime, *a, *s).is_some())
-        .cloned()
-        .collect::<Vec<_>>();
+    let roster = cast_roster(runtime, actor)?;
+    let creatures = roster_creatures(runtime, &roster)?;
+    let players = roster_players(runtime, states, actor, &roster, &creatures);
     let spatial = prepare_spatial(
         reads,
         authority,
@@ -732,9 +717,7 @@ pub(in crate::gameplay_transport) fn planned_reads(
         .authored
         .as_ref()
         .ok_or(SpellCastDisposition::Rejected)?;
-    let roster = runtime
-        .positioned_actor_census()
-        .map_err(|_| SpellCastDisposition::Rejected)?;
+    let roster = cast_roster(runtime, actor)?;
     // Only a chain looks at the creatures' own state here.
     let creatures = if spell.chain.is_some() {
         roster

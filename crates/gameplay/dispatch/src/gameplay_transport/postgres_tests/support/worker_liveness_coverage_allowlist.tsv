@@ -11,7 +11,7 @@ drain due	crates/gameplay/durability/src/durability/item_loop_move/floor_transfo
 drain elemental altar boss unit	crates/gameplay/dispatch/src/gameplay_transport/loop_move/elemental_arrival.rs:49	Needs two authorized altar realizations and visible boss spawn results.
 drain native activity attempts	crates/gameplay/dispatch/src/gameplay_transport/native_activity/replay.rs:107	Needs two native attempts with independently controlled admission receipts.
 drain source house dispositions	crates/gameplay/dispatch/src/gameplay_transport/house_move_out.rs:112	Needs two House disposition records and separate custody receipts.
-drain source party deadlines bounded	crates/gameplay/dispatch/src/gameplay_transport/source_item_cycle.rs:335	Needs two due parties and observable expiry under refusal.
+drain source party deadlines bounded	crates/gameplay/dispatch/src/gameplay_transport/source_item_cycle.rs:339	Needs two due parties and observable expiry under refusal.
 due	crates/admin/agent/src/store/reconcile.rs:77	Needs an admin journal fixture with two operations and an observable retry clock.
 durability lost commit	crates/gameplay/durability/src/durability/db/write_lanes.rs:270	Waits for the server process of one lost commit to end and takes no queued rows. Needs two lost commits with separately ended server processes.
 durability shared group return	crates/gameplay/durability/src/durability/db/write_lanes.rs:190	Returns the one holder of a finished group once and takes no queued rows. Needs a holder return that fails while the next group waits.

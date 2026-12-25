@@ -749,7 +749,7 @@ fn catalog_think(
         root: &super::super::think_tests::root(),
         revisions: &super::super::think_tests::revisions(),
     };
-    let future = state.think_current(sequence, &facts, runtime, Some(reader), None);
+    let future = state.think_current(sequence, &facts, runtime, Some(reader), None, None);
     let mut future = std::pin::pin!(future);
     let mut context = std::task::Context::from_waker(std::task::Waker::noop());
     match std::future::Future::poll(future.as_mut(), &mut context) {

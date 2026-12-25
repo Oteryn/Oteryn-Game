@@ -88,17 +88,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<world_spatial::ChannelEntities> {
         use world_spatial::VisibleKind;
         let own_session = if forecasts {
-            self.runtime
-                .lock()
-                .await
-                .positioned_melee_player_census()
-                .ok()
-                .and_then(|census| {
-                    census
-                        .into_iter()
-                        .find(|(a, _, _)| *a == actor)
-                        .map(|(_, _, session)| session)
-                })
+            self.runtime.lock().await.positioned_player_session(actor)
         } else {
             None
         };
@@ -107,7 +97,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let legacy = if forecasts {
+        let source_world = self
+            .rooms()
+            .gate_source_world()
+            .is_some_and(|room| room.source_world().is_some());
+        // A World Bundle answers from its own doors; nothing is copied for it.
+        let legacy = if forecasts && !source_world && self.bundle_map().is_none() {
             self.door.lock().await.blocking_cells().clone()
         } else {
             std::collections::BTreeSet::new()
@@ -134,15 +129,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(view);
         }
         let frame = self.wire_position_frame(&runtime)?;
-        let origin = runtime.read_actor_position(actor).ok()?.position();
+        let at = runtime.read_actor_position(actor).ok()?.position();
         // Everything below is limited to the observer's screen by `in_view`.
-        let visible = runtime.visible_entities_near(origin, VIEW_REACH);
+        let visible = runtime.visible_entities_near(at, VIEW_REACH);
         if !visible.players.iter().any(|entry| entry.actor == actor) {
             return None;
         }
         let origin =
-            crate::movement::interest::VisibilityPosition::new(origin.x, origin.y, origin.floor)
-                .ok()?;
+            crate::movement::interest::VisibilityPosition::new(at.x, at.y, at.floor).ok()?;
         let in_view = |position: crate::foundation::MovementLocalPosition| {
             crate::movement::interest::VisibilityPosition::new(
                 position.x,
@@ -153,7 +147,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 crate::movement::interest::VisibilitySettings::REFERENCE.can_see(origin, position)
             })
         };
-        let mut corpses = item_ref_admission::visible_corpses(&runtime, self.active_generation);
+        let mut corpses = item_ref_admission::visible_corpses_near(
+            &runtime,
+            self.active_generation,
+            at,
+            VIEW_REACH,
+        );
         let corpse_identities: std::collections::BTreeSet<_> =
             corpses.iter().map(|corpse| corpse.identity).collect();
         let held_targets = self.states.attack.lock().await.kills().held_targets();
@@ -212,9 +211,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // of distant creatures; none need per-connection enrichment.
         // Reuse the same spell-state guard for visibility, source icons and
         // LIGHTS; never reacquire the held mutex during this projection.
-        let census = runtime.positioned_melee_player_census().ok();
-        // Both censuses once per view: read or searched again for every visible player, a crowd
-        // of N players would cost each of its N views N censuses.
+        // Both censuses once per view and only of the players around the observer: the whole
+        // Channel read for each of N observers would cost N times N.
+        let census = runtime.positioned_players_near(at, VIEW_REACH, true).ok();
         let members = first_by_key(
             census
                 .iter()
@@ -223,7 +222,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
         let in_control = first_by_key(
             runtime
-                .positioned_player_census()
+                .positioned_players_near(at, VIEW_REACH, false)
                 .iter()
                 .flatten()
                 .map(|(actor, _, session)| (slot_key(*actor), *session)),
@@ -361,11 +360,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && let Some(motion) = &mut own.motion
         {
             let (none, doors);
-            let blocking: &dyn crate::map::floor::CellBlocker = if self
-                .rooms()
-                .gate_source_world()
-                .is_some_and(|room| room.source_world().is_some())
-            {
+            let blocking: &dyn crate::map::floor::CellBlocker = if source_world {
                 none = std::collections::BTreeSet::<crate::content::LogicalCell>::new();
                 &none
             } else if let Some(map) = self.bundle_map() {

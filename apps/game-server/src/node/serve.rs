@@ -5282,6 +5282,9 @@ async fn boot_and_serve(
     }
     // D3 step 9: three loops under one shutdown token.
     let shutdown = CancellationToken::new();
+    crate::gameplay_transport::set_monster_planning(
+        config.scope.monster_planning().ok_or(BootError::Serve)?,
+    );
     let listener_config = GameplayListenerConfig {
         bulletin_source,
         server_motd: config.server_motd.clone(),

@@ -77,9 +77,13 @@ impl SwingSkips {
     }
 
     pub(super) fn keep(&self, attackers: &[(ExactActorRef, crate::foundation::GameSessionId)]) {
+        let present: std::collections::BTreeSet<_> = attackers
+            .iter()
+            .map(|(actor, _)| actor.placement_identity())
+            .collect();
         self.with(|entries| {
             entries.retain(|(held, _)| {
-                held.is_none_or(|held| attackers.iter().any(|(actor, _)| *actor == held))
+                held.is_none_or(|held| present.contains(&held.placement_identity()))
             });
         });
     }
@@ -140,16 +144,16 @@ impl DueSwing {
     }
 
     /// The pass itself. The line names the first attacker that waits for it.
-    pub(super) fn of_pass(
+    pub(super) fn of_pass<'a>(
         skips: &Arc<SwingSkips>,
-        entries: &[ActorAttack],
+        entries: impl IntoIterator<Item = &'a ActorAttack>,
         now: SemanticTimeMicros,
         interval: u64,
     ) -> Self {
         Self {
             skips: Arc::clone(skips),
             held: entries
-                .iter()
+                .into_iter()
                 .find_map(|entry| Held::due(entry, now, interval)),
             whole_pass: true,
             now: now.get(),

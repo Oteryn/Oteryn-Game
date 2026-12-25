@@ -44,6 +44,22 @@ impl PlayerAreas {
         Self { players, near }
     }
 
+    /// How far a cell of an area lies from the area's centre, at most.
+    pub(super) const CENTRE_REACH: u16 = (AREA_TILES / 2) as u16;
+
+    /// The centre of every area a player stands in or next to, each once: together they hold
+    /// every creature that sees a player.
+    pub(super) fn centres(&self) -> impl Iterator<Item = MovementLocalPosition> + '_ {
+        self.near.keys().filter_map(|(x, y)| {
+            let centre = |area: i64| i32::try_from(area * AREA_TILES + AREA_TILES / 2).ok();
+            Some(MovementLocalPosition {
+                x: centre(*x)?,
+                y: centre(*y)?,
+                floor: 0,
+            })
+        })
+    }
+
     /// Every player within `AREA_TILES` of `position` on both axes, and some farther ones, in
     /// ascending index.
     pub(super) fn near(&self, position: MovementLocalPosition) -> &[usize] {

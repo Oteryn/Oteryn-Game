@@ -271,7 +271,8 @@ pub(super) fn cleave_targets(
     ) else {
         return Vec::new();
     };
-    let visible = runtime.visible_entities();
+    // A cleaved tile lies beside the attacker.
+    let visible = runtime.visible_entities_near(from, 1);
     let mut targets = Vec::new();
     for tile in tiles {
         for row in visible.creatures.iter().chain(if entry.modes.secure {

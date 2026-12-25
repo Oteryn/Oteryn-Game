@@ -1128,7 +1128,7 @@ pub(super) fn runtime_look_creature(
     target: EntityRef,
 ) -> Result<RuntimeLook, ItemLookRefusal> {
     let position = actor_position(runtime, actor).ok_or(ItemLookRefusal::NotAvailable)?;
-    let visible = runtime.visible_entities();
+    let visible = runtime.visible_entities_naming(actor, target.identity);
     let found = visible
         .players
         .iter()
@@ -1172,14 +1172,7 @@ pub(super) fn runtime_look_creature(
     // visible players whose control was lost; the normal census excludes those players.
     // `positioned_player_for_session` is the inverse lookup and requires an already known session.
     let session = runtime
-        .positioned_melee_census()
-        .ok()
-        .and_then(|census| {
-            census
-                .into_iter()
-                .find(|(actor, _, _)| *actor == found.actor)
-                .and_then(|(_, _, session)| session)
-        })
+        .positioned_player_session(found.actor)
         .ok_or(ItemLookRefusal::NotAvailable)?;
     Ok(RuntimeLook::Player {
         actor: found.actor,
@@ -1190,6 +1183,7 @@ pub(super) fn runtime_look_creature(
 fn creature_inspection<'a>(
     runtime: &ChannelRuntimeV1,
     generation: Option<&'a ActiveGeneration>,
+    viewer: ExactActorRef,
     target: EntityRef,
 ) -> Option<&'a str> {
     use crate::content::ProjectV2AuthoringProfileData;
@@ -1200,7 +1194,7 @@ fn creature_inspection<'a>(
         return None;
     }
     pinned_index(runtime, Some(generation))?;
-    let visible = runtime.visible_entities();
+    let visible = runtime.visible_entities_naming(viewer, target.identity);
     let creature = visible.creatures.iter().find(|entry| {
         entry.actor.placement_identity() == target.identity && entry.generation == target.generation
     })?;
@@ -1240,7 +1234,7 @@ pub(super) async fn look_creature(
                 // Runtime policy owns identity/visibility; the same pinned content generation
                 // supplies the source inspection (including its article), never a guessed one.
                 if let Some(name) =
-                    creature_inspection(&runtime, admission.active_generation, target)
+                    creature_inspection(&runtime, admission.active_generation, actor, target)
                 {
                     return look_text(Looked::Creature { name });
                 }

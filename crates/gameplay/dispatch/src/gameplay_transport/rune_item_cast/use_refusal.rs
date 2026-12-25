@@ -126,11 +126,18 @@ pub(in crate::gameplay_transport::actor_spell::native_combat_cast) async fn use_
                 }
             }
         }
-        let occupied = runtime.positioned_actor_census().is_ok_and(|actors| {
-            actors
-                .iter()
-                .any(|(_, p, _)| super::super::tile(p.position()) == target)
-        });
+        let on_target = crate::foundation::MovementLocalPosition {
+            x: target.x,
+            y: target.y,
+            floor: target.floor,
+        };
+        let occupied = runtime
+            .positioned_actors_near(on_target, 0)
+            .is_ok_and(|actors| {
+                actors
+                    .iter()
+                    .any(|(_, p, _)| super::super::tile(p.position()) == target)
+            });
         match legality::position_refusal(
             profile,
             (from.x, from.y, from.floor),

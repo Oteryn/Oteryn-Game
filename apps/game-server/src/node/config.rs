@@ -189,6 +189,40 @@ pub struct ScopeConfig {
     /// `listener.max_connections` must cover it. Without the key the Channel keeps 256.
     #[serde(default)]
     pub max_players: Option<u32>,
+    /// Creatures one task plans before it lets others run, 1 to
+    /// [`crate::gameplay_transport::MonsterPlanning::MOST_BATCH`]. Without the key 16.
+    #[serde(default)]
+    pub monster_batch: Option<u32>,
+    /// Tasks of this Channel that plan creatures at once, 1 to
+    /// [`crate::gameplay_transport::MonsterPlanning::MOST_TASKS`]. Without the key half the cores.
+    #[serde(default)]
+    pub monster_tasks: Option<u32>,
+}
+
+impl ScopeConfig {
+    /// How the Channel plans its creatures; `None` for a value outside its bounds.
+    pub fn monster_planning(&self) -> Option<crate::gameplay_transport::MonsterPlanning> {
+        use crate::gameplay_transport::MonsterPlanning;
+        let within = |value: Option<u32>, fallback: usize, most: usize| match value {
+            Some(value) => usize::try_from(value)
+                .ok()
+                .filter(|value| (1..=most).contains(value)),
+            None => Some(fallback),
+        };
+        let fallback = MonsterPlanning::default();
+        Some(MonsterPlanning {
+            batch: within(
+                self.monster_batch,
+                fallback.batch,
+                MonsterPlanning::MOST_BATCH,
+            )?,
+            tasks: within(
+                self.monster_tasks,
+                fallback.tasks,
+                MonsterPlanning::MOST_TASKS,
+            )?,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -995,6 +1029,9 @@ impl NodeConfig {
             && !players_fit(players, listener.max_connections)
         {
             return reject("scope.max_players");
+        }
+        if self.scope.monster_planning().is_none() {
+            return reject("scope.monster_planning");
         }
         check_database(&self.database)?;
         check_character(&self.character)?;
@@ -3078,6 +3115,40 @@ source_authority = "oteryn:game:primary"
                 .as_bytes(),
         )
         .expect("no new check without the key");
+    }
+
+    #[test]
+    fn creature_planning_is_optional_and_bounded() {
+        use crate::gameplay_transport::MonsterPlanning;
+        let scope = |keys: &str| {
+            NodeConfig::parse(
+                NODE.replace(
+                    "preproduction_actor_capacity = 131072",
+                    &format!("preproduction_actor_capacity = 131072\n{keys}"),
+                )
+                .as_bytes(),
+            )
+            .map(|node| node.scope.monster_planning())
+        };
+        assert_eq!(scope("").expect("no key"), Some(MonsterPlanning::default()));
+        assert_eq!(
+            scope("monster_batch = 1024\nmonster_tasks = 1").expect("in range"),
+            Some(MonsterPlanning {
+                batch: 1024,
+                tasks: 1
+            })
+        );
+        for keys in [
+            "monster_batch = 0",
+            "monster_batch = 1025",
+            "monster_tasks = 0",
+            "monster_tasks = 17",
+        ] {
+            assert_eq!(
+                scope(keys).expect_err("refused").key,
+                "scope.monster_planning"
+            );
+        }
     }
 
     #[test]

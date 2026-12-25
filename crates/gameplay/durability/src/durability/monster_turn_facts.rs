@@ -340,27 +340,34 @@ impl MonsterTurnFacts {
         at: MovementLocalPosition,
         target: SpellGroundTarget,
     ) -> Result<DurableTileItems, SpellItemError> {
-        let key = cell(at);
-        let items = match self.cells.get(&key).filter(|cell| cell.occupied) {
-            None => Vec::new(),
-            Some(cell) => match cell.items.as_deref() {
-                Some(TileItems::Known(items)) => items.clone(),
-                Some(TileItems::Refused) => {
-                    return Err(SpellItemError::Rejected("ground tile rows were refused"));
-                }
-                None => {
-                    if let Ok(mut wanted) = self.wanted.lock() {
-                        wanted.tiles.insert(key);
-                    }
-                    return Err(SpellItemError::Rejected("ground tile is not in memory"));
-                }
-            },
-        };
         Ok(DurableTileItems {
-            items,
+            items: self.tile_rows(at)?.to_vec(),
             ownership_generation: self.generation.get(),
             target,
         })
+    }
+
+    /// The rows of [`Self::tile_items`], borrowed.
+    pub fn tile_rows(
+        &self,
+        at: MovementLocalPosition,
+    ) -> Result<&[DurableTileItem], SpellItemError> {
+        let key = cell(at);
+        let Some(held) = self.cells.get(&key).filter(|cell| cell.occupied) else {
+            return Ok(&[]);
+        };
+        match held.items.as_deref() {
+            Some(TileItems::Known(items)) => Ok(items),
+            Some(TileItems::Refused) => {
+                Err(SpellItemError::Rejected("ground tile rows were refused"))
+            }
+            None => {
+                if let Ok(mut wanted) = self.wanted.lock() {
+                    wanted.tiles.insert(key);
+                }
+                Err(SpellItemError::Rejected("ground tile is not in memory"))
+            }
+        }
     }
 
     /// The party snapshot of each current player, by actor. `None` when a player

@@ -7,6 +7,7 @@ mod swing_skip;
 pub(super) use swing_skip::SwingSkips;
 
 use super::super::pvp_live::StagedPvpEquipment;
+use super::entries::SwingCaller;
 use super::shared_experience::aggressive_monster;
 use super::skill_training::{TrainingDue, swing_block, swing_family, train_hit};
 use super::*;
@@ -239,9 +240,35 @@ type AttackOwners<'a> = (
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// One owner pass over every held target: at most one swing per attacker (`DEADLINE_STATE`
-    /// catch-up), never a backlog.
+    /// catch-up), never a backlog. Fixtures drive their swings with it.
+    #[cfg(test)]
     pub(in crate::gameplay_transport) async fn drain_auto_attacks(&self) {
-        self.drain_auto_attacks_at_time(None).await;
+        self.drain_auto_attacks_at_time(None, SwingCaller::Every)
+            .await;
+    }
+
+    /// The combat tick of one connection. The first tick after a due time makes that swing for
+    /// the whole Channel; a tick that finds none due makes no pass. The Bounty state of the own
+    /// session stays as fresh as its tick while its copy is proven.
+    pub(in crate::gameplay_transport) async fn tick_auto_attacks(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) {
+        self.drain_auto_attacks_at_time(None, SwingCaller::Tick(session))
+            .await;
+        let attacks = {
+            let attack = self.states.attack.lock().await;
+            attack.index(actor, session).is_some_and(|index| {
+                let entry = &attack.entries[index];
+                entry.state.target().is_some() && entry.weapon.is_some()
+            })
+        };
+        if attacks && self.states.owner_copies.note(session).proven() {
+            self.root
+                .with_periodic_lock_budget(self.swing_talisman(actor, session))
+                .await;
+        }
     }
 
     #[cfg(test)]
@@ -249,7 +276,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         now: SemanticTimeMicros,
     ) {
-        self.drain_auto_attacks_at_time(Some(now)).await;
+        self.drain_auto_attacks_at_time(Some(now), SwingCaller::Every)
+            .await;
     }
 
     // Preserve the owner order without blocking position readers behind a lower owner.
@@ -279,9 +307,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
-    async fn drain_auto_attacks_at_time(&self, now: Option<SemanticTimeMicros>) {
+    async fn drain_auto_attacks_at_time(
+        &self,
+        now: Option<SemanticTimeMicros>,
+        caller: SwingCaller,
+    ) {
         let mut starved = false;
-        Box::pin(self.auto_attack_turn(now, &mut starved)).await;
+        Box::pin(self.auto_attack_turn(now, caller, &mut starved)).await;
         if starved {
             // The combat tick runs in a player's connection, which answers nothing meanwhile.
             // The scope's owner waits for the write connection instead of this pass.
@@ -319,7 +351,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return;
                 }
                 let mut starved = false;
-                self.auto_attack_turn(now, &mut starved).await;
+                self.auto_attack_turn(now, SwingCaller::Starved, &mut starved)
+                    .await;
                 if !starved {
                     return;
                 }
@@ -330,7 +363,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// One pass. `starved` tells that a due swing was not made because the write connection was
     /// busy; that swing kept its clock, its ordinal and its ammunition.
-    async fn auto_attack_turn(&self, now: Option<SemanticTimeMicros>, starved: &mut bool) {
+    async fn auto_attack_turn(
+        &self,
+        now: Option<SemanticTimeMicros>,
+        caller: SwingCaller,
+        starved: &mut bool,
+    ) {
         // In a hold nobody hits. A due swing keeps its clock and is made once after it.
         if self.stands_still() {
             return;
@@ -340,14 +378,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let interval = constants.attack_interval_micros();
         // An exit before the attackers are visited leaves every due swing. It names its step.
-        let mut pass = {
-            let attack = self.states.attack.lock().await;
-            swing_skip::DueSwing::of_pass(
+        let (rows, mut pass) = {
+            let mut attack = self.states.attack.lock().await;
+            let claimed_at = now.unwrap_or_else(|| self.owner_now());
+            let Some(rows) = attack.entries.claim(caller, claimed_at, interval) else {
+                return;
+            };
+            let pass = swing_skip::DueSwing::of_pass(
                 &attack.skips,
-                &attack.entries,
-                now.unwrap_or_else(|| self.owner_now()),
+                rows.swinging(&attack.entries),
+                claimed_at,
                 interval,
-            )
+            );
+            (rows, pass)
         };
         pass.at("pass_room");
         let Some(room) = self.rooms().gate_auto_attack() else {
@@ -366,9 +409,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let cloak_target = {
             let runtime = self.runtime.lock().await;
             let attack = self.states.attack.lock().await;
-            attack
-                .entries
-                .iter()
+            rows.swinging(&attack.entries)
+                .into_iter()
                 .filter_map(|entry| entry.state.target())
                 .any(|target| {
                     runtime
@@ -397,7 +439,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     add(hit.target);
                 }
             }
-            for entry in &attack.entries {
+            for entry in rows.swinging(&attack.entries) {
                 for target in swing_candidate_targets(
                     entry,
                     &runtime,
@@ -430,7 +472,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let (runtime, states, _objects, attack) = self.lock_attack_owners().await;
             let mut lineages = BTreeMap::new();
             let mut observations = Vec::new();
-            for entry in &attack.entries {
+            for entry in rows.swinging(&attack.entries) {
                 if let Some(target_lineage) =
                     soul_war_swing_source(entry, &runtime, content, candidate_now, constants)
                     && let Some(observation) = observe_current_visible_actor_for_source_read(
@@ -510,13 +552,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) {
             return;
         }
-        let sessions = self
-            .states
-            .attack
-            .lock()
-            .await
-            .entries
-            .iter()
+        let sessions = rows
+            .swinging(&self.states.attack.lock().await.entries)
+            .into_iter()
             // No swing without a loaded weapon: such an attacker needs no talisman yet, and
             // looking for one costs every pass a read attempt and two Channel locks.
             .filter(|entry| entry.state.target().is_some() && entry.weapon.is_some())
@@ -542,7 +580,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let attack = self.states.attack.lock().await;
             let digest = runtime.content_pin().server_artifact_digest();
             let mut required = false;
-            for entry in &attack.entries {
+            for entry in rows.swinging(&attack.entries) {
                 // Missing metadata belongs to this entry; the real pass below
                 // retries it without starving unrelated attackers.
                 if let Ok(targets) = native_health_swing_targets(
@@ -571,7 +609,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return;
         }
-        attack.prune(&runtime);
+        if rows.housekeeping {
+            attack.prune(&runtime);
+        }
         let root = GameplayDecisionRoot::from_bytes(digest);
         let mut trained = TrainingDue::new();
         let mut stalled_pvp = Vec::new();
@@ -600,11 +640,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         attack.kills.bind_kill_notices(&self.states.server_messages);
-        let attackers: Vec<_> = attack
-            .entries
-            .iter()
-            .map(|e| (e.actor, e.session))
-            .collect();
+        let attackers = rows.visited(&attack.entries);
         let mut activity_cells: Vec<_> = attack
             .entries
             .iter()
@@ -629,7 +665,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let copies = &self.states.owner_copies;
         pass.settled();
         let skips = Arc::clone(&attack.skips);
-        skips.keep(&attackers);
+        if rows.housekeeping {
+            skips.keep(&attackers);
+        }
         for (actor, session) in attackers {
             let Some(index) = attack.index(actor, session) else {
                 continue;
@@ -663,6 +701,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             entry.settle_held_target(&runtime, room, now);
             if entry.state.target().is_none() {
                 due.settled();
+            }
+            // Housekeeping looks at every entry; a swing that came due since the claim belongs
+            // to the next tick, which reads its facts first.
+            if !rows.may_swing(entry) {
+                due.waits();
+                continue;
             }
             due.at("soul_war_source");
             // An unavailable source read defers only its own attacker.
@@ -2397,7 +2441,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         };
                         let origin = snapshot.position;
                         let neighbours: Vec<_> = runtime
-                            .visible_entities()
+                            .visible_entities_near(origin, 1)
                             .creatures
                             .into_iter()
                             .filter_map(|creature| {

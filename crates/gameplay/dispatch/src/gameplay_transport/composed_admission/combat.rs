@@ -422,7 +422,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return;
         }
         self.refresh_attack_weapon(actor, game_session_id).await;
-        self.drain_auto_attacks().await;
+        self.tick_auto_attacks(actor, game_session_id).await;
         self.refresh_kill_rewards(game_session_id).await;
     }
 

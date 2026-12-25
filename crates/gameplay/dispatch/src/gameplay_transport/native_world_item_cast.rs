@@ -269,9 +269,7 @@ pub(super) async fn prepare(
     let sight = sight_steps(origin, target)?
         .iter()
         .all(|(p, exempt)| *exempt || tiles.get(p).is_some_and(|t| !t.projectile));
-    let roster = runtime
-        .positioned_actor_census()
-        .map_err(|_| SpellCastDisposition::Rejected)?;
+    let roster = cast_roster(runtime, b.actor)?;
     let occupied = roster.iter().any(|(_, p, _)| tile(p.position()) == target);
     let operational = OperationalCastFacts {
         caster_position: origin,
@@ -611,9 +609,7 @@ async fn prepare_barrier(
     let sight = sight_steps(origin, target)?
         .iter()
         .all(|(p, exempt)| *exempt || tiles.get(p).is_some_and(|t| !t.projectile));
-    let roster = runtime
-        .positioned_actor_census()
-        .map_err(|_| SpellCastDisposition::Rejected)?;
+    let roster = cast_roster(runtime, b.actor)?;
     let occupied = roster.iter().any(|(_, p, _)| tile(p.position()) == target);
     let operational = OperationalCastFacts {
         caster_position: origin,
@@ -1137,9 +1133,7 @@ async fn prepare_carried(
     runtime
         .stage_spell_batch(&batch)
         .map_err(|_| SpellCastDisposition::Rejected)?;
-    let roster = runtime
-        .positioned_actor_census()
-        .map_err(|_| SpellCastDisposition::Rejected)?;
+    let roster = cast_roster(runtime, b.actor)?;
     let players = vec![(b.actor, b.session, before.clone())];
     Ok(PreparedNativeCombatCast {
         shield_slam_debuff: None,
