@@ -785,18 +785,51 @@ async fn retreat_with_final_xp(
 }
 
 async fn finish_kill(client: &mut DevClientSession, before: u64, weapon: &str) -> TestResult<u64> {
+    let attacker = own(client)?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    let mut reads = 0_u32;
+    let mut shown = Vec::new();
     loop {
         let xp = experience(client).await?;
+        reads += 1;
         if xp > before {
             stop(client).await?;
             return Ok(xp);
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("{weapon}-kill-unproven:xp={before}->{xp}:deadline=20s").into());
+            // Tells a target that never died from a kill whose XP is not committed yet.
+            let creatures: Vec<_> = client
+                .world_entities()
+                .into_iter()
+                .flat_map(|view| view.iter())
+                .filter(|entry| entry.kind == EntityKind::Creature)
+                .map(|entry| {
+                    let health = target_health(client, entry.entity);
+                    (entry.entity, entry.position, health)
+                })
+                .collect();
+            let combat = client.session_mut().combat_state().copied();
+            return Err(format!(
+                "{weapon}-kill-unproven:xp={before}->{xp}:deadline=20s:xp-reads={reads}:at={:?}:vitals={:?}:combat={combat:?}:hits-since-first={shown:?}:creatures={creatures:?}",
+                client.world_spatial().actor_position,
+                client.actor_vitals(),
+            )
+            .into());
         }
         client.service_liveness(Duration::from_millis(250)).await?;
-        client.take_events();
+        for event in client.take_events() {
+            if let SessionEvent::Presentation(delta) = event {
+                shown.extend(delta.value.iter().filter_map(|event| match event.kind {
+                    PresentationEventKind::ValueText {
+                        attacker: Some(by),
+                        target,
+                        primary,
+                        ..
+                    } if by == attacker => Some((target, primary.value)),
+                    _ => None,
+                }));
+            }
+        }
     }
 }
 
