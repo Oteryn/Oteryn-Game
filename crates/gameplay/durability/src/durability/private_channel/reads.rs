@@ -108,7 +108,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder,deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline| Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             if current(&mut tx,&recovery,&node,&fence,false).await?.is_none() { return Ok(false); }
             lock_world(&mut tx,&fence).await?;
@@ -138,7 +138,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -171,7 +172,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -213,7 +215,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut callback = Some(accept);
-        self.try_issue_semantic_pass()?.run_with_context(&mut callback,move |holder,deadline,callback| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut callback,move |holder,deadline,callback| Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             let mut allowed=current(&mut tx,&recovery,&node,&fence,true).await?.is_some();
             if allowed {

@@ -101,6 +101,10 @@ pub(super) enum Case {
     PartyLootReceiptWait,
     PartyLootRetry,
     ExaltationOverload,
+    SharedListed,
+    ModifiersListed,
+    SharedLostListed,
+    SharedLeftListed,
 }
 
 impl Case {
@@ -287,15 +291,25 @@ async fn scenario(
         _ => None,
     };
     let bewitched_success = matches!(case, Case::BewitchedSuccess);
+    let listed_end = match case {
+        Case::SharedListed | Case::ModifiersListed => Some(listed::End::LostAnswer),
+        Case::SharedLostListed => Some(listed::End::Crashed),
+        Case::SharedLeftListed => Some(listed::End::Left),
+        _ => None,
+    };
     let case = match case {
         Case::BewitchedSuccess | Case::BewitchedMissedRound => Case::Shared,
-        Case::EventModifiers => Case::Modifiers,
+        Case::EventModifiers | Case::ModifiersListed => Case::Modifiers,
         Case::ForgeDoubleLoot
         | Case::ForgeReducedLoot
         | Case::ForgeBoostedExhausted
         | Case::ForgeBoostedExhaustedDoubleLoot
         | Case::ForgeDuplexRetry => Case::ForgeReplay,
-        Case::T94 | Case::DoubleExperience => Case::Shared,
+        Case::T94
+        | Case::DoubleExperience
+        | Case::SharedListed
+        | Case::SharedLostListed
+        | Case::SharedLeftListed => Case::Shared,
         Case::CharmCarnage
         | Case::TaskBoardParty
         | Case::TaskBoardUnbound
@@ -1938,7 +1952,10 @@ async fn scenario(
         .execute(&h.pool).await?;
         h.root.maintain_ready_once().await?;
     }
-    if matches!(case, Case::PartyLootLock) {
+    if let Some(end) = listed_end {
+        let members = [&first_id, &second_id].map(|id| *id.as_bytes());
+        listed::settle_and_save(&mut owner, h, &players, members, end).await?;
+    } else if matches!(case, Case::PartyLootLock) {
         assert_party_loot_does_not_wait_for_world_lock(&owner, h, players[0].1).await?;
     } else if matches!(case, Case::Concurrent) {
         let (a, b) = join_two(
@@ -2224,6 +2241,9 @@ mod support;
 pub(super) use support::{fixture_fist_damage, initialize_build};
 
 use support::join_two;
+
+#[path = "party_xp/listed.rs"]
+mod listed;
 
 #[path = "party_xp/task_board.rs"]
 mod task_board;

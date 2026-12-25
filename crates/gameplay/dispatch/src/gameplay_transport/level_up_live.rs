@@ -82,7 +82,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             character
         };
-        if !self.states.level_refresh.is_marked(character) {
+        if !self.states.level_refresh.is_marked(character) || self.states.owes_level(session) {
             return;
         }
         let Ok(Some(binding)) = self.current_quest_fence(session).await else {

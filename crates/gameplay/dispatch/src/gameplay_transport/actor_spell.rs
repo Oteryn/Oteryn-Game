@@ -43,6 +43,9 @@ pub use crate::monster_combat_lane::native_invisibility::{
 pub use crate::monster_combat_lane::native_invisibility::{SelfInvisibleSource, SelfSpeedSource};
 use oteryn_gameplay_combat_rules::elite_bounty;
 
+/// The pending commit that only the training checkpoint's background owner settles.
+pub(super) const PENDING_TRAINING: &str = "training";
+
 #[path = "actor_movement.rs"]
 pub(super) mod actor_movement;
 #[path = "familiar_cast.rs"]
@@ -85,6 +88,7 @@ pub(in crate::gameplay_transport) use native_combat_cast::{
         current_revision as current_rune_revision, source_context as rune_source_context,
     },
 };
+pub(in crate::gameplay_transport) use world_item_cast::grants_items;
 #[path = "spell_periodic.rs"]
 mod spell_periodic;
 #[path = "training_save.rs"]
@@ -209,6 +213,7 @@ pub struct ChannelSpellStates {
         Option<crate::durability::native_map_items_abi::NativeMapOwnerBinding>,
     pub(in crate::gameplay_transport) next_map_initialization_pass_us: u64,
     pub(in crate::gameplay_transport) next_party_deadline_pass_us: u64,
+    pub(in crate::gameplay_transport) next_splash_expiry_pass_us: u64,
     pub(in crate::gameplay_transport) monster_summons: crate::monster_summon::NativeSummonOwner,
     pub(super) quest_combat_gates: super::quest_callbacks::personal_encounter::CombatGates,
     pub(super) soul_war_callbacks: super::soul_war_callbacks::SoulWarCallbacks,
@@ -402,6 +407,7 @@ impl Default for ChannelSpellStates {
             source_map_initialized: Default::default(),
             next_map_initialization_pass_us: Default::default(),
             next_party_deadline_pass_us: Default::default(),
+            next_splash_expiry_pass_us: Default::default(),
             monster_melee: Default::default(),
             monster_spells: Default::default(),
             monster_chains: None,
@@ -497,6 +503,16 @@ impl ChannelSpellStates {
         true
     }
 
+    /// One splash expiry pass per second for the whole Channel: the caller that gets `true`
+    /// makes it.
+    pub(in crate::gameplay_transport) fn claim_splash_expiry_pass(&mut self, now_us: u64) -> bool {
+        let due = now_us >= self.next_splash_expiry_pass_us;
+        if due {
+            self.next_splash_expiry_pass_us = now_us.saturating_add(1_000_000);
+        }
+        due
+    }
+
     pub(in crate::gameplay_transport) fn charm_state(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -524,33 +540,64 @@ impl ChannelSpellStates {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> bool {
-        self.rotten_area.pending_for(actor, session)
-            || self.primal_callbacks.has_pending_step(actor, session)
-            || self
-                .rotten_blood_callbacks
-                .pending_for_player(actor, session)
-            || self.pending_item_effects.iter().any(|memo| {
-                memo.actor == actor && memo.request.command.game_session_id() == session
-            })
-            || self
-                .pending_gourmet
+        self.pending_spell_commit_kind(actor, session).is_some()
+    }
+
+    /// Names one pending commit; [`PENDING_TRAINING`] only when no other one is left.
+    pub(in crate::gameplay_transport) fn pending_spell_commit_kind(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<&'static str> {
+        let state = |pending: fn(&PlayerSpellState) -> bool| {
+            self.actors
                 .iter()
-                .any(|pending| pending.actor == actor && pending.session == session)
-            || self
-                .pending_hireling_lamps
-                .iter()
-                .any(|pending| pending.actor == actor && pending.session == session)
-            || self.enchanting_pending.contains(&(actor, session))
-            || self.has_pending_native(actor, session)
-            || self.has_pending_world_items(actor, session)
-            || self.has_pending_parameters(actor, session)
-            || self.has_pending_familiar_cast(actor, session)
-            || self.actors.iter().any(|(a, s, state)| {
-                *a == actor
-                    && *s == session
-                    && (state.pending_stance().is_some()
-                        || state.pending_training_checkpoint().is_some())
-            })
+                .any(|(a, s, state)| *a == actor && *s == session && pending(state))
+        };
+        if self.rotten_area.pending_for(actor, session) {
+            Some("rotten_area")
+        } else if self.primal_callbacks.has_pending_step(actor, session) {
+            Some("primal_step")
+        } else if self
+            .rotten_blood_callbacks
+            .pending_for_player(actor, session)
+        {
+            Some("rotten_blood")
+        } else if self
+            .pending_item_effects
+            .iter()
+            .any(|memo| memo.actor == actor && memo.request.command.game_session_id() == session)
+        {
+            Some("item_effect")
+        } else if self
+            .pending_gourmet
+            .iter()
+            .any(|pending| pending.actor == actor && pending.session == session)
+        {
+            Some("gourmet")
+        } else if self
+            .pending_hireling_lamps
+            .iter()
+            .any(|pending| pending.actor == actor && pending.session == session)
+        {
+            Some("hireling_lamp")
+        } else if self.enchanting_pending.contains(&(actor, session)) {
+            Some("enchanting")
+        } else if self.has_pending_native(actor, session) {
+            Some("native")
+        } else if self.has_pending_world_items(actor, session) {
+            Some("world_items")
+        } else if self.has_pending_parameters(actor, session) {
+            Some("parameters")
+        } else if self.has_pending_familiar_cast(actor, session) {
+            Some("familiar")
+        } else if state(|state| state.pending_stance().is_some()) {
+            Some("stance")
+        } else if state(|state| state.pending_training_checkpoint().is_some()) {
+            Some(PENDING_TRAINING)
+        } else {
+            None
+        }
     }
     /// Account evidence is only data. Resolve the actual present controlled actor
     /// and exact current player revision independently before applying its transition.
@@ -2089,6 +2136,24 @@ pub fn condition_gated_cast(
     let (spell, _) = book.source_indexed(intent.spell)?;
     let state = states.get(runtime, actor, game_session_id)?;
     cast_condition_gate(runtime, actor, game_session_id, state, spell, now)
+}
+
+/// Whether a fresh cast must stop at the Channel owner's gates: a staff mute, a chat mute or a
+/// condition gate. A cast asks before it starts, and again once it holds the guards after its
+/// reads, because each of the three may begin while the guards are free.
+pub(super) fn fresh_cast_stopped(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    (actor, session): (ExactActorRef, GameSessionId),
+    intent: &SpellCastIntent,
+    staff_mute_end: u64,
+    now: SemanticTimeMicros,
+) -> bool {
+    super::staff::staff_mute_end_is_active(staff_mute_end)
+        || owner.states.chat.muted_cast(session, now).is_some()
+        || condition_gated_cast(runtime, states, owner.spells, actor, session, intent, now)
+            .is_some()
 }
 
 pub(super) fn cast_condition_gate(

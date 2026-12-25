@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::Notify;
 use tokio::time::Instant as TokioInstant;
 
+mod channel_save;
 mod foreground;
 pub(super) mod holder_metrics;
 use holder_metrics::{Hold, Refusal, Tag};
@@ -27,18 +28,30 @@ pub fn report_holder_tag_summary() {
 mod holder_queue;
 mod holder_recovery;
 mod metrics;
+mod owner_places;
+pub(super) mod pass_locks;
 pub(super) mod publisher_pass;
 #[cfg(any(test, feature = "test-support"))]
 mod quest_clock;
 mod read_pool;
 mod ready_admission;
+mod slot_fence;
+mod write_lanes;
 
+pub use channel_save::{ChannelSaveFuture, ChannelSaveKeys, ChannelSaveOutcome};
 use foreground::HolderPriority;
-pub use holder_queue::HolderWaiter;
+pub use holder_queue::{HolderPlace, HolderWaiter};
 use holder_queue::{HolderQueue, Turn};
 use holder_recovery::{HolderRecovery, RecoveryWorker};
 pub use metrics::HolderPoolMetrics;
+pub use owner_places::OwnerPlace;
+use owner_places::OwnerPlaces;
 pub use read_pool::MAX_READ_CONNECTIONS;
+use slot_fence::SlotFence;
+pub use slot_fence::SlotMember;
+pub(super) use write_lanes::LaneUse;
+pub use write_lanes::MAX_WRITE_CONNECTIONS;
+use write_lanes::{LanePass, WriteLanes};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const DB_TRANSACTION_FAILED: oteryn_error_codes::ErrorCode = oteryn_error_codes::ErrorCode::new(
@@ -142,6 +155,9 @@ struct HolderUse {
     commits: u32,
     read_commits: u32,
     refused_last: bool,
+    /// The owner of the latest pass, and of the first one not followed by a read commit.
+    latest: Option<Site>,
+    unproven: Option<Site>,
 }
 
 impl HolderUse {
@@ -149,6 +165,11 @@ impl HolderUse {
     /// A pass with any other end (an error, a rollback, a plain commit) is not proof.
     fn only_read(self) -> bool {
         self.acquired == self.read_commits && self.commits == self.read_commits
+    }
+
+    fn unproven(self) -> Option<Site> {
+        self.unproven
+            .or_else(|| self.latest.filter(|_| self.acquired > self.read_commits))
     }
 }
 
@@ -189,17 +210,56 @@ pub fn checkout_refusal_ended_attempt(read_only: bool) -> Option<super::HolderBu
         .then_some(super::HolderBusy(()))
 }
 
+/// Whether a tracked attempt had the holder and every pass is proven to have ended as a read, so
+/// an owner that failed without naming its error has issued nothing. An attempt without any pass
+/// proves nothing: its owner may have failed somewhere this record does not see.
+pub fn attempt_only_read() -> bool {
+    HOLDER_USE
+        .try_with(std::cell::Cell::get)
+        .is_ok_and(|used| used.acquired > 0 && used.only_read())
+}
+
+/// The holder passes of a tracked attempt as log fields, to explain an attempt without a result.
+pub fn holder_use_fields() -> Option<String> {
+    let site = |site: Option<Site>| {
+        site.map_or_else(
+            || "none".to_owned(),
+            |at| format!("{}:{}", at.file(), at.line()),
+        )
+    };
+    let used = HOLDER_USE.try_with(std::cell::Cell::get).ok()?;
+    Some(format!(
+        "passes={} commits={} read_commits={} refused_last={} latest={} unproven={}",
+        used.acquired,
+        used.commits,
+        used.read_commits,
+        used.refused_last,
+        site(used.latest),
+        site(used.unproven()),
+    ))
+}
+
 /// Record a wait for work in front of the holder (the Channel's spell lane) that ended busy,
 /// so [`checkout_refusal_ended_attempt`] reads it like a refused holder request.
 pub fn note_refused_lane_wait() {
-    note_holder_use(false);
+    note_holder_use(None);
 }
 
-fn note_holder_use(acquired: bool) {
+/// A pass taken by the owner at the given place, or a refused request.
+fn note_holder_use(acquired: Option<Site>) {
     update_holder_use(|used| {
-        used.acquired = used.acquired.saturating_add(u32::from(acquired));
-        used.refused_last = !acquired;
+        used.refused_last = acquired.is_none();
+        if acquired.is_some() {
+            used.unproven = used.unproven();
+            used.acquired = used.acquired.saturating_add(1);
+            used.latest = acquired;
+        }
     });
+}
+
+/// The last pass of the attempt was rolled back as a whole, so it is no longer a possible write.
+fn note_undone_pass() {
+    update_holder_use(|used| used.acquired = used.acquired.saturating_sub(1));
 }
 
 fn update_holder_use(update: impl FnOnce(&mut HolderUse)) {
@@ -213,11 +273,28 @@ fn update_holder_use(update: impl FnOnce(&mut HolderUse)) {
 /// Record a refused holder request without a root, for owners replaced by a test double.
 #[cfg(any(test, feature = "test-support"))]
 pub fn note_refused_checkout_for_test() {
-    note_holder_use(false);
+    note_holder_use(None);
+}
+
+/// Record a pass that ended as a read without a root, for owners replaced by a test double.
+#[cfg(any(test, feature = "test-support"))]
+#[track_caller]
+pub fn note_read_pass_for_test() {
+    note_holder_use(Some(std::panic::Location::caller()));
+    update_holder_use(|used| {
+        used.commits = used.commits.saturating_add(1);
+        used.read_commits = used.read_commits.saturating_add(1);
+    });
+}
+
+/// Counts a pass that got its connection, for tests only.
+fn note_issued_pass() {
+    #[cfg(any(test, feature = "test-support"))]
+    let _ = PASSES.try_with(|passes| passes.fetch_add(1, Ordering::Relaxed));
 }
 
 fn note_checkout_refusal() {
-    note_holder_use(false);
+    note_holder_use(None);
     let _ = CHECKOUT_REFUSED.try_with(|refused| {
         if let Some(refused) = refused {
             refused.store(true, Ordering::Relaxed);
@@ -388,7 +465,8 @@ fn holder_trace() -> Option<[u8; 16]> {
     HOLDER_TRACE.try_with(|trace| *trace).ok()
 }
 
-/// The same text as the transport's connection trace, so holder and transport lines join.
+/// The canonical UUID text: also the transport's connection trace, so holder and transport lines
+/// join.
 fn format_trace(trace: [u8; 16]) -> String {
     let mut text = String::with_capacity(36);
     for (index, byte) in trace.iter().enumerate() {
@@ -404,25 +482,36 @@ fn site_text(site: Option<Site>) -> String {
     site.map_or_else(|| "none".to_owned(), ToString::to_string)
 }
 
-/// Adds one to `owner`'s count.
-fn tally(counts: &mut Vec<(Option<Site>, u64)>, owner: Option<Site>) {
-    let same = |known: &Option<Site>| match (known, owner) {
-        (Some(known), Some(owner)) => std::ptr::eq(*known, owner),
-        (None, None) => true,
-        _ => false,
-    };
-    match counts.iter_mut().find(|(known, _)| same(known)) {
-        Some((_, count)) => *count += 1,
-        None => counts.push((owner, 1)),
+/// What a refused checkout met: the pass that had the holder, or why nobody could take it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Blocker {
+    Pass(Site),
+    State(&'static str),
+}
+
+impl std::fmt::Display for Blocker {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Pass(site) => site.fmt(formatter),
+            Self::State(state) => formatter.write_str(state),
+        }
     }
 }
 
-/// The owner counted most often; `None` when nothing was counted.
-fn dominant(counts: &[(Option<Site>, u64)]) -> Option<Option<Site>> {
+/// Adds one to `blocker`'s count.
+fn tally(counts: &mut Vec<(Blocker, u64)>, blocker: Blocker) {
+    match counts.iter_mut().find(|(known, _)| *known == blocker) {
+        Some((_, count)) => *count += 1,
+        None => counts.push((blocker, 1)),
+    }
+}
+
+/// The blocker counted most often; `none` when nothing was counted.
+fn dominant(counts: &[(Blocker, u64)]) -> Blocker {
     counts
         .iter()
         .max_by_key(|(_, count)| *count)
-        .map(|(owner, _)| *owner)
+        .map_or(Blocker::State("none"), |(blocker, _)| *blocker)
 }
 
 /// A waiter that waited at least this long for the holder is reported when it gets it.
@@ -436,18 +525,13 @@ struct PendingWait {
     first: Instant,
     last: Instant,
     attempts: u64,
-    owners: Vec<(Option<Site>, u64)>,
+    owners: Vec<(Blocker, u64)>,
 }
 
 static HOLDER_WAITS: StdMutex<Vec<PendingWait>> = StdMutex::new(Vec::new());
 
-/// Counts a refused checkout of `waiter` while `owner` held the holder.
-fn note_wait_refused(
-    waits: &mut Vec<PendingWait>,
-    waiter: Site,
-    owner: Option<Site>,
-    now: Instant,
-) {
+/// Counts a refused checkout of `waiter` that met `owner`.
+fn note_wait_refused(waits: &mut Vec<PendingWait>, waiter: Site, owner: Blocker, now: Instant) {
     let index = waits
         .iter()
         .position(|wait| std::ptr::eq(wait.waiter, waiter))
@@ -497,7 +581,7 @@ fn holder_wait_line(wait: &PendingWait, waited: Duration) -> oteryn_error_codes:
         )
         .field(
             "dominant_owner",
-            oteryn_error_codes::FieldValue::Owned(site_text(dominant(&wait.owners).flatten())),
+            oteryn_error_codes::FieldValue::Owned(dominant(&wait.owners).to_string()),
         )
 }
 
@@ -535,8 +619,13 @@ fn holder_stuck_line(owner: Option<(Site, Duration)>) -> oteryn_error_codes::Lin
     }
 }
 
-/// Records a refused checkout of `waiter` against the pass that holds the holder (LOGDBG-C).
-fn record_refused_checkout(slot: &StdMutex<Option<HolderOwner>>, waiter: Site) {
+/// Records a refused checkout of `waiter` against the pass that holds the holder (LOGDBG-C),
+/// or against `unowned`, the state of a holder that no pass had.
+fn record_refused_checkout(
+    slot: &StdMutex<Option<HolderOwner>>,
+    waiter: Site,
+    unowned: &'static str,
+) {
     let snapshot = slot.lock().ok().and_then(|slot| *slot);
     let _ = CHECKOUT_REFUSAL.try_with(|observed| {
         observed.set(Some(HolderCheckoutRefusal {
@@ -552,9 +641,10 @@ fn record_refused_checkout(slot: &StdMutex<Option<HolderOwner>>, waiter: Site) {
     });
     let owner = snapshot.map(|o| o.site);
     let _ = REFUSED_CHECKOUT_OWNER.try_with(|observed| observed.set(Some(owner)));
-    record_holder_use(Some(waiter), None, Some(owner));
+    let blocker = owner.map_or(Blocker::State(unowned), Blocker::Pass);
+    record_holder_use(Some(waiter), None, Some(blocker));
     if let Ok(mut waits) = HOLDER_WAITS.lock() {
-        note_wait_refused(&mut waits, waiter, owner, Instant::now());
+        note_wait_refused(&mut waits, waiter, blocker, Instant::now());
     }
 }
 
@@ -623,8 +713,8 @@ struct CallerUsage {
     passes: u64,
     held: Duration,
     refused: u64,
-    /// The pass that held the holder at each refused checkout (LOGDBG-C).
-    refused_by: Vec<(Option<Site>, u64)>,
+    /// What each refused checkout met (LOGDBG-C).
+    refused_by: Vec<(Blocker, u64)>,
 }
 
 struct HolderUsage {
@@ -643,13 +733,9 @@ fn record_holder_usage(
     record_holder_use(caller, held, None);
 }
 
-/// [`record_holder_usage`]; a refused checkout also counts `refused_by`, the pass that held the
-/// holder, when it was observed.
-fn record_holder_use(
-    caller: Option<Site>,
-    held: Option<Duration>,
-    refused_by: Option<Option<Site>>,
-) {
+/// [`record_holder_usage`]; a refused checkout also counts `refused_by`, what it met, when
+/// it was observed.
+fn record_holder_use(caller: Option<Site>, held: Option<Duration>, refused_by: Option<Blocker>) {
     let Ok(mut usage) = HOLDER_USAGE.lock() else {
         return;
     };
@@ -718,10 +804,10 @@ fn record_holder_use(
             "refused",
             oteryn_error_codes::FieldValue::U64(entry.refused),
         );
-        if let Some(owner) = dominant(&entry.refused_by) {
+        if !entry.refused_by.is_empty() {
             line = line.field(
                 "refused_by",
-                oteryn_error_codes::FieldValue::Owned(site_text(owner)),
+                oteryn_error_codes::FieldValue::Owned(dominant(&entry.refused_by).to_string()),
             );
         }
         oteryn_error_codes::emit(DIAGNOSTIC_PROCESS, &line);
@@ -1378,9 +1464,55 @@ pub struct DurabilityRootConfig {
     production_admission: Option<ProductionRootAdmission>,
     holder_slot: i32,
     read_connections: u32,
+    writes: WriteSettings,
+}
+
+/// How the root writes. The defaults are one write connection, no member lock and a durable
+/// COMMIT for every pass.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WriteSettings {
+    /// Connections that write at the same time. With more than one, the holder stays beside them
+    /// for the passes that have to run alone. At most the cores of the database server.
+    pub connections: u32,
+    /// Whether every connection holds the member lock of the slot (see `db/slot_fence.rs`).
+    pub member_lock: bool,
+    /// Whether a background save waits for its COMMIT to reach the disk. Without it a crash of
+    /// the database server can lose the saves of the last moments, never part of one and never
+    /// one before another that stayed. Actions that a player waits for always wait.
+    pub background_synchronous_commit: bool,
+}
+
+impl Default for WriteSettings {
+    fn default() -> Self {
+        Self {
+            connections: 1,
+            member_lock: false,
+            background_synchronous_commit: true,
+        }
+    }
+}
+
+impl WriteSettings {
+    /// Several connections need the member lock: without it a new owner of the slot could start
+    /// while a connection of the old one still writes.
+    fn check(self) -> Result<(), DurabilityError> {
+        if !(1..=MAX_WRITE_CONNECTIONS).contains(&self.connections)
+            || (self.connections > 1 && !self.member_lock)
+        {
+            return Err(DurabilityError::InvalidConfiguration);
+        }
+        Ok(())
+    }
 }
 
 impl DurabilityRootConfig {
+    /// How the root writes; [`WriteSettings::default`] unless set.
+    #[must_use]
+    pub fn with_writes(mut self, writes: WriteSettings) -> Self {
+        self.writes = writes;
+        self
+    }
+
     /// Read connections beside the write holder. Zero, the default, keeps every read on it.
     #[must_use]
     pub fn with_read_connections(mut self, connections: u32) -> Self {
@@ -1509,6 +1641,7 @@ impl DurabilityRootConfig {
             production_admission,
             holder_slot: 0,
             read_connections: 0,
+            writes: WriteSettings::default(),
         })
     }
 
@@ -1532,6 +1665,7 @@ impl DurabilityRootConfig {
             production_admission,
             holder_slot: _,
             read_connections: _,
+            writes: _,
         } = self;
         let resource_budget = root_i_reservation.resource_budget();
         let options = PgConnectOptions::new_without_environment_owned(
@@ -1697,6 +1831,10 @@ pub struct DurabilityRoot {
     #[cfg(any(test, feature = "test-support"))]
     premium_checkout_probe: Arc<StdMutex<Option<Arc<Notify>>>>,
     recovery: Arc<HolderRecovery>,
+    /// The connections of the passes that can run beside others; empty with one write connection.
+    write_lanes: Arc<WriteLanes>,
+    owner_places: Arc<OwnerPlaces>,
+    background_synchronous_commit: bool,
     holder_priority: Arc<HolderPriority>,
     /// Refused owners in arrival order; an idle holder is kept for the oldest waiting one.
     holder_queue: Arc<StdMutex<HolderQueue>>,
@@ -1856,6 +1994,8 @@ impl DurabilityRoot {
     pub fn new(config: DurabilityRootConfig) -> Result<Self, DurabilityError> {
         let production = config.production_admission.is_some();
         let holder_slot = config.holder_slot;
+        let writes = config.writes;
+        writes.check()?;
         let read_pool = Arc::new(read_pool::ReadPool::new(config.read_connections));
         let expected_maintenance =
             sqlx::pool::oteryn_wp3_root_maintenance_task_allocation_profile::<Postgres>();
@@ -1900,7 +2040,13 @@ impl DurabilityRoot {
             runtime,
             #[cfg(any(test, feature = "test-support"))]
             premium_checkout_probe: Arc::new(StdMutex::new(None)),
-            recovery: Arc::new(HolderRecovery::new(holder_slot)),
+            recovery: Arc::new(HolderRecovery::new(SlotFence::new(
+                holder_slot,
+                writes.member_lock,
+            ))),
+            write_lanes: Arc::new(WriteLanes::new(writes.connections)),
+            owner_places: Arc::default(),
+            background_synchronous_commit: writes.background_synchronous_commit,
             holder_owner: Arc::default(),
             holder_priority: Arc::default(),
             holder_queue: Arc::default(),
@@ -1919,6 +2065,12 @@ impl DurabilityRoot {
     /// holder and carries no durability work.
     pub fn chat_relay_connect_options(&self) -> Option<PgConnectOptions> {
         self.relay_options.as_deref().cloned()
+    }
+
+    /// What a connection opened with [`Self::chat_relay_connect_options`] has to join before it
+    /// writes. It does nothing while the root has no member lock.
+    pub fn slot_member(&self) -> SlotMember {
+        SlotMember::of(&self.recovery.fence)
     }
 
     /// The same verified endpoint and WP3 resource budget as the ordinary holder.
@@ -1941,6 +2093,7 @@ impl DurabilityRoot {
                     .acquire_timeout(DB_PASS_DEADLINE)
                     .idle_timeout(HOLDER_IDLE_TIMEOUT)
                     .max_lifetime(HOLDER_MAX_LIFETIME)
+                    .after_connect(slot_fence::member(&self.recovery.fence))
                     .connect_lazy_with_oteryn_wp3_runtime(
                         self.retained_receipt_publisher_connect_options(),
                         &runtime,
@@ -1948,7 +2101,10 @@ impl DurabilityRoot {
                 (maintenance
                     == sqlx::pool::oteryn_wp3_root_maintenance_task_allocation_profile::<Postgres>(
                     ))
-                .then_some(pool)
+                .then(|| {
+                    self.recovery.fence.register(&pool);
+                    pool
+                })
             })
             .as_ref()
             .ok_or(DurabilityError::RootNotReady)
@@ -2045,7 +2201,10 @@ impl DurabilityRoot {
             },
             #[cfg(any(test, feature = "test-support"))]
             premium_checkout_probe: Arc::new(StdMutex::new(None)),
-            recovery: Arc::new(HolderRecovery::new(holder_slot)),
+            recovery: Arc::new(HolderRecovery::new(SlotFence::new(holder_slot, false))),
+            write_lanes: Arc::new(WriteLanes::new(1)),
+            owner_places: Arc::default(),
+            background_synchronous_commit: true,
             holder_owner: Arc::default(),
             holder_priority: Arc::default(),
             holder_queue: Arc::default(),
@@ -2069,6 +2228,20 @@ impl DurabilityRoot {
         self
     }
 
+    /// The same fixture root with these write settings, before it is cloned or used.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_test_writes(mut self, writes: WriteSettings) -> Result<Self, DurabilityError> {
+        writes.check()?;
+        let slot = self.recovery.fence.slot();
+        self.recovery = Arc::new(HolderRecovery::new(SlotFence::new(
+            slot,
+            writes.member_lock,
+        )));
+        self.write_lanes = Arc::new(WriteLanes::new(writes.connections));
+        self.background_synchronous_commit = writes.background_synchronous_commit;
+        Ok(self)
+    }
+
     /// Close the pools of a PostgreSQL test fixture before dropping its database.
     #[cfg(any(test, feature = "test-support"))]
     pub async fn close_test_pools(&self) {
@@ -2079,6 +2252,7 @@ impl DurabilityRoot {
             publisher.close().await;
         }
         self.read_pool.close().await;
+        self.write_lanes.close().await;
         holder_closed.await;
     }
 
@@ -2249,7 +2423,7 @@ impl DurabilityRoot {
     ) -> super::CheckoutResult<PoolConnection<Postgres>> {
         use super::{CheckoutOutcome, CheckoutResult, HolderBusy};
         if pass_issuance_deadline().is_some_and(|deadline| TokioInstant::now() >= deadline) {
-            note_holder_use(false);
+            note_holder_use(None);
             return CheckoutResult::from_outcome(CheckoutOutcome::Busy(HolderBusy::deadline()));
         }
         if holder_queue::is_background() {
@@ -2285,6 +2459,7 @@ impl DurabilityRoot {
             record_checkout(site, tracked.since, tracked.trace);
             return CheckoutResult::from_outcome(CheckoutOutcome::Acquired(holder));
         }
+        self.write_lanes.alone_refused();
         let kept = self.pool.num_idle() > 0;
         if !self.pool.is_closed() && (reserved || !self.holder_priority.foreground_can_attempt(now))
         {
@@ -2296,7 +2471,14 @@ impl DurabilityRoot {
         if !kept {
             self.request_ready();
         }
-        record_refused_checkout(&self.holder_owner, site);
+        let unowned = if reserved {
+            "reserved_for_older_owner"
+        } else if !self.holder_priority.foreground_can_attempt(now) {
+            "reserved_for_background"
+        } else {
+            self.unowned_state()
+        };
+        record_refused_checkout(&self.holder_owner, site, unowned);
         CheckoutResult::from_outcome(if self.pool.is_closed() {
             CheckoutOutcome::Failed(DurabilityError::RootTaskFailed)
         } else {
@@ -2305,15 +2487,25 @@ impl DurabilityRoot {
         })
     }
 
+    /// Why a holder that no pass has can still not be taken.
+    fn unowned_state(&self) -> &'static str {
+        if self.write_lanes.has_holder() {
+            "shared_group"
+        } else if self.recovery.validated.load(Ordering::Acquire) == 0 || self.pool.size() == 0 {
+            self.recovery.step()
+        } else {
+            "returning"
+        }
+    }
+
     fn checkout_idle_holder(&self, site: Site) -> Option<(PoolConnection<Postgres>, HolderOwner)> {
         let mut current = self.holder_owner.lock().ok()?;
         let generation = self.recovery.validated.load(Ordering::Acquire);
         let connection = (generation != 0).then(|| self.pool.try_acquire()).flatten();
         note_holder_contention(connection.is_none() && current.is_some() && !self.pool.is_closed());
         let mut connection = connection?;
-        #[cfg(any(test, feature = "test-support"))]
-        let _ = PASSES.try_with(|passes| passes.fetch_add(1, Ordering::Relaxed));
-        note_holder_use(true);
+        note_issued_pass();
+        note_holder_use(Some(site));
         static NEXT_CHECKOUT: AtomicU64 = AtomicU64::new(0);
         let owner = HolderOwner {
             generations: holder_generations(),
@@ -2748,6 +2940,7 @@ impl DurabilityRoot {
                 end: None,
             },
             owner: PassOwner::new(caller, issued),
+            lane: None,
         }))
     }
 
@@ -2797,7 +2990,14 @@ impl DurabilityRoot {
                 {
                     note_holder_contention(true);
                 }
-                record_refused_checkout(&self.holder_owner, caller);
+                self.write_lanes.alone_refused();
+                let foreground = !self.holder_priority.background_can_attempt(Instant::now());
+                let unowned = if foreground {
+                    "reserved_for_foreground"
+                } else {
+                    self.unowned_state()
+                };
+                record_refused_checkout(&self.holder_owner, caller, unowned);
                 if self.pool.is_closed() {
                     CheckoutOutcome::Failed(DurabilityError::RootTaskFailed)
                 } else {
@@ -2887,6 +3087,7 @@ impl DurabilityRoot {
                 end: None,
             },
             owner: PassOwner::new(caller, issued),
+            lane: None,
         }))
     }
 
@@ -2924,6 +3125,7 @@ impl DurabilityRoot {
                 end: Some(deadline),
             },
             owner: PassOwner::new(caller, issued),
+            lane: None,
         })
     }
     fn semantic_deadline(&self) -> Result<TokioInstant, DurabilityError> {
@@ -2958,6 +3160,8 @@ pub struct IssuedSemanticPass {
     budget: PassBudget,
     /// When the holder was checked out, and by which call site (NBDIAG-3, NBDIAG-4).
     owner: PassOwner,
+    /// The owners of a pass on a write lane; `None` on the holder.
+    lane: Option<Arc<LanePass>>,
 }
 
 #[derive(Clone, Copy)]
@@ -3223,10 +3427,14 @@ impl IssuedSemanticPass {
             + Send,
     {
         // Dropped before the holder when this pass is cancelled inside its operation.
-        let unsettled = holder_recovery::UnsettledWrites::new(&self.recovery);
+        let unsettled = self.lane.as_ref().map_or_else(
+            || holder_recovery::UnsettledWrites::new(&self.recovery),
+            holder_recovery::UnsettledWrites::lane,
+        );
+        let keys = self.lane.as_ref().map(|lane| lane.keys());
         let future = tokio::time::timeout_at(
             self.deadline,
-            operation(&mut self.holder, self.deadline, context),
+            pass_locks::owned(keys, operation(&mut self.holder, self.deadline, context)),
         );
         let completed = if let Some(hold) = &mut self.owner.measurement {
             hold.dispatch = self.owner.issued.elapsed();
@@ -3272,7 +3480,9 @@ impl IssuedSemanticPass {
             );
             // The holder stays checked out until the drain below closes it, so the
             // root is neither ready nor empty meanwhile: record recovery demand now.
-            self.recovery.requested.store(true, Ordering::Release);
+            if self.lane.is_none() {
+                self.recovery.requested.store(true, Ordering::Release);
+            }
             let mut holder = self.holder;
             let _runtime_guard = self.runtime.handle().map(tokio::runtime::Handle::enter);
             drop(oteryn_task_supervisor::spawn_lifecycle_supervised(
@@ -3441,6 +3651,7 @@ pub async fn begin_transaction<'a>(
         })
         .await
         .map_err(|_| DurabilityError::RootPassDeadlineExceeded)??;
+        pass_locks::transaction_began();
 
         let remaining = deadline.saturating_duration_since(TokioInstant::now());
         if remaining.is_zero() {
@@ -3877,6 +4088,11 @@ pub async fn commit_holder_transaction_with_peer(
     peer_closed: impl Future<Output = ()>,
 ) -> Result<(), HolderCommitError> {
     let expired = || HolderCommitError::BeforeCommit(DurabilityError::RootPassDeadlineExceeded);
+    if pass_locks::writes_unlocked() {
+        return Err(HolderCommitError::BeforeCommit(
+            DurabilityError::InvalidConfiguration,
+        ));
+    }
     if TokioInstant::now() >= deadline {
         return Err(expired());
     }
@@ -3946,6 +4162,9 @@ pub async fn connect(database_url: &str, max_connections: u32) -> Result<PgPool,
 mod holder_wait_tests;
 
 #[cfg(test)]
+mod serial_sites_tests;
+
+#[cfg(test)]
 #[test]
 fn holder_checkout_drops_diagnostics_before_init_without_spawning_or_blocking() {
     let (done, completed) = sync_channel(1);
@@ -3997,6 +4216,23 @@ pub(super) async fn lock_admission_domain(
 ) -> Result<(), DurabilityError> {
     lock_admission_relations(transaction).await?;
     let identity = record.identity();
+    if let Some(keys) = pass_locks::shared_keys() {
+        // The locks below come after those of the pass, so an owner that it did not name would
+        // be taken out of order.
+        let owners = [
+            pass_locks::PassKey::account(identity.account_id()),
+            Some(pass_locks::PassKey::Character(
+                *identity.character_id().as_bytes(),
+            )),
+            Some(pass_locks::PassKey::scope(identity.runtime_scope())),
+        ];
+        if !owners
+            .iter()
+            .all(|owner| owner.is_some_and(|owner| keys.contains(&owner)))
+        {
+            return Err(DurabilityError::InvalidConfiguration);
+        }
+    }
     let mut keys = vec![
         (
             b"account".as_slice(),
@@ -4041,23 +4277,9 @@ pub(super) async fn lock_admission_domain(
     {
         keys.push((b"recovery-nonce".as_slice(), recovery_grant_nonce.to_vec()));
     }
-    // Stable FNV-1a only chooses serialization buckets. Hash collisions may
-    // over-serialize; complete typed identities remain mandatory SQL predicates.
     let mut physical: Vec<i64> = keys
         .into_iter()
-        .map(|(domain, key)| {
-            let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-            for byte in b"oteryn-admission-v1"
-                .iter()
-                .chain(domain)
-                .chain([0].iter())
-                .chain(&key)
-            {
-                hash ^= u64::from(*byte);
-                hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-            }
-            i64::from_be_bytes(hash.to_be_bytes())
-        })
+        .map(|(domain, key)| pass_locks::lock_bucket(domain, &key))
         .collect();
     physical.sort_unstable();
     physical.dedup();
@@ -4075,9 +4297,15 @@ pub(super) async fn lock_admission_domain(
 /// One statement: PostgreSQL takes the listed locks one by one in the listed (lexical)
 /// order, so the order and mode are those of one statement per relation, without one holder
 /// round trip per relation (RC5: these were 44% of all statements).
+///
+/// In a shared pass the lock leaves other shared passes alone and the locks of the owners of
+/// this pass follow it (see [`pass_locks`]).
 pub(super) async fn lock_admission_relations(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
 ) -> Result<(), DurabilityError> {
+    if let Some(keys) = pass_locks::shared_keys() {
+        return pass_locks::lock_shared(transaction, &keys, SHARED_ADMISSION_RELATIONS_LOCK).await;
+    }
     // Lexical order, complete current ledger. Immediate FK/unique/index work on
     // these relations cannot introduce a new competing writer/row lock after L.
     sqlx::query(ADMISSION_RELATIONS_LOCK)
@@ -4119,26 +4347,39 @@ pub(super) async fn try_lock_admission_relations(
     Ok(())
 }
 
-/// The admission relations in lexical order, locked by [`lock_admission_relations`].
-const ADMISSION_RELATIONS_LOCK: &str = "LOCK TABLE \
-     game_durability_admission_account_guards, \
-     game_durability_admission_character_guards, \
-     game_durability_admission_guard_history, \
-     game_durability_admission_lifecycle_receipts, \
-     game_durability_admission_runtime_guards, \
-     game_durability_admission_signing_trust_guards, \
-     game_durability_control_loss_continuity, \
-     game_durability_executor_custody, \
-     game_durability_fresh_admission_receipts, \
-     game_durability_reconnect_attempts, \
-     game_durability_reconnect_pending_commands, \
-     game_durability_reconnect_sessions, \
-     game_durability_recovery_grant_consumptions, \
-     game_durability_session_replacements, \
-     game_durability_session_use_ledgers, \
-     game_durability_session_use_memberships, \
-     game_durability_transport_ref_reservations \
-     IN EXCLUSIVE MODE";
+/// The admission relations in lexical order, locked in one mode.
+macro_rules! lock_admission_relations_in {
+    ($mode:literal) => {
+        concat!(
+            "LOCK TABLE \
+             game_durability_admission_account_guards, \
+             game_durability_admission_character_guards, \
+             game_durability_admission_guard_history, \
+             game_durability_admission_lifecycle_receipts, \
+             game_durability_admission_runtime_guards, \
+             game_durability_admission_signing_trust_guards, \
+             game_durability_control_loss_continuity, \
+             game_durability_executor_custody, \
+             game_durability_fresh_admission_receipts, \
+             game_durability_reconnect_attempts, \
+             game_durability_reconnect_pending_commands, \
+             game_durability_reconnect_sessions, \
+             game_durability_recovery_grant_consumptions, \
+             game_durability_session_replacements, \
+             game_durability_session_use_ledgers, \
+             game_durability_session_use_memberships, \
+             game_durability_transport_ref_reservations \
+             IN ",
+            $mode,
+            " MODE"
+        )
+    };
+}
+
+/// The lock of [`lock_admission_relations`].
+const ADMISSION_RELATIONS_LOCK: &str = lock_admission_relations_in!("EXCLUSIVE");
+/// The lock of a shared pass: it conflicts with the lock above and not with itself.
+const SHARED_ADMISSION_RELATIONS_LOCK: &str = lock_admission_relations_in!("ROW EXCLUSIVE");
 
 #[test]
 fn soulpit_retry_measurements_reset_after_acquisition() {

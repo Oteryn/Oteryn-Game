@@ -47,6 +47,19 @@ fn run_case(
     + Send
     + 'static,
 ) -> TestResult {
+    run_case_then(name, loot, resume, false, case)
+}
+
+/// `restart` replaces the Channel owner once the case is done and loots through its successor.
+fn run_case_then(
+    name: &'static str,
+    loot: &'static [(&'static str, u32)],
+    resume: bool,
+    restart: bool,
+    case: impl for<'case, 'a, 'b, 'c> AsyncFnOnce(Scenario<'case, 'a, 'b, 'c>) -> TestResult
+    + Send
+    + 'static,
+) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -175,10 +188,16 @@ fn run_case(
             };
             let corpse_key = "oteryn:item.tibia.i5973";
             let cause = |purpose: &str, ordinal: u32| {
-                let source = TypedDefinitionRef {
-                    family: "LootTable".into(),
-                    production_key: "fixture:loot.quick".into(),
-                    revision_ref: "definition-r1".into(),
+                // A killed creature's corpse names itself as its source; only such a corpse
+                // belongs to the next Channel owner too (`game_ordinary_corpse_drag_source`).
+                let source = if restart && purpose == CORPSE_MATERIALIZATION_PURPOSE_KEY {
+                    typed(corpse_key)
+                } else {
+                    TypedDefinitionRef {
+                        family: "LootTable".into(),
+                        production_key: "fixture:loot.quick".into(),
+                        revision_ref: "definition-r1".into(),
+                    }
                 };
                 ItemMintCause::for_test(
                     world,
@@ -275,15 +294,22 @@ fn run_case(
                 .and_then(|i| i.definition_ref("Item", FOOD, "definition-r1"))
                 .ok_or("food definition")?
                 .get();
+            let session = admitted.game_session_id;
             case(Scenario {
                 owner: &owner,
                 admitted,
                 pool: &harness.pool,
-                items,
+                items: items.clone(),
                 corpse: corpse_id,
                 food_ref,
             })
             .await?;
+            if restart {
+                Box::pin(successor_keeps_each_drop_once(
+                    &mut owner, &harness, session, corpse_id, &items,
+                ))
+                .await?;
+            }
             drop(owner);
             drop(authority);
             drop(seal);
@@ -689,4 +715,210 @@ async fn disconnect_at_filter_receipt(
     })
     .await??;
     Ok(lost)
+}
+
+/// Every table that can hold an Item, as `game_item_location_exclusive` lists them.
+const ITEM_LOCATIONS: [&str; 11] = [
+    "game_item_market_escrow_locations",
+    "game_item_ground_locations",
+    "game_item_container_slots",
+    "game_item_container_entries",
+    "game_item_corpse_container_entries",
+    "game_item_house_interior_locations",
+    "game_character_equipment_slots",
+    "game_item_character_inbox_locations",
+    "game_item_nested_entries",
+    "game_item_character_depot_locations",
+    "game_bazaar_item_locations",
+];
+
+/// The corpse and each of its drops is one live Item, minted once and held in one place; no
+/// other Item of the drops' kinds exists.
+async fn assert_each_drop_exists_once(
+    pool: &sqlx::PgPool,
+    corpse: [u8; 16],
+    items: &[[u8; 16]],
+) -> TestResult {
+    let places = ITEM_LOCATIONS
+        .iter()
+        .map(|table| format!("(SELECT count(*) FROM {table} l WHERE l.item_instance_id=w.item)"))
+        .collect::<Vec<_>>()
+        .join("+");
+    let query = format!(
+        "SELECT (SELECT count(*) FROM game_item_instances i
+                 WHERE i.item_instance_id=w.item AND i.lifecycle=1),
+                (SELECT count(*) FROM game_item_mint_receipts m
+                 WHERE m.item_instance_id=w.item),
+                {places}
+         FROM (SELECT encode($1,'hex')::uuid AS item) w"
+    );
+    for item in items.iter().chain([&corpse]) {
+        let held: (i64, i64, i64) = sqlx::query_as(sqlx::AssertSqlSafe(query.clone()))
+            .bind(item.as_slice())
+            .fetch_one(pool)
+            .await?;
+        assert_eq!(held, (1, 1, 1), "live, minted and held once: {item:?}");
+    }
+    let quivers: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_item_instances WHERE definition_production_key=$1",
+    )
+    .bind(QUIVER)
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(quivers, i64::try_from(items.len())?);
+    Ok(())
+}
+
+/// Gives the corpse the ground row that a kill on a bundle map writes. The fixture mints it on
+/// a room without one, and a Channel without a bundle map loots only what it dropped itself.
+async fn place_on_bundle_map(
+    pool: &sqlx::PgPool,
+    corpse: [u8; 16],
+    bundle: &crate::map::boot::BundleWorld,
+    server_artifact: [u8; 32],
+) -> TestResult {
+    let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let placed = sqlx::query(
+        "UPDATE game_item_ground_locations
+         SET map_revision=$2, native_room_placement_context=$3,
+             content_revision='sha256:'||encode($4,'hex')
+         WHERE item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(corpse.as_slice())
+    .bind(crate::durability::map_item_mint_audit::map_revision_of(
+        &bundle.map_revision_digest(),
+    ))
+    .bind(bundle.frame_binding_digest(world).as_slice())
+    .bind(server_artifact.as_slice())
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(placed.rows_affected(), 1);
+    tx.commit().await?;
+    Ok(())
+}
+
+/// A restarted Channel owns the same Items: the drop left in the corpse can be looted, the one
+/// taken before the restart cannot be taken again.
+async fn successor_keeps_each_drop_once(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    session: crate::foundation::GameSessionId,
+    corpse: [u8; 16],
+    items: &[[u8; 16]],
+) -> TestResult {
+    use crate::durability::item_loop_move::{QuickLootCommand, QuickLootInput};
+    use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
+
+    let [taken, left] = items else {
+        return Err("two drops".into());
+    };
+    let generation = owner.active_generation.ok_or("active content")?;
+    let native = generation.native_gameplay().ok_or("native content")?;
+    let bundle = super::qn1_elemental_world_pin_fixtures::world(native, false)?;
+    place_on_bundle_map(
+        &harness.pool,
+        corpse,
+        &bundle,
+        generation.identity().server_artifact_digest(),
+    )
+    .await?;
+    let (_, fence) =
+        super::corpse_decay_fixtures::restart_rat_session(owner, harness, session).await?;
+    super::journal_inventory::runtime_role(owner.root).await?;
+    assert_each_drop_exists_once(&harness.pool, corpse, items).await?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("permit")?;
+    for (command_id, item, expected) in [
+        (90_000, left, true),
+        (90_001, left, false),
+        (90_002, taken, false),
+    ] {
+        let looted = owner
+            .root
+            .commit_quick_loot(
+                &permit,
+                owner.character,
+                owner.holder,
+                fence,
+                &NativeItemWeights(native),
+                QuickLootCommand {
+                    command: CommandRef::new(session, CommandId::new(command_id).map_err(debug)?),
+                    cell: crate::durability::map_item_mint_audit::map_item_spatial_position(
+                        7, 0, 7,
+                    )
+                    .try_into()
+                    .map_err(|_| "corpse cell")?,
+                    loop_map_revision: Some(bundle.map_revision().into()),
+                    premium: true,
+                    input: QuickLootInput::Legacy(QuickLootRequest {
+                        corpse: Some(*item),
+                        ..request(QuickLootAction::Click)
+                    }),
+                    selected_corpse: Some(*item),
+                    include_committed_corpse_count: false,
+                },
+            )
+            .await?;
+        let accepted = match looted {
+            Ok(bytes) => decode_quick_loot_result(&bytes)
+                .map_err(debug)?
+                .items
+                .iter()
+                .any(|entry| entry.accepted),
+            Err(_) => false,
+        };
+        assert_eq!(accepted, expected, "{item:?}");
+        assert_each_drop_exists_once(&harness.pool, corpse, items).await?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_corpse_drop_exists_once_after_creation_looting_and_a_restart() -> TestResult {
+    run_case_then(
+        "a_corpse_drop_exists_once_after_creation_looting_and_a_restart",
+        // A quiver does not stack, so looting moves this very Item.
+        &[(QUIVER, 1), (QUIVER, 1)],
+        false,
+        true,
+        async |mut scenario| {
+            let (pool, corpse, items) = (scenario.pool, scenario.corpse, scenario.items.clone());
+            let [taken, left] = items[..] else {
+                return Err("two drops".into());
+            };
+            assert_each_drop_exists_once(pool, corpse, &items).await?;
+            for item in [taken, left] {
+                assert_eq!(scenario.parent(item).await?, (corpse.to_vec(), 1));
+            }
+
+            scenario.accept(assign(None, 71, true)).await?;
+            let click = wire(QuickLootRequest {
+                corpse: Some(taken),
+                ..request(QuickLootAction::Click)
+            })?;
+            let command_id = scenario.admitted.continuity.next_command_id;
+            let (status, _) = scenario.send(click.clone()).await?;
+            assert_eq!(status, CommandStatus::Accepted);
+            assert_ne!(scenario.parent(taken).await?.0, corpse.to_vec());
+            assert_eq!(scenario.parent(left).await?, (corpse.to_vec(), 1));
+            assert_each_drop_exists_once(pool, corpse, &items).await?;
+
+            // The same command again answers from its receipt and moves nothing.
+            let (replay, _) = super::parameter_spell_fixtures::exchange_from(
+                scenario.owner,
+                &mut scenario.admitted,
+                &[click],
+                false,
+                false,
+                command_id,
+            )
+            .await?;
+            assert_eq!(replay.len(), 1);
+            assert_eq!(replay[0].0, CommandStatus::DuplicateReplay);
+            assert_each_drop_exists_once(pool, corpse, &items).await
+        },
+    )
 }

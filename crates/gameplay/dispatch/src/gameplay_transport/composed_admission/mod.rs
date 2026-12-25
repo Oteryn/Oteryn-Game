@@ -75,6 +75,7 @@ mod admission;
 mod combat;
 mod control_loss;
 mod death;
+pub(super) mod death_handover;
 mod familiar;
 mod first_entry;
 mod grace_expiry;

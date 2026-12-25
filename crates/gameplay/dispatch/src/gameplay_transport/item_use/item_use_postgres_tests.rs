@@ -8,6 +8,7 @@ use crate::foundation::{ChannelId, ChannelRuntimeV1, CommandStatus, NodeId, Worl
 use postgres_fixture::{Harness, TestResult, configured_admin, debug, id, item_fence};
 use tokio::sync::Mutex;
 
+mod from_memory_tests;
 mod item_use_view_refresh_tests;
 pub(in crate::gameplay_transport) mod wire_dispatch;
 
@@ -170,6 +171,52 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
     async fn item_use_pending(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
         self.0.item_use_pending(actor, session).await
     }
+    async fn use_from_memory(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        source: from_memory::CarriedUse,
+    ) -> Option<UseOutcome> {
+        self.0.use_from_memory(actor, command, source).await
+    }
+    async fn move_from_memory(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        request: super::super::item_move::LoopMove,
+    ) -> Option<super::super::item_move::LoopMoveResult> {
+        self.0.move_from_memory(actor, command, request).await
+    }
+    async fn equip_from_memory(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        request: super::super::item_move::EquipmentMove,
+    ) -> Option<super::super::item_move::LoopMoveResult> {
+        self.0.equip_from_memory(actor, command, request).await
+    }
+    async fn loot_from_memory(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        corpse: super::super::item_view::ItemKey,
+        entry: super::super::item_view::ItemKey,
+    ) -> Option<super::super::item_move::LoopMoveResult> {
+        self.0.loot_from_memory(actor, command, corpse, entry).await
+    }
+    async fn moved_from_memory(&self, actor: ExactActorRef, command: UseCommand) -> bool {
+        self.0.moved_from_memory(actor, command).await
+    }
+    async fn before_stored_items(&self, admitted: AdmittedSession) -> from_memory::StoredItems {
+        self.0.before_stored_items(admitted).await
+    }
+    async fn remembered_inventory(
+        &self,
+        game_session_id: GameSessionId,
+        view: &super::super::item_view::SessionItemView,
+    ) -> from_memory::Remembered<super::super::item_view::InventoryItems> {
+        self.0.remembered_inventory(game_session_id, view).await
+    }
     async fn use_item(
         &self,
         actor: ExactActorRef,
@@ -205,10 +252,16 @@ enum DrinkCase {
     Conditions,
     LivePoison,
     DawnportPoison,
+    FromMemory,
     LateDrink,
     LateWealthDuplex,
     ReceiptKey { drink: bool },
     LostReceipt { drink: bool },
+}
+
+#[test]
+fn food_and_potions_are_answered_from_memory_and_saved_behind_the_game() -> TestResult {
+    run_scenario_items_with_drink_conditions(None, false, false, Some(DrinkCase::FromMemory))
 }
 
 #[test]
@@ -338,6 +391,7 @@ async fn scenario(
         None => match drink_case {
             Some(DrinkCase::Conditions) => "drink_conditions",
             Some(DrinkCase::LivePoison) => "fluid_poison_live",
+            Some(DrinkCase::FromMemory) => "use_from_memory",
             Some(DrinkCase::DawnportPoison) => "fluid_poison_dawnport",
             Some(DrinkCase::LateDrink) => "fluid_late_ack",
             Some(DrinkCase::LateWealthDuplex) => "wealth_late_ack",
@@ -352,14 +406,25 @@ async fn scenario(
         Some(Case::ClosedBag) => "bags_use_closed",
         Some(Case::WithoutContainerCapability) => "bags_use_no_views",
     };
-    let harness = Harness::create(admin, tag, false).await?;
+    // This case reads the current session as the live game does, so it needs a real admission.
+    let admitted_session = matches!(drink_case, Some(DrinkCase::FromMemory));
+    let harness = Harness::create_with_admission_seed(admin, tag, false, !admitted_session).await?;
+    let fence = if admitted_session {
+        crate::gameplay_transport::monk_save::postgres_tests::admitted_item_fence(
+            &harness.root,
+            &harness.pool,
+            &harness.node,
+        )
+        .await?
+    } else {
+        item_fence()?
+    };
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
         .root
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
-    let fence = item_fence()?;
     let world = WorldId::decode(&id(42)).map_err(debug)?;
     let channel = ChannelId::decode(&id(43)).map_err(debug)?;
     let session = GameSessionId::decode(&id(50)).map_err(debug)?;
@@ -576,6 +641,7 @@ async fn scenario(
     };
     if let Some(
         test @ (DrinkCase::LivePoison
+        | DrinkCase::FromMemory
         | DrinkCase::LateDrink
         | DrinkCase::LateWealthDuplex
         | DrinkCase::ReceiptKey { .. }
@@ -589,6 +655,9 @@ async fn scenario(
                 game_session_id: session,
             };
             verify_live_poison(&owner, &harness, actor, command, index).await
+        } else if matches!(test, DrinkCase::FromMemory) {
+            from_memory_tests::verify(&owner, &harness, admitted, [food_key, potion_key], index)
+                .await
         } else {
             verify_late_consumable(&owner, &harness, admitted, index, test).await
         };
@@ -809,7 +878,8 @@ async fn scenario(
             | DrinkCase::LateDrink
             | DrinkCase::LateWealthDuplex
             | DrinkCase::ReceiptKey { .. }
-            | DrinkCase::LostReceipt { .. },
+            | DrinkCase::LostReceipt { .. }
+            | DrinkCase::FromMemory,
         ) => {
             unreachable!("these cases use the fresh actor fixture")
         }

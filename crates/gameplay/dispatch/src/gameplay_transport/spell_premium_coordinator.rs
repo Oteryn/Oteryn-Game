@@ -9,6 +9,7 @@
 //! registered trusted clock owner; without one every account reads Free.
 use super::{
     AdmissionRetryBudget, ComposedFreshAdmission,
+    owner_copy::AccessCopy,
     spell_access_facts::{AccessFactsError, CurrentSpellAccessOwner, owner_registration},
 };
 use crate::domain::premium::{PreDelivery, PremiumGate, PremiumStatus};
@@ -771,10 +772,72 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         budget: Option<&AdmissionRetryBudget<'_>>,
     ) -> Option<PremiumOwnerBinding> {
+        let active = self.active_generation?;
+        let digest = active.identity().server_artifact_digest();
+        let held = match self.states.owner_copies.access(session) {
+            // Only the connection the copy was read under may use it.
+            Some(held) if held.facts.equipment.content_digest == digest => self
+                .states
+                .spell_states
+                .lock()
+                .await
+                .current_cooldown_transport(
+                    actor,
+                    session,
+                    held.facts.fence.connection_generation.get(),
+                )
+                .then_some(held),
+            _ => None,
+        };
+        let access = match held {
+            Some(held) => held,
+            None => self.read_access_facts(session, digest, budget).await?,
+        };
+        let raw = &access.facts;
+        let runtime = self.runtime.lock().await;
+        let scope = runtime.binding().runtime_scope();
+        if raw.fence.runtime_scope != scope
+            || raw.fence.scope_ownership_generation != runtime.binding().scope_generation()
+            || runtime.content_pin().server_artifact_digest() != digest
+        {
+            return None;
+        }
+        let physical = runtime.player_control_facts(actor, session).ok()?;
+        if physical.control_loss.is_some() {
+            return None;
+        }
+        // A read: a retained cast attempt reserves the actor until its retry settles, and that
+        // retry needs this binding for its Premium access (the transition itself is skipped).
+        let states = self.states.spell_states.lock().await;
+        let state = states.get(&runtime, actor, session)?;
+        let player_revision = state.revision();
+        Some(PremiumOwnerBinding {
+            account: raw.account,
+            actor,
+            session,
+            fence: raw.fence,
+            character_revision: raw.equipment.character_revision,
+            content_digest: digest,
+            placement_identity: physical.placement_identity,
+            placement_revision: physical.placement_revision,
+            player_revision,
+            equipment: raw.equipment.clone(),
+            build: raw.build.clone(),
+            level: raw.level,
+            promoted: access.promoted,
+        })
+    }
+    /// Reads what [`Self::current_premium_binding`] needs and keeps it for the session.
+    async fn read_access_facts(
+        &self,
+        session: GameSessionId,
+        digest: [u8; 32],
+        budget: Option<&AdmissionRetryBudget<'_>>,
+    ) -> Option<Arc<AccessCopy>> {
         use crate::durability::character_authority::CharacterAuthorityError;
         use crate::durability::character_equipment::EquipmentError;
         use crate::durability::character_progression::CharacterProgressionError;
-        let active = self.active_generation?;
+        let note = self.states.owner_copies.note(session);
         let gameplay = premium_binding_checkout(budget, || async {
             self.root
                 .read_gameplay_fence_matching(self.character, session, |current| {
@@ -791,7 +854,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if gameplay.runtime_scope.world_id() != self.world_id {
             return None;
         }
-        let digest = active.identity().server_artifact_digest();
         // The equipment read re-proves the fence and the Character's account
         // against the current session in one transaction.
         let raw = premium_binding_checkout(budget, || async {
@@ -816,39 +878,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         })
         .await
         .ok()?;
-        let runtime = self.runtime.lock().await;
-        let scope = runtime.binding().runtime_scope();
-        if raw.fence.runtime_scope != scope
-            || raw.fence.scope_ownership_generation != runtime.binding().scope_generation()
-            || runtime.content_pin().server_artifact_digest() != digest
-            || raw.equipment.character_revision != gameplay.expected_character_revision.get()
-        {
+        if raw.equipment.character_revision != gameplay.expected_character_revision.get() {
             return None;
         }
-        let physical = runtime.player_control_facts(actor, session).ok()?;
-        if physical.control_loss.is_some() {
-            return None;
-        }
-        // A read: a retained cast attempt reserves the actor until its retry settles, and that
-        // retry needs this binding for its Premium access (the transition itself is skipped).
-        let states = self.states.spell_states.lock().await;
-        let state = states.get(&runtime, actor, session)?;
-        let player_revision = state.revision();
-        Some(PremiumOwnerBinding {
-            account: raw.account,
-            actor,
-            session,
-            fence: raw.fence,
-            character_revision: gameplay.expected_character_revision.get(),
-            content_digest: digest,
-            placement_identity: physical.placement_identity,
-            placement_revision: physical.placement_revision,
-            player_revision,
-            equipment: raw.equipment,
-            build: raw.build,
-            level: raw.level,
+        let read = Arc::new(AccessCopy {
+            facts: raw,
             promoted,
-        })
+        });
+        self.states.owner_copies.install_access(note, &read);
+        Some(read)
     }
     /// Apply the account transition only to the genuine current actor, after all current
     /// SQL reads and before source caster facts are sampled. Pending accepted snapshots freeze.

@@ -97,6 +97,19 @@ pub(super) async fn commit_after_runtime_observation(
     now: i64,
     account: [u8; 16],
 ) -> TestResult<crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1> {
+    commit_typed_admission((&harness.root, &harness.pool, &harness.node), now, account).await
+}
+
+/// The same for a case on another PostgreSQL harness, which has the same fixture rows.
+pub(super) async fn commit_typed_admission(
+    (root, pool, node): (
+        &crate::durability::DurabilityRoot,
+        &sqlx::PgPool,
+        &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
+    ),
+    now: i64,
+    account: [u8; 16],
+) -> TestResult<crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1> {
     use crate::durability::admission_authority_guards::AdmissionGuardStore;
     use crate::foundation::admission_authority_publication::AdmissionAuthorityPublicationV1;
     use crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1;
@@ -107,17 +120,32 @@ pub(super) async fn commit_after_runtime_observation(
         crate::foundation::admission_authority_publication::AdmissionAuthorityGuardKeyV1::Runtime(_)));
     let runtime_publication =
         AdmissionAuthorityPublicationV1::prepare(&runtime_source, now).map_err(debug)?;
-    harness
-        .root
-        .publish_runtime_readiness(&harness.node, &runtime_publication)
-        .await
-        .map_err(debug)?;
+    // As the node does at boot: the publication is idempotent, so a stalled database that left
+    // its outcome unknown is asked again within the root's recovery window.
+    let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+    loop {
+        match root
+            .publish_runtime_readiness(node, &runtime_publication)
+            .await
+        {
+            Err(crate::durability::runtime_scope_assignment::AssignmentError::Unavailable(_))
+                if tokio::time::Instant::now() < deadline =>
+            {
+                root.request_ready();
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            published => {
+                published.map_err(debug)?;
+                break;
+            }
+        }
+    }
     // Runtime publication may block under concurrent PostgreSQL load. Observe
     // Platform security/signing only afterwards: their existing five-second
     // decision deadline must cover admission, not runtime setup work.
     let now: i64 =
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
-            .fetch_one(&harness.pool)
+            .fetch_one(pool)
             .await?;
     let mut source = fresh_fixture::fresh::Source::appearance_observer(
         now,
@@ -153,12 +181,12 @@ pub(super) async fn commit_after_runtime_observation(
     source.rows.retain(|row| !matches!(row.key,
         crate::foundation::admission_authority_publication::AdmissionAuthorityGuardKeyV1::Runtime(_)));
     let publication = AdmissionAuthorityPublicationV1::prepare(&source, now).map_err(debug)?;
-    let guards = AdmissionGuardStore::from_root(harness.root.clone());
+    let guards = AdmissionGuardStore::from_root(root.clone());
     guards
         .publish(&publication)
         .await
         .map_err(|e| format!("fresh fixture publication: {e:?}"))?;
-    let store = FreshAdmissionStore::from_root(harness.root.clone());
+    let store = FreshAdmissionStore::from_root(root.clone());
     let outcome = store
         .commit(&request)
         .await

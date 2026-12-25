@@ -627,6 +627,7 @@ async fn serve_idle_successor(
                         .ok_or("Mitmah quest catalogue")?,
                     quest_log_content: &quest_log,
                     last_position_flush: None,
+                    background_save: true,
                 },
                 &stop,
                 None,

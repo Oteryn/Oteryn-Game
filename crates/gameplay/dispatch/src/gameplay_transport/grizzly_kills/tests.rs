@@ -70,6 +70,16 @@ fn credited(death: &FrozenGrizzlyDeath) -> Vec<[u8; 16]> {
         .collect()
 }
 
+/// The kill of a hunter without a task is captured too. It is still an ordinary kill.
+#[test]
+fn a_captured_death_that_no_quest_asks_for_has_no_credit() {
+    let hunters = [snapshot(1, &[], 1)];
+    let source = Some(party(1, &[], false));
+    let death = freeze(source, id(1), true, "oteryn:creature.rat", &hunters);
+    assert!(death.source.is_some());
+    assert!(!death.has_credit());
+}
+
 #[test]
 fn wrath_hunts_credit_each_active_shared_party_member_at_published_spawns() {
     for (hunt, species, x, y, floor) in [
@@ -104,6 +114,7 @@ fn wrath_hunts_credit_each_active_shared_party_member_at_published_spawns() {
                 vec![id(1)]
             };
             assert_eq!(credited(&death), [id(1), id(2)]);
+            assert!(death.has_credit());
             death
                 .source_party
                 .set(if shared {

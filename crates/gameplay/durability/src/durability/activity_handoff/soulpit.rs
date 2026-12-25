@@ -71,7 +71,8 @@ impl ActivityHandoffOwner {
         let native = native.clone();
         let root = self.root.clone();
         self.root
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
@@ -195,7 +196,7 @@ impl ActivityHandoffOwner {
             .record_for(&self.root)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.root.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.root.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             if !assert_runtime_scope_fence(&mut tx, binding.scope, binding.generation, &node).await? {

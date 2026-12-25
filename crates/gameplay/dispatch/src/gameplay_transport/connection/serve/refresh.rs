@@ -744,7 +744,7 @@ where
     } else {
         tick.await
     };
-    pvp_expert::refresh(stream, authority, session).await?;
+    pvp_expert::refresh(stream, authority, session, false).await?;
     let Some(state) = state else {
         return Ok(());
     };
@@ -1130,44 +1130,7 @@ where
             party_skull::refresh(stream, authority, session, false).await?;
             inventory_capacity::refresh(stream, authority, session).await?;
             guild_emblem::refresh(stream, authority, session).await?;
-            // MAP-WIRE-2: tiles in view changed by others (an item dropped, a door opened).
-            *step = "world_map";
-            // Keep the requested replacement as the next domain 17 publication.
-            if !session.map_resync_pending
-                && let (Some(view), Some(items)) =
-                    (session.world_map.as_mut(), session.item_view.as_mut())
-            {
-                let update = world_map_frames(
-                    authority,
-                    session.actor,
-                    session.generation,
-                    session.sequence,
-                    view,
-                    items,
-                )
-                .await;
-                session.admitted.continuity.item_view = items.continuity();
-                let Some(update) = update else {
-                    return Err(command::disconnected(
-                        "refresh.visibility_inner.world_map_update",
-                        "none",
-                    ));
-                };
-                if let Some((next_sequence, frames)) = update {
-                    *step = "world_map_write";
-                    session.sequence = next_sequence;
-                    session.admitted.continuity.server_sequence = session.sequence;
-                    session.admitted.continuity.world_map_revision = view.revision();
-                    for frame in frames {
-                        if let Err(error) = write_frame(stream, &frame).await {
-                            return Err(command::disconnected(
-                                "refresh.visibility_inner.write_world_map",
-                                format_args!("{:?}", error.kind()),
-                            ));
-                        }
-                    }
-                }
-            }
+            world_map(stream, authority, session, step).await?;
             *step = "cyclopedia_tracker_write";
             cyclopedia_tracker::emit(stream, session).await?;
         }
@@ -1175,6 +1138,12 @@ where
             // The last published interest set still identifies the client's visible peers.
             *step = "party_skull";
             party_skull::refresh(stream, authority, session, false).await?;
+            // The tiles do not wait for the creatures: a wall that rose on a busy Channel
+            // blocks steps at once. Only while the client knows where its Character stands,
+            // because the map follows the live position.
+            if authority.observe(session.actor).await == Some(session.own_spatial) {
+                world_map(stream, authority, session, step).await?;
+            }
         }
         // The discarded candidate consumed no appearance, visibility or item cursor.
         // A pending respawn fences the dead Character's appearance only until its
@@ -1250,6 +1219,57 @@ where
     }
     Ok(())
 }
+/// Publish the tiles in view that others changed.
+async fn world_map<S, A>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+    step: &mut &'static str,
+) -> Result<(), ServeEnd>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    // MAP-WIRE-2: tiles in view changed by others (an item dropped, a door opened).
+    *step = "world_map";
+    // Keep the requested replacement as the next domain 17 publication.
+    if !session.map_resync_pending
+        && let (Some(view), Some(items)) = (session.world_map.as_mut(), session.item_view.as_mut())
+    {
+        let update = world_map_frames(
+            authority,
+            session.actor,
+            session.generation,
+            session.sequence,
+            view,
+            items,
+        )
+        .await;
+        session.admitted.continuity.item_view = items.continuity();
+        let Some(update) = update else {
+            return Err(command::disconnected(
+                "refresh.visibility_inner.world_map_update",
+                "none",
+            ));
+        };
+        if let Some((next_sequence, frames)) = update {
+            *step = "world_map_write";
+            session.sequence = next_sequence;
+            session.admitted.continuity.server_sequence = session.sequence;
+            session.admitted.continuity.world_map_revision = view.revision();
+            for frame in frames {
+                if let Err(error) = write_frame(stream, &frame).await {
+                    return Err(command::disconnected(
+                        "refresh.visibility_inner.write_world_map",
+                        format_args!("{:?}", error.kind()),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 async fn spatial_entities<S, A>(
     stream: &mut S,
     authority: &A,

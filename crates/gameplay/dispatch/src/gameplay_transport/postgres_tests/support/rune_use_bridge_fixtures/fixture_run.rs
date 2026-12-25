@@ -356,26 +356,35 @@ pub(super) async fn run_fixture(
     if case.uses_closed_sudden_death() {
         super::super::corpse_loot_fixtures::into_bag(&owner, &admitted, id(71), id(72), 8000).await?;
     }
-    if case.uses_closed_sudden_death()
-        || matches!(
-            case,
-            Case::Replay
-                | Case::ParalyzeMonster
-                | Case::ParalyzePlayer
-                | Case::ParalyzeEquippedPlayer { .. }
-        )
-    {
-        // This direct fixture has no Channel maintenance loop. Finish the real
-        // map owner setup before either the vitals timer or the first rune USE.
-        assert!(
-            AdmissionRetryBudget::for_root(&session, &harness.root)
-                .retry_until(async || owner.ensure_source_map_initialized().await)
-                .await,
-            "source map is ready before serving rune commands"
-        );
-    }
+    // This direct fixture has no Channel maintenance loop. Finish the real
+    // map owner setup before either the vitals timer or the first rune USE.
+    assert!(
+        AdmissionRetryBudget::for_root(&session, &harness.root)
+            .retry_until(async || owner.ensure_source_map_initialized().await)
+            .await,
+        "source map is ready before serving rune commands"
+    );
     if case == Case::EngencTraining {
         super::super::engenc_ordinary_hits_fixtures::prepare_rune(&mut owner, session).await?;
+        if hold_reward_checkout {
+            // The reward turn after the reply is refused, and the connection's own cadences only
+            // observe combat: the hit stays queued until a tick runs.
+            let cast = ComposedFreshAdmission::with_fixture_attack_turns(serve_cast(
+                &owner, harness, admitted, victim, case, None,
+            ));
+            tokio::time::timeout(
+                std::time::Duration::from_secs(30),
+                owner.with_cast_reward_holder_busy_for_test(cast),
+            )
+            .await???;
+            return super::super::engenc_ordinary_hits_fixtures::assert_rune_on_next_tick(
+                &owner,
+                &harness.pool,
+                actor,
+                session,
+            )
+            .await;
+        }
         tokio::time::timeout(
             std::time::Duration::from_secs(30),
             serve_cast(&owner, harness, admitted, victim, case, None),

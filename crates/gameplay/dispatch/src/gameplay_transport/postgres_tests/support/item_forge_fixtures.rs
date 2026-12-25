@@ -2,6 +2,8 @@ use super::TestResult;
 
 use super::fixture::{Harness, id};
 
+use crate::durability::DurabilityRoot;
+
 use crate::gameplay_transport::ComposedFreshAdmission;
 
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
@@ -433,9 +435,18 @@ async fn concurrent(
     cooldown_elapsed(h).await?;
     let action = request(Operation::DustToSlivers, 141);
     let command = admitted.continuity.next_command_id;
+    // Each caller is its own holder owner, as each connection is in the listener: the spell lane
+    // that one of them holds does not keep the other from waiting for the holder.
     let (a, b) = support::together(
-        available_reply(owner, *admitted, command, action),
-        available_reply(owner, *admitted, command + 1, action),
+        DurabilityRoot::with_holder_owner(Box::pin(available_reply(
+            owner, *admitted, command, action,
+        ))),
+        DurabilityRoot::with_holder_owner(Box::pin(available_reply(
+            owner,
+            *admitted,
+            command + 1,
+            action,
+        ))),
     )
     .await;
     assert_eq!(

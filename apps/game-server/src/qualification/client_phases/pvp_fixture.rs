@@ -50,7 +50,7 @@ pub(super) const SERVICES_VICTIM: Member = Member {
 };
 pub(super) const RUNE_CASTER: Member = Member {
     account_env: "NODE_BOOT_PVP_CASTER_ACCOUNT",
-    profile: "sorcerer",
+    profile: "rune-druid",
     level: 100,
     gold: 100_000,
 };

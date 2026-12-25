@@ -468,6 +468,38 @@
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/startup/tables/chest.lua#L3174-L3179",
         "content/world/placements/region-z08-x129-y121.b3:sha256:824f5682e85b1ac5e4ff9a22836a12b5cee6f3c07d285118f1091d54229348f4 selector 33079,31173,8 ordinal 1 has appearance 2473 and the tile has no unique tags."
       ]
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u8_1.what_afoolish_quest.magical_watch",
+      "expected_revision": "reward-claim-r1",
+      "expected_source_uid": 6259,
+      "project_position": {
+        "x": 32563,
+        "y": 32115,
+        "z": 4
+      },
+      "appearance": 2469,
+      "ordinal": 1,
+      "sources": [
+        "content/interactions/reward_claims/reward-claims-00100-00199.json: source chest UID 6259 at 32563,32115,4.",
+        "content/world/placements/region-z04-x127-y125.b3:sha256:b5feb9bfba3ad588997a90ec6f90d77de014880ff2f1a10f581ce816da6ea38d selector 32563,32115,4 ordinal 1 has appearance 2469 and the tile has no unique tags."
+      ]
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u8_1.what_afoolish_quest.bag_book_knife",
+      "expected_revision": "reward-claim-r1",
+      "expected_source_uid": 6269,
+      "project_position": {
+        "x": 32661,
+        "y": 31855,
+        "z": 13
+      },
+      "appearance": 2472,
+      "ordinal": 1,
+      "sources": [
+        "content/interactions/reward_claims/reward-claim-variants-00000-00099.json: source chest UID 6269 at 32661,31855,13.",
+        "content/world/placements/region-z13-x127-y124.b3:sha256:a776b54458b9203f787f67e26a987f6b7cbae5bcc9f47d0696888677c25b6d92 selector 32661,31855,13 ordinal 1 has appearance 2472 and the tile has no unique tags."
+      ]
     }
   ]
 }

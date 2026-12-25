@@ -322,6 +322,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         // An ambiguous result keeps its serial, so the next tick resumes the same receipt.
         if let Ok(Some(receipt)) = result {
+            if receipt.changed {
+                // No command answers for this tick, so the session shows the new coins itself.
+                self.states.tutorial_sessions.inventory_changed(session);
+            }
             let mut clocks = self.states.timed_items.magic_converters.lock().await;
             if let Some(clock) = clocks.get_mut(&session) {
                 clock.serial = clock.serial.wrapping_add(1);
@@ -687,6 +691,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // A failed live fence is distinct from a known conversion refusal.
                 self.states.command_ingress.set_use_receipt(reference, None);
                 return Some(None);
+            }
+            Err(ItemUseError::Unavailable(error)) => {
+                // Nothing was issued: a busy holder parks the USE and it runs again.
+                self.states.command_ingress.set_use_receipt(reference, None);
+                super::command_write::record_prewrite_read_error(&error);
+                return Some(Some(UseOutcome::rejected()));
             }
             Err(_) => {
                 self.states.command_ingress.set_use_receipt(reference, None);

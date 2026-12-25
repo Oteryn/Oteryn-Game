@@ -273,7 +273,7 @@ pub fn current_npc_owner<O, R>(
     {
         return false;
     }
-    let visible = runtime.visible_entities();
+    let visible = runtime.visible_players_and_npcs();
     let Some(npc) = visible.npcs.iter().find(|npc| {
         npc.actor.placement_identity() == choice.npc.identity
             && npc.generation == choice.npc.generation

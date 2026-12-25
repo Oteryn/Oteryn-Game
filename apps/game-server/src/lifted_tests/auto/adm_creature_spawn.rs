@@ -13,12 +13,17 @@ use serde_json::{Value, json};
 use std::time::Duration;
 use tokio::sync::Mutex;
 
-/// A Channel custody fence (FOR SHARE on the assignment row) held by another
-/// session.
+/// A session that is taking or holds a Channel custody fence. The table lock
+/// comes before the row lock, so this alone does not prove that the row is locked.
 const FENCE_HELD: &str =
     "SELECT EXISTS(SELECT 1 FROM pg_locks l JOIN pg_class c ON c.oid=l.relation
      WHERE c.relname='game_runtime_scope_assignments' AND l.mode='RowShareLock'
        AND l.granted AND l.pid<>pg_backend_pid())";
+
+/// The assignment row while no session holds a row lock on it: none while the
+/// custody fence (FOR SHARE) is held. Run it in autocommit; its lock ends with it.
+const UNFENCED_ROW: &str = "SELECT 1 FROM game_runtime_scope_assignments
+     WHERE channel_id=$1::text::uuid FOR UPDATE SKIP LOCKED";
 
 #[test]
 fn signed_spawn_places_a_reward_free_batch_and_preserves_the_receipt() -> TestResult {
@@ -203,7 +208,11 @@ async fn exercise(h: &Harness) -> TestResult {
         // this test holds, so the fence stays held until the test releases it.
         let mut shared = false;
         for _ in 0..1000 {
-            shared = sqlx::query_scalar(FENCE_HELD).fetch_one(&mut *tx).await?;
+            shared = sqlx::query(UNFENCED_ROW)
+                .bind(&fenced_channel)
+                .fetch_optional(&h.pool)
+                .await?
+                .is_none();
             if shared {
                 break;
             }

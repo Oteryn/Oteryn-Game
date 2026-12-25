@@ -14,6 +14,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         death: actor_spell::PlayerDeath,
         releasing: bool,
     ) -> bool {
+        // The database draws the lost items out of the gear that it knows, so what the player put
+        // on or took off before the death is saved first.
+        self.save_items_of(session).await;
+        let journal = self.states.journal.get();
+        if journal.is_some_and(|journal| journal.owes_items(session)) {
+            return false;
+        }
         if !self.reconcile_pending_item_effects(actor, session).await
             || !super::super::item_use::gourmet::resolve(self, actor, session).await
             || !super::super::hireling::resolve_pending_lamp(self, actor, session).await

@@ -103,7 +103,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let p = p.clone();
         let source = source.to_owned();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
    let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
    if !prove_current_incarnation(&mut tx,&p).await?{return Err(DurabilityError::Unavailable);}
 
@@ -161,7 +161,7 @@ impl DurabilityRoot {
         let operation = receipt_operation.map(str::to_owned);
         let identity = publication.map(publication_identity).transpose()?.flatten();
         let publication = publication.cloned();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
    let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
    if !prove_current_incarnation(&mut tx,&p).await?{return Err(DurabilityError::Unavailable);}
    if let Some(operation)=operation {if !uuid_v7(&operation){return Err(DurabilityError::Unavailable);}
@@ -213,7 +213,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let p = p.clone();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
    let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
    if !prove_current_incarnation(&mut tx,&p).await?{return Err(DurabilityError::Unavailable);}
    let relevant:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions s JOIN game_account_closures c ON c.account_id=s.account_id WHERE s.game_session_id=encode($1,'hex')::uuid AND c.state IN('CLOSING','CANCELLING'))").bind(session.as_slice()).fetch_one(&mut *tx).await?;
@@ -235,7 +235,8 @@ impl DurabilityRoot {
         let recovery = a
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -270,7 +271,7 @@ impl DurabilityRoot {
         let o = crate::native_admission_source::account_closure::decode_lifecycle(request, raw)
             .map_err(|_| DurabilityError::Unavailable)?;
         let p = p.clone();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
    let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
    if !prove_current_incarnation(&mut tx,&p).await?{return Err(DurabilityError::Unavailable);}
    let now:i64=sqlx::query_scalar("SELECT game_account_closure_now()").fetch_one(&mut *tx).await?;
@@ -294,7 +295,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let p = p.clone();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
    let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
    if !prove_current_incarnation(&mut tx,&p).await?{return Err(DurabilityError::Unavailable);}
    let rows=sqlx::query("SELECT s.game_session_id::text,s.runtime_scope_kind,s.runtime_scope_world_id::text,s.runtime_scope_channel_id::text,s.runtime_scope_instance_id::text FROM game_durability_reconnect_sessions s JOIN game_account_closure_members m ON m.character_id=s.character_id JOIN game_account_closures c ON c.account_id=m.account_id AND c.close_operation_id=m.close_operation_id JOIN game_runtime_scope_assignments r ON r.scope_kind=s.runtime_scope_kind AND r.world_id=s.runtime_scope_world_id AND r.channel_id IS NOT DISTINCT FROM s.runtime_scope_channel_id AND (CASE WHEN r.scope_kind=2 THEN game_house_scope_instance_id(r.world_id,r.house_key) ELSE NULL END) IS NOT DISTINCT FROM s.runtime_scope_instance_id AND r.state=1 WHERE c.state IN('CLOSING','CANCELLING') AND m.step=0 AND s.session_state=3 AND s.character_lease_generation=(SELECT max(s2.character_lease_generation) FROM game_durability_reconnect_sessions s2 WHERE s2.character_id=s.character_id) AND r.world_id=encode($1,'hex')::uuid AND (r.scope_kind=2 OR r.channel_id=encode($2,'hex')::uuid) AND r.holder_node_id=$3::uuid AND r.holder_registration_revision=$4::numeric AND NOT EXISTS(SELECT 1 FROM game_account_closure_offline o WHERE o.game_session_id=s.game_session_id) ORDER BY s.game_session_id LIMIT 32")
@@ -331,7 +332,7 @@ impl DurabilityRoot {
         let recovery = a
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
    use prost::Message;
    let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
    let rows=sqlx::query("SELECT event_id::text,envelope,payload_sha256 FROM game_account_closure_audit_outbox WHERE publication_state=1 ORDER BY occurred_at,game_account_closure_audit_outbox.event_id LIMIT $1").bind(i64::from(limit)).fetch_all(&mut *tx).await?;
@@ -376,7 +377,7 @@ impl DurabilityRoot {
         let identity = publication_identity(publication)?;
         let operation = publication.operation;
         let body = publication.body.as_bytes().to_vec();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
    let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
    if !prove_current_incarnation(&mut tx,&p).await?{return Err(DurabilityError::Unavailable);}
    match operation {
@@ -410,7 +411,7 @@ impl DurabilityRoot {
         let p = p.clone();
         let account = account.to_owned();
         let termination = termination.to_owned();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
    let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
    if !prove_current_incarnation(&mut tx,&p).await?{return Err(DurabilityError::Unavailable);}
    sqlx::query("UPDATE game_account_closure_lifecycle SET usable=false WHERE account_id=$1::uuid AND termination_id=$2::uuid")
@@ -430,7 +431,7 @@ impl DurabilityRoot {
         let recovery = a
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             let result=sqlx::query("DELETE FROM game_account_closure_audit_outbox WHERE event_id IN (SELECT event_id FROM game_account_closure_audit_outbox WHERE NOT legal_hold AND expires_at<=game_account_closure_now()*1000 ORDER BY expires_at,event_id LIMIT 64 FOR UPDATE SKIP LOCKED)").execute(&mut *tx).await?;

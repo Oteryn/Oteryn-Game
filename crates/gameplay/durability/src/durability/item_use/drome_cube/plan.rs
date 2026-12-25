@@ -126,6 +126,7 @@ mod tests {
             nested: Vec::new(),
             keys: Vec::new(),
             fluids: Default::default(),
+            bound: Default::default(),
         }
     }
 

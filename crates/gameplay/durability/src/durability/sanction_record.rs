@@ -62,7 +62,8 @@ impl DurabilityRoot {
         let node = node.clone();
         let limit = i64::try_from(wire::MAX_RECORDS + 1)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

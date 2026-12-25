@@ -2706,7 +2706,7 @@ async fn light_journey(
         let mut buffered_retry = None;
         while client.own_updates == own_updates
             || client.light != Some(spatial::EntityLight { level, color: 215 })
-            || before.mana.checked_sub(client.vitals.mana) != Some(mana)
+            || !paid_once(before.mana, client.vitals.mana, mana)
         {
             if tokio::time::Instant::now() >= deadline {
                 return Err(format!("{words}: cast lacked exact mana/light frames; before={before:?} after={:?} light={:?}", client.vitals, client.light).into());
@@ -2727,7 +2727,8 @@ async fn light_journey(
         // A subsequent ordinary command is a server-sequenced barrier: a
         // refused cast cannot hide a queued vitals charge after its result.
         client.turn().await?;
-        if retry != casts::SpellCastDisposition::CoolingDown || client.vitals != after {
+        if retry != casts::SpellCastDisposition::CoolingDown || !nothing_paid(after, client.vitals)
+        {
             return Err(
                 format!("{words}: immediate retry did not refuse freely: {retry:?}").into(),
             );
@@ -2745,7 +2746,7 @@ async fn light_journey(
         let fresh = LightClient::connect(clients, tag).await?;
         let restored = fresh.session != previous_session
             && fresh.light == previous_light
-            && fresh.vitals == after
+            && nothing_paid(after, fresh.vitals)
             && fresh.position == previous_position;
         *connection = Some(fresh);
         let offline = offline_started.elapsed();
@@ -2961,6 +2962,32 @@ async fn party_cooldown(
 fn two_member_charge(base: u32) -> TestResult<u32> {
     u32::try_from((u64::from(base) * 18).div_ceil(10)).map_err(Into::into)
 }
+/// Regeneration ticks between two reads; every charge these rows prove is larger.
+const REGENERATED_AT_MOST: u32 = 16;
+/// Nothing was paid: health and mana may only have regenerated, the rest is unchanged.
+fn nothing_paid(before: casts::ActorVitals, after: casts::ActorVitals) -> bool {
+    let regenerated = |before: u32, after: u32| {
+        after
+            .checked_sub(before)
+            .is_some_and(|gain| gain <= REGENERATED_AT_MOST)
+    };
+    regenerated(before.health, after.health)
+        && regenerated(before.mana, after.mana)
+        && casts::ActorVitals {
+            health: before.health,
+            mana: before.mana,
+            ..after
+        } == before
+}
+/// `charge` was paid once; a regeneration tick may have landed in the same interval.
+/// A charge no larger than that regeneration would prove nothing, so it never counts as paid.
+fn paid_once(before: u32, after: u32, charge: u32) -> bool {
+    charge > REGENERATED_AT_MOST
+        && before
+            .checked_sub(after)
+            .and_then(|spent| charge.checked_sub(spent))
+            .is_some_and(|regenerated| regenerated <= REGENERATED_AT_MOST)
+}
 fn verify_party_refusal(
     outcome: &oteryn_dev_client::CastOutcome,
     before: casts::ActorVitals,
@@ -2976,7 +3003,7 @@ fn verify_party_refusal(
     if outcome.status != status
         || outcome.disposition != expected
         || outcome.actor_vitals_delta.is_some()
-        || before != after
+        || !nothing_paid(before, after)
     {
         return Err(format!("party refusal mismatch: expected={expected:?} observed={outcome:?} before={before:?} after={after:?}").into());
     }
@@ -3009,8 +3036,8 @@ fn verify_party_payment(
     if outcome.status != CommandStatus::Accepted
         || outcome.disposition != casts::SpellCastDisposition::Cast
         || outcome.actor_vitals_delta.as_ref().map(|d| d.value) != Some(after)
-        || before.mana.checked_sub(after.mana) != Some(charge)
-        || before.health != after.health
+        || !paid_once(before.mana, after.mana, charge)
+        || before.health > after.health
         || before.soul != after.soul
     {
         return Err(format!("prerequisite-or-cast-blocked:party observed={outcome:?};required-scaled-mana={charge};before={before:?};after={after:?};need-player-earned-level-32-class-and-premium;no-fixture-provisioning").into());
@@ -3477,6 +3504,33 @@ mod continuation_tests {
         outcome.actor_vitals_delta = None;
         assert!(verify_party_payment(&outcome, before, after, 216).is_err());
         Ok(())
+    }
+    #[test]
+    fn regeneration_never_hides_a_payment() {
+        let before = casts::ActorVitals {
+            health: 150,
+            max_health: 150,
+            mana: 200,
+            max_mana: 400,
+            soul: 100,
+            harmony: 0,
+            serene: false,
+            death_occurrence_id: None,
+        };
+        let mana = |mana| casts::ActorVitals { mana, ..before };
+        assert!(nothing_paid(before, before));
+        assert!(nothing_paid(before, mana(208)));
+        assert!(!nothing_paid(before, mana(199)));
+        assert!(!nothing_paid(before, mana(200 + REGENERATED_AT_MOST + 1)));
+        assert!(!nothing_paid(
+            before,
+            casts::ActorVitals { soul: 99, ..before }
+        ));
+        assert!(paid_once(200, 60, 140));
+        assert!(paid_once(200, 68, 140));
+        assert!(!paid_once(200, 200, 140));
+        assert!(!paid_once(200, 59, 140));
+        assert!(!paid_once(200, 184, REGENERATED_AT_MOST));
     }
     #[test]
     fn party_refusal_requires_observed_disposition_and_unchanged_resources() {
@@ -4018,6 +4072,9 @@ fn acquisition_step<T>(
                         if result.is_ok() { "complete" } else { "failed" },
                         started.elapsed().as_millis(),
                     ));
+                    if let Err(error) = &result {
+                        evidence(&format!("acquisition step={step} cause={error}"));
+                    }
                     return result;
                 }
                 () = tokio::time::sleep(Duration::from_secs(10)) => {
@@ -4827,7 +4884,7 @@ async fn pvp_journey(
         a.take_events();
         b.take_events();
     }
-    let victim_name = pvp_name(b).await?;
+    let victim_name = pvp_name(clients, 1).await?;
     let old_kills = pvp_history(a).await?;
     if skull(b, pvp_ref(a)?).await? != 0 {
         return Err("PvP needs initially neutral attacker; existing skull would invalidate unjustified oracle".into());
@@ -4943,20 +5000,26 @@ async fn pvp_journey(
     // Release the victim before awaiting the killer's natural 15-minute block.
     let respawn = b.position;
     pvp_release(b, Duration::from_secs(70)).await?;
+    *b = PvpClient::connect(clients, 0xfb, 1).await?;
+    if b.position != respawn {
+        return Err("fresh admission lost victim respawn position".into());
+    }
+    pvp_release(b, Duration::from_secs(70)).await?;
+    // The victim respawns at its own hometown, Newhaven, which has no road to the killer in
+    // Thais. The harness returns the released fixture to the town start, as before every row.
+    reset_fixture_position(clients, 1, town_start()).await?;
     pvp_fresh(a, clients, 0).await?;
     if pvp_history(a).await? != new_kills {
         return Err("fresh admission lost durable frag history".into());
     }
     // White expires naturally; the victim must still see the durable orange revenge mark.
     *b = PvpClient::connect(clients, 0xf7, 1).await?;
-    if b.position != respawn {
-        return Err("fresh admission lost victim respawn position".into());
-    }
+    let start = tile(b.world_spatial().actor_position)?;
     let pos = tile(a.world_spatial().actor_position)?;
-    let path = route(world, tile(b.world_spatial().actor_position)?, |at| {
+    let path = route(world, start, |at| {
         at != pos && at.floor == pos.floor && at.x.abs_diff(pos.x).max(at.y.abs_diff(pos.y)) <= 1
     })
-    .ok_or("fresh peer cannot approach durable skull")?;
+    .ok_or_else(|| format!("fresh peer at {start:?} cannot approach durable skull at {pos:?}"))?;
     pvp_walk(b, a, world, &path).await?;
     if skull(b, pvp_ref(a)?).await? != 6 {
         return Err("fresh admission did not retain victim-relative orange revenge skull".into());
@@ -5305,14 +5368,23 @@ async fn imbue_request(
     item: ItemHandle,
     action: imbues::ImbuementAction,
 ) -> TestResult<imbues::ImbuementReply> {
-    let response = oteryn_dev_client::client_runtime::imbue::send(
-        client.session_mut(),
-        &oteryn_dev_client::client_runtime::imbue::ImbueCommand(imbues::ImbuementRequest {
-            item,
-            action,
-        }),
-    )
-    .await?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    // A busy server refuses the command and changes nothing: ask the shrine again.
+    let response = loop {
+        let response = oteryn_dev_client::client_runtime::imbue::send(
+            client.session_mut(),
+            &oteryn_dev_client::client_runtime::imbue::ImbueCommand(imbues::ImbuementRequest {
+                item,
+                action,
+            }),
+        )
+        .await?;
+        if response.status != CommandStatus::Rejected || tokio::time::Instant::now() >= deadline {
+            break response;
+        }
+        evidence(&format!("E2EF7_IMBUE refused {action:?} repeated"));
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     if response.status != CommandStatus::Accepted {
         return Err(format!("imbuement command refused:{response:?}").into());
     }
@@ -5454,20 +5526,25 @@ pub(super) async fn shrine(
     let from = tile(client.world_spatial().actor_position)?;
     let path = off_session_task(client, move || {
         let positions = shrine_positions().map_err(|error| error.to_string())?;
-        route(world, from, |at| {
-            positions.iter().any(|p| {
-                p.floor == at.floor && p.x.abs_diff(at.x).max(p.y.abs_diff(at.y)) <= 1
-            })
-        })
+        // A town shrine can stand behind a door or on another floor.
+        town_actions::town_action_route(
+            world,
+            from,
+            |at| {
+                positions.iter().any(|p| {
+                    p.floor == at.floor && p.x.abs_diff(at.x).max(p.y.abs_diff(at.y)) <= 1
+                })
+            },
+            true,
+        )
         .ok_or_else(|| {
             format!(
-                "shrine-prerequisite-blocked:compiled-shrines={};none reachable within town route budget",
-                positions.len()
+                "shrine-prerequisite-blocked:from={from:?} compiled-shrines={positions:?};none reachable within town route budget"
             )
         })
     })
     .await??;
-    walk(client, world, &path).await
+    walk_town_actions(client, world, &path).await
 }
 async fn use_on(
     client: &mut DevClientSession,
@@ -5521,7 +5598,21 @@ async fn imbuement_journey(
         "imbuement fees cost about 150,000 gold and no reachable vendor sells the materials",
     );
     character_prep::grant_items(client, &grants).await?;
-    fresh_player(client, clients, 1).await?;
+    character_prep::declare_seeded(
+        "P21",
+        "forgotten-knowledge-tomes",
+        "every shrine imbuement needs the quest tomes",
+    );
+    release_when_unlocked(client, Duration::from_secs(920)).await?;
+    character_prep::seed_quest_track(
+        clients,
+        1,
+        "oteryn:quest.forgotten_knowledge_quest",
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/tomes",
+        1,
+    )
+    .await?;
+    *client = connect_character(clients, 0xf1, 1).await?;
     let definitions = provisioning::item_index()?;
     let input = native_input()?;
     let profiles: crate::content::native_gameplay::ItemProfilesDocument = serde_json::from_slice(
@@ -6352,20 +6443,19 @@ async fn pvp_tab(client: &mut PvpClient, tab: character::CharacterTab) -> TestRe
     }
     Ok(reply.payload)
 }
-async fn pvp_name(client: &mut PvpClient) -> TestResult<String> {
-    let command =
-        highscores::command(request(1, 0, 1, 0)).map_err(|e| format!("PvP name request:{e:?}"))?;
-    let reply = client
-        .gated_command(command.capability, command.command_type, &command.payload)
-        .await?;
-    if reply.status != CommandStatus::Accepted {
-        return Err("PvP victim ranking/name refused".into());
-    }
-    wire::decode_highscores_result(&reply.payload)
-        .map_err(|e| format!("PvP name:{e:?}"))?
-        .own_row
-        .map(|r| r.name)
-        .ok_or_else(|| "PvP victim ranking omitted own name".into())
+/// The highscores rank only characters of the last periodic snapshot, so a character born for
+/// this run has no row there yet. Its name comes from the character root.
+async fn pvp_name(clients: &SeamClients<'_>, index: usize) -> TestResult<String> {
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let name = sqlx::query_scalar(
+        "SELECT name FROM game_character_roots WHERE character_id = encode($1, 'hex')::uuid",
+    )
+    .bind(clients.characters[index].as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    database.close().await?;
+    Ok(name)
 }
 
 pub(super) async fn player_gold(client: &mut DevClientSession) -> TestResult<u64> {
@@ -6580,7 +6670,6 @@ struct ForgeClient {
     inventory: native::item_view::CharacterInventory,
     container: native::item_view::OpenContainer,
     released: bool,
-    tree: native::container_tree::ContainerViews,
     database_url: String,
     character: [u8; 16],
 }
@@ -6730,7 +6819,7 @@ impl ForgeClient {
                 .payload,
         )
         .map_err(|e| format!("forge container:{e:?}"))?;
-        let tree = selected_container_views(
+        selected_container_views(
             &accepted.selected_capabilities,
             domains
                 .iter()
@@ -6758,7 +6847,6 @@ impl ForgeClient {
             inventory,
             container,
             released: false,
-            tree,
             database_url: clients.url.to_owned(),
             character: clients.characters[index],
         })
@@ -6870,8 +6958,8 @@ impl ForgeClient {
                     .map_err(|e| format!("forge container:{e:?}"))?
             }
             14 => {
-                self.tree = selected_container_views(&self.selected, delta.payload)
-                    .map_err(|e| format!("forge tree:{e:?}"))?
+                selected_container_views(&self.selected, delta.payload)
+                    .map_err(|e| format!("forge tree:{e:?}"))?;
             }
             21 => match delta.delta_type {
                 1 => {
@@ -7029,6 +7117,7 @@ async fn forge_row(clients: &SeamClients<'_>) {
     let mut connection = None;
     let result = async {
         let world = qualification_world(clients)?;
+        grant_adventurers_stone(clients).await?;
         connection = Some(ForgeClient::connect(clients, 0xd1, 0).await?);
         forge_journey(
             &mut row,
@@ -7064,6 +7153,138 @@ async fn forge_row(clients: &SeamClients<'_>) {
         }
     }
     row.finish(&result);
+}
+
+/// The Exaltation Forge stands in the Adventurers' Guild, which has no road: the way in is an
+/// Adventurer's Stone used in a city temple, the way out the Guild's own exit back to that temple.
+const ADVENTURERS_STONE: u32 = 16_277;
+/// The Stone's landing (`adventurers_stone.rs` `ARRIVAL`).
+const GUILD_ARRIVAL: TilePos = TilePos {
+    x: 32210,
+    y: 32300,
+    floor: -6,
+};
+const GUILD_EAST_EXIT: TilePos = TilePos {
+    x: 32210,
+    y: 32292,
+    floor: -6,
+};
+
+/// The Guild island around the arrival, its exits and the forge. The island is wider than the
+/// Guild house, so only a far tile, such as the city temple, counts as outside.
+fn in_guild(at: TilePos) -> bool {
+    at.x.abs_diff(GUILD_ARRIVAL.x) <= 80 && at.y.abs_diff(GUILD_ARRIVAL.y) <= 80
+}
+
+/// The Thais temple of the server's Stone table (`adventurers_stone.rs` `TEMPLES`, town 8).
+fn in_thais_temple(world: &BundleWorld, at: TilePos) -> bool {
+    at.floor == -7
+        && (32365..=32374).contains(&at.x)
+        && (32231..=32243).contains(&at.y)
+        && world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|cell| cell.protection_zone())
+}
+
+/// The only published source of a Stone is the Dawnport vocation reward, which this Thais
+/// character never passed, so the row starts with one.
+async fn grant_adventurers_stone(clients: &SeamClients<'_>) -> TestResult {
+    let definition = provisioning::item_reference(&provisioning::item_index()?, ADVENTURERS_STONE)?;
+    let mut seed = connect_character(clients, 0xd0, 0).await?;
+    let held = seed.inventory().is_some_and(|inventory| {
+        inventory
+            .entries
+            .iter()
+            .any(|entry| entry.item_definition_ref == definition)
+    });
+    let granted = if held {
+        Ok(())
+    } else {
+        character_prep::declare_seeded(
+            "P19",
+            "one Adventurer's Stone",
+            "the Thais forge is reached through the Adventurers' Guild; every step is walked",
+        );
+        character_prep::grant_items_at(
+            pvp_fixture::control_socket_env(clients.world),
+            &seed,
+            &[(ADVENTURERS_STONE, 1)],
+        )
+        .await
+    };
+    super::full_e2ef5::player_logout(&mut seed).await?;
+    granted?;
+    drop(seed);
+    wait_character_released(clients, 0).await
+}
+
+/// The open cells next to `at` where a Forge creature may stand.
+fn forge_spawn_cells(world: &BundleWorld, at: TilePos) -> Vec<TilePos> {
+    (-1_i16..=1)
+        .flat_map(|dx| (-1_i16..=1).map(move |dy| (dx, dy)))
+        .filter(|&delta| delta != (0, 0))
+        .filter_map(|(dx, dy)| {
+            Some(TilePos {
+                x: at.x.checked_add_signed(dx)?,
+                y: at.y.checked_add_signed(dy)?,
+                floor: at.floor,
+            })
+        })
+        .filter(|&cell| {
+            world.enterable(cell)
+                && hunt_tile_unprotected(world, cell)
+                && !world.floors().contains(cell)
+                && world.floors().teleport(cell).is_none()
+        })
+        .collect()
+}
+
+/// The server marks one Influenced creature every ten seconds and three Fiendish ones in the
+/// whole world, so a meeting is chance. The row places one marked rat beside the player.
+async fn place_forge_creature(
+    client: &mut ForgeClient,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    fiendish: bool,
+    deadline: tokio::time::Instant,
+) -> TestResult {
+    client
+        .walk(world, deadline, |at| {
+            hunt_tile_unprotected(world, at) && forge_spawn_cells(world, at).len() >= 2
+        })
+        .await?;
+    let at = tile(client.position)?;
+    let cell = forge_spawn_cells(world, at)
+        .into_iter()
+        .find(|cell| {
+            !client
+                .entities
+                .iter()
+                .any(|entity| tile(entity.position).is_ok_and(|held| held == *cell))
+        })
+        .ok_or("no free cell for the Forge creature")?;
+    let classification = if fiendish { "fiendish" } else { "influenced 5" };
+    character_prep::declare_seeded(
+        "P19",
+        &format!("one rat marked {classification} at {cell:?}"),
+        "marks are random and rare; selection, combat, loot and Dust are played",
+    );
+    let reply = request_fixture_control_at(
+        pvp_fixture::control_socket_env(clients.world),
+        uuid_text(client.session.as_bytes()),
+        "--spawn-forge",
+        format!(
+            "oteryn:creature.rat {} {} {} {classification}",
+            cell.x, cell.y, -cell.floor
+        ),
+    )
+    .await?;
+    let placed = parse_spawned_entity(&reply)?;
+    evidence(&format!(
+        "FIXTURE_PLACEMENT row=P19 entity={placed:?} at={cell:?} classification={classification}"
+    ));
+    Ok(())
 }
 
 /// Whether a forge piece the server accepts stands within one tile. The tile's ids are palette ids,
@@ -7147,10 +7368,95 @@ impl ForgeClient {
             .sum()
     }
     async fn walk_to_forge(&mut self, world: &BundleWorld) -> TestResult {
+        self.enter_guild(world).await?;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
         self.walk(world, deadline, |at| near_forge(world, at))
             .await
             .map_err(|error| format!("walk to the Exaltation Forge: {error}").into())
+    }
+    /// Walks to the Thais temple and uses the carried Stone there. The server refuses it while
+    /// the last fight still locks the character, so the USE is repeated until the lock is gone.
+    async fn enter_guild(&mut self, world: &BundleWorld) -> TestResult {
+        if in_guild(tile(self.position)?) {
+            return Ok(());
+        }
+        let walked = tokio::time::Instant::now() + Duration::from_secs(300);
+        self.walk(world, walked, |at| in_thais_temple(world, at))
+            .await
+            .map_err(|error| format!("walk to the Thais temple: {error}"))?;
+        let definition =
+            provisioning::item_reference(&provisioning::item_index()?, ADVENTURERS_STONE)?;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
+        verdict::Harness::global().bounded_wait(deadline, "forge-stone-combat-lock");
+        loop {
+            let handle = self
+                .inventory
+                .entries
+                .iter()
+                .find(|entry| entry.item_definition_ref == definition)
+                .ok_or("carried Adventurer's Stone absent")?
+                .handle;
+            let reply = self
+                .gated_command(
+                    native::world_object::CAPABILITY_ITEM_USE_V1,
+                    native::world_object::COMMAND_TYPE_USE_INTENT,
+                    &native::world_object::encode_use_item_intent(handle),
+                )
+                .await?;
+            self.barrier().await?;
+            let at = tile(self.position)?;
+            if at == GUILD_ARRIVAL {
+                evidence("E2EF7_CHECK P19 guild-entry carried-stone-from-thais-temple");
+                return Ok(());
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return Err(format!(
+                    "Adventurer's Stone did not leave {at:?}: status={:?} payload={:?}",
+                    reply.status, reply.payload
+                )
+                .into());
+            }
+            self.service_liveness(Duration::from_secs(1)).await?;
+        }
+    }
+    /// The Guild's exit returns to the temple the Stone was used in.
+    async fn leave_guild(&mut self, world: &BundleWorld) -> TestResult {
+        if !in_guild(tile(self.position)?) {
+            return Ok(());
+        }
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
+        self.walk(world, deadline, |at| at == GUILD_EAST_EXIT || !in_guild(at))
+            .await
+            .map_err(|error| format!("walk out of the Adventurers' Guild: {error}"))?;
+        // The step can be answered on the exit tile before the return travel is published.
+        let arrival = tokio::time::Instant::now() + Duration::from_secs(8);
+        while in_guild(tile(self.position)?) && tokio::time::Instant::now() < arrival {
+            self.service_liveness(Duration::from_millis(50)).await?;
+        }
+        let at = tile(self.position)?;
+        if in_guild(at) {
+            return Err(format!("the Adventurers' Guild exit kept the character at {at:?}").into());
+        }
+        Ok(())
+    }
+    /// A player whose way is closed by creatures fights the one next to it and lets the others
+    /// move. The walk's own deadline and step budget bound the wait.
+    async fn clear_way(&mut self, at: TilePos) -> TestResult {
+        let adjacent = self.entities.iter().find_map(|entity| {
+            let next = tile(entity.position).ok()?;
+            (entity.kind == spatial::EntityKind::Creature
+                && next.floor == at.floor
+                && next.x.abs_diff(at.x).max(next.y.abs_diff(at.y)) == 1)
+                .then_some(entity.entity)
+        });
+        if let Some(entity) = adjacent {
+            let reply = self.attack_target(Some(&entity)).await?;
+            evidence(&format!(
+                "forge_walk blocked at={at:?} fighting={entity:?} reply={:?}",
+                reply.disposition
+            ));
+        }
+        self.service_liveness(Duration::from_secs(1)).await
     }
     async fn walk(
         &mut self,
@@ -7167,8 +7473,15 @@ impl ForgeClient {
             if goal(before) {
                 return Ok(());
             }
-            let direction = forge_next_step(world, before, &goal, &self.entities, &blocked)
-                .ok_or_else(|| format!("forge route has no available step at {before:?}"))?;
+            let Some(direction) = forge_next_step(world, before, &goal, &self.entities, &blocked)
+            else {
+                // Only creatures close this route: the same search without them found it.
+                forge_next_step(world, before, &goal, &[], &BTreeSet::new())
+                    .ok_or_else(|| format!("forge route has no available step at {before:?}"))?;
+                self.clear_way(before).await?;
+                blocked.clear();
+                continue;
+            };
             let landing =
                 destination(world, before, direction).ok_or("forge route landing absent")?;
             let step_deadline =
@@ -7383,17 +7696,17 @@ fn hunt_spawn_approach(at: TilePos, point: TilePos) -> bool {
     at.floor == point.floor && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) <= 1
 }
 
-// Visit actual compiled spawn approaches and select only a served appearance marker.
-// The native population owner chooses species/stacks; the test never classifies by name.
+// The row places the marked creature; the test selects it only by its served stacks.
 async fn forge_hunt(
     client: &mut ForgeClient,
     world: &BundleWorld,
+    clients: &SeamClients<'_>,
     fiendish: bool,
     sliver: std::num::NonZeroU32,
 ) -> TestResult<(u8, spatial::EntityRef)> {
     acquisition_step(
         "forge-hunt",
-        forge_hunt_inner(client, world, fiendish, sliver),
+        forge_hunt_inner(client, world, clients, fiendish, sliver),
     )
     .await
 }
@@ -7516,27 +7829,11 @@ async fn forge_attack_corpse(
 async fn forge_hunt_inner(
     client: &mut ForgeClient,
     world: &BundleWorld,
+    clients: &SeamClients<'_>,
     fiendish: bool,
     sliver: std::num::NonZeroU32,
 ) -> TestResult<(u8, spatial::EntityRef)> {
-    let bytes = fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let meta = crate::qualification::client_world::served_walk(&bytes)?;
-    let mut points: Vec<_> = meta
-        .spawns
-        .sources
-        .iter()
-        .flat_map(|s| {
-            s.points.iter().map(move |p| TilePos {
-                x: p.x,
-                y: p.y,
-                floor: s.floor,
-            })
-        })
-        .collect();
-    points.sort_by_key(|p| (p.floor, p.x, p.y));
-    points.dedup();
-    let from = tile(client.position)?;
-    points.retain(|point| hunt_spawn_in_route_budget(from, *point));
+    client.leave_guild(world).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(330);
     let modes = client
         .gated_command(
@@ -7552,12 +7849,12 @@ async fn forge_hunt_inner(
     {
         return Err(format!("forge chase mode refused: {modes:?}").into());
     }
-    let mut visits = 0;
+    let mut placed = 0;
     verdict::Harness::global().bounded_wait(deadline, "forge-hunt");
     let (entity, stacks, corpse, xp_before) = loop {
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
-                "forge-selection/combat deadline;fiendish={fiendish};visits={visits}"
+                "forge-selection/combat deadline;fiendish={fiendish};placed={placed}"
             )
             .into());
         }
@@ -7599,27 +7896,16 @@ async fn forge_hunt_inner(
             }
             continue;
         }
-        if points.is_empty() {
-            return Err(format!("forge-selection-blocked:required={};served-marker-absent;reachable-spawn-visits={visits};budget=330s,160-tiles;no-global-absence-inferred",if fiendish{"fiendish-15"}else{"influenced-1..5"}).into());
+        if placed == 3 {
+            return Err(format!(
+                "forge-selection-blocked:fiendish={fiendish};served-marker-absent;placed={placed}"
+            )
+            .into());
         }
-        let walk = client.walk(world, deadline, |at| {
-            points.iter().any(|point| hunt_spawn_approach(at, *point))
-                && world
-                    .base()
-                    .tile(at.x, at.y, at.floor)
-                    .is_some_and(|t| !t.protection_zone())
-        });
-        acquisition_step("forge-spawn-walk", walk).await?;
-        let at = tile(client.position)?;
-        points.retain(|point| !hunt_spawn_approach(at, *point));
-        visits += 1;
-        evidence(&format!(
-            "acquisition step=forge-spawn-visit elapsed_ms={} visits={visits} remaining={}",
-            Duration::from_secs(330)
-                .saturating_sub(deadline.saturating_duration_since(tokio::time::Instant::now()))
-                .as_millis(),
-            points.len()
-        ));
+        place_forge_creature(client, clients, world, fiendish, deadline).await?;
+        placed += 1;
+        // The marker reaches the client with the creature's own appearance frame.
+        client.service_liveness(Duration::from_secs(2)).await?;
     };
     client.attack_target(None).await?;
     client.barrier().await?;
@@ -7627,27 +7913,36 @@ async fn forge_hunt_inner(
         return Err("forge target vanished without earned experience".into());
     }
     if fiendish {
-        use native::container_tree as tree;
-        let payload = tree::encode_container_view_intent(&tree::ContainerViewIntent::Open {
-            handle: corpse,
-            replace_view: Some(0),
-        })
-        .map_err(|e| format!("forge corpse input:{e:?}"))?;
-        let reply = client.gated_command(14, 21, &payload).await?;
-        if reply.status != CommandStatus::Accepted
-            || tree::decode_container_view_result(&reply.payload)
-                .map_err(|e| format!("forge corpse:{e:?}"))?
-                != tree::ContainerViewOutcome::Opened
-        {
-            return Err(format!("forge corpse open refused:{reply:?}").into());
-        }
-        client.barrier().await?;
-        let view = client
-            .tree
-            .views
-            .iter()
-            .find(|v| v.container_handle == corpse)
-            .ok_or("forge corpse view frame absent")?;
+        // A corpse opens with USE; the container view command reads ordinary containers only.
+        let opened = tokio::time::Instant::now() + Duration::from_secs(10);
+        verdict::Harness::global().bounded_wait(opened, "forge-corpse");
+        let mut used = false;
+        let view = loop {
+            if !used {
+                let reply = client
+                    .gated_command(
+                        native::world_object::CAPABILITY_ITEM_USE_V1,
+                        native::world_object::COMMAND_TYPE_USE_INTENT,
+                        &native::world_object::encode_use_item_intent(corpse),
+                    )
+                    .await?;
+                // A busy server refuses the USE and changes nothing.
+                let busy = reply.status == CommandStatus::Rejected
+                    && reply.payload == native::COMMAND_BUSY_REFUSAL;
+                if !busy && reply.status != CommandStatus::Accepted {
+                    return Err(format!("forge corpse open refused:{reply:?}").into());
+                }
+                used = !busy;
+            }
+            client.barrier().await?;
+            if client.container.container_handle == Some(corpse) {
+                break client.container.clone();
+            }
+            if tokio::time::Instant::now() >= opened {
+                return Err(format!("used forge corpse did not open;used={used}").into());
+            }
+            client.service_liveness(Duration::from_millis(250)).await?;
+        };
         let loot: Vec<_> = view
             .entries
             .iter()
@@ -7678,17 +7973,6 @@ async fn forge_hunt_inner(
         client.barrier().await?;
         if client.slivers(sliver) != before + amount {
             return Err("fiendish corpse/inventory sliver delta mismatch".into());
-        }
-        let payload =
-            tree::encode_container_view_intent(&tree::ContainerViewIntent::Close { view_id: 0 })
-                .map_err(|e| format!("forge close:{e:?}"))?;
-        let reply = client.gated_command(14, 21, &payload).await?;
-        if reply.status != CommandStatus::Accepted
-            || tree::decode_container_view_result(&reply.payload)
-                .map_err(|e| format!("forge close:{e:?}"))?
-                != tree::ContainerViewOutcome::Closed
-        {
-            return Err("forge corpse close refused".into());
         }
     }
     Ok((stacks, entity.entity))
@@ -7735,9 +8019,9 @@ async fn forge_journey(
             return Err("forge baseline drain exceeded 80 ordinary conversions".into());
         }
     }
-    forge_hunt(client, world, false, sliver).await?;
+    forge_hunt(client, world, clients, false, sliver).await?;
     row.pass("influenced-selection-combat");
-    let (_, retired) = forge_hunt(client, world, true, sliver).await?;
+    let (_, retired) = forge_hunt(client, world, clients, true, sliver).await?;
     row.pass("fiendish-selection-combat");
     row.pass("fiendish-corpse-slivers");
     let before = client.slivers(sliver);
@@ -7770,12 +8054,12 @@ async fn forge_journey(
             }
             attempted_kills += 1;
             if attempted_kills > 60 {
-                return Err("earned-dust-acquisition-blocked:required=60;native-reason=INSUFFICIENT_DUST;ordinary-influenced-kills=60;premium-only-dust-gate=source:crates/gameplay/domain/src/domain/forge_creature.rs:93;no-premium-grant-attempted".into());
+                return Err("earned-dust-acquisition-blocked:required=60;native-reason=INSUFFICIENT_DUST;ordinary-influenced-kills=60;premium-only-dust-gate=source:crates/gameplay/domain/src/domain/forge_creature.rs:93".into());
             }
             evidence(
                 "E2EF7_GAP P19 dust-acquisition pending required=60 native-reason=INSUFFICIENT_DUST; continuing ordinary influenced hunts",
             );
-            forge_hunt(client,world,false,sliver).await.map_err(|error| {
+            forge_hunt(client, world, clients, false, sliver).await.map_err(|error| {
                 if observer_error_cancelled(error.as_ref()) {
                     error
                 } else {
@@ -7794,7 +8078,8 @@ async fn forge_journey(
     let threshold = if upgrade { 85 } else { 120 };
     let mut bounds = (dust, dust);
     while bounds.0 < threshold {
-        let (stacks, _) = forge_hunt(client, world, false, sliver).await?;
+        // A Fiendish kill proves at least 15 Dust, so the bound rises in few fights.
+        let (stacks, _) = forge_hunt(client, world, clients, true, sliver).await?;
         bounds = forge_dust_interval(bounds, stacks, limit)?;
     }
     ordinal = ordinal
@@ -7910,21 +8195,36 @@ impl ForgeClient {
 mod forge_tests {
     use super::*;
     #[test]
-    fn forge_journey_has_a_town_route_to_an_exaltation_forge() -> TestResult {
+    fn forge_journey_has_a_route_through_the_adventurers_guild() -> TestResult {
         std::thread::Builder::new()
             .stack_size(64 << 20)
             .spawn(|| -> Result<(), String> {
                 let (world, _, _) =
                     compiled_town_bundle().map_err(|error| error.to_string())?;
-                let path = forge_next_step(
-                    &world,
+                let reach = |from: TilePos, goal: &dyn Fn(TilePos) -> bool, what: &str| {
+                    route(&world, from, goal).ok_or_else(|| format!("no route {what}"))
+                };
+                reach(
                     TOWN,
-                    |at| near_forge(&world, at),
-                    &[],
-                    &BTreeSet::new(),
-                );
-                path.map(|_| ())
-                    .ok_or_else(|| "no town route to an Exaltation Forge".into())
+                    &|at| in_thais_temple(&world, at),
+                    "from the town to its temple",
+                )?;
+                let path = reach(
+                    GUILD_ARRIVAL,
+                    &|at| near_forge(&world, at),
+                    "from the Guild arrival to an Exaltation Forge",
+                )?;
+                let mut forge = GUILD_ARRIVAL;
+                for direction in path {
+                    forge = destination(&world, forge, direction)
+                        .ok_or_else(|| format!("route breaks at {forge:?}"))?;
+                }
+                reach(
+                    forge,
+                    &|at| at == GUILD_EAST_EXIT || !in_guild(at),
+                    "from the forge to the Guild exit",
+                )
+                .map(|_| ())
             })?
             .join()
             .map_err(|_| "forge route check panicked")??;

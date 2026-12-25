@@ -401,11 +401,32 @@ async fn furniture_action(
     use oteryn_protocol_oteryn::house_wrap as wrap;
     let handles = client.selected_capabilities().contains(&wrap::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1);
     let query = wrap::encode_catalogue_query(0).ok_or("step-3 furniture catalogue request")?;
-    let response = super::character_prep::command_unless_busy(client, wrap::CAPABILITY_HOUSE_FURNITURE_WRAP_V1, wrap::COMMAND_WRAP, &query)
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let response = loop {
+        let response = super::character_prep::command_unless_busy(
+            client,
+            wrap::CAPABILITY_HOUSE_FURNITURE_WRAP_V1,
+            wrap::COMMAND_WRAP,
+            &query,
+        )
         .await?;
-    if response.status != CommandStatus::Accepted {
-        return Err(format!("step-3 furniture catalogue status={:?}", response.status).into());
-    }
+        if response.status == CommandStatus::Accepted {
+            break response;
+        }
+        let refusal = wrap::Reply::decode(&response.payload);
+        // STALE asks the player to open the list again. Every other refusal is an answer.
+        if refusal != Some(wrap::Reply::Refused(wrap::Refusal::Stale))
+            || tokio::time::Instant::now() >= deadline
+        {
+            return Err(format!(
+                "step-3 furniture catalogue status={:?} refusal={refusal:?} payload={:?}",
+                response.status, response.payload
+            )
+            .into());
+        }
+        evidence("W18_RETRY step=3 furniture-catalogue refusal=Stale");
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     let (catalogue, item_handles) = if handles {
         wrap::Catalogue::decode_with_handles(&response.payload).ok_or("step-3 furniture catalogue with handles")?
     } else {
@@ -498,6 +519,21 @@ async fn change_display(client: &mut DevClientSession, item: [u8; 16]) -> TestRe
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    // A Bestiary entry needs the character's progression, which a new character lacks.
+    character_prep::declare_seeded(
+        "W18.full",
+        "level-100-sorcerer,completed-rat-bestiary-entry",
+        "a podium shows only a completed creature, and 250 rat kills do not fit the row",
+    );
+    let owner =
+        character_prep::dedicated_character(clients, "NODE_BOOT_C02_SORCERER_ACCOUNT").await?;
+    let (accounts, characters) = owner.replace_slot(clients, FIXTURE_CHARACTER)?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    character_prep::prepare_build(clients, FIXTURE_CHARACTER, 100, "sorcerer").await?;
     let auction_keys = prepare_open_auctions(clients).await?;
     let (entrance, stock, rent) = authored_owned_house()?;
     prepare_settled_house(
@@ -522,6 +558,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         stock,
     )
     .await?;
+    // A podium shows only a creature whose Bestiary entry the owner has completed.
+    super::full_row_p01::charm_fixture::complete(clients, FIXTURE_CHARACTER, DISPLAY_KEY).await?;
     place_fixture_at_entrance(clients, entrance).await?;
     let mut client = connect_character(clients, 0xc8, FIXTURE_CHARACTER).await?;
     let admitted = tile(client.world_spatial().actor_position)?;

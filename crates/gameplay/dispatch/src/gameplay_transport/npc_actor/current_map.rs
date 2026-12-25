@@ -1,13 +1,18 @@
 //! NPC-only current tile read: source/trigger facts under the runtime owner, Item facts
-//! locked in the existing scope transaction, then an exact synchronous position commit.
+//! from the Channel's copy in memory, then an exact synchronous position commit. With the
+//! memory turn switched off, the Item facts are locked in a scope transaction instead.
 use super::*;
+use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::npc_catalogue::walk_terrain;
 use crate::durability::DurabilityError;
+use crate::durability::monster_turn_facts::MonsterTurnFacts;
 use crate::durability::native_world_items::SpellGroundTarget;
 use crate::durability::spell_item_transaction::{
     assert_spell_item_scope_in_transaction, begin_spell_owner_transaction, check_scope_transaction,
     read_creature_scope_tile_in_transaction,
 };
+use crate::durability::spell_items_abi::DurableTileItem;
+use crate::foundation::MovementPositionSnapshot;
 use crate::map::boot::BundleMap;
 use crate::map::overlay::TilePos;
 use crate::map::view::MapFacts;
@@ -79,17 +84,55 @@ fn static_clear(map: &BundleMap, at: MovementLocalPosition) -> bool {
     true
 }
 
+/// Whether none of a tile's dynamic items stops, burns or lifts an NPC.
+fn items_clear(native: &NativeGameplayState, items: &[DurableTileItem]) -> bool {
+    items.iter().all(|item| {
+        let Some(policy) = native.item_policy(
+            &item.definition.production_key,
+            &item.definition.revision_ref,
+        ) else {
+            return false;
+        };
+        let Ok(id) = policy
+            .record()
+            .production_binding
+            .external_id
+            .parse::<u32>()
+        else {
+            return false;
+        };
+        let attributes = &policy.record().attributes;
+        let blocks = oteryn_gameplay_items::native_world_items::source_barrier_collision(policy)
+            .map(|flags| flags.0)
+            .or(attributes.blocks_movement);
+        blocks == Some(false)
+            && !item.blocks_movement
+            && !item.immovable_block_solid
+            && walk_terrain::has_height(id) == Some(false)
+            && walk_terrain::damaging_field(id) == Some(false)
+            && attributes
+                .field_condition
+                .as_ref()
+                .is_none_or(|field| field.condition_values().is_ok_and(|value| value.is_none()))
+    })
+}
+
 impl super::super::ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn commit_npc_walk(
         &self,
         proposal: NpcWalkProposal,
         book: &NpcWalkBook,
     ) -> Option<u64> {
-        let permit = self.optional_spell_lane_permit().await?;
         let room = self.rooms.gate_monster_ai()?;
         let native = self.active_generation?.native_gameplay()?;
         let map = self.bundle_map()?;
         let expected = proposal.expected_position();
+        let facts = self.npc_walk_facts(room, native).await;
+        // The database read shares the Item owner's lane; memory waits for no writer.
+        let permit = match facts {
+            Some(_) => None,
+            None => Some(self.optional_spell_lane_permit().await?),
+        };
         let actor = proposal.occurrence().actor;
         let (scope, generation, steps) = {
             let mut runtime = self.runtime.lock().await;
@@ -136,6 +179,17 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         if steps.is_empty() {
             return None;
         }
+        let Some(permit) = permit else {
+            return self
+                .commit_npc_walk_from_facts(
+                    map,
+                    native,
+                    (actor, expected),
+                    &steps,
+                    facts.as_deref()?,
+                )
+                .await;
+        };
         let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
             crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
@@ -182,37 +236,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await
                     .map_err(|_| DurabilityError::Unavailable)?;
-                    clear[index] = items.items.iter().all(|item| {
-                        let Some(policy) = native.item_policy(
-                            &item.definition.production_key,
-                            &item.definition.revision_ref,
-                        ) else {
-                            return false;
-                        };
-                        let Ok(id) = policy
-                            .record()
-                            .production_binding
-                            .external_id
-                            .parse::<u32>()
-                        else {
-                            return false;
-                        };
-                        let attributes = &policy.record().attributes;
-                        let blocks =
-                            oteryn_gameplay_items::native_world_items::source_barrier_collision(
-                                policy,
-                            )
-                            .map(|flags| flags.0)
-                            .or(attributes.blocks_movement);
-                        blocks == Some(false)
-                            && !item.blocks_movement
-                            && !item.immovable_block_solid
-                            && walk_terrain::has_height(id) == Some(false)
-                            && walk_terrain::damaging_field(id) == Some(false)
-                            && attributes.field_condition.as_ref().is_none_or(|field| {
-                                field.condition_values().is_ok_and(|value| value.is_none())
-                            })
-                    });
+                    clear[index] = items_clear(native, &items.items);
                 }
                 check_scope_transaction(&mut tx, &authority)
                     .await
@@ -224,41 +248,114 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 };
                 if runtime.binding().runtime_scope() != scope
                     || runtime.binding().scope_generation().get() != generation
-                    || runtime.pinned_movement_context() != expected.context()
-                    || runtime.borrow_movement_position().read(actor).ok() != Some(expected)
-                    || !static_clear(map, expected.position())
                 {
                     return Ok(None);
                 }
-                for (index, prepared) in steps.iter().enumerate() {
-                    if !clear[index]
-                        || !static_clear(map, prepared.step.destination)
-                        || runtime.position_occupied_by_other(actor, prepared.step.destination)
-                            != Ok(false)
-                    {
-                        continue;
-                    }
-                    let moved = owner.states.chat.with_npc_customer_state(actor, |talking| {
-                        !talking
-                            && runtime
-                                .borrow_movement_position()
-                                .commit_cardinal(expected, prepared.step.destination)
-                                .is_ok()
-                    }) == Some(true);
-                    if moved {
-                        if let Ok(snapshot) = runtime.borrow_movement_position().read(actor) {
-                            runtime.record_walk(actor, snapshot, prepared.step.duration);
-                        }
-                        return Ok(Some(
-                            u64::try_from(prepared.step.duration.as_micros()).unwrap_or(u64::MAX),
-                        ));
-                    }
-                }
-                Ok(None)
+                Ok(
+                    owner.commit_clear_npc_step(
+                        &mut runtime,
+                        map,
+                        (actor, expected),
+                        steps,
+                        &clear,
+                    ),
+                )
             })
         })
         .await
         .ok()
         .flatten()
+    }
+
+    /// The Channel's copy of the current Item rows, read again when an Item changed.
+    /// `None` selects the database read: the switch is off, or there is no copy.
+    async fn npc_walk_facts(
+        &self,
+        room: &crate::content::QualifiedNativeEntryRoom,
+        native: &NativeGameplayState,
+    ) -> Option<std::sync::Arc<MonsterTurnFacts>> {
+        use super::super::monster_profile_cycle::memory_turn::reads_memory;
+        let due = {
+            let runtime = self.runtime.lock().await;
+            let mut states = self.states.spell_states.lock().await;
+            if !reads_memory(&states, room) {
+                return None;
+            }
+            self.monster_turn_facts_due(&runtime, &mut states, room, native)
+        };
+        if let Some(request) = due {
+            self.load_monster_turn_facts(room, native, request).await;
+        }
+        let runtime = self.runtime.lock().await;
+        let states = self.states.spell_states.lock().await;
+        // Without a copy (too much Ground, a failed read) the database read runs.
+        states
+            .native_profile_pass
+            .turn_facts()
+            .filter(|facts| facts.matches(&runtime))
+    }
+
+    /// One step from memory. The Item copy may be up to one change behind: an item
+    /// dropped in this instant can end under the NPC, as when the step came first.
+    async fn commit_npc_walk_from_facts(
+        &self,
+        map: &BundleMap,
+        native: &NativeGameplayState,
+        (actor, expected): (ExactActorRef, MovementPositionSnapshot),
+        steps: &[PreparedStep],
+        facts: &MonsterTurnFacts,
+    ) -> Option<u64> {
+        let mut clear = Vec::with_capacity(steps.len());
+        for prepared in steps {
+            // An unread or refused tile ends this think, as a failed read does.
+            let tile = facts
+                .tile_items(prepared.step.destination, prepared.target.clone())
+                .ok()?;
+            clear.push(items_clear(native, &tile.items));
+        }
+        let mut runtime = self.runtime.lock().await;
+        if !facts.matches(&runtime) {
+            return None;
+        }
+        self.commit_clear_npc_step(&mut runtime, map, (actor, expected), steps, &clear)
+    }
+
+    /// Commit the first preferred step whose tile is clear now.
+    fn commit_clear_npc_step(
+        &self,
+        runtime: &mut crate::foundation::ChannelRuntimeV1,
+        map: &BundleMap,
+        (actor, expected): (ExactActorRef, MovementPositionSnapshot),
+        steps: &[PreparedStep],
+        clear: &[bool],
+    ) -> Option<u64> {
+        if runtime.pinned_movement_context() != expected.context()
+            || runtime.borrow_movement_position().read(actor).ok() != Some(expected)
+            || !static_clear(map, expected.position())
+        {
+            return None;
+        }
+        for (prepared, clear) in steps.iter().zip(clear) {
+            if !clear
+                || !static_clear(map, prepared.step.destination)
+                || runtime.position_occupied_by_other(actor, prepared.step.destination) != Ok(false)
+            {
+                continue;
+            }
+            let moved = self.states.chat.with_npc_customer_state(actor, |talking| {
+                !talking
+                    && runtime
+                        .borrow_movement_position()
+                        .commit_cardinal(expected, prepared.step.destination)
+                        .is_ok()
+            }) == Some(true);
+            if moved {
+                if let Ok(snapshot) = runtime.borrow_movement_position().read(actor) {
+                    runtime.record_walk(actor, snapshot, prepared.step.duration);
+                }
+                return Some(u64::try_from(prepared.step.duration.as_micros()).unwrap_or(u64::MAX));
+            }
+        }
+        None
     }
 }

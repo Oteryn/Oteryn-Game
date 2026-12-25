@@ -4,7 +4,7 @@ use super::super::character_equipment::{
     EquipmentError, EquipmentSnapshot, lock_equipment_content,
     read_current_equipment_snapshot_in_transaction,
 };
-use super::super::db::{begin_semantic_transaction, commit_semantic_transaction};
+use super::super::db::{begin_semantic_transaction, commit_semantic_read};
 use super::super::item_loop_move::{ITEM_LOOP_DEPTH_MAX, ITEM_LOOP_TREE_ITEMS_MAX};
 use super::super::item_transfer::{CharacterBackpack, InventoryItem};
 use super::*;
@@ -12,7 +12,7 @@ use oteryn_gameplay_items::hotkey_search::{HotkeyRefusal, first_source};
 
 /// BAGS-0 §8 fallback until a complete runtime inventory projection exists. One fenced read
 /// includes closed bags; entries keep their parent and display ordinal. No partial tree is usable.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemUseInventory {
     pub content_revision: String,
     pub ruleset_revision: String,
@@ -23,9 +23,21 @@ pub struct ItemUseInventory {
     pub keys: Vec<([u8; 16], u16)>,
     /// I10a: the fluid sub-type of each carried container that holds one (migration 0560).
     pub fluids: std::collections::BTreeMap<[u8; 16], u8>,
+    /// The items with a binding (`game_item_bindings`). Their transactions refuse some moves.
+    pub bound: std::collections::BTreeSet<[u8; 16]>,
 }
 
 impl ItemUseInventory {
+    /// Whether this snapshot names `item`. It names nothing that lies in a quiver.
+    pub fn holds(&self, item: [u8; 16]) -> bool {
+        let is = |held: &InventoryItem| held.item_instance_id == item;
+        self.equipment.iter().any(is)
+            || self.backpack.as_ref().is_some_and(|bag| {
+                is(&bag.backpack) || bag.entries.iter().any(|entry| is(&entry.item))
+            })
+            || self.nested.iter().any(|(_, entry)| is(&entry.item))
+    }
+
     /// Preserve the complete metadata consumed by the native backpack observer.
     pub fn into_backpack(self) -> Option<CharacterBackpack> {
         let mut backpack = self.backpack?;
@@ -281,7 +293,9 @@ impl DurabilityRoot {
                             } else {
                                 None
                             };
-                            commit_semantic_transaction(tx, deadline).await?;
+                            // The repair of a carried death tree is idempotent and belongs to no
+                            // command, so for the command this pass is a read.
+                            commit_semantic_read(tx, deadline).await?;
                             Ok(Ok((inventory, equipment)))
                         }
                         Err(ItemUseError::Unavailable(error)) => Err(error),
@@ -317,7 +331,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| ItemUseError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -362,7 +377,7 @@ impl DurabilityRoot {
                         Err(error) => return Ok(Err(error)),
                     };
                     let Some(definition) = carried_definition(&inventory, item) else {
-                        commit_semantic_transaction(tx, deadline).await?;
+                        commit_semantic_read(tx, deadline).await?;
                         return Ok(Ok(None));
                     };
                     let inscription: Option<(String, Option<String>, Option<i64>)> =
@@ -376,7 +391,7 @@ impl DurabilityRoot {
                         .bind(item.as_slice())
                         .fetch_optional(&mut *tx)
                         .await?;
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     let (text, writer_name, written_at_unix_ms) = inscription.unwrap_or_default();
                     Ok(Ok(Some((
                         definition,
@@ -419,6 +434,8 @@ fn carried_definition(inventory: &ItemUseInventory, item: [u8; 16]) -> Option<Ty
 /// Only the current fenced inventory reader performs lazy representation repair.
 /// Recovery-only projections stay read-only; the complete deferred proof runs
 /// before this pass publishes its inventory, with no later custody write.
+/// The repair belongs to no command and is complete in itself, so the reader still ends as a
+/// read: a command repeated after it finds nothing left to repair.
 pub(in crate::durability) async fn reconcile_carried_death_tree(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     fence: &CurrentCharacterItemFence,
@@ -505,7 +522,9 @@ pub(in crate::durability) async fn read_carried_inventory(
          ) SELECT c.item::text, c.world::text AS custody_world, c.parent::text, \
                   c.ordinal::text, c.depth, c.slot, i.world_id::text AS item_world, \
                   i.definition_family, i.definition_production_key, i.definition_revision_ref, \
-                  i.quantity, i.lifecycle, k.key_number, f.fluid_subtype AS fluid \
+                  i.quantity, i.lifecycle, k.key_number, f.fluid_subtype AS fluid, \
+                  EXISTS (SELECT 1 FROM game_item_bindings b \
+                    WHERE b.item_instance_id = c.item) AS bound \
              FROM carried c JOIN game_item_instances i ON i.item_instance_id = c.item \
              LEFT JOIN game_item_keys k ON k.item_instance_id = i.item_instance_id \
              LEFT JOIN game_item_fluid_states f ON f.item_instance_id = i.item_instance_id \
@@ -523,6 +542,7 @@ pub(in crate::durability) async fn read_carried_inventory(
         nested: Vec::new(),
         keys: Vec::new(),
         fluids: std::collections::BTreeMap::new(),
+        bound: std::collections::BTreeSet::new(),
     };
     let mut seen = std::collections::BTreeSet::new();
     let mut tree_items = 0_i64;
@@ -542,6 +562,9 @@ pub(in crate::durability) async fn read_carried_inventory(
         if let Some(fluid) = row.try_get::<Option<i16>, _>("fluid")? {
             let fluid = u8::try_from(fluid).map_err(|_| DurabilityError::InvalidStoredState)?;
             inventory.fluids.insert(id, fluid);
+        }
+        if row.try_get("bound")? {
+            inventory.bound.insert(id);
         }
         let item = InventoryItem {
             item_instance_id: id,
@@ -614,6 +637,7 @@ mod key_tests {
             nested: Vec::new(),
             keys: vec![([7; 16], 4321)],
             fluids: Default::default(),
+            bound: Default::default(),
         };
         assert_eq!(inventory.key_action([7; 16]), Some(4321));
         assert_eq!(inventory.key_action([8; 16]), None);

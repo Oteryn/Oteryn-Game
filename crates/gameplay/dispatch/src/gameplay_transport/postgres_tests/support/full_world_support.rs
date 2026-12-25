@@ -2,7 +2,9 @@
 
 pub(super) use super::fixture::{Harness, debug, id, run};
 
-pub(super) use super::{Dependencies, TestResult, prepare_current_session, reset, track};
+pub(super) use super::{
+    Dependencies, TestResult, prepare_current_session, reset, track_with_lease,
+};
 
 pub(super) use crate::content::channel_content_pin::ChannelContentPin;
 
@@ -713,7 +715,7 @@ macro_rules! world_scenario {
                     .is_some()
             );
         }
-        track(&$owner, &$deps)?;
+        track_with_lease(&$owner, &$deps, $fence.character_lease_generation)?;
         let mut $admitted = $deps.$admitted;
         $admitted.first_entry = FirstEntryOutcome::Positioned;
         $admitted.item_fence = Some($fence);

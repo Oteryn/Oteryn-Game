@@ -10,9 +10,10 @@
 //! use oteryn_gameplay_durability::durability::recovery_evidence_composition::RecoveryEvidenceComposition;
 //! ```
 
+use super::admission_authority_guards::RowLock;
 use super::db::{begin_semantic_transaction, commit_semantic_read};
-use super::native_admission_source::{NativeSourceOperation, NativeSourceSubject, fence_custody};
-use super::runtime_scope_assignment::NodeIncarnationProof;
+use super::native_admission_source::{NativeSourceOperation, NativeSourceSubject, require_custody};
+use super::runtime_scope_assignment::{NodeIncarnationProof, prove_current_incarnation};
 use super::{DurabilityError, DurabilityRoot};
 use crate::admission_evidence::{Facts, Request, Response, decode_response};
 use crate::foundation::fnd04_verifier::{
@@ -136,7 +137,7 @@ impl DurabilityRoot {
                     let mut tx = begin_semantic_transaction(pass, deadline).await?;
                     // Same order as every S2 writer: Node current/proof, source
                     // registration, Account floor, set-wide Recovery trust floor.
-                    fence_custody(&mut tx, &custody).await?;
+                    share_custody(&mut tx, &custody).await?;
                     let authority = registered_authority(&mut tx).await?;
                     let source = resolve_current(&mut tx, &authority, &subject).await?;
                     let now: i64 = sqlx::query_scalar(
@@ -177,10 +178,23 @@ pub(super) async fn decide_with_registered_recovery<T>(
     subject: &RecoveryEvidenceSubject,
     decide: impl FnOnce(&dyn RecoveryDurabilityEvidenceSourceV2) -> T,
 ) -> Result<T> {
-    fence_custody(tx, custody).await?;
+    share_custody(tx, custody).await?;
     let authority = registered_authority(tx).await?;
     let source = resolve_current(tx, &authority, subject).await?;
     Ok(decide(&source))
+}
+
+/// This node is the custody holder until the commit. The registration row is shared: a pass
+/// that only reads the floors goes on beside the others and beside an accepted observation,
+/// which locks its own floor row.
+async fn share_custody(
+    tx: &mut Transaction<'_, Postgres>,
+    custody: &NodeIncarnationProof,
+) -> Result<()> {
+    if !prove_current_incarnation(tx, custody).await? {
+        return Err(DurabilityError::Unavailable);
+    }
+    require_custody(tx, custody, RowLock::Share).await
 }
 
 fn bounded_bindings(current: &RecoveryCurrentEvidence) -> bool {
@@ -198,7 +212,7 @@ fn bounded_bindings(current: &RecoveryCurrentEvidence) -> bool {
 }
 
 async fn registered_authority(tx: &mut Transaction<'_, Postgres>) -> Result<String> {
-    // Custody already holds this row FOR UPDATE. Check installed descriptor
+    // Custody already holds this row FOR SHARE. Check installed descriptor
     // against immutable history and its independently issued authorization.
     let row = sqlx::query(
         "SELECT r.source_authority, \
@@ -228,6 +242,16 @@ async fn load_floor(
     request: &Request<'_>,
     purpose: FreshEvidencePurposeV1,
 ) -> Result<(Facts, FreshEvidenceProvenanceV1)> {
+    // An observation may be accepted beside this pass. Its floor is locked first, by itself:
+    // the statement after the wait then sees the floor and its history of the same commit.
+    sqlx::query(
+        "SELECT 1 FROM game_durability_native_source_floors \
+         WHERE registration_id=1 AND source_authority=$1 AND floor_subject=$2 FOR SHARE",
+    )
+    .bind(authority)
+    .bind(subject.floor_key())
+    .execute(&mut **tx)
+    .await?;
     let row = sqlx::query(
         "SELECT f.source_revision::text, f.operation, f.observation_subject, f.signing_key_id, \
          f.decision_identity, f.observed_at, f.semantic_facts, \
@@ -242,7 +266,7 @@ async fn load_floor(
            WHERE h.registration_id=f.registration_id AND h.source_authority=f.source_authority \
              AND h.floor_subject=f.floor_subject AND h.source_revision>f.source_revision) \
          FROM game_durability_native_source_floors f \
-         WHERE registration_id=1 AND source_authority=$1 AND floor_subject=$2 FOR SHARE",
+         WHERE registration_id=1 AND source_authority=$1 AND floor_subject=$2",
     )
     .bind(authority)
     .bind(subject.floor_key())
@@ -302,7 +326,7 @@ pub(super) async fn fast_reconnect_security_locked(
     custody: &NodeIncarnationProof,
     account_id: &str,
 ) -> Result<RecoveryAccountSecurityObservationV2> {
-    fence_custody(tx, custody).await?;
+    share_custody(tx, custody).await?;
     let authority = registered_authority(tx).await?;
     resolve_recovery_account(tx, &authority, account_id).await
 }

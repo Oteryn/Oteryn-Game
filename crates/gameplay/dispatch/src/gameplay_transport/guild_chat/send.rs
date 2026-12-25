@@ -43,12 +43,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(relay) = self.states.chat.relay() else {
             return result(ChatDisposition::ChatUnavailable);
         };
-        let accepted = {
+        let accepted = retry_custody(self.root, "guild_chat_send", || async {
             let runtime = self.runtime.lock().await;
             let Some(fence) = qualified_fence(&admitted, &runtime) else {
-                return result(ChatDisposition::Rejected);
+                return Ok(Err(ChatDisposition::Rejected));
             };
-            if let Some(guild_id) = guest_guild {
+            custody_answer(if let Some(guild_id) = guest_guild {
                 self.root
                     .with_guild_guest_custody(
                         self.character,
@@ -81,12 +81,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         },
                     )
                     .await
-            }
-        };
+            })
+        })
+        .await;
         let (destination, name) = match accepted {
-            Ok(Some(accepted)) => accepted,
-            Ok(None) => return result(ChatDisposition::NotAllowed),
-            Err(_) => return result(ChatDisposition::ChatUnavailable),
+            Ok(accepted) => accepted,
+            Err(refused) => return result(refused),
         };
         // Exactly one autocommit NOTIFY, outside Guild custody. OK means sent only.
         match relay.send(destination, name, text).await {

@@ -116,6 +116,8 @@ pub(super) async fn commit_in_transaction<const N: usize>(
         }
     }
 
+    // Memory must not count further kills from the value that changes here.
+    super::experience_gate::direct_write(Some(node), fence.character_id.as_bytes())?;
     let level_i64: i64 = state.try_get("level")?;
     let level = u32::try_from(level_i64).map_err(|_| DurabilityError::InvalidStoredState)?;
     let experience: i64 = state.try_get("total_experience")?;

@@ -1574,6 +1574,117 @@ pub(super) async fn open_fresh_rat_while_holder_returns(
     Ok(())
 }
 
+pub(super) const ROUND_SCENARIO: &str = "qengine-rewards-corpse-round";
+
+/// Nearly as many corpses as a Channel may hold are due together and one of them refuses. One
+/// round of the clock takes all the others away in time, and the refused one stays whole.
+pub(super) async fn qualify_round(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    const CORPSES: u64 = 60;
+    owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .ok_or("active native policies")?
+        .install_companion_policies(&mut *owner.runtime.lock().await)
+        .map_err(debug)?;
+    for command in 62_000..62_000 + CORPSES {
+        super::creature_death_fixtures::death(owner, admitted, "oteryn:creature.orc", command)
+            .await?;
+    }
+    let scope = owner.runtime.lock().await.binding().runtime_scope();
+    let schedule = owner
+        .root
+        .read_scoped_corpse_decay_schedule(owner.character, scope)
+        .await
+        .map_err(debug)?;
+    let mut hunted: Vec<_> = schedule
+        .corpses
+        .iter()
+        .map(|corpse| corpse.corpse_item_instance_id)
+        .collect();
+    assert_eq!(hunted.len(), usize::try_from(CORPSES)?);
+    let before = retired_corpses(h, scope).await?;
+    let mut tx = h.pool.begin().await?;
+    for &corpse in &hunted {
+        age_past_corpse_retirement(&mut tx, corpse).await?;
+    }
+    tx.commit().await?;
+    // The corpses first change to their last stage, as in `retire_hunted_corpses`.
+    let items: Vec<_> = hunted.iter().copied().map(Uuid::from_bytes).collect();
+    for _ in 0..CORPSES {
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .next_item_deadline_pass_us = 0;
+        owner.drain_source_item_deadlines().await;
+        let ready: bool = sqlx::query_scalar(
+            "SELECT bool_and(game_corpse_terminal_stage_ready(item)) FROM unnest($1::uuid[]) AS item",
+        )
+        .bind(&items)
+        .fetch_one(&h.pool)
+        .await?;
+        if ready {
+            break;
+        }
+    }
+    let refused = hunted.remove(1);
+    let contents: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_item_corpse_container_entries WHERE parent_item_instance_id=$1",
+    )
+    .bind(Uuid::from_bytes(refused))
+    .fetch_one(&h.pool)
+    .await?;
+    let refuse = format!(
+        "CREATE FUNCTION fixture_refuse_one_corpse() RETURNS trigger
+         LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture corpse refuses retirement'; END; $$;
+         CREATE TRIGGER fixture_refuse_one_corpse BEFORE INSERT ON game_item_decay_retire_receipts
+         FOR EACH ROW WHEN (NEW.item_instance_id = '{}'::uuid)
+         EXECUTE FUNCTION fixture_refuse_one_corpse();",
+        Uuid::from_bytes(refused)
+    );
+    sqlx::raw_sql(sqlx::AssertSqlSafe(refuse))
+        .execute(&h.pool)
+        .await?;
+    let started = std::time::Instant::now();
+    // A slow runner may need the round of the next second.
+    for _ in 0..2 {
+        owner.drain_due_corpses().await;
+    }
+    let took = started.elapsed();
+    eprintln!("CORPSE_ROUND corpses={CORPSES} took={took:?}");
+    assert_retired_corpses(h, scope, &before, &hunted).await?;
+    assert!(
+        took < Duration::from_secs(4),
+        "two rounds of one second and what is on its way at their ends: {took:?}"
+    );
+    let kept: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_item_corpse_container_entries WHERE parent_item_instance_id=$1",
+    )
+    .bind(Uuid::from_bytes(refused))
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(kept, contents, "a refused corpse keeps all that lies in it");
+    let visible: Vec<_> = owner
+        .runtime
+        .lock()
+        .await
+        .visible_corpses()
+        .iter()
+        .map(|corpse| corpse.item.item_instance_id)
+        .collect();
+    assert_eq!(visible, [refused]);
+    let findings: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_custody_findings()")
+        .fetch_one(&h.pool)
+        .await?;
+    assert_eq!(findings, 0);
+    Ok(())
+}
+
 pub(super) const LIVENESS_SCENARIO: &str = "qengine-rewards-corpse-worker-liveness";
 
 pub(super) async fn qualify_liveness(

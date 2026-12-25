@@ -2,11 +2,15 @@
 //! input through its writer is used by the next swing.
 use super::full_world_support::*;
 use super::kill_reward_e2e_fixtures::scenario_thread;
-use crate::durability::character_equipment::EquippedItem;
-use crate::durability::item_transfer::CurrentCharacterItemFence;
+use super::memory_cast_fixtures::{Owner, prove};
+use super::owner_swing_fixtures::{
+    Case, Fight, SWORD, cold, copied_arrows, health, second_stack, seed_items, stored_arrows, swing,
+};
+use crate::durability::DurabilityRoot;
 use crate::durability::observe_passes;
 use crate::gameplay_transport::actor_spell::TrainingSave;
 use crate::gameplay_transport::equipment_move::move_equipment;
+use crate::gameplay_transport::fixture_checkout;
 use crate::gameplay_transport::item_move::{EquipmentMove, EquipmentMoveResult};
 use crate::gameplay_transport::weapon_proficiency::ProductionProficiencyCatalogue;
 use oteryn_gameplay_quests::quest::task_board::{
@@ -14,31 +18,10 @@ use oteryn_gameplay_quests::quest::task_board::{
     full::{BountyBoard, BountyStatus, BountyTask, TaskBoardData},
 };
 use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+use std::sync::atomic::Ordering::Relaxed;
 
 const RAT: &str = "oteryn:creature.rat";
-const SWORD: &str = "oteryn:item.tibia.i3264";
-const BOW: &str = "oteryn:item.tibia.i3350";
-const QUIVER: &str = "oteryn:item.tibia.i35562";
-const ARROW: &str = "oteryn:item.tibia.i3447";
-const WAND: &str = "oteryn:item.tibia.i25760";
 const RAT_HEALTH: i64 = 1_000_000;
-
-#[derive(Clone, Copy)]
-enum Case {
-    Melee,
-    Quiver,
-    Wand,
-}
-
-#[derive(Clone, Copy)]
-struct Fight {
-    actor: ExactActorRef,
-    session: GameSessionId,
-    rat: ExactActorRef,
-    fence: CurrentCharacterItemFence,
-}
-
-type Owner<'a, 'f, 's> = ComposedFreshAdmission<'a, 'f, 's>;
 
 #[test]
 fn owner_copy_melee_swings_follow_every_writer_postgres() -> TestResult {
@@ -48,6 +31,11 @@ fn owner_copy_melee_swings_follow_every_writer_postgres() -> TestResult {
 #[test]
 fn owner_copy_quiver_shots_follow_the_stored_count_postgres() -> TestResult {
     run_case("owner-copy-quiver", Case::Quiver)
+}
+
+#[test]
+fn ranged_shots_leave_the_bow_behind_eight_waiting_owners_postgres() -> TestResult {
+    run_case("owner-copy-crowded", Case::Crowded)
 }
 
 #[test]
@@ -123,7 +111,8 @@ fn scenario(case: Case) -> TestResult {
             let outcome = match case {
                 Case::Melee => melee(&h, &mut owner, fight).await,
                 Case::Quiver => quiver(&h, &mut owner, fight).await,
-                Case::Wand => wand(&mut owner, fight).await,
+                Case::Crowded => crowded(&h, &mut owner, fight).await,
+                Case::Wand => wand(&h, &mut owner, fight).await,
             };
             drop(owner);
             drop(authority);
@@ -137,107 +126,6 @@ fn scenario(case: Case) -> TestResult {
     )
 }
 
-/// Test-only custody: the sword in the backpack, or the ranged weapon worn.
-async fn seed_items(h: &Harness, case: Case) -> TestResult {
-    let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
-    let items: &[(u8, &str, u32)] = match case {
-        Case::Melee => &[(90, SWORD, 1)],
-        Case::Quiver => &[(70, BOW, 1), (72, QUIVER, 1), (74, ARROW, 100)],
-        Case::Wand => &[(70, WAND, 1)],
-    };
-    for &(seed, key, quantity) in items {
-        sqlx::raw_sql(sqlx::AssertSqlSafe(
-            crate::durability::item_fee_burn::test_support::item(
-                seed,
-                key,
-                "definition-r1",
-                quantity,
-            ),
-        ))
-        .execute(&mut *tx)
-        .await?;
-        let placed = match (seed, case) {
-            (90, _) => {
-                sqlx::query("INSERT INTO game_item_container_entries(character_id,world_id,parent_item_instance_id,item_instance_id,placement_ordinal,placed_transaction_id) SELECT character_id,world_id,item_instance_id,encode($2,'hex')::uuid,20,encode($2,'hex')::uuid FROM game_item_container_slots WHERE character_id=encode($1,'hex')::uuid")
-                    .bind(id(41).as_slice()).bind(id(seed).as_slice()).execute(&mut *tx).await?
-            }
-            (74, _) => {
-                sqlx::query("INSERT INTO game_item_nested_entries(item_instance_id,world_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,1,encode($1,'hex')::uuid)")
-                    .bind(id(seed).as_slice()).bind(id(42).as_slice()).bind(id(72).as_slice()).execute(&mut *tx).await?
-            }
-            (_, case) => {
-                let slot = if seed == 70 && matches!(case, Case::Quiver) { 5_i16 } else { 6 };
-                sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid,encode($4,'hex')::uuid)")
-                    .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(slot).bind(id(seed).as_slice()).execute(&mut *tx).await?
-            }
-        };
-        assert_eq!(placed.rows_affected(), 1);
-    }
-    tx.commit().await?;
-    Ok(())
-}
-
-/// One proof read, as the Channel makes once per second.
-async fn prove(owner: &Owner<'_, '_, '_>) -> TestResult {
-    let (scope, generation) = {
-        let runtime = owner.runtime.lock().await;
-        let binding = runtime.binding();
-        (binding.runtime_scope(), binding.scope_generation())
-    };
-    if owner.prove_owner(scope, generation).await.map_err(debug)? {
-        return Err("the scope has another owner".into());
-    }
-    Ok(())
-}
-
-/// One swing three seconds after the last one, with full vitals: the root passes of the weapon
-/// refresh and of the swing itself.
-async fn swing(owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult<(u64, u64)> {
-    owner.clock_origin -= Duration::from_secs(3);
-    {
-        let runtime = owner.runtime.lock().await;
-        let mut states = owner.states.spell_states.lock().await;
-        states
-            .get_mut(&runtime, fight.actor, fight.session)
-            .ok_or("live player")?
-            .restore_saved_vitals(u32::MAX, u32::MAX);
-    }
-    let ((), read) = observe_passes(owner.refresh_attack_weapon(fight.actor, fight.session)).await;
-    let now = owner.owner_now();
-    let ((), swung) = observe_passes(owner.drain_auto_attacks_at(now)).await;
-    Ok((read, swung))
-}
-
-async fn health(owner: &Owner<'_, '_, '_>, fight: Fight) -> TestResult<u64> {
-    owner
-        .runtime
-        .lock()
-        .await
-        .live_creature_health(fight.rat)
-        .ok_or_else(|| "live rat".into())
-}
-
-/// Without a proof every swing reads; the first proven swing fills the copies.
-async fn cold(owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult {
-    let (read, swung) = swing(owner, fight).await?;
-    assert!(read + swung > 0, "an unproven swing reads");
-    assert!(owner.states.owner_copies.swing(fight.session).is_none());
-    prove(owner).await?;
-    let (read, _) = swing(owner, fight).await?;
-    assert!(read > 0, "the first proven swing fills the copies");
-    let copy = owner
-        .states
-        .owner_copies
-        .swing(fight.session)
-        .ok_or("swing copies")?;
-    assert!(copy.talisman.is_some());
-    assert_eq!(copy.proficiency, owner.proficiency_catalogue.is_some());
-    Ok(())
-}
-
 /// The next proof keeps the copies and eight swings hit without one root pass.
 async fn warm(owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult {
     prove(owner).await?;
@@ -249,6 +137,67 @@ async fn warm(owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult {
     Ok(())
 }
 
+/// Swings without one weapon refresh: a dropped copy keeps the last weapon, a changed one ends
+/// it before the next swing.
+async fn held_weapon(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult {
+    use crate::gameplay_transport::owner_copy::{Part, Whose};
+    let copies = &owner.states.owner_copies;
+    let drained = async |owner: &mut Owner<'_, '_, '_>| -> TestResult<u64> {
+        let before = health(owner, fight).await?;
+        owner.clock_origin -= Duration::from_secs(3);
+        owner.drain_auto_attacks_at(owner.owner_now()).await;
+        Ok(before.saturating_sub(health(owner, fight).await?))
+    };
+    copies.drop_part(Whose::Session(fight.session), Part::Commanded);
+    let mut dealt = 0;
+    for _ in 0..8 {
+        dealt += drained(owner).await?;
+    }
+    assert!(dealt > 0, "swings without a refresh for 24 s");
+    // Another writer changes the worn equipment and names nothing.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE game_character_equipment_state SET revision=revision+1 WHERE character_id=encode($1,'hex')::uuid")
+        .bind(id(41).as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
+    prove(owner).await?;
+    for _ in 0..8 {
+        assert_eq!(drained(owner).await?, 0, "no swing with the old weapon");
+    }
+    swing(owner, fight).await?;
+    warm(owner, fight).await?;
+    displays(owner, fight).await
+}
+
+/// A look, an inspection, a step requirement and the skill display use the held equipment and
+/// its imbuements without a pass, and the stored rows as soon as the copy is dropped.
+async fn displays(owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult {
+    use crate::gameplay_transport::owner_copy::{Part, Whose};
+    let Fight { actor, session, .. } = fight;
+    let (held, passes) = observe_passes(owner.worn_equipment(actor, session)).await;
+    assert_eq!(passes, 0, "a proven copy needs no pass");
+    let (shown, passes) = observe_passes(owner.read_displayed_effects(actor, session)).await;
+    assert_eq!(passes, 0, "the skill display uses the same copy");
+    let shown = shown.map_err(debug)?.ok_or("displayed effects")?;
+
+    owner
+        .states
+        .owner_copies
+        .drop_part(Whose::Session(session), Part::Worn);
+    let (stored, passes) = observe_passes(owner.worn_equipment(actor, session)).await;
+    assert!(passes > 0, "a dropped copy is read again");
+    let stored = stored.ok_or("stored equipment")?;
+    assert!(held.ok_or("held equipment")? == stored);
+    let (read, passes) = observe_passes(owner.read_displayed_effects(actor, session)).await;
+    assert!(passes > 0, "without a copy the display reads the rows");
+    let read = read.map_err(debug)?.ok_or("read effects")?;
+    assert!(shown.5 == stored && read.5 == stored);
+    assert!(shown.6 == read.6, "the same imbuements");
+    Ok(())
+}
+
 async fn melee(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult {
     let Fight { actor, session, .. } = fight;
     let catalogue = ProductionProficiencyCatalogue::embedded().ok_or("proficiency catalogue")?;
@@ -256,6 +205,26 @@ async fn melee(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> Test
     seed_bounty(h, owner, session).await?;
     cold(owner, fight).await?;
     warm(owner, fight).await?;
+
+    // Premium access: every cast and every second refresh it, and only the first one reads.
+    assert!(owner.states.owner_copies.access(session).is_none());
+    let access = owner.refresh_spell_access(actor, session).await;
+    for (turn, reads) in [(0, true), (1, false), (2, false)] {
+        let held = owner.states.owner_copies.access(session).is_some();
+        let (applied, passes) =
+            observe_passes(owner.apply_refreshed_spell_access(actor, session, &access, None, None))
+                .await;
+        applied.map_err(debug)?;
+        assert_eq!(passes > 0, reads && !held, "access refresh {turn}");
+        prove(owner).await?;
+        assert!(owner.states.owner_copies.access(session).is_some());
+    }
+
+    // Party bonuses: the projection of this second says that the player has no party, so the
+    // evaluation after it reads nothing.
+    assert!(owner.refresh_source_party_presence(actor, session).await);
+    let (_, passes) = observe_passes(owner.refresh_source_party_serene(actor, session)).await;
+    assert_eq!(passes, 0, "Serene without a party");
 
     // Worn equipment: a sword from the backpack replaces the bare fists.
     let equipped = move_equipment(
@@ -289,6 +258,7 @@ async fn melee(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> Test
             .any(|item| item.item_instance_id == id(90))
     );
     warm(owner, fight).await?;
+    held_weapon(h, owner, fight).await?;
 
     // Weapon proficiency: kills train the live track, and the saver stores it.
     {
@@ -393,36 +363,44 @@ async fn seed_bounty(
     Ok(())
 }
 
-async fn wand(owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult {
+async fn wand(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult {
     cold(owner, fight).await?;
+    warm(owner, fight).await?;
+    // A writer outside the channel names no row. The next proof, once per second, drops all.
+    let mut tx = h.pool.begin().await?;
+    let character = crate::foundation::CharacterId::decode(fight.fence.character_id.as_bytes())
+        .map_err(debug)?;
+    let raised =
+        crate::durability::session_end::raise_external_revision(&mut tx, character).await?;
+    assert_eq!(raised, 1);
+    tx.commit().await?;
+    prove(owner).await?;
+    assert!(owner.states.owner_copies.swing(fight.session).is_none());
+    assert!(
+        swing(owner, fight).await?.0 > 0,
+        "the copies are read again"
+    );
     warm(owner, fight).await
-}
-
-async fn stored_arrows(h: &Harness) -> TestResult<i64> {
-    Ok(sqlx::query_scalar(
-        "SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
-    )
-    .bind(id(74).as_slice())
-    .fetch_one(&h.pool)
-    .await?)
-}
-
-/// The arrows of the quiver copy, absent while no usable copy is held.
-fn copied_arrows(owner: &Owner<'_, '_, '_>, session: GameSessionId) -> Option<i64> {
-    let copy = owner.states.owner_copies.swing(session)?;
-    let quiver: &[EquippedItem] = &copy.quiver;
-    Some(quiver.iter().map(|item| i64::from(item.quantity)).sum())
 }
 
 async fn quiver(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult {
     let session = fight.session;
     cold(owner, fight).await?;
     assert_eq!(stored_arrows(h).await?, 98, "both swings shot");
+    let shown = &owner.states.tutorial_sessions;
+    assert!(shown.take_inventory_changed(session));
 
     // The own shots hand their exact count over: no copy is read again, and each proof agrees.
     for left in [97, 96, 95] {
         assert_eq!(swing(owner, fight).await?.0, 0, "the loadout is not read");
         assert_eq!(stored_arrows(h).await?, left);
+        assert!(
+            owner
+                .states
+                .tutorial_sessions
+                .take_inventory_changed(session),
+            "the client is told of the spent arrow"
+        );
         assert_eq!(copied_arrows(owner, session), Some(left));
         prove(owner).await?;
         assert_eq!(copied_arrows(owner, session), Some(left));
@@ -445,6 +423,13 @@ async fn quiver(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> Tes
     assert_eq!(copied_arrows(owner, session), Some(84));
 
     // A payment without an answer leaves no copy; the next shot reads the stored count.
+    // The paid shot above told the client already; only the receipt can tell it again.
+    assert!(
+        owner
+            .states
+            .tutorial_sessions
+            .take_inventory_changed(session)
+    );
     crate::gameplay_transport::attack::ranged::lose_shot_ack_for(session);
     swing(owner, fight).await?;
     assert_eq!(stored_arrows(h).await?, 83);
@@ -453,8 +438,159 @@ async fn quiver(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> Tes
         crate::durability::CheckoutOutcome::Acquired(permit) => drop(permit),
         _ => return Err("the unknown payment was not resolved".into()),
     }
+    assert!(
+        owner
+            .states
+            .tutorial_sessions
+            .take_inventory_changed(session),
+        "a payment found by its receipt is told too"
+    );
     assert!(swing(owner, fight).await?.0 > 0);
     assert_eq!(stored_arrows(h).await?, 82);
     assert_eq!(copied_arrows(owner, session), Some(82));
+
+    // Every shot, the refused and the unknown one too, named one item: the second stack of the
+    // same arrow was never written.
+    assert_eq!(second_stack(h).await?, (7, "1".to_owned()));
+
+    // The last arrow ends its stack. The next shot takes one arrow from the other item.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE game_item_instances SET quantity=1,state_revision=state_revision+1 WHERE item_instance_id=encode($1,'hex')::uuid")
+        .bind(id(74).as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
+    prove(owner).await?;
+    swing(owner, fight).await?;
+    assert_eq!(stored_arrows(h).await?, 0);
+    assert_eq!(second_stack(h).await?, (7, "1".to_owned()));
+    swing(owner, fight).await?;
+    assert_eq!(stored_arrows(h).await?, 0, "an ended stack pays nothing");
+    assert_eq!(second_stack(h).await?, (6, "2".to_owned()));
+
+    // A session that comes back starts without copies and pays from the stored item.
+    owner.states.owner_copies.forget(session);
+    swing(owner, fight).await?;
+    assert_eq!(second_stack(h).await?, (5, "3".to_owned()));
+    Ok(())
+}
+
+/// What the crowd did with the write connection: the passes it ended, and whether one runs now.
+#[derive(Default)]
+struct Crowd {
+    served: std::sync::atomic::AtomicU32,
+    holds: std::sync::atomic::AtomicBool,
+}
+
+/// One owner that always waits for the write connection with a place in its queue.
+async fn keep_busy(root: &DurabilityRoot, crowd: &Crowd) -> TestResult {
+    loop {
+        let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+        let place = root.holder_waiter_by(deadline).ok_or("a queue place")?;
+        loop {
+            let now = tokio::time::Instant::now();
+            if now >= deadline {
+                return Err("a waiting owner was never served".into());
+            }
+            root.wait_holder_turn(now, deadline).await;
+            if let Ok(pass) = fixture_checkout(root.checkout_semantic_pass()) {
+                crowd.holds.store(true, Relaxed);
+                pass.run(|_, _| {
+                    Box::pin(async {
+                        tokio::time::sleep(Duration::from_millis(2)).await;
+                        Ok(())
+                    })
+                })
+                .await?;
+                crowd.holds.store(false, Relaxed);
+                crowd.served.fetch_add(1, Relaxed);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        drop(place);
+    }
+}
+
+/// Waits until the Channel's own task has paid a shot the combat tick could not make.
+async fn paid(h: &Harness, owner: &Owner<'_, '_, '_>, fight: Fight, left: i64) -> TestResult {
+    let shot = async {
+        while stored_arrows(h).await? != left
+            || owner.states.attack.lock().await.shot_in_flight(fight.actor)
+        {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        TestResult::Ok(())
+    };
+    tokio::select! {
+        shot = tokio::time::timeout(crate::durability::ROOT_RECOVERY_WINDOW, shot) => shot
+            .map_err(|_| format!("no shot left the bow, {left} arrows expected"))?,
+        () = owner.run_starved_swings() => Err("the scope's swing task ended".into()),
+    }
+}
+
+/// The combat tick is background work in a player's connection: it returns at once while the
+/// write connection is busy. Its shots must still be paid and hit while eight owners with a
+/// place in the queue keep the write connection busy without a gap.
+async fn crowded(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult {
+    cold(owner, fight).await?;
+    let stored = stored_arrows(h).await?;
+    let before = health(owner, fight).await?;
+    prove(owner).await?;
+    h.root.await_ready().await.map_err(debug)?;
+    let holder = fixture_checkout(h.root.checkout_ready()).map_err(debug)?;
+    tokio::time::timeout(
+        crate::gameplay_transport::COMMAND_HOLDER_WINDOW / 2,
+        DurabilityRoot::with_background_holder(swing(owner, fight)),
+    )
+    .await
+    .map_err(|_| "the combat tick waited for the write connection")??;
+    assert_eq!(stored_arrows(h).await?, stored, "nothing paid the shot yet");
+    drop(holder);
+    paid(h, owner, fight, stored - 1).await?;
+    let stored = stored - 1;
+    let waiting = Crowd::default();
+    let busy = || DurabilityRoot::with_holder_owner(keep_busy(&h.root, &waiting));
+    let shots = async {
+        while waiting.served.load(Relaxed) < 8 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        for shot in 1..=8 {
+            // A shot needs one pass now. Each starts while another owner holds the connection, or a
+            // tick that comes between two owners pays it at once and proves nothing.
+            while !waiting.holds.load(Relaxed) {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            let others = waiting.served.load(Relaxed);
+            DurabilityRoot::with_background_holder(swing(owner, fight)).await?;
+            paid(h, owner, fight, stored - shot).await?;
+            assert!(
+                waiting.served.load(Relaxed) > others,
+                "the connection was not contended"
+            );
+        }
+        TestResult::Ok(())
+    };
+    let crowd = async {
+        tokio::try_join!(
+            busy(),
+            busy(),
+            busy(),
+            busy(),
+            busy(),
+            busy(),
+            busy(),
+            busy()
+        )
+    };
+    tokio::select! {
+        shots = shots => shots?,
+        ended = crowd => {
+            ended?;
+            return Err("the waiting owners ended".into());
+        }
+    }
+    assert!(health(owner, fight).await? < before, "the shots hit");
     Ok(())
 }

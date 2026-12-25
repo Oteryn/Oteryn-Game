@@ -1,37 +1,63 @@
 //! D113/D135 and NIGHT-W1 decision 11: corpse deadlines are independent of ordinary Ground.
+use super::channel_journal::Corpses;
 use super::{CheckoutOutcome, ComposedFreshAdmission};
-use crate::durability::item_decay_retire::CorpseDecayFence;
+use crate::durability::item_decay_retire::{
+    CorpseDecayDeadline, CorpseDecayFence, DECAYED_CORPSES_PER_BATCH,
+};
 use crate::durability::spell_owner_commit::SpellLanePermit;
+use std::time::Duration;
+
+/// How long one round of the clock goes on while corpses are due. A round is due every second.
+const ROUND_TIME: Duration = Duration::from_secs(1);
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// Called by the server's one-second item clock, including with no connected players.
-    /// The complete bounded read also recovers missed/partial drains after a restart. Each
-    /// retirement re-proves the deadline and current scope authority inside the existing writer.
+    /// Called by the server's one-second item clock, including with no connected players: retire
+    /// every corpse that is due, so that a fast hunt leaves no backlog behind. The lane is free
+    /// between two transactions, and each of these has its own turn for the database.
+    pub(super) async fn drain_due_corpses(&self) {
+        let started = tokio::time::Instant::now();
+        while self
+            .root
+            .with_own_background_operation(
+                self.drain_corpse_deadline_unit(1, DECAYED_CORPSES_PER_BATCH),
+            )
+            .await
+            && started.elapsed() < ROUND_TIME
+        {}
+    }
+
+    /// One corpse, for the tests that follow a single retirement.
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) async fn drain_corpse_deadlines(&self) {
         self.drain_corpse_deadline_batch(1).await;
     }
 
-    /// Reuse the lane permit across passes. Each pass reads a fresh schedule
-    /// and each retirement still re-proves the durable fences.
+    /// `budget` corpses one after the other, for the tests that follow single retirements.
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) async fn drain_corpse_deadline_batch(&self, budget: usize) {
         self.root
-            .with_background_operation(self.drain_corpse_deadline_unit(budget))
+            .with_background_operation(self.drain_corpse_deadline_unit(budget, 1))
             .await;
     }
 
-    async fn drain_corpse_deadline_unit(&self, budget: usize) {
+    /// Up to `passes` transactions of up to `corpses` corpses under one lane permit. Each pass
+    /// reads a fresh schedule, so it also recovers partial drains after a restart, and each
+    /// retirement proves the deadline and the durable fences again. Answers whether the last pass
+    /// left corpses that are due.
+    async fn drain_corpse_deadline_unit(&self, passes: usize, corpses: usize) -> bool {
         let Some(permit) = self.optional_spell_lane_permit().await else {
-            return;
+            return false;
         };
         let mut batch_fence = None;
-        for _ in 0..budget {
+        let mut more = false;
+        for _ in 0..passes {
             let fence = {
                 let runtime = self.runtime.lock().await;
                 if runtime.binding().world_id() != self.world_id {
-                    return;
+                    return false;
                 }
                 let Ok(owner) = runtime.owner_fence() else {
-                    return;
+                    return false;
                 };
                 CorpseDecayFence {
                     runtime_scope: runtime.binding().runtime_scope(),
@@ -42,17 +68,86 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 break;
             }
             batch_fence = Some(fence);
-            if !self.drain_corpse_deadline_pass(&permit, fence).await {
-                break;
+            let Some(left) = self
+                .drain_corpse_deadline_pass(&permit, fence, corpses)
+                .await
+            else {
+                return false;
+            };
+            more = left;
+        }
+        more
+    }
+
+    /// Retire up to `most` of `due`, beginning with the first. Answers the ones that are gone.
+    async fn retire_due_corpses(
+        &self,
+        permit: &SpellLanePermit,
+        fence: CorpseDecayFence,
+        due: &[&CorpseDecayDeadline],
+        most: usize,
+    ) -> Vec<[u8; 16]> {
+        // The lane is held here, so nobody waits for the save of loot. Such a corpse stays due.
+        let ids: Vec<_> = due
+            .iter()
+            .map(|corpse| corpse.corpse_item_instance_id)
+            .filter(|corpse| {
+                self.states
+                    .corpse_write(Corpses::These(&[*corpse]))
+                    .is_some()
+            })
+            .take(most)
+            .collect();
+        let Some(&first) = ids.first() else {
+            return Vec::new();
+        };
+        let Some(_corpse_write) = self.states.corpse_write(Corpses::These(&ids)) else {
+            return Vec::new();
+        };
+        // One corpse alone goes this way too: the single route retires what lies in a corpse in
+        // transactions of its own, so a corpse that is refused in the end would stay empty.
+        if most > 1 {
+            match self
+                .root
+                .retire_decayed_corpses(permit, self.character, self.holder, fence, &ids)
+                .await
+            {
+                Ok(done) => {
+                    if let Some(reason) = done.reason {
+                        super::operator_event(&format!(
+                            "corpse_decay_retire_deferred corpses={} reason={reason}",
+                            done.refused
+                        ));
+                    }
+                    return done.retired;
+                }
+                // Nothing is known about any of them. One corpse by itself shows its own reason.
+                Err(error) => super::operator_event(&format!(
+                    "corpse_decay_retire_deferred corpses={} reason={error}",
+                    ids.len()
+                )),
+            }
+        }
+        match self
+            .root
+            .retire_decayed_corpse(permit, self.character, self.holder, fence, first)
+            .await
+        {
+            Ok(_) => vec![first],
+            Err(error) => {
+                super::operator_event(&format!("corpse_decay_retire_deferred reason={error}"));
+                Vec::new()
             }
         }
     }
 
+    /// `None`: nothing was retired. Else whether more corpses are due.
     async fn drain_corpse_deadline_pass(
         &self,
         permit: &SpellLanePermit,
         fence: CorpseDecayFence,
-    ) -> bool {
+        most: usize,
+    ) -> Option<bool> {
         let mut schedule = match self
             .root
             .checkout_corpse_schedule_page(self.character, fence.runtime_scope, None)
@@ -60,10 +155,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .checkout_outcome()
         {
             CheckoutOutcome::Acquired(schedule) => schedule,
-            CheckoutOutcome::Busy(_) => return false,
+            CheckoutOutcome::Busy(_) => return None,
             CheckoutOutcome::Failed(error) => {
                 super::operator_event(&format!("corpse_decay_read_deferred reason={error}"));
-                return false;
+                return None;
             }
         };
         let mut live: Vec<_> = schedule
@@ -71,7 +166,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .iter()
             .map(|corpse| corpse.corpse_item_instance_id)
             .collect();
-        let due: Vec<_> = schedule
+        // Players see these corpses already. Their save and their record both need the lane that is
+        // held here, so nothing is between the schedule and this list.
+        if let Some(journal) = self.states.journal.get() {
+            let unsaved = journal.unsaved_corpses();
+            live.extend(unsaved.iter().map(|corpse| corpse.copy.corpse));
+        }
+        let mut due: Vec<_> = schedule
             .corpses
             .iter()
             .filter(|corpse| {
@@ -80,37 +181,46 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .is_some_and(|deadline| deadline <= schedule.database_now_unix_ms)
             })
             .collect();
+        // A corpse that cannot be retired must not stand in the way of the others: every pass
+        // begins behind the last one that it took.
         let start = self.background_start("corpse", due.len());
-        let retired = if let Some(corpse) = due.get(start) {
-            if let Ok(mut cursors) = self.states.background_cursors.lock() {
-                cursors.insert("corpse", start + 1);
-            }
-            match self
-                .root
-                .retire_decayed_corpse(
-                    permit,
-                    self.character,
-                    self.holder,
-                    fence,
-                    corpse.corpse_item_instance_id,
-                )
-                .await
+        due.rotate_left(start);
+        // With the list on a corpse leaves the view at its time and its commit follows. One that
+        // is refused stays out of view and is tried again in the next round. A corpse that was
+        // dragged is an Item of the Ground copy and leaves with its commit.
+        if self.states.journal.get().is_some() {
+            let ids: Vec<_> = due
+                .iter()
+                .filter(|corpse| corpse.loop_ground_spatial_position.is_none())
+                .map(|corpse| corpse.corpse_item_instance_id)
+                .collect();
+            let mut runtime = self.runtime.lock().await;
+            if runtime.binding().runtime_scope() == fence.runtime_scope
+                && runtime
+                    .owner_fence()
+                    .is_ok_and(|owner| owner.generation() == fence.scope_ownership_generation)
+                && super::list_corpse::hide_due_corpses(&mut runtime, &ids)
             {
-                Ok(_) => {
-                    live.retain(|item| *item != corpse.corpse_item_instance_id);
-                    if corpse.loop_ground_spatial_position.is_some() {
-                        self.states.loop_ground.invalidate();
-                    }
-                    true
-                }
-                Err(error) => {
-                    super::operator_event(&format!("corpse_decay_retire_deferred reason={error}"));
-                    false
-                }
+                self.states
+                    .item_deadline_epoch
+                    .fetch_add(1, std::sync::atomic::Ordering::Release);
             }
-        } else {
-            false
-        };
+        }
+        let gone = self.retire_due_corpses(permit, fence, &due, most).await;
+        if !due.is_empty()
+            && let Ok(mut cursors) = self.states.background_cursors.lock()
+        {
+            cursors.insert("corpse", start + gone.len().max(1));
+        }
+        if due.iter().any(|corpse| {
+            corpse.loop_ground_spatial_position.is_some()
+                && gone.contains(&corpse.corpse_item_instance_id)
+        }) {
+            self.states.loop_ground.invalidate();
+        }
+        live.retain(|item| !gone.contains(item));
+        let retired = !gone.is_empty();
+        let left = due.len() > gone.len();
         // An incomplete page cannot prove absence. Rotate through bindings
         // outside it, checking one exact Ground row per pass under the same lane.
         let mut confirmed_absent = None;
@@ -197,8 +307,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .item_deadline_epoch
                     .fetch_add(1, std::sync::atomic::Ordering::Release);
             }
-            return retired;
+            return retired.then_some(left);
         }
-        false
+        None
     }
 }

@@ -17,7 +17,7 @@ fn corpse_handle(detail: EntityDetail) -> TestResult<ItemHandle> {
     }
 }
 
-/// One step towards `at`: along the longer axis, or the other one when that tile is blocked.
+/// One step towards `at`: along the longer axis, the other one, or diagonally past a corner.
 async fn step_towards(
     client: &mut oteryn_dev_client::DevClientSession,
     at: ActorPosition,
@@ -37,7 +37,14 @@ async fn step_towards(
     if from.x.abs_diff(at.x) > from.y.abs_diff(at.y) {
         directions.reverse();
     }
-    for direction in directions.into_iter().flatten() {
+    let diagonal = match (vertical, horizontal) {
+        (Some(StepDirection::North), Some(StepDirection::East)) => Some(StepDirection::NorthEast),
+        (Some(StepDirection::North), Some(_)) => Some(StepDirection::NorthWest),
+        (Some(_), Some(StepDirection::East)) => Some(StepDirection::SouthEast),
+        (Some(_), Some(_)) => Some(StepDirection::SouthWest),
+        _ => None,
+    };
+    for direction in directions.into_iter().chain([diagonal]).flatten() {
         if client.step_retrying(direction).await?.disposition == StepDisposition::Moved {
             return Ok(());
         }
@@ -110,6 +117,7 @@ pub(super) async fn hunt_with_loot(
     let mut last_position = target.position;
     let mut gone_since = None;
     let mut next_step = tokio::time::Instant::now();
+    let mut last_update = tokio::time::Instant::now();
     let corpse = loop {
         verdict::Harness::global().bounded_wait(deadline, "hunt-corpse");
         client.service_liveness(Duration::from_millis(100)).await?;
@@ -122,6 +130,7 @@ pub(super) async fn hunt_with_loot(
                     .find(|entry| entry.entity == target.entity)
             {
                 last_position = updated.position;
+                last_update = tokio::time::Instant::now();
                 if let EntityDetail::Actor { health_percent, .. }
                 | EntityDetail::ActorWithIcons { health_percent, .. } = updated.detail
                 {
@@ -199,6 +208,20 @@ pub(super) async fn hunt_with_loot(
             .and_then(|entities| entities.get(&target.entity))
             .map(|entry| entry.position)
             .filter(|to| to.floor == at.floor && to.x.abs_diff(at.x).max(to.y.abs_diff(at.y)) > 1);
+        // Nothing happens to a living target next to the player: the player attacks it again. The
+        // line keeps the stall visible.
+        if fled.is_none() && !gone && last_update.elapsed() >= Duration::from_secs(20) {
+            let again = client
+                .session_mut()
+                .attack_target(Some(&target.entity))
+                .await?;
+            evidence(&format!(
+                "mechanic=hunt state=stalled quiet_ms={} at={at:?} target_at={last_position:?} lowest_health={lowest_health} vitals={:?} attacked_again={again:?}",
+                last_update.elapsed().as_millis(),
+                client.actor_vitals(),
+            ));
+            last_update = tokio::time::Instant::now();
+        }
         if let Some(to) = fled
             && tokio::time::Instant::now() >= next_step
         {
@@ -222,6 +245,14 @@ pub(super) async fn hunt_with_loot(
             break;
         }
         step_towards(client, corpse.position).await?;
+        used = client.use_item(handle).await?;
+    }
+    // A busy durable holder refuses the USE without committing it, so the player clicks again.
+    let until = tokio::time::Instant::now() + Duration::from_secs(5);
+    while used.disposition == oteryn_protocol_oteryn::world_object::UseDisposition::Rejected
+        && tokio::time::Instant::now() < until
+    {
+        client.service_liveness(Duration::from_millis(250)).await?;
         used = client.use_item(handle).await?;
     }
     if used.status != CommandStatus::Accepted

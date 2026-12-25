@@ -17,7 +17,7 @@ impl DurabilityRoot {
             .map_err(|_| GuildError::NotCurrent)?;
         let node = node.clone();
         let targets = targets.iter().map(|id| id.to_vec()).collect::<Vec<_>>();
-        self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             let result=async {
                 let member=read_current_guild_chat_data(&mut tx,&recovery,&node,&fence,None).await?;

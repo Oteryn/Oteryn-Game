@@ -197,7 +197,8 @@ impl DurabilityRoot {
         let root = self.clone();
         let node = node.clone();
         let digest = digest(&request)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -265,7 +266,8 @@ impl Write {
             }
             let mut publication = (self, sealed);
             self.root
-                .try_issue_semantic_pass()?
+                .issue_semantic_pass_in_turn()
+                .await?
                 .run_with_context(
                     &mut publication,
                     move |holder, deadline, (write, sealed)| {
@@ -289,7 +291,8 @@ impl Write {
         }
         let mut write = self;
         self.root
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut write, move |holder, deadline, write| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

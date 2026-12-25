@@ -580,13 +580,20 @@ impl CurrentMonsterMap<'_, '_> {
         }) {
             return Ok(None);
         }
+        let reset_epoch = *reset_epoch;
+        let (room, content) = (self.room, self.content);
+        let Some((tx, authority)) = self.database() else {
+            return Err(SpellItemError::Rejected(
+                "source ground step needs its rows",
+            ));
+        };
         let tile = SourceCreatureGroundTile::read_in_transaction(
-            self.tx,
-            self.authority,
+            tx,
+            authority,
             runtime,
-            self.room,
-            self.content,
-            *reset_epoch,
+            room,
+            content,
+            reset_epoch,
             at,
         )
         .await?;

@@ -80,6 +80,12 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         _ => None,
     };
     let npc_talk = owners.npc_talk.clone();
+    // The list of the Channel is saved before the last positions, and has its own time.
+    let flush_budget = if owners.background_save {
+        LAST_POSITION_FLUSH_BUDGET + crate::gameplay_transport::LIST_SAVED_AT_STOP
+    } else {
+        LAST_POSITION_FLUSH_BUDGET
+    };
     let raids = super::super::raid_scheduler::RaidScheduler {
         root,
         character: authority,
@@ -434,7 +440,7 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         last_position_flush.request();
         let mut flushed = pin!(first(
             last_position_flush.done(),
-            tokio::time::sleep(LAST_POSITION_FLUSH_BUDGET),
+            tokio::time::sleep(flush_budget),
         ));
         poll_fn(|context| {
             if flushed.as_mut().poll(context).is_ready() {
@@ -461,6 +467,10 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         })
         .await;
     }
+    // A long save of the list leaves the withdrawal what it always had at least.
+    let budget = budget.max(
+        tokio::time::Instant::now() + SHUTDOWN_BUDGET.saturating_sub(LAST_POSITION_FLUSH_BUDGET),
+    );
     let mut withdrawal = pin!(readiness.withdraw(budget));
     let (withdrawn, activity_withdrawn) = poll_fn(|context| {
         if let Poll::Ready(result) = withdrawal.as_mut().poll(context) {

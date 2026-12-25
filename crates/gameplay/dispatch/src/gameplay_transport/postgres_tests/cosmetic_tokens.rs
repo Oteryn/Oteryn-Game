@@ -455,6 +455,12 @@ fn scenario(tokens: bool, previous_revision: bool, regression: Option<Regression
             wire::decode_purchase_result(&replay[0].1).map_err(debug)?,
             purchase
         );
+        let raised: i64 = sqlx::query_scalar(
+            "SELECT coalesce(sum(external_revision),0)::bigint FROM game_character_external_revisions",
+        )
+        .fetch_one(&harness.pool)
+        .await?;
+        assert_eq!(raised, 1, "one purchase tells the running session once");
         owner.store_purchases =
             crate::gameplay_transport::StorePurchaseMode::DisabledRestoredBackup;
         let restored_replay = serve(&owner, &mut admitted, &[command(&request)?]).await?;

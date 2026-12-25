@@ -45,6 +45,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    let started = std::time::Instant::now();
     let caster = character_prep::dedicated_character(clients, "NODE_BOOT_C06_CASTER_ACCOUNT").await?;
     let (accounts, characters) = caster.replace_slot(clients, 1)?;
     let scope = SeamClients { accounts: &accounts, characters: &characters, ..*clients };
@@ -77,7 +78,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     acquire(&mut client, world, &metadata.npcs, blank, BLANK_RUNE_ID, 2)
         .await
         .map_err(|error| format!("step=1 item={BLANK_RUNE_ID} {error}"))?;
-    check(1, client.last_server_sequence());
+    check(started, 1, client.last_server_sequence());
 
     let spell = conjure_index(&mut client)?;
     let blank_before = quantity(&client, blank)?;
@@ -119,8 +120,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             format!("step=2 observed=repeat:{refused:?} need=CoolingDown-unchanged").into(),
         );
     }
-    check(2, refused.result_server_sequence);
+    check(started, 2, refused.result_server_sequence);
 
+    // Both runes come from the town before the hunt: a second trip through the cave to the shop
+    // proves nothing more and spends the row's time.
+    acquire(&mut client, world, &metadata.npcs, healing, HEAL_RUNE_ID, 2)
+        .await
+        .map_err(|error| format!("step=4 item={HEAL_RUNE_ID} {error}"))?;
     require_rune_eligibility(&mut client, DAMAGE_RUNE_ID, 3)?;
     travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat")
         .await
@@ -164,7 +170,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                 entry.position == target.position && entry.kind == oteryn_dev_client::EntityKind::Corpse
             }))
     }).await?;
-    check(3, sequence);
+    check(started, 3, sequence);
 
     let healing_spell = require_rune_eligibility(&mut client, HEAL_RUNE_ID, 4)?;
     let (spell, _) = native_spell_book()?
@@ -173,10 +179,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .ok_or("step=4 healing rune absent from pinned spell catalogue")?;
     let cooldown = spell.groups.iter().map(|group| group.cooldown_micros)
         .fold(spell.cooldown_micros, u64::max);
-    acquire(&mut client, world, &metadata.npcs, healing, HEAL_RUNE_ID, 2)
-        .await
-        .map_err(|error| format!("step=4 item={HEAL_RUNE_ID} {error}"))?;
-    travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await?;
+    // A creature that already stands beside the caster is the encounter; another spawn is a walk
+    // deeper into the cave and back.
+    if !creature_adjacent(&client) {
+        travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await?;
+    }
     let entities = client
         .world_entities()
         .ok_or("step=4 observed=no-entity-view")?;
@@ -235,7 +242,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         },
     )
     .await?;
-    check(4, sequence);
+    check(started, 4, sequence);
 
     // Move to a protection tile before baselining health, then use a nearby
     // passive player as the illegal target. Rat attacks cannot race the probe.
@@ -281,7 +288,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    check(5, sequence);
+    check(started, 5, sequence);
     super::full_e2ef4::keep_alive(&mut client, logout(&mut peer)).await?;
 
     let old = client.join_snapshot().game_session_id;
@@ -298,7 +305,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                 .into(),
         );
     }
-    check(6, fresh.last_server_sequence());
+    check(started, 6, fresh.last_server_sequence());
     logout(&mut fresh).await
 }
 
@@ -385,9 +392,26 @@ fn target_health(
         _ => None,
     }
 }
-fn check(step: usize, sequence: u64) {
+fn creature_adjacent(client: &DevClientSession) -> bool {
+    let here = client.world_spatial().actor_position;
+    client.world_entities().is_some_and(|entities| {
+        entities.iter().any(|entry| {
+            entry.kind == oteryn_dev_client::EntityKind::Creature
+                && entry.position.floor == here.floor
+                && entry
+                    .position
+                    .x
+                    .abs_diff(here.x)
+                    .max(entry.position.y.abs_diff(here.y))
+                    <= 1
+        })
+    })
+}
+
+fn check(started: std::time::Instant, step: usize, sequence: u64) {
     evidence(&format!(
-        "C06_CHECK step={step} PASS server_sequence={sequence}"
+        "C06_CHECK step={step} PASS server_sequence={sequence} elapsed_ms={}",
+        started.elapsed().as_millis()
     ));
 }
 

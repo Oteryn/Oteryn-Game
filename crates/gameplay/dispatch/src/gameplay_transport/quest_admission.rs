@@ -67,6 +67,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
+    /// Reload the quest copy of `session` if a quest step was applied to it over a gap. Such a copy
+    /// names no revision and serves no death (`QuestStateCopy::apply`).
+    pub(super) async fn restore_quest_copy(&self, session: GameSessionId) {
+        let gap = self.states.quest_sessions.lock().is_ok_and(|sessions| {
+            let copy = sessions.get(&session).and_then(|entry| entry.copy.as_ref());
+            copy.is_some_and(|copy| copy.character_revision().is_none())
+        });
+        if gap {
+            self.reload_quest_copy(session).await;
+        }
+    }
+
     /// Reload the quest copy of `session` from the store and request its pending obligations
     /// again. A failed load or an attempt without an outcome is tried again after
     /// [`QUEST_OBLIGATION_RETRY`] on the owner cadence. `insert` is false for a refresh of a

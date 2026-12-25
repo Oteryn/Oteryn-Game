@@ -11,7 +11,8 @@ impl DurabilityRoot {
         if keys.len() > 512 || keys.iter().any(|k| k.is_empty() || k.len() > 128) {
             return Err(StoreValidationError::InvalidBytes.into());
         }
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

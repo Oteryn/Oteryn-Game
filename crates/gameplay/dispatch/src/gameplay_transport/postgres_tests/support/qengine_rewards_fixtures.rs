@@ -1275,6 +1275,12 @@ pub(super) async fn exercise(
         ))
         .await;
     }
+    if name == super::corpse_decay_fixtures::ROUND_SCENARIO {
+        return pin_reward_fixture!(super::corpse_decay_fixtures::qualify_round(
+            owner, admitted, h
+        ))
+        .await;
+    }
     if name == super::corpse_decay_fixtures::LIVENESS_SCENARIO {
         return pin_reward_fixture!(super::corpse_decay_fixtures::qualify_liveness(
             owner, admitted, h

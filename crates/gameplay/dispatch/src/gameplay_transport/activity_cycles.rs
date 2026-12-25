@@ -12,6 +12,16 @@ type ActivityCycleJob<'a> = (ScopeKey, Arc<CancellationToken>, ActivityCycleFutu
 type ActivityRecoveryJob<'a> = (Vec<u8>, ActivityCycleFuture<'a>);
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    /// The source cycles of one scope and, for as long as they run, the swings its combat
+    /// ticks could not make. A swing waits as an owner of its own, not as background work.
+    pub(super) async fn run_scope_owner_cycles(&self, shutdown: &CancellationToken) {
+        let _ = super::first(
+            Box::pin(self.run_source_owner_cycles(shutdown)),
+            Box::pin(self.run_starved_swings()),
+        )
+        .await;
+    }
+
     pub(super) async fn run_activity_owner_cycles(&self, shutdown: &CancellationToken) {
         let mut jobs: Vec<ActivityCycleJob<'_>> = Vec::new();
         let mut recoveries: Vec<ActivityRecoveryJob<'_>> = Vec::new();
@@ -70,7 +80,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     // heartbeat below only discovers newly occupied scopes.
                     let task = Box::pin(async move {
                         let _ = super::first(
-                            view.run_source_owner_cycles(&running),
+                            view.run_scope_owner_cycles(&running),
                             view.states.kill_source_owner.cancelled(),
                         )
                         .await;

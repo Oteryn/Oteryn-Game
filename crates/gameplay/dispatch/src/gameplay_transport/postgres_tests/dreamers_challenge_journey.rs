@@ -9,7 +9,9 @@ use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
 };
 use crate::content::{CollisionClass, LogicalCell};
-use crate::gameplay_transport::connection::{FirstEntryOutcome, LogoutReply, SessionContinuity};
+use crate::gameplay_transport::connection::{
+    ConnectionEnd, ControllerBinding, FirstEntryOutcome, LogoutReply, SessionContinuity,
+};
 use crate::gameplay_transport::quest_log::QuestLogLines;
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
@@ -247,6 +249,14 @@ async fn exercise_journey(h: &Harness, fail_exit_fence: bool) -> TestResult {
     deps.initialize(&owner).await;
     owner.admit_progression_session(&mut admitted).await;
     owner.admit_quest_session(&admitted).await;
+    // As a real first login does: without its track the logout saves no final position, and the
+    // successor would return to the last place a quest step saved.
+    assert!(owner.track_restored(
+        admitted.game_session_id,
+        admitted.runtime_actor.ok_or("journey actor")?,
+        &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
+        fence,
+    ));
 
     // Equipment from outside the quest. The essence supply stays on the floor until MOVE.
     for (serial, item) in [(60, 3595), (61, 5467), (62, 6299)] {
@@ -564,15 +574,11 @@ impl Journey<'_, '_, '_> {
         self.check("terminal command replay").await?;
         self.terminal_receipts().await?;
         self.reconnect(npc, id(111)).await?;
-        self.talk(
-            npc,
-            &[
-                ("hi", accepted),
-                ("advancement", NpcIntentDisposition::Rejected),
-            ],
-        )
-        .await?;
-        self.check("fresh command refused after reconnect").await?;
+        // Crystal the_dream_master.lua:70-80 says nothing to "advancement" without a rank, and
+        // the report is done: the word is heard and changes nothing.
+        self.talk(npc, &hand_in).await?;
+        self.check("fresh hand-in unanswered after reconnect")
+            .await?;
         self.terminal_receipts().await?;
         self.hidden_log().await?;
         self.talk(
@@ -942,6 +948,13 @@ impl Journey<'_, '_, '_> {
         );
         let next = super::full_world_support::relogin_as(self.h, id(41), id(40), successor).await?;
         assert_ne!(next, previous);
+        let transport = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+            self.h.root.clone(),
+        )
+        .current_session(next)
+        .await?
+        .current_transport()
+        .ok_or("successor transport")?;
         let fence = self
             .owner
             .current_quest_fence(next)
@@ -961,6 +974,24 @@ impl Journey<'_, '_, '_> {
                 .initialize_admitted_position(&mut runtime, actor, next, &decided)
                 .await
                 .map_err(debug)?;
+            // The successor needs its live state before its first join, as a real login makes it.
+            self.owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .initialize(
+                    &runtime,
+                    actor,
+                    next,
+                    crate::spell::cast::CharacterCastFacts {
+                        vocation: crate::spell::Vocation::Monk,
+                        ..crate::gameplay_transport::actor_spell::tests::FACTS
+                    },
+                    (3, 7_000_000),
+                    self.owner.owner_now(),
+                )
+                .ok_or("successor player state")?;
             actor
         };
         super::bind_admitted_lease(&self.owner.runtime, actor, fence.item_fence()).await?;
@@ -969,6 +1000,11 @@ impl Journey<'_, '_, '_> {
         self.admitted = AdmittedSession {
             game_session_id: next,
             runtime_actor: Some(actor),
+            // The next logout ends the session of this transport, not of the first one.
+            controller: self
+                .admitted
+                .controller
+                .map(|first| ControllerBinding { transport, ..first }),
             item_fence: Some(fence.item_fence()),
             continuity: SessionContinuity {
                 selected_capabilities: capabilities,
@@ -1012,12 +1048,17 @@ impl Journey<'_, '_, '_> {
         .map_err(debug)?;
         let mut input = u32::try_from(frame.len())?.to_be_bytes().to_vec();
         input.extend(frame);
-        let (_, output) = super::weather_wire_fixtures::fixture_access::serve_input(
+        let (end, output) = super::weather_wire_fixtures::fixture_access::serve_input_session(
             &self.owner,
             self.admitted,
             &input,
         )
         .await?;
+        // The query used a command id: the next conversation continues from the ended session.
+        let ConnectionEnd::AdmittedThenDisconnected(ended) = end else {
+            return Err(format!("quest log connection ended with {end:?}").into());
+        };
+        self.admitted = ended;
         let mut reader = output.as_slice();
         while !reader.is_empty() {
             let message = crate::gameplay_transport::tcp_tls::read_frame(&mut reader).await?;

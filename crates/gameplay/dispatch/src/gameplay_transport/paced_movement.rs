@@ -53,7 +53,7 @@ impl MovementWitness {
         !states.is_dead(witness)
             && (runtime.contains_live_creature(witness)
                 || runtime
-                    .visible_entities()
+                    .visible_players_and_npcs()
                     .players
                     .iter()
                     .any(|player| player.actor == witness))
@@ -938,6 +938,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 );
                 continue;
             };
+            // The commit of an earlier cast, item or training is still open: the step waits for
+            // it instead of being refused. The connection's own ticks settle the others; the
+            // training checkpoint has only its background owner, which gives way to this very
+            // command, so the step settles it.
+            if !states.is_dead(actor)
+                && let Some(kind) = states.pending_spell_commit_kind(actor, session)
+            {
+                drop((states, runtime, permit));
+                let retry = tickets
+                    .preflight
+                    .get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root));
+                match Box::pin(self.await_pending_commit(actor, session, kind, retry)).await {
+                    Ok(()) => continue,
+                    Err(busy) => return super::park_step(busy),
+                }
+            }
             let objects = if needs_objects {
                 match self.door.try_lock() {
                     Ok(objects) => Some(objects),
@@ -2185,7 +2201,7 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
         }
     }
     assert!(!source_refusal);
-    assert_eq!(parked, 8);
+    assert_eq!(parked, 9);
     assert_eq!(
         terminal,
         BTreeMap::from([

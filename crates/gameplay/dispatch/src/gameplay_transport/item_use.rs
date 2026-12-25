@@ -6,6 +6,7 @@
 mod arbaziloth_rod;
 #[path = "drome_cube_use.rs"]
 pub(super) mod drome_cube;
+pub(super) mod from_memory;
 #[path = "item_use_gourmet.rs"]
 pub(super) mod gourmet;
 mod rotten_essence;
@@ -119,6 +120,12 @@ struct ItemUseGate {
     /// The last decided CommandId and its result: a replay of it returns that result.
     last: Option<(u64, UseDisposition)>,
     last_utterance: Option<oteryn_protocol_oteryn::world_object::PotionUtterance>,
+    /// The CommandId of the last item move that memory answered.
+    last_move: Option<u64>,
+    /// The CommandId of the last Quick Loot, and its result when memory answered it.
+    last_quick_loot: Option<(u64, Option<Vec<u8>>)>,
+    /// The owner-clock times of the moves that memory answered in the last second.
+    moves_ms: Vec<u64>,
     /// W09: retain a Cube PREPARE across cancellation/unknown COMMIT, never re-plan it.
     cube_pending: Option<Box<drome_cube::PendingCubeUse>>,
     /// Keep the exact stamina and custody plan until the transaction has a known outcome.
@@ -180,7 +187,9 @@ impl ItemUseGate {
             | ItemUseKind::ProficiencyCatalyst
             | ItemUseKind::ProficiencyOrb
             | ItemUseKind::RottenEssence
-            | ItemUseKind::SoulWarSourceUse { .. } => {
+            | ItemUseKind::SoulWarSourceUse { .. }
+            // The cooldowns of a rune are the ones of its spell.
+            | ItemUseKind::RuneCharge => {
                 return Err(UseDisposition::Rejected);
             }
         };
@@ -317,6 +326,20 @@ impl ItemUseGates {
             .any(|(a, s, gate)| *a == actor && *s == session && gate.stamina_pending.is_some())
     }
 
+    /// A use that memory answered and that spends nothing: a repeat of it is answered the same.
+    pub(super) fn used(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command: u64,
+    ) {
+        if let Some(gate) = self.gate(runtime, actor, session) {
+            gate.last = Some((command, UseDisposition::Committed));
+            gate.last_utterance = None;
+        }
+    }
+
     pub(super) fn settle_recovered_promotion_scroll(
         &mut self,
         actor: ExactActorRef,
@@ -360,6 +383,8 @@ impl ItemUseGates {
                 *session = destination;
                 gate.last = None;
                 gate.last_utterance = None;
+                gate.last_move = None;
+                gate.last_quick_loot = None;
                 gate.essence_last = None;
                 gate.source_last = None;
                 gate.arbaziloth_rod_last = None;
@@ -1778,15 +1803,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 });
             }
-            self.root
-                .commit_item_use_from(self.character, self.holder, fence, request, wire, equipped)
-                .await
-                .map(|outcome| {
-                    (
-                        UseDisposition::Committed,
-                        matches!(outcome, ItemUseOutcome::Written { .. }),
+            // A refused checkout issued nothing: the same prepared plan waits for the holder.
+            let retry = super::AdmissionRetryBudget::for_command(self.root);
+            super::item_craft::retry_item_use_holder(&retry, async || {
+                self.root
+                    .commit_item_use_from(
+                        self.character,
+                        self.holder,
+                        fence,
+                        request.clone(),
+                        wire.clone(),
+                        equipped,
                     )
-                })
+                    .await
+            })
+            .await
+            .map(|outcome| {
+                (
+                    UseDisposition::Committed,
+                    matches!(outcome, ItemUseOutcome::Written { .. }),
+                )
+            })
         };
         #[cfg(test)]
         let commit = async {

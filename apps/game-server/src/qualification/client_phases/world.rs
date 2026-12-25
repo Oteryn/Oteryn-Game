@@ -793,7 +793,8 @@ async fn committed_hunt_death(
             // The Channel death key is the exact byte sequence hashed by
             // ExactActorRef::placement_identity after its domain separator.
             let row: Option<ReceiptRow> = sqlx::query_as(
-                "SELECT r.death_key, m.stamina_minutes, r.shared, uuid_send(m.reward_occurrence_id),
+                "SELECT r.death_key, m.stamina_minutes, r.shared,
+                        uuid_send(coalesce(m.reward_occurrence_id, m.grouped_reward_id)),
                         floor(EXTRACT(EPOCH FROM r.committed_at) * 1000)::bigint
                  FROM game_party_kill_xp_receipts r JOIN game_party_kill_xp_members m
                  ON m.death_key=r.death_key AND m.character_id=r.principal_id
@@ -948,8 +949,11 @@ fn check_route_deadline(deadline: Option<tokio::time::Instant>) -> TestResult {
 /// How often a walk waits half a second for one occupied tile before it fails.
 const BLOCKED_STEP_WAITS: u32 = 6;
 
-/// How many creatures one walk may fight out of its way before it fails.
+/// How many creatures one walk may fight out of its way between two steps before it fails. A
+/// crowded cave has more of them than that, but each step taken shows the walk still advances.
 const BLOCKING_CREATURE_FIGHTS: u32 = 4;
+/// Waits before a creature that is seen standing in the way is fought: a chasing one stays.
+const SEEN_CREATURE_WAITS: u32 = 2;
 
 /// The creature this client sees on `at`, if any.
 fn blocking_creature(
@@ -1096,7 +1100,14 @@ async fn walk_with_landing_budget(
             }
             // Someone may stand there that this client has not been shown yet, or no way
             // around exists. Creatures move on; a tile that stays blocked still fails.
-            if waits < BLOCKED_STEP_WAITS {
+            let patience = if fights < BLOCKING_CREATURE_FIGHTS
+                && blocking_creature(client, occupied).is_some()
+            {
+                SEEN_CREATURE_WAITS
+            } else {
+                BLOCKED_STEP_WAITS
+            };
+            if waits < patience {
                 waits += 1;
                 let occupant: Vec<_> = client
                     .world_entities()
@@ -1138,6 +1149,7 @@ async fn walk_with_landing_budget(
             .into());
         }
         waits = 0;
+        fights = 0;
         verdict::Harness::global().progress("walk");
         let after = client.world_spatial().actor_position;
         if Some(tile(after)?) != expected {
@@ -4160,6 +4172,42 @@ async fn served_expert_modes(
         }
         client.service_liveness(Duration::from_millis(50)).await?;
     }
+}
+
+/// Turns secure mode off, as a player must before harming an unmarked player.
+async fn attack_unmarked_players(attacker: &mut oteryn_dev_client::DevClientSession) -> TestResult {
+    use oteryn_protocol_oteryn::{attack, pvp_expert as wire};
+    let modes = wire::ExpertFightModes {
+        modes: attack::FightModes {
+            fight_mode: attack::FightMode::Offensive,
+            secure: false,
+            ..attack::FightModes::DEFAULT
+        },
+        expert: wire::ExpertMode::RedFist,
+    };
+    let reply = attacker
+        .session_mut()
+        .gated_command(
+            wire::CAPABILITY_PVP_EXPERT_V1,
+            wire::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
+            &wire::encode_expert_fight_modes(&modes),
+        )
+        .await?;
+    if reply.status != CommandStatus::Accepted
+        || attack::decode_attack_intent_result(&reply.payload)
+            .map_err(|error| format!("expert mode reply: {error:?}"))?
+            != attack::AttackIntentDisposition::Ok
+    {
+        return Err(format!("PvP expert controls unavailable/refused: {reply:?}").into());
+    }
+    let actual = served_expert_modes(attacker, reply.server_sequence).await?;
+    if actual != modes {
+        return Err(format!(
+            "PvP world prerequisite blocked: RedFist/secure-off not served: {actual:?}"
+        )
+        .into());
+    }
+    Ok(())
 }
 
 /// Stage the released core fixture at the starting position for its next journey.

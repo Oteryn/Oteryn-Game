@@ -207,22 +207,43 @@ pub(super) async fn depot_search(
 ) -> TestResult<depot_search::Reply> {
     let payload = depot_search::encode_request(depot_search::Request::Search { client_id })
         .map_err(|error| format!("depot search input: {error:?}"))?;
-    let reply = client
-        .session_mut()
-        .gated_command(
-            depot_search::CAPABILITY_DEPOT_SEARCH_V1,
-            depot_search::COMMAND_TYPE_DEPOT_SEARCH,
-            &payload,
-        )
-        .await?;
-    if reply.status != CommandStatus::Accepted {
-        return Err(
-            format!("step=inbox-search observed={reply:?} need=accepted-depot-search").into(),
-        );
+    // A search only reads, and the server answers Rejected without a result while the durable
+    // holder is busy, so the player searches again.
+    let until = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let reply = client
+            .session_mut()
+            .gated_command(
+                depot_search::CAPABILITY_DEPOT_SEARCH_V1,
+                depot_search::COMMAND_TYPE_DEPOT_SEARCH,
+                &payload,
+            )
+            .await?;
+        if reply.status == CommandStatus::Rejected
+            && (reply.payload.is_empty()
+                || reply.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL)
+            && tokio::time::Instant::now() < until
+        {
+            client.service_liveness(Duration::from_millis(250)).await?;
+            continue;
+        }
+        if reply.status != CommandStatus::Accepted {
+            return Err(
+                format!("step=inbox-search observed={reply:?} need=accepted-depot-search").into(),
+            );
+        }
+        let decoded = depot_search::decode_reply(&reply.payload)
+            .map_err(|e| format!("step=inbox-search observed=decode-{e:?} need=valid-reply"))?;
+        if decoded.outcome != depot_search::Outcome::Rejected
+            || tokio::time::Instant::now() >= until
+        {
+            return search_readback(decoded, client_id);
+        }
+        evidence(&format!(
+            "DEPOT_SEARCH_RETRY client_id={client_id} reply={decoded:?}"
+        ));
+        client.service_liveness(Duration::from_millis(250)).await?;
     }
-    let decoded = depot_search::decode_reply(&reply.payload)
-        .map_err(|e| format!("step=inbox-search observed=decode-{e:?} need=valid-reply"))?;
-    search_readback(decoded, client_id)
 }
 
 fn search_readback(reply: depot_search::Reply, client_id: u32) -> TestResult<depot_search::Reply> {

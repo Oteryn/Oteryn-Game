@@ -37,7 +37,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| Error::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
@@ -45,7 +46,7 @@ impl DurabilityRoot {
                     lock_admission_relations(&mut tx).await?;
                     lock_command(&mut tx, fence.character_id, request.cause).await?;
                     let result = state::replay(&mut tx, fence, &request, &binding).await;
-                    tx.commit(deadline).await?;
+                    tx.commit_read(deadline).await?;
                     Ok(result)
                 })
             })
@@ -130,7 +131,7 @@ impl DurabilityRoot {
         let mut context = permit;
         let pass = match prepared.pass {
             Some(pass) => pass,
-            None => self.try_issue_semantic_pass()?.last(),
+            None => self.issue_semantic_pass_in_turn().await?.last(),
         };
         pass.run_with_context(&mut context, move |holder, deadline, permit| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;

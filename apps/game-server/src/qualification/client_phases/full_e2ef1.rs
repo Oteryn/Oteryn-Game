@@ -608,7 +608,16 @@ mod e2ef1 {
         .await?;
         let before = tile(client.world_spatial().actor_position)?;
         let revision = *revisions.get(&(object.at, object.ordinal)).unwrap_or(&0);
-        let disposition = door_use(client, world, object, revision).await?;
+        let mut disposition = door_use(client, world, object, revision).await?;
+        // A busy server refuses the USE and moves nobody: use the door again, as a player does.
+        let busy_until = tokio::time::Instant::now() + Duration::from_secs(10);
+        while disposition == UseDisposition::Rejected
+            && tile(client.world_spatial().actor_position)? == before
+            && tokio::time::Instant::now() < busy_until
+        {
+            client.service_liveness(Duration::from_millis(250)).await?;
+            disposition = door_use(client, world, object, revision).await?;
+        }
         let after = tile(client.world_spatial().actor_position)?;
         if disposition != UseDisposition::Committed
             || distance(after, object.at) > 1
@@ -1379,8 +1388,8 @@ mod e2ef1 {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         let (result, disposition) = loop {
             let result = client.session_mut().world_context_use(&payload).await?;
-            let disposition =
-                decode_use_result(&result.payload).map_err(|e| format!("rope result: {e:?}"))?;
+            let disposition = crate::qualification::decode_use_reply(&result.payload)
+                .map_err(|e| format!("rope result: {e:?}"))?;
             // A busy server refuses the USE and moves nobody: pull the rope again, as a player
             // does. A refusal that has another cause still fails when the time is up.
             if disposition != UseDisposition::Rejected
@@ -1475,7 +1484,6 @@ mod e2ef1 {
         deadline: tokio::time::Instant,
     ) -> TestResult {
         let at = client.world_spatial().actor_position;
-        let here = tile(at)?;
         let creatures: Vec<_> = client
             .world_entities()
             .map(|entities| {
@@ -1494,15 +1502,27 @@ mod e2ef1 {
                 client.actor_vitals()
             ));
         }
-        let resting_tile = |cell| is_logout_rest_tile(world, cell);
-        if !resting_tile(here) {
-            let path = route(world, here, resting_tile)
+        let mut attempt = 1;
+        loop {
+            let from = tile(client.world_spatial().actor_position)?;
+            // Any resting tile serves; one that a wandering NPC or a player stands on does not.
+            let occupied = full_e2ef3::occupied_tiles(client);
+            let resting_tile = |cell| is_logout_rest_tile(world, cell) && !occupied.contains(&cell);
+            if is_logout_rest_tile(world, from) {
+                break;
+            }
+            let path = route(world, from, resting_tile)
                 .ok_or("no reachable protection zone that admits logout")?;
             evidence(&format!(
-                "E2EF1_LEAVE_FIGHT from={at:?} steps={}",
+                "E2EF1_LEAVE_FIGHT from={from:?} steps={} attempt={attempt}",
                 path.len()
             ));
-            walk(client, world, &path).await?;
+            match walk(client, world, &path).await {
+                Ok(_) => break,
+                Err(error) if attempt >= 3 => return Err(error),
+                Err(error) => evidence(&format!("E2EF1_LEAVE_FIGHT repeated after={error}")),
+            }
+            attempt += 1;
         }
         if tokio::time::Instant::now() >= deadline {
             return Err("M05 fight cleanup exceeded the logout deadline".into());

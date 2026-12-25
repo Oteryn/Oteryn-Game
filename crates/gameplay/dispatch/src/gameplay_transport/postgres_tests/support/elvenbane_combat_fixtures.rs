@@ -286,6 +286,28 @@ async fn fight_using_owner_turns(
         generation,
     };
     let attack = encode_attack_target_intent(Some(&entity)).map_err(debug)?;
+    if chase == ChaseMode::Chase {
+        // The target may have walked out of view since the test placed the player. A player
+        // walks up to it before selecting it.
+        let (player_at, target_at) = {
+            let runtime = owner.runtime.lock().await;
+            (
+                runtime
+                    .read_actor_position(player)
+                    .map_err(debug)?
+                    .position(),
+                runtime
+                    .read_actor_position(target)
+                    .map_err(debug)?
+                    .position(),
+            )
+        };
+        if player_at.floor == target_at.floor
+            && (player_at.x.abs_diff(target_at.x) > 7 || player_at.y.abs_diff(target_at.y) > 5)
+        {
+            super::desert_earned_route_fixtures::walk_to_adjacent(owner, member, target_at).await?;
+        }
+    }
     super::annihilator_combat::command(
         owner,
         member,

@@ -270,6 +270,53 @@ fn fixture_catalog(document: &serde_json::Value) -> Result<NpcRuleCatalog, NpcRu
     NpcRuleCatalog::from_json_documents(&[&text])
 }
 
+/// A talk reads custody or outfits only for a word that a rule using them can answer.
+#[test]
+fn a_word_reads_only_what_its_own_rules_use() -> Result<(), NpcRuleError> {
+    const NPC: &str = "oteryn:npc.test";
+    let topic = serde_json::json!([{"kind":"set_topic","value":2}]);
+    let mut plain = fixture_rule("plain", topic.clone());
+    plain["keywords"] = serde_json::json!(["story"]);
+    plain["guards"] = serde_json::json!([
+        {"kind":"storage","track":"oteryn:quest-progress/test/value","op":"eq","value":3}
+    ]);
+    let mut custody = fixture_rule("custody", topic.clone());
+    custody["exclude_keywords"] = serde_json::json!(["later"]);
+    custody["guards"] = serde_json::json!([
+        {"kind":"item","item":"oteryn:item.tibia.i140","count":1}
+    ]);
+    let mut outfit = fixture_rule("outfit", topic);
+    outfit["keywords"] = serde_json::json!(["addon"]);
+    outfit["guards"] = serde_json::json!([{"kind":"outfit","look_type":128,"addon":0}]);
+    let catalog = fixture_catalog(&fixture_document(vec![plain, custody, outfit]))?;
+
+    for (word, reads_custody, reads_appearance) in [
+        ("story", false, false),
+        ("nonsense", false, false),
+        ("mission", true, false),
+        ("mission later", false, false),
+        ("addon", true, true),
+    ] {
+        assert_eq!(catalog.needs_custody(NPC, word), reads_custody, "{word}");
+        assert_eq!(
+            catalog.needs_appearance(NPC, word),
+            reads_appearance,
+            "{word}"
+        );
+        assert!(!catalog.needs_cyclopedia(NPC, word), "{word}");
+    }
+    assert!(!catalog.needs_custody("oteryn:npc.other", "mission"));
+
+    // A rule without words answers any word, so it always counts.
+    let mut any = fixture_rule("any", serde_json::json!([{"kind":"set_topic","value":2}]));
+    any["keywords"] = serde_json::json!([]);
+    any["any_message"] = serde_json::json!(true);
+    any["guards"] = serde_json::json!([{"kind":"item","item":"oteryn:item.tibia.i140","count":1}]);
+    let catalog = fixture_catalog(&fixture_document(vec![any]))?;
+    assert!(catalog.needs_custody(NPC, "nonsense"));
+    Ok(())
+}
+
 #[test]
 fn m04_explicit_terminal_npc_rule_is_admitted() -> Result<(), NpcRuleError> {
     let mut terminal = fixture_rule(

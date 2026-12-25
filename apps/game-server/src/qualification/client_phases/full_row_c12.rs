@@ -1028,7 +1028,15 @@ async fn buy_logout_food(
     {
         return Err("C12 Frodo purchase failed exact meat count or gold debit".into());
     }
-    walk_authored_return(client, world, home).await?;
+    // The way to Frodo may use doors and stairs, so the way back plans with them too.
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = super::rat_followup_route(world, from, |at| at == home)
+        .ok_or_else(|| format!("C12 no way back from Frodo: from={from:?} home={home:?}"))?;
+    super::town_actions::walk_town_actions(client, world, &path).await?;
+    let returned = tile(client.world_spatial().actor_position)?;
+    if returned != home {
+        return Err(format!("C12 food return landed at {returned:?}, expected {home:?}").into());
+    }
     Ok(expected)
 }
 
@@ -1767,14 +1775,13 @@ async fn acquire_pema(
     {
         return Err("Pema greeting did not open a conversation for the resolved actor".into());
     }
-    let details = client
-        .selected_capabilities()
-        .contains(&oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1);
     let trade_before = client
         .session_mut()
         .gated_snapshot(npc::STATE_DOMAIN_NPC_TRADE_WINDOW)
-        .ok_or("Pema trade window pre-state absent")?;
-    if npc::decode_npc_trade_window_for(&trade_before.payload, details)
+        .ok_or("Pema trade window pre-state absent")?
+        .payload
+        .to_vec();
+    if qualification_npc_trade_window(&trade_before, client.selected_capabilities())
         .map_err(|error| format!("Pema trade window pre-state: {error:?}"))?
         .open
         .is_some()
@@ -1796,7 +1803,7 @@ async fn acquire_pema(
         .session_mut()
         .read_gated_delta(npc::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
         .await?;
-    let window = npc::decode_npc_trade_window_for(&delta.payload, details)
+    let window = qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
         .map_err(|e| format!("Pema trade window: {e:?}"))?;
     let (window_actor, catalogue_revision) = window.open.ok_or("Pema trade window closed")?;
     if window_actor != actor {
@@ -1858,7 +1865,7 @@ async fn acquire_pema(
         )
         .into());
     }
-    use_blue_valley_portal(client, world, portals.exit, 50_227, portals.guild_landing).await?;
+    use_blue_valley_portal(client, world, portals.exit, 49_948, portals.guild_landing).await?;
     Ok(gold_after)
 }
 
@@ -2091,7 +2098,8 @@ async fn fresh_c12_admission(
     clients: &SeamClients<'_>,
 ) -> TestResult<DevClientSession> {
     let previous = client.join_snapshot().game_session_id;
-    logout(&mut client, clients.url, false).await?;
+    // This logout only reloads the prepared character; the row asserts its own logouts later.
+    harness_support::seed_logout(&mut client).await?;
     drop(client);
     let closed = std::time::Instant::now();
     let fresh = connect_c12_character(clients).await.map_err(|error| {
@@ -2367,7 +2375,7 @@ async fn walk_authored_return(
 ) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
     let path = route(world, from, |at| at == home)
-        .ok_or("C12 no surface return route from the Magic Rope landing")?;
+        .ok_or_else(|| format!("C12 no surface return route: from={from:?} home={home:?}"))?;
     walk_exact_route(client, world, &path).await?;
     let actual = tile(client.world_spatial().actor_position)?;
     if actual != home {
@@ -2531,12 +2539,32 @@ pub(super) async fn prepare_client_capture(
 }
 
 #[cfg(test)]
-fn use_holder_wait(log: &str) -> bool {
-    // The durability holder queue logs no purpose, so any wait inside the USE window counts.
-    log.lines().any(|line| {
+const USE_WRITERS: [&str; 5] = [
+    "/adventurers_stone.rs",
+    "/character_home_town.rs",
+    "/weapon_proficiency_select",
+    "/character_proficiency",
+    "/gameplay_transport/item_use.rs",
+];
+
+/// Every holder wait of the window, and whether its waiter is one of this USE's writers.
+#[cfg(test)]
+fn holder_waits(log: &str) -> impl Iterator<Item = (&str, bool)> {
+    log.lines().filter_map(|line| {
         let has = |wanted| line.split_ascii_whitespace().any(|field| field == wanted);
-        has("module=durability") && has("event=holder_wait")
+        let of_this_use = line.split_ascii_whitespace().any(|field| {
+            field
+                .strip_prefix("waiter=")
+                .is_some_and(|waiter| USE_WRITERS.iter().any(|writer| waiter.contains(writer)))
+        });
+        (has("module=durability") && has("event=holder_wait")).then_some((line, of_this_use))
     })
+}
+
+#[cfg(test)]
+fn use_holder_wait(log: &str) -> bool {
+    // The queue names the waiting source line; background reads of the same Node wait all the time.
+    holder_waits(log).any(|(_, of_this_use)| of_this_use)
 }
 
 /// The Node log written while one USE is answered.
@@ -2563,6 +2591,12 @@ fn require_no_use_holder_wait(path: &Path, offset: u64, purpose_prefix: &str) ->
     log.seek(std::io::SeekFrom::Start(offset))?;
     let mut text = String::new();
     log.read_to_string(&mut text)?;
+    // A writer missing from USE_WRITERS shows here.
+    for (line, _) in holder_waits(&text).filter(|(_, of_this_use)| !of_this_use) {
+        evidence(&format!(
+            "C12_HOLDER_WAIT_NOT_COUNTED use={purpose_prefix} {line}"
+        ));
+    }
     if use_holder_wait(&text) {
         return Err(format!("C12 {purpose_prefix} USE encountered Busy holder checkout").into());
     }
@@ -2573,7 +2607,10 @@ fn require_no_use_holder_wait(path: &Path, offset: u64, purpose_prefix: &str) ->
 #[test]
 fn c12_rejects_success_after_holder_contention() {
     assert!(use_holder_wait(
-        "oteryn-game-server ts=1 level=warn module=durability event=holder_wait waiter=a.rs:1:1 waited_ms=12"
+        "oteryn-game-server ts=1 level=warn module=durability event=holder_wait waiter=crates/x/adventurers_stone.rs:1:1 waited_ms=612"
+    ));
+    assert!(!use_holder_wait(
+        "oteryn-game-server ts=1 level=warn module=durability event=holder_wait waiter=crates/x/guild_emblem.rs:26:14 waited_ms=612"
     ));
     assert!(!use_holder_wait(
         "oteryn-game-server ts=1 level=warn module=durability event=pass_slow caller=a.rs:1:1"

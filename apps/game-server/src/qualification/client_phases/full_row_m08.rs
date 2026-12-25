@@ -375,7 +375,7 @@ pub(super) fn require_committed_tool_reply(
     if reply.status != CommandStatus::Accepted {
         return Err(identity().into());
     }
-    let disposition = decode_use_result(&reply.payload)
+    let disposition = crate::qualification::decode_use_reply(&reply.payload)
         .map_err(|error| format!("{} decode_error={error:?}", identity()))?;
     if disposition != UseDisposition::Committed {
         return Err(format!("{} disposition={disposition:?} need=Committed", identity()).into());
@@ -501,7 +501,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .session_mut()
         .world_context_use(&encode_item_use_intent(&stale).map_err(|e| format!("stale-intent:{e:?}"))?)
         .await?;
-    let refusal = decode_use_result(&reply.payload).map_err(|e| format!("stale-result:{e:?}"))?;
+    let refusal = crate::qualification::decode_use_reply(&reply.payload)
+        .map_err(|e| format!("stale-result:{e:?}"))?;
     if reply.status != CommandStatus::Accepted || refusal == UseDisposition::Committed {
         return Err(format!(
             "step=stale-refusal observed=status:{:?},reply:{refusal:?} need=non-committed-refusal",

@@ -196,7 +196,8 @@ pub(crate) async fn revocation_fresh_in_transaction(
 impl DurabilityRoot {
     /// Freshness uses the same millisecond database clock as the locked controller decision.
     pub async fn security_revocation_read_fresh_now(&self) -> Result<bool, DurabilityError> {
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -212,7 +213,8 @@ impl DurabilityRoot {
         &self,
         session: crate::foundation::GameSessionId,
     ) -> Result<bool, DurabilityError> {
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -230,7 +232,7 @@ impl DurabilityRoot {
     }
     /// Last committed successful page read, including empty pages. Failed reads leave it intact.
     pub async fn security_revocation_last_read_ms(&self) -> Result<Option<i64>, DurabilityError> {
-        self.try_issue_semantic_pass()?.run(move |holder,deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline| Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             let last=sqlx::query_scalar("SELECT floor(extract(epoch FROM advanced_at)*1000)::bigint FROM game_platform_stream_cursors WHERE stream=3")
                 .fetch_one(&mut *tx).await?;
@@ -250,7 +252,7 @@ impl DurabilityRoot {
         &self,
         stream: PlatformStream,
     ) -> Result<Option<String>, DurabilityError> {
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn().await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -280,7 +282,8 @@ impl DurabilityRoot {
             }
             page => page,
         };
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

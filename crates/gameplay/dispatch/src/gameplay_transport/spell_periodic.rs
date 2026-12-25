@@ -350,11 +350,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return;
                 }
                 let now = self.owner_now().get();
+                let still = self.stands_still();
                 for (actor, session, state) in &states.actors {
                     let Some(due) = state.owned_conditions().next_damage_tick_at() else {
                         continue;
                     };
-                    if states.is_dead(*actor)
+                    if still
+                        || states.is_dead(*actor)
                         || states.has_pending_spell_commit(*actor, *session)
                         || runtime.house_actor_state(*actor, *session).is_ok()
                         || !runtime

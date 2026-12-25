@@ -1372,7 +1372,7 @@ async fn strike_after_target_change(
     case: Case,
 ) -> TestResult {
     use crate::gameplay_transport::rune_use_bridge::test_faults::{
-        Read, pause_after, take_tile_reads,
+        Read, pause_after, take_guarded_tile_sql, take_tile_reads,
     };
     let health = async || -> TestResult<Vec<(EntityRef, u64)>> {
         let runtime = owner.runtime.lock().await;
@@ -1416,6 +1416,7 @@ async fn strike_after_target_change(
         .1
         .mana;
     take_tile_reads();
+    take_guarded_tile_sql();
     let pause = pause_after(Read::Caster);
     send_aimed_cast(client, 1, spell).await?;
     tokio::time::timeout(Duration::from_secs(30), pause.reached.notified())
@@ -1443,13 +1444,18 @@ async fn strike_after_target_change(
     .map_err(|_| "a Channel guard was held across the caster reads")?;
     pause.resume.notify_one();
     let answer = reply(client, 1).await?;
-    let (prefetched, in_place) = take_tile_reads();
+    let (prefetched, missing) = take_tile_reads();
     match case {
-        Case::TargetKept => assert!(prefetched > 0 && in_place == 0),
-        // The new target's own tile was not planned.
-        Case::TargetSwitched => assert!(prefetched > 0 && in_place > 0),
+        Case::TargetKept => assert!(prefetched > 0 && missing == 0),
+        // The new target's own tile was not planned. The cast reads it in another round.
+        Case::TargetSwitched => assert!(prefetched > 0 && missing > 0),
         _ => {}
     }
+    assert_eq!(
+        take_guarded_tile_sql(),
+        0,
+        "a tile was read under the Channel guards"
+    );
     let expected = if struck.is_some() {
         Cast::Cast
     } else {

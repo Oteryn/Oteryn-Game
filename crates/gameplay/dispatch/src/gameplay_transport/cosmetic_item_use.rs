@@ -3,6 +3,7 @@ pub(super) mod capture_commit;
 pub(super) mod quest_targets;
 
 use super::ComposedFreshAdmission;
+use super::channel_journal::Corpses;
 use super::connection::{UseCommand, UseOutcome};
 use super::item_ref_admission::NativeItemWeights;
 use super::item_view::ItemKey;
@@ -1190,6 +1191,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(Some(outcome(UseDisposition::Committed)));
         }
+        // Some of these uses take the corpse with what is in it. The lane is held, so the use is
+        // tried again while loot from it is unsaved.
+        let used: Vec<_> = match target {
+            Some(ItemKey::Instance(id)) => vec![id],
+            _ => Vec::new(),
+        };
+        let Some(_corpse_write) = self.states.corpse_write(Corpses::These(&used)) else {
+            super::command_write::park_unsaved_corpse();
+            return Ok(Some(outcome(UseDisposition::Rejected)));
+        };
         // Reserve only the participants during the Character commit.
         let mut sequence = self.revision_sequencer.acquire(fence.character_id).await;
         let native = self

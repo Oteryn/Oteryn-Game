@@ -154,6 +154,56 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    /// Lets a step wait for the pending commit `kind` of its actor. `Ok`: look again. `Err`: the
+    /// time of the attempt is over and the step parks.
+    pub(in crate::gameplay_transport) async fn await_pending_commit(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        kind: &str,
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> Result<(), crate::gameplay_transport::HolderBusy> {
+        let settled = if kind == crate::gameplay_transport::actor_spell::PENDING_TRAINING {
+            self.settle_pending_training(actor, session, budget).await
+        } else {
+            budget.retries_observation().await
+        };
+        if settled {
+            return Ok(());
+        }
+        crate::gameplay_transport::operator_event(&format!(
+            "event=step_parked_pending_spell kind={kind}"
+        ));
+        Err(crate::gameplay_transport::HolderBusy::deadline())
+    }
+
+    /// Finishes the checkpoint a background save left pending, for a command that must not run
+    /// before it. The retained occurrence makes a repeated save safe, and the Character's
+    /// revision slot orders it with the background save. `false`: it is still pending.
+    async fn settle_pending_training(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> bool {
+        loop {
+            match self
+                .save_training_checkpoint(actor, session, false, budget)
+                .await
+            {
+                Ok(TrainingSave::Saved | TrainingSave::NotApplicable) => return true,
+                Ok(TrainingSave::FencedOut) => return false,
+                Ok(TrainingSave::Unknown) | Err(_) => {}
+            }
+            if !budget
+                .retries_unavailable(crate::gameplay_transport::AdmissionRefusal::Unavailable)
+                .await
+            {
+                return false;
+            }
+        }
+    }
+
     pub(in crate::gameplay_transport) async fn save_periodic_spell_training(
         &self,
         actor: ExactActorRef,
@@ -163,7 +213,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return TrainingSave::NotApplicable;
         }
         let budget = AdmissionRetryBudget::for_optional_read(self.root);
-        self.save_training_support(actor, session, false, &budget)
+        // The next round of the list takes the stamina with the tries that wait for it.
+        let listed = self
+            .next_round_trains(actor, session)
+            .await
+            .then_some(TrainingSave::NotApplicable);
+        self.save_training_support(actor, session, false, listed, &budget)
             .await
             .map_or_else(|outcome| outcome, |()| TrainingSave::NotApplicable)
     }
@@ -203,14 +258,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         force: bool,
         budget: &AdmissionRetryBudget<'_>,
     ) -> Result<TrainingSave, DurabilityError> {
+        let listed = self.list_training(actor, session, force, budget).await;
+        if force && listed == Some(TrainingSave::Unknown) {
+            return Ok(TrainingSave::Unknown);
+        }
         if let Err(outcome) = self
-            .save_training_support(actor, session, force, budget)
+            .save_training_support(actor, session, force, listed, budget)
             .await
         {
             return Ok(outcome);
         }
-        self.save_training_checkpoint(actor, session, force, budget)
-            .await
+        let last = self
+            .save_training_checkpoint(actor, session, force, budget)
+            .await?;
+        Ok(match last {
+            TrainingSave::NotApplicable => listed.unwrap_or(last),
+            last => last,
+        })
     }
 
     async fn save_training_support(
@@ -218,6 +282,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
         force: bool,
+        listed: Option<TrainingSave>,
         budget: &AdmissionRetryBudget<'_>,
     ) -> Result<(), TrainingSave> {
         match self
@@ -243,8 +308,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         // A retained receipt may leave spending accumulated after its unknown outcome.
-        // Drain that successor before an actor-end save can report success.
-        for _ in 0..2 {
+        // Drain that successor before an actor-end save can report success. What the list of the
+        // Channel took is spent there.
+        let turns = if force || listed.is_none() { 2 } else { 0 };
+        for _ in 0..turns {
             match self
                 .save_hunting_stamina_with_budget(actor, session, budget)
                 .await
@@ -278,6 +345,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         force: bool,
         budget: &AdmissionRetryBudget<'_>,
     ) -> Result<TrainingSave, DurabilityError> {
+        if let Some(listed) = self.list_training(actor, session, force, budget).await {
+            return Ok(listed);
+        }
         let saved = self
             .save_spell_training_once(actor, session, force, budget)
             .await?;
@@ -412,6 +482,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             retained.clone()
         } else {
+            // The stored build is behind memory while the list has training of this session.
+            if self.owes_training(session) {
+                return Ok(TrainingSave::Unknown);
+            }
             let Some(occurrence) = SecureIdentifiers::random::<16>().and_then(|mut bytes| {
                 bytes[6] = (bytes[6] & 15) | 0x70;
                 bytes[8] = (bytes[8] & 63) | 0x80;

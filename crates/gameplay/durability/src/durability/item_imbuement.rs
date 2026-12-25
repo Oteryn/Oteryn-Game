@@ -601,7 +601,7 @@ impl DurabilityRoot {
         use crate::domain::currency::{BACKPACK_ENTRIES_MAX, COIN_DEFINITION_FAMILY, COIN_STACK_MAXIMUM, Coin};
         let recovery = authority.record_for(self).map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_observation_transaction(holder, deadline).await?;
             observe_recovery_fence(&mut tx, &recovery).await?;
             if observe_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
@@ -666,7 +666,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ImbuementWriteError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
@@ -674,7 +675,7 @@ impl DurabilityRoot {
                     super::db::lock_session_writers(&mut tx, session).await?;
                     match replay(&mut tx, session, command_id, binding).await {
                         Ok(value) => {
-                            tx.commit(deadline).await?;
+                            tx.commit_read(deadline).await?;
                             Ok(Ok(value))
                         }
                         Err(ImbuementWriteError::Unavailable(error)) => Err(error),
@@ -707,7 +708,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| ImbuementWriteError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
@@ -805,7 +807,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ImbuementWriteError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
@@ -817,7 +820,7 @@ impl DurabilityRoot {
                         .await?;
                     match imbuement_item_replay(&mut tx, session, command_id, binding).await {
                         Ok(value) => {
-                            tx.commit(deadline).await?;
+                            tx.commit_read(deadline).await?;
                             Ok(Ok(value))
                         }
                         Err(ImbuementWriteError::Unavailable(error)) => Err(error),
@@ -851,7 +854,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| ImbuementWriteError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;

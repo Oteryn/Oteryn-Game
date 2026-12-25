@@ -7,7 +7,7 @@
 use super::{
     DB_PASS_DEADLINE, DurabilityRoot, HOLDER_IDLE_TIMEOUT, HOLDER_MAX_LIFETIME,
     ROOT_TOTAL_RESIDENT_BYTES, RootResidentLedger, holder_deadline, holder_wait_forbidden,
-    note_checkout_refusal, note_holder_use, pass_issuance_deadline,
+    note_checkout_refusal, note_holder_use, pass_issuance_deadline, slot_fence,
 };
 use crate::durability::{DurabilityError, HolderBusy};
 use sqlx::pool::PoolConnection;
@@ -16,6 +16,7 @@ use sqlx::{PgPool, Postgres};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
+use tokio::sync::{Semaphore, SemaphorePermit};
 use tokio::time::Instant as TokioInstant;
 
 /// The most read connections one root may be configured with.
@@ -40,16 +41,26 @@ impl sqlx::postgres::ResourceBudget for ReadBudget {
     }
 }
 
+/// A resident budget of its own for one pool beside the holder's.
+pub(super) fn budget(limit: usize) -> Arc<dyn sqlx::postgres::ResourceBudget> {
+    Arc::new(ReadBudget(RootResidentLedger::new(limit)))
+}
+
 pub(super) struct ReadPool {
     connections: u32,
     pool: OnceLock<Option<PgPool>>,
+    /// The connections that monster fact reads may hold at once: all but one.
+    monster_places: Semaphore,
 }
 
 impl ReadPool {
     pub(super) fn new(connections: u32) -> Self {
+        let connections = connections.min(MAX_READ_CONNECTIONS);
+        let monster_places = usize::try_from(connections.saturating_sub(1)).unwrap_or(0);
         Self {
-            connections: connections.min(MAX_READ_CONNECTIONS),
+            connections,
             pool: OnceLock::new(),
+            monster_places: Semaphore::new(monster_places),
         }
     }
 
@@ -91,9 +102,7 @@ impl DurabilityRoot {
                     .connect_options()
                     .as_ref()
                     .clone()
-                    .oteryn_wp3_resource_budget(Arc::new(ReadBudget(RootResidentLedger::new(
-                        limit,
-                    ))))
+                    .oteryn_wp3_resource_budget(budget(limit))
                     // A transaction opened here without a mode of its own cannot write either.
                     .options([("default_transaction_read_only", "on")]);
                 let (pool, maintenance) = PgPoolOptions::new()
@@ -102,15 +111,54 @@ impl DurabilityRoot {
                     .acquire_timeout(DB_PASS_DEADLINE)
                     .idle_timeout(HOLDER_IDLE_TIMEOUT)
                     .max_lifetime(HOLDER_MAX_LIFETIME)
+                    .after_connect(slot_fence::member(&self.recovery.fence))
                     .connect_lazy_with_oteryn_wp3_runtime(options, &runtime);
                 (maintenance
                     == sqlx::pool::oteryn_wp3_root_maintenance_task_allocation_profile::<Postgres>(
                     ))
-                .then_some(pool)
+                .then(|| {
+                    self.recovery.fence.register(&pool);
+                    pool
+                })
             })
             .as_ref()
             .map(Some)
             .ok_or(DurabilityError::RootNotReady)
+    }
+
+    /// Whether monster fact reads have read connections beside one that stays free of them.
+    fn has_monster_places(&self) -> bool {
+        self.read_pool.connections > 1
+    }
+
+    /// The connections for the monster facts of every Channel: the read connections, or the
+    /// receipt publisher when there are fewer than two of them. Never the write holder. A
+    /// transaction on a read connection is read-only, so the facts must take no row lock. The
+    /// caller first takes a [`Self::monster_facts_place`] and keeps it while it has a
+    /// connection.
+    pub(in crate::durability) fn monster_facts_pool(&self) -> Result<&PgPool, DurabilityError> {
+        if !self.has_monster_places() {
+            return self.retained_receipt_publisher_pool();
+        }
+        self.read_pool()?.ok_or(DurabilityError::RootNotReady)
+    }
+
+    /// Wait in arrival order for the right to one connection of [`Self::monster_facts_pool`].
+    /// One read connection fewer than the pool has is given out, so a login or a player's read
+    /// never waits for monsters alone. `None` on the publisher, whose one connection is its
+    /// own bound.
+    pub(in crate::durability) async fn monster_facts_place(
+        &self,
+        deadline: TokioInstant,
+    ) -> Result<Option<SemaphorePermit<'_>>, DurabilityError> {
+        if !self.has_monster_places() {
+            return Ok(None);
+        }
+        tokio::time::timeout_at(deadline, self.read_pool.monster_places.acquire())
+            .await
+            .map_err(|_| DurabilityError::RootPassDeadlineExceeded)?
+            .map(Some)
+            .map_err(|_| DurabilityError::RootNotReady)
     }
 
     /// Run one advisory read on a read connection, or on the write holder when the root has no
@@ -171,7 +219,7 @@ impl DurabilityRoot {
             // The answer of an earlier COMMIT may have been lost while this read waited.
             self.require_settled_writes()?;
             // Its read commit is counted too, so it must not pass for an unfinished holder pass.
-            note_holder_use(true);
+            note_holder_use(Some(caller));
             let deadline = self.semantic_deadline()?;
             let result =
                 tokio::time::timeout_at(deadline, operation(&mut connection, deadline, context))
@@ -191,7 +239,7 @@ impl DurabilityRoot {
     /// A read taken while the outcome of a write is unknown could show the state before a
     /// write that did commit, so it is refused until the holder is idle or replaced.
     fn require_settled_writes(&self) -> Result<(), DurabilityError> {
-        if self.recovery.writes_settled() {
+        if self.recovery.writes_settled() && self.write_lanes.settled() {
             return Ok(());
         }
         self.request_ready();

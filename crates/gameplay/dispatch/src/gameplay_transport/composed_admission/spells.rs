@@ -1,5 +1,7 @@
 use super::*;
 use crate::gameplay_transport::actor_spell::native_combat_cast::CastCaller;
+use crate::gameplay_transport::channel_journal::Unsaved;
+use crate::gameplay_transport::owner_copy::Part;
 
 enum CastFeedback<'a> {
     Chat,
@@ -284,6 +286,74 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         }
+        let conjures = self
+            .spells
+            .source_indexed(intent.spell)
+            .is_some_and(|(spell, _)| actor_spell::grants_items(spell));
+        if conjures
+            && parameter.is_none()
+            && let Some(outcome) =
+                Box::pin(self.grant_from_memory(actor, game_session_id, command_id, &intent)).await
+        {
+            return Some(outcome);
+        }
+        // A stored cast takes its reagent from the rows, and fills the stacks that they show. The
+        // wait comes before every lane.
+        let _writing = if conjures {
+            // A cast that is committed already only fetches its result.
+            let committed = self
+                .states
+                .spell_states
+                .lock()
+                .await
+                .has_pending_spell_commit(actor, game_session_id);
+            let unsaved = if committed {
+                Unsaved::Overtake
+            } else {
+                self.save_items_of(game_session_id).await;
+                Unsaved::RefuseAny
+            };
+            let writing = self
+                .states
+                .server_item_write(game_session_id, Part::Worn, unsaved);
+            if writing.is_none() {
+                return Some(actor_spell::SpellCastOutcome::rejected());
+            }
+            writing
+        } else {
+            None
+        };
+        // A cast that memory can answer needs neither of the reads below, nor a lane.
+        let from_memory =
+            parameter.is_none() && !conjures && self.may_cast_from_memory(game_session_id, &intent);
+        let known_access = if from_memory {
+            let budget = AdmissionRetryBudget::for_command(self.root);
+            let access = self
+                .refresh_and_apply_spell_access_with_budget(actor, game_session_id, Some(&budget))
+                .await;
+            let cast = Box::pin(self.cast_from_memory(
+                actor,
+                game_session_id,
+                command_id,
+                &intent,
+                &access,
+            ))
+            .await;
+            if let Some(outcome) = cast {
+                self.party_spell_feedback(game_session_id, &intent, &outcome);
+                return Some(outcome);
+            }
+            Some(access)
+        } else {
+            None
+        };
+        // A stored cast reads the gear from the rows.
+        if self.states.owes_worn(game_session_id) {
+            self.save_items_of(game_session_id).await;
+            if self.states.owes_worn(game_session_id) {
+                return Some(actor_spell::SpellCastOutcome::rejected());
+            }
+        }
         // Both steps below can wait for a lane that another writer holds. Like the cast's own
         // lane wait, theirs ends with the command's holder window.
         let lane_deadline = crate::gameplay_transport::operation_deadline(
@@ -327,15 +397,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // control benefit. A configured authenticated owner replaces this port.
         // A busy holder is waited for, within the command's holder window: without its reads a
         // Premium spell would be refused as if the account had no Premium.
-        let access_budget = AdmissionRetryBudget::for_command(self.root);
-        let access = self
-            .refresh_and_apply_spell_access_with_budget(
+        let access = if let Some(access) = known_access {
+            access
+        } else {
+            let access_budget = AdmissionRetryBudget::for_command(self.root);
+            self.refresh_and_apply_spell_access_with_budget(
                 actor,
                 game_session_id,
                 Some(&access_budget),
             )
-            .await;
-        drop(access_budget);
+            .await
+        };
         if let Some(parameter) = parameter {
             let dispatch = self
                 .cast_parameters_at(

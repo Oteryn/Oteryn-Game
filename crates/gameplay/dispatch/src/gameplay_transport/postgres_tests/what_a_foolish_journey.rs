@@ -101,7 +101,8 @@ fn world(
             crop!("region-z11-x126-y125.b3", SLIME, 2, 2),
             crop!("region-z07-x129-y124.b3", GUARD, 3, 2),
             crop!("region-z07-x126-y125.b3", CRATE, 2, 2),
-            crop!("region-z04-x127-y125.b3", WATCH, 2, 2),
+            // Three rows south: the player uses the quest door from the outside.
+            crop!("region-z04-x127-y125.b3", WATCH, 2, 3),
             crop!("region-z03-x127-y124.b3", BED, 2, 2),
             crop!("region-z13-x127-y124.b3", PAST, 4, 3),
         ],
@@ -446,7 +447,11 @@ async fn exercise(
     verify!(9, 118 => 0);
     say!(bozo, "mission");
     verify!(10, 112 => 0);
-    move_to!(at(WATCH.x - 1, WATCH.y, WATCH.floor));
+    // The chest stands behind the quest door Bozo's mission opens. USE steps onto the doorway.
+    let door = at(WATCH.x, WATCH.y + 1, WATCH.floor);
+    move_to!(at(door.x, door.y + 1, door.floor));
+    claim(owner, a, door).await?;
+    position(owner, a, door).await?;
     claim(owner, a, WATCH).await?;
     verify!(10, 112 => 1);
     move_to!(START);
@@ -581,6 +586,7 @@ async fn use_selected(
     Ok(())
 }
 
+/// USE of the fixed object on `p`: a quest chest or a quest door.
 async fn claim(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,

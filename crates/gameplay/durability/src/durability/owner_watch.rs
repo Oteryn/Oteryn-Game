@@ -21,6 +21,13 @@ use oteryn_gameplay_quests::quest::task_board::TALISMAN_PATHS;
 use sqlx::Row;
 use sqlx::types::Uuid;
 
+#[path = "owner_watch/enforcement.rs"]
+mod enforcement;
+#[path = "owner_watch/timer_facts.rs"]
+mod timer_facts;
+pub use enforcement::{EnforcementChange, enforcement_changes};
+pub use timer_facts::{GuildStanding, OrdinarySession, TimerFacts};
+
 /// What the assignment says about the node that asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OwnerStanding {
@@ -72,6 +79,10 @@ pub struct WatchedSession {
     pub pvp_revision: Option<u64>,
     /// The occurrence of the last Cyclopedia write; absent without a row.
     pub discovery: Option<String>,
+    /// Whether the Character holds a stored promotion.
+    pub promoted: bool,
+    /// Raised by every writer outside the channel; zero while none has written.
+    pub external_revision: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,6 +90,8 @@ pub struct OwnerWatch {
     pub standing: OwnerStanding,
     /// The publication revision of the scope's admission guard, which names the World policy.
     pub publication: Option<String>,
+    /// The city whose bank the World's current robbery closes or has just reopened.
+    pub robbed_city: Option<String>,
     pub sessions: Vec<WatchedSession>,
 }
 
@@ -127,6 +140,20 @@ impl EquippedItem {
             self.quantity,
         )
     }
+}
+
+/// The item and the state revision that an [`EquippedItem::quiver_stamp`] names.
+#[must_use]
+pub fn stamped_quiver_entry(stamp: &str) -> Option<([u8; 16], u64)> {
+    let mut parts = stamp.split(':').skip(2);
+    let item = Uuid::parse_str(parts.next()?).ok()?;
+    Some((*item.as_bytes(), parts.next()?.parse().ok()?))
+}
+
+/// The revision of the equipment that a [`MovementEquipmentSnapshot::watch_stamp`] names.
+#[must_use]
+pub fn stamped_equipment_revision(stamp: &str) -> Option<u64> {
+    stamp.split(':').next()?.parse().ok()
 }
 
 /// Every write of a track stores a later Character revision, and no track is deleted.
@@ -186,6 +213,9 @@ const WATCH: &str = concat!(
       a.holder_node_id IS NOT NULL AS assigned, \
       game_runtime_scope_assignment_observation_valid($1) AS history, \
       g.publication_revision::text AS publication, \
+      (SELECT o.city FROM game_world_reset_active r \
+        JOIN game_bank_robbery_occurrences o USING (world_id, reset_epoch) \
+        WHERE r.world_id = encode($6,'hex')::uuid AND o.state BETWEEN 1 AND 3) AS robbed, \
       asked.id AS session, s.session_state, \
       s.character_id, s.current_generation::text AS connection, \
       s.character_lease_generation::text AS lease, \
@@ -198,6 +228,9 @@ const WATCH: &str = concat!(
             AND c.lease_generation = s.character_lease_generation \
             AND c.holder_game_session_id = s.game_session_id) AS here, \
       worn.stamp AS worn, p.revision::text AS pvp, d.occurrence::text AS discovery, \
+      x.external_revision::text AS external, \
+      EXISTS (SELECT 1 FROM game_character_promotions pr \
+        WHERE pr.character_id = s.character_id) AS promoted, \
       quiver.entries AS quiver, proficiency.stamp AS proficiency, ",
     talisman_stamp!("s.character_id", "$8"),
     " AS talisman \
@@ -208,6 +241,7 @@ const WATCH: &str = concat!(
     LEFT JOIN game_durability_reconnect_sessions s ON s.game_session_id = asked.id \
     LEFT JOIN game_character_pvp_state p ON p.character_id = s.character_id \
     LEFT JOIN game_character_cyclopedia d ON d.character_id = s.character_id \
+    LEFT JOIN game_character_external_revisions x ON x.character_id = s.character_id \
     LEFT JOIN LATERAL (SELECT e.revision::text \
         || ':' || slots.stamp || ':' || imbued.stamp AS stamp \
       FROM game_character_equipment_state e \
@@ -320,6 +354,8 @@ fn watched(row: &sqlx::postgres::PgRow) -> Result<Option<WatchedSession>, Durabi
         talisman: row.try_get("talisman")?,
         pvp_revision: number(row.try_get("pvp")?)?,
         discovery: row.try_get("discovery")?,
+        promoted: row.try_get("promoted")?,
+        external_revision: number(row.try_get("external")?)?.unwrap_or(0),
     }))
 }
 
@@ -379,6 +415,7 @@ impl DurabilityRoot {
             Ok::<_, DurabilityError>(OwnerWatch {
                 standing: standing(first, generation, incarnation)?,
                 publication: first.try_get("publication")?,
+                robbed_city: first.try_get("robbed")?,
                 sessions: rows
                     .iter()
                     .filter_map(|row| watched(row).transpose())

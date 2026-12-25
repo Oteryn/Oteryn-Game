@@ -126,6 +126,25 @@ fn reset() {
 mod fresh_session;
 use fresh_session_fixtures::prepare_current_session;
 
+/// Commits the typed admission of the fixture's session and returns its fence. The seeded rows of
+/// a harness have no admission receipt, so no owner reads a current session from them.
+pub(in crate::gameplay_transport) async fn admitted_item_fence(
+    root: &crate::durability::DurabilityRoot,
+    pool: &sqlx::PgPool,
+    node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
+) -> TestResult<crate::durability::item_transfer::CurrentCharacterItemFence> {
+    let now: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+            .fetch_one(pool)
+            .await?;
+    let request =
+        fresh_session_fixtures::commit_typed_admission((root, pool, node), now, id(40)).await?;
+    let (current, _) = FreshAdmissionStore::from_root(root.clone())
+        .current_session_at(request.binding().candidate_session)
+        .await?;
+    crate::gameplay_transport::item_fence_of(current).ok_or_else(|| "typed session fence".into())
+}
+
 struct Dependencies {
     runtime: Mutex<ChannelRuntimeV1>,
     clock_origin: std::time::Instant,
@@ -733,12 +752,26 @@ fn boundary_removed_actor_cannot_save_values_from_its_old_slot() -> TestResult {
 
 /// OPS-SAVE-1: tracks the admitted session as the node does after a successful admission read.
 fn track(owner: &ComposedFreshAdmission<'_, '_, '_>, dependencies: &Dependencies) -> TestResult {
+    let lease_generation = fence(1)?.character_lease_generation;
+    track_with_lease(owner, dependencies, lease_generation)
+}
+
+/// The same with the lease of the admitted session. The list of the Channel holds the position
+/// and the items of a session in one entry only when both name the same lease.
+fn track_with_lease(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    dependencies: &Dependencies,
+    character_lease_generation: u64,
+) -> TestResult {
     use crate::gameplay_transport::last_position::AdmissionPosition;
     assert!(owner.track_restored(
         dependencies.admitted.game_session_id,
         dependencies.actor,
         &AdmissionPosition::FirstLogin,
-        fence(1)?,
+        crate::durability::character_progression::CurrentCharacterGameplayFence {
+            character_lease_generation,
+            ..fence(1)?
+        },
     ));
     Ok(())
 }

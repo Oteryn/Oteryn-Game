@@ -30,8 +30,8 @@ pub struct Observation {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ObservationError {
     HolderBusy,
-    /// A periodic pass ran out of its window although its earlier reads ended. The observer's
-    /// session bounds how many of these in a row it defers.
+    /// A periodic pass whose storage read failed or did not end in its window. The last sent
+    /// state stays; the observer's session bounds how many of these in a row it defers.
     SlowReads,
     /// A coherent projection requires another observation of the current inputs.
     Changed {
@@ -103,8 +103,6 @@ async fn observe_with_policy(
     periodic: bool,
 ) -> Result<Observation, ObservationError> {
     let unfinished = std::sync::Mutex::new(None);
-    // When the storage read in flight began, once the fence was read.
-    let read_started = std::sync::Mutex::new(None);
     let read = observe_until(
         admission,
         observer,
@@ -113,45 +111,26 @@ async fn observe_with_policy(
         entities,
         periodic,
         &unfinished,
-        &read_started,
     );
     // The initial snapshot already has a bounded appearance read. Its shared
     // holder deadline governs retries, so it must not cancel an issued read.
     if JOIN_APPEARANCE.try_with(|()| ()).is_ok() {
         return read.await;
     }
-    let opened = tokio::time::Instant::now();
     let deadline = super::super::operation_deadline(super::super::COMMAND_HOLDER_WINDOW);
     super::super::within_operation(deadline, read)
         .await
         .unwrap_or_else(|_| {
-            let progressing = periodic
-                && read_started
-                    .lock()
-                    .ok()
-                    .and_then(|started| *started)
-                    .is_some_and(|started| reads_progressed(opened, deadline, started));
             Err(unfinished
                 .lock()
                 .ok()
                 .and_then(|reason| *reason)
-                .unwrap_or(if progressing {
+                .unwrap_or(if periodic {
                     ObservationError::SlowReads
                 } else {
                     ObservationError::Unavailable
                 }))
         })
-}
-
-/// Whether the read in flight at the end of the window began in its second half. One read that
-/// held most of the window is a storage failure. A periodic pass whose reads each ended, but not
-/// all in time, observed nothing yet: the last sent state stays and the next refresh reads again.
-fn reads_progressed(
-    opened: tokio::time::Instant,
-    deadline: tokio::time::Instant,
-    started: tokio::time::Instant,
-) -> bool {
-    deadline.saturating_duration_since(started) < deadline.saturating_duration_since(opened) / 2
 }
 
 #[allow(
@@ -166,7 +145,6 @@ async fn observe_until(
     mut entities: Vec<wire::EntityRef>,
     periodic: bool,
     unfinished: &std::sync::Mutex<Option<ObservationError>>,
-    read_started: &std::sync::Mutex<Option<tokio::time::Instant>>,
 ) -> Result<Observation, ObservationError> {
     if entities.len() > 256 {
         operator_event("event=appearance_observation_failed class=visibility reason=entity_limit");
@@ -185,9 +163,6 @@ async fn observe_until(
         if let Ok(mut reason) = unfinished.lock() {
             *reason = periodic.then_some(ObservationError::HolderBusy);
         }
-        if let Ok(mut started) = read_started.lock() {
-            *started = None;
-        }
         let mut failure = None;
         let observation = observe_once(
             admission,
@@ -197,7 +172,6 @@ async fn observe_until(
             &entities,
             periodic,
             unfinished,
-            read_started,
             &mut failure,
         )
         .await;
@@ -256,7 +230,8 @@ async fn observe_until(
     result.map_err(|error| match error {
         error if error.is_holder_unavailable() => ObservationError::HolderBusy,
         crate::durability::DurabilityError::RootPassDeadlineExceeded if periodic => ObservationError::HolderBusy,
-        _ => ObservationError::Unavailable,
+        // One failed read says nothing about the observer: its session repeats it, up to a bound.
+        _ => ObservationError::SlowReads,
     })?
 }
 
@@ -367,7 +342,6 @@ async fn observe_once(
     entities: &[wire::EntityRef],
     periodic: bool,
     unfinished: &std::sync::Mutex<Option<ObservationError>>,
-    read_started: &std::sync::Mutex<Option<tokio::time::Instant>>,
     failure: &mut Option<ReadFailure>,
 ) -> Option<Observation> {
     let (context, content) = note_none(admission.appearance_context(), "content")?;
@@ -376,16 +350,10 @@ async fn observe_once(
         failure,
         "fence",
     )?;
-    // From here a storage read that does not end in the window is a failure.
+    // From here a storage read that does not end in the window is a slow read.
     if let Ok(mut reason) = unfinished.lock() {
         *reason = None;
     }
-    let read_begins = || {
-        if let Ok(mut started) = read_started.lock() {
-            *started = Some(tokio::time::Instant::now());
-        }
-    };
-    read_begins();
     let own = read_state_result(
         house::read_state(admission, own_fence, content.earned_grant_keys()).await,
         failure,
@@ -440,7 +408,6 @@ async fn observe_once(
     }];
     let mut player_reads = std::collections::BTreeMap::new();
     for (entity, peer) in players {
-        read_begins();
         let observed = match observation_fence(admission, peer, true).await {
             Ok(observed) => observed,
             Err(error) => {
@@ -453,7 +420,6 @@ async fn observe_once(
                 if fence.runtime_scope == own_fence.runtime_scope
                     && fence.scope_ownership_generation == own_fence.scope_ownership_generation =>
             {
-                read_begins();
                 match house::read_state(admission, fence, content.earned_grant_keys()).await {
                     Ok(Some(read)) => (AppearancePredecessorState::Visible, Some((fence, read))),
                     Ok(None) => (AppearancePredecessorState::Unavailable, None),
@@ -483,7 +449,6 @@ async fn observe_once(
             barrier.1.notified().await;
         }
     }
-    read_begins();
     if let Err(error) = admission
         .root
         .validate_appearance_projection(
@@ -901,16 +866,6 @@ mod tests {
     use crate::spell::Vocation;
     use crate::spell::cast::{CharacterCastFacts, PlayerSpellState};
     use crate::spell::combat_batch::{AvatarState, OwnerCombatChange};
-
-    #[test]
-    fn only_a_read_that_held_most_of_the_window_is_a_storage_failure() {
-        let opened = tokio::time::Instant::now();
-        let window = super::super::super::COMMAND_HOLDER_WINDOW;
-        let deadline = opened + window;
-        assert!(!reads_progressed(opened, deadline, opened));
-        assert!(!reads_progressed(opened, deadline, opened + window / 2));
-        assert!(reads_progressed(opened, deadline, opened + window * 3 / 4));
-    }
 
     #[test]
     fn a_cast_avatar_shows_its_pinned_outfit_to_observers() -> Result<(), String> {

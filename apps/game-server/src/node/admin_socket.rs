@@ -8,6 +8,7 @@ use super::{
 };
 use crate::character_recovery_fence::SealedCharacterRecoveryFence;
 use crate::durability::character_authority::lock_character_recovery_seal;
+use crate::durability::owner_watch::EnforcementChange;
 use crate::durability::runtime_scope_assignment::NodeRegistrationFact;
 use crate::durability::{
     CheckoutOutcome, DurabilityError, DurabilityRoot, HolderCommitError,
@@ -524,6 +525,11 @@ async fn execute_with_receipt(
         }
     };
     let deadline = tokio::time::Instant::now() + COMMAND_TIMEOUT;
+    let _change = matches!(
+        input.command,
+        NodeCommand::PlayerKick(_) | NodeCommand::WorldStateSet(_)
+    )
+    .then(EnforcementChange::begin);
     let prepared = match input.command {
         NodeCommand::CharacterOutfitCorrect(_) => {
             return OfflineCharacterAdminReply::Node(refused(E::AdmUnknownOperation));

@@ -643,14 +643,57 @@ impl NpcRuleCatalog {
         self.plan_with_native(input, &BTreeMap::new())
     }
 
-    /// Whether this NPC's admitted programme uses persisted map discovery.
-    pub fn needs_cyclopedia(&self, npc: &str) -> bool {
-        self.programs
-            .iter()
-            .flat_map(|p| &p.document.rules)
-            .filter(|rule| rule.npc == npc)
-            .flat_map(|rule| &rule.guards)
-            .any(|guard| matches!(guard, NpcRuleGuard::CyclopediaAreas { .. }))
+    /// Whether this talk can reach a rule that uses persisted map discovery.
+    pub fn needs_cyclopedia(&self, npc: &str, message: &str) -> bool {
+        evaluate::reaches(self, npc, message, |rule| {
+            rule.guards
+                .iter()
+                .any(|guard| matches!(guard, NpcRuleGuard::CyclopediaAreas { .. }))
+        })
+    }
+
+    /// Whether this talk can reach a rule that uses the Character's outfits or sex.
+    pub fn needs_appearance(&self, npc: &str, message: &str) -> bool {
+        evaluate::reaches(self, npc, message, |rule| {
+            rule.guards.iter().any(|guard| {
+                matches!(
+                    guard,
+                    NpcRuleGuard::Outfit { .. } | NpcRuleGuard::Sex { .. }
+                )
+            }) || rule.effects.iter().any(|effect| {
+                matches!(
+                    effect,
+                    NpcRuleEffect::Outfit { .. } | NpcRuleEffect::OutfitAddon { .. }
+                )
+            })
+        })
+    }
+
+    /// Whether this talk can reach a rule that is more than a reply on held facts: one that
+    /// compares custody, moves value or changes a stored track.
+    pub fn needs_custody(&self, npc: &str, message: &str) -> bool {
+        evaluate::reaches(self, npc, message, |rule| {
+            rule.completes
+                || !rule.guards.iter().all(|guard| {
+                    matches!(
+                        guard,
+                        NpcRuleGuard::Storage { .. }
+                            | NpcRuleGuard::StorageTime { .. }
+                            | NpcRuleGuard::CalendarMonth { .. }
+                            | NpcRuleGuard::CalendarWindow { .. }
+                            | NpcRuleGuard::Level { .. }
+                            | NpcRuleGuard::Vocation { .. }
+                            | NpcRuleGuard::Premium { .. }
+                            | NpcRuleGuard::CyclopediaAreas { .. }
+                    )
+                })
+                || !rule.effects.iter().all(|effect| {
+                    matches!(
+                        effect,
+                        NpcRuleEffect::SetTopic { .. } | NpcRuleEffect::EndConversation { .. }
+                    )
+                })
+        })
     }
 
     /// Storage-only owner: every reached guard must be storage-owned, including

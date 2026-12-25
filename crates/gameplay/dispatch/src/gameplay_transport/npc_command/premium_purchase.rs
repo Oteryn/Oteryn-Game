@@ -9,6 +9,7 @@ use crate::durability::npc_purchase::{
 };
 use crate::foundation::{CommandId, CommandRef};
 
+#[derive(Clone)]
 pub(super) struct PendingPurchase {
     service: PremiumNpcService,
     quest_stage: Option<QuestBlessingOffer>,
@@ -206,22 +207,32 @@ async fn quote_wisdom(
     let PremiumNpcService::Blessing(blessing) = &pending.service else {
         return None;
     };
-    let progression = super::super::AdmissionRetryBudget::for_command(admission.root)
-        .retry_command_guard(async || {
-            match admission
-                .root
-                .read_character_progression(admission.character, pending.fence.character_id)
-                .await
-            {
-                Ok(progression) => Ok(progression),
-                Err(CharacterProgressionError::Unavailable(error)) => Err(error),
-                Err(_) => Ok(None),
-            }
-        })
-        .await
-        .ok()??;
-    let price = blessing.price(progression.level);
     let session = pending.fence.game_session_id;
+    let held = {
+        let runtime = admission.runtime.lock().await;
+        super::held_level(admission, &runtime, actor, session)
+    };
+    let level = match held {
+        Some(level) => level,
+        None => {
+            super::super::AdmissionRetryBudget::for_command(admission.root)
+                .retry_command_guard(async || {
+                    match admission
+                        .root
+                        .read_character_progression(admission.character, pending.fence.character_id)
+                        .await
+                    {
+                        Ok(progression) => Ok(progression),
+                        Err(CharacterProgressionError::Unavailable(error)) => Err(error),
+                        Err(_) => Ok(None),
+                    }
+                })
+                .await
+                .ok()??
+                .level
+        }
+    };
+    let price = blessing.price(level);
     let (runtime, spell_states) = super::super::lock_runtime_and_spell_states(
         &admission.runtime,
         &admission.states.spell_states,
@@ -265,12 +276,34 @@ fn keep_offer(
     }
 }
 
+/// The stored facts a purchase is built from. A refusal names the read that ended it.
+async fn read_facts(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    command: UseCommand,
+    budget: &super::super::AdmissionRetryBudget<'_>,
+) -> Result<
+    (
+        crate::durability::character_progression::CurrentCharacterGameplayFence,
+        Option<crate::durability::item_transfer::CharacterBackpack>,
+    ),
+    (NpcReadRefusal, &'static str),
+> {
+    let fence = super::observe_npc_quest_fence(admission, command, budget)
+        .await
+        .map_err(|error| (error, "premium_purchase_fence"))?;
+    let backpack = super::observe_npc_backpack(admission, fence.character_id, budget)
+        .await
+        .map_err(|error| (error, "premium_purchase_backpack"))?;
+    Ok((fence, backpack))
+}
+
 pub(super) async fn apply(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     command: UseCommand,
     intent: NpcTalkIntent,
     step: Step,
+    trade_permit: Option<crate::durability::spell_owner_commit::SpellLanePermit>,
 ) -> NpcTalkOutcome {
     let pending = match step {
         Step::Reply(line) => return NpcConversations::bank_reply(&intent, line),
@@ -290,16 +323,69 @@ pub(super) async fn apply(
         return rejected();
     };
     let reference = CommandRef::new(command.game_session_id, id);
-    let mut slot = admission
+    #[cfg(test)]
+    if let Ok(gate) = super::PREMIUM_PURCHASE_READS.try_with(Clone::clone) {
+        gate.0.notify_one();
+        gate.1.notified().await;
+    }
+    let slot = admission
         .revision_sequencer
         .acquire(pending.fence.character_id)
         .await;
     let holder_budget = super::super::AdmissionRetryBudget::for_command(admission.root);
-    let fence = match super::read_npc_quest_fence(admission, command, &holder_budget).await {
-        Ok(fence) => fence,
-        Err(error) => {
+    let facts = read_facts(admission, command, &holder_budget).await;
+    let (facts, mut slot, holder_budget, _trade_permit) = if matches!(
+        &facts,
+        Err((NpcReadRefusal::Durability(error), _)) if holder_refused(error)
+    ) {
+        // Nothing is written yet and only the holder is missing. Wait for it once more, as
+        // long as a reconnect would, without the Channel's lane or the Character slot.
+        drop(holder_budget);
+        drop(slot);
+        drop(trade_permit);
+        let facts =
+            super::super::with_fresh_window(crate::durability::ROOT_RECOVERY_WINDOW, async {
+                let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+                read_facts(admission, command, &budget).await
+            })
+            .await;
+        let permit = if facts.is_ok() {
+            match admission.cast_spell_lane_permit().await {
+                Ok(permit) => Some(permit),
+                Err(error) => {
+                    keep_offer(admission, command.game_session_id, pending);
+                    return NpcReadRefusal::Durability(error).reply(
+                        &intent,
+                        command,
+                        "premium_purchase_lane",
+                    );
+                }
+            }
+        } else {
+            None
+        };
+        // A trade may have opened while the lane was free.
+        if !admission
+            .states
+            .player_trades
+            .physical_service(command.game_session_id)
+        {
+            return rejected();
+        }
+        let slot = admission
+            .revision_sequencer
+            .acquire(pending.fence.character_id)
+            .await;
+        let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+        (facts, slot, budget, permit)
+    } else {
+        (facts, slot, holder_budget, trade_permit)
+    };
+    let (fence, current) = match facts {
+        Ok(facts) => facts,
+        Err((error, stage)) => {
             keep_offer(admission, command.game_session_id, pending);
-            return error.reply(&intent, command, "premium_purchase_fence");
+            return error.reply(&intent, command, stage);
         }
     };
     if fence.item_fence() != pending.fence {
@@ -333,14 +419,6 @@ pub(super) async fn apply(
         revision_ref: default_backpack_revision.into(),
     };
     drop(runtime);
-    let current =
-        match super::read_npc_backpack(admission, fence.character_id, &holder_budget).await {
-            Ok(current) => current,
-            Err(error) => {
-                keep_offer(admission, command.game_session_id, pending);
-                return error.reply(&intent, command, "premium_purchase_backpack");
-            }
-        };
     let Some(native) = admission
         .active_generation
         .and_then(crate::content::ActiveGeneration::native_gameplay)
@@ -383,7 +461,7 @@ pub(super) async fn apply(
         npc_identity: intent.npc_actor.identity,
         npc_generation: intent.npc_actor.generation,
         service: service.clone(),
-        quest_stage: pending.quest_stage,
+        quest_stage: pending.quest_stage.clone(),
         coins: FeeChangeFacts {
             item_instance_ids: [derive(3), derive(4)],
             gold,
@@ -406,8 +484,20 @@ pub(super) async fn apply(
     )
     .await
     else {
-        // The purchase has not checked for a prior receipt.
-        return unknown();
+        // The purchase has not started; it only waited for the account's Premium snapshot.
+        keep_offer(admission, command.game_session_id, pending);
+        return super::NpcReadRefusal::Durability(
+            crate::durability::DurabilityError::RootPassDeadlineExceeded,
+        )
+        .reply(&intent, command, "premium_purchase_snapshot");
+    };
+    // The one command that promotes a Character.
+    let writing = {
+        use crate::gameplay_transport::owner_copy::{Part, Whose};
+        admission
+            .states
+            .owner_copies
+            .writing(Whose::Session(command.game_session_id), Part::Access)
     };
     let result = slot
         .commit_npc_purchase(
@@ -419,6 +509,7 @@ pub(super) async fn apply(
             gate,
         )
         .await;
+    drop(writing);
     drop(publication);
     match result {
         Ok(PurchaseOutcome::Committed(receipt)) => {
@@ -458,6 +549,16 @@ pub(super) async fn apply(
             }
             .into(),
         ),
+        Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
+            error,
+        )) if error.is_holder_unavailable() => {
+            keep_offer(admission, command.game_session_id, pending);
+            super::NpcReadRefusal::Durability(error).reply(
+                &intent,
+                command,
+                "premium_purchase_commit",
+            )
+        }
         Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
             _,
         )) => unknown(),

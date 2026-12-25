@@ -562,7 +562,7 @@ impl TradeSightRead {
             .record_for(root)
             .map_err(|_| DurabilityError::CommitRejected)?;
         let mut context = (self, node, room, fences);
-        root.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| {
+        root.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, context| {
             Box::pin(async move {
                 let (sight, node, room, fences) = context;
                 let mut tx = storage::begin_spell_owner_transaction(holder, deadline).await?;

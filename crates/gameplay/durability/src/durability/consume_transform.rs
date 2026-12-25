@@ -165,7 +165,8 @@ impl DurabilityRoot {
         let record = recovery
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
@@ -195,7 +196,7 @@ impl DurabilityRoot {
                         Some(_) => return Err(DurabilityError::InvalidStoredState),
                         None => None,
                     };
-                    tx.commit(deadline).await?;
+                    tx.commit_read(deadline).await?;
                     Ok(result)
                 })
             })
@@ -435,7 +436,7 @@ impl DurabilityRoot {
         // A charged map dispenser mint brings the holder its unit already paid for.
         let pass = match kept {
             Some(pass) => pass,
-            None => self.try_issue_semantic_pass()?.last(),
+            None => self.issue_semantic_pass_in_turn().await?.last(),
         };
         pass.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
@@ -485,10 +486,10 @@ impl DurabilityRoot {
                 let result = if caller_matches && intent == request.intent && character == fence.character_id.as_bytes() {
                     ConsumeTransformResult { disposition: UseDisposition::Committed, fresh: false, effects, recipe: Some(recipe.clone()) }
                 } else { ConsumeTransformResult { recipe: Some(recipe), ..ConsumeTransformResult::refused(UseDisposition::Rejected) } };
-                tx.commit(deadline).await?;
+                tx.commit_read(deadline).await?;
                 return Ok(Some(result));
             }
-            if probe { tx.commit(deadline).await?; return Ok(None); }
+            if probe { tx.commit_read(deadline).await?; return Ok(None); }
             let mut request = request;
             if let ActionContext::DispenserMapTarget(frozen) = context.3 {
                 use super::map_item_mint::{MapItemMintError, MapItemMintOutcome, commit_frozen_in_transaction};

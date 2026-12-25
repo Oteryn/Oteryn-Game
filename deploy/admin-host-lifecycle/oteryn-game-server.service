@@ -24,6 +24,8 @@ UMask=0077
 KillMode=control-group
 Restart=no
 TimeoutStartSec=30
+# A stop saves the unsaved play first: at most 15 seconds for the item actions and 3 for the
+# positions (`background_save` in `[database]` of node.toml, on unless it is false).
 TimeoutStopSec=30
 NoNewPrivileges=yes
 CapabilityBoundingSet=

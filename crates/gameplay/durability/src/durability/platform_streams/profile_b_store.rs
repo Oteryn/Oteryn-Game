@@ -79,7 +79,8 @@ impl DurabilityRoot {
             return Err(DurabilityError::InvalidStoredState);
         }
         let id = id.to_owned();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -103,7 +104,7 @@ impl DurabilityRoot {
             return Err(DurabilityError::InvalidStoredState);
         }
         let raw = raw.to_vec();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;account(&mut tx,&answer.account_id).await?;
             let high:i64=sqlx::query_scalar("SELECT authority_revision FROM game_profile_b_accounts WHERE account_id=$1::uuid").bind(&answer.account_id).fetch_one(&mut *tx).await?;
             if answer.authority_revision<=high as u64 {let v=view(&mut tx,&answer.account_id).await?;commit_semantic_transaction(tx,deadline).await?;return Ok(Acceptance::Ignored(v));}
@@ -159,7 +160,7 @@ impl DurabilityRoot {
         }
         let accounts = sqlx::types::Json(accounts.to_vec());
         let products=sqlx::types::Json(products.iter().map(|(product_id,product_version)|serde_json::json!({"product_id":product_id,"product_version":product_version})).collect::<Vec<_>>());
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             let rows=sqlx::query("SELECT p.account_id::text,p.product_id,p.product_version,p.hint_revision FROM jsonb_array_elements_text($1::jsonb) a(account_id) CROSS JOIN jsonb_to_recordset($2::jsonb) AS k(product_id TEXT,product_version BIGINT) JOIN game_profile_b_products p ON p.account_id=a.account_id::uuid AND p.product_id=k.product_id AND p.product_version=k.product_version WHERE p.hint_revision>0 ORDER BY p.account_id,p.product_id,p.product_version LIMIT 8500")
                 .bind(accounts).bind(products).fetch_all(&mut *tx).await?;
@@ -180,7 +181,7 @@ impl DurabilityRoot {
             return Err(DurabilityError::InvalidStoredState);
         }
         let (id, product) = (id.to_owned(), product.to_owned());
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             let revision:Option<i64>=sqlx::query_scalar("SELECT hint_revision FROM game_profile_b_products WHERE account_id=$1::uuid AND product_id=$2 AND product_version=$3").bind(id).bind(product).bind(version as i64).fetch_optional(&mut *tx).await?;
             commit_semantic_read(tx,deadline).await?;Ok(revision.unwrap_or(0) as u64)
@@ -189,14 +190,15 @@ impl DurabilityRoot {
     pub async fn profile_b_changes_cursor(
         &self,
     ) -> Result<(Option<String>, bool), DurabilityError> {
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             let row:(Option<String>,bool)=sqlx::query_as("SELECT stream_cursor,stopped FROM game_profile_b_changes_cursor WHERE singleton").fetch_one(&mut *tx).await?;
             commit_semantic_read(tx,deadline).await?;Ok(row)
         })).await
     }
     pub async fn stop_profile_b_changes(&self) -> Result<(), DurabilityError> {
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -229,7 +231,7 @@ impl DurabilityRoot {
                 return Err(DurabilityError::InvalidStoredState);
             }
         }
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             let current:(Option<String>,bool)=sqlx::query_as("SELECT stream_cursor,stopped FROM game_profile_b_changes_cursor WHERE singleton FOR UPDATE").fetch_one(&mut *tx).await?;
             if current.0!=expected || current.1 {commit_semantic_transaction(tx,deadline).await?;return Ok(false);}

@@ -132,6 +132,8 @@ fn storm_arrows_cover_thirteen_squares_with_their_own_element()
             "{arrow:?}"
         );
         assert_eq!(shot.elemental_primary(), !physical);
+        // The damage text takes the colour of this element.
+        assert_eq!(shot.primary_element(), analyser_element(element));
     }
     Ok(())
 }
@@ -458,7 +460,6 @@ fn ranged_refresh_discards_ammunition_selected_before_level_up()
         weapon: super::super::SwingWeapon::Fists,
         item_key: Some(low.weapon.definition.production_key.clone()),
         content_digest: low.equipment.content_digest,
-        read_at: SemanticTimeMicros::from_micros(0),
         ranged: Some(low),
     };
     assert!(facts.matches_level(Some(149)));

@@ -1,6 +1,7 @@
 //! M51 source reset before a new fight: Crystal201189f
 //! data-global/lib/quests/svargrond_arena.lua:207-246.
 use super::*;
+use crate::gameplay_transport::channel_journal::Corpses;
 use crate::map::overlay::TilePos;
 use crate::map::view::{EntrySource, compose_tile};
 use oteryn_gameplay_quests::quest::barbarian_arena::{Pit, PitLayout};
@@ -157,6 +158,12 @@ pub(super) async fn reset_items(
         }
         items
     };
+    // A corpse in the pit goes with what is in it. The lane is held, so the reset is tried again
+    // while loot from one is unsaved.
+    let corpse_write = owner.states.corpse_write(Corpses::Any);
+    if corpse_write.is_none() && !items.is_empty() {
+        return Some(durable::ArenaPitResetOutcome::GroundBusy);
+    }
     // A concurrent LOOK can cache the old Ground while retirement is in flight.
     // Invalidate again on completion or cancellation, including a lost acknowledgement.
     let cache = (!items.is_empty()).then_some(&owner.states.loop_ground);

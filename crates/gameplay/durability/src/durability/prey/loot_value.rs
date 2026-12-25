@@ -29,7 +29,7 @@ impl DurabilityRoot {
             .map_err(|_| Error::AuthorityRejected)?;
         let corpse = corpse.clone();
         let prices = prices.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
@@ -77,6 +77,17 @@ impl DurabilityRoot {
     }
 }
 
+/// As [`DurabilityRoot::read_prey_committed_loot_value`], for loot with its counts that the caller
+/// knows and that is not saved yet.
+pub fn loot_value<'a>(
+    items: impl IntoIterator<Item = (&'a str, u32)>,
+    prices: &BTreeMap<String, u64>,
+) -> Result<u64, DurabilityError> {
+    items.into_iter().try_fold(0, |total, (item, count)| {
+        add_value(total, item, count, prices)
+    })
+}
+
 fn add_value(
     total: u64,
     item: &str,
@@ -102,6 +113,8 @@ mod tests {
         assert_eq!(add_value(1217, "gold-coin", 43, &prices)?, 1260);
         assert_eq!(add_value(1260, "untradeable", 1, &prices)?, 1260);
         assert!(add_value(u64::MAX, "gold-coin", 1, &prices).is_err());
+        let loot = [("gem", 3), ("gold-coin", 43), ("untradeable", 1)];
+        assert_eq!(loot_value(loot, &prices)?, 1243);
         Ok(())
     }
 }

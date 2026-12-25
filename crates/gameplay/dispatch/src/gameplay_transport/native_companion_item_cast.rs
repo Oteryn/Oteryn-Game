@@ -17,6 +17,31 @@ pub(super) fn applicable(spell: &SpellDefinition) -> bool {
 pub(super) fn direct_applicable(spell: &SpellDefinition) -> bool {
     matches!(&spell.execution,Execution::NativeProfile(profile) if profile.spell()["execution"]["native_behavior"]["key"]=="acquire_summon" && matches!(profile.spell()["execution"]["native_behavior"]["parameters"]["source"].as_str(),Some("named_creature"|"target_creature")))
 }
+/// Names the closed step that refused a Summon or Convince; the client only learns the
+/// disposition. The cause is the step's own error, cut short and without a player identity.
+pub(super) fn note_refused(stage: &str, cause: &dyn std::fmt::Debug) {
+    let cause: String = format!("{cause:?}")
+        .chars()
+        .map(|c| match c {
+            '=' => '_',
+            c if c.is_whitespace() => '_',
+            c => c,
+        })
+        .take(120)
+        .collect();
+    crate::gameplay_transport::operator_event(&format!(
+        "event=companion_cast_refused stage={stage} cause={cause}"
+    ));
+}
+fn refused(
+    stage: &'static str,
+    disposition: SpellCastDisposition,
+) -> impl FnOnce(&dyn std::fmt::Debug) -> SpellCastDisposition {
+    move |cause| {
+        note_refused(stage, cause);
+        disposition
+    }
+}
 #[derive(Debug)]
 pub(super) struct PreparedDirectCompanionState {
     pub(super) reservation: crate::spell::companion_lifecycle::DirectCompanionReservation,
@@ -141,7 +166,7 @@ pub(super) async fn prepare_direct(
             before.owned_harmony_multiplier(spell)?,
             now.get(),
         )
-        .map_err(|_| SpellCastDisposition::NotAvailable)?;
+        .map_err(|error| refused("caster", SpellCastDisposition::NotAvailable)(&error))?;
     let position = runtime
         .read_actor_position(b.actor)
         .map_err(|_| SpellCastDisposition::Rejected)?;
@@ -376,7 +401,9 @@ pub(super) async fn prepare_direct(
     )
     .map_err(|error| match error {
         DirectAcquisitionError::InsufficientMana(_) => SpellCastDisposition::NotEnoughMana,
-        DirectAcquisitionError::Other(_) => SpellCastDisposition::TargetIllegal,
+        DirectAcquisitionError::Other(error) => {
+            refused("reserve", SpellCastDisposition::TargetIllegal)(&error)
+        }
     })?;
     if reservation.consume_rune_charge() == named {
         return reject();
@@ -390,7 +417,9 @@ pub(super) async fn prepare_direct(
     {
         return Err(SpellCastDisposition::TargetIllegal);
     }
-    let paid = paid.pay_direct_acquisition(spell, &reservation)?;
+    let paid = paid
+        .pay_direct_acquisition(spell, &reservation)
+        .map_err(|disposition| refused("pay", disposition)(&disposition))?;
     let training = before
         .prepare_direct_acquisition_training(
             &paid.next,
@@ -402,7 +431,7 @@ pub(super) async fn prepare_direct(
             now.get(),
             &reservation,
         )
-        .map_err(|_| SpellCastDisposition::Rejected)?;
+        .map_err(|error| refused("training", SpellCastDisposition::Rejected)(&error))?;
     let mut effects = Vec::new();
     if let Some(assignment) = reservation.assignment() {
         effects.push(OwnerCombatEffect {
@@ -479,11 +508,12 @@ pub(super) async fn prepare_direct(
         .as_mut()
         .ok_or(SpellCastDisposition::Rejected)?
         .prepare_source_definition(runtime, content, intent.spell, spell, &mut batch, cues)
-        .map_err(|_| SpellCastDisposition::Rejected)?;
-    stage_player_batch(runtime, states, &batch, Some(paid.next.clone()))?;
+        .map_err(|error| refused("presentation", SpellCastDisposition::Rejected)(&error))?;
+    stage_player_batch(runtime, states, &batch, Some(paid.next.clone()))
+        .map_err(|disposition| refused("player_batch", disposition)(&disposition))?;
     runtime
         .stage_spell_batch(&batch)
-        .map_err(|_| SpellCastDisposition::Rejected)?;
+        .map_err(|error| refused("spell_batch", SpellCastDisposition::Rejected)(&error))?;
     Ok(PreparedNativeCombatCast {
         shield_slam_debuff: None,
         outgoing_charms: None,

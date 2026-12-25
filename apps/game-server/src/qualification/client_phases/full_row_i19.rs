@@ -4,7 +4,7 @@ use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::actor_spell::ActorVitals;
 use oteryn_protocol_oteryn::item_view::{CharacterInventory, ItemHandle};
 use oteryn_protocol_oteryn::world_object::{
-    MapUseTarget, UseDisposition, UseIntent, UseTarget, decode_use_result, encode_item_use_intent,
+    MapUseTarget, UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
 };
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
@@ -178,7 +178,7 @@ async fn use_recipe(
     .map_err(|error| format!("recipe USE encode: {error:?}"))?;
     client.take_events();
     let reply = client.session_mut().world_context_use(&payload).await?;
-    let disposition = decode_use_result(&reply.payload)
+    let disposition = crate::qualification::decode_use_reply(&reply.payload)
         .map_err(|error| format!("recipe USE decode: {error:?}"))?;
     if reply.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
         return Err(format!(

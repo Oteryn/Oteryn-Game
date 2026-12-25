@@ -31,7 +31,7 @@ use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 
 #[path = "full_row_p01_charm_fixture.rs"]
-mod charm_fixture;
+pub(super) mod charm_fixture;
 
 const DEADLINE: Duration = Duration::from_secs(1_800);
 

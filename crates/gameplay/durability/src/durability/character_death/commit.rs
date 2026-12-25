@@ -37,7 +37,8 @@ impl DurabilityRoot {
         let durability = self.clone();
 
         let mut owners = (formula, premium);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut owners, move |holder, deadline, owners| {
                 Box::pin(async move {
                     let (formula, premium) = owners;
@@ -253,6 +254,11 @@ impl DurabilityRoot {
                         |build| build_command_binding(&binding, build),
                     );
 
+                    // Memory must not count further kills from the value that changes here.
+                    crate::durability::experience_gate::direct_write(
+                        Some(&node),
+                        fence.character_id.as_bytes(),
+                    )?;
                     let root_update = sqlx::query(
                         "UPDATE game_character_roots SET character_revision = $2::text::numeric(20,0) \
                           WHERE character_id = encode($1,'hex')::uuid \

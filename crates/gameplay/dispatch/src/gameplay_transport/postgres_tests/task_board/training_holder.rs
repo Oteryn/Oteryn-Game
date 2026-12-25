@@ -124,8 +124,7 @@ pub(super) async fn exercise(
         owner.attack_target(actor, session, 1, Some(rat)).await,
         AttackIntentDisposition::Ok
     );
-    // A swing accepts its weapon read for one attack interval (2 s), and no read runs while
-    // the holder is out: date the read at the first swing below.
+    // No read runs while the holder is out: the swings below use the weapon read here.
     owner
         .refresh_attack_weapon_at(actor, session, now.checked_add(3_000_000).map_err(debug)?)
         .await;

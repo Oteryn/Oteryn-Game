@@ -133,7 +133,7 @@ impl NpcWalkState {
             .read(self.actor)
             .map_err(|_| WalkError::NotCurrentNpc)?;
         let perceived = runtime
-            .visible_entities()
+            .visible_players_and_npcs()
             .players
             .iter()
             .any(|player| sees(player.position, expected.position()));

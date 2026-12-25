@@ -207,6 +207,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !checkpoints_ready {
             return refuse();
         }
+        // Before the clock: it writes the items that are saved here. An exit has no list.
+        let Some(leaving) = self
+            .leave_list([fence], super::item_use::from_memory::SAVED_BEFORE_COMMAND)
+            .await
+        else {
+            return refusal(Refusal::Busy);
+        };
         let tracked_equipment = self
             .states
             .timed_items
@@ -552,6 +559,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // Until custody publication has the successor session, keep the
                 // reservation recoverable if the authority cannot finish the handoff.
                 super::record_unresolved();
+                leaving.released();
                 (ack, payload)
             }
             result => {

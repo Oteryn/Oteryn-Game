@@ -64,6 +64,18 @@ pub(super) async fn exercise(
             .actor_vitals()
             .and_then(|vitals| vitals.death_occurrence_id)
             .ok_or("lethal occurrence")?;
+        // The delta leaves before the settlement; the respawn follows the committed receipt.
+        super::wait_for_client_state(
+            &mut client,
+            tokio::time::Instant::now() + super::DEATH_OBSERVATION,
+            "respawn",
+            |client| {
+                client
+                    .actor_vitals()
+                    .is_some_and(|vitals| vitals.health > 0)
+            },
+        )
+        .await?;
         let accepted = raw_feature::send(&mut client, &query).await?;
         assert_eq!(accepted.status, CommandStatus::Accepted);
         let (reply, _) = oteryn_client_ui::death_outcome::decode(&accepted.payload, false)

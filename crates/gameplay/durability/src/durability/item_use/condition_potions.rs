@@ -270,7 +270,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| ItemUseError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             use crate::durability::character_equipment::{assert_current_equipment_in_transaction, EquipmentError};
             let command = crate::foundation::CommandRef::new(fence.game_session_id,
@@ -325,7 +325,7 @@ impl DurabilityRoot {
                 Err(error) => return Ok(Err(error)),
             }
             if !write_new {
-                tx.commit(deadline).await?;
+                tx.commit_read(deadline).await?;
                 return Ok(Ok(None));
             }
             let tuple = tx.tuple();

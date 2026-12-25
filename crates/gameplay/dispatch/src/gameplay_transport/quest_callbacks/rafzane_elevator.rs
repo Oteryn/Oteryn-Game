@@ -2,6 +2,11 @@
 use super::*;
 use crate::gameplay_transport::lock_runtime_and_spell_states;
 
+/// The winches of the elevator.
+pub(super) fn is_winch(position: TilePos) -> bool {
+    position.x == 33052 && position.y == 32099 && [-6, -7].contains(&position.floor)
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn use_rafzane_elevator(
         &self,
@@ -18,10 +23,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let resolved =
             super::super::world_map::resolve_map_target(&source, target, |_| None::<()>).ok()?;
-        if resolved.pos.x != 33052
-            || resolved.pos.y != 32099
-            || ![-6, -7].contains(&resolved.pos.floor)
-        {
+        if !is_winch(resolved.pos) {
             return None;
         }
         let result = tokio::time::timeout(std::time::Duration::from_secs(10), async {

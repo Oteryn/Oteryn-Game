@@ -957,7 +957,7 @@ mod cooldown_cast_replay;
 mod cooldowns;
 
 #[path = "parameter_spell/find_fiend.rs"]
-mod find_fiend;
+pub(super) mod find_fiend;
 
 pub(super) const LATE_COOLDOWN_PUBLICATION_CASE: u8 = 251;
 pub(super) const PROTECTION_ZONE_CASE: u8 = 252;

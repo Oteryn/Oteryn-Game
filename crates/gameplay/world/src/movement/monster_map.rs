@@ -2,7 +2,9 @@
 mod monster_push;
 #[cfg(test)]
 mod movement_script_tests;
-pub use monster_push::{MonsterPushPreparation, MonsterPushStep};
+pub use monster_push::{
+    MonsterPushPreparation, MonsterPushStep, PlannedMonsterPush, apply_planned_monster_push,
+};
 mod prepared;
 mod source_close_spawn;
 mod source_ground_step;
@@ -28,6 +30,7 @@ use super::*;
 use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{NativeEntryMovementCells, QualifiedNativeEntryRoom};
+use crate::durability::monster_turn_facts::{MonsterTurnFacts, creature_field_keys};
 use crate::durability::spell_item_transaction::{
     SpellItemError, SpellItemScopeAuthority, creature_ground_scope_empty_in_transaction,
     read_creature_empty_tiles_in_transaction, read_creature_field_positions_in_transaction,
@@ -372,9 +375,30 @@ impl speed::GroundSpeedSource for MonsterMap {
 /// Ground rows the field pass may visit in its one read of the whole scope.
 const FIELD_SCOPE_ROWS: i64 = 4096;
 
+/// Where the current rows come from: a fenced transaction of this pass, or the
+/// Channel's copy in memory. The copy never awaits the database.
+enum MapSource<'a, 'db> {
+    Transaction {
+        tx: &'a mut sqlx::Transaction<'db, sqlx::Postgres>,
+        authority: &'a SpellItemScopeAuthority,
+    },
+    Memory(&'a MonsterTurnFacts),
+}
+
+impl MapSource<'_, '_> {
+    fn covers(&self, runtime: &ChannelRuntimeV1) -> bool {
+        match self {
+            Self::Transaction { authority, .. } => {
+                authority.runtime_scope() == runtime.binding().runtime_scope()
+                    && authority.generation() == runtime.binding().scope_generation().get()
+            }
+            Self::Memory(facts) => facts.matches(runtime),
+        }
+    }
+}
+
 pub struct CurrentMonsterMap<'a, 'db> {
-    tx: &'a mut sqlx::Transaction<'db, sqlx::Postgres>,
-    authority: &'a SpellItemScopeAuthority,
+    source: MapSource<'a, 'db>,
     room: &'a QualifiedNativeEntryRoom,
     objects: &'a LocalObjectRuntime,
     content: &'a NativeGameplayState,
@@ -386,6 +410,7 @@ pub struct CurrentMonsterMap<'a, 'db> {
     #[cfg(any(test, feature = "test-support"))]
     field_read_counts: [std::sync::atomic::AtomicUsize; 3],
     ground_push_written: bool,
+    planned_push: Option<Box<PlannedMonsterPush>>,
     monster_push_holder:
         Option<&'a crate::durability::runtime_scope_assignment::NodeIncarnationProof>,
 }
@@ -416,10 +441,37 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
         objects: &'a LocalObjectRuntime,
         content: &'a NativeGameplayState,
     ) -> Self {
+        Self::with_source(
+            MapSource::Transaction { tx, authority },
+            runtime,
+            room,
+            objects,
+            content,
+        )
+    }
+
+    /// The same map over the Channel's facts in memory: no connection, no
+    /// transaction. A fact outside the copy is refused and read before the next turn.
+    pub fn from_facts(
+        facts: &'a MonsterTurnFacts,
+        runtime: &ChannelRuntimeV1,
+        room: &'a QualifiedNativeEntryRoom,
+        objects: &'a LocalObjectRuntime,
+        content: &'a NativeGameplayState,
+    ) -> Self {
+        Self::with_source(MapSource::Memory(facts), runtime, room, objects, content)
+    }
+
+    fn with_source(
+        source: MapSource<'a, 'db>,
+        runtime: &ChannelRuntimeV1,
+        room: &'a QualifiedNativeEntryRoom,
+        objects: &'a LocalObjectRuntime,
+        content: &'a NativeGameplayState,
+    ) -> Self {
         let binding = runtime.binding();
         Self {
-            tx,
-            authority,
+            source,
             room,
             objects,
             content,
@@ -430,6 +482,7 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
             #[cfg(any(test, feature = "test-support"))]
             field_read_counts: Default::default(),
             ground_push_written: false,
+            planned_push: None,
             monster_push_holder: None,
             view: MonsterMap {
                 cells: room.movement_cells().clone(),
@@ -457,12 +510,18 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
         let observed = if let Some(observed) = self.source_observed_seconds {
             observed
         } else {
-            let observed: i64 =
-                sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
-                    .fetch_one(&mut **self.tx)
+            match &mut self.source {
+                MapSource::Memory(facts) => facts.observed_seconds(),
+                MapSource::Transaction { tx, .. } => {
+                    let observed: i64 = sqlx::query_scalar(
+                        "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint",
+                    )
+                    .fetch_one(&mut ***tx)
                     .await
                     .ok()?;
-            u64::try_from(observed).ok()?
+                    u64::try_from(observed).ok()?
+                }
+            }
         };
         if !self.validate_transaction(runtime).await {
             return None;
@@ -473,16 +532,18 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
     /// Recheck the actual transaction after awaited reads, before a synchronous consumer.
     /// An aborted/lost transaction invalidates even its formerly known empty tiles.
     pub async fn validate_transaction(&mut self, runtime: &ChannelRuntimeV1) -> bool {
-        let binding = runtime.binding();
         let valid = self.view.matches(runtime)
-            && self.authority.runtime_scope() == binding.runtime_scope()
-            && self.authority.generation() == binding.scope_generation().get()
-            && crate::durability::spell_item_transaction::check_scope_transaction(
-                self.tx,
-                self.authority,
-            )
-            .await
-            .is_ok();
+            && self.source.covers(runtime)
+            && match &mut self.source {
+                MapSource::Memory(_) => true,
+                MapSource::Transaction { tx, authority } => {
+                    crate::durability::spell_item_transaction::check_scope_transaction(
+                        tx, authority,
+                    )
+                    .await
+                    .is_ok()
+                }
+            };
         if !valid {
             self.view.valid = false;
             self.view.tiles.clear();
@@ -494,14 +555,43 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
     }
     /// Borrow this same scope transaction for a sibling current DATA reader.
     /// Revalidate the map after awaited reads, before synchronous consumers.
+    /// `None` for a map over the facts in memory; see [`Self::facts`].
     pub fn scope_transaction(
         &mut self,
-    ) -> (
+    ) -> Option<(
         &mut sqlx::Transaction<'db, sqlx::Postgres>,
         &SpellItemScopeAuthority,
-    ) {
-        self.ground_scope_empty = None;
-        (self.tx, self.authority)
+    )> {
+        match &mut self.source {
+            MapSource::Transaction { tx, authority } => {
+                self.ground_scope_empty = None;
+                Some((&mut **tx, &**authority))
+            }
+            MapSource::Memory(_) => None,
+        }
+    }
+    /// The Channel's facts in memory, when this map reads them.
+    pub fn facts(&self) -> Option<&'a MonsterTurnFacts> {
+        match &self.source {
+            MapSource::Memory(facts) => Some(facts),
+            MapSource::Transaction { .. } => None,
+        }
+    }
+    /// The transaction, for a rule the facts in memory do not cover. Without one
+    /// the next turn of this Channel runs on the database.
+    fn database(
+        &mut self,
+    ) -> Option<(
+        &mut sqlx::Transaction<'db, sqlx::Postgres>,
+        &SpellItemScopeAuthority,
+    )> {
+        match &mut self.source {
+            MapSource::Transaction { tx, authority } => Some((&mut **tx, &**authority)),
+            MapSource::Memory(facts) => {
+                facts.require_database();
+                None
+            }
+        }
     }
     /// Read current Quest DATA once for a bounded callback batch, retaining this
     /// exact Map/Item transaction and the canonical admission-journal actor proof.
@@ -517,13 +607,13 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
         if !self.validate_transaction(runtime).await {
             return None;
         }
+        if let Some(facts) = self.facts() {
+            return facts.soul_war_taints(actors);
+        }
+        let (tx, authority) = self.database()?;
         let facts =
             crate::durability::quest_state::soul_war::read_current_soul_war_taints_in_transaction(
-                self.tx,
-                root,
-                self.authority,
-                runtime,
-                actors,
+                tx, root, authority, runtime, actors,
             )
             .await
             .ok()?;
@@ -542,11 +632,12 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
         if !self.validate_transaction(runtime).await {
             return None;
         }
+        let (tx, authority) = self.database()?;
         let facts =
             crate::durability::quest_state::rotten_blood::read_current_rotten_blood_taints_in_transaction(
-                self.tx,
+                tx,
                 root,
-                self.authority,
+                authority,
                 runtime,
                 actors,
             )
@@ -569,8 +660,9 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
         if !self.validate_transaction(runtime).await {
             return None;
         }
+        let (tx, authority) = self.database()?;
         let facts=crate::durability::quest_state::rotten_area::read_current_rotten_area_players_in_transaction(
-            self.tx,root,self.authority,runtime,actors).await.ok()?;
+            tx,root,authority,runtime,actors).await.ok()?;
         self.validate_transaction(runtime).await.then_some(facts)
     }
     /// The same existing scope read supplies the immutable Bakragore handoff
@@ -587,10 +679,9 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
         {
             return Some(None);
         }
+        let (tx, authority) = self.database()?;
         let facts = crate::durability::quest_state::rotten_flame::read_prepared_bak_in_transaction(
-            self.tx,
-            self.authority,
-            runtime,
+            tx, authority, runtime,
         )
         .await
         .ok()?;
@@ -609,8 +700,7 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
         #[cfg(any(test, feature = "test-support"))]
         self.field_read_counts[2].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if !self.view.matches(runtime)
-            || self.authority.runtime_scope() != runtime.binding().runtime_scope()
-            || self.authority.generation() != runtime.binding().scope_generation().get()
+            || !self.source.covers(runtime)
             || self.content.source_digest() != runtime.content_pin().server_artifact_digest()
         {
             return None;
@@ -658,7 +748,12 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
         if let Some(empty) = self.ground_scope_empty {
             return Ok(empty);
         }
-        let empty = creature_ground_scope_empty_in_transaction(self.tx, self.authority).await?;
+        let empty = match &mut self.source {
+            MapSource::Memory(facts) => facts.ground_empty(),
+            MapSource::Transaction { tx, authority } => {
+                creature_ground_scope_empty_in_transaction(tx, authority).await?
+            }
+        };
         self.ground_scope_empty = Some(empty);
         Ok(empty)
     }
@@ -674,8 +769,7 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
             return Ok(Vec::new());
         }
         if !self.view.matches(runtime)
-            || self.authority.runtime_scope() != runtime.binding().runtime_scope()
-            || self.authority.generation() != runtime.binding().scope_generation().get()
+            || !self.source.covers(runtime)
             || self.content.source_digest() != runtime.content_pin().server_artifact_digest()
         {
             return Err(SpellItemError::Rejected("current Monster Map authority"));
@@ -684,19 +778,6 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
             .map_err(|_| SpellItemError::Rejected("current Monster Map field scope"))?;
         // An empty scope has no field cell to look up.
         let scope_empty = self.ground_scope_empty().await?;
-        // Both keys can enter the canonical item-policy lookup. A broad key match
-        // leaves revision, provenance, and top-of-stack choice with the tile reader.
-        let field_keys = self
-            .content
-            .item_profiles()
-            .filter(|record| record.attributes.field_condition.is_some())
-            .flat_map(|record| {
-                [
-                    record.authoring.item.key.as_str(),
-                    record.production_definition.production_key.as_str(),
-                ]
-            })
-            .collect::<Vec<_>>();
         let address = |at: MovementLocalPosition| {
             let mut address = [0; 10];
             address[..4].copy_from_slice(&at.x.to_be_bytes());
@@ -704,6 +785,18 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
             address[8..].copy_from_slice(&at.floor.to_be_bytes());
             address
         };
+        let (tx, authority) = match &mut self.source {
+            MapSource::Transaction { tx, authority } => (tx, authority),
+            MapSource::Memory(facts) => {
+                return Ok(creatures
+                    .iter()
+                    .map(|creature| {
+                        creature.periodic || facts.field_at(&address(creature.position))
+                    })
+                    .collect());
+            }
+        };
+        let field_keys = creature_field_keys(self.content);
         // A World's ground holds far fewer items than the World has creatures, so ask
         // once where its fields are. Asking for every creature's cell takes over a
         // hundred reads while this pass keeps the holder from every player.
@@ -711,8 +804,8 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
             BTreeSet::new()
         } else {
             match read_creature_field_scope_positions_in_transaction(
-                self.tx,
-                self.authority,
+                tx,
+                authority,
                 &field_keys,
                 FIELD_SCOPE_ROWS,
             )
@@ -731,8 +824,8 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
                     for batch in requested.chunks(256) {
                         positions.extend(
                             read_creature_field_positions_in_transaction(
-                                self.tx,
-                                self.authority,
+                                tx,
+                                authority,
                                 batch,
                                 &field_keys,
                             )
@@ -765,8 +858,7 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
         #[cfg(any(test, feature = "test-support"))]
         self.field_read_counts[0].fetch_add(positions.len(), std::sync::atomic::Ordering::Relaxed);
         if !self.view.matches(runtime)
-            || self.authority.runtime_scope() != runtime.binding().runtime_scope()
-            || self.authority.generation() != runtime.binding().scope_generation().get()
+            || !self.source.covers(runtime)
             || self.content.source_digest() != runtime.content_pin().server_artifact_digest()
         {
             return Err(SpellItemError::Rejected("current Monster Map authority"));
@@ -774,6 +866,10 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
         if positions.is_empty() || self.ground_scope_empty().await? {
             return Ok(());
         }
+        let MapSource::Transaction { tx, authority } = &mut self.source else {
+            // Memory already names every occupied tile.
+            return Ok(());
+        };
         let pending = positions
             .iter()
             .filter_map(|at| {
@@ -793,9 +889,8 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
             .into_iter()
             .collect::<Vec<_>>();
         for batch in pending.chunks(256) {
-            self.empty_tiles.extend(
-                read_creature_empty_tiles_in_transaction(self.tx, self.authority, batch).await?,
-            );
+            self.empty_tiles
+                .extend(read_creature_empty_tiles_in_transaction(tx, authority, batch).await?);
         }
         Ok(())
     }
@@ -810,8 +905,7 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
         #[cfg(any(test, feature = "test-support"))]
         self.field_read_counts[1].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if !self.view.matches(runtime)
-            || self.authority.runtime_scope() != runtime.binding().runtime_scope()
-            || self.authority.generation() != runtime.binding().scope_generation().get()
+            || !self.source.covers(runtime)
             || self.content.source_digest() != runtime.content_pin().server_artifact_digest()
         {
             return Err(SpellItemError::Rejected("current Monster Map authority"));
@@ -821,6 +915,10 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
         )
         .map_err(SpellItemError::Rejected)?;
         let scope_empty = self.ground_scope_empty().await?;
+        let (tx, authority) = match &mut self.source {
+            MapSource::Transaction { tx, authority } => (tx, authority),
+            MapSource::Memory(facts) => return facts.tile_items(at, target),
+        };
         let chunk = (at.x.div_euclid(16), at.y.div_euclid(16), at.floor);
         if !scope_empty
             && !self.empty_tiles.contains(&target.spatial_position)
@@ -836,20 +934,18 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
                     positions.push(position);
                 }
             }
-            self.empty_tiles.extend(
-                read_creature_empty_tiles_in_transaction(self.tx, self.authority, &positions)
-                    .await?,
-            );
+            self.empty_tiles
+                .extend(read_creature_empty_tiles_in_transaction(tx, authority, &positions).await?);
             self.read_chunks.insert(chunk);
         }
         if scope_empty || self.empty_tiles.contains(&target.spatial_position) {
             return Ok(crate::durability::spell_items_abi::DurableTileItems {
                 items: Vec::new(),
-                ownership_generation: self.authority.generation(),
+                ownership_generation: authority.generation(),
                 target,
             });
         }
-        read_creature_scope_tile_in_transaction(self.tx, self.authority, &target).await
+        read_creature_scope_tile_in_transaction(tx, authority, &target).await
     }
     /// Tile existence is independent of queryAdd and current creature/item
     /// blockers. An absent tile is proved only inside the sealed capture.
@@ -1086,20 +1182,31 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
             self.room, runtime, at,
         )
         .ok()?;
-        let items = read_creature_scope_tile_in_transaction(self.tx, self.authority, &target)
-            .await
-            .ok()?;
-        let facts = crate::native_world_read::qualified_creature_source_tile_in_transaction(
-            self.tx,
-            self.authority,
-            self.room,
-            runtime,
-            self.objects,
-            at,
-        )
-        .await
-        .ok()?;
-        let tile = facts.qualified_tile();
+        let items;
+        let fact;
+        let tile = match &mut self.source {
+            MapSource::Memory(facts) => {
+                items = facts.tile_items(at, target).ok()?;
+                // A bundle tile carries its complete source stack; no receipt is needed.
+                crate::native_world_read::tile::<std::convert::Infallible>(self.room, at).ok()??
+            }
+            MapSource::Transaction { tx, authority } => {
+                items = read_creature_scope_tile_in_transaction(tx, authority, &target)
+                    .await
+                    .ok()?;
+                fact = crate::native_world_read::qualified_creature_source_tile_in_transaction(
+                    tx,
+                    authority,
+                    self.room,
+                    runtime,
+                    self.objects,
+                    at,
+                )
+                .await
+                .ok()?;
+                std::borrow::Cow::Borrowed(fact.qualified_tile())
+            }
+        };
         let static_present = tile
             .ground_source_id()
             .iter()
@@ -1207,9 +1314,13 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
                 tile
             }
             _ => {
+                // Memory serves bundle maps only, whose tiles are all known or absent.
+                let MapSource::Transaction { tx, authority } = &mut self.source else {
+                    return Err(SpellItemError::Rejected("current source tile unavailable"));
+                };
                 fact = crate::native_world_read::qualified_creature_source_tile_in_transaction(
-                    self.tx,
-                    self.authority,
+                    tx,
+                    authority,
                     self.room,
                     runtime,
                     self.objects,

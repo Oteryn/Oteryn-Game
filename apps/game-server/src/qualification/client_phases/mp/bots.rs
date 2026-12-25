@@ -698,10 +698,23 @@ pub(super) async fn party(
         None => party_client::PartyCommand::query(),
     };
     let stage = format!("party-command-{}", command.kind);
-    let result = party_client::send_with_receipt(bot.client()?.session_mut(), &command)
-        .await
-        .map_err(Into::into);
-    let (command_id, reply) = bot.contextualize(&stage, result)?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let (command_id, reply) = loop {
+        let result = party_client::send_with_receipt(bot.client()?.session_mut(), &command)
+            .await
+            .map_err(Into::into);
+        let answer = bot.contextualize(&stage, result)?;
+        // A typed Busy refusal changed nothing, so the same command is sent again.
+        if answer.1.status != CommandStatus::Rejected
+            || answer.1.operation != oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+            || tokio::time::Instant::now() >= deadline
+        {
+            break answer;
+        }
+        bot.client()?
+            .service_liveness(Duration::from_millis(250))
+            .await?;
+    };
     if reply.status != CommandStatus::Accepted {
         let operation = match intent {
             Some(party::PartyIntent::Invite(_)) => "Invite",

@@ -16,8 +16,7 @@ use std::sync::Arc;
 
 pub struct SwingInputsRead {
     pub worn: MovementEquipmentSnapshot,
-    /// As [`DurabilityRoot::read_quiver_ammunition`] orders them.
-    pub quiver: Vec<EquippedItem>,
+    pub quiver: QuiverEntries,
     /// Absent when the stored board cannot be decoded.
     pub talisman: Option<TalismanRead>,
     /// Absent when no definitions were given or the stored history cannot be decoded.
@@ -30,7 +29,7 @@ pub struct TalismanRead {
     pub stamp: Option<String>,
 }
 
-fn stored(error: EquipmentError) -> DurabilityError {
+pub(super) fn stored(error: EquipmentError) -> DurabilityError {
     match error {
         EquipmentError::Durability(error) => error,
         EquipmentError::Database(error) => error.into(),
@@ -39,7 +38,7 @@ fn stored(error: EquipmentError) -> DurabilityError {
 }
 
 /// An optional part that cannot be decoded is absent and leaves the rest of the read usable.
-fn optional<T>(
+pub(super) fn optional<T>(
     read: std::result::Result<T, DurabilityError>,
 ) -> std::result::Result<Option<T>, DurabilityError> {
     match read {
@@ -74,7 +73,8 @@ impl DurabilityRoot {
         let store = FreshAdmissionStore::from_root(self.clone());
         let node = node.clone();
         let mut context = content;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, content| {
                 Box::pin(async move {
                     let content = *content;
@@ -115,9 +115,14 @@ impl DurabilityRoot {
                     )
                     .await
                     .map_err(stored)?;
-                    let quiver =
-                        read_quiver_entries(&mut tx, world_id.as_bytes(), &equipment, content)
-                            .await?;
+                    let quiver = read_quiver_entries(
+                        &mut tx,
+                        world_id.as_bytes(),
+                        &equipment,
+                        content,
+                        true,
+                    )
+                    .await?;
                     let worn = MovementEquipmentSnapshot::read(&mut tx, fence, equipment).await?;
                     // The Character root is locked: no board or proficiency writer runs now.
                     let stamp = read_talisman_stamp(&mut tx, fence.character_id).await?;

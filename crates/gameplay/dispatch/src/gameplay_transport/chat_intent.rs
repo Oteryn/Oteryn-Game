@@ -41,6 +41,7 @@ use crate::chat::{
 };
 use crate::domain::character_name::CharacterName;
 use crate::domain::premium::PremiumGate;
+use crate::durability::character_authority::CharacterAuthorityError;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use oteryn_protocol_oteryn::chat::ChatRoomSet;
 
@@ -663,7 +664,7 @@ impl ChatRuntime {
                         floor: state.position.floor,
                     })
             });
-        let visible = runtime.visible_entities();
+        let visible = runtime.visible_players_and_npcs();
         let placed = if let Some((observer, _)) = &house {
             runtime
                 .house_hireling_entities(*observer, session)
@@ -1014,7 +1015,7 @@ fn chat_with_quest_greetings<R: std::ops::Deref<Target = ChannelRuntimeV1>>(
     let Some(mode) = speech_mode(*mode) else {
         return result(ChatDisposition::Rejected);
     };
-    let visible = runtime.visible_entities();
+    let visible = runtime.visible_players_and_npcs();
     let Some(speaker) = visible.players.iter().find(|entry| entry.actor == actor) else {
         return result(ChatDisposition::Rejected);
     };
@@ -1141,7 +1142,7 @@ fn npc_answer<R: std::ops::Deref<Target = ChannelRuntimeV1>>(
     iriana: Option<&mut Option<IrianaGreeting>>,
     jimmy_greeting: impl FnOnce(&mut R) -> Option<Result<&'static str, NpcIntentDisposition>>,
 ) {
-    let visible = runtime.visible_entities();
+    let visible = runtime.visible_players_and_npcs();
     let mut spots = Vec::new();
     for npc in &visible.npcs {
         let (Some(entry), Ok(floor), Some(generation)) = (
@@ -1437,7 +1438,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         super::connection::AdmissionRefusal,
     > {
         use super::connection::AdmissionRefusal;
-        use crate::durability::character_authority::CharacterAuthorityError;
 
         retry
             .retry_unavailable(async || {
@@ -1739,19 +1739,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let Ok(name) = CharacterName::parse(name) else {
                     return result(ChatDisposition::NotOnline);
                 };
-                match self
-                    .root
-                    .read_chat_recipient_with_visibility(
-                        self.character,
-                        *self.world_id.as_bytes(),
-                        &name,
-                        Some(session),
-                    )
-                    .await
-                {
-                    Ok(Some(recipient)) => (Some(recipient.character), recipient.visible_to_sender),
-                    Ok(None) => return result(ChatDisposition::NotOnline),
-                    Err(_) => return result(ChatDisposition::ChatUnavailable),
+                // A chat command is never parked, so a busy holder is waited for here.
+                let found = super::AdmissionRetryBudget::for_command(self.root)
+                    .retry_durability("chat_recipient", || async {
+                        match self
+                            .root
+                            .read_chat_recipient_with_visibility(
+                                self.character,
+                                *self.world_id.as_bytes(),
+                                &name,
+                                Some(session),
+                            )
+                            .await
+                        {
+                            Ok(found) => Ok(Ok(found)),
+                            Err(CharacterAuthorityError::Unavailable(error)) => Err(error),
+                            Err(_) => Ok(Err(())),
+                        }
+                    })
+                    .await;
+                match found {
+                    Ok(Ok(Some(recipient))) => {
+                        (Some(recipient.character), recipient.visible_to_sender)
+                    }
+                    Ok(Ok(None)) => return result(ChatDisposition::NotOnline),
+                    Ok(Err(())) | Err(_) => return result(ChatDisposition::ChatUnavailable),
                 }
             }
             (None, None) => return result(ChatDisposition::ChatUnavailable),

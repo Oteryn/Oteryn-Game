@@ -76,7 +76,8 @@ impl DurabilityRoot {
             oteryn_gameplay_items::concoctions::Concoction::WealthDuplex => "wealth_duplex",
             _ => return Ok(0),
         };
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -266,7 +267,7 @@ impl DurabilityRoot {
     ) -> Result<bool> {
         let recovery = authority.record_for(self).map_err(|_| ItemUseError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             let stored: Option<Vec<u8>> = sqlx::query_scalar(
@@ -309,32 +310,41 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemUseError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    let active: bool = sqlx::query_scalar(
-                        "WITH instant AS (SELECT public.game_daily_effect_now() AS at), \
-                         latest AS (SELECT e.character_id, e.started_at \
-                           FROM game_character_concoction_effects e, instant \
-                          WHERE e.character_id=encode($1,'hex')::uuid \
-                            AND e.concoction='wealth_duplex' AND e.started_at<=instant.at \
-                          ORDER BY e.started_at DESC LIMIT 1) \
-                         SELECT COALESCE((SELECT public.game_character_online_us(\
-                             latest.character_id, latest.started_at, instant.at) < $2 \
-                           FROM latest, instant), false)",
-                    )
-                    .bind(character_id.as_bytes().as_slice())
-                    .bind(WEALTH_DUPLEX_ONLINE_MICROS)
-                    .fetch_one(&mut *tx)
-                    .await?;
+                    let active = wealth_duplex_active_in(&mut tx, character_id).await?;
                     commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(active))
                 })
             })
             .await?
     }
+}
+
+/// As [`DurabilityRoot::wealth_duplex_active`], in a transaction of the caller.
+pub(in crate::durability) async fn wealth_duplex_active_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character_id: CharacterId,
+) -> std::result::Result<bool, DurabilityError> {
+    Ok(sqlx::query_scalar(
+        "WITH instant AS (SELECT public.game_daily_effect_now() AS at), \
+         latest AS (SELECT e.character_id, e.started_at \
+           FROM game_character_concoction_effects e, instant \
+          WHERE e.character_id=encode($1,'hex')::uuid \
+            AND e.concoction='wealth_duplex' AND e.started_at<=instant.at \
+          ORDER BY e.started_at DESC LIMIT 1) \
+         SELECT COALESCE((SELECT public.game_character_online_us(\
+             latest.character_id, latest.started_at, instant.at) < $2 \
+           FROM latest, instant), false)",
+    )
+    .bind(character_id.as_bytes().as_slice())
+    .bind(WEALTH_DUPLEX_ONLINE_MICROS)
+    .fetch_one(&mut **tx)
+    .await?)
 }
 
 /// One authoritative current effect; the Store and Daily Reward XP boosts are one line each.
@@ -360,7 +370,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| ItemUseError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             super::super::db::lock_admission_relations(&mut tx).await?;

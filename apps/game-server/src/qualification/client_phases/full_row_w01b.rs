@@ -137,6 +137,35 @@ fn visible_new_rat_at(
     })
 }
 
+/// The new Rat of this spawn point among entities that just entered the view. It starts chasing
+/// before the first frame reaches the player, so it may already stand up to two tiles from its
+/// authored tile; a Rat no farther from another authored point is that point's.
+fn entered_from(
+    entered: &[WorldSpatialEntity],
+    spawn: TilePos,
+    points: &[TilePos],
+    previous: &BTreeSet<EntityRef>,
+) -> Option<EntityRef> {
+    let gap = |a: TilePos, b: TilePos| {
+        (a.floor == b.floor).then(|| a.x.abs_diff(b.x).max(a.y.abs_diff(b.y)))
+    };
+    entered
+        .iter()
+        .filter(|entity| is_rat(entity) && !previous.contains(&entity.entity))
+        .find(|entity| {
+            tile(entity.position)
+                .ok()
+                .and_then(|at| Some((at, gap(at, spawn)?)))
+                .is_some_and(|(at, home)| {
+                    home <= 2
+                        && !points.iter().any(|&other| {
+                            other != spawn && gap(at, other).is_some_and(|d| d <= home)
+                        })
+                })
+        })
+        .map(|entity| entity.entity)
+}
+
 async fn pump(client: &mut DevClientSession) -> TestResult<Vec<oteryn_dev_client::SessionEvent>> {
     client.service_liveness(Duration::from_millis(100)).await?;
     Ok(client.take_events())
@@ -169,6 +198,13 @@ fn rest_route(client: &DevClientSession, world: &BundleWorld) -> TestResult<Vec<
     .ok_or_else(|| "no legitimate route to a protection zone that admits logout".into())
 }
 
+/// The server warns this long before a replacement appears (`SPAWN_WARNING_MICROS`).
+const SPAWN_WARNING_MS: u64 = 4_200;
+
+/// One occupancy retry of the server, its warning and the pulse that runs it.
+const OCCUPIED_RETRY_MS: u64 =
+    crate::map::boot::BUNDLE_OCCUPANCY_RETRY_MS + SPAWN_WARNING_MS + 5_000;
+
 fn spawn_visible(observer: TilePos, spawn: TilePos) -> bool {
     let position = |at: TilePos| {
         VisibilityPosition::new(i32::from(at.x), i32::from(at.y), -i16::from(at.floor)).ok()
@@ -181,9 +217,9 @@ fn spawn_visible(observer: TilePos, spawn: TilePos) -> bool {
 async fn logout(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
     let path = rest_route(client, world)?;
     walk_town_actions(client, world, &path).await?;
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("logout reply={reply:?}").into());
+    let (result, detail, _, _) = fixture_logout_retrying_busy(client).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("logout reply={detail}").into());
     }
     Ok(())
 }
@@ -437,8 +473,14 @@ async fn spawn_journey(
         .and_then(|entities| entities.get(&corpse_ref))
         .ok_or("the selected Rat's corpse disappeared before its position was read")?
         .position;
-    let committed =
-        tokio::time::timeout_at(deadline, corpse_position(clients, death.actor)).await??;
+    // The game shows a corpse at once and saves it behind the play.
+    let committed = loop {
+        let stored = tokio::time::timeout_at(deadline, corpse_position(clients, death.actor));
+        if let Some(stored) = stored.await?? {
+            break stored;
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     verify_corpse_position(observed, committed)?;
     progress.pass("kill-deltas", (target, corpse_ref, observed));
 
@@ -480,7 +522,10 @@ async fn spawn_journey(
     progress.pass("leave-interest", outside);
     // Keep answering liveness while the interval runs out; a bare sleep lets
     // the server drop the session as unresponsive.
-    let until = tokio::time::Instant::now() + Duration::from_millis(u64::from(respawn_ms) + 1_000);
+    // The spawn warning runs after the interval. Coming back during it draws a
+    // neighbour onto the spawn tile, and an occupied tile postpones the replacement.
+    let until = tokio::time::Instant::now()
+        + Duration::from_millis(u64::from(respawn_ms) + SPAWN_WARNING_MS + 1_000);
     verdict::Harness::global().bounded_wait(until, "bounded-observation");
     while tokio::time::Instant::now() < until {
         client.service_liveness(Duration::from_millis(500)).await?;
@@ -492,32 +537,34 @@ async fn spawn_journey(
     .ok_or("no legitimate return route to rat spawn")?;
     // The replacement starts chasing as soon as it sees the returning player, so
     // its authored tile is read from the delta that brings it into interest.
+    let points: Vec<_> = rat_points(spawns).map(|(at, _)| at).collect();
     let mut replacement = None;
     town_actions::walk_town_actions_observed(client, world, &back, None, |event| {
         if replacement.is_none()
             && let SessionEvent::WorldSpatialEntities(delta) = event
         {
-            replacement = rat_at(
-                delta
-                    .value
-                    .enter
-                    .iter()
-                    .filter(|entry| !previous_rats.contains(&entry.entity))
-                    .copied(),
-                spawn,
-            );
+            replacement = entered_from(&delta.value.enter, spawn, &points, &previous_rats);
         }
     })
     .await?;
     progress.begin("replacement-delta");
     if replacement.is_none() {
-        wait_until(
-            client,
-            tokio::time::Instant::now() + Duration::from_secs(10),
-            |client| visible_new_rat_at(client, spawn, &previous_rats).is_some(),
-        )
-        .await?;
-        replacement = visible_new_rat_at(client, spawn, &previous_rats);
+        // An occupied spawn tile postpones the Rat by one server retry and its warning.
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(OCCUPIED_RETRY_MS);
+        verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
+        while replacement.is_none() {
+            replacement = visible_new_rat_at(client, spawn, &previous_rats);
+            for event in pump(client).await? {
+                if replacement.is_none()
+                    && let SessionEvent::WorldSpatialEntities(delta) = event
+                {
+                    replacement = entered_from(&delta.value.enter, spawn, &points, &previous_rats);
+                }
+            }
+            if tokio::time::Instant::now() >= deadline {
+                break;
+            }
+        }
     }
     let replacement = replacement
         .filter(|entity| {
@@ -525,7 +572,7 @@ async fn spawn_journey(
                 .world_entities()
                 .is_some_and(|entities| entities.get(entity).is_some())
         })
-        .ok_or("replacement disappeared")?;
+        .ok_or("no replacement Rat entered from the spawn, or it left the view again")?;
     progress.pass("replacement-delta", replacement);
     Ok((stand, target, replacement))
 }
@@ -590,11 +637,11 @@ fn verify_corpse_position(observed: ActorPosition, committed: ActorPosition) -> 
 async fn corpse_position(
     clients: &SeamClients<'_>,
     actor: crate::foundation::ExactActorRef,
-) -> TestResult<ActorPosition> {
+) -> TestResult<Option<ActorPosition>> {
     use sqlx::Connection as _;
 
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let position: Vec<u8> = sqlx::query_scalar(
+    let position: Option<Vec<u8>> = sqlx::query_scalar(
         "SELECT g.spatial_position FROM game_item_mint_receipts m
          JOIN game_item_ground_locations g USING (item_instance_id)
          WHERE m.death_world_id=encode($1,'hex')::uuid AND m.death_channel_id=encode($2,'hex')::uuid
@@ -609,14 +656,17 @@ async fn corpse_position(
     .bind(i64::from(actor.actor_local_id()))
     .bind(actor.actor_local_generation().to_string())
     .bind(clients.characters[1].as_slice())
-    .fetch_one(&mut database)
+    .fetch_optional(&mut database)
     .await?;
+    let Some(position) = position else {
+        return Ok(None);
+    };
     let bytes: [u8; 10] = position.try_into().map_err(|_| "invalid corpse position")?;
-    Ok(ActorPosition {
+    Ok(Some(ActorPosition {
         x: i32::from_be_bytes(bytes[..4].try_into()?),
         y: i32::from_be_bytes(bytes[4..8].try_into()?),
         floor: i16::from_be_bytes(bytes[8..].try_into()?),
-    })
+    }))
 }
 
 #[cfg(test)]

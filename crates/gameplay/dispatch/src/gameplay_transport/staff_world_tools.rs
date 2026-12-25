@@ -114,6 +114,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return false;
         }
+        if self.closed_by_the_list(admitted).await {
+            return false;
+        }
         {
             let runtime = self.runtime.lock().await;
             if !runtime
@@ -122,6 +125,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .is_ok_and(|f| f.control_loss.is_none())
             {
                 return false;
+            }
+            // For an ordinary player without staff state the read of the whole Channel in this
+            // round has already answered. Everyone else is read here.
+            if admitted.item_fence.is_some_and(|fence| {
+                fence.game_session_id == admitted.game_session_id
+                    && fence.connection_generation.get()
+                        == admitted.continuity.connection_generation
+                    && self.states.owner_copies.ordinary(&fence)
+            }) && self.states.staff_world.group(actor) == 0
+                && runtime
+                    .actor_staff_visibility(actor)
+                    .is_ok_and(|(ghost, invisible, _)| !ghost && !invisible)
+            {
+                return true;
             }
         }
         // Enrichment gets one attempt within the existing DB budget. Missing

@@ -6,30 +6,64 @@ use crate::content::{
 };
 use crate::durability::creature_source_items::ScheduledCreatureSourceItems;
 use crate::durability::native_world_items::SpellGroundTarget;
+use crate::durability::{
+    DurabilityRoot, with_commit_transport_loss, with_single_stalled_commit_response,
+};
 use crate::foundation::{ChannelContentPin, MovementLocalPosition};
+use crate::gameplay_transport::{fixture_checkout, monster_profile_cycle::source_items};
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Cast {
+    /// The database turn writes the fields itself.
+    Database,
+    /// A memory turn queued the cast; another owner has the write connection.
+    HolderBusy,
+    /// The transport fails before COMMIT is sent: nothing was written.
+    CommitNotSent,
+    /// COMMIT succeeded and its answer never came.
+    CommitAnswerLost,
+}
 
 #[test]
 fn warlock_field_cast_commits_only_present_tiles_and_replays_postgres() -> TestResult {
+    run_case("warlock_field_footprint", Cast::Database)
+}
+
+#[test]
+fn a_field_cast_decided_in_memory_waits_for_a_busy_connection_postgres() -> TestResult {
+    run_case("warlock_field_busy", Cast::HolderBusy)
+}
+
+#[test]
+fn a_field_cast_decided_in_memory_is_kept_when_its_commit_was_not_sent_postgres() -> TestResult {
+    run_case("warlock_field_unsent", Cast::CommitNotSent)
+}
+
+#[test]
+fn a_field_cast_decided_in_memory_is_written_once_after_a_lost_answer_postgres() -> TestResult {
+    run_case("warlock_field_unknown", Cast::CommitAnswerLost)
+}
+
+fn run_case(name: &'static str, cast: Cast) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("warlock-field-footprint", || {
-        run(async |admin| {
-            let harness =
-                Harness::create_with_admission_seed(admin, "warlock_field_footprint", false, false)
-                    .await?;
-            let result = exercise(&harness).await;
+    super::kill_reward_e2e_fixtures::scenario_thread::run(name, move || {
+        run(async move |admin| {
+            let harness = Harness::create_with_admission_seed(admin, name, false, false).await?;
+            let result = exercise(&harness, cast).await;
             let cleanup = harness.cleanup().await;
             result?;
             cleanup?;
-            eprintln!("POSTGRES_CASE_COMPLETED warlock_field_footprint");
+            eprintln!("POSTGRES_CASE_COMPLETED {name}");
             Ok(())
         })
     })
 }
 
-async fn exercise(harness: &Harness) -> TestResult {
+async fn exercise(harness: &Harness, cast: Cast) -> TestResult {
     prepare_current_session(harness).await?;
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
@@ -109,7 +143,10 @@ async fn exercise(harness: &Harness) -> TestResult {
     );
     let deps = Dependencies::with_content_and_capacity(channel_pin, room, original.spells, 4)?;
     let owner = deps.owner(harness, &authority);
-    let permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
+    let permit = owner
+        .optional_spell_lane_permit()
+        .await
+        .ok_or("spell lane")?;
     let mut runtime = deps.runtime.lock().await;
     native
         .install_companion_policies(&mut runtime)
@@ -244,6 +281,93 @@ async fn exercise(harness: &Harness) -> TestResult {
         &proposal,
     )
     .map_err(debug)?;
+    let placed = async || -> TestResult<(i64, Vec<Vec<u8>>)> {
+        let receipts = sqlx::query_scalar(
+            "SELECT count(*) FROM game_spell_item_receipts
+             WHERE creature_placement=$1 AND spell_production_key=$2",
+        )
+        .bind(issuer.placement_identity().as_slice())
+        .bind(&entry.ability.key)
+        .fetch_one(&harness.pool)
+        .await?;
+        let fields = sqlx::query_scalar(
+            "SELECT g.spatial_position FROM game_spell_item_receipts r
+             JOIN game_spell_item_lines l USING (transaction_id)
+             JOIN game_item_ground_locations g ON g.item_instance_id=l.item_instance_id
+             WHERE r.creature_placement=$1 AND r.spell_production_key=$2
+               AND l.operation_kind=1 AND l.definition_production_key=$3
+             ORDER BY g.spatial_position LIMIT $4",
+        )
+        .bind(issuer.placement_identity().as_slice())
+        .bind(&entry.ability.key)
+        .bind(&item.key)
+        .bind(i64::try_from(offsets.len() + 1)?)
+        .fetch_all(&harness.pool)
+        .await?;
+        Ok((receipts, fields))
+    };
+    if cast != Cast::Database {
+        // The turn copies its cast, twice here: a repeat of one occurrence must not
+        // write again. Its guards end before the write.
+        let mut capture = || {
+            source_items::capture(
+                &mut runtime,
+                &deps.room,
+                native,
+                std::slice::from_ref(&proposal),
+            )
+        };
+        let (casts, repeated) = (capture(), capture());
+        assert_eq!((casts.len(), repeated.len()), (1, 1));
+        drop(runtime);
+        let queue = async |casts| {
+            let mut states = owner.states.spell_states.lock().await;
+            states.native_profile_pass.queue_source_casts(casts);
+        };
+        let waiting = async || {
+            let states = owner.states.spell_states.lock().await;
+            states.native_profile_pass.has_source_casts()
+        };
+        let flush = || owner.flush_source_casts(&permit, &deps.room, native);
+        // The game reopens the write connection outside a turn. The spell lane that this test
+        // keeps for its flushes forbids a wait to its own owner, so another owner waits.
+        let ready = || DurabilityRoot::with_holder_owner(owner.root.await_ready());
+        let nothing = (0, Vec::new());
+        let once = (1, expected);
+        queue(casts).await;
+        match cast {
+            Cast::CommitNotSent => {
+                let armed = std::sync::Arc::new(AtomicBool::new(true));
+                with_commit_transport_loss(std::sync::Arc::clone(&armed), flush()).await;
+                assert!(!armed.load(Ordering::Relaxed), "the cast reached COMMIT");
+                assert_eq!(placed().await?, nothing);
+                assert!(waiting().await, "an unknown cast stays queued");
+                ready().await?;
+            }
+            Cast::CommitAnswerLost => {
+                let ((), stalled) = with_single_stalled_commit_response(0, flush()).await;
+                assert!(stalled, "the cast reached COMMIT");
+                assert_eq!(placed().await?, once);
+                assert!(waiting().await, "an unknown cast stays queued");
+                ready().await?;
+            }
+            _ => {
+                let held = fixture_checkout(owner.root.checkout_semantic_pass())?;
+                flush().await;
+                assert_eq!(placed().await?, nothing);
+                assert!(waiting().await, "a refused cast stays queued");
+                held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            }
+        }
+        flush().await;
+        assert!(!waiting().await, "the cast is settled");
+        assert_eq!(placed().await?, once);
+        queue(repeated).await;
+        flush().await;
+        assert!(!waiting().await, "the repeat is settled");
+        assert_eq!(placed().await?, once);
+        return Ok(());
+    }
     let objects = deps.door.lock().await;
     for replay in [false, true] {
         let receipt = owner
@@ -264,21 +388,7 @@ async fn exercise(harness: &Harness) -> TestResult {
             .await
             .map_err(debug)?;
         assert_eq!(receipt.already_committed, replay);
-        let placed: Vec<Vec<u8>> = sqlx::query_scalar(
-            "SELECT g.spatial_position FROM game_spell_item_receipts r
-             JOIN game_spell_item_lines l USING (transaction_id)
-             JOIN game_item_ground_locations g ON g.item_instance_id=l.item_instance_id
-             WHERE r.creature_placement=$1 AND r.spell_production_key=$2
-               AND l.operation_kind=1 AND l.definition_production_key=$3
-             ORDER BY g.spatial_position LIMIT $4",
-        )
-        .bind(issuer.placement_identity().as_slice())
-        .bind(&entry.ability.key)
-        .bind(&item.key)
-        .bind(i64::try_from(offsets.len() + 1)?)
-        .fetch_all(&harness.pool)
-        .await?;
-        assert_eq!(placed, expected);
+        assert_eq!(placed().await?.1, expected);
     }
     Ok(())
 }

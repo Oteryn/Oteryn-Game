@@ -208,7 +208,8 @@ async fn scenario(
         if extra.is_some_and(|(key, _)| key == "c11_monk") {
             32
         } else {
-            5
+            // Three members and the three creatures of one master that the party list case holds.
+            6
         },
         pin.clone(),
     )

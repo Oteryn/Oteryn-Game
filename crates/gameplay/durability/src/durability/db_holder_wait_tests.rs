@@ -5,6 +5,7 @@ use super::*;
 const TRACE: [u8; 16] = [
     0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff,
 ];
+const RECOVERING: Blocker = Blocker::State("recovering_slot_taken");
 const TRACE_TEXT: &str = "00112233-4455-6677-8899-aabbccddeeff";
 
 #[track_caller]
@@ -21,9 +22,19 @@ fn a_long_wait_reports_its_attempts_and_the_owner_that_refused_it_most() {
     let (waiter, owner, other) = (site(), site(), site());
     let start = Instant::now();
     let mut waits = Vec::new();
-    note_wait_refused(&mut waits, waiter, Some(owner), start);
-    note_wait_refused(&mut waits, waiter, Some(other), start + Duration::from_millis(200));
-    note_wait_refused(&mut waits, waiter, Some(owner), start + Duration::from_millis(400));
+    note_wait_refused(&mut waits, waiter, Blocker::Pass(owner), start);
+    note_wait_refused(
+        &mut waits,
+        waiter,
+        Blocker::Pass(other),
+        start + Duration::from_millis(200),
+    );
+    note_wait_refused(
+        &mut waits,
+        waiter,
+        Blocker::Pass(owner),
+        start + Duration::from_millis(400),
+    );
     let end = start + Duration::from_millis(650);
     let wait = finish_wait(&mut waits, waiter, end).ok_or("a 650 ms wait is reported");
     assert!(waits.is_empty());
@@ -47,32 +58,50 @@ fn a_short_or_abandoned_wait_is_not_reported() {
     let (waiter, owner) = (site(), site());
     let start = Instant::now();
     let mut waits = Vec::new();
-    note_wait_refused(&mut waits, waiter, Some(owner), start);
+    note_wait_refused(&mut waits, waiter, Blocker::Pass(owner), start);
     assert!(finish_wait(&mut waits, waiter, start + Duration::from_millis(499)).is_none());
     // Refused long ago, then nothing until a much later checkout: the waiter gave up.
-    note_wait_refused(&mut waits, waiter, None, start);
+    note_wait_refused(&mut waits, waiter, RECOVERING, start);
     let later = start + HOLDER_WAIT_STALE + Duration::from_secs(1);
     assert!(finish_wait(&mut waits, waiter, later).is_none());
     // A refusal after a stale one starts a new wait.
-    note_wait_refused(&mut waits, waiter, None, start);
-    note_wait_refused(&mut waits, waiter, None, later);
+    note_wait_refused(&mut waits, waiter, RECOVERING, start);
+    note_wait_refused(&mut waits, waiter, RECOVERING, later);
     let fresh = finish_wait(&mut waits, waiter, later + Duration::from_millis(500));
     assert_eq!(fresh.map(|wait| wait.attempts), Some(1));
 }
 
 #[test]
-fn refusals_tally_by_owner_and_an_unowned_holder_is_named_none() {
-    let owner = site();
+fn refusals_tally_by_owner_and_an_unowned_holder_is_named_by_its_state() {
+    let owner = Blocker::Pass(site());
     let mut counts = Vec::new();
-    assert_eq!(dominant(&counts), None);
-    tally(&mut counts, None);
-    tally(&mut counts, Some(owner));
-    tally(&mut counts, None);
+    assert_eq!(dominant(&counts).to_string(), "none");
+    tally(&mut counts, RECOVERING);
+    tally(&mut counts, owner);
+    tally(&mut counts, RECOVERING);
     assert_eq!(counts.len(), 2);
-    assert_eq!(site_text(dominant(&counts).flatten()), "none");
-    tally(&mut counts, Some(owner));
-    tally(&mut counts, Some(owner));
-    assert_eq!(site_text(dominant(&counts).flatten()), owner.to_string());
+    assert_eq!(dominant(&counts).to_string(), "recovering_slot_taken");
+    tally(&mut counts, owner);
+    tally(&mut counts, owner);
+    assert_eq!(dominant(&counts).to_string(), owner.to_string());
+}
+
+#[test]
+fn a_refusal_without_a_live_holder_names_the_recovery() -> Result<(), Box<dyn std::error::Error>> {
+    current_thread()?.block_on(async {
+        // Lazy: the fixture establishes no connection.
+        let root = DurabilityRoot::connect_test_runtime("postgres://oteryn@127.0.0.1:1/oteryn")?;
+        assert_eq!(root.unowned_state(), "recovering_connect");
+        let waiter = site();
+        record_refused_checkout(&root.holder_owner, waiter, root.unowned_state());
+        let waits = HOLDER_WAITS.lock().map_err(|_| "poisoned waits")?;
+        let wait = waits
+            .iter()
+            .find(|wait| std::ptr::eq(wait.waiter, waiter))
+            .ok_or("missing wait")?;
+        assert_eq!(dominant(&wait.owners), Blocker::State("recovering_connect"));
+        Ok(())
+    })
 }
 
 #[test]
@@ -109,7 +138,7 @@ fn a_dropped_pass_and_its_waiter_carry_the_issuing_connection_trace() -> Result<
                 note_wait_refused(
                     &mut waits,
                     waiter,
-                    None,
+                    RECOVERING,
                     Instant::now() - Duration::from_millis(600),
                 );
             }
@@ -185,7 +214,7 @@ fn checkout_refusal_retains_the_other_owners_generations_after_the_pass_drops()
         }));
         set_holder_session_generations(22, Some(33));
         let ((), refusal) = observe_holder_checkout_refusal(async {
-            record_refused_checkout(&slot, waiter);
+            record_refused_checkout(&slot, waiter, "returning");
             if let Ok(mut slot) = slot.lock() {
                 *slot = None;
             }

@@ -171,7 +171,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| EndgameTerminalError::AuthorityRejected)?;
         let mut context = (shared_owner, request, node.clone(), recovery);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let (owner, request, node, recovery) = context;
