@@ -17,6 +17,9 @@ use super::*;
 use std::fmt;
 use std::sync::Arc;
 
+mod conjure;
+pub use conjure::CarriedGrant;
+
 /// One unit out of a worn quiver.
 pub struct QueuedShot {
     root: DurabilityRoot,

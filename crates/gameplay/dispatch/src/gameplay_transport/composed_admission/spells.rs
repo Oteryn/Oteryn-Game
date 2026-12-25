@@ -286,13 +286,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         }
-        // A conjure takes its reagent from the stored rows. The wait comes before every lane.
         let conjures = self
             .spells
             .source_indexed(intent.spell)
-            .is_some_and(|(spell, _)| {
-                matches!(spell.execution, crate::spell::Execution::Conjure { .. })
-            });
+            .is_some_and(|(spell, _)| actor_spell::grants_items(spell));
+        if conjures
+            && parameter.is_none()
+            && let Some(outcome) =
+                Box::pin(self.grant_from_memory(actor, game_session_id, command_id, &intent)).await
+        {
+            return Some(outcome);
+        }
+        // A stored cast takes its reagent from the rows, and fills the stacks that they show. The
+        // wait comes before every lane.
         let _writing = if conjures {
             // A cast that is committed already only fetches its result.
             let committed = self

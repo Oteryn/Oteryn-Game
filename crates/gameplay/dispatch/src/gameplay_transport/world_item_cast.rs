@@ -34,8 +34,13 @@ use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellTarget};
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use sqlx::{Postgres, Transaction};
 use tokio::sync::MutexGuard;
+
+#[path = "world_item_cast/from_memory.rs"]
+mod from_memory;
+#[path = "world_item_cast/grant_reads.rs"]
+mod grant_reads;
+use grant_reads::GrantReads;
 
 #[derive(Debug)]
 pub struct PreparedWorldItemCast {
@@ -119,6 +124,16 @@ fn nonce(
     result[6] = (result[6] & 15) | 0x70;
     result[8] = (result[8] & 63) | 0x80;
     result
+}
+/// Whether a cast of this spell takes or makes carried items: a conjure, or conjured food.
+pub(in crate::gameplay_transport) fn grants_items(spell: &SpellDefinition) -> bool {
+    match &spell.execution {
+        Execution::Conjure { .. } => true,
+        Execution::NativeProfile(profile) => {
+            profile.spell()["execution"]["native_behavior"]["key"] == "random_item_grant"
+        }
+        _ => false,
+    }
 }
 /// The verdict refusal of a new grant; the guarded writer returns it only without a receipt.
 const WORLD_ITEM_NEW_GRANT_REFUSED: &str = "current new grant access";
@@ -271,7 +286,7 @@ fn resolve_item(
 
 #[allow(clippy::too_many_arguments)]
 async fn prepare_item_grant(
-    tx: &mut Transaction<'_, Postgres>,
+    reads: &mut GrantReads<'_, '_>,
     authority: &items::SpellItemAuthority,
     runtime: &mut ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
@@ -313,17 +328,9 @@ async fn prepare_item_grant(
     let p = position.position();
     let ground = SpellGroundTarget::for_native_tile_read(room, runtime, p)
         .map_err(|_| SpellCastDisposition::NotAvailable)?;
-    let in_protection_zone = {
-        let tile = crate::spell::world_execution::qualified_combat_tile_in_transaction(
-            tx, authority, room, runtime, objects, p,
-        )
-        .await
-        .map_err(|_| SpellCastDisposition::NotAvailable)?;
-        if !tile.ground_present() {
-            return denied();
-        }
-        tile.protection_zone()
-    };
+    let in_protection_zone = reads
+        .in_protection_zone(authority, room, runtime, objects, p)
+        .await?;
     let caster = owned
         .caster(&before, spell, content, HarmonyMultiplier::ONE, now.get())
         .map_err(|_| SpellCastDisposition::NotAvailable)?;
@@ -479,23 +486,18 @@ async fn prepare_item_grant(
         .into_bytes(),
     );
     let mut operations = Vec::new();
+    reads.open(&backpack, &placement)?;
     if let Some(reagent) = reagent {
-        let source = items::prepare_inventory_consumption_in_transaction(
-            tx, authority, &reagent, 1, None, &placement,
-        )
-        .await
-        .map_err(|_| SpellCastDisposition::Rejected)?;
+        let source = reads.reagent(authority, &reagent, &placement).await?;
         operations.push(SpellItemOperation::ConsumeInventory(source));
     }
     for (output, quantity) in grants {
         let definition = definitions
             .get(&(output.key.clone(), output.revision.clone()))
             .ok_or(SpellCastDisposition::NotAvailable)?;
-        let (merged, mut remaining) = items::prepare_inventory_merges_in_transaction(
-            tx, authority, definition, quantity, &backpack, &placement,
-        )
-        .await
-        .map_err(|_| SpellCastDisposition::Rejected)?;
+        let (merged, mut remaining) = reads
+            .merges(authority, definition, quantity, &backpack, &placement)
+            .await?;
         operations.extend(merged.into_iter().map(SpellItemOperation::MergeInventory));
         while remaining > 0 {
             let amount = remaining.min(definition.stack_maximum);
@@ -506,6 +508,7 @@ async fn prepare_item_grant(
                 command.command_id().get(),
                 &(operations.len() as u64).to_be_bytes(),
             );
+            reads.mint(item_instance_id, definition, amount)?;
             operations.push(SpellItemOperation::MintInventory {
                 item_instance_id,
                 definition: definition.clone(),
@@ -514,7 +517,7 @@ async fn prepare_item_grant(
                 overflow_placement: placement.clone(),
                 // Random food explicitly permits a tile fallback. Conjuring must
                 // fit the entire grant in inventory or roll back its payment.
-                allow_ground_overflow: food_profile.is_some(),
+                allow_ground_overflow: food_profile.is_some() && reads.reaches_the_ground(),
             });
             remaining -= amount;
         }
@@ -1082,7 +1085,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                             _=>{invalid_draw=true;minimum},
                         }
                     };
-                    let prepared=match prepare_item_grant(&mut tx,&authority,runtime,states,room,objects,content,owned.clone(),
+                    let prepared=match prepare_item_grant(&mut GrantReads::Stored(&mut tx),&authority,runtime,states,room,objects,content,owned.clone(),
                         spell,intent,fence,command,now,&mut draw).await{
                         Ok(p)=>p,
                         Err(refusal)=>return Ok(NativeCastDispatch::Outcome(SpellCastOutcome {

@@ -381,7 +381,11 @@ const INVENTORY: &[Entry] = &[
         state: Gate::AllocatedOpen {
             task: "MAGIC-ITEMS-1",
         },
-        calls: &[("gameplay_transport/world_item_cast.rs", 2)],
+        calls: &[
+            ("gameplay_transport/world_item_cast.rs", 2),
+            // The cast from memory holds its guards from the room to the installation.
+            ("gameplay_transport/world_item_cast/from_memory.rs", 1),
+        ],
     },
     // Field ingress is the WORLDINT-ADMIT-1 child of LOOP-WORLD-1 (plan row MAGIC-SUMMON-1).
     Entry {

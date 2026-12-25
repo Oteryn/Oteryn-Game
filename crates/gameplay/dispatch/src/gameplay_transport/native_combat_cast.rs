@@ -87,7 +87,7 @@ use cast_reads::{cast_tile, projectile_tile};
 #[path = "native_combat_cast/from_memory.rs"]
 mod from_memory;
 pub(in crate::gameplay_transport) use from_memory::{
-    CarriedRune, casts_from_the_bag, ground_in_memory,
+    CarriedRune, CastGuards, casts_from_the_bag, ground_in_memory,
 };
 use oteryn_gameplay_spell_rules::dispatch_plans::geometry as cast_plans;
 use serde_json::{Value, json};
