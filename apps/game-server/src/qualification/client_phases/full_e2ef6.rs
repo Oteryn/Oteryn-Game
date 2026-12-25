@@ -1255,24 +1255,6 @@ async fn assert_build(
     Ok(())
 }
 
-async fn approach_oressa(
-    client: &mut DevClientSession,
-    world: &BundleWorld,
-    npcs: &oteryn_world_bundle::npc::Table,
-) -> TestResult<oteryn_dev_client::EntityRef> {
-    let npc = npcs
-        .npcs
-        .iter()
-        .find(|npc| npc.key == "oteryn:npc.oressa")
-        .ok_or("Oressa prerequisite blocked: compiled world has no oteryn:npc.oressa placement")?;
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        npc.placements.iter().any(|placement| placement.floor == at.floor
-            && at.x.abs_diff(placement.x).max(at.y.abs_diff(placement.y)) <= 3)
-    }).ok_or("Oressa prerequisite blocked: no player walking route to oteryn:npc.oressa within the existing town route budget")?;
-    walk(client, world, &path).await?;
-    npc_lookup::live_npc(client, world, npc).await
-}
-
 /// Consume a new conversation frame after this particular command result. A
 /// greeting cached before the confirmation cannot prove a successful choice.
 async fn oressa_talk(
@@ -1480,6 +1462,12 @@ async fn first_vocation(
 ) -> TestResult {
     use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::{Ok as Accepted, Rejected};
     use oteryn_protocol_oteryn::tutorial_vocation::VOCATIONS;
+    character_prep::declare_seeded(
+        "S16a",
+        "placement",
+        "Oressa stands on Dawnport and no walking route leads there from the town",
+    );
+    let slot = Slot::shared(clients, "S16a");
     let mut client = connect_world(clients, 0xe5).await?;
     let result: TestResult = async {
         let initial = progress(&mut client).await?;
@@ -1497,7 +1485,7 @@ async fn first_vocation(
             .find(|(_, name)| *name != vocation)
             .ok_or("no other vocation")?;
         let question = format!("Do you wish to become a {other}? Say yes to confirm, or no to reconsider.");
-        let npc = approach_oressa(&mut client, world, npcs).await?;
+        let npc = approach_service(&mut client, slot, world, npcs, "oteryn:npc.oressa").await?;
         oressa_talk(&mut client, npc, "hi", Accepted, "Welcome. Ask about a vocation when you are ready to choose.").await?;
         row.pass("oressa-reachable", npc);
         oressa_talk(&mut client, npc, "yes", Rejected, "Choose a vocation before confirming.").await?;
@@ -1513,10 +1501,12 @@ async fn first_vocation(
         relog(&mut client, clients, 0xe6).await?;
         assert_build(&mut client, initial, vocation).await?;
 
+        // The rats of the town are hunted on foot, so the character goes back there first.
+        return_to_town(&mut client, slot, world).await?;
         let earned = earn_level_eight(&mut client, world, spawns).await?;
         assert_build(&mut client, earned, vocation).await?;
         row.pass("earned-level-eight", earned);
-        let npc = approach_oressa(&mut client, world, npcs).await?;
+        let npc = approach_service(&mut client, slot, world, npcs, "oteryn:npc.oressa").await?;
         oressa_talk(&mut client, npc, "hi", Accepted, "Welcome. Ask about a vocation when you are ready to choose.").await?;
         oressa_talk(&mut client, npc, other, Accepted, &question).await?;
         assert_build(&mut client, earned, vocation).await?;
@@ -1538,7 +1528,7 @@ async fn first_vocation(
         row.pass("relog-vocation-xp-level", (vocation, earned));
         Ok(())
     }.await;
-    let cleanup = return_and_release(&mut client, Slot::shared(clients, "S16a"), world).await;
+    let cleanup = return_and_release(&mut client, slot, world).await;
     result.and(cleanup)
 }
 
@@ -2574,7 +2564,12 @@ async fn item_loss(
         let entries = opened_container(&mut client, bag.handle).await?.ok_or("lost bag native open refused")?;
         let observed = CharacterInventory { entries: entries.clone(), ..Default::default() };
         let expected = CharacterInventory { entries: inventory.entries.clone(), ..Default::default() };
-        if custody(&observed) != custody(&expected) { return Err("dropped backpack did not retain exact earned contents".into()); }
+        if custody(&observed) != custody(&expected) {
+            return Err(format!(
+                "dropped backpack did not retain exact earned contents: observed={:?} expected={:?} bag={bag:?}",
+                custody(&observed), custody(&expected)
+            ).into());
+        }
         row.pass("ground-original-bag-contents", &entries);
         Ok(())
     }.await;

@@ -414,17 +414,21 @@ async fn furniture_action(
             break response;
         }
         let refusal = wrap::Reply::decode(&response.payload);
-        // STALE asks the player to open the list again. Every other refusal is an answer.
-        if refusal != Some(wrap::Reply::Refused(wrap::Refusal::Stale))
-            || tokio::time::Instant::now() >= deadline
-        {
+        // The list only reads. The server answers it Rejected without a payload when the durable
+        // read is unavailable (busy holder), and STALE asks the player to open the list again.
+        // Every other refusal is an answer.
+        let unavailable = response.status == CommandStatus::Rejected && response.payload.is_empty();
+        let stale = refusal == Some(wrap::Reply::Refused(wrap::Refusal::Stale));
+        if !(unavailable || stale) || tokio::time::Instant::now() >= deadline {
             return Err(format!(
                 "step-3 furniture catalogue status={:?} refusal={refusal:?} payload={:?}",
                 response.status, response.payload
             )
             .into());
         }
-        evidence("W18_RETRY step=3 furniture-catalogue refusal=Stale");
+        evidence(&format!(
+            "W18_RETRY step=3 furniture-catalogue refusal={refusal:?} unavailable={unavailable}"
+        ));
         client.service_liveness(Duration::from_millis(250)).await?;
     };
     let (catalogue, item_handles) = if handles {
