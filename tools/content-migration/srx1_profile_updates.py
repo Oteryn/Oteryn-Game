@@ -225,6 +225,7 @@ def generate(
     import equipment_eligibility
     import foolish_item_profiles
     import house_decoration_actions
+    import native_item_consumer_facts
     import qengine_reward_item_profiles
     import srx1_potion_variants
     import starting_loadout_profiles
@@ -263,6 +264,8 @@ def generate(
     eligibility = equipment_eligibility.load_facts(root)
     equipment_eligibility.complete(original_document, eligibility)
     equipment_eligibility.complete(enriched, eligibility)
+    for provider in (original_document, enriched):
+        native_item_consumer_facts.complete(root, provider["records"])
     exact_keys = exact_source_keys(
         json.loads(generated[qengine_reward_item_profiles.PROOF])
     )

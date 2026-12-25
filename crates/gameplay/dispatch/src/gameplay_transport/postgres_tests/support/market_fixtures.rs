@@ -429,24 +429,27 @@ fn run_scenario(scenario: MarketScenario) -> TestResult {
         // Retained native custody/balance prefixes are fixture setup only. Every
         // mutation under test below executes with all production guards enabled.
         let index = native.item_index().ok_or("item index")?;
-        let mut ware = None;
-        for reference in 1..=100_000 {
-            let Some((key, revision)) =
-                index.definition_at(std::num::NonZeroU32::new(reference).ok_or("reference")?)
-            else {
-                break;
-            };
-            let Some(policy) = native.item_policy(key, revision) else {
-                continue;
-            };
-            if matches!(&policy.record().semantics.trade_restrictions,crate::content::ReferenceItemField::Known(trade) if trade.marketable==crate::content::ReferenceItemField::Known(true))
-                && policy.record().admission.stack_class
-                    == crate::content::native_gameplay::NativeItemStackClass::StackCapable
-            {
-                ware = Some((key.to_owned(), revision.to_owned(), reference));
-                break;
-            }
-        }
+        // The orc tooth: a stackable ware by its own Item profile.
+        let ware_key = "oteryn:item.tibia.i10196";
+        let ware_revision = "definition-r1";
+        let policy = native
+            .item_policy(ware_key, ware_revision)
+            .ok_or("fixture ware policy")?;
+        assert!(
+            matches!(&policy.record().semantics.trade_restrictions,crate::content::ReferenceItemField::Known(trade) if trade.marketable==crate::content::ReferenceItemField::Known(true))
+        );
+        assert_eq!(
+            policy.record().admission.stack_class,
+            crate::content::native_gameplay::NativeItemStackClass::StackCapable
+        );
+        let reference = index
+            .definition_ref("Item", ware_key, ware_revision)
+            .ok_or("fixture ware Item reference")?;
+        let mut ware = (
+            ware_key.to_owned(),
+            ware_revision.to_owned(),
+            reference.get(),
+        );
         if population {
             // The tail of the Keeper is still admitted by the Crystal Market catalogue alone.
             let key = "oteryn:item.tibia.i11367";
@@ -456,9 +459,9 @@ fn run_scenario(scenario: MarketScenario) -> TestResult {
             let reference = index
                 .definition_ref("Item", key, revision)
                 .ok_or("the tail of the Keeper Item reference")?;
-            ware = Some((key.into(), revision.into(), reference.get()));
+            ware = (key.into(), revision.into(), reference.get());
         }
-        let (key, revision, reference) = ware.ok_or("marketable native ware")?;
+        let (key, revision, reference) = ware;
         let buyer_character = crate::durability::guild_chat_fixture::sid(90, 1);
         let buyer_account = crate::durability::guild_chat_fixture::sid(90, 2);
         crate::durability::guild_chat_fixture::historical_character(
