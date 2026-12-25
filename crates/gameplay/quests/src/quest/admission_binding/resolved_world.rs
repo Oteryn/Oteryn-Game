@@ -243,7 +243,7 @@ mod tests {
         // q115 train 5 adds six: the three New Frontier prison callbacks and the three
         // Skeleton Decoration and Wedding Ring chest journey entries. q115 train 6 adds nine.
         // q116 adds the Krailos Floating Green Flask callback.
-        // The Dream Courts nexus portals add two.
+        // The Dream Courts nexus portals and the two final supply pickups add four.
         // Ferumbras' Ascension adds thirty elemental riddle callbacks (three gems, 24 lever
         // branches, three seal guards). Its blood well adds eleven (eight offerings, the statue,
         // the gate and the signet ring dig).
@@ -251,7 +251,7 @@ mod tests {
         // Scarlett alcove wall one. The Grave Danger ways back on the city graves add thirteen.
         // The per-entry World documents are counted from their files.
         let entry_rows = crate::r4_entries::rows("world-callbacks", "callbacks")?.len();
-        assert_eq!(base.len(), 2_523 + entry_rows);
+        assert_eq!(base.len(), 2_525 + entry_rows);
         for key in [
             "oteryn:quest-callback/authored-make-believe-pocaro-approach",
             "oteryn:quest-callback/authored-windward-survey-entry",
@@ -294,10 +294,10 @@ mod tests {
         // train 3's fifteen Kroazur entry callbacks moved to train 4. q115 train 4 adds
         // the 20 First Dragon source callbacks. Awash adds three. q115 train 5 adds six
         // base and six authored callbacks. q115 train 6 adds 22. q116 adds the Krailos
-        // Floating Green Flask callback. The Dream Courts nexus portals add two. The four
+        // Floating Green Flask callback. Dream Courts adds two portals and two final pickups. The four
         // Grave Danger boss levers and the crackler room lever add five, the Scarlett
         // alcove wall one, the Grave Danger ways back thirteen.
-        assert_eq!(callbacks.len(), 2_956 + entry_rows + bound_rows);
+        assert_eq!(callbacks.len(), 2_958 + entry_rows + bound_rows);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         // The authored ring reset replaces its base callback in the composed registry.

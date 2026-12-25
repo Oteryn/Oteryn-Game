@@ -8548,11 +8548,15 @@
       },
       "requires_world_admission": true,
       "effects": {
-        "storage_branch": true
+        "storage_branch": true,
+        "tool_refusal": {
+          "track": "oteryn:quest-progress/fa/well/flower",
+          "message": "You already put the grave flower on the blood well."
+        }
       },
       "sources": [
         "oteryn-authored:ferumbras-ascension/blood-well",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua:10-33,38-57",
         "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
       ],
       "track_initials": {
@@ -8664,11 +8668,15 @@
               "blocked": true
             }
           ]
+        },
+        "tool_refusal": {
+          "track": "oteryn:quest-progress/fa/well/flower",
+          "message": "You already put the grave flower on the blood well."
         }
       },
       "sources": [
         "oteryn-authored:ferumbras-ascension/blood-well",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua:10-33,38-57",
         "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
       ],
       "track_initials": {
@@ -8722,11 +8730,15 @@
       },
       "requires_world_admission": true,
       "effects": {
-        "storage_branch": true
+        "storage_branch": true,
+        "tool_refusal": {
+          "track": "oteryn:quest-progress/fa/well/teeth",
+          "message": "You already put the vampire teeth on the blood well."
+        }
       },
       "sources": [
         "oteryn-authored:ferumbras-ascension/blood-well",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua:10-27,38-57",
         "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
       ],
       "track_initials": {
@@ -8838,11 +8850,15 @@
               "blocked": true
             }
           ]
+        },
+        "tool_refusal": {
+          "track": "oteryn:quest-progress/fa/well/teeth",
+          "message": "You already put the vampire teeth on the blood well."
         }
       },
       "sources": [
         "oteryn-authored:ferumbras-ascension/blood-well",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua:10-27,38-57",
         "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
       ],
       "track_initials": {
@@ -8896,11 +8912,15 @@
       },
       "requires_world_admission": true,
       "effects": {
-        "storage_branch": true
+        "storage_branch": true,
+        "tool_refusal": {
+          "track": "oteryn:quest-progress/fa/well/bones",
+          "message": "You already put the bones on the blood well."
+        }
       },
       "sources": [
         "oteryn-authored:ferumbras-ascension/blood-well",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua:10-15,38-57",
         "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
       ],
       "track_initials": {
@@ -9012,11 +9032,15 @@
               "blocked": true
             }
           ]
+        },
+        "tool_refusal": {
+          "track": "oteryn:quest-progress/fa/well/bones",
+          "message": "You already put the bones on the blood well."
         }
       },
       "sources": [
         "oteryn-authored:ferumbras-ascension/blood-well",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua:10-15,38-57",
         "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
       ],
       "track_initials": {
@@ -9070,11 +9094,15 @@
       },
       "requires_world_admission": true,
       "effects": {
-        "storage_branch": true
+        "storage_branch": true,
+        "tool_refusal": {
+          "track": "oteryn:quest-progress/fa/well/ring",
+          "message": "You already put the signet ring on the blood well."
+        }
       },
       "sources": [
         "oteryn-authored:ferumbras-ascension/blood-well",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua:10-21,38-57",
         "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
       ],
       "track_initials": {
@@ -9186,11 +9214,15 @@
               "blocked": true
             }
           ]
+        },
+        "tool_refusal": {
+          "track": "oteryn:quest-progress/fa/well/ring",
+          "message": "You already put the signet ring on the blood well."
         }
       },
       "sources": [
         "oteryn-authored:ferumbras-ascension/blood-well",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua:10-21,38-57",
         "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
       ],
       "track_initials": {
