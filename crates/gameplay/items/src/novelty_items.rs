@@ -8,7 +8,11 @@ use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 
 mod feroxa_trap;
+mod item_uses;
 mod party_animal;
+mod repairs;
+
+pub use repairs::{is_repair_tool, plan_repair};
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -226,6 +230,7 @@ pub fn rule_for_key(key: &str) -> Option<&'static NoveltyRule> {
         .ok()?;
     ghostsilver_lantern_rule(id)
         .or_else(|| rules()?.iter().find(|rule| rule.item_ids.contains(&id)))
+        .or_else(|| item_uses::rule(id))
 }
 
 pub const GHOSTSILVER_LANTERN_UNLIT: u32 = 23734;
@@ -405,6 +410,11 @@ pub fn plan(
         .strip_prefix("oteryn:item.tibia.i")?
         .parse::<u32>()
         .ok()?;
+    if let Some(planned) = item_uses::plan(native, id, None, |domain, upper| {
+        reward_bag_bounded_draw(session, command, source, domain, upper)
+    }) {
+        return planned;
+    }
     let rule = rule_for_key(&used.production_key)?;
     let mut selected = select(rule, id, |domain, upper| {
         reward_bag_bounded_draw(session, command, source, domain, upper)
@@ -496,6 +506,16 @@ pub fn house_transform_for_key(key: &str) -> Option<&'static HouseTransformRule>
     house_transforms()?.iter().find(|rule| rule.item_id == id)
 }
 
+/// A decoration kit, which only turns into its decoration where it lies in a House.
+pub fn is_decoration_kit(key: &str) -> bool {
+    item_uses::kit(key).is_some()
+}
+
+/// Every item that changes in place and only in a House.
+pub fn is_house_transform(key: &str) -> bool {
+    house_transform_for_key(key).is_some() || is_decoration_kit(key)
+}
+
 impl NoveltyRule {
     /// Source-coloured disguise kits are activated by direct carried Use.
     pub fn carried_disguise(&self) -> bool {
@@ -510,7 +530,7 @@ pub fn is_ground_action(key: &str) -> bool {
         return true;
     }
     crate::event_items::is_event_reward(key)
-        || house_transform_for_key(key).is_some()
+        || is_house_transform(key)
         || rule_for_key(key).is_some_and(|rule| {
             rule.kind != NoveltyKind::EquippedEffect && !rule.carried_disguise()
         })
@@ -603,6 +623,14 @@ pub fn plan_ground(
         || policy.record().production_definition.family != used.family
     {
         return None;
+    }
+    if let Some(kit) = item_uses::kit(&used.production_key) {
+        return item_uses::plan_kit(native, kit, ground, in_house);
+    }
+    if let Some(planned) = item_uses::plan(native, id, Some(ground.clone()), |domain, upper| {
+        reward_bag_bounded_draw(session, command, source, domain, upper)
+    }) {
+        return planned;
     }
     let (selected, recipe) = if let Some(rule) = house_transform_for_key(&used.production_key) {
         if !in_house {

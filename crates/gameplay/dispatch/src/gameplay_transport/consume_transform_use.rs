@@ -4,6 +4,7 @@ use super::item_ref_admission::NativeItemWeights;
 use super::{ComposedFreshAdmission, item_view::ItemKey};
 use crate::durability::consume_transform::ConsumeTransformRequest;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
+use oteryn_gameplay_items::novelty_items::{NoveltyEffects, is_repair_tool};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent};
 
 const RUST_REMOVER: &str = "oteryn:item.tibia.i9016";
@@ -120,7 +121,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             request.source = source_id;
             request.target = Some(target_id);
-        } else if key == RUST_REMOVER && direct.is_some() {
+        } else if direct.is_some() && (key == RUST_REMOVER || is_repair_tool(key)) {
             request.source = target_id;
             request.target = Some(source_id);
         } else {
@@ -199,6 +200,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.states
                 .chat
                 .push_quest_feedback(command.game_session_id, feedback);
+        }
+        if result.fresh
+            && result.disposition == UseDisposition::Committed
+            && let Ok(effects) = serde_json::from_value::<NoveltyEffects>(result.effects)
+            && is_repair_tool(&format!("oteryn:item.tibia.i{}", effects.source_item_id))
+        {
+            let (runtime, mut states) =
+                super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states)
+                    .await;
+            if let Ok(Some((positioned, at))) =
+                runtime.positioned_player_for_session(command.game_session_id)
+                && positioned == actor
+            {
+                states.publish_novelty_visuals(&runtime, actor, at.position(), &effects);
+                self.states.chat.publish_item_speech(
+                    &runtime,
+                    actor,
+                    command.game_session_id,
+                    &effects,
+                );
+            }
         }
         Ok(Some(outcome(result.disposition)))
     }

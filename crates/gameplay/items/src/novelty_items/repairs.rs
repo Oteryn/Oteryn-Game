@@ -1,0 +1,183 @@
+//! Tools of Crystal 201189f8 that are used on one other item and spent with it.
+//!
+//! The changed item is the source of the receipt and the tool its second input, as for the
+//! rust remover. One roll per command decides, so a replay returns the first result.
+use super::item_uses::{Cue, effects, output};
+use super::{
+    AchievementProgress, NativeGameplayState, NoveltyEffects, NoveltyKind, NoveltyPlan,
+    TypedDefinitionRef,
+};
+
+const DRAW: u8 = 4;
+const MUCK_REMOVER: u32 = 16_101;
+const STRING_OF_MENDING: u32 = 20_208;
+const MOONLIGHT_CRYSTALS: u32 = 22_083;
+
+const BLOCKHIT: Cue = ("canary.appearance:effect/blockhit", 4);
+const GREEN_RINGS: Cue = ("canary.appearance:effect/green-rings", 9);
+const MAGIC_GREEN: Cue = ("canary.appearance:effect/magic-green", 15);
+
+/// muck_remover.lua:1-11: the last roll of 1..=9999 of each product.
+const MUCK: [(u64, u32, u32); 9] = [
+    (1644, 16_100, 1),
+    (3189, 3041, 1),
+    (4725, 16_097, 1),
+    (6225, 16_120, 5),
+    (7672, 16_124, 10),
+    (9083, 16_119, 10),
+    (9577, 3333, 1),
+    (9873, 8050, 1),
+    (9999, 16_160, 1),
+];
+
+struct Repair {
+    /// None destroys the item.
+    product: Option<(u32, u32)>,
+    effects: NoveltyEffects,
+}
+
+fn id(definition: &TypedDefinitionRef) -> Option<u32> {
+    definition
+        .production_key
+        .strip_prefix("oteryn:item.tibia.i")?
+        .parse()
+        .ok()
+}
+
+pub fn is_repair_tool(key: &str) -> bool {
+    matches!(
+        key,
+        "oteryn:item.tibia.i16101" | "oteryn:item.tibia.i20208" | "oteryn:item.tibia.i22083"
+    )
+}
+
+fn repair(tool: u32, target: u32, mut draw: impl FnMut(u8, u64) -> Option<u64>) -> Option<Repair> {
+    let made = |product: Option<(u32, u32)>, donor, cue| Repair {
+        product,
+        effects: effects(
+            if product.is_some() {
+                NoveltyKind::Transform
+            } else {
+                NoveltyKind::ConsumeEffect
+            },
+            tool,
+            donor,
+            None,
+            cue,
+        ),
+    };
+    match (tool, target) {
+        (MUCK_REMOVER, 16_102) => {
+            let roll = draw(DRAW, 9999)? + 1;
+            let (_, id, count) = MUCK.into_iter().find(|(last, _, _)| roll <= *last)?;
+            let mut repair = made(
+                Some((id, count)),
+                "data/scripts/actions/items/muck_remover.lua:1-42",
+                Some(GREEN_RINGS),
+            );
+            repair.effects.achievement_progress = vec![AchievementProgress {
+                key: "oteryn:achievement/goo_goo_dancer".into(),
+                target: 100,
+            }];
+            Some(repair)
+        }
+        (STRING_OF_MENDING, 12_737) => {
+            const DONOR: &str = "data-global/scripts/actions/other/string_of_mending.lua:3-22";
+            if draw(DRAW, 100)? < 50 {
+                return Some(made(Some((20_182, 1)), DONOR, Some(MAGIC_GREEN)));
+            }
+            let mut broken = made(None, DONOR, Some(BLOCKHIT));
+            broken.effects.speech = Some("50% chance, the item was broken.".into());
+            Some(broken)
+        }
+        // The helmet 22062 needs the enchantment that Maeryn's dialogue selects.
+        (MOONLIGHT_CRYSTALS, 22_060) => Some(made(
+            Some((22_061, 1)),
+            "data-global/scripts/actions/object/moonlight_crystals.lua:4-8",
+            None,
+        )),
+        _ => None,
+    }
+}
+
+/// The use of a tool on one carried item. None for any other pair, and for a product without a
+/// native definition: nothing is spent then.
+pub fn plan_repair(
+    native: &NativeGameplayState,
+    tool: &TypedDefinitionRef,
+    target: &TypedDefinitionRef,
+    draw: impl FnMut(u8, u64) -> Option<u64>,
+) -> Option<NoveltyPlan> {
+    let tool_id = id(tool)?;
+    let Repair { product, effects } = repair(tool_id, id(target)?, draw)?;
+    Some(NoveltyPlan {
+        recipe: format!("oteryn:novelty-item.i{tool_id}.v1"),
+        outputs: product
+            .map(|product| output(native, product))
+            .into_iter()
+            .collect::<Option<Vec<_>>>()?,
+        consume_source: true,
+        effects: serde_json::to_value(effects).ok()?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rolled(tool: u32, target: u32, roll: u64) -> Option<Option<(u32, u32)>> {
+        repair(tool, target, |domain, upper| {
+            (domain == DRAW && roll < upper).then_some(roll)
+        })
+        .map(|repair| repair.product)
+    }
+
+    #[test]
+    fn muck_turns_into_the_source_products() -> Result<(), String> {
+        let mut counts = std::collections::BTreeMap::new();
+        for roll in 0..9999 {
+            let Some(Some(product)) = rolled(MUCK_REMOVER, 16_102, roll) else {
+                return Err(format!("roll {roll} has no product"));
+            };
+            *counts.entry(product).or_insert(0) += 1;
+        }
+        assert_eq!(
+            counts.into_iter().collect::<Vec<_>>(),
+            [
+                ((3041, 1), 1545),
+                ((3333, 1), 494),
+                ((8050, 1), 296),
+                ((16_097, 1), 1536),
+                ((16_100, 1), 1644),
+                ((16_119, 10), 1411),
+                ((16_120, 5), 1500),
+                ((16_124, 10), 1447),
+                ((16_160, 1), 126),
+            ]
+        );
+        assert_eq!(rolled(MUCK_REMOVER, 16_102, 9999), None);
+        Ok(())
+    }
+
+    #[test]
+    fn a_mended_ring_breaks_at_every_second_use() {
+        assert_eq!(rolled(20_208, 12_737, 49), Some(Some((20_182, 1))));
+        assert_eq!(rolled(20_208, 12_737, 50), Some(None));
+        let broken = repair(20_208, 12_737, |_, _| Some(99)).map(|repair| repair.effects);
+        assert_eq!(
+            broken.and_then(|effects| effects.speech).as_deref(),
+            Some("50% chance, the item was broken.")
+        );
+    }
+
+    #[test]
+    fn a_tool_changes_only_its_own_item() {
+        assert_eq!(rolled(22_083, 22_060, 0), Some(Some((22_061, 1))));
+        assert_eq!(rolled(22_083, 22_062, 0), None);
+        assert_eq!(rolled(16_101, 12_737, 0), None);
+        assert_eq!(rolled(20_208, 16_102, 0), None);
+        for id in [16_101, 20_208, 22_083] {
+            assert!(is_repair_tool(&format!("oteryn:item.tibia.i{id}")));
+        }
+    }
+}

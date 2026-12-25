@@ -111,6 +111,10 @@ pub const THE_CAKES_THE_TRUTH: Counted = Counted {
     key: "oteryn:achievement/the_cake_s_the_truth",
     total: 30,
 };
+pub const INTERIOR_DECORATOR: Counted = Counted {
+    key: "oteryn:achievement/interior_decorator",
+    total: 1000,
+};
 pub const THE_SNOWMAN: Counted = Counted {
     key: "oteryn:achievement/the_snowman",
     total: 100,
@@ -249,6 +253,7 @@ mod tests {
             (STEAMPUNKED, "Steampunked", 100),
             (THE_CAKES_THE_TRUTH, "The Cake's the Truth", 30),
             (THE_SNOWMAN, "The Snowman", 100),
+            (INTERIOR_DECORATOR, "Interior Decorator", 1000),
         ] {
             assert_eq!(rule.total, total);
             assert!(
