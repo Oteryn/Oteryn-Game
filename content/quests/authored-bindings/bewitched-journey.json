@@ -18,6 +18,12 @@
           "maximum": 9223372036854775807
         },
         {
+          "key": "oteryn:quest-progress/authored/bewitched/last-finish",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        {
           "key": "oteryn:quest-progress/authored/bewitched/defense",
           "initial": 0,
           "minimum": 0,
@@ -248,6 +254,82 @@
           }
         },
         {
+          "key": "daily-restart",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-bewitched/daily-restart",
+              "quest": "oteryn:quest.authored.bewitched",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32732,
+                  "y": 31935,
+                  "floor": -12
+                },
+                "appearance": 12023,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32732,
+                    "y": 31935,
+                    "floor": -12
+                  },
+                  "ordinal": 1,
+                  "appearance": 12023
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/bewitched/defense",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 0
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/bewitched/bane-bringer",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 0
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "content/quests/definitions/quests-00200-00299.json: Bewitched chosen recipe",
+                "content/world/placements/region-z12-x127-y124.b3",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/plants/bane_bringer.lua",
+                "https://tibia.fandom.com/index.php?curid=50859&oldid=1190948"
+              ],
+              "activation": {
+                "track": "oteryn:quest-progress/authored/bewitched/defense",
+                "minimum": 3,
+                "maximum": 3
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/authored/bewitched/last-finish",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 86400
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": 0
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
           "key": "s6",
           "completes": true,
           "trigger": {
@@ -306,7 +388,23 @@
               "experience": 1000,
               "completes": true,
               "success_message": "Your cauldron contribution is secure.",
-              "failure_message": "Complete the contribution and repel its attacker first."
+              "failure_message": "Complete the contribution and repel its attacker first.",
+              "activation": {
+                "track": "oteryn:quest-progress/authored/bewitched/defense",
+                "minimum": 2,
+                "maximum": 2
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/authored/bewitched/last-finish",
+                  "from": {
+                    "kind": "any"
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ]
             }
           }
         }

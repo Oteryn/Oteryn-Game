@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.an_ominous_bat",
+      "keywords": [
+        "hi",
+        "hello",
+        "hail"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/questline",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "reply": [
+        "<the bat just glares at you>"
+      ],
+      "reward_order": "before"
+    }
+  ]
+}

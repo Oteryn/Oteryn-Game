@@ -700,5 +700,20 @@ pub(super) async fn bewitched_exercise(
         description.contains("defended the cauldron"),
         "{description}"
     );
+
+    // The next day opens a new defence, without paying for the previous one again.
+    for (advance, expected, defense, kills) in [
+        (86_399, UseDisposition::Rejected, 3, 1),
+        (1, UseDisposition::Committed, 0, 0),
+    ] {
+        h.root.advance_test_quest_clock(advance).map_err(at("daily restart"))?;
+        let command = admitted.continuity.next_command_id;
+        let cauldron = object_target(owner, tile(REPORT_CAULDRON), 1)?;
+        assert_eq!(use_target(owner, admitted, command, &cauldron).await?, expected);
+        assert_eq!(stage(h, DEFENSE).await?, Some(defense));
+        assert_eq!(stage(h, COUNT).await?, Some(kills));
+        owner.refresh_quest_session(session, false).await;
+        assert_eq!(xp().await?, earned + 1_000);
+    }
     Ok(())
 }
