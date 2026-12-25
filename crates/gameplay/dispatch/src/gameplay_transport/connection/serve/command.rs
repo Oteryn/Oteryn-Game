@@ -44,6 +44,16 @@ pub(super) fn disconnected(source: &'static str, error: impl Display) -> ServeEn
     ServeEnd::Disconnected
 }
 
+/// Names the cause of a logout that ended before its owner saw it. The client only learns that
+/// it can try again.
+pub(super) fn note_unserved_logout(command: ClientCommandView<'_>, stage: &'static str) {
+    if command.command_type == oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT
+        && crate::gameplay_transport::current_write().is_not_issued()
+    {
+        operator_event(&format!("event=logout_busy stage={stage}"));
+    }
+}
+
 /// [`disconnected`] for the House loop, which runs its commands outside the command future: it
 /// names the source there as well.
 pub(super) fn house_disconnected(source: &'static str, error: impl Display) -> ServeEnd {
@@ -673,6 +683,7 @@ where
                 && authority.before_stored_items(session.admitted).await == StoredItems::Behind
             {
                 // The save of earlier actions is late: the database is busy, and nothing ran.
+                note_unserved_logout(command, "stored_items");
                 let refused = integrity::refusal(&selected, command.command_type);
                 return Ok(busy_after_expiry(
                     selected,
@@ -1218,6 +1229,7 @@ where
         return Ok(());
     }
     if recovering && !issued_item {
+        note_unserved_logout(command, "receipt_recovery");
         let dispatch = wake_exit::resolve(
             &session.admitted,
             command,
@@ -1258,6 +1270,14 @@ where
         if selected_hotkey {
             RejectionStage::Throttled.log(command.command_id);
         }
+        note_unserved_logout(
+            command,
+            match (woken, park) {
+                (false, _) => "command_rate",
+                (true, Some(ParkWake::Expired)) => "parked_expired",
+                (true, _) => "input_permit",
+            },
+        );
         let dispatch = if woken {
             let refused = resolve_input_unavailable(
                 &session.admitted,
@@ -1539,6 +1559,14 @@ where
     } else if guard_deferred
         || (woken && (input_permit.is_none() || tokio::time::Instant::now() >= execution_deadline))
     {
+        note_unserved_logout(
+            command,
+            if guard_deferred {
+                "input_guard"
+            } else {
+                "input_permit"
+            },
+        );
         resolve_input_unavailable(
             &session.admitted,
             command,
@@ -1556,6 +1584,7 @@ where
         if selected_hotkey {
             RejectionStage::InputUnavailable.log(command.command_id);
         }
+        note_unserved_logout(command, "input_permit");
         resolve_input_unavailable(
             &session.admitted,
             command,

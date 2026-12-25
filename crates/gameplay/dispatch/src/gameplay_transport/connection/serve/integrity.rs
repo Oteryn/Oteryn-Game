@@ -253,6 +253,8 @@ pub(in crate::gameplay_transport::connection) fn refusal(
         oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT => {
             return Dispatch::ItemMove(ItemMoveOutcome::Rejected, Vec::new(), None);
         }
+        // The release did not start. An empty refusal would not tell the player to try again.
+        COMMAND_TYPE_LOGOUT_INTENT => encode_logout_result(LogoutResult::Busy).unwrap_or_default(),
         _ => Vec::new(),
     };
     Dispatch::Reply(CommandStatus::Rejected, payload)

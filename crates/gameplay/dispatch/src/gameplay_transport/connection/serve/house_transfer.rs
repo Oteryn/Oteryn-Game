@@ -1104,6 +1104,20 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 commands.mark_dispatch_entered(command.command_id);
                 dispatch_entered = true;
             }
+            if replayed.is_none() && write.is_not_issued() && (busy_payload.is_some() || permit.is_none()) {
+                super::command::note_unserved_logout(
+                    command,
+                    if expired {
+                        "parked_expired"
+                    } else if limited {
+                        "command_rate"
+                    } else if guard_deferred {
+                        "input_guard"
+                    } else {
+                        "input_permit"
+                    },
+                );
+            }
             let (next, payload, status) = if let Some(dispatch) = replayed {
                 let dispatch = super::wake_exit::finish(
                     &admitted,
