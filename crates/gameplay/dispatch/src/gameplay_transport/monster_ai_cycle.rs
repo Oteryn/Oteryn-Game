@@ -553,7 +553,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // think interval then, for admission and wake-up, not on every retry: the retries share
         // the serving task with the very join they wait for and used up its admission window.
         let swing_pass = swing_due
-            && (super::monster_profile_cycle::memory_turn::reads_memory(&states, room)
+            && ((super::monster_profile_cycle::memory_turn::reads_memory(&states, room)
+                && !runtime.activity_herald_is_alive())
                 || self.root.background_holder_ready()
                 || now.get() >= states.monster_melee.next_refused_census_us);
         if swing_pass {

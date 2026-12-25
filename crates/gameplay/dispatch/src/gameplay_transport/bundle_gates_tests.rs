@@ -1518,8 +1518,11 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         2,
     ),
     ("gameplay_transport/postgres_tests/wrath_payback.rs", 1),
-    // The pickup from memory binds only its published combat room; it never builds a bundle World.
-    ("gameplay_transport/postgres_tests/pickup_from_memory.rs", 1),
+    // The two-player world binds only its published combat room; it never builds a bundle World.
+    (
+        "gameplay_transport/postgres_tests/support/two_player_world_fixtures.rs",
+        1,
+    ),
 ];
 
 #[test]

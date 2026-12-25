@@ -275,9 +275,9 @@ pub(super) async fn lay_corpse(
         )
     };
     let cell = crate::durability::map_item_mint_audit::map_item_spatial_position(
-        FIELD.x,
-        FIELD.y,
-        FIELD.floor,
+        u16::try_from(FIELD.x)?,
+        u16::try_from(FIELD.y)?,
+        i8::try_from(FIELD.floor)?,
     );
     let mut corpse = harness
         .root

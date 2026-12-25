@@ -1750,6 +1750,26 @@ async fn a_shot_stands_beside_the_carried_items() {
     assert_eq!(store.with(|durable| durable.items.len()), 3);
 }
 
+/// The place of a player is in the list nearly all the time. What they carry is read without it.
+#[tokio::test(start_paused = true)]
+async fn a_read_of_what_is_carried_waits_for_item_actions_alone() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    journal
+        .record_position(session(A), position(1, 100))
+        .expect("a step");
+    let now = Instant::now();
+    assert!(journal.carried_saved(session(A), now).await, "no item");
+    assert!(!journal.items_saved(&[session(A)], &[], now).await);
+    load(&journal, A);
+    act(&journal, 1, A, &[50]).expect("potion");
+    assert!(!journal.carried_saved(session(A), now).await);
+    beside(&journal, &store, &owner, async {
+        assert!(journal.carried_saved(session(A), soon()).await);
+    })
+    .await;
+    assert_eq!(store.with(|durable| durable.items.len()), 1);
+}
+
 /// Between the save that a stored command waits for and its end no shot is recorded: the command
 /// may move the quiver.
 #[tokio::test(start_paused = true)]

@@ -814,7 +814,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Remembered::Known(copy);
         }
         if journal
-            .items_saved(&[session], &[], Instant::now() + SAVED_WITHIN)
+            .carried_saved(session, Instant::now() + SAVED_WITHIN)
             .await
         {
             Remembered::Stored
@@ -858,7 +858,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Remembered::Stored;
         };
         if journal
-            .items_saved(&[session], &[], Instant::now() + SAVED_WITHIN)
+            .carried_saved(session, Instant::now() + SAVED_WITHIN)
             .await
         {
             Remembered::Stored
@@ -904,7 +904,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Remembered::Known(found);
         }
         if journal
-            .items_saved(&[session], &[], Instant::now() + SAVED_WITHIN)
+            .carried_saved(session, Instant::now() + SAVED_WITHIN)
             .await
         {
             Remembered::Stored

@@ -455,11 +455,18 @@ async fn each_refusal_of_one_firing_doubles_its_pause() -> TestResult {
         let retry = progress.retries.get_mut(&firing).ok_or("retry")?;
         assert!(retry.due(), "the first attempt is due at once");
         for _ in 0..8 {
-            retry.refused();
+            retry.refused(true);
             assert!(!retry.due());
             let pause = retry.not_before - tokio::time::Instant::now();
             pauses.push(pause.as_millis());
             tokio::time::sleep(pause).await;
+            assert!(retry.due());
+        }
+        // A holder that players keep busy never lengthens the pause.
+        for _ in 0..8 {
+            retry.refused(false);
+            assert!(!retry.due());
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
             assert!(retry.due());
         }
     }

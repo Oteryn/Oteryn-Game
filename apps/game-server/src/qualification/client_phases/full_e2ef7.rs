@@ -7428,6 +7428,11 @@ impl ForgeClient {
         self.walk(world, deadline, |at| at == GUILD_EAST_EXIT || !in_guild(at))
             .await
             .map_err(|error| format!("walk out of the Adventurers' Guild: {error}"))?;
+        // The step can be answered on the exit tile before the return travel is published.
+        let arrival = tokio::time::Instant::now() + Duration::from_secs(8);
+        while in_guild(tile(self.position)?) && tokio::time::Instant::now() < arrival {
+            self.service_liveness(Duration::from_millis(50)).await?;
+        }
         let at = tile(self.position)?;
         if in_guild(at) {
             return Err(format!("the Adventurers' Guild exit kept the character at {at:?}").into());

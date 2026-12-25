@@ -296,6 +296,13 @@ async fn journey(
     };
     let expected_message = format!("You are now a citizen of {}.", area.name);
     messages_until(&mut client, &expected_message).await?;
+    // The line and the new position travel separately; either may arrive first.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+    while client.world_spatial().actor_position != expected_position
+        && tokio::time::Instant::now() < deadline
+    {
+        client.service_liveness(Duration::from_millis(50)).await?;
+    }
     if client.world_spatial().actor_position != expected_position {
         return Err(format!(
             "step=temple-teleport observed={:?} need={expected_position:?}",
