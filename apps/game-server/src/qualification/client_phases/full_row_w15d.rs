@@ -92,7 +92,11 @@ async fn quest_line(
     )
     .await?;
     if result.status != CommandStatus::Accepted {
-        return Err(format!("quest line reply status={:?}", result.status).into());
+        return Err(format!(
+            "quest line {quest_index} reply status={:?} payload={:02x?}",
+            result.status, result.payload
+        )
+        .into());
     }
     let delta = client
         .session_mut()
@@ -153,9 +157,13 @@ async fn journey(
     let lowered = loader::load_embedded_quest_state(revision)
         .map_err(|error| format!("quest state catalogue: {error:?}"))?;
     let journal = log::loader::load_embedded_quest_log(&lowered)?;
+    // The node adds the shared season quests to the sorted list, so an index counts them too.
+    let content = oteryn_gameplay_dispatch::gameplay_transport::quest_log::with_shared_seasons(
+        journal.content,
+    )
+    .map_err(|error| format!("seasonal quest log: {error:?}"))?;
     let quest_index = u32::try_from(
-        journal
-            .content
+        content
             .active()
             .quests()
             .iter()
