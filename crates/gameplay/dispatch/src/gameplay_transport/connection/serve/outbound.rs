@@ -805,6 +805,13 @@ where
             session.inventory_capacity_refresh_at = None;
             forge::refresh(stream, authority, session).await?;
         }
+        // A placed or cleared imbuement took its materials and gold from the backpack.
+        Dispatch::Reply(CommandStatus::Accepted, payload)
+            if session.item_view.is_some() && forge::imbuement_committed(command, &payload) =>
+        {
+            session.inventory_capacity_refresh_at = None;
+            forge::refresh(stream, authority, session).await?;
+        }
         // A Quick Loot that moved at least one item changes the open backpack
         // views and carried capacity, as an explicit item move does.
         Dispatch::Reply(CommandStatus::Accepted, payload)
