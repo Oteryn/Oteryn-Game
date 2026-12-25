@@ -22,7 +22,9 @@ pub(super) async fn reward_selection(
                     &[],
                 )
                 .await?;
-            if !character_prep::is_busy_refusal(response.status, &response.payload) {
+            if response.status != CommandStatus::Rejected
+                || response.payload != oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+            {
                 break TestResult::Ok(response);
             }
             client.service_liveness(Duration::from_millis(50)).await?;
