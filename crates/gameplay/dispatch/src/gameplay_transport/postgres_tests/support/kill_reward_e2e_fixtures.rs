@@ -214,9 +214,16 @@ enum CorpseDecayCheck {
     /// The background save is on. The corpse is in memory first.
     Listed,
     LiveConditionTick,
-    LogoutBlock { loot_corpse: bool },
-    RatTiming { held_at_due: bool },
-    RatTransform { drag: bool, successor: bool },
+    LogoutBlock {
+        loot_corpse: bool,
+    },
+    RatTiming {
+        held_at_due: bool,
+    },
+    RatTransform {
+        drag: bool,
+        successor: bool,
+    },
     Retirement(bool),
     Client(CorpseClientDriver),
 }
@@ -1718,8 +1725,13 @@ fn scenario_with_creature_observed(
             None
         };
         let listed = matches!(decay_check, Some(CorpseDecayCheck::Listed));
+        let mut bodies = Vec::new();
         if listed {
-            owner.open_list(true).await.ok_or("one list for one Channel")?;
+            owner
+                .open_list(true)
+                .await
+                .ok_or("one list for one Channel")?;
+            bodies = listed::bodies(&owner, actor).await?;
         }
         super::w22a_loot_fixtures::prepare_first_reward_drain(&owner, &harness, session, rat).await?;
         let mut drains = 0;
@@ -1758,7 +1770,7 @@ fn scenario_with_creature_observed(
                 .await?;
         assert_eq!(experience, expected_xp);
         if listed {
-            listed::qualify(&owner, &harness).await?;
+            listed::qualify(&owner, &harness, (actor, bodies)).await?;
             drop(owner);
             drop(authority);
             drop(seal);

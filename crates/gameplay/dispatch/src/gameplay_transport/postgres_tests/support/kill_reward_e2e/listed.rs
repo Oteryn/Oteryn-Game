@@ -1,8 +1,10 @@
 //! What a settled kill leaves behind while the background save is on.
 use super::super::{TestResult, fixture::Harness};
 use super::corpse_receipts;
+use crate::foundation::ExactActorRef;
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::channel_journal::RunEnd;
+use crate::gameplay_transport::world_spatial::{ChannelEntity, VisibleKind};
 use oteryn_foundation::CancellationToken;
 use std::time::Duration;
 
@@ -10,12 +12,33 @@ fn hex(id: [u8; 16]) -> String {
     id.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// The kill is settled and its corpse lies there, and nothing of it is stored. A decay pass, which
-/// finds no row for it, leaves it. Then the saver stores exactly the corpse that was shown.
+/// The bodies in the frame of `actor`.
+pub(super) async fn bodies(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+) -> TestResult<Vec<ChannelEntity>> {
+    let frame = owner
+        .observe_channel_entities(actor)
+        .await
+        .ok_or("the frame of the killer")?;
+    Ok(frame
+        .entities
+        .into_iter()
+        .filter(|entity| matches!(entity.kind, VisibleKind::Corpse { .. }))
+        .collect())
+}
+
+/// `dead` is what `actor` saw between the death and its settle: the body, and after the settle
+/// the same one. The kill is settled and its corpse lies there, and nothing of it is stored. A
+/// decay pass, which finds no row for it, leaves it. Then the saver stores exactly the corpse that
+/// was shown.
 pub(super) async fn qualify(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     harness: &Harness,
+    (actor, dead): (ExactActorRef, Vec<ChannelEntity>),
 ) -> TestResult {
+    assert_eq!(dead.len(), 1, "the body lies there at once");
+    assert_eq!(bodies(owner, actor).await?, dead, "it can be opened now");
     let journal = owner.states.journal.get().ok_or("the list is on")?;
     let made = journal.unsaved_corpses();
     assert_eq!(made.len(), 1, "one kill, one corpse");
