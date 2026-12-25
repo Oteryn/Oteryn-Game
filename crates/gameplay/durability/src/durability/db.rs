@@ -214,6 +214,14 @@ pub fn checkout_refusal_ended_attempt(read_only: bool) -> Option<super::HolderBu
         .then_some(super::HolderBusy(()))
 }
 
+/// Whether every pass of a tracked attempt is proven to have ended as a read, so an owner that
+/// failed without naming its error has issued nothing.
+pub fn attempt_only_read() -> bool {
+    HOLDER_USE
+        .try_with(std::cell::Cell::get)
+        .is_ok_and(HolderUse::only_read)
+}
+
 /// The holder passes of a tracked attempt as log fields, to explain an attempt without a result.
 pub fn holder_use_fields() -> Option<String> {
     let site = |site: Option<Site>| {
