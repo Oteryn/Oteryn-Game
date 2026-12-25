@@ -18,6 +18,7 @@ use std::sync::Arc;
 
 mod cannon_window;
 pub(in crate::gameplay_transport) mod escape_sources;
+mod fight_item;
 mod mimar;
 mod mimar_souls;
 mod moonsnow;

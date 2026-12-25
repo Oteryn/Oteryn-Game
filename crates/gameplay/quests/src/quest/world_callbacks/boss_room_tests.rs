@@ -208,6 +208,58 @@ fn every_rule_part_refuses_its_wrong_value() {
             only(json!({"health": {"creature": boss, "min": 3, "max": 2}})),
         ),
         (
+            when(json!({"used_on": {"creature": boss, "tools": [
+                {"item": "oteryn:item.tibia.i31203", "vocation": "knight"}],
+                "wrong_vocation": "x"}})),
+            when(json!({"used_on": {"creature": boss, "tools": [
+                {"item": "oteryn:item.tibia.i31203", "vocation": "knight"}]}})),
+        ),
+        (
+            when(json!({"used_on": {"creature": boss, "tools": [
+                {"item": "oteryn:item.tibia.i31203"}],
+                "refusals": [{"when": {"alive": {"creature": boss}}, "text": "x"}]}})),
+            when(json!({"used_on": {"creature": boss, "tools": []}})),
+        ),
+        (
+            only(
+                json!({"group": {"creatures": [boss], "min": 0, "max": 2, "within": [low, high]}}),
+            ),
+            only(json!({"group": {"creatures": [boss, boss], "min": 0, "max": 2}})),
+        ),
+        (
+            only(json!({"visitor": {"min": low, "max": high}})),
+            only(json!({"counter": {"counter": "never counted", "min": 0, "max": 2}})),
+        ),
+        (
+            act(json!({"count": {"counter": "shield", "by": -1}})),
+            act(json!({"count": {"counter": "shield", "by": 0}})),
+        ),
+        (
+            act(
+                json!({"spawn_for_players": {"by_vocation": {"knight": boss},
+                "at": {"creature": boss}, "counter": "shield"}}),
+            ),
+            act(
+                json!({"spawn_for_players": {"by_vocation": {"elite knight": boss},
+                "at": {"creature": boss}, "counter": "shield"}}),
+            ),
+        ),
+        (
+            act(
+                json!({"mend": {"healer": boss, "targets": [boss], "tiles": 1,
+                "amount": [1, 2]}}),
+            ),
+            act(json!({"mend": {"healer": boss, "targets": [], "tiles": 1, "amount": [1, 2]}})),
+        ),
+        (
+            act(json!({"reflect": {"creature": boss, "percent": 100}})),
+            act(json!({"reflect": {"creature": boss, "percent": 101}})),
+        ),
+        (
+            act(json!({"mark": {"mark": "fed", "for_ms": 0}})),
+            when(json!({"faded": {"mark": "never set"}})),
+        ),
+        (
             only(json!({"on": {"creature": boss, "item": 9192}})),
             only(json!({"on": {"creature": boss, "item": 0}})),
         ),
@@ -275,6 +327,8 @@ fn the_fights_of_each_group_load() -> Result<(), Box<dyn std::error::Error>> {
             (3_600, 604_800, false, 3),
             (1_200, 72_000, false, 0),
             (1_800, 158_400, true, 0),
+            (1_200, 72_000, false, 0),
+            (3_600, 72_000, false, 2),
             (300, 0, false, 0),
         ]
     );

@@ -5,21 +5,24 @@
 use super::grave_danger::{Hit, mix, relocate, transform};
 use super::stage::{Cue, Player, SAY, Stage, YELL};
 use super::*;
-use crate::foundation::RewardDamageShare;
+use crate::foundation::{CommandRef, RewardDamageShare};
 use crate::player_lethal::PlayerHitKind;
 use oteryn_gameplay_entities::carrier::OwnerDamageCommand;
 use oteryn_gameplay_entities::carrier::encounter_damage::EncounterDamageRule;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_gameplay_quests::quest::world_callbacks::boss_room::{
-    BossAction, BossCharge, BossCondition, BossHealth, BossMove, BossPlace, BossRoom, BossRule,
-    BossWhen, MAX_FIGHT_CREATURES, interned,
+    BossAction, BossCharge, BossCondition, BossHealth, BossMove, BossPlace, BossRefusal, BossRoom,
+    BossRule, BossTool, BossWhen, MAX_FIGHT_CREATURES, interned,
 };
+use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A fight whose creatures and timers are all gone cannot be won any more.
 const DEAD_END_US: u64 = 30_000_000;
 const MAX_DUE: usize = 256;
 const MAX_KILL_CHARGES_PER_DEATH: usize = 64;
+/// An item use that never came back from its durable write frees its place after this time.
+const CLAIM_US: u64 = 30_000_000;
 
 type Feedback = Vec<(GameSessionId, &'static str)>;
 
@@ -41,6 +44,35 @@ struct Member {
     at: MovementLocalPosition,
     health: i64,
     leaves_at: Option<u64>,
+    /// It came by itself (a summon), so its own master may already hold or free it.
+    joined: bool,
+}
+
+/// An item that a player wants to use on a creature of the fight.
+pub(in crate::gameplay_transport) struct ItemOffer<'a> {
+    pub(in crate::gameplay_transport) player: (ExactActorRef, GameSessionId),
+    pub(in crate::gameplay_transport) creature: ExactActorRef,
+    pub(in crate::gameplay_transport) item: &'a str,
+    pub(in crate::gameplay_transport) vocation: Option<&'static str>,
+    pub(in crate::gameplay_transport) command: CommandRef,
+    pub(in crate::gameplay_transport) now_us: u64,
+}
+
+/// What the fight says to an offered item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::gameplay_transport) enum ItemAnswer {
+    /// The item must be taken; [`RoomFight::settle_item`] then runs the rules.
+    Claimed,
+    Refused(Option<&'static str>),
+}
+
+/// An accepted item use whose item is being taken.
+#[derive(Debug)]
+struct Claim {
+    command: CommandRef,
+    rule: usize,
+    at: MovementLocalPosition,
+    until_us: u64,
 }
 
 #[derive(Debug)]
@@ -49,7 +81,9 @@ enum Event {
     Death(&'static str, MovementLocalPosition),
     /// The creatures of this rule are all gone, or there again.
     Presence(usize),
-    /// The last object of this rule was used.
+    /// The time of this mark ran out.
+    Faded(String),
+    /// The last object of this rule was used, or an item on its creature.
     Used(usize, MovementLocalPosition),
     Health {
         creature: &'static str,
@@ -98,6 +132,10 @@ pub(super) struct RoomFight {
     states: Vec<RuleState>,
     /// Each mark and its end.
     marks: BTreeMap<String, u64>,
+    counters: BTreeMap<String, u16>,
+    claims: Vec<Claim>,
+    /// The centre and the reach of each area, for a fight whose creatures join by themselves.
+    watch: Vec<(MovementLocalPosition, u16)>,
     due: Vec<Due>,
     events: Vec<Event>,
     deadline: u64,
@@ -125,9 +163,7 @@ impl RoomFight {
         }
         for action in fight.rules.iter().flat_map(|rule| &rule.actions) {
             // A fight whose later creature has no profile must not start at all.
-            if let BossAction::Spawn { creature, .. } | BossAction::Become { to: creature, .. } =
-                action
-            {
+            for creature in action.brings() {
                 runtime.companion_policy(creature)?;
             }
         }
@@ -141,9 +177,15 @@ impl RoomFight {
                     at: super::opposed_forces::local(monster.position),
                     health: runtime.companion_snapshot(actor)?.health,
                     leaves_at: None,
+                    joined: false,
                 })
             })
             .collect::<Result<_, CarrierError>>()?;
+        let watch = if fight.joins.is_empty() {
+            Vec::new()
+        } else {
+            encounter.areas().map(centre).collect()
+        };
         Ok(Self {
             rules: fight.rules.clone(),
             states: fight.rules.iter().map(|_| RuleState::default()).collect(),
@@ -155,6 +197,9 @@ impl RoomFight {
             deaths: BTreeMap::new(),
             saved: BTreeMap::new(),
             marks: BTreeMap::new(),
+            counters: BTreeMap::new(),
+            claims: Vec::new(),
+            watch,
             due: Vec::new(),
             events: vec![Event::Start],
             deadline: now_us.saturating_add(u64::from(room.limit_ms) * 1_000),
@@ -298,6 +343,152 @@ impl RoomFight {
         answered
     }
 
+    /// The living creature with this identity and the items that this player may use on it.
+    fn wanted_items(
+        &self,
+        player: (ExactActorRef, GameSessionId),
+        target: EntityRef,
+    ) -> Option<(ExactActorRef, Vec<&'static str>)> {
+        if self.won || !self.players.contains(&player) {
+            return None;
+        }
+        let member = self.members.iter().find(|member| {
+            member.actor.placement_identity() == target.identity
+                && member.actor.actor_local_generation() == target.generation
+        })?;
+        let items: Vec<_> = self
+            .rules
+            .iter()
+            .filter_map(|rule| match &rule.when {
+                BossWhen::UsedOn {
+                    creature, tools, ..
+                } if creature == member.creature => Some(tools),
+                _ => None,
+            })
+            .flatten()
+            .map(|tool| interned(&tool.item))
+            .collect();
+        (!items.is_empty()).then_some((member.actor, items))
+    }
+
+    /// Check an item against the rules of the creature it is used on. A claim keeps the
+    /// place of the use while the item is taken; `None` is no use of this fight.
+    pub(super) fn offer_item(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        stage: &Stage<'_>,
+        offer: &ItemOffer<'_>,
+    ) -> Option<ItemAnswer> {
+        if self.won || !self.players.contains(&offer.player) {
+            return None;
+        }
+        let member = self
+            .members
+            .iter()
+            .find(|member| member.actor == offer.creature)?;
+        let (creature, at) = (member.creature, member.at);
+        let (rule, tool, refusals, wrong) =
+            self.rules
+                .iter()
+                .enumerate()
+                .find_map(|(index, rule)| match &rule.when {
+                    BossWhen::UsedOn {
+                        creature: wanted,
+                        tools,
+                        refusals,
+                        wrong_vocation,
+                    } if wanted == creature => tools
+                        .iter()
+                        .find(|tool| tool.item == offer.item)
+                        .map(|tool| (index, tool, refusals, wrong_vocation)),
+                    _ => None,
+                })?;
+        self.claims.retain(|claim| offer.now_us < claim.until_us);
+        if self
+            .claims
+            .iter()
+            .any(|claim| claim.command == offer.command)
+        {
+            return Some(ItemAnswer::Claimed);
+        }
+        if let Some(refusal) = self.refusal(runtime, stage, (at, offer.now_us), (rule, refusals)) {
+            return Some(ItemAnswer::Refused(Some(interned(&refusal.text))));
+        }
+        if !vocation_fits(tool, offer.vocation) {
+            return Some(ItemAnswer::Refused(wrong.as_deref().map(interned)));
+        }
+        if self.claims.len() >= MAX_DUE {
+            return Some(ItemAnswer::Refused(None));
+        }
+        self.claims.push(Claim {
+            command: offer.command,
+            rule,
+            at,
+            until_us: offer.now_us.saturating_add(CLAIM_US),
+        });
+        Some(ItemAnswer::Claimed)
+    }
+
+    /// The first refusal that holds. Uses that are accepted but did not run yet count, so
+    /// two players cannot both use the last step of a counter.
+    fn refusal<'r>(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        stage: &Stage<'_>,
+        (at, now_us): (MovementLocalPosition, u64),
+        (rule, refusals): (usize, &'r [BossRefusal]),
+    ) -> Option<&'r BossRefusal> {
+        let waiting = self
+            .claims
+            .iter()
+            .filter(|claim| claim.rule == rule)
+            .count()
+            + self
+                .events
+                .iter()
+                .filter(|event| matches!(event, Event::Used(of, _) if *of == rule))
+                .count()
+            + self.due.iter().filter(|due| due.rule == rule).count();
+        let waiting = i64::try_from(waiting).unwrap_or(i64::MAX);
+        refusals.iter().find(|refusal| match &refusal.when {
+            BossCondition::Counter { counter, min, max } => {
+                let step = self.rules[rule]
+                    .actions
+                    .iter()
+                    .find_map(|action| match action {
+                        BossAction::Count { counter: of, by } if of == counter => Some(*by),
+                        _ => None,
+                    })
+                    .unwrap_or(0);
+                let value = i64::from(self.counter(counter))
+                    .saturating_add(waiting.saturating_mul(i64::from(step)))
+                    .max(0);
+                (i64::from(*min)..=i64::from(*max)).contains(&value)
+            }
+            other => self.holds(runtime, stage, (Some(at), now_us), other),
+        })
+    }
+
+    /// The item of this claim was taken, or was not. `true` if the fight still knew it.
+    pub(super) fn settle_item(&mut self, command: CommandRef, taken: bool) -> bool {
+        let Some(index) = self
+            .claims
+            .iter()
+            .position(|claim| claim.command == command)
+        else {
+            return false;
+        };
+        let claim = self.claims.remove(index);
+        if taken && !self.won {
+            self.events.push(Event::Used(claim.rule, claim.at));
+        }
+        true
+    }
+
+    fn counter(&self, counter: &str) -> u16 {
+        self.counters.get(counter).copied().unwrap_or(0)
+    }
+
     pub(super) fn advance(
         &mut self,
         runtime: &mut ChannelRuntimeV1,
@@ -306,6 +497,7 @@ impl RoomFight {
         feedback: &mut Feedback,
     ) -> Result<bool, CarrierError> {
         let players = stage.players(runtime)?;
+        self.join(runtime, stage)?;
         self.observe(runtime, now_us);
         let idle =
             !self.won && self.members.is_empty() && self.due.is_empty() && self.events.is_empty();
@@ -324,10 +516,22 @@ impl RoomFight {
         }
         self.leave_due(runtime, now_us);
         self.open_portal(runtime, stage, &players)?;
+        self.fade_marks(now_us);
         self.schedule(stage, now_us);
         self.run_due(runtime, stage, &players, now_us, feedback);
         self.watch_presence();
         Ok(true)
+    }
+
+    fn fade_marks(&mut self, now_us: u64) {
+        let events = &mut self.events;
+        self.marks.retain(|mark, end| {
+            let runs = now_us < *end;
+            if !runs {
+                events.push(Event::Faded(mark.clone()));
+            }
+            runs
+        });
     }
 
     fn watch_presence(&mut self) {
@@ -361,7 +565,10 @@ impl RoomFight {
         }
         while let Some(member) = self.members.last() {
             if runtime.contains_live_creature(member.actor) {
-                runtime.remove_encounter_actor(member.actor)?;
+                let removed = runtime.remove_encounter_actor(member.actor);
+                if !member.joined {
+                    removed?;
+                }
             }
             self.members.pop();
         }
@@ -403,24 +610,36 @@ impl RoomFight {
             return;
         };
         for &actor in born {
-            let Ok(snapshot) = runtime.companion_snapshot(actor) else {
-                continue;
-            };
-            let key = &snapshot.state.policy.definition_key;
-            if self.members.len() < usize::from(MAX_FIGHT_CREATURES)
-                && fight.native.contains(key)
-                && inside(snapshot.position)
-                && self.members.iter().all(|member| member.actor != actor)
-            {
-                self.members.push(Member {
-                    actor,
-                    creature: interned(key),
-                    at: snapshot.position,
-                    health: snapshot.health,
-                    leaves_at: None,
-                });
+            enlist(
+                &mut self.members,
+                runtime,
+                actor,
+                &inside,
+                (&fight.native, false),
+            );
+        }
+    }
+
+    /// Take in the creatures that came by themselves and stand in the room now. The look
+    /// costs what stands around the room.
+    fn join(&mut self, runtime: &ChannelRuntimeV1, stage: &Stage<'_>) -> Result<(), CarrierError> {
+        let Some(fight) = self.room.current() else {
+            return Ok(());
+        };
+        for &(centre, reach) in &self.watch {
+            for (actor, _, session) in runtime.positioned_actors_near(centre, reach)?.iter() {
+                if session.is_none() {
+                    enlist(
+                        &mut self.members,
+                        runtime,
+                        *actor,
+                        stage.inside,
+                        (&fight.joins, true),
+                    );
+                }
             }
         }
+        Ok(())
     }
 
     /// Follow each creature: its tile, its form, the health it lost, and a death that no
@@ -514,6 +733,7 @@ impl RoomFight {
                 let (rule, state) = (&self.rules[index], &mut self.states[index]);
                 let place = match (&rule.when, &event) {
                     (BossWhen::Start, Event::Start) => None,
+                    (BossWhen::Faded { mark }, Event::Faded(gone)) if mark == gone => None,
                     (BossWhen::Cleared { .. } | BossWhen::Appears { .. }, Event::Presence(of))
                         if *of == index =>
                     {
@@ -540,6 +760,14 @@ impl RoomFight {
                         Some(*at)
                     }
                     (BossWhen::Used { .. }, Event::Used(of, at)) if *of == index => Some(*at),
+                    (BossWhen::UsedOn { .. }, Event::Used(of, at))
+                        if self
+                            .rules
+                            .get(*of)
+                            .is_some_and(|used| used.when == rule.when) =>
+                    {
+                        Some(*at)
+                    }
                     (
                         BossWhen::BelowPoints { creature, health },
                         Event::Health {
@@ -693,7 +921,7 @@ impl RoomFight {
         rule.actions.iter().all(|action| {
             let creature = match action {
                 BossAction::Become { from: creature, .. }
-                | BossAction::Remove { creature }
+                | BossAction::Remove { creature, .. }
                 | BossAction::Heal { creature, .. }
                 | BossAction::Lower { creature, .. }
                 | BossAction::Match { creature, .. }
@@ -772,6 +1000,30 @@ impl RoomFight {
                 (high * low_of - low * high_of) * 100 > i128::from(*points) * low_of * high_of
             }
             BossCondition::Absent { creature } => count(creature) == 0,
+            BossCondition::Counter { counter, min, max } => {
+                (*min..=*max).contains(&self.counter(counter))
+            }
+            BossCondition::Group {
+                creatures,
+                min,
+                max,
+                within,
+            } => {
+                let living = self
+                    .members
+                    .iter()
+                    .filter(|member| {
+                        creatures.iter().any(|name| name == member.creature)
+                            && within.is_none_or(|[min, max]| between(member.at, min, max))
+                    })
+                    .count();
+                (usize::from(*min)..=usize::from(*max)).contains(&living)
+            }
+            BossCondition::Visitor { min, max } => stage.players(runtime).is_ok_and(|players| {
+                players
+                    .iter()
+                    .any(|player| between(player.1.position(), *min, *max))
+            }),
             BossCondition::Within { creature, min, max } => self
                 .members
                 .iter()
@@ -811,11 +1063,36 @@ impl RoomFight {
                     self.become_form(turn.runtime, actor, to, *health, turn.now_us)?;
                 }
             }
-            BossAction::Remove { creature } => {
-                for actor in self.actors(creature) {
+            BossAction::SpawnForPlayers {
+                by_vocation,
+                at,
+                counter,
+            } => self.spawn_for_players(turn, (by_vocation, at), counter)?,
+            BossAction::Remove { creature, within } => {
+                let leaving: Vec<_> = self
+                    .members
+                    .iter()
+                    .filter(|member| {
+                        member.creature == creature
+                            && within.is_none_or(|[min, max]| between(member.at, min, max))
+                    })
+                    .map(|member| member.actor)
+                    .collect();
+                for actor in leaving {
                     self.remove(turn.runtime, actor);
                 }
             }
+            BossAction::Count { counter, by } => {
+                let value = self.counter(counter).saturating_add_signed(*by);
+                self.counters.insert(counter.clone(), value);
+            }
+            BossAction::Reflect { creature, percent } => {
+                for actor in self.actors(creature) {
+                    turn.runtime
+                        .set_encounter_reflection(actor, u32::from(*percent))?;
+                }
+            }
+            BossAction::Mend { .. } => self.mend(turn, action)?,
             BossAction::Heal { creature, amount } => {
                 for actor in self.actors(creature) {
                     let healed = i64::from(self.roll(*amount));
@@ -840,8 +1117,12 @@ impl RoomFight {
                 }
             }
             BossAction::Mark { mark, for_ms } => {
-                let end = turn.now_us.saturating_add(u64::from(*for_ms) * 1_000);
-                self.marks.insert(mark.clone(), end);
+                if *for_ms == 0 {
+                    self.marks.remove(mark);
+                } else {
+                    let end = turn.now_us.saturating_add(u64::from(*for_ms) * 1_000);
+                    self.marks.insert(mark.clone(), end);
+                }
             }
             BossAction::Guard { creature, percent } => {
                 let rule = if *percent == 100 {
@@ -958,6 +1239,7 @@ impl RoomFight {
         action: &BossAction,
     ) -> Result<(), CarrierError> {
         let BossAction::Spawn {
+            or,
             at,
             count,
             at_most,
@@ -968,39 +1250,140 @@ impl RoomFight {
         else {
             return Ok(());
         };
-        let creature = interned(creature);
+        for tile in self.places(turn, at, *count) {
+            let living: usize = std::iter::once(creature)
+                .chain(or.iter().map(String::as_str))
+                .map(|name| self.actors(name).len())
+                .sum();
+            if *at_most > 0 && living >= usize::from(*at_most) {
+                break;
+            }
+            // Index 0 is `creature` itself.
+            let pick = if or.is_empty() {
+                0
+            } else {
+                self.sequence = self.sequence.wrapping_add(1);
+                usize::try_from(mix(self.sequence) % (or.len() as u64 + 1)).unwrap_or(0)
+            };
+            let name = pick
+                .checked_sub(1)
+                .and_then(|other| or.get(other))
+                .map_or(creature, String::as_str);
+            let life = lifetime_ms.map(|life| turn.now_us.saturating_add(u64::from(life) * 1_000));
+            self.bring(turn, (interned(name), *health), (tile, 1), life)?;
+        }
+        Ok(())
+    }
+
+    /// Bring one creature to a free tile at most `reach` tiles from `tile`; `false` without
+    /// a tile or a place in the fight.
+    fn bring(
+        &mut self,
+        turn: &mut Turn<'_, '_>,
+        (creature, health): (&'static str, BossHealth),
+        (tile, reach): (MovementLocalPosition, i32),
+        leaves_at: Option<u64>,
+    ) -> Result<bool, CarrierError> {
+        if self.members.len() >= usize::from(MAX_FIGHT_CREATURES) {
+            return Ok(false);
+        }
         let maximum = turn.runtime.companion_policy(creature)?.maximum_health;
         let start = match health {
-            BossHealth::Percent(percent) => maximum * i64::from(*percent) / 100,
+            BossHealth::Percent(percent) => maximum * i64::from(percent) / 100,
             BossHealth::Saved => self.saved.get(creature).copied().unwrap_or(maximum),
             BossHealth::Full | BossHealth::Keep => maximum,
         }
         .clamp(1, maximum);
-        for tile in self.places(turn, at, *count) {
-            let living = self.actors(creature).len();
-            if self.members.len() >= usize::from(MAX_FIGHT_CREATURES)
-                || (*at_most > 0 && living >= usize::from(*at_most))
-            {
-                break;
-            }
-            let free = around(tile, 1).into_iter().find(|&at| {
-                (turn.stage.inside)(at)
-                    && (turn.stage.walkable)(turn.runtime, at)
-                    && turn.runtime.native_summon_cell_free(at)
+        let free = around(tile, reach).into_iter().find(|&at| {
+            (turn.stage.inside)(at)
+                && (turn.stage.walkable)(turn.runtime, at)
+                && turn.runtime.native_summon_cell_free(at)
+        });
+        let Some(at) = free else { return Ok(false) };
+        let spawned = turn
+            .runtime
+            .commit_quest_creature_spawn(&[(creature, start, at)])?;
+        let Some(&actor) = spawned.first() else {
+            return Ok(false);
+        };
+        self.members.push(Member {
+            actor,
+            creature,
+            at,
+            health: start,
+            leaves_at,
+            joined: false,
+        });
+        Ok(true)
+    }
+
+    fn spawn_for_players(
+        &mut self,
+        turn: &mut Turn<'_, '_>,
+        (by_vocation, at): (&BTreeMap<String, String>, &BossPlace),
+        counter: &str,
+    ) -> Result<(), CarrierError> {
+        let mut came = 0_u16;
+        for &(actor, _, session) in turn.players {
+            let creature = session
+                .and_then(|session| (turn.stage.vocation)(turn.runtime, actor, session))
+                .and_then(|vocation| by_vocation.get(vocation));
+            let (Some(creature), Some(&tile)) = (creature, self.places(turn, at, 1).first()) else {
+                continue;
+            };
+            let creature = (interned(creature), BossHealth::Full);
+            came += u16::from(self.bring(turn, creature, (tile, 3), None)?);
+        }
+        self.counters.insert(counter.to_owned(), came);
+        Ok(())
+    }
+
+    fn mend(&mut self, turn: &mut Turn<'_, '_>, action: &BossAction) -> Result<(), CarrierError> {
+        let BossAction::Mend {
+            healer,
+            targets,
+            tiles,
+            amount,
+            effect,
+        } = action
+        else {
+            return Ok(());
+        };
+        let reach = u32::from(*tiles);
+        for healer in self.actors(healer) {
+            let Some(from) = self
+                .members
+                .iter()
+                .find(|member| member.actor == healer)
+                .map(|member| member.at)
+            else {
+                continue;
+            };
+            let hurt = self.members.iter().find_map(|member| {
+                let near = member.actor != healer
+                    && targets.iter().any(|target| target == member.creature)
+                    && member.at.floor == from.floor
+                    && member.at.x.abs_diff(from.x) <= reach
+                    && member.at.y.abs_diff(from.y) <= reach;
+                let snapshot = near
+                    .then(|| turn.runtime.companion_snapshot(member.actor).ok())
+                    .flatten()?;
+                // A creature that a spell holds is healed by the next run.
+                (snapshot.health > 0
+                    && snapshot.health < snapshot.maximum_health
+                    && turn
+                        .runtime
+                        .assert_actor_spell_unreserved(member.actor)
+                        .is_ok())
+                .then_some((member.actor, member.at, snapshot.health))
             });
-            let Some(at) = free else { continue };
-            let spawned = turn
-                .runtime
-                .commit_quest_creature_spawn(&[(creature, start, at)])?;
-            if let Some(&actor) = spawned.first() {
-                self.members.push(Member {
-                    actor,
-                    creature,
-                    at,
-                    health: start,
-                    leaves_at: lifetime_ms
-                        .map(|life| turn.now_us.saturating_add(u64::from(life) * 1_000)),
-                });
+            let Some((actor, at, health)) = hurt else {
+                continue;
+            };
+            let healed = health + i64::from(self.roll(*amount));
+            self.set_health(turn.runtime, actor, healed, turn.now_us)?;
+            if *effect > 0 {
+                self.cues.push(Cue::Effect(at, *effect));
             }
         }
         Ok(())
@@ -1225,6 +1608,52 @@ struct Turn<'a, 'b> {
     feedback: &'a mut Feedback,
 }
 
+fn vocation_fits(tool: &BossTool, vocation: Option<&str>) -> bool {
+    tool.vocation
+        .as_deref()
+        .is_none_or(|wanted| vocation == Some(wanted))
+}
+
+/// Add a creature of the wanted kinds that stands in the room and is not in the fight yet.
+fn enlist(
+    members: &mut Vec<Member>,
+    runtime: &ChannelRuntimeV1,
+    actor: ExactActorRef,
+    inside: &dyn Fn(MovementLocalPosition) -> bool,
+    (wanted, joined): (&[String], bool),
+) {
+    if members.len() >= usize::from(MAX_FIGHT_CREATURES)
+        || members.iter().any(|member| member.actor == actor)
+    {
+        return;
+    }
+    let Ok(snapshot) = runtime.companion_snapshot(actor) else {
+        return;
+    };
+    let key = &snapshot.state.policy.definition_key;
+    if snapshot.health > 0 && wanted.contains(key) && inside(snapshot.position) {
+        members.push(Member {
+            actor,
+            creature: interned(key),
+            at: snapshot.position,
+            health: snapshot.health,
+            leaves_at: None,
+            joined,
+        });
+    }
+}
+
+/// The middle of an area and how far it reaches from there.
+fn centre([min, max]: [Position; 2]) -> (MovementLocalPosition, u16) {
+    let (wide, high) = (max.x.abs_diff(min.x), max.y.abs_diff(min.y));
+    let middle = Position {
+        x: min.x + wide / 2,
+        y: min.y + high / 2,
+        floor: min.floor,
+    };
+    (super::opposed_forces::local(middle), wide.max(high) / 2 + 1)
+}
+
 /// Every player's target follows from the tile before the shift.
 fn carry(
     turn: &mut Turn<'_, '_>,
@@ -1324,6 +1753,62 @@ fn around(at: MovementLocalPosition, radius: i32) -> Vec<MovementLocalPosition> 
 }
 
 impl Registry {
+    /// The creature of a running fight that this player points at, with the items that its
+    /// rules wait for.
+    pub(in crate::gameplay_transport) fn wanted_items(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        player: (ExactActorRef, GameSessionId),
+        target: EntityRef,
+    ) -> Option<(ExactActorRef, Vec<&'static str>)> {
+        self.active
+            .lock()
+            .ok()?
+            .iter()
+            .find_map(|phase| match &phase.fight {
+                Fight::BossRoom(fight) if fight.is_current(runtime) => {
+                    fight.wanted_items(player, target)
+                }
+                _ => None,
+            })
+    }
+
+    /// Offer an item to the fight of this creature; a claim must be settled.
+    pub(in crate::gameplay_transport) fn offer_item(
+        states: &ChannelSpellStates,
+        runtime: &ChannelRuntimeV1,
+        offer: &ItemOffer<'_>,
+    ) -> Option<ItemAnswer> {
+        let mut active = states.encounter_phases.active.lock().ok()?;
+        let phase = active.iter_mut().find(|phase| {
+            matches!(&phase.fight, Fight::BossRoom(fight)
+                if fight.is_current(runtime) && fight.contains(offer.creature))
+        })?;
+        let Fight::BossRoom(fight) = &mut phase.fight else {
+            return None;
+        };
+        let mut answer = None;
+        super::stage::drive(states, &phase.room, &phase.cells, |stage| {
+            answer = fight.offer_item(runtime, stage, offer);
+            Ok(true)
+        })
+        .ok()?;
+        answer
+    }
+
+    /// Finish the claim of this command, whichever fight holds it.
+    pub(in crate::gameplay_transport) fn settle_item(&self, command: CommandRef, taken: bool) {
+        if let Ok(mut active) = self.active.lock() {
+            for phase in active.iter_mut() {
+                if let Fight::BossRoom(fight) = &mut phase.fight
+                    && fight.settle_item(command, taken)
+                {
+                    return;
+                }
+            }
+        }
+    }
+
     /// Take the cooldowns this session owes for bosses it helped to kill.
     pub(in crate::gameplay_transport) fn take_kill_charges(
         &self,

@@ -82,6 +82,55 @@ fn enter(row: &str, creatures: &[(&str, i64)]) -> Result<Fight, CarrierError> {
 impl Fight {
     /// One tick; the moves of players are written down, not walked.
     fn tick(&mut self, second: u64) -> Result<bool, CarrierError> {
+        self.on_stage(|fight, runtime, stage, feedback| {
+            fight.advance(runtime, stage, second * SECOND, feedback)
+        })
+    }
+
+    /// The given player uses the item on the first living `creature`.
+    fn offer(
+        &mut self,
+        (player, use_id): (usize, u64),
+        item: u32,
+        creature: &str,
+        second: u64,
+    ) -> Result<Option<ItemAnswer>, CarrierError> {
+        let creature = *self
+            .actors(creature)
+            .first()
+            .ok_or(CarrierError::PlanConflict)?;
+        let command = self.command(player, use_id)?;
+        let (player, item) = (self.party[player], format!("oteryn:item.tibia.i{item}"));
+        Ok(self.on_stage(|fight, runtime, stage, _| {
+            let vocation = (stage.vocation)(runtime, player.0, player.1);
+            let offer = ItemOffer {
+                player,
+                creature,
+                item: &item,
+                vocation,
+                command,
+                now_us: second * SECOND,
+            };
+            fight.offer_item(runtime, stage, &offer)
+        }))
+    }
+
+    fn command(&self, player: usize, use_id: u64) -> Result<CommandRef, CarrierError> {
+        let id = crate::foundation::CommandId::new(use_id).map_err(|_| CarrierError::WrongScope)?;
+        Ok(CommandRef::new(self.party[player].1, id))
+    }
+
+    fn said(&self, text: &str) -> bool {
+        self.fight
+            .cues
+            .iter()
+            .any(|cue| matches!(cue, Cue::Say(_, _, line) if *line == text))
+    }
+
+    fn on_stage<R>(
+        &mut self,
+        run: impl FnOnce(&mut RoomFight, &mut ChannelRuntimeV1, &Stage<'_>, &mut Feedback) -> R,
+    ) -> R {
         let (encounter, moved) = (&self.encounter, &self.moved);
         let inside = |at: MovementLocalPosition| {
             encounter.areas().any(|[min, max]| {
@@ -103,17 +152,23 @@ impl Fight {
             Ok(())
         };
         let mirror = |_: Position, _: [u16; 4]| None;
+        // The first three players: a knight, a druid and one without a vocation.
+        let vocation = |_: &ChannelRuntimeV1, actor: ExactActorRef, _: GameSessionId| {
+            let index = self.party.iter().position(|player| player.0 == actor)?;
+            ["knight", "druid"].get(index).copied()
+        };
         let stage = Stage {
             inside: &inside,
             dead: &dead,
             walkable: &walkable,
             eject: &eject,
             mirror: &mirror,
+            vocation: &vocation,
         };
-        self.fight.advance(
+        run(
+            &mut self.fight,
             &mut self.runtime,
             &stage,
-            second * SECOND,
             &mut self.feedback,
         )
     }
@@ -429,5 +484,162 @@ fn azerus_keeps_his_five_minutes_in_an_open_room() -> Result<(), CarrierError> {
         assert!(fight.actors(left).is_empty());
     }
     assert!(fight.moved.borrow().is_empty(), "nobody is sent away");
+    Ok(())
+}
+
+#[test]
+fn vlarkorths_shield_falls_to_the_remains_of_the_right_vocations() -> Result<(), CarrierError> {
+    // grave_danger_count_vlarkorth.lua.
+    const VOCATION: &str = "Only someone of the same vocation can use these remains.";
+    const OPEN: &str = "The count is not protected by darkness right now.";
+    let refused = |text| Some(ItemAnswer::Refused(Some(text)));
+    let mut fight = enter(
+        "count-vlarkorth",
+        &[
+            ("count_vlarkorth", 400_000),
+            ("dark_knight", 9_000),
+            ("dark_druid", 9_000),
+            ("dark_sorcerer", 9_000),
+            ("dark_paladin", 9_000),
+            ("dark_merudri", 9_000),
+            ("soulless_minion", 5_000),
+        ],
+    )?;
+    assert!(fight.tick(1)?);
+    assert_eq!(
+        fight.offer((0, 1), 31203, "count_vlarkorth", 1)?,
+        refused(OPEN)
+    );
+    assert_eq!(fight.offer((0, 2), 3031, "count_vlarkorth", 1)?, None);
+    fight.hurt("count_vlarkorth", 60_000)?;
+    assert!(fight.tick(2)?);
+    assert!(fight.tick(3)?);
+    // One Dark per player with a vocation; the third player has none.
+    assert_eq!(fight.actors("dark_knight").len(), 1);
+    assert_eq!(fight.actors("dark_druid").len(), 1);
+    assert!(fight.said("Face your own darkness!"));
+    let boss = fight.actors("count_vlarkorth")[0];
+    fight.hurt("count_vlarkorth", 5_000)?;
+    assert_eq!(health(&fight.runtime, boss), 340_000, "the shield blocks");
+    assert_eq!(
+        fight.offer((0, 3), 31205, "count_vlarkorth", 3)?,
+        refused(VOCATION)
+    );
+    // Two uses wait for their items; a third finds no shield left to break.
+    let claimed = Some(ItemAnswer::Claimed);
+    assert_eq!(fight.offer((0, 4), 31203, "count_vlarkorth", 3)?, claimed);
+    assert_eq!(fight.offer((1, 5), 31205, "count_vlarkorth", 3)?, claimed);
+    assert_eq!(
+        fight.offer((0, 6), 31203, "count_vlarkorth", 3)?,
+        refused(OPEN)
+    );
+    let (first, second) = (fight.command(0, 4)?, fight.command(1, 5)?);
+    assert!(fight.fight.settle_item(first, true));
+    assert!(!fight.fight.settle_item(first, true), "one use runs once");
+    assert!(fight.fight.settle_item(second, true));
+    assert!(fight.tick(4)?);
+    assert!(fight.said("The magic shield of protection is weakened!"));
+    assert!(fight.said("The magic shield of protection breaks!"));
+    fight.hurt("count_vlarkorth", 60_000)?;
+    assert_eq!(health(&fight.runtime, boss), 280_000);
+    assert!(fight.tick(5)?);
+    assert!(fight.tick(6)?);
+    assert_eq!(fight.actors("dark_knight").len(), 2, "the next shield");
+    // An item that was not taken changes nothing, and the shield ends by itself.
+    assert_eq!(fight.offer((0, 7), 31203, "count_vlarkorth", 7)?, claimed);
+    let third = fight.command(0, 7)?;
+    assert!(fight.fight.settle_item(third, false));
+    assert!(fight.tick(125)?);
+    assert!(!fight.said("The darkness fades and the shield dissolves!"));
+    assert!(fight.tick(127)?);
+    assert!(fight.said("The darkness fades and the shield dissolves!"));
+    assert_eq!(
+        fight.offer((0, 8), 31203, "count_vlarkorth", 127)?,
+        refused(OPEN)
+    );
+    assert!(fight.kill("count_vlarkorth", 128));
+    Ok(())
+}
+
+#[test]
+fn soulless_minions_join_the_count_and_heal_him() -> Result<(), CarrierError> {
+    let mut fight = enter(
+        "count-vlarkorth",
+        &[
+            ("count_vlarkorth", 400_000),
+            ("dark_knight", 9_000),
+            ("dark_druid", 9_000),
+            ("dark_sorcerer", 9_000),
+            ("dark_paladin", 9_000),
+            ("dark_merudri", 9_000),
+            ("soulless_minion", 5_000),
+        ],
+    )?;
+    let boss = fight.actors("count_vlarkorth")[0];
+    let far = local(tile(33460, 31440, 13));
+    let minion = spawn(&mut fight.runtime, &key("soulless_minion"), far)?;
+    assert!(fight.tick(1)?);
+    assert_eq!(fight.actors("soulless_minion"), [minion]);
+    fight.hurt("count_vlarkorth", 1_000)?;
+    assert!(fight.tick(3)?);
+    assert_eq!(health(&fight.runtime, boss), 399_000, "too far away");
+    walk(&mut fight.runtime, minion, local(tile(33457, 31434, 13)))?;
+    assert!(fight.tick(5)?);
+    let healed = health(&fight.runtime, boss) - 399_000;
+    assert!((300..=545).contains(&healed), "{healed}");
+    Ok(())
+}
+
+#[test]
+fn guilt_wakes_the_corruptor_of_souls_for_half_a_minute() -> Result<(), CarrierError> {
+    // actions_guilt.lua and creaturescripts_check_tile.lua.
+    let mut fight = enter(
+        "the-source-of-corruption",
+        &[
+            ("the_remorseless_corruptor", 100_000),
+            ("the_corruptor_of_souls", 100_000),
+            ("the_source_of_corruption", 500_000),
+            ("zarcorix_of_yalahar", 16_000),
+            ("stolen_soul", 15_000),
+            ("soul_reaper", 15_000),
+            ("dark_soul", 2_600),
+        ],
+    )?;
+    assert!(fight.tick(1)?);
+    let zarcorix = fight.actors("zarcorix_of_yalahar")[0];
+    assert_eq!(fight.runtime.encounter_reflection(zarcorix), 100);
+    let claimed = Some(ItemAnswer::Claimed);
+    assert_eq!(
+        fight.offer((0, 1), 25774, "the_remorseless_corruptor", 2)?,
+        claimed
+    );
+    let command = fight.command(0, 1)?;
+    assert!(fight.fight.settle_item(command, true));
+    assert!(fight.tick(2)?);
+    let boss = fight.actors("the_corruptor_of_souls")[0];
+    fight.hurt("the_corruptor_of_souls", 30_000)?;
+    // Another guilt starts the half minute again.
+    assert_eq!(
+        fight.offer((1, 2), 25774, "the_corruptor_of_souls", 20)?,
+        claimed
+    );
+    let command = fight.command(1, 2)?;
+    assert!(fight.fight.settle_item(command, true));
+    assert!(fight.tick(20)?);
+    assert!(fight.tick(49)?);
+    assert_eq!(fight.actors("the_corruptor_of_souls"), [boss]);
+    assert!(fight.tick(50)?);
+    assert_eq!(fight.actors("the_remorseless_corruptor"), [boss]);
+    assert_eq!(health(&fight.runtime, boss), 100_000);
+    // Its wounds wait for the next guilt.
+    fight.offer((0, 3), 25774, "the_remorseless_corruptor", 51)?;
+    let command = fight.command(0, 3)?;
+    assert!(fight.fight.settle_item(command, true));
+    assert!(fight.tick(51)?);
+    assert_eq!(health(&fight.runtime, boss), 70_000);
+    assert!(!fight.kill("the_corruptor_of_souls", 52));
+    assert!(fight.tick(52)?);
+    assert_eq!(fight.actors("the_source_of_corruption").len(), 1);
+    assert!(fight.kill("the_source_of_corruption", 53));
     Ok(())
 }

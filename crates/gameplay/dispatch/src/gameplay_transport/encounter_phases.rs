@@ -17,8 +17,8 @@ use oteryn_gameplay_world::map::{boot::BundleCollisionIndexExt, view::MapFacts};
 use std::sync::Mutex;
 
 mod boss_room;
-pub(super) use boss_room::KillCharge;
 use boss_room::RoomFight;
+pub(super) use boss_room::{ItemAnswer, ItemOffer, KillCharge};
 mod crackler_vortex;
 use crackler_vortex::CracklerRoom;
 mod cradle;
@@ -27,6 +27,7 @@ use grave_danger::Grave;
 mod rebirth;
 mod shared_deaths;
 mod stage;
+pub(super) use stage::base_vocation;
 
 mod waves;
 use waves::WaveFight;

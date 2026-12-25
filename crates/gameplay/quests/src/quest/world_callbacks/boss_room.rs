@@ -4,7 +4,7 @@
 use super::effects::{Encounter, EncounterMonster, EncounterPhase};
 use super::{Callback, Position};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 const MAX_LIMIT_MS: u32 = 3_600_000;
@@ -87,6 +87,10 @@ pub struct BossFight {
     /// Thorn Knight, the returning Anomaly). They join the fight when they appear.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub native: Vec<String>,
+    /// Creatures that come by other ways, such as the summons of the boss. They join the
+    /// fight as soon as they stand in the room.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub joins: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<BossRule>,
 }
@@ -168,6 +172,37 @@ pub enum BossWhen {
     /// Once, when participants used the object `item` on every one of these tiles. The
     /// place of the event is the tile used last.
     Used { positions: Vec<Position>, item: u16 },
+    /// Each time the time of this mark ran out; ending the mark early does not count.
+    Faded { mark: String },
+    /// Each time a participant uses one of these carried items on the creature. The use takes
+    /// one of the item. Rules with the same words here share the use, in their order.
+    UsedOn {
+        creature: String,
+        tools: Vec<BossTool>,
+        /// The first of these whose condition holds stops the use with its text.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        refusals: Vec<BossRefusal>,
+        /// The answer to a player whose vocation does not fit the item.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        wrong_vocation: Option<String>,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct BossTool {
+    /// `oteryn:item.tibia.i<id>`.
+    pub item: String,
+    /// One of [`VOCATIONS`]: only players of it, promoted or not, may use the item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vocation: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct BossRefusal {
+    pub when: BossCondition,
+    pub text: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -224,6 +259,26 @@ pub enum BossCondition {
         min: u16,
         max: u16,
     },
+    /// The counter stands in this range; a counter nobody touched stands at 0.
+    Counter {
+        counter: String,
+        min: u16,
+        max: u16,
+    },
+    /// So many of these creatures live now, together.
+    Group {
+        creatures: Vec<String>,
+        min: u16,
+        max: u16,
+        /// Only the ones inside this rectangle.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        within: Option<[Position; 2]>,
+    },
+    /// A living player stands inside this rectangle.
+    Visitor {
+        min: Position,
+        max: Position,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -274,6 +329,9 @@ pub struct BossMove {
 pub enum BossAction {
     Spawn {
         creature: String,
+        /// Other creatures; each new one is `creature` or one of these, at random.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        or: Vec<String>,
         at: BossPlace,
         /// Creatures for an area; every spot gets one.
         #[serde(default = "one_u16")]
@@ -297,13 +355,33 @@ pub enum BossAction {
         #[serde(default)]
         here: bool,
     },
+    /// One creature per player in the room, chosen by the player's vocation, on free tiles
+    /// at the place. `counter` then holds how many came.
+    SpawnForPlayers {
+        /// Each of [`VOCATIONS`] with its creature; a player without one brings none.
+        by_vocation: BTreeMap<String, String>,
+        at: BossPlace,
+        counter: String,
+    },
     /// Every living one leaves without a death; its health is saved.
     Remove {
         creature: String,
+        /// Only the ones inside this rectangle.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        within: Option<[Position; 2]>,
     },
     Heal {
         creature: String,
         amount: [u32; 2],
+    },
+    /// Each living healer heals the first hurt one of `targets` at most `tiles` tiles away.
+    Mend {
+        healer: String,
+        targets: Vec<String>,
+        tiles: u8,
+        amount: [u32; 2],
+        #[serde(default)]
+        effect: u16,
     },
     /// Lower the health, at most to one point, without a kill and without credit.
     Lower {
@@ -315,10 +393,20 @@ pub enum BossAction {
         creature: String,
         other: String,
     },
-    /// Remember this name for the given time; a new run starts the time again.
+    /// Remember this name for the given time; a new run starts the time again and 0 ends it.
     Mark {
         mark: String,
         for_ms: u32,
+    },
+    /// Change a counter; it never falls below 0.
+    Count {
+        counter: String,
+        by: i16,
+    },
+    /// Attackers take this part of their damage themselves; 0 ends it.
+    Reflect {
+        creature: String,
+        percent: u8,
     },
     /// Damage reduction in percent; 100 is immune, 0 ends it.
     Guard {
@@ -394,6 +482,9 @@ const fn one() -> u8 {
 const fn one_u16() -> u16 {
     1
 }
+
+/// Base vocations as rows write them.
+pub const VOCATIONS: [&str; 5] = ["sorcerer", "druid", "paladin", "knight", "monk"];
 
 pub const STRIKE_KINDS: [&str; 10] = [
     "undefined",
@@ -539,31 +630,41 @@ fn text(text: &str) -> bool {
     (1..=255).contains(&text.len())
 }
 
+/// The names that the rules of one fight may use.
+struct Names<'a> {
+    known: BTreeSet<&'a str>,
+    marks: BTreeSet<&'a str>,
+    counters: BTreeSet<&'a str>,
+}
+
 impl BossFight {
     fn valid(&self, monsters: &[EncounterMonster], in_room: &dyn Fn(Position) -> bool) -> bool {
         // Every creature a rule names must be able to appear, so a misspelled key refuses.
         let mut known: BTreeSet<&str> = monsters.iter().map(|m| m.creature.as_str()).collect();
-        known.extend(self.native.iter().map(String::as_str));
+        known.extend(self.native.iter().chain(&self.joins).map(String::as_str));
+        let mut marks = BTreeSet::new();
+        let mut counters = BTreeSet::new();
         for action in self.rules.iter().flat_map(|rule| &rule.actions) {
+            known.extend(action.brings());
             match action {
-                BossAction::Spawn { creature, .. } => known.insert(creature.as_str()),
-                BossAction::Become { to, .. } => known.insert(to.as_str()),
+                BossAction::Mark { mark, .. } => marks.insert(mark.as_str()),
+                BossAction::Count { counter, .. } | BossAction::SpawnForPlayers { counter, .. } => {
+                    counters.insert(counter.as_str())
+                }
                 _ => false,
             };
         }
-        let marks: BTreeSet<_> = self
-            .rules
-            .iter()
-            .flat_map(|rule| &rule.actions)
-            .filter_map(|action| match action {
-                BossAction::Mark { mark, .. } => Some(mark),
-                _ => None,
-            })
-            .collect();
+        let names = Names {
+            known,
+            marks,
+            counters,
+        };
+        let known = &names.known;
         // One creature belongs to one entry, or a single death would count twice.
         let mut named = BTreeSet::new();
         monsters.len() <= 16
             && self.native.len() <= 16
+            && self.joins.len() <= 16
             && monsters
                 .iter()
                 .all(|monster| monster.alternatives.is_empty())
@@ -585,25 +686,21 @@ impl BossFight {
                 in_room(portal.at) && (-15..=0).contains(&portal.to.floor) && portal.item > 0
             })
             && self.rules.len() <= MAX_RULES
-            && self
-                .rules
-                .iter()
-                .all(|rule| rule.valid(&known, &marks, in_room))
+            && self.rules.iter().all(|rule| rule.valid(&names, in_room))
     }
 }
 
 impl BossRule {
-    fn valid(
-        &self,
-        known: &BTreeSet<&str>,
-        marks: &BTreeSet<&String>,
-        in_room: &dyn Fn(Position) -> bool,
-    ) -> bool {
+    fn valid(&self, names: &Names<'_>, in_room: &dyn Fn(Position) -> bool) -> bool {
+        let known = &names.known;
         let named = |creature: &String| known.contains(creature.as_str());
         let percent = |percent: &u8| (1..100).contains(percent);
         let here = !matches!(
             self.when,
-            BossWhen::Start | BossWhen::Cleared { .. } | BossWhen::Appears { .. }
+            BossWhen::Start
+                | BossWhen::Cleared { .. }
+                | BossWhen::Appears { .. }
+                | BossWhen::Faded { .. }
         );
         self.delay_ms <= MAX_LIMIT_MS
             && self.jitter_ms <= MAX_LIMIT_MS
@@ -615,6 +712,7 @@ impl BossRule {
             && (1..=MAX_ACTIONS).contains(&self.actions.len())
             && match &self.when {
                 BossWhen::Start => true,
+                BossWhen::Faded { mark } => names.marks.contains(mark.as_str()),
                 BossWhen::Death { creature, count } => named(creature) && *count > 0,
                 BossWhen::Below {
                     creature,
@@ -631,36 +729,84 @@ impl BossRule {
                 BossWhen::Hurt { creature } | BossWhen::Full { creature } => named(creature),
                 BossWhen::Step { creature, item } => named(creature) && *item > 0,
                 BossWhen::Used { positions, item } => spots(positions, 16, in_room) && *item > 0,
-            }
-            && self.only_if.iter().all(|condition| match condition {
-                BossCondition::Alive { creature } | BossCondition::Absent { creature } => {
-                    named(creature)
-                }
-                BossCondition::Within { creature, min, max } => {
-                    named(creature) && in_room(*min) && in_room(*max) && rectangle(*min, *max)
-                }
-                BossCondition::Deaths { creature, min, max } => named(creature) && min <= max,
-                BossCondition::Near {
-                    creature, other, ..
-                } => named(creature) && named(other) && creature != other,
-                BossCondition::Health { creature, min, max } => {
-                    named(creature) && *max > 0 && min <= max
-                }
-                BossCondition::Place { min, max } => {
-                    here && in_room(*min) && in_room(*max) && rectangle(*min, *max)
-                }
-                BossCondition::Marked { mark, .. } => marks.contains(mark),
-                BossCondition::On { creature, item } => named(creature) && *item > 0,
-                BossCondition::Behind {
+                BossWhen::UsedOn {
                     creature,
-                    other,
-                    points,
-                } => named(creature) && named(other) && creature != other && percent(points),
-            })
+                    tools,
+                    refusals,
+                    wrong_vocation,
+                } => {
+                    let items: BTreeSet<_> = tools.iter().map(|tool| &tool.item).collect();
+                    named(creature)
+                        && (1..=16).contains(&tools.len())
+                        && items.len() == tools.len()
+                        && items.iter().all(|item| {
+                            item.starts_with("oteryn:item.") && super::super::valid_quest_key(item)
+                        })
+                        && tools.iter().all(|tool| {
+                            tool.vocation.as_ref().is_none_or(|vocation| {
+                                VOCATIONS.contains(&vocation.as_str()) && wrong_vocation.is_some()
+                            })
+                        })
+                        && wrong_vocation.as_deref().is_none_or(text)
+                        && refusals.len() <= 8
+                        && refusals.iter().all(|refusal| {
+                            refusal.when.valid(names, here, in_room) && text(&refusal.text)
+                        })
+                }
+            }
+            && self
+                .only_if
+                .iter()
+                .all(|condition| condition.valid(names, here, in_room))
             && self
                 .actions
                 .iter()
                 .all(|action| action.valid(known, here, in_room))
+    }
+}
+
+impl BossCondition {
+    fn valid(&self, names: &Names<'_>, here: bool, in_room: &dyn Fn(Position) -> bool) -> bool {
+        let named = |creature: &String| names.known.contains(creature.as_str());
+        match self {
+            Self::Alive { creature } | Self::Absent { creature } => named(creature),
+            Self::Within { creature, min, max } => {
+                named(creature) && in_room(*min) && in_room(*max) && rectangle(*min, *max)
+            }
+            Self::Deaths { creature, min, max } => named(creature) && min <= max,
+            Self::Near {
+                creature, other, ..
+            } => named(creature) && named(other) && creature != other,
+            Self::Health { creature, min, max } => named(creature) && *max > 0 && min <= max,
+            Self::Place { min, max } => {
+                here && in_room(*min) && in_room(*max) && rectangle(*min, *max)
+            }
+            Self::Marked { mark, .. } => names.marks.contains(mark.as_str()),
+            Self::On { creature, item } => named(creature) && *item > 0,
+            Self::Behind {
+                creature,
+                other,
+                points,
+            } => named(creature) && named(other) && creature != other && (1..100).contains(points),
+            Self::Counter { counter, min, max } => {
+                names.counters.contains(counter.as_str()) && min <= max
+            }
+            Self::Visitor { min, max } => in_room(*min) && in_room(*max) && rectangle(*min, *max),
+            Self::Group {
+                creatures,
+                min,
+                max,
+                within,
+            } => {
+                (1..=16).contains(&creatures.len())
+                    && creatures.iter().all(named)
+                    && creatures.iter().collect::<BTreeSet<_>>().len() == creatures.len()
+                    && min <= max
+                    && within.is_none_or(|[min, max]| {
+                        in_room(min) && in_room(max) && rectangle(min, max)
+                    })
+            }
+        }
     }
 }
 
@@ -690,6 +836,21 @@ impl BossPlace {
 }
 
 impl BossAction {
+    /// The creatures that this action brings into the room.
+    pub fn brings(&self) -> impl Iterator<Item = &str> {
+        let (first, more, each) = match self {
+            Self::Spawn { creature, or, .. } => (Some(creature), or.as_slice(), None),
+            Self::Become { to, .. } => (Some(to), &[][..], None),
+            Self::SpawnForPlayers { by_vocation, .. } => (None, &[][..], Some(by_vocation)),
+            _ => (None, &[][..], None),
+        };
+        first
+            .into_iter()
+            .chain(more)
+            .chain(each.into_iter().flat_map(BTreeMap::values))
+            .map(String::as_str)
+    }
+
     fn valid(
         &self,
         known: &BTreeSet<&str>,
@@ -704,6 +865,7 @@ impl BossAction {
         };
         match self {
             Self::Spawn {
+                or,
                 at,
                 count,
                 at_most,
@@ -714,6 +876,7 @@ impl BossAction {
                 at.valid(known, here, in_room)
                     && (1..=MAX_FIGHT_CREATURES).contains(count)
                     && *at_most <= MAX_FIGHT_CREATURES
+                    && or.len() <= 8
                     && health(start)
                     && *start != BossHealth::Keep
                     && lifetime_ms.is_none_or(|life| (1_000..=MAX_LIMIT_MS).contains(&life))
@@ -724,12 +887,46 @@ impl BossAction {
                 health: start,
                 here: only,
             } => named(from) && from != to && health(start) && (here || !only),
-            Self::Remove { creature } => named(creature),
+            Self::SpawnForPlayers {
+                by_vocation,
+                at,
+                counter,
+            } => {
+                !by_vocation.is_empty()
+                    && by_vocation
+                        .keys()
+                        .all(|vocation| VOCATIONS.contains(&vocation.as_str()))
+                    && at.valid(known, here, in_room)
+                    && text(counter)
+            }
+            Self::Remove { creature, within } => {
+                named(creature)
+                    && within.is_none_or(|[min, max]| {
+                        in_room(min) && in_room(max) && rectangle(min, max)
+                    })
+            }
+            Self::Mend {
+                healer,
+                targets,
+                tiles,
+                amount,
+                ..
+            } => {
+                named(healer)
+                    && (1..=16).contains(&targets.len())
+                    && targets.iter().all(named)
+                    && *tiles <= 15
+                    && range(amount)
+            }
+            Self::Count { counter, by } => text(counter) && *by != 0,
+            Self::Reflect { creature, percent } => named(creature) && *percent <= 100,
             Self::Heal { creature, amount } | Self::Lower { creature, amount } => {
                 named(creature) && range(amount)
             }
             Self::Match { creature, other } => named(creature) && named(other) && creature != other,
-            Self::Mark { mark, for_ms } => text(mark) && (1_000..=MAX_LIMIT_MS).contains(for_ms),
+            Self::Mark { mark, for_ms } => {
+                text(mark) && (*for_ms == 0 || (1_000..=MAX_LIMIT_MS).contains(for_ms))
+            }
             Self::Guard { creature, percent } => named(creature) && *percent <= 100,
             Self::Hold { creature, .. } => named(creature),
             Self::Strike {

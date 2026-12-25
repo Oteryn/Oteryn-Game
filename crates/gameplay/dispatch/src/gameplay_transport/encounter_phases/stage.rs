@@ -2,6 +2,7 @@
 use super::*;
 use crate::gameplay_transport::paced_movement::special_movement::tile_entries;
 use crate::map::boot::BundleMap;
+use crate::spell::Vocation;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_gameplay_world::map::overlay::TilePos;
 
@@ -27,6 +28,9 @@ pub(super) struct Stage<'a> {
     ) -> Result<(), CarrierError>,
     /// The appearance of the mirror now on this tile, if one of the given ids is there.
     pub mirror: &'a dyn Fn(Position, [u16; 4]) -> Option<u16>,
+    /// The base vocation of a player, by its content key.
+    pub vocation:
+        &'a dyn Fn(&ChannelRuntimeV1, ExactActorRef, GameSessionId) -> Option<&'static str>,
 }
 
 impl Stage<'_> {
@@ -107,6 +111,20 @@ fn ground_item(map: &BundleMap, at: Position, ids: [u16; 4]) -> Option<u16> {
         .find(|id| ids.contains(id))
 }
 
+/// The vocation before its promotion.
+pub(in crate::gameplay_transport) const fn base_vocation(
+    vocation: Vocation,
+) -> Option<&'static str> {
+    match vocation {
+        Vocation::None => None,
+        Vocation::Druid | Vocation::ElderDruid => Some("druid"),
+        Vocation::Sorcerer | Vocation::MasterSorcerer => Some("sorcerer"),
+        Vocation::Knight | Vocation::EliteKnight => Some("knight"),
+        Vocation::Paladin | Vocation::RoyalPaladin => Some("paladin"),
+        Vocation::Monk | Vocation::ExaltedMonk => Some("monk"),
+    }
+}
+
 /// Run one fight tick against the live room.
 pub(super) fn drive(
     states: &ChannelSpellStates,
@@ -126,12 +144,21 @@ pub(super) fn drive(
             .map(|found| found.1)
             .or_else(|| ground_item(map, at, ids))
     };
+    let vocation = |runtime: &ChannelRuntimeV1, actor, session| {
+        base_vocation(
+            states
+                .get(runtime, actor, session)?
+                .character_facts()
+                .vocation,
+        )
+    };
     run(&Stage {
         inside: &inside,
         dead: &dead,
         walkable: &walkable,
         eject: &eject,
         mirror: &mirror,
+        vocation: &vocation,
     })
 }
 
@@ -374,6 +401,7 @@ pub(super) mod fixture {
         pub dead: RefCell<Vec<ExactActorRef>>,
         pub ejected: RefCell<Vec<(ExactActorRef, MovementLocalPosition)>>,
         pub mirrors: RefCell<BTreeMap<(u16, u16), u16>>,
+        pub vocations: RefCell<BTreeMap<[u8; 16], &'static str>>,
     }
 
     impl Room {
@@ -402,12 +430,19 @@ pub(super) mod fixture {
                     .copied()
                     .filter(|id| ids.contains(id))
             };
+            let vocation = |_: &ChannelRuntimeV1, actor: ExactActorRef, _: GameSessionId| {
+                self.vocations
+                    .borrow()
+                    .get(&actor.placement_identity())
+                    .copied()
+            };
             run(&Stage {
                 inside: &inside,
                 dead: &dead,
                 walkable: &walkable,
                 eject: &eject,
                 mirror: &mirror,
+                vocation: &vocation,
             })
         }
     }
