@@ -131,6 +131,7 @@ mod tests {
         let callbacks = world_callbacks::load_for(catalogue)?;
         for key in [
             "oteryn:quest-callback/alawars-vault-cross-open-magic-wall",
+            "oteryn:quest-callback/authored-bewitched/daily-restart",
             "oteryn:quest-callback/authored-bewitched/finish",
             "oteryn:quest-callback/authored-bewitched/ward",
             "oteryn:quest-callback/paradox-tower/native-skulls",
@@ -285,7 +286,8 @@ mod tests {
                 )
             })
             .count();
-        assert_eq!(bindings.world_callbacks().count(), 433 + bound_rows);
+        // Bewitched adds one daily restart at the report cauldron.
+        assert_eq!(bindings.world_callbacks().count(), 434 + bound_rows);
         // The composed runtime registry returned by world_callbacks::load_for().
         // Poacher Caves, the Oramond survey, Payback Time and Liquid Black add
         // twelve callbacks; the q115 integration 2 and 6 batches add their own. q115
@@ -295,7 +297,7 @@ mod tests {
         // Floating Green Flask callback. The Dream Courts nexus portals add two. The four
         // Grave Danger boss levers and the crackler room lever add five, the Scarlett
         // alcove wall one, the Grave Danger ways back thirteen.
-        assert_eq!(callbacks.len(), 2_955 + entry_rows + bound_rows);
+        assert_eq!(callbacks.len(), 2_956 + entry_rows + bound_rows);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         // The authored ring reset replaces its base callback in the composed registry.

@@ -313,17 +313,10 @@ fn scenario() -> TestResult {
             progress(o, a, au, &oramond("the_ancient_sewers/mission")).await?,
             -1
         );
-        // The task track is reset, so no Jacob rule answers the keyword again.
-        command += 1;
-        super::classic_quests_fixtures::talk_expecting(
-            o,
-            a,
-            jacob,
-            command,
-            "abandoned sewers",
-            oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
-        )
-        .await?;
+        assert_eq!(
+            say(o, a, &mut command, jacob, &["abandoned sewers"]).await?,
+            quest::load()?.replies["source-only:jacob:62"].lines
+        );
         assert_eq!(
             receipts(
                 &h,
@@ -424,17 +417,10 @@ fn scenario() -> TestResult {
             receipts(&h, "oteryn:quest-reward/l3-glooth-engineer-base").await?,
             1
         );
-        // The mission track moved on, so no Ezebeth rule answers the keyword again.
-        command += 1;
-        super::classic_quests_fixtures::talk_expecting(
-            o,
-            a,
-            ezebeth,
-            command,
-            "outfit",
-            oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
-        )
-        .await?;
+        assert_eq!(
+            say(o, a, &mut command, ezebeth, &["outfit"]).await?,
+            quest::load()?.replies["source-only:ezebeth:88"].lines
+        );
         assert_eq!(
             receipts(&h, "oteryn:quest-reward/l3-glooth-engineer-base").await?,
             1
