@@ -1,5 +1,6 @@
 //! PvP joins the existing exact-actor combat batch and source SQL owners.
 
+use crate::gameplay_transport::actor_spell::native_combat_cast::cast_reads::CastReads;
 use crate::gameplay_transport::host::{CombatHost, CombatOwner};
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::owner_commit::{
     check_committed_owner_batch, install_owner_batch,
@@ -1331,4 +1332,151 @@ pub async fn write_spell_harm(
         .await?;
     }
     Ok(charge_writes)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn legal_player(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &crate::durability::DurabilityRoot,
+    authority: &item_tx::SpellItemAuthority,
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    room: &QualifiedNativeEntryRoom,
+    objects: &LocalObjectRuntime,
+    actor: ExactActorRef,
+    target: ExactActorRef,
+    pvp: SpellPvp<'_>,
+) -> Result<storage::LivePvpFacts, SpellCastDisposition> {
+    let source = (actor, authority.game_session_id());
+    let read = pvp
+        .reads
+        .legal(runtime, states, room, objects, source, target, pvp.modes);
+    #[cfg(any(test, feature = "test-support"))]
+    crate::gameplay_transport::rune_use_bridge::test_faults::count_pair_read(read.is_some());
+    match read {
+        Some(read) => read,
+        None => match PreparedPvpTarget::capture(runtime, states, room, objects, source, target) {
+            None => Err(PvpRefusal::Illegal),
+            Some(_) if authority.note_missing_player() => Err(PvpRefusal::Illegal),
+            Some(target) => {
+                target
+                    .legal_in_transaction(tx, root, authority, room, pvp.modes)
+                    .await
+            }
+        },
+    }
+    .map_err(|_| SpellCastDisposition::TargetIllegal)
+}
+
+/// Decides the harm of a native spell under the Channel guards and stages its combat locks.
+#[allow(clippy::too_many_arguments)]
+pub async fn plan_spell_harm(
+    reads: &mut CastReads<'_, '_>,
+    owner: &CombatOwner<'_, '_, '_, '_, impl CombatHost>,
+    authority: &item_tx::SpellItemAuthority,
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    room: &QualifiedNativeEntryRoom,
+    objects: &LocalObjectRuntime,
+    batch: &OwnerCombatBatch,
+    player: &mut PlayerBatchPreflight,
+    pvp: SpellPvp<'_>,
+    field_cast: bool,
+) -> Result<Vec<SpellHarm>, SpellCastDisposition> {
+    use crate::foundation::runtime_actor_spell_types::PlayerBatchProof;
+    let mut pvp_locks = Vec::new();
+    let mut harm = Vec::new();
+    if field_cast {
+        // The Item writer persists this block with the creating receipt. Cache
+        // it in that same retained installation, including after an unknown
+        // COMMIT, so disconnect handling cannot release the caster early.
+        pvp_locks.push((batch.caster, batch.command.game_session_id(), true));
+    }
+    for effect in &batch.effects {
+        let paralysis = matches!(&effect.change,
+            crate::spell::combat_batch::OwnerCombatChange::PlayerConditions { expected, next }
+                if next.instances().iter().any(|condition|
+                    condition.definition().condition_type()
+                        == oteryn_gameplay_domain::domain::condition::ConditionType::Paralysis
+                        && !expected.instances().contains(condition)));
+        if runtime.contains_live_creature(effect.target)
+            || (!paralysis
+                && !matches!(
+                    effect.change,
+                    crate::spell::combat_batch::OwnerCombatChange::Damage { .. }
+                ))
+        {
+            continue;
+        }
+        let Some(tx) = reads.stored() else {
+            return Err(SpellCastDisposition::Rejected);
+        };
+        let facts = legal_player(
+            tx,
+            owner.root,
+            authority,
+            runtime,
+            states,
+            room,
+            objects,
+            batch.caster,
+            effect.target,
+            pvp,
+        )
+        .await?;
+        let capture: serde_json::Value =
+            serde_json::from_slice(&batch.binding).map_err(|_| SpellCastDisposition::Rejected)?;
+        let expected = serde_json::json!([
+            crate::spell::combat_execution::actor_atom(effect.target),
+            facts.target_black
+        ]);
+        if !capture["pvp_targets"]
+            .as_array()
+            .is_some_and(|targets| targets.contains(&expected))
+        {
+            return Err(SpellCastDisposition::TargetIllegal);
+        }
+        // Condition-only harm still records aggression and combat locks through
+        // the same fenced transaction; it has no health receipt or damage.
+        let damage = if paralysis {
+            0
+        } else {
+            let receipt = player
+                .health_receipt(effect.target, effect.sub_ordinal)
+                .ok_or(SpellCastDisposition::Rejected)?;
+            u32::try_from(receipt.health_before - receipt.health_after)
+                .map_err(|_| SpellCastDisposition::Rejected)?
+        };
+        let binding = Sha256::digest(format!("{batch:?}").as_bytes()).into();
+        let (_, target_session, target_state) = states
+            .actors
+            .iter()
+            .find(|(a, _, _)| *a == effect.target)
+            .ok_or(SpellCastDisposition::Rejected)?;
+        let dodged = !paralysis
+            && crate::spell::actor_conditions::ruse_dodges(
+                runtime,
+                effect.target,
+                target_state,
+                batch.occurrence.id.as_bytes(),
+                u64::from(effect.sub_ordinal),
+            );
+        pvp_locks.extend(harm_locks(
+            &facts,
+            (batch.caster, batch.command.game_session_id()),
+            (effect.target, *target_session),
+        ));
+        harm.push(SpellHarm {
+            facts,
+            ordinal: effect.sub_ordinal,
+            binding,
+            damage,
+            paralysis,
+            target: effect.target,
+            target_session: *target_session,
+            dodged,
+        });
+    }
+    player.pvp_locks = pvp_locks;
+    Ok(harm)
 }

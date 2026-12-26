@@ -1,13 +1,18 @@
 //! Current Item revision resolution under the same spell lane as native preparation.
-use super::super::actor_spell::{NativeCastDispatch, current_rune_revision, rune_source_context};
-use super::{ComposedFreshAdmission, LegacyRuneUse};
+
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{CommandRef, ExactActorRef, GameSessionId};
+use crate::gameplay_transport::actor_spell::native_combat_cast::NativeCastDispatch;
+use crate::gameplay_transport::actor_spell::native_combat_cast::rune_item_cast::{
+    current_revision as current_rune_revision, source_context as rune_source_context,
+};
+use crate::gameplay_transport::host::{CombatHost, CombatOwner};
+use oteryn_gameplay_dispatch_core::gameplay_transport::rune_use_bridge::LegacyRuneUse;
 use oteryn_protocol_oteryn::actor_spell_item_v2::ItemSpellCastIntent;
 
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(in crate::gameplay_transport) async fn current_legacy_rune_revision(
+impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
+    pub async fn current_legacy_rune_revision(
         &self,
         permit: &SpellLanePermit,
         actor: ExactActorRef,
@@ -18,17 +23,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<u64, NativeCastDispatch> {
         let Some(content) = self.active_generation.and_then(|a| a.native_gameplay()) else {
             return Err(NativeCastDispatch::Outcome(
-                super::super::actor_spell::SpellCastOutcome::rejected(),
+                oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::SpellCastOutcome::rejected(),
             ));
         };
-        let Some(room) = self.rooms().gate_native_combat_cast() else {
+        let Some(room) = self.host.rooms().gate_native_combat_cast() else {
             return Err(NativeCastDispatch::Outcome(
-                super::super::actor_spell::SpellCastOutcome::rejected(),
+                oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::SpellCastOutcome::rejected(),
             ));
         };
         let Some(spell) = self.spells.indexed(rune.intent.spell) else {
             return Err(NativeCastDispatch::Outcome(
-                super::super::actor_spell::SpellCastOutcome::rejected(),
+                oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::SpellCastOutcome::rejected(),
             ));
         };
         let current = match FreshAdmissionStore::from_root(self.root.clone())
@@ -48,37 +53,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await);
             }
         };
-        let Some(fence) = super::super::item_fence_of(current) else {
+        let Some(fence) = oteryn_gameplay_dispatch_core::gameplay_transport::item_fence_of(current)
+        else {
             return Err(NativeCastDispatch::Outcome(
-                super::super::actor_spell::SpellCastOutcome::rejected(),
+                oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::SpellCastOutcome::rejected(),
             ));
         };
         if fence != legacy.fence {
             return Err(NativeCastDispatch::Outcome(
-                super::super::actor_spell::SpellCastOutcome::rejected(),
+                oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::SpellCastOutcome::rejected(),
             ));
         }
         let Ok(command) =
             crate::foundation::CommandId::new(command_id).map(|id| CommandRef::new(session, id))
         else {
             return Err(NativeCastDispatch::Outcome(
-                super::super::actor_spell::SpellCastOutcome::rejected(),
+                oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::SpellCastOutcome::rejected(),
             ));
         };
         let (source, placement) = {
             let runtime = self.runtime.lock().await;
             rune_source_context(session, &runtime, room, content, spell).map_err(|_| {
-                NativeCastDispatch::Outcome(super::super::actor_spell::SpellCastOutcome::rejected())
+                NativeCastDispatch::Outcome(oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::SpellCastOutcome::rejected())
             })?
         };
         let Some(pass) = (match self.root.checkout_semantic_pass().checkout_outcome() {
             crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
-                crate::gameplay_transport::flag_busy(busy);
+                oteryn_gameplay_dispatch_core::gameplay_transport::flag_busy(busy);
                 None
             }
             crate::durability::CheckoutOutcome::Failed(error) => {
-                crate::gameplay_transport::report_checkout_failure(&error);
+                oteryn_gameplay_dispatch_core::gameplay_transport::report_checkout_failure(&error);
                 None
             }
         }) else {
@@ -97,7 +103,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         match revision {
             Ok(revision) => Ok(revision),
             Err(_) => Err(NativeCastDispatch::Outcome(
-                super::super::actor_spell::SpellCastOutcome::rejected(),
+                oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::SpellCastOutcome::rejected(),
             )),
         }
     }

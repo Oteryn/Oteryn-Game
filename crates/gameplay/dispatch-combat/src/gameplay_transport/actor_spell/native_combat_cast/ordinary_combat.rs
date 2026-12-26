@@ -2,6 +2,19 @@
 //! as native combat. Actor identities, map flags and target predecessors come
 //! from the actual owners; the client supplies only a spatial proposal.
 
+use crate::durability::character_build::BuildOccurrence;
+use crate::durability::spell_item_transaction::SpellItemAuthority;
+use crate::gameplay_transport::actor_spell::native_combat_cast::cast_reads::CastReads;
+use crate::gameplay_transport::actor_spell::native_combat_cast::ordinary_combat::preparation::prepare_inner;
+use crate::gameplay_transport::actor_spell::native_combat_cast::read_tile;
+use crate::gameplay_transport::host::{CombatHost, CombatOwner};
+use crate::gameplay_transport::pvp_live::{PvpPairReads, SpellPvp};
+use crate::spell::SpellBook;
+use crate::spell::chain::{ChainCreature, ChainWorld};
+use crate::world_runtime::LocalObjectRuntime;
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::native_combat_cast::PreparedNativeCombatCast;
+use oteryn_gameplay_dispatch_core::gameplay_transport::pvp_live::SpellProtection;
+use sqlx::{Postgres, Transaction};
 pub mod preparation;
 
 pub use oteryn_gameplay_spell_rules::dispatch_plans::ordinary_combat::applicable;
@@ -1221,4 +1234,482 @@ pub fn append_harmony_gain_healing(
         binding: binding.into(),
         target: CueTarget::Actor(target),
     }))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn prepare(
+    reads: &mut CastReads<'_, '_>,
+    owner: &CombatOwner<'_, '_, '_, '_, impl CombatHost>,
+    authority: &SpellItemAuthority,
+    runtime: &mut ChannelRuntimeV1,
+    states: &mut ChannelSpellStates,
+    room: &QualifiedNativeEntryRoom,
+    objects: &LocalObjectRuntime,
+    content: &NativeGameplayState,
+    charms: &crate::content::charm_source::CanonicalCharmCatalogue,
+    owned: &OwnedCastFacts,
+    book: &SpellBook,
+    spell: &SpellDefinition,
+    intent: &SpellCastIntent,
+    command: CommandRef,
+    occurrence: AbilityOccurrence,
+    training_occurrence: BuildOccurrence,
+    now: SemanticTimeMicros,
+    rune: Option<&oteryn_protocol_oteryn::actor_spell_item_v2::ItemSpellCastIntent>,
+    legacy: Option<
+        &oteryn_gameplay_dispatch_core::gameplay_transport::rune_use_bridge::LegacyRuneUse,
+    >,
+    attack_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
+    pvp: SpellPvp<'_>,
+    protection: &mut SpellProtection,
+    refusal_detail: &mut Option<oteryn_protocol_oteryn::actor_spell::SpellCastRefusalDetail>,
+    draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
+) -> Result<PreparedNativeCombatCast, SpellCastDisposition> {
+    prepare_inner(
+        reads,
+        owner,
+        authority,
+        runtime,
+        states,
+        room,
+        objects,
+        content,
+        charms,
+        owned,
+        book,
+        spell,
+        intent,
+        command,
+        occurrence,
+        training_occurrence,
+        now,
+        rune,
+        legacy,
+        None,
+        attack_target,
+        pvp,
+        protection,
+        refusal_detail,
+        draw,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn prepare_named(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: &CombatOwner<'_, '_, '_, '_, impl CombatHost>,
+    authority: &SpellItemAuthority,
+    runtime: &mut ChannelRuntimeV1,
+    states: &mut ChannelSpellStates,
+    room: &QualifiedNativeEntryRoom,
+    objects: &LocalObjectRuntime,
+    content: &NativeGameplayState,
+    charms: &crate::content::charm_source::CanonicalCharmCatalogue,
+    owned: &OwnedCastFacts,
+    book: &SpellBook,
+    spell: &SpellDefinition,
+    intent: &SpellCastIntent,
+    command: CommandRef,
+    occurrence: AbilityOccurrence,
+    training_occurrence: BuildOccurrence,
+    now: SemanticTimeMicros,
+    parameter: &oteryn_protocol_oteryn::actor_spell_v2::ParameterSpellCastIntent,
+    proposal: &crate::gameplay_transport::actor_spell::parameter_cast::QualifiedNamedPlayer,
+    protection: &mut SpellProtection,
+    draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
+) -> Result<PreparedNativeCombatCast, SpellCastDisposition> {
+    proposal
+        .validate(runtime, authority)
+        .map_err(|_| SpellCastDisposition::TargetIllegal)?;
+    let named_target = proposal.actor();
+    if parameter.intent != *intent
+        || intent.target != SpellTarget::None
+        || intent.aim_at_target
+        || spell.aggressive
+        || spell
+            .authored
+            .as_ref()
+            .is_none_or(|p| p.header.targeting.parameter != "player_name")
+        || states
+            .entry_of(named_target)
+            .and_then(|(actor, session, _)| states.get(runtime, *actor, *session))
+            .is_none()
+    {
+        return Err(SpellCastDisposition::TargetIllegal);
+    }
+    let p = runtime
+        .read_actor_position(named_target)
+        .map_err(|_| SpellCastDisposition::TargetIllegal)?
+        .position();
+    let resolved = SpellCastIntent {
+        target: SpellTarget::Position(oteryn_protocol_oteryn::actor_spell::SpellTargetPosition {
+            x: p.x,
+            y: p.y,
+            floor: p.floor,
+        }),
+        ..*intent
+    };
+    prepare_inner(
+        &mut CastReads::Stored(tx),
+        owner,
+        authority,
+        runtime,
+        states,
+        room,
+        objects,
+        content,
+        charms,
+        owned,
+        book,
+        spell,
+        &resolved,
+        command,
+        occurrence,
+        training_occurrence,
+        now,
+        None,
+        None,
+        Some((named_target, parameter)),
+        None,
+        SpellPvp {
+            modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes::default(),
+            reads: &PvpPairReads::default(),
+        },
+        protection,
+        &mut None,
+        draw,
+    )
+    .await
+}
+
+/// Source chain recipient selection is retained, while getCombatDamage and
+/// target mitigation run in its due owner turn (combat.cpp 1469,1497).
+/// The timer retains this resulting typed effect before a potentially committing
+/// retry; it never requests another resource debit or cooldown successor.
+#[allow(clippy::too_many_arguments)]
+pub async fn prepare_due(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemAuthority,
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    room: &QualifiedNativeEntryRoom,
+    objects: &LocalObjectRuntime,
+    content: &NativeGameplayState,
+    charms: &crate::content::charm_source::CanonicalCharmCatalogue,
+    owned: &OwnedCastFacts,
+    spell: &SpellDefinition,
+    target: ExactActorRef,
+    step: u32,
+    bond: Option<Element>,
+    command: CommandRef,
+    _occurrence: &AbilityOccurrence,
+    now: SemanticTimeMicros,
+    draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
+) -> Result<(OwnerCombatEffect, PreparedMagnitudeOwner), SpellCastDisposition> {
+    let b = owned.binding();
+    let binding = runtime.binding();
+    if b.session != command.game_session_id()
+        || authority.command() != command
+        || authority.character_id_bytes() != b.character
+        || authority.compatible_content_digest() != content.source_digest()
+        || b.content_digest != runtime.content_pin().server_artifact_digest()
+        || authority.runtime_scope() != binding.runtime_scope()
+        || authority.scope_generation() != binding.scope_generation().get()
+        || !spell.aggressive
+        || spell.chain.is_none()
+        || target == b.actor
+    {
+        return Err(SpellCastDisposition::TargetIllegal);
+    }
+    let before = states
+        .get(runtime, b.actor, b.session)
+        .ok_or(SpellCastDisposition::Rejected)?;
+    let caster = owned
+        .numerical_caster(
+            before,
+            spell,
+            content,
+            before.owned_harmony_multiplier(spell)?,
+            now.get(),
+        )
+        .map_err(|_| SpellCastDisposition::Rejected)?;
+    let creature = runtime
+        .companion_snapshot(target)
+        .map_err(|_| SpellCastDisposition::TargetIllegal)?;
+    if creature.health <= 0
+        || creature.state.master.is_some()
+        || !creature.state.policy.flags.attackable
+    {
+        return Err(SpellCastDisposition::TargetIllegal);
+    }
+    let caster_position = tile(
+        runtime
+            .read_actor_position(b.actor)
+            .map_err(|_| SpellCastDisposition::Rejected)?
+            .position(),
+    );
+    let target_position = tile(
+        runtime
+            .read_actor_position(target)
+            .map_err(|_| SpellCastDisposition::Rejected)?
+            .position(),
+    );
+    for position in [caster_position, target_position] {
+        let tile = read_tile(tx, authority, room, runtime, objects, position).await?;
+        if !tile.present || tile.protection || tile.floor_change || tile.solid {
+            return Err(SpellCastDisposition::TargetIllegal);
+        }
+    }
+    let target_id = u64::from(target.actor_local_id());
+    let bindings = vec![
+        LiveActorBinding {
+            source_id: u64::from(b.actor.actor_local_id()),
+            actor: b.actor,
+            target_atom: crate::spell::combat_execution::actor_atom(b.actor),
+        },
+        LiveActorBinding {
+            source_id: target_id,
+            actor: target,
+            target_atom: runtime
+                .creature_spell_target_atom(target)
+                .map_err(|_| SpellCastDisposition::Rejected)?,
+        },
+    ];
+    let numerical_plan =
+        |effects: Vec<ResolvedEffect>| -> Result<NativeCombatPlan, SpellCastDisposition> {
+            let [
+                ResolvedEffect::Damage {
+                    damage_type,
+                    magnitude,
+                },
+            ] = effects.as_slice()
+            else {
+                return reject();
+            };
+            Ok(NativeCombatPlan::Combat(CombatPlan {
+                element: bond.map_or_else(|| element(damage_type), Ok)?,
+                area: None,
+                hits: vec![MagnitudePlan {
+                    target: target_id,
+                    magnitude: *magnitude,
+                    bonus_percent: 0,
+                    side_percent: None,
+                    delay_ms: 0,
+                }],
+                cooldown_ms: None,
+                shared_cooldown: None,
+                reduce_all_spell_cooldowns_ms: 0,
+                block_armor: !uses_elemental_bond(spell)
+                    && spell
+                        .authored
+                        .as_ref()
+                        .ok_or(SpellCastDisposition::Rejected)?
+                        .dependencies
+                        .effects
+                        .iter()
+                        .any(|e| {
+                            e.mitigated_by
+                                .as_ref()
+                                .is_some_and(|v| v.iter().any(|s| s == "armor"))
+                        }),
+                use_weapon_charges: false,
+                weapon_missile: false,
+                dispel_paralysis_targets: Vec::new(),
+                resolve_critical_and_fatal_once: false,
+            }))
+        };
+    let wheel = crate::spell::wheel_formula::WheelFormulaMagic::from_position(
+        owned,
+        runtime,
+        before,
+        now.get(),
+    )
+    .map_err(|_| SpellCastDisposition::Rejected)?;
+    let preview = numerical_plan(crate::spell::cast::resolve_ordinary_due_effects_with_wheel(
+        spell,
+        &caster,
+        step,
+        &mut |minimum, _| minimum,
+        wheel,
+    )?)?;
+    let players = [(b.actor, before)];
+    let qualify = |plan: &NativeCombatPlan| {
+        PreparedMagnitudeOwner::qualify(
+            runtime,
+            before,
+            b.actor,
+            b.session,
+            owned.magnitude(),
+            plan,
+            &bindings,
+            &players,
+            now.get() / 1000,
+        )
+        .map_err(|_| SpellCastDisposition::Rejected)
+        .and_then(|mut owner| {
+            if let Some(weapon) = owned.intrinsic_weapon_for_spell(spell, content) {
+                owner.bind_intrinsic_weapon_damage(weapon);
+            }
+            owner
+                .bind_native_health_observations(runtime, owned.native_health_observations())
+                .map_err(|_| SpellCastDisposition::Rejected)?;
+            owner
+                .select_item_spell(spell)
+                .map_err(|_| SpellCastDisposition::Rejected)?;
+            crate::gameplay_transport::attack::charm_combat::select_spell_critical(
+                states, runtime, charms, b.actor, command, &mut owner,
+            )
+            .map_err(|_| SpellCastDisposition::Rejected)?;
+            Ok(owner)
+        })
+    };
+    let mut preview_owner = qualify(&preview)?;
+    let NativeCombatPlan::Combat(preview_combat) = &preview else {
+        return reject();
+    };
+    preview_owner
+        .finish(
+            &preview,
+            &preview_combat.hits[0],
+            &bindings[1],
+            &mut |minimum, _| minimum,
+        )
+        .map_err(|_| SpellCastDisposition::Rejected)?;
+    let plan = numerical_plan(crate::spell::cast::resolve_ordinary_due_effects_with_wheel(
+        spell, &caster, step, draw, wheel,
+    )?)?;
+    let mut magnitude = qualify(&plan)?;
+    let NativeCombatPlan::Combat(combat) = &plan else {
+        return reject();
+    };
+    let (amount, healing) = magnitude
+        .finish_with_damage_healing(&plan, &combat.hits[0], &bindings[1], draw)
+        .map_err(|_| SpellCastDisposition::Rejected)?;
+    Ok((
+        OwnerCombatEffect {
+            target,
+            sub_ordinal: 0,
+            change: if healing > 0 {
+                OwnerCombatChange::DamageWithHealing {
+                    target_atom: bindings[1].target_atom.clone(),
+                    damage: amount,
+                    healing,
+                }
+            } else {
+                OwnerCombatChange::Damage {
+                    target_atom: bindings[1].target_atom.clone(),
+                    magnitude: amount,
+                }
+            },
+        },
+        magnitude,
+    ))
+}
+
+/// Resolve chain walking effects against the actual due grid and target position.
+/// Selection preserves its original `from`; the source reads the recipient's
+/// current position at callback, then emits the target effect even without a path.
+#[allow(clippy::too_many_arguments)]
+pub async fn due_chain_presentations(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemAuthority,
+    runtime: &ChannelRuntimeV1,
+    room: &QualifiedNativeEntryRoom,
+    objects: &LocalObjectRuntime,
+    spell: &SpellDefinition,
+    from: TilePosition,
+    target: ExactActorRef,
+    bond: Option<Element>,
+) -> Result<Vec<LocatedCueRequest>, SpellCastDisposition> {
+    let spec = spell.chain.as_ref().ok_or(SpellCastDisposition::Rejected)?;
+    let to = tile(
+        runtime
+            .read_actor_position(target)
+            .map_err(|_| SpellCastDisposition::TargetIllegal)?
+            .position(),
+    );
+    let mut cues = Vec::new();
+    let bond_cue = bond.and_then(|element| monk_bond_impact(spell, element));
+    if let Some(binding) = bond_cue.or(spec.asset_binding.as_deref()) {
+        let mut tiles = BTreeMap::new();
+        if from.floor == to.floor {
+            let radius = i32::try_from(crate::spell::chain::CHAIN_PATH_SEARCH_TILES)
+                .map_err(|_| SpellCastDisposition::Rejected)?;
+            for y in -radius..=radius {
+                for x in -radius..=radius {
+                    let p = offset(from, x, y)?;
+                    tiles.insert(
+                        p,
+                        read_tile(tx, authority, room, runtime, objects, p).await?,
+                    );
+                }
+            }
+        }
+        let world = World {
+            origin: from,
+            sight_origin: from,
+            direction: Direction::North,
+            caster: ChainCreature {
+                id: 0,
+                actor: String::new(),
+                position: from,
+            },
+            creatures: Vec::new(),
+            legal: BTreeSet::new(),
+            sight: BTreeSet::new(),
+            tiles,
+        };
+        let mut path = world.path(from, to).unwrap_or_default();
+        path.push(to);
+        for position in path {
+            // The recipient may have moved outside the original selector footprint.
+            if !read_tile(tx, authority, room, runtime, objects, position)
+                .await?
+                .present
+            {
+                return Err(SpellCastDisposition::TargetIllegal);
+            }
+            cues.push(LocatedCueRequest {
+                binding: binding.into(),
+                target: CueTarget::Tile(
+                    QualifiedCueTile::from_owners(room, runtime, cell(position))
+                        .map_err(|_| SpellCastDisposition::Rejected)?,
+                ),
+            });
+        }
+    }
+    let source = spell
+        .authored
+        .as_ref()
+        .ok_or(SpellCastDisposition::Rejected)?;
+    if let Some(p) = &source.header.presentation
+        && let Some(binding) = &p.impact_cue
+    {
+        cues.push(LocatedCueRequest {
+            binding: binding.clone(),
+            target: CueTarget::Actor(target),
+        });
+    }
+    let selected = ability(spell, None)?;
+    for reference in &selected.effects {
+        let effect = source
+            .dependencies
+            .effects
+            .iter()
+            .find(|e| e.identity.key == reference.key && e.identity.revision == reference.revision)
+            .ok_or(SpellCastDisposition::Rejected)?;
+        if let Some(p) = &effect.presentation {
+            for binding in [&p.impact_asset_binding, &p.projectile_asset_binding]
+                .into_iter()
+                .flatten()
+            {
+                cues.push(LocatedCueRequest {
+                    binding: binding.clone(),
+                    target: CueTarget::Actor(target),
+                });
+            }
+        }
+    }
+    Ok(cues)
 }

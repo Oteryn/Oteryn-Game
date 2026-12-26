@@ -57,11 +57,11 @@ const REPEATABLE_READ_WRITERS: &[(&str, usize)] = &[
 /// A pass whose closure takes a lock of live memory while its transaction is open.
 const MEMORY_LOCKS_IN_A_PASS: &[(&str, usize)] = &[
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs",
+        "crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/native_combat_cast.rs",
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/parameter_cast.rs",
+        "crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/parameter_cast.rs",
         1,
     ),
     (
@@ -105,7 +105,7 @@ const MEMORY_LOCKS_IN_A_PASS: &[(&str, usize)] = &[
         1,
     ),
     (
-        "crates/gameplay/dispatch/src/gameplay_transport/world_item_cast.rs",
+        "crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/world_item_cast.rs",
         1,
     ),
 ];

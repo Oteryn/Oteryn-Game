@@ -1,27 +1,34 @@
 //! Diagnose a native refusal using the same current owners and authored legality checks.
-use super::*;
+
+use crate::content::QualifiedNativeEntryRoom;
+use crate::durability::spell_item_transaction::SpellItemAuthority;
+use crate::foundation::ChannelRuntimeV1;
+use crate::spell::SpellDefinition;
 use oteryn_gameplay_spell_rules::dispatch_plans::cast_legality as legality;
+use oteryn_protocol_oteryn::actor_spell_item_v2::ItemSpellCastIntent;
+use sqlx::{Postgres, Transaction};
 
 /// Preserve the USE distinctions that the spell wire intentionally folds into
 /// TargetIllegal/Rejected. Read the same current owners in the same transaction;
 /// this diagnoses a refusal and never authorizes or prepares another cast.
 #[allow(clippy::too_many_arguments)]
-pub(in crate::gameplay_transport::actor_spell::native_combat_cast) async fn use_refusal(
+pub async fn use_refusal(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemAuthority,
     runtime: &ChannelRuntimeV1,
-    states: &super::super::ChannelSpellStates,
+    states: &oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates,
     room: &QualifiedNativeEntryRoom,
     objects: &crate::world_runtime::LocalObjectRuntime,
     spell: &SpellDefinition,
     actor: crate::foundation::ExactActorRef,
     intent: &ItemSpellCastIntent,
-    legacy: &super::super::LegacyRuneUse,
+    legacy: &oteryn_gameplay_dispatch_core::gameplay_transport::rune_use_bridge::LegacyRuneUse,
     reason: oteryn_protocol_oteryn::actor_spell::SpellCastDisposition,
     now: oteryn_simulation_determinism::SemanticTimeMicros,
-    staged: Option<&super::super::native_animate_read::AnimateTiles>,
+    staged: Option<&crate::gameplay_transport::actor_spell::native_combat_cast::native_animate_read::AnimateTiles>,
 ) -> oteryn_protocol_oteryn::world_object::UseDisposition {
-    use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition as S, SpellTarget};
+    use oteryn_protocol_oteryn::actor_spell::SpellCastDisposition as S;
+    use oteryn_protocol_oteryn::actor_spell::SpellTarget;
     use oteryn_protocol_oteryn::world_object::UseDisposition as U;
     let session = authority.game_session_id();
     let Some(state) = states.get(runtime, actor, session) else {
@@ -31,7 +38,7 @@ pub(in crate::gameplay_transport::actor_spell::native_combat_cast) async fn use_
         return U::RequirementNotMet;
     }
     if !matches!(reason, S::Rejected | S::TargetIllegal | S::TargetRequired) {
-        return super::super::super::super::rune_use_bridge::spell_disposition(reason);
+        return crate::gameplay_transport::rune_use_bridge::spell_disposition(reason);
     }
     if spell.aggressive
         && runtime
@@ -43,10 +50,18 @@ pub(in crate::gameplay_transport::actor_spell::native_combat_cast) async fn use_
     let Ok(position) = runtime.read_actor_position(actor) else {
         return U::Rejected;
     };
-    let from = super::super::tile(position.position());
+    let from =
+        oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::native_combat_cast::tile(
+            position.position(),
+        );
     let source = match staged {
         Some(tiles) => tiles.get(from),
-        None => super::super::read_tile(tx, authority, room, runtime, objects, from).await,
+        None => {
+            crate::gameplay_transport::actor_spell::native_combat_cast::read_tile(
+                tx, authority, room, runtime, objects, from,
+            )
+            .await
+        }
     };
     let Ok(source) = source else {
         return U::Rejected;
@@ -64,7 +79,7 @@ pub(in crate::gameplay_transport::actor_spell::native_combat_cast) async fn use_
             floor: p.floor,
         }),
         SpellTarget::AttackTarget => legacy.creature.and_then(|wanted| {
-            super::super::ordinary_combat::resolve_attack_target(
+            crate::gameplay_transport::actor_spell::native_combat_cast::ordinary_combat::resolve_attack_target(
                 runtime,
                 states,
                 spell,
@@ -90,7 +105,12 @@ pub(in crate::gameplay_transport::actor_spell::native_combat_cast) async fn use_
         }
         let tile = match staged {
             Some(tiles) => tiles.get(target),
-            None => super::super::read_tile(tx, authority, room, runtime, objects, target).await,
+            None => {
+                crate::gameplay_transport::actor_spell::native_combat_cast::read_tile(
+                    tx, authority, room, runtime, objects, target,
+                )
+                .await
+            }
         };
         let Ok(tile) = tile else {
             return U::Rejected;
@@ -103,7 +123,9 @@ pub(in crate::gameplay_transport::actor_spell::native_combat_cast) async fn use_
         }
         let mut sight_clear = true;
         if reason == S::Rejected {
-            let Ok(steps) = super::super::sight_steps(from, target) else {
+            let Ok(steps) = crate::gameplay_transport::actor_spell::native_combat_cast::sight_steps(
+                from, target,
+            ) else {
                 return U::Rejected;
             };
             for (position, exempt) in steps {
@@ -113,8 +135,10 @@ pub(in crate::gameplay_transport::actor_spell::native_combat_cast) async fn use_
                 let tile = match staged {
                     Some(tiles) => tiles.get(position),
                     None => {
-                        super::super::read_tile(tx, authority, room, runtime, objects, position)
-                            .await
+                        crate::gameplay_transport::actor_spell::native_combat_cast::read_tile(
+                            tx, authority, room, runtime, objects, position,
+                        )
+                        .await
                     }
                 };
                 let Ok(tile) = tile else {
@@ -136,7 +160,7 @@ pub(in crate::gameplay_transport::actor_spell::native_combat_cast) async fn use_
             .is_ok_and(|actors| {
                 actors
                     .iter()
-                    .any(|(_, p, _)| super::super::tile(p.position()) == target)
+                    .any(|(_, p, _)| oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::native_combat_cast::tile(p.position()) == target)
             });
         match legality::position_refusal(
             profile,
@@ -151,5 +175,5 @@ pub(in crate::gameplay_transport::actor_spell::native_combat_cast) async fn use_
             None => (),
         }
     }
-    super::super::super::super::rune_use_bridge::spell_disposition(reason)
+    crate::gameplay_transport::rune_use_bridge::spell_disposition(reason)
 }

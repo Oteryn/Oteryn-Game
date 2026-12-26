@@ -1,10 +1,12 @@
 //! Gives `oteryn-gameplay-dispatch-combat` what it needs from the composed admission.
+use super::ComposedFreshAdmission;
 use crate::content::NativeEntryMovementCells;
 use crate::domain::CharacterId;
-use crate::durability::{CheckoutResult, DurabilityError, HolderBusy, character_equipment};
 use crate::durability::channel_batch::SaveSession;
 use crate::durability::character_death::CommittedCharacterDeath;
-use crate::durability::character_progression::{CharacterProgressionError, CurrentCharacterGameplayFence};
+use crate::durability::character_progression::{
+    CharacterProgressionError, CurrentCharacterGameplayFence,
+};
 use crate::durability::character_revision_sequencer::RevisionSlot;
 use crate::durability::cyclopedia_character::combat::CombatSnapshotReceipt;
 use crate::durability::item_mint_audit::Type2Transaction;
@@ -13,43 +15,40 @@ use crate::durability::item_use::ItemUseInventory;
 use crate::durability::spell_item_transaction::StandingTileWrite;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::task_board::BountyTalismanSnapshot;
-use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementPositionSnapshot};
+use crate::durability::{CheckoutResult, DurabilityError, HolderBusy, character_equipment};
 use crate::foundation::runtime_actor_spell_types::CombatBatchReceipt;
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementPositionSnapshot};
 use crate::map::boot::BundleMap;
 use crate::spell::SpellDefinition;
-use crate::spell::delayed_execution::{Error, FireReport};
+use crate::spell::chain::TilePosition;
+use crate::spell::owned_cast_facts::OwnedCastFacts;
 use crate::world_runtime::LocalObjectRuntime;
-use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::NativeCastDispatch;
-use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::native_combat_cast::from_memory::{CarriedRune, CastGuards, MemoryCast};
-use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::parameter_cast::{ParameterCastDispatch, ParameterCastPass};
-use oteryn_gameplay_dispatch_combat::gameplay_transport::spell_access_facts::CurrentSpellAccessOwner;
+use oteryn_gameplay_dispatch_combat::gameplay_transport::host::{CombatHost, CombatOwner};
 use oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget;
-use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::{ChannelSpellStates, SpellCastOutcome};
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::training_save::TrainingSave;
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::{
+    ChannelSpellStates, SpellCastOutcome,
+};
 use oteryn_gameplay_dispatch_core::gameplay_transport::analytics_spool::Cause;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ChannelAttackStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::entries::SwingCaller;
 use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::ChannelJournal;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{UseCommand, UseOutcome};
+use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
 use oteryn_gameplay_dispatch_core::gameplay_transport::imbuement_clock::ImbuementAvailability;
-use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::KeptCaster;
 use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::StepDrainError;
-use oteryn_gameplay_dispatch_core::gameplay_transport::rune_use_bridge::LegacyRuneUse;
 use oteryn_gameplay_dispatch_core::gameplay_transport::seam_rooms::SeamRooms;
 use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_use::UseReceipt;
+use oteryn_gameplay_dispatch_core::gameplay_transport::source_death::KillDrainError;
+use oteryn_gameplay_dispatch_core::gameplay_transport::source_names::{
+    NativeHealthNamesData, PreparedNativeHealthNames, ReadNativeHealthNames,
+};
 use oteryn_gameplay_dispatch_core::gameplay_transport::wire_position::WirePositionFrame;
 use oteryn_gameplay_domain::domain::condition::DotElement;
 use oteryn_protocol_oteryn::actor_spell::SpellCastIntent;
-use oteryn_protocol_oteryn::actor_spell_item_v2::ItemSpellCastIntent;
-use oteryn_protocol_oteryn::actor_spell_v2::{ParameterSpellCastIntent, ParameterSpellCastResult};
-use oteryn_protocol_oteryn::pvp_expert::ExpertFightModes;
-use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::sync::Arc;
 use tokio::sync::MutexGuard;
-use super::ComposedFreshAdmission;
-use oteryn_gameplay_dispatch_combat::gameplay_transport::host::{CombatHost, CombatOwner};
-use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
 
 impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
     pub(super) fn combat(&self) -> CombatOwner<'_, 'a, 'f, 's, Self> {
@@ -99,6 +98,13 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::cake_regeneration_deadline(self)
     }
 
+    fn capture_native_health_names(
+        &self,
+        runtime: &ChannelRuntimeV1,
+    ) -> Result<PreparedNativeHealthNames, ()> {
+        ComposedFreshAdmission::capture_native_health_names(self, runtime)
+    }
+
     async fn carried_copy(
         &self,
         journal: &ChannelJournal,
@@ -119,99 +125,12 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
-    async fn cast_native_combat_inner<A: CurrentSpellAccessOwner + Sync>(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        command_id: u64,
-        intent: &SpellCastIntent,
-        rune: Option<ItemSpellCastIntent>,
-        legacy: Option<LegacyRuneUse>,
-        parameter: Option<ParameterSpellCastIntent>,
-        parameter_output: &mut Option<ParameterSpellCastResult>,
-        access: &A,
-        reconcile_only: bool,
-        lane: Option<&mut SpellLanePermit>,
-    ) -> NativeCastDispatch {
-        ComposedFreshAdmission::cast_native_combat_inner(
-            self,
-            actor,
-            session,
-            command_id,
-            intent,
-            rune,
-            legacy,
-            parameter,
-            parameter_output,
-            access,
-            reconcile_only,
-            lane,
-        )
-        .await
-    }
-
-    async fn cast_new_from_memory<A: CurrentSpellAccessOwner + Sync>(
-        &self,
-        arg1: (
-            ExactActorRef,
-            CommandRef,
-            &SpellDefinition,
-            &SpellCastIntent,
-        ),
-        arg2: (KeptCaster, CurrentCharacterItemFence),
-        access: &A,
-        arg4: CastGuards<'_>,
-        objects: &LocalObjectRuntime,
-        rune: Option<CarriedRune<'_>>,
-    ) -> MemoryCast {
-        ComposedFreshAdmission::cast_new_from_memory(self, arg1, arg2, access, arg4, objects, rune)
-            .await
-    }
-
-    async fn cast_parameters_inner<A: CurrentSpellAccessOwner + Sync>(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        command_id: u64,
-        intent: &ParameterSpellCastIntent,
-        access: &A,
-        cast_pass: ParameterCastPass<'_>,
-    ) -> ParameterCastDispatch {
-        ComposedFreshAdmission::cast_parameters_inner(
-            self, actor, session, command_id, intent, access, cast_pass,
-        )
-        .await
-    }
-
     fn cast_spell_lane_permit(
         &self,
     ) -> std::pin::Pin<
         Box<dyn std::future::Future<Output = Result<SpellLanePermit, DurabilityError>> + Send + '_>,
     > {
         ComposedFreshAdmission::cast_spell_lane_permit(self)
-    }
-
-    async fn cast_world_items_inner<A: CurrentSpellAccessOwner + Sync>(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        command_id: u64,
-        intent: &SpellCastIntent,
-        access: &A,
-        reconcile_only: bool,
-        lane: Option<&mut SpellLanePermit>,
-    ) -> NativeCastDispatch {
-        ComposedFreshAdmission::cast_world_items_inner(
-            self,
-            actor,
-            session,
-            command_id,
-            intent,
-            access,
-            reconcile_only,
-            lane,
-        )
-        .await
     }
 
     async fn commit_agent_jam(
@@ -224,31 +143,21 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::commit_agent_jam(self, permit, command, tool, intent).await
     }
 
-    async fn current_legacy_rune_revision(
-        &self,
-        permit: &SpellLanePermit,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        command_id: u64,
-        rune: &ItemSpellCastIntent,
-        legacy: &LegacyRuneUse,
-    ) -> Result<u64, NativeCastDispatch> {
-        ComposedFreshAdmission::current_legacy_rune_revision(
-            self, permit, actor, session, command_id, rune, legacy,
-        )
-        .await
-    }
-
-    async fn drain_native_ai_timer_unit(&self) -> Result<FireReport, Error> {
-        ComposedFreshAdmission::drain_native_ai_timer_unit(self).await
-    }
-
     async fn drain_step_publication(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> Result<Option<MovementPositionSnapshot>, StepDrainError> {
         ComposedFreshAdmission::drain_step_publication(self, actor, session).await
+    }
+
+    fn drome_item_changes_allowed(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        cells: impl Iterator<Item = TilePosition>,
+    ) -> bool {
+        ComposedFreshAdmission::drome_item_changes_allowed(self, runtime, actor, cells)
     }
 
     fn effective_rooms(&self) -> &SeamRooms<'_> {
@@ -281,6 +190,10 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
 
     fn imbuement_availability(&self, session: Option<GameSessionId>) -> ImbuementAvailability {
         ComposedFreshAdmission::imbuement_availability(self, session)
+    }
+
+    fn install_cast_proficiency(&self, spell: &SpellDefinition, owned: &mut OwnedCastFacts) {
+        ComposedFreshAdmission::install_cast_proficiency(self, spell, owned);
     }
 
     fn journal_of(
@@ -358,25 +271,26 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::owner_now(self)
     }
 
-    async fn publish_expert_modes(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        command_id: u64,
-        requested: Option<ExpertFightModes>,
-        permit: &SpellLanePermit,
-    ) -> Result<Result<ExpertFightModes, RefusalDetail>, DurabilityError> {
-        ComposedFreshAdmission::publish_expert_modes(
-            self, actor, session, command_id, requested, permit,
-        )
-        .await
-    }
-
     async fn read_current_equipment(
         &self,
         game_session_id: GameSessionId,
     ) -> Option<character_equipment::EquipmentSnapshot> {
         super::equipment_move::read_current_equipment(self, game_session_id).await
+    }
+
+    async fn read_native_health_names(
+        &self,
+        permit: &SpellLanePermit,
+    ) -> Result<ReadNativeHealthNames, KillDrainError> {
+        ComposedFreshAdmission::read_native_health_names(self, permit).await
+    }
+
+    async fn read_prepared_native_health_names(
+        &self,
+        permit: &SpellLanePermit,
+        prepared: PreparedNativeHealthNames,
+    ) -> ReadNativeHealthNames {
+        ComposedFreshAdmission::read_prepared_native_health_names(self, permit, prepared).await
     }
 
     async fn record_spell_kills<'r>(
@@ -453,6 +367,22 @@ impl CombatHost for ComposedFreshAdmission<'_, '_, '_> {
 
     fn schedule_quest_refresh(&self, session: GameSessionId) {
         ComposedFreshAdmission::schedule_quest_refresh(self, session);
+    }
+
+    fn seal_native_health_names(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        outcome: ReadNativeHealthNames,
+    ) -> Result<NativeHealthNamesData, ()> {
+        ComposedFreshAdmission::seal_native_health_names(self, runtime, outcome)
+    }
+
+    fn seal_native_health_observations(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        read: ReadNativeHealthNames,
+    ) -> Result<Vec<oteryn_gameplay_entities::NativeHealthChangeObservation>, ()> {
+        ComposedFreshAdmission::seal_native_health_observations(self, runtime, read)
     }
 
     fn seasonal_regeneration_deadline(&self) -> Option<(std::time::Instant, u32)> {

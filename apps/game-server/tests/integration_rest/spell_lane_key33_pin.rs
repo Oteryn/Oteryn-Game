@@ -478,7 +478,7 @@ fn physical_item_owner_only_borrows_lane_authorities() {
 fn guarded_cast_writers_reserve_in_s_and_release_a_definite_rejection() {
     for (file, refusal, releases) in [
         (
-            "../../crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs",
+            "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/native_combat_cast.rs",
             "Rejected(NATIVE_NEW_WRITE_REFUSED)|item_tx::SpellItemError::FieldCapabilityRefused)=>{",
             &[
                 "release_definitely_uncommitted_spell_batch(&installation.physical)",
@@ -486,7 +486,7 @@ fn guarded_cast_writers_reserve_in_s_and_release_a_definite_rejection() {
             ][..],
         ),
         (
-            "../../crates/gameplay/dispatch/src/gameplay_transport/world_item_cast.rs",
+            "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/world_item_cast.rs",
             "Rejected(WORLD_ITEM_NEW_GRANT_REFUSED|\"no equipped main backpack\"|\"backpack capacity exceeded\")|items::SpellItemError::FieldCapabilityRefused)=>{",
             &[
                 "release_definitely_uncommitted_spell_batch(&attempt.physical)",
@@ -494,7 +494,7 @@ fn guarded_cast_writers_reserve_in_s_and_release_a_definite_rejection() {
             ][..],
         ),
         (
-            "../../crates/gameplay/dispatch/src/gameplay_transport/parameter_cast.rs",
+            "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/parameter_cast.rs",
             "Rejected(PARAMETER_NEW_GRANT_REFUSED)|items::SpellItemError::FieldCapabilityRefused)=>{",
             &["release_definitely_uncommitted_spell_batch(&installation.physical)"][..],
         ),
@@ -579,7 +579,7 @@ fn familiar_history_marks_the_window_before_any_fallible_reconciliation() {
 fn guarded_cast_writers_mark_history_before_any_fallible_follow_up() {
     for (file, outcome, follow_ups) in [
         (
-            "../../crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs",
+            "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/native_combat_cast.rs",
             "letitems=matchitem_tx::apply_spell_items_in_transaction_guarded(",
             &[
                 "write_parameter_result_in_transaction(",
@@ -588,7 +588,7 @@ fn guarded_cast_writers_mark_history_before_any_fallible_follow_up() {
             ][..],
         ),
         (
-            "../../crates/gameplay/dispatch/src/gameplay_transport/world_item_cast.rs",
+            "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/world_item_cast.rs",
             "letoutcome=matchitems::apply_spell_items_in_transaction_guarded(",
             &[
                 "prepare_character_build_in_transaction(",
@@ -596,7 +596,7 @@ fn guarded_cast_writers_mark_history_before_any_fallible_follow_up() {
             ][..],
         ),
         (
-            "../../crates/gameplay/dispatch/src/gameplay_transport/parameter_cast.rs",
+            "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/parameter_cast.rs",
             "letoutcome=matchitems::apply_spell_items_in_transaction_guarded(",
             &[
                 "write_parameter_result_in_transaction(",
@@ -639,9 +639,9 @@ fn guarded_cast_writers_mark_history_before_any_fallible_follow_up() {
 #[test]
 fn every_cast_writer_runs_its_pass_under_a_cancel_safe_guard() {
     for file in [
-        "../../crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs",
-        "../../crates/gameplay/dispatch/src/gameplay_transport/world_item_cast.rs",
-        "../../crates/gameplay/dispatch/src/gameplay_transport/parameter_cast.rs",
+        "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/native_combat_cast.rs",
+        "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/world_item_cast.rs",
+        "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/parameter_cast.rs",
         "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/familiar_cast.rs",
     ] {
         let raw = fs::read_to_string(root().join(file)).expect("source");
@@ -674,9 +674,9 @@ fn every_cast_writer_runs_its_pass_under_a_cancel_safe_guard() {
 #[test]
 fn no_cast_writer_awaits_after_its_window_gives_up_the_attempt() {
     for file in [
-        "../../crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs",
-        "../../crates/gameplay/dispatch/src/gameplay_transport/world_item_cast.rs",
-        "../../crates/gameplay/dispatch/src/gameplay_transport/parameter_cast.rs",
+        "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/native_combat_cast.rs",
+        "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/world_item_cast.rs",
+        "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/parameter_cast.rs",
         "../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/familiar_cast.rs",
     ] {
         let raw = fs::read_to_string(root().join(file)).expect("source");
@@ -697,7 +697,7 @@ fn no_cast_writer_awaits_after_its_window_gives_up_the_attempt() {
         }
     }
     let raw = fs::read_to_string(
-        root().join("../../crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs"),
+        root().join("../../crates/gameplay/dispatch-combat/src/gameplay_transport/actor_spell/native_combat_cast.rs"),
     )
     .expect("source");
     let text = collapse(&raw).replace(' ', "");

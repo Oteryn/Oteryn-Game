@@ -1,7 +1,6 @@
 //! PvP joins the existing exact-actor combat batch and source SQL owners.
 use super::ComposedFreshAdmission;
-use super::actor_spell::native_combat_cast::CastReads;
-use super::actor_spell::{ChannelSpellStates, PlayerBatchPreflight};
+use super::actor_spell::ChannelSpellStates;
 use super::owner_copy::{Part, Whose};
 use crate::content::QualifiedNativeEntryRoom;
 use crate::durability::character_equipment;
@@ -9,8 +8,6 @@ use crate::durability::spell_owner_commit::{SpellCommitWindow, SpellLanePermit};
 use crate::durability::{DurabilityError, pvp_live as storage, spell_item_transaction as item_tx};
 use crate::foundation::GameSessionId;
 use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef};
-use crate::spell::combat_batch::OwnerCombatBatch;
-use crate::world_runtime::LocalObjectRuntime;
 pub use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::PendingPvpHit;
 #[cfg(any(test, feature = "test-support"))]
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::faults;
@@ -18,49 +15,14 @@ pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::se
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::selection_refusal;
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::{
     HitCopies, PvpPairReads, PvpSwingTarget, PvpSwingWrite, SpellChargeWrite, SpellHarm, SpellPvp,
-    StagedPvpEquipment, black_skull_is_clear, harm_locks, open_pvp_window, skull_allows_spell,
-    skull_permits_spell,
+    StagedPvpEquipment, open_pvp_window,
 };
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::{
     PreparedPvpTarget, PvpRefusal,
 };
 use oteryn_protocol_oteryn::actor_spell::SpellCastDisposition;
-use sha2::{Digest, Sha256};
+use sha2::Digest;
 use sqlx::{Postgres, Transaction};
-
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn legal_player(
-    tx: &mut Transaction<'_, Postgres>,
-    root: &crate::durability::DurabilityRoot,
-    authority: &item_tx::SpellItemAuthority,
-    runtime: &ChannelRuntimeV1,
-    states: &ChannelSpellStates,
-    room: &QualifiedNativeEntryRoom,
-    objects: &LocalObjectRuntime,
-    actor: ExactActorRef,
-    target: ExactActorRef,
-    pvp: SpellPvp<'_>,
-) -> Result<storage::LivePvpFacts, SpellCastDisposition> {
-    let source = (actor, authority.game_session_id());
-    let read = pvp
-        .reads
-        .legal(runtime, states, room, objects, source, target, pvp.modes);
-    #[cfg(test)]
-    super::rune_use_bridge::test_faults::count_pair_read(read.is_some());
-    match read {
-        Some(read) => read,
-        None => match PreparedPvpTarget::capture(runtime, states, room, objects, source, target) {
-            None => Err(PvpRefusal::Illegal),
-            Some(_) if authority.note_missing_player() => Err(PvpRefusal::Illegal),
-            Some(target) => {
-                target
-                    .legal_in_transaction(tx, root, authority, room, pvp.modes)
-                    .await
-            }
-        },
-    }
-    .map_err(|_| SpellCastDisposition::TargetIllegal)
-}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// A source-fenced transaction is also used for target selection: no receipt or damage there.
@@ -254,119 +216,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .capture_spell_equipment(tx, facts, actor, session, digest)
             .await
     }
-}
-
-/// Decides the harm of a native spell under the Channel guards and stages its combat locks.
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn plan_spell_harm(
-    reads: &mut CastReads<'_, '_>,
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    authority: &item_tx::SpellItemAuthority,
-    runtime: &ChannelRuntimeV1,
-    states: &ChannelSpellStates,
-    room: &QualifiedNativeEntryRoom,
-    objects: &LocalObjectRuntime,
-    batch: &OwnerCombatBatch,
-    player: &mut PlayerBatchPreflight,
-    pvp: SpellPvp<'_>,
-    field_cast: bool,
-) -> Result<Vec<SpellHarm>, SpellCastDisposition> {
-    use crate::foundation::runtime_actor_spell_types::PlayerBatchProof;
-    let mut pvp_locks = Vec::new();
-    let mut harm = Vec::new();
-    if field_cast {
-        // The Item writer persists this block with the creating receipt. Cache
-        // it in that same retained installation, including after an unknown
-        // COMMIT, so disconnect handling cannot release the caster early.
-        pvp_locks.push((batch.caster, batch.command.game_session_id(), true));
-    }
-    for effect in &batch.effects {
-        let paralysis = matches!(&effect.change,
-            crate::spell::combat_batch::OwnerCombatChange::PlayerConditions { expected, next }
-                if next.instances().iter().any(|condition|
-                    condition.definition().condition_type()
-                        == oteryn_gameplay_domain::domain::condition::ConditionType::Paralysis
-                        && !expected.instances().contains(condition)));
-        if runtime.contains_live_creature(effect.target)
-            || (!paralysis
-                && !matches!(
-                    effect.change,
-                    crate::spell::combat_batch::OwnerCombatChange::Damage { .. }
-                ))
-        {
-            continue;
-        }
-        let Some(tx) = reads.stored() else {
-            return Err(SpellCastDisposition::Rejected);
-        };
-        let facts = legal_player(
-            tx,
-            owner.root,
-            authority,
-            runtime,
-            states,
-            room,
-            objects,
-            batch.caster,
-            effect.target,
-            pvp,
-        )
-        .await?;
-        let capture: serde_json::Value =
-            serde_json::from_slice(&batch.binding).map_err(|_| SpellCastDisposition::Rejected)?;
-        let expected = serde_json::json!([
-            crate::spell::combat_execution::actor_atom(effect.target),
-            facts.target_black
-        ]);
-        if !capture["pvp_targets"]
-            .as_array()
-            .is_some_and(|targets| targets.contains(&expected))
-        {
-            return Err(SpellCastDisposition::TargetIllegal);
-        }
-        // Condition-only harm still records aggression and combat locks through
-        // the same fenced transaction; it has no health receipt or damage.
-        let damage = if paralysis {
-            0
-        } else {
-            let receipt = player
-                .health_receipt(effect.target, effect.sub_ordinal)
-                .ok_or(SpellCastDisposition::Rejected)?;
-            u32::try_from(receipt.health_before - receipt.health_after)
-                .map_err(|_| SpellCastDisposition::Rejected)?
-        };
-        let binding = Sha256::digest(format!("{batch:?}").as_bytes()).into();
-        let (_, target_session, target_state) = states
-            .actors
-            .iter()
-            .find(|(a, _, _)| *a == effect.target)
-            .ok_or(SpellCastDisposition::Rejected)?;
-        let dodged = !paralysis
-            && crate::spell::actor_conditions::ruse_dodges(
-                runtime,
-                effect.target,
-                target_state,
-                batch.occurrence.id.as_bytes(),
-                u64::from(effect.sub_ordinal),
-            );
-        pvp_locks.extend(harm_locks(
-            &facts,
-            (batch.caster, batch.command.game_session_id()),
-            (effect.target, *target_session),
-        ));
-        harm.push(SpellHarm {
-            facts,
-            ordinal: effect.sub_ordinal,
-            binding,
-            damage,
-            paralysis,
-            target: effect.target,
-            target_session: *target_session,
-            dodged,
-        });
-    }
-    player.pvp_locks = pvp_locks;
-    Ok(harm)
 }
 
 pub(super) async fn write_spell_harm(

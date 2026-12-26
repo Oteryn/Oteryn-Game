@@ -4,13 +4,20 @@
 use crate::ability::{AbilityOccurrence, RevisionSet};
 use crate::content::QualifiedNativeEntryRoom;
 use crate::content::native_gameplay::NativeGameplayState;
+use crate::durability::character_build::BuildCommitOutcome;
 use crate::durability::character_build::BuildOccurrence;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
+use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::spell_items_abi::SpellItemTransactionOutcome;
 use crate::durability::spell_items_abi::{SourceCasterOrigin, SpellItemTransactionRequest};
 use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::durability::spell_owner_commit::SpellWriterPass;
 use crate::durability::{DurabilityError, spell_item_transaction as items};
 use crate::foundation::{
     ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition,
+};
+use crate::gameplay_transport::actor_spell::native_combat_cast::{
+    CastCaller, UnresolvedSpellCommit, is_cast_contention, still_owns_cast,
 };
 use crate::gameplay_transport::actor_spell::native_combat_cast::{
     NativeCastDispatch, ParkedMarker, ParkedMarkerKind,
@@ -24,10 +31,16 @@ use crate::spell::native_house_movement::{HouseList, HouseMovementPlan};
 use crate::spell::owned_cast_facts::OwnedCastFacts;
 use crate::spell::{Execution, OperationalCastFacts, SpellDefinition};
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::SpellCastOutcome;
+use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::owner_commit::{
+    check_committed_owner_batch, commit_owner_batch, install_owner_batch,
+};
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::parameter_cast::{
     ParameterInstallation, PreparedParameterCast,
 };
+use oteryn_gameplay_spell_rules::parameter_cast::{named_player_spell, native_key};
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellTarget};
+use oteryn_protocol_oteryn::actor_spell_v2::decode_parameter_spell_cast_result;
 use oteryn_protocol_oteryn::actor_spell_v2::{
     HouseEditorList, ParameterSpellCastIntent, ParameterSpellCastResult, PrivateSpellEffect,
     PrivateSpellFeedback, SpellHouseEditor, encode_parameter_spell_cast_intent,
@@ -37,6 +50,7 @@ use oteryn_simulation_determinism::SemanticTimeMicros;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
+use tokio::sync::MutexGuard;
 
 #[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
@@ -979,7 +993,6 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         };
         let (command, intent) = original?;
         let result = self
-            .host
             .cast_parameters_inner(
                 actor,
                 session,
@@ -1056,7 +1069,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
             // repeat, the finished command.
             let (dispatch, flagged) =
                 oteryn_gameplay_dispatch_core::gameplay_transport::observe_parking(Box::pin(
-                    self.host.cast_parameters_inner(
+                    self.cast_parameters_inner(
                         actor,
                         session,
                         command_id,
@@ -1092,6 +1105,642 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                 }
                 return dispatch;
             }
+        }
+    }
+}
+
+impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
+    pub async fn cast_parameters_inner<
+        A: crate::gameplay_transport::spell_access_facts::CurrentSpellAccessOwner + Sync,
+    >(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command_id: u64,
+        intent: &ParameterSpellCastIntent,
+        access: &A,
+        cast_pass: ParameterCastPass<'_>,
+    ) -> ParameterCastDispatch {
+        use crate::durability::fresh_admission::FreshAdmissionStore;
+        use crate::foundation::CommandId;
+        use crate::foundation::GameSessionState;
+        use crate::gameplay_transport::spell_access_facts::qualify_owned_cast_read;
+        use crate::gameplay_transport::spell_access_facts::read_owned_cast_facts_in_transaction;
+        let Some((spell, active_spell)) = self.spells.source_indexed(intent.intent.spell) else {
+            return ParameterCastDispatch::bare(NativeCastDispatch::NotApplicable);
+        };
+        if named_player_spell(spell)
+            || crate::gameplay_transport::actor_spell::native_combat_cast::direct_companion_spell(
+                spell,
+            )
+        {
+            return self
+                .cast_named_player_parameters(actor, session, command_id, intent, access)
+                .await;
+        }
+        let Execution::NativeProfile(profile) = &spell.execution else {
+            return ParameterCastDispatch::bare(NativeCastDispatch::NotApplicable);
+        };
+        let key = profile.spell()["execution"]["native_behavior"]["key"]
+            .as_str()
+            .unwrap_or("");
+        if !matches!(
+            key,
+            "creature_appearance" | "locate_message" | "house_access" | "vertical_move"
+        ) {
+            return ParameterCastDispatch::bare(NativeCastDispatch::NotApplicable);
+        }
+        let rejected = || {
+            ParameterCastDispatch::bare(NativeCastDispatch::Outcome(SpellCastOutcome::rejected()))
+        };
+        if !active_spell || command_id == 0 {
+            return rejected();
+        }
+        let Some(active) = self.active_generation else {
+            return rejected();
+        };
+        let Some(content) = active.native_gameplay() else {
+            return rejected();
+        };
+        if self.host.rooms().gate_parameter_cast(key).is_none() {
+            return rejected();
+        }
+        let Ok(command) = CommandId::new(command_id).map(|id| CommandRef::new(session, id)) else {
+            return rejected();
+        };
+        let mut retained_contention = false;
+        let (caller, expected, contended, lane, fiend_origin) = match cast_pass {
+            ParameterCastPass::Foreground {
+                connection,
+                fiend_origin,
+                contended,
+            } => (
+                CastCaller::Foreground,
+                Some(connection),
+                contended,
+                None,
+                fiend_origin,
+            ),
+            ParameterCastPass::Retained(permit) => (
+                CastCaller::Reconcile,
+                None,
+                &mut retained_contention,
+                Some(permit),
+                None,
+            ),
+        };
+        let (current, _) = match FreshAdmissionStore::from_root(self.root.clone())
+            .current_session_at(session)
+            .await
+        {
+            Ok(current) => current,
+            Err(error) => {
+                let error = error.into();
+                *contended = is_cast_contention(&error);
+                return ParameterCastDispatch::bare(
+                    self.settle_unreached_cast(
+                        caller,
+                        "parameter_session",
+                        &error,
+                        actor,
+                        command,
+                        content,
+                    )
+                    .await,
+                );
+            }
+        };
+        if current.session_state() != GameSessionState::Active {
+            return rejected();
+        }
+        let connection = current.current_connection_generation();
+        if let Some(expected) = expected {
+            if expected.is_some_and(|generation| generation != connection) {
+                return rejected();
+            }
+            *expected = Some(connection);
+        }
+        let Ok(character) =
+            crate::domain::CharacterId::from_bytes(*current.commit().character_id().as_bytes())
+        else {
+            return rejected();
+        };
+        let record = match self
+            .root
+            .read_current_character(self.character, character)
+            .await
+        {
+            Ok(record) => record,
+            Err(error) => {
+                *contended = is_cast_contention(&error);
+                return ParameterCastDispatch::bare(
+                    self.settle_unreached_cast(
+                        caller,
+                        "parameter_character",
+                        &error,
+                        actor,
+                        command,
+                        content,
+                    )
+                    .await,
+                );
+            }
+        };
+        let fence = CurrentCharacterGameplayFence {
+            character_id: character,
+            game_session_id: session,
+            connection_generation: connection,
+            character_lease_generation: current.current_character_lease().generation(),
+            runtime_scope: current.current_runtime_scope(),
+            scope_ownership_generation: current.current_scope_generation(),
+            expected_character_revision: record.revision,
+        };
+        // Lock order (§1.2): the lane before any Channel guard.
+        let mut acquired;
+        let permit = match lane {
+            Some(permit) => permit,
+            None => {
+                acquired = match self.host.cast_spell_lane_permit().await {
+                    Ok(permit) => permit,
+                    Err(error) => {
+                        let error = error.into();
+                        *contended = is_cast_contention(&error);
+                        return ParameterCastDispatch::bare(
+                            self.settle_unreached_cast(
+                                caller,
+                                "parameter_lane",
+                                &error,
+                                actor,
+                                command,
+                                content,
+                            )
+                            .await,
+                        );
+                    }
+                };
+                &mut acquired
+            }
+        };
+        let find_fiend = is_find_fiend(spell);
+        let (mut runtime, mut states) = if find_fiend {
+            let (runtime, states, _) = self.host.lock_spell_cast_owners(false).await;
+            (runtime, states)
+        } else {
+            (
+                self.runtime.lock().await,
+                self.states.spell_states.lock().await,
+            )
+        };
+        if runtime.player_control_facts(actor, session).is_err()
+            || runtime.owner_fence().is_err()
+            || runtime.content_pin().server_artifact_digest() != content.source_digest()
+        {
+            return rejected();
+        }
+        // Only an actual committed physical receipt permits immediate replay.
+        // The exact v2 bytes include the parameter, unlike the old v1 helper.
+        let Ok(attacker) = crate::foundation::CharacterId::decode(character.as_bytes()) else {
+            return rejected();
+        };
+        match runtime.retained_spell_batch(
+            actor,
+            attacker,
+            fence.character_lease_generation,
+            command,
+        ) {
+            Ok(Some(batch)) => {
+                let replay = (|| {
+                    let saved: serde_json::Value = serde_json::from_slice(&batch.binding).ok()?;
+                    let bytes = encode_parameter_spell_cast_intent(intent).ok()?;
+                    if saved["intent"] != serde_json::json!(bytes) {
+                        return None;
+                    }
+                    let result_bytes: Vec<u8> =
+                        serde_json::from_value(saved["result"].clone()).ok()?;
+                    let result = decode_parameter_spell_cast_result(&result_bytes).ok()?;
+                    let staged = runtime.stage_spell_batch(&batch).ok()?;
+                    if staged.will_apply() {
+                        return None;
+                    }
+                    commit_owner_batch(&mut runtime, &mut states, staged, None).ok()?;
+                    Some(result)
+                })();
+                return match replay {
+                    Some(result) => ParameterCastDispatch {
+                        cast: NativeCastDispatch::Outcome(SpellCastOutcome {
+                            refusal_detail: None,
+                            disposition: result.disposition,
+                            vitals: crate::gameplay_transport::actor_spell::observe_vitals(
+                                &runtime, &states, actor, session,
+                            ),
+                        }),
+                        result: Some(result),
+                    },
+                    None => rejected(),
+                };
+            }
+            Ok(None) => (),
+            Err(_) => return rejected(),
+        }
+        // The marker (§1.4) stays for the whole pass; the pass holds the attempt itself.
+        let retained = match states
+            .pending_parameters
+            .iter_mut()
+            .find(|p| p.is_for(actor, session))
+        {
+            Some(marker) => {
+                if marker.intent != *intent || marker.command != command {
+                    return ParameterCastDispatch::bare(
+                        caller.keep_pending("parameter_marker", "other_original"),
+                    );
+                }
+                match marker.attempt.take() {
+                    Some(attempt) => Some(attempt),
+                    // The lane is held and holds nothing, so no pass or parked record owns it.
+                    None => {
+                        return ParameterCastDispatch::bare(
+                            caller.keep_pending("parameter_marker", "original_absent"),
+                        );
+                    }
+                }
+            }
+            None => {
+                if states.retained_casts_full(states.pending_parameters.len())
+                    || states.pending_parameters.try_reserve(1).is_err()
+                {
+                    return rejected();
+                }
+                states.pending_parameters.push(oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::PendingSpellMarker {
+                    actor,
+                    session,
+                    command,
+                    intent: intent.clone(),
+                    attempt: None,
+                });
+                None
+            }
+        };
+        let intent = intent.clone();
+        // A cancelled pass parks what it holds, so the marker is always settled (§1.6).
+        let writer = SpellWriterPass::new(
+            permit,
+            retained,
+            crate::gameplay_transport::actor_spell::native_combat_cast::UnresolvedSpellCommit::park_parameter,
+            crate::gameplay_transport::actor_spell::native_combat_cast::UnresolvedSpellCommit::park_vacant(
+                crate::gameplay_transport::actor_spell::native_combat_cast::ParkedMarkerKind::Parameter,
+                actor,
+                session,
+            ),
+        );
+        let checkout = match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                oteryn_gameplay_dispatch_core::gameplay_transport::flag_busy(busy);
+                Err(true)
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => {
+                oteryn_gameplay_dispatch_core::gameplay_transport::report_checkout_failure(&error);
+                Err(is_cast_contention(&error.into()))
+            }
+        };
+        let pass = match checkout {
+            Ok(pass) => pass,
+            Err(busy) => {
+                let (leftover, parked) = writer.finish();
+                let unstarted = leftover.is_none() && !parked;
+                oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::PendingSpellMarker::settle(
+                    &mut states.pending_parameters,
+                    actor,
+                    session,
+                    command,
+                    intent,
+                    leftover,
+                    parked,
+                );
+                if caller == CastCaller::Foreground
+                    && busy
+                    && unstarted
+                    && still_owns_cast(&runtime, &states, actor, session, attacker, &fence)
+                {
+                    *contended = true;
+                    return rejected();
+                }
+                return ParameterCastDispatch::bare(
+                    caller.keep_pending("parameter_checkout", "original_unsettled"),
+                );
+            }
+        };
+        let marker_intent = intent.clone();
+        // The descriptor is outside the bounded callback before any committing
+        // await. Deadline cancellation cannot discard the original occurrence:
+        // before the commit window it stays in the context, after it the window
+        // parks it in the lane.
+        // §1.5: the caster's rows are read without the Channel guards. The guarded span below
+        // proves the owner again; Find Fiend qualifies its caster and target together there.
+        drop(states);
+        drop(runtime);
+        let guards: Option<(
+            MutexGuard<'_, ChannelRuntimeV1>,
+            MutexGuard<'_, ChannelSpellStates>,
+        )> = None;
+        let mut context = (self, access, writer, guards);
+        let result=pass.run_with_context(&mut context,move|holder,deadline,ctx|Box::pin(async move{
+            let (owner,access,writer,guards)=ctx;
+            let owner=*owner;
+            let (permit,pending)=writer.parts();
+            let active=owner.active_generation.ok_or(DurabilityError::Unavailable)?;
+            let content=active.native_gameplay().ok_or(DurabilityError::Unavailable)?;
+            let spell=owner.spells.indexed(intent.intent.spell).ok_or(DurabilityError::Unavailable)?;
+            let room=owner.host.rooms().gate_parameter_cast(native_key(spell)).ok_or(DurabilityError::Unavailable)?;
+            let item_fence=CurrentCharacterItemFence{character_id:fence.character_id,game_session_id:session,
+                connection_generation:fence.connection_generation,character_lease_generation:fence.character_lease_generation,
+                runtime_scope:fence.runtime_scope,scope_ownership_generation:fence.scope_ownership_generation};
+            let mut tx=items::begin_spell_owner_transaction(holder,deadline).await?;
+            let authority=items::assert_spell_item_authority_in_transaction(&mut tx,permit,owner.root,owner.character,
+                owner.holder,&item_fence,command,content.source_digest()).await.map_err(|_|DurabilityError::Unavailable)?;
+            let (read, history, reconnect, mute_end) = {
+                let read = read_owned_cast_facts_in_transaction(&mut tx,owner.root,owner.character,
+                    owner.holder,&item_fence,command,active).await.map_err(|_|DurabilityError::Unavailable)?;
+                let (definition, original_fence) = match pending.as_ref() {
+                    Some(attempt) => (attempt.definition.clone(), attempt.fence),
+                    None => (parameter_definition(spell).ok_or(DurabilityError::Unavailable)?, fence),
+                };
+                let history = crate::durability::spell_parameter_result::read_parameter_result_in_transaction(
+                    &mut tx,&authority,&definition,&intent).await.map_err(|_|DurabilityError::Unavailable)?;
+                let reconnect = crate::durability::admission_journal::spell_reconnect::prove_pending_spell_reconnect(
+                    &mut tx,&authority,&original_fence,&item_fence).await?;
+                let mute_end = if history.is_none() {
+                    owner.root.spell_staff_mute_end_in_transaction(&mut tx, &authority).await?
+                } else {
+                    0
+                };
+                (read, history, reconnect, mute_end)
+            };
+            let mut bestiary_read = None;
+            let mut fiend_turn = if find_fiend {
+                let fresh = history.is_none();
+                Some(loop {
+                    let guards = owner.host.lock_spell_cast_owners(fresh).await;
+                    let now = owner.host.owner_now();
+                    let requirement = if fresh && intent.parameter.is_none() {
+                        let current = guards.0.read_actor_position(actor).map_err(|_| DurabilityError::Unavailable)?;
+                        fiend_bestiary_requirement(&guards.0, content, current.position(), now)
+                    } else {
+                        None
+                    };
+                    let Some((race, threshold)) = requirement else {
+                        break (guards, now, None);
+                    };
+                    if let Some((read_requirement, completed)) = bestiary_read
+                        && read_requirement == (race, threshold)
+                    {
+                        break (guards, now, completed);
+                    }
+                    // Only the durable Bestiary requirement crosses the await. The
+                    // next turn selects the live target again and qualifies the cast.
+                    drop(guards);
+                    let completed = completed_fiend_bestiary(&mut tx, fence.character_id, race, threshold).await?;
+                    bestiary_read = Some(((race, threshold), completed));
+                })
+            } else {
+                None
+            };
+            if !find_fiend {
+                #[cfg(any(test, feature = "test-support"))]
+                crate::gameplay_transport::rune_use_bridge::test_faults::after_read(
+                    crate::gameplay_transport::rune_use_bridge::test_faults::Read::Caster).await;
+                let runtime=owner.runtime.lock().await;
+                let states=owner.states.spell_states.lock().await;
+                if !runtime.owner_fence().is_ok_and(|scope|scope.is_current_for_scope(
+                    item_fence.runtime_scope,item_fence.scope_ownership_generation))
+                    || runtime.player_control_facts(actor,session).is_err()
+                    || runtime.content_pin().server_artifact_digest()!=content.source_digest() {
+                    return Err(DurabilityError::Unavailable);
+                }
+                *guards=Some((runtime,states));
+            }
+            // S (§1.1): qualify live owner facts and reserve the staged installation.
+            let verdict={
+                let (runtime,states,fiend_objects,fiend_now,bestiary)=match (fiend_turn.as_mut(),guards.as_mut()){
+                    (Some(((runtime,states,objects),now,bestiary)),_)=>(&mut **runtime,&mut **states,Some(objects),Some(*now),*bestiary),
+                    (None,Some((runtime,states)))=>(&mut **runtime,&mut **states,None,None,None),
+                    (None,None)=>return Err(DurabilityError::Unavailable),
+                };
+                if find_fiend {
+                    runtime.owner_fence().map_err(|_| DurabilityError::Unavailable)?;
+                }
+                if history.is_none() {
+                    // The transaction has proved absence of a receipt under the current
+                    // admission and Item locks, so nothing of this cast is committed. The
+                    // caster must still pass every gate the cast passed before its reads.
+                    let now = fiend_now.unwrap_or_else(|| owner.host.owner_now());
+                    let original_position = pending.as_ref().map(|attempt| attempt.position).or(fiend_origin);
+                    let binding = runtime.binding();
+                    let stopped = binding.runtime_scope() != fence.runtime_scope
+                        || binding.scope_generation() != fence.scope_ownership_generation
+                        || !runtime.bound_attacker_lease(actor, session).is_ok_and(|lease| lease.character_id() == attacker && lease.accepts_generation(fence.character_lease_generation))
+                        || (find_fiend && !runtime.read_actor_position(actor).is_ok_and(|position| Some(position) == original_position))
+                        || crate::gameplay_transport::actor_spell::fresh_cast_stopped(owner, runtime, states, (actor, session), &intent.intent, mute_end, now);
+                    // Find Fiend always rebuilds an uncommitted proposal from the original
+                    // caster position and today's live target and costs. Another spell keeps
+                    // its proposal unless the caster was stopped.
+                    if find_fiend || stopped {
+                        if let Some(installation) = pending.as_ref().and_then(|attempt| attempt.installation.as_ref())
+                            && installation.physical.will_apply()
+                            && runtime.actor_spell_reserved(actor)
+                        {
+                            runtime.release_definitely_uncommitted_spell_batch(&installation.physical)
+                                .map_err(|_| DurabilityError::Unavailable)?;
+                        }
+                        *pending = None;
+                        runtime.assert_actor_spell_unreserved(actor).map_err(|_| DurabilityError::Unavailable)?;
+                    }
+                    if stopped {
+                        return Ok(rejected());
+                    }
+                }
+                let state=states.get(runtime,actor,session).ok_or(DurabilityError::Unavailable)?;
+                let owned=qualify_owned_cast_read(&read,command,&item_fence,runtime,actor,state,active,
+                    *access,fiend_now.unwrap_or_else(|| owner.host.owner_now()).get()).map_err(|_|DurabilityError::Unavailable)?;
+                if pending.is_none(){
+                    if let Some(history)=&history{
+                        if !history.historical() || history.cost_transaction().is_some(){return Err(DurabilityError::Unavailable)}
+                        let result=history.result().map_err(|_|DurabilityError::InvalidStoredState)?;
+                        return Ok(ParameterCastDispatch{cast:NativeCastDispatch::Outcome(SpellCastOutcome{refusal_detail: None,disposition:result.disposition,vitals:None}),result:Some(result)})
+                    }
+                    let locked_objects;
+                    let objects=if let Some(objects)=fiend_objects {
+                        objects.as_deref().ok_or(DurabilityError::Unavailable)?
+                    } else {
+                        locked_objects=owner.door.lock().await;
+                        &*locked_objects
+                    };
+                    let now = fiend_now.unwrap_or_else(|| owner.host.owner_now());
+                    let prepared=match prepare_parameter(&mut tx,&authority,&FreshAdmissionStore::from_root(owner.root.clone()),runtime,states,room,objects,content,owned.clone(),
+                        spell,intent.clone(),fence,command,now,bestiary).await{
+                        Ok(p)=>p,Err(disposition)=>return Ok(ParameterCastDispatch{cast:NativeCastDispatch::Outcome(SpellCastOutcome{refusal_detail: None,disposition,vitals:None}),result:None}),
+                    };
+                    *pending=Some(prepared);
+                }
+                let attempt=pending.as_mut().ok_or(DurabilityError::Unavailable)?;
+                if states.get(runtime,actor,session)!=Some(&attempt.before)
+                    || runtime.read_actor_position(actor).map_err(|_|DurabilityError::Unavailable)?!=attempt.position
+                    || !current_facts_match(attempt,&owned,reconnect.as_ref())
+                    || attempt.fence.character_lease_generation!=fence.character_lease_generation {
+                    return Err(DurabilityError::Unavailable);
+                }
+                if let Some(installation)=attempt.installation.as_mut(){
+                    installation.player.validate_current(runtime,states).map_err(|_|DurabilityError::Unavailable)?;
+                    runtime.reserve_spell_batch(&mut installation.physical).map_err(|_|DurabilityError::Unavailable)?;
+                }
+                if let Some(record)=&history
+                    && record.bytes()!=attempt.result_bytes.as_slice(){return Err(DurabilityError::InvalidStoredState)}
+                if history.is_none()
+                    && let Some(editor)=&attempt.result.editor{
+                        let presence=crate::spell::house_execution::current_house_presence(room,runtime,session,actor,attempt.position).map_err(|_|DurabilityError::Unavailable)?;
+                        let list=match editor.list{HouseEditorList::Guest=>HouseList::Guest,HouseEditorList::Subowner=>HouseList::Subowner,HouseEditorList::Door(n)=>HouseList::Door(n.get())};
+                        let present:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_house_editors WHERE editor_id=encode($1,'hex')::uuid)").bind(editor.editor_id.as_slice()).fetch_one(&mut *tx).await?;
+                        if !present{
+                        let observed=crate::durability::house_spell_acl::restage_editor_in_transaction(&mut tx,&authority,&presence,list,editor.editor_id).await.map_err(|_|DurabilityError::Unavailable)?;
+                        if observed.house_key!=editor.house_key || observed.list!=list || observed.ownership_revision!=editor.ownership_revision.get() || observed.acl_revision!=editor.acl_revision || observed.text!=editor.text{return Err(DurabilityError::Unavailable)}
+                        }
+                    }
+                owned.check_current_access(spell,fiend_now.unwrap_or_else(|| owner.host.owner_now()).get())
+                    .map_err(|_|items::SpellItemError::Rejected(PARAMETER_NEW_GRANT_REFUSED))
+            };
+            // Release after S: the COMMIT and the post-commit transaction hold only the lane.
+            drop(fiend_turn);
+            *guards=None;
+            let attempt=pending.as_ref().ok_or(DurabilityError::Unavailable)?;
+            let private_result=attempt.result.clone();
+            let Some(installation)=attempt.installation.as_ref() else{
+                let record=crate::durability::spell_parameter_result::write_parameter_result_in_transaction(&mut tx,&authority,&attempt.definition,&attempt.intent,&attempt.result,None).await.map_err(|_|DurabilityError::Unavailable)?;
+                let attempt=pending.take().ok_or(DurabilityError::Unavailable)?;
+                let mut window=permit.open_commit_window(attempt,UnresolvedSpellCommit::park_parameter);
+                if !record.historical(){
+                    let committed=match crate::durability::spell_owner_commit::stage_parameter_result_commit(&mut tx,&record,deadline).await{
+                        Ok(commit)=>crate::durability::spell_owner_commit::commit_spell_owner_transaction(tx,commit,&mut window).await,
+                        Err(error)=>Err(error),
+                    };
+                    if let Err(error)=committed{
+                        if let Ok(attempt)=window.reclaim_uncommitted(){*pending=Some(attempt);}
+                        return Err(error);
+                    }
+                } else {drop(tx);}
+                // A result-only cast installs nothing on the Channel.
+                let _=window.install();
+                return Ok(ParameterCastDispatch{cast:NativeCastDispatch::Outcome(SpellCastOutcome{refusal_detail: None,disposition:private_result.disposition,vitals:None}),result:Some(private_result)})
+            };
+            let outcome=match items::apply_spell_items_in_transaction_guarded(&mut tx,&authority,&installation.request,verdict,&crate::gameplay_transport::world_required_field_guard::player_origin(&owner.required_capabilities)).await{
+                Ok(outcome)=>outcome,
+                Err(items::SpellItemError::Rejected(PARAMETER_NEW_GRANT_REFUSED) | items::SpellItemError::FieldCapabilityRefused)=>{
+                    // The writer holds the exact-command lock and found no historical receipt.
+                    // Only a successful rollback proves this attempt cannot later COMMIT.
+                    tx.rollback().await.map_err(|_|DurabilityError::Unavailable)?;
+                    let (mut runtime,states,_)=owner.host.lock_spell_cast_owners(false).await;
+                    if installation.physical.will_apply(){
+                        runtime.release_definitely_uncommitted_spell_batch(&installation.physical)
+                            .map_err(|_|DurabilityError::Unavailable)?;
+                    }
+                    *pending=None;
+                    return Ok(ParameterCastDispatch{cast:NativeCastDispatch::Outcome(SpellCastOutcome{
+                        refusal_detail: None,
+                        disposition:SpellCastDisposition::Rejected,
+                        vitals:super::observe_vitals(&runtime,&states,actor,session)}),result:None});
+                }
+                Err(_)=>return Err(DurabilityError::Unavailable),
+            };
+            let historical=matches!(outcome,SpellItemTransactionOutcome::AlreadyCommitted(_));
+            let attempt=pending.take().ok_or(DurabilityError::Unavailable)?;
+            let mut window=permit.open_commit_window(attempt,UnresolvedSpellCommit::park_parameter);
+            // A historical outcome is marked before any fallible follow-up, so each later
+            // failure parks the attempt and keeps the lane fenced.
+            if historical{window.mark_already_committed();}
+            let training=async{
+                let attempt=window.attempt();
+                let installation=attempt.installation.as_ref().ok_or(DurabilityError::Unavailable)?;
+                crate::durability::spell_parameter_result::write_parameter_result_in_transaction(&mut tx,&authority,&attempt.definition,&attempt.intent,&attempt.result,Some(installation.request.transaction_id)).await.map_err(|_|DurabilityError::Unavailable)?;
+                let formula=content.training_formula().ok_or(DurabilityError::Unavailable)?;
+                Ok::<_,DurabilityError>(match installation.training.request(){
+                    Some(request)=>Some(crate::durability::character_build::prepare_character_build_in_transaction(
+                        owner.root,&mut tx,owner.character,owner.holder,CurrentCharacterGameplayFence{connection_generation:fence.connection_generation,..attempt.fence},request.clone(),formula)
+                        .await.map_err(|_|DurabilityError::Unavailable)?),None=>None,
+                })
+            }.await;
+            let training=match training{
+                Ok(training)=>training,
+                Err(error)=>{
+                    if !historical && let Ok(attempt)=window.reclaim_uncommitted(){*pending=Some(attempt);}
+                    return Err(error);
+                },
+            };
+            let committed=match outcome{
+                SpellItemTransactionOutcome::Applied(descriptor)=>{
+                    match items::stage_spell_owner_commit(&mut tx,&authority,descriptor,None,None,deadline).await{
+                        Ok(staged)=>crate::durability::spell_owner_commit::commit_spell_owner_transaction(tx,staged,&mut window).await,
+                        Err(_)=>Err(DurabilityError::Unavailable),
+                    }
+                },
+                SpellItemTransactionOutcome::AlreadyCommitted(descriptor)=>{
+                    let proof=items::reconcile_spell_owner_commit_in_transaction(&mut tx,&authority,descriptor,None)
+                        .await.map_err(|_|DurabilityError::Unavailable);drop(tx);proof
+                },
+            };
+            let proof=match committed{
+                Ok(proof)=>proof,
+                Err(error)=>{
+                    // Proven uncommitted: the attempt goes back to the marker. Otherwise the
+                    // window parks it.
+                    if let Ok(attempt)=window.reclaim_uncommitted(){*pending=Some(attempt);}
+                    return Err(error);
+                },
+            };
+            // From here every early return parks the attempt through the window's Drop.
+            let training=training.map(|p|p.after_commit(&proof)).transpose().map_err(|_|DurabilityError::InvalidStoredState)?;
+            let receipt=training.as_ref().map(|r|match r{BuildCommitOutcome::Committed(r)|BuildCommitOutcome::AlreadyCommitted(r)=>r});
+            let (mut runtime,mut states,_)=owner.host.lock_spell_cast_owners(false).await;
+            // Phase 1: every fallible check borrows the attempt; nothing moves.
+            let checked={
+                let attempt=window.attempt();
+                let installation=attempt.installation.as_ref().ok_or(DurabilityError::InvalidStoredState)?;
+                let anchor=attempt.batch.anchor.as_ref().ok_or(DurabilityError::InvalidStoredState)?;
+                installation.training.check_install(&attempt.before,&installation.paid,anchor,receipt)
+                    .map_err(|_|DurabilityError::InvalidStoredState)?;
+                let preview=installation.training.qualified_preview(&installation.paid).map_err(|_|DurabilityError::InvalidStoredState)?;
+                installation.player.check_rebind_training(&runtime,&states,&preview).map_err(|_|DurabilityError::InvalidStoredState)?;
+                check_committed_owner_batch(&runtime,&states,&installation.physical,Some(&installation.player))
+                    .map_err(|_|DurabilityError::InvalidStoredState)?
+            };
+            // Phase 2: no awaited work, allocation, new random draw or fallible branch.
+            let attempt=window.install();
+            if let Some(mut installation)=attempt.installation{
+                installation.training.install_into(&mut installation.paid);
+                installation.player.install_rebind_training(installation.paid);
+                let _=install_owner_batch(&mut runtime,&mut states,installation.physical,Some(installation.player),checked);
+                // NPC-TALK-2: a caster the spell relocated out of talk range ends its conversation.
+                owner.states.chat.close_out_of_range(&runtime,session);
+            }
+            Ok(ParameterCastDispatch{cast:NativeCastDispatch::Outcome(SpellCastOutcome{refusal_detail: None,disposition:private_result.disposition, vitals:super::observe_vitals(&runtime,&states,actor,session)}),result:Some(private_result)})
+        })).await;
+        let (_, _, writer, guards) = context;
+        drop(guards);
+        let mut states = self.states.spell_states.lock().await;
+        let (leftover, parked) = writer.finish();
+        oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::PendingSpellMarker::settle(
+            &mut states.pending_parameters,
+            actor,
+            session,
+            command,
+            marker_intent,
+            leftover,
+            parked,
+        );
+        match result {
+            Ok(result) => result,
+            Err(error) => ParameterCastDispatch::bare(caller.keep_pending(
+                "parameter_pass",
+                oteryn_gameplay_dispatch_core::gameplay_transport::durability_error_token(&error),
+            )),
         }
     }
 }
