@@ -403,14 +403,16 @@ fn every_shipped_transition_outside_the_world_keeps_its_tracks() -> Result<(), S
     let source = crate::quest::loader::load_embedded_quest_state("content-1")
         .map_err(|error| format!("{error:?}"))?;
     let catalogue = source.catalogue();
-    let callbacks = world_callbacks::load_for(catalogue)?;
+    let callbacks = catalogue
+        .authored_world_callbacks()
+        .ok_or("composed World callbacks")?;
     let world: BTreeSet<_> = callbacks.iter().map(|callback| &callback.key).collect();
     let refused: Vec<_> = catalogue
         .transitions
         .values()
         .filter(|transition| !world.contains(&transition.key))
         .filter_map(|transition| {
-            validate_resolved_world(catalogue, transition, false, &callbacks)
+            validate_resolved_world(catalogue, transition, false, callbacks)
                 .err()
                 .map(|error| format!("{}: {error}", transition.key))
         })
