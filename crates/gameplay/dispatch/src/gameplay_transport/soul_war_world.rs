@@ -16,6 +16,11 @@ struct SoulWarWorldContent {
     reward_gate: [i32; 3],
     reward_landing: [i32; 3],
     hunts: [([i32; 3], [i32; 3]); 5],
+    low_level: &'static str,
+    denied: &'static str,
+    reward_refusal: &'static str,
+    level: u32,
+    effect: u16,
 }
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
@@ -250,10 +255,10 @@ async fn hunt_entry(
     };
     let (message, destination) = match entrance {
         Entrance::Hunt(destination) => {
-            let message = if player.character_facts().level < 250 {
-                Some("You need level 250 to enter here.")
+            let message = if player.character_facts().level < ENTRANCES.level {
+                Some(ENTRANCES.low_level)
             } else if !state.access() {
-                Some("Your soul does not yet resonate with the frequency required to enter here.")
+                Some(ENTRANCES.denied)
             } else {
                 None
             };
@@ -269,7 +274,7 @@ async fn hunt_entry(
         }
     };
     let reward_return = reward && destination.is_none();
-    let reward_message = "Defeat Goshnar's Megalomania before entering the reward room.";
+    let reward_message = ENTRANCES.reward_refusal;
     let destination = if let Some(destination) = destination {
         let Some((x, y, floor)) = frame.physical_position(destination) else {
             return Ok(true);
@@ -353,8 +358,10 @@ async fn hunt_entry(
             && let Some(z) = z.checked_neg()
             && let (Ok(x), Ok(y), Ok(floor)) = (x.try_into(), y.try_into(), z.try_into())
         {
-            map.facts
-                .emit_movement_effect(crate::map::overlay::TilePos { x, y, floor }, 11);
+            map.facts.emit_movement_effect(
+                crate::map::overlay::TilePos { x, y, floor },
+                ENTRANCES.effect,
+            );
         }
     };
     if message.is_none() && !reward {

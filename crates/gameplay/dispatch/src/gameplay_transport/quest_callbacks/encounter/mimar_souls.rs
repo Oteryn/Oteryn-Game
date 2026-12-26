@@ -4,24 +4,15 @@ use crate::content::{CollisionClass, LogicalCell, NativeEntryMovementCells};
 use crate::map::floor::CellBlocker;
 use oteryn_gameplay_quests::quest::make_believe::MOONSILVER_CUSTODIAN;
 
-const SOUL_STEP_US: u64 = 1_000_000;
-const TANK: MovementLocalPosition = MovementLocalPosition {
-    x: 33871,
-    y: 32686,
-    floor: 15,
-};
-const RELEASE_CELLS: [MovementLocalPosition; 2] = [
-    MovementLocalPosition {
-        x: 33866,
-        y: 32691,
-        floor: 15,
-    },
-    MovementLocalPosition {
-        x: 33876,
-        y: 32691,
-        floor: 15,
-    },
-];
+fn tank() -> MovementLocalPosition {
+    let (x, y, floor) = SOUL_PATH.tank;
+    MovementLocalPosition { x, y, floor }
+}
+fn release_cells() -> [MovementLocalPosition; 2] {
+    SOUL_PATH
+        .release
+        .map(|(x, y, floor)| MovementLocalPosition { x, y, floor })
+}
 
 pub(super) struct Roster {
     souls: [ExactActorRef; 2],
@@ -33,7 +24,7 @@ impl Roster {
     pub(super) fn new(souls: [ExactActorRef; 2], now: u64) -> Self {
         Self {
             souls,
-            next: now.saturating_add(SOUL_STEP_US),
+            next: now.saturating_add(SOUL_PATH.soul_step_us),
             released: None,
         }
     }
@@ -58,7 +49,7 @@ impl Roster {
         if self.next > now {
             return;
         }
-        self.next = now.saturating_add(SOUL_STEP_US);
+        self.next = now.saturating_add(SOUL_PATH.soul_step_us);
         if !runtime.contains_live_creature(boss) {
             return;
         }
@@ -78,9 +69,9 @@ impl Roster {
                 .ok()
                 .and_then(|facts| facts.monster_ai?.challenged_to)
                 .and_then(|(actor, _)| runtime.read_actor_position(actor).ok())
-                .is_some_and(|target| target.position().floor == TANK.floor);
+                .is_some_and(|target| target.position().floor == tank().floor);
             if challenged {
-                if distance(at, TANK) <= 1 && runtime.remove_encounter_actor(soul).is_ok() {
+                if distance(at, tank()) <= 1 && runtime.remove_encounter_actor(soul).is_ok() {
                     emit(map, at);
                 }
             } else if distance(at, boss_position.position()) <= 1 {
@@ -94,7 +85,7 @@ impl Roster {
             }
         }
         if let Some(released) = self.released.as_mut()
-            && let Some(&at) = RELEASE_CELLS.get(*released)
+            && let Some(&at) = release_cells().get(*released)
             && arena_cell_free(at, runtime, cells, map)
             && let Ok(policy) = runtime.companion_policy(MOONSILVER_CUSTODIAN)
             && let Ok(actor) =
@@ -163,6 +154,29 @@ fn toward(
 
 fn emit(map: &BundleMap, at: MovementLocalPosition) {
     if let Some(at) = native(at) {
-        map.facts.emit_movement_effect(at, 43);
+        map.facts.emit_movement_effect(at, SOUL_PATH.effect);
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SoulPath {
+    soul_step_us: u64,
+    tank: (i32, i32, i16),
+    release: [(i32, i32, i16); 2],
+    effect: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static SOUL_PATH: std::sync::LazyLock<SoulPath> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../../content/quests/mimar-souls.json"
+    ))
+    .expect("invalid mimar-souls content")
+});
+
+#[test]
+fn loads_soul_path() {
+    assert!(SOUL_PATH.release[0] != SOUL_PATH.release[1]);
 }

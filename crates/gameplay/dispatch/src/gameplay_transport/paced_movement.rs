@@ -1377,7 +1377,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     false,
                     blocking,
                 )
-                .is_ok_and(|step| step.destination() == super::quest_callbacks::erayo::STAIRS)
+                .is_ok_and(|step| step.destination() == super::quest_callbacks::erayo::stairs())
             })
         });
         let outcome = if let Some((map, origin)) = erayo_entry
@@ -1408,7 +1408,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         equipped_speed_delta,
                         &|| self.owner_now().get(),
                     )?;
-                    if step.proof().destination() != super::quest_callbacks::erayo::STAIRS {
+                    if step.proof().destination() != super::quest_callbacks::erayo::stairs() {
                         return Err(MovementError::Blocked);
                     }
                     let duration = step.duration();

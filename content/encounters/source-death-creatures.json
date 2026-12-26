@@ -1,0 +1,27 @@
+{
+  "outburst": "oteryn:creature.outburst",
+  "aspect_of_power": "oteryn:creature.aspect_of_power",
+  "necromantic_focus": "oteryn:creature.necromantic_focus",
+  "soul_cage": "oteryn:creature.soul_cage",
+  "vemiath": "oteryn:creature.vemiath",
+  "chagorz": "oteryn:creature.chagorz",
+  "bakragore": "oteryn:creature.bakragore",
+  "mounted_thorn_knight": "oteryn:creature.mounted_thorn_knight",
+  "the_shielded_thorn_knight": "oteryn:creature.the_shielded_thorn_knight",
+  "charging_outburst": "oteryn:creature.charging_outburst",
+  "charged_anomaly": "oteryn:creature.charged_anomaly",
+  "disgusting_ooze": "oteryn:creature.disgusting_ooze",
+  "bone_capsule": "oteryn:creature.bone_capsule",
+  "possessed_tree": "oteryn:creature.possessed_tree",
+  "minion_of_gaz_haragoth": "oteryn:creature.minion_of_gaz_haragoth",
+  "corrupted_soul": "oteryn:creature.corrupted_soul",
+  "transition": "oteryn:quest-transition/heart-destruction/outburst-room-death",
+  "vortex": [
+    32225,
+    31285,
+    14
+  ],
+  "sealed": 23483,
+  "opened": 23482,
+  "action": 14325
+}

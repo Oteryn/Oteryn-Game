@@ -8,9 +8,6 @@ use crate::foundation::{
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 
 pub(super) const FIGHT: &str = "oteryn:quest-callback/authored-within-the-tides/timira-fight";
-const BOSS: &str = "oteryn:creature.timira_the_many_headed";
-const PEACEFUL: &str = "oteryn:npc.timira";
-const LEAVE_US: u64 = 60_000_000;
 
 #[derive(Debug)]
 pub(in crate::gameplay_transport) struct Ending {
@@ -36,7 +33,7 @@ impl Ending {
         let [boss] = *actors else {
             return Err(CarrierError::PlanConflict);
         };
-        if !runtime.matches_live_creature_identity(boss, BOSS.as_bytes()) {
+        if !runtime.matches_live_creature_identity(boss, TIMIRA_VICTORY.boss.as_bytes()) {
             return Err(CarrierError::CreatureTargetMismatch);
         }
         Ok(Self {
@@ -75,7 +72,7 @@ impl Ending {
                 floor,
                 direction: MovementFacing::South,
             };
-            let mut npc = runtime.place_dynamic_npc(PEACEFUL, placement);
+            let mut npc = runtime.place_dynamic_npc(TIMIRA_VICTORY.peaceful, placement);
             // When the roster is full, Timira can reuse her own slot after
             // the combat owner has settled the corpse and released its pin.
             if matches!(
@@ -85,7 +82,7 @@ impl Ending {
                 && !runtime.corpse_projection_pinned(self.boss)
                 && runtime.remove_encounter_actor(self.boss).is_ok()
             {
-                npc = runtime.place_dynamic_npc(PEACEFUL, placement);
+                npc = runtime.place_dynamic_npc(TIMIRA_VICTORY.peaceful, placement);
             }
             finale.npc = npc.ok();
         }
@@ -123,7 +120,7 @@ pub(in crate::gameplay_transport) fn note_death(
     let Ok(snapshot) = runtime.companion_snapshot_including_dead(target) else {
         return;
     };
-    let Some(until) = now.checked_add(LEAVE_US) else {
+    let Some(until) = now.checked_add(TIMIRA_VICTORY.leave_us) else {
         return;
     };
     ending.finale = Some(Finale {
@@ -162,4 +159,27 @@ pub(super) fn tick(
         *ending = None;
     }
     leave_at
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TimiraVictory<'a> {
+    boss: &'a str,
+    peaceful: &'a str,
+    leave_us: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static TIMIRA_VICTORY: std::sync::LazyLock<TimiraVictory<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/quests/timira-victory.json"
+        ))
+        .expect("invalid timira-victory content")
+    });
+
+#[test]
+fn loads_timira_victory() {
+    assert!(TIMIRA_VICTORY.leave_us > 0);
 }

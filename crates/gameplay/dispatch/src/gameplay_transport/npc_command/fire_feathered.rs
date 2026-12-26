@@ -17,7 +17,7 @@ pub(super) fn prepare(
         intent,
         runtime,
         |context, _, _, tracks| {
-            if context.2 != "oteryn:npc.guardian_of_the_deep_seas"
+            if context.2 != ORB_DIALOGUE.npc
                 || !service_context::at_placement(
                     runtime,
                     actor,
@@ -29,10 +29,7 @@ pub(super) fn prepare(
                 return None;
             }
             let text = intent.text.trim().to_ascii_lowercase();
-            if !matches!(
-                text.as_str(),
-                "mission" | "orbs" | "energies" | "completed" | "yes"
-            ) {
+            if !ORB_DIALOGUE.topics.contains(&text.as_str()) {
                 return None;
             }
             let energies = quest::tracks();
@@ -41,14 +38,14 @@ pub(super) fn prepare(
                 .filter(|track| tracks.get(**track) == Some(&1))
                 .count();
             // Explicit Fire-Feathered help is available before any orb is returned.
-            if returned == 0 && !matches!(text.as_str(), "orbs" | "energies") {
+            if returned == 0 && !ORB_DIALOGUE.help.contains(&text.as_str()) {
                 return None;
             }
             let complete = returned == energies.len();
             let reply = if complete {
-                "You have returned the three orb energies. The Fire-Feathered Sea Serpent's task is complete."
+                ORB_DIALOGUE.complete
             } else {
-                "Bring the darkness, life and light energies. The darkness orb needs one mind stone, the life orb one seacrest pearl, and the light orb a bottle of gloo. You keep the bottle."
+                ORB_DIALOGUE.instructions
             };
             Some(Choice {
                 transition: complete.then(|| quest::COMPLETE.into()),
@@ -57,4 +54,33 @@ pub(super) fn prepare(
             })
         },
     )
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OrbDialogue<'a> {
+    topics: [&'a str; 5],
+    help: [&'a str; 2],
+    npc: &'a str,
+    complete: &'a str,
+    instructions: &'a str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static ORB_DIALOGUE: std::sync::LazyLock<OrbDialogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/npcs/fire-feathered.json"
+    ))
+    .expect("invalid fire-feathered content")
+});
+
+#[test]
+fn loads_orb_dialogue() {
+    assert!(
+        ORB_DIALOGUE
+            .help
+            .iter()
+            .all(|word| ORB_DIALOGUE.topics.contains(word))
+    );
 }

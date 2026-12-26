@@ -10,21 +10,12 @@ use oteryn_gameplay_encounters::bosses::phase_controller::gates;
 use oteryn_gameplay_quests::quest::make_believe;
 use oteryn_protocol_oteryn::world_object::{UseIntent, UseTarget, encode_item_use_intent};
 
-const MINER: &str = "oteryn:creature.moonstone_miner";
-const MINER_WAVE_US: u64 = 12_000_000;
 // The Crystal arena has walkable side platforms around the i20660 central void.
-const MINER_CELLS: [(i32, i32); 6] = [
-    (33859, 32686),
-    (33861, 32686),
-    (33860, 32688),
-    (33882, 32685),
-    (33881, 32686),
-    (33883, 32687),
-];
-const CRYSTAL: &str = "oteryn:item.tibia.i54267";
 
 pub(super) fn upper_floor(at: MovementLocalPosition) -> bool {
-    at.floor == 14 && (33855..=33883).contains(&at.x) && (32677..=32699).contains(&at.y)
+    at.floor == EXCAVATION.upper_floor
+        && (EXCAVATION.upper_x.0..=EXCAVATION.upper_x.1).contains(&at.x)
+        && (EXCAVATION.upper_y.0..=EXCAVATION.upper_y.1).contains(&at.y)
 }
 
 pub(super) struct Attempt {
@@ -97,7 +88,7 @@ impl Attempt {
         if self.roster_clock > now {
             return;
         }
-        self.roster_clock = now.saturating_add(MINER_WAVE_US);
+        self.roster_clock = now.saturating_add(EXCAVATION.miner_wave_us);
         // Keep a miner's generation until its corpse settlement releases it.
         // The corpse projection outlives the actor slot, which the next wave can reuse.
         self.miners.retain(|&actor| {
@@ -111,19 +102,26 @@ impl Attempt {
             self.battery.reset();
             return;
         }
-        let Ok(policy) = runtime.companion_policy(MINER) else {
+        let Ok(policy) = runtime.companion_policy(EXCAVATION.miner) else {
             return;
         };
         let health = policy.maximum_health;
-        for (x, y) in MINER_CELLS {
-            if self.miners.len() == MINER_CELLS.len() {
+        for (x, y) in EXCAVATION.miner_cells {
+            if self.miners.len() == EXCAVATION.miner_cells.len() {
                 break;
             }
-            let at = MovementLocalPosition { x, y, floor: 14 };
+            let at = MovementLocalPosition {
+                x,
+                y,
+                floor: EXCAVATION.upper_floor,
+            };
             if super::mimar_souls::arena_cell_free(at, runtime, cells, map)
-                && let Ok(actor) = runtime.admit_encounter_actor(MINER, health, at)
+                && let Ok(actor) = runtime.admit_encounter_actor(EXCAVATION.miner, health, at)
             {
-                if runtime.install_creature_policy(actor, MINER).is_ok() {
+                if runtime
+                    .install_creature_policy(actor, EXCAVATION.miner)
+                    .is_ok()
+                {
                     self.miners.push(actor);
                     creatures.push(actor);
                 } else {
@@ -160,7 +158,7 @@ impl Attempt {
         match charge {
             Charge::Loading(value) => runtime.set_mimar_cannon_charge(cannon, value)?,
             Charge::Firing => {
-                runtime.set_mimar_cannon_charge(cannon, 100)?;
+                runtime.set_mimar_cannon_charge(cannon, EXCAVATION.charge)?;
                 gates::unprotect(runtime, &[self.boss])?;
                 self.souls.open_custodian_gate();
             }
@@ -203,9 +201,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let in_arena = |runtime: &ChannelRuntimeV1| {
             runtime.read_actor_position(actor).ok().filter(|origin| {
-                origin.position().floor == 15
-                    && (33858..=33884).contains(&origin.position().x)
-                    && (32675..=32698).contains(&origin.position().y)
+                origin.position().floor == EXCAVATION.lower_floor
+                    && (EXCAVATION.lower_x.0..=EXCAVATION.lower_x.1).contains(&origin.position().x)
+                    && (EXCAVATION.lower_y.0..=EXCAVATION.lower_y.1).contains(&origin.position().y)
             })
         };
         if in_arena(&*self.runtime.lock().await).is_none() {
@@ -270,7 +268,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_err(|_| ())?;
         let definition = native
             .item_index()
-            .and_then(|index| index.definition_ref("Item", CRYSTAL, "definition-r1"))
+            .and_then(|index| index.definition_ref("Item", EXCAVATION.crystal, "definition-r1"))
             .ok_or(())?;
         let wanted = inventory
             .backpack
@@ -279,7 +277,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .chain(inventory.nested.iter().map(|(_, entry)| entry))
             .map(|entry| &entry.item)
             .find(|item| {
-                item.definition.production_key == CRYSTAL
+                item.definition.production_key == EXCAVATION.crystal
                     && match intent.target {
                         UseTarget::Item(_) => {
                             selected == Some(ItemKey::Instance(item.item_instance_id))
@@ -374,11 +372,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(());
         }
         if fired {
-            self.states.chat.push_quest_feedback(
-                command.game_session_id,
-                "Both Energy Cannons fired. Mimar Haffar's shield is down.",
-            );
+            self.states
+                .chat
+                .push_quest_feedback(command.game_session_id, EXCAVATION.discharge);
         }
         reject(result.disposition)
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Excavation<'a> {
+    miner: &'a str,
+    miner_wave_us: u64,
+    crystal: &'a str,
+    miner_cells: [(i32, i32); 6],
+    upper_x: (i32, i32),
+    upper_y: (i32, i32),
+    lower_x: (i32, i32),
+    lower_y: (i32, i32),
+    charge: u16,
+    lower_floor: i16,
+    upper_floor: i16,
+    discharge: &'a str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static EXCAVATION: std::sync::LazyLock<Excavation<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../../content/quests/mimar-excavation.json"
+    ))
+    .expect("invalid mimar-excavation content")
+});
+
+#[test]
+fn loads_excavation() {
+    assert!(EXCAVATION.miner_wave_us > 0);
 }

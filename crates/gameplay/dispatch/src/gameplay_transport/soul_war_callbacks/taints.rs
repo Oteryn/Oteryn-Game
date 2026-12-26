@@ -86,12 +86,12 @@ pub(super) fn boss_room(room: Room) -> bool {
 }
 pub(super) fn in_boss(room: Room, p: MovementLocalPosition) -> bool {
     let (x0, y0, x1, y1, z) = match room {
-        Room::GoshnarsGreed => (33737, 31658, 33755, 31673, 14),
-        Room::GoshnarsMalice => (33699, 31590, 33718, 31607, 14),
-        Room::GoshnarsSpite => (33734, 31624, 33751, 31640, 14),
-        Room::GoshnarsHatred => (33735, 31592, 33751, 31606, 14),
-        Room::GoshnarsCruelty => (33847, 31858, 33864, 31874, 7),
-        Room::GoshnarsMegalomania => (33701, 31626, 33719, 31642, 14),
+        Room::GoshnarsGreed => SOUL_ROOMS.greed,
+        Room::GoshnarsMalice => SOUL_ROOMS.malice,
+        Room::GoshnarsSpite => SOUL_ROOMS.spite,
+        Room::GoshnarsHatred => SOUL_ROOMS.hatred,
+        Room::GoshnarsCruelty => SOUL_ROOMS.cruelty,
+        Room::GoshnarsMegalomania => SOUL_ROOMS.megalomania,
         _ => return false,
     };
     p.floor == z && (x0..=x1).contains(&p.x) && (y0..=y1).contains(&p.y)
@@ -309,7 +309,7 @@ impl QualifiedThirdTaintPolicy {
             return None;
         }
         let source = runtime.companion_snapshot_including_dead(issuer).ok()?;
-        if source.state.policy.definition_key != "oteryn:creature.mushroom"
+        if source.state.policy.definition_key != SOUL_ROOMS.mushroom
             || source.state.master.is_some()
             || runtime.native_summon_master(issuer).is_some()
         {

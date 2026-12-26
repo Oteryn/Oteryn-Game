@@ -70,8 +70,7 @@ fn clear(admission: &super::super::ComposedFreshAdmission<'_, '_, '_>, session: 
     }
 }
 fn success(intent: &NpcTalkIntent) -> NpcTalkOutcome {
-    let mut reply =
-        NpcConversations::bank_reply(intent, "Here is your bottle of gloo for ten shrimp.".into());
+    let mut reply = NpcConversations::bank_reply(intent, YEO_BARTER.success.into());
     reply.inventory_changed = true;
     reply
 }
@@ -156,10 +155,7 @@ pub(super) fn prepare(
         return Some(Step::Commit(Box::new(pending.clone())));
     }
     let text = intent.text.trim().to_ascii_lowercase();
-    if matches!(
-        text.as_str(),
-        "gloo" | "shrimp" | "trade" | "offer" | "offers"
-    ) {
+    if YEO_BARTER.topics.contains(&text.as_str()) {
         state.yeo = Some(Pending {
             source,
             fence,
@@ -168,13 +164,13 @@ pub(super) fn prepare(
         });
         return Some(Step::Reply);
     }
-    if text != "yes" {
+    if text != YEO_BARTER.confirm {
         return None;
     }
     let pending = state.yeo.take()?;
     if pending.source != source
         || pending.fence != fence
-        || admission.owner_now().get().saturating_sub(pending.opened) >= 30_000_000
+        || admission.owner_now().get().saturating_sub(pending.opened) >= YEO_BARTER.timeout_us
     {
         return None;
     }
@@ -189,7 +185,7 @@ pub(super) async fn apply(
     step: Step,
 ) -> NpcTalkOutcome {
     let Step::Commit(mut pending) = step else {
-        return NpcConversations::bank_reply(&intent,"I can barter one bottle of gloo for ten shrimp. Place the shrimp in your main backpack. Do you agree?".into());
+        return NpcConversations::bank_reply(&intent, YEO_BARTER.prompt.into());
     };
     let attempted = pending.request.as_ref().map(|request| request.command);
     let opened = pending.opened;
@@ -267,9 +263,9 @@ pub(super) async fn apply(
                 })
             };
             let (Some(gold), Some(platinum), Some(crystal), Some(gloo)) = (
-                definition("oteryn:item.tibia.i3031"),
-                definition("oteryn:item.tibia.i3035"),
-                definition("oteryn:item.tibia.i3043"),
+                definition(YEO_BARTER.gold),
+                definition(YEO_BARTER.platinum),
+                definition(YEO_BARTER.crystal),
                 definition(GLOO),
             ) else {
                 return rejected();
@@ -377,11 +373,7 @@ pub(super) async fn apply(
         },
         _ => {
             clear(admission, command.game_session_id);
-            NpcConversations::bank_reply(
-                &intent,
-                "I need ten plain shrimp in your main backpack and room for one bottle of gloo."
-                    .into(),
-            )
+            NpcConversations::bank_reply(&intent, YEO_BARTER.refusal.into())
         }
     }
 }
@@ -417,4 +409,30 @@ impl NpcConversations {
             .yeo_last_request
             .clone()
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct YeoBarter<'a> {
+    topics: [&'a str; 5],
+    success: &'a str,
+    confirm: &'a str,
+    prompt: &'a str,
+    gold: &'a str,
+    platinum: &'a str,
+    crystal: &'a str,
+    refusal: &'a str,
+    timeout_us: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static YEO_BARTER: std::sync::LazyLock<YeoBarter<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../content/npcs/yeo-barter.json"))
+        .expect("invalid yeo-barter content")
+});
+
+#[test]
+fn loads_yeo_barter() {
+    assert!(!YEO_BARTER.prompt.is_empty());
 }

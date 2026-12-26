@@ -3,7 +3,6 @@ use super::*;
 use oteryn_protocol_oteryn::{analyser::AnalyserDamageSource, zones_nologout::ServerMessage};
 
 pub(super) const ENTRY: &str = "oteryn:quest-callback/authored-shards/magnolia-entry";
-const FLOCK_DELAY_US: u64 = 70_000_000;
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct MoonsnowContent {
@@ -16,6 +15,15 @@ struct MoonsnowContent {
     fiddle_x: (i32, i32),
     fiddle_y: (i32, i32),
     floor: i16,
+    flock_delay_us: u64,
+    flock_limit: usize,
+    collapse: &'static str,
+    victory: &'static str,
+    feast: &'static str,
+    song: &'static str,
+    fiddle: &'static str,
+    ice_damage: u32,
+    effect: u16,
 }
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
@@ -71,7 +79,7 @@ impl Attempt {
         Ok(Self {
             boss,
             initial_birds: [first, second],
-            birds_due: now.saturating_add(FLOCK_DELAY_US),
+            birds_due: now.saturating_add(FLOCK.flock_delay_us),
             escape_open: false,
         })
     }
@@ -85,7 +93,7 @@ impl Attempt {
         {
             return false;
         }
-        self.birds_due = now.saturating_add(FLOCK_DELAY_US);
+        self.birds_due = now.saturating_add(FLOCK.flock_delay_us);
         true
     }
 
@@ -98,7 +106,7 @@ impl Attempt {
         if self.birds_due > now || !runtime.moonsnow_first_life(self.boss) {
             return false;
         }
-        self.birds_due = now.saturating_add(FLOCK_DELAY_US);
+        self.birds_due = now.saturating_add(FLOCK.flock_delay_us);
         creatures.retain(|actor| runtime.contains_live_creature(*actor));
         let living = creatures
             .iter()
@@ -106,7 +114,7 @@ impl Attempt {
                 runtime.matches_live_creature_identity(**actor, FLOCK.jaracal.as_bytes())
             })
             .count();
-        let capacity = 4_usize.saturating_sub(living);
+        let capacity = FLOCK.flock_limit.saturating_sub(living);
         let Ok(policy) = runtime.companion_policy(FLOCK.jaracal) else {
             return false;
         };
@@ -176,7 +184,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             if !attempt.escape_open && runtime.retains_corpse_projection(attempt.boss) {
                 attempt.escape_open = true;
-                say(self, *session, "The chamber collapses. Find a way out.");
+                say(self, *session, FLOCK.collapse);
             }
             show_escape |= attempt.escape_open;
             if runtime.moonsnow_revival_due(attempt.boss) {
@@ -185,7 +193,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         runtime,
                         *player,
                         *session,
-                        5000,
+                        FLOCK.ice_damage,
                         crate::player_lethal::PlayerHitKind::Ice,
                         crate::foundation::owner_timer::SemanticTimeMicros::from_micros(now),
                         AnalyserDamageSource::Creature(None),
@@ -193,21 +201,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .is_some()
                 {
                     runtime.finish_moonsnow_revival(attempt.boss);
-                    say(
-                        self,
-                        *session,
-                        "You have defeated me, come here and take your prize!",
-                    );
+                    say(self, *session, FLOCK.victory);
                     if let Some(at) = runtime
                         .read_actor_position(*player)
                         .ok()
                         .and_then(|at| native(at.position()))
                     {
-                        map.facts.emit_movement_effect(at, 43);
+                        map.facts.emit_movement_effect(at, FLOCK.effect);
                     }
                 }
             } else if attempt.bring_birds(runtime, &mut visit.creatures, now) {
-                say(self, *session, "Come feast, my darlings!");
+                say(self, *session, FLOCK.feast);
             }
         }
         super::escape_sources::sync(map, show_escape);
@@ -244,11 +248,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .as_mut()
             .is_some_and(|attempt| attempt.delay_birds(runtime, self.owner_now().get()));
         if played {
-            say(
-                self,
-                session,
-                "The old song... What is this? I strictly forbade anyone from playing it! ... Ah, the pain of remembering!",
-            );
+            say(self, session, FLOCK.song);
         }
         played
     }
@@ -267,7 +267,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let fence = command.item_fence?;
         if super::super::super::use_admission::rules_out(command, Some(item), |definition| {
-            definition.production_key == "oteryn:item.tibia.i28493"
+            definition.production_key == FLOCK.fiddle
         }) {
             return None;
         }
@@ -298,7 +298,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .chain(inventory.nested.iter().map(|(_, item)| item))
             .any(|entry| {
                 entry.item.item_instance_id == id
-                    && entry.item.definition.production_key == "oteryn:item.tibia.i28493"
+                    && entry.item.definition.production_key == FLOCK.fiddle
             });
         if !selected {
             return None;
@@ -320,4 +320,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ..UseOutcome::rejected()
         })
     }
+}
+
+#[test]
+fn fiddle_area_is_ordered() {
+    assert!(FLOCK.fiddle_x.0 <= FLOCK.fiddle_x.1);
 }

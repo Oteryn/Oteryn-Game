@@ -27,7 +27,7 @@ pub(super) struct TaintOne {
 impl TaintOne {
     pub(super) fn at_birth(now: u64) -> Self {
         Self {
-            next_check: now.checked_add(2_000_000),
+            next_check: now.checked_add(SOUL_ROOMS.taint_check_us),
             ..Default::default()
         }
     }
@@ -289,8 +289,8 @@ async fn drive_current(
     let harvesters = runtime
         .live_creatures_with_key(|key| {
             let allowed = match geometry {
-                taints::Geometry::Boss(_) => key == "oteryn:creature.dreadful_harvester",
-                taints::Geometry::World(_) => key != "oteryn:creature.dreadful_harvester",
+                taints::Geometry::Boss(_) => key == SOUL_ROOMS.dreadful_harvester,
+                taints::Geometry::World(_) => key != SOUL_ROOMS.dreadful_harvester,
             };
             allowed
                 && oteryn_gameplay_encounters::soul_war_taint_teleport::teleport_line(key).is_some()
@@ -307,7 +307,7 @@ async fn drive_current(
     }
     let due = *owner
         .next_check
-        .get_or_insert(now.saturating_add(2_000_000));
+        .get_or_insert(now.saturating_add(SOUL_ROOMS.taint_check_us));
     if due > now || due > eligible_through_us {
         return Ok(());
     }
@@ -339,7 +339,7 @@ async fn drive_current(
     }
     // Accepted per-Instance timer coalesces a late wakeup, never fabricates
     // missed RNG checks or creature thinks.
-    owner.next_check = Some(now.saturating_add(2_000_000));
+    owner.next_check = Some(now.saturating_add(SOUL_ROOMS.taint_check_us));
     Ok(())
 }
 fn emit(

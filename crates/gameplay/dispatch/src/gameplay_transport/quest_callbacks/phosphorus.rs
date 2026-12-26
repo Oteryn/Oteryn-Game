@@ -14,9 +14,6 @@ pub(super) fn admits_arena(at: MovementLocalPosition) -> bool {
         .any(|battle| battle.admits(at))
 }
 
-const VULNERABLE_US: u64 = 40_000_000;
-const CHECK_US: u64 = 250_000;
-const REPLACEMENT_US: u64 = 1_000_000;
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PhosphorusContent {
@@ -32,6 +29,37 @@ struct PhosphorusContent {
     sentinel_spawns: [(i32, i32); 2],
     protector_spawn: (i32, i32),
     passages: [&'static str; 4],
+    cloud_pulses_s: [u64; 5],
+    high_extra: usize,
+    mid_extra: usize,
+    high_level: u8,
+    mid_level: u8,
+    vulnerable_us: u64,
+    check_us: u64,
+    replacement_us: u64,
+    curse: &'static str,
+    root: &'static str,
+    curse_period: u64,
+    root_window: u64,
+    root_duration: u32,
+    root_cloud_effect: u16,
+    maior_domus_final: &'static str,
+    mimar_haffar_final: &'static str,
+    phosphorus_final: &'static str,
+    trial_us: u64,
+    rift_us: u64,
+    extended_rift_us: u64,
+    rift: u16,
+    effect: u16,
+    open_portal: u16,
+    closed_portal: u16,
+    maior_center: (i32, i32),
+    mimar_center: (i32, i32),
+    final_center: (i32, i32),
+    maior_bounds: (i32, i32, i32, i32),
+    mimar_bounds: (i32, i32, i32, i32),
+    final_bounds: (i32, i32, i32, i32),
+    curse_interval_ms: u32,
 }
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
@@ -170,9 +198,9 @@ impl Trial {
             visible_passages: [false; 4],
             rematches: [Battle::Maior, Battle::Mimar, Battle::Phosphorus].map(Rematch::new),
             arrivals: std::array::from_fn(|_| Vec::new()),
-            expires: now.saturating_add(1_200_000_000),
+            expires: now.saturating_add(TRIAL.trial_us),
             difficulty,
-            next_rift: now.saturating_add(8_000_000),
+            next_rift: now.saturating_add(TRIAL.rift_us),
             hazards: hazards::Hazards::new(now, difficulty.map_or(0, |(_, level)| level)),
             boss: first,
             phase: Phase::Pending(0),
@@ -275,7 +303,7 @@ impl Trial {
                             .is_ok_and(|at| battle.admits(at.position()))
                 })
                 && self.rematches[index].spawn(runtime, map, cells, self.difficulty)
-                && self.level() >= 10
+                && self.level() >= TRIAL.mid_level
                 && battle == Battle::Phosphorus
             {
                 for at in TRIAL.sentinel_spawns {
@@ -319,7 +347,7 @@ impl Trial {
         if self.next_rift > now {
             return;
         }
-        self.next_rift = now.saturating_add(8_000_000);
+        self.next_rift = now.saturating_add(TRIAL.rift_us);
         let Some(player) = self.participants.iter().find_map(|(player, session)| {
             runtime.player_control_facts(*player, *session).ok()?;
             let at = runtime.read_actor_position(*player).ok()?.position();
@@ -373,20 +401,26 @@ impl Trial {
         let final_active = self.rematches[Battle::Phosphorus.index()].actor.is_some()
             && !self.rematches[Battle::Phosphorus.index()].defeated;
         let extra = match (final_active, self.level()) {
-            (true, 15..) => 3,
-            (true, 10..) => 1,
+            (true, level) if level >= TRIAL.high_level => TRIAL.high_extra,
+            (true, level) if level >= TRIAL.mid_level => TRIAL.mid_extra,
             _ => 0,
         };
         let field_count = 1 + extra;
         for tile in candidates.by_ref().take(field_count).filter_map(native) {
-            map.facts
-                .create_timed_movement_item(tile, 53682, now.saturating_add(8_000_000));
+            map.facts.create_timed_movement_item(
+                tile,
+                TRIAL.rift,
+                now.saturating_add(TRIAL.rift_us),
+            );
         }
         for at in self.sentinel_fields.drain(..) {
             if let Some(tile) = native(at) {
-                map.facts
-                    .create_timed_movement_item(tile, 53682, now.saturating_add(16_000_000));
-                map.facts.emit_movement_effect(tile, 38);
+                map.facts.create_timed_movement_item(
+                    tile,
+                    TRIAL.rift,
+                    now.saturating_add(TRIAL.extended_rift_us),
+                );
+                map.facts.emit_movement_effect(tile, TRIAL.effect);
             }
         }
         if self.retreated()
@@ -404,9 +438,9 @@ impl Trial {
         // Global documents the visible energy at every stage, with its effect still under investigation.
         if let Some(tile) = candidates.next().and_then(native) {
             // Native client presentation bindings: CONST_ME_ENERGYAREA.
-            map.facts.emit_movement_effect(tile, 38);
+            map.facts.emit_movement_effect(tile, TRIAL.effect);
         }
-        if self.level() >= 15
+        if self.level() >= TRIAL.high_level
             && let Some(round) = self.rematches.iter().find(|round| {
                 !round.defeated
                     && round
@@ -456,13 +490,13 @@ impl Trial {
         }
         if self.retreated() {
             self.tick_rematches(runtime, map, cells);
-            self.next_due = now.saturating_add(REPLACEMENT_US);
+            self.next_due = now.saturating_add(TRIAL.replacement_us);
             return;
         }
         match self.phase {
             Phase::Exposed(until) => {
-                if self.level() >= 10 && now < until && self.next_protector <= now {
-                    self.next_protector = now.saturating_add(8_000_000);
+                if self.level() >= TRIAL.mid_level && now < until && self.next_protector <= now {
+                    self.next_protector = now.saturating_add(TRIAL.rift_us);
                     self.spawn_add(
                         runtime,
                         map,
@@ -484,11 +518,11 @@ impl Trial {
                     self.phase = Phase::Pending(0);
                     self.next_due = now;
                 } else {
-                    self.next_due = until.min(now.saturating_add(CHECK_US));
+                    self.next_due = until.min(now.saturating_add(TRIAL.check_us));
                 }
             }
             Phase::Pending(role) => {
-                self.next_due = now.saturating_add(REPLACEMENT_US);
+                self.next_due = now.saturating_add(TRIAL.replacement_us);
                 let role_data = &TRIAL.roles[role];
                 let Some(spawn) = TRIAL
                     .role_spawns
@@ -532,7 +566,7 @@ impl Trial {
                     self.creatures
                         .retain(|actor| runtime.contains_live_creature(*actor));
                     self.creatures.push(*rival);
-                    if self.level() >= 10 {
+                    if self.level() >= TRIAL.mid_level {
                         self.spawn_add(runtime, map, cells, TRIAL.augur, retreat);
                     }
                 }
@@ -542,7 +576,7 @@ impl Trial {
                     let _ = runtime.enrage_phosphorus_hall(self.boss);
                     self.phase = Phase::Pending(role);
                 }
-                self.next_due = now.saturating_add(REPLACEMENT_US);
+                self.next_due = now.saturating_add(TRIAL.replacement_us);
             }
             Phase::Retreated => {}
         }
@@ -557,7 +591,7 @@ impl Trial {
         if now >= self.expires {
             return false;
         }
-        if self.level() >= 10
+        if self.level() >= TRIAL.mid_level
             && self.creatures.contains(&actor)
             && runtime
                 .borrow_combat_death()
@@ -606,7 +640,7 @@ impl Trial {
                 return false;
             }
         } else if role + 1 == TRIAL.roles.len() {
-            let until = now.saturating_add(VULNERABLE_US);
+            let until = now.saturating_add(TRIAL.vulnerable_us);
             if runtime
                 .expose_phosphorus_hall(self.boss, until / 1_000)
                 .is_err()
@@ -618,7 +652,7 @@ impl Trial {
             return true;
         }
         self.phase = Phase::Pending(if converted { role + 1 } else { role });
-        self.next_due = now.saturating_add(REPLACEMENT_US);
+        self.next_due = now.saturating_add(TRIAL.replacement_us);
         true
     }
 }
@@ -645,10 +679,11 @@ fn publish_portal(map: &BundleMap, position: TilePos, visible: bool) -> bool {
     let Some(key) = placement_key(position, 1) else {
         return false;
     };
-    let Some(after) = map
-        .facts
-        .movement_item_facts(if visible { 25057 } else { 39238 })
-    else {
+    let Some(after) = map.facts.movement_item_facts(if visible {
+        TRIAL.open_portal
+    } else {
+        TRIAL.closed_portal
+    }) else {
         return false;
     };
     map.facts.apply_quest_callback(
@@ -867,4 +902,9 @@ pub(in crate::gameplay_transport) fn root_contact(
         })
     });
     hits && hazards::apply_root(runtime, states, player.0, player.1, now)
+}
+
+#[test]
+fn vulnerability_outlasts_the_check() {
+    assert!(TRIAL.vulnerable_us > TRIAL.check_us);
 }

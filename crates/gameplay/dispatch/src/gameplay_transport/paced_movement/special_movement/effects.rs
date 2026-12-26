@@ -55,15 +55,13 @@ impl ChannelSpellStates {
         // Crystal special_tiles.lua:1-2,6-16 and decay_to.lua:3-15. These map
         // mutations run on the committed player StepIn route.
         for (key, entry) in &ids {
-            let transformed = match entry.appearance_id {
-                293 | 475 | 1066 => Some(entry.appearance_id + 1),
-                419 => Some(420),
-                431 => Some(430),
-                452 => Some(453),
-                563 => Some(564),
-                549 => Some(562),
-                10145 => Some(10146),
-                _ => None,
+            let transformed = if SPECIAL_TILES.decay.contains(&entry.appearance_id) {
+                entry.appearance_id.checked_add(1)
+            } else {
+                SPECIAL_TILES
+                    .pressure
+                    .iter()
+                    .find_map(|&(open, pressed)| (entry.appearance_id == open).then_some(pressed))
             };
             if let Some(transformed) = transformed {
                 changed |= transform(map, *key, transformed);
@@ -72,8 +70,7 @@ impl ChannelSpellStates {
         let to_swimming = has_swimming_ground(&ids);
         let mut next = current.clone();
         if super::super::monster_profile_cycle::physical_spell::cures_phosphorus(&ids) {
-            next.conditions
-                .remove_definition("oteryn:effect.spell.phosphorus_curse.effect-condition-1");
+            next.conditions.remove_definition(SPECIAL_TILES.curse);
         }
         // Crystal movements_crate.lua's final source cell removes CONDITION_OUTFIT
         // unconditionally, revealing the selected base without changing other families.
@@ -101,7 +98,7 @@ impl ChannelSpellStates {
         let from_bath = origin_entries.as_ref().is_some_and(|tile| {
             tile.entries
                 .iter()
-                .any(|(_, entry)| entry.appearance_id == 26100)
+                .any(|(_, entry)| entry.appearance_id == SPECIAL_TILES.filled_bath)
         });
         if from_swimming || from_bath {
             next.conditions.remove_type(ConditionType::Outfit);
@@ -109,7 +106,9 @@ impl ChannelSpellStates {
         if to_swimming {
             // Crystal data/scripts/movements/swimming.lua:24 emits CONST_ME_WATERSPLASH (53).
             if let Some(position) = tile_position(destination) {
-                changed |= map.facts.emit_movement_effect(position, 53);
+                changed |= map
+                    .facts
+                    .emit_movement_effect(position, SPECIAL_TILES.bath_exit);
             }
             // Crystal removes harmful conditions before installing the swimming outfit.
             for condition in [
@@ -151,8 +150,13 @@ impl ChannelSpellStates {
             }
         }
         let mut enter_bath = false;
-        if ids.iter().any(|(_, entry)| entry.appearance_id == 26077)
-            && map.facts.movement_item_facts(26100).is_some()
+        if ids
+            .iter()
+            .any(|(_, entry)| entry.appearance_id == SPECIAL_TILES.empty_bath)
+            && map
+                .facts
+                .movement_item_facts(SPECIAL_TILES.filled_bath)
+                .is_some()
             && let Some(definition) = bath_definition(runtime, map)
         {
             next.conditions.remove_type(ConditionType::Outfit);
@@ -197,26 +201,35 @@ impl ChannelSpellStates {
                 // rule keeps that distinct from ordinary invisible player conditions.
                 if origin != Some(destination)
                     && let Some(appearance) = snow_transform(entry.appearance_id, true, false)
-                    && map
-                        .facts
-                        .start_movement_decay(*key, *entry, appearance, now, SNOW_DECAY_US)
+                    && map.facts.start_movement_decay(
+                        *key,
+                        *entry,
+                        appearance,
+                        now,
+                        SPECIAL_TILES.snow_decay_us,
+                    )
                 {
                     changed = true;
                     self.owner_wake.notify_one();
                 }
-                if entry.appearance_id == 26100 {
-                    changed |= map.facts.transform_movement_item(*key, 26077);
+                if entry.appearance_id == SPECIAL_TILES.filled_bath {
+                    changed |= map
+                        .facts
+                        .transform_movement_item(*key, SPECIAL_TILES.empty_bath);
                 }
             }
         }
         if enter_bath {
             for (key, entry) in &ids {
-                if entry.appearance_id == 26077 {
-                    changed |= map.facts.transform_movement_item(*key, 26100);
+                if entry.appearance_id == SPECIAL_TILES.empty_bath {
+                    changed |= map
+                        .facts
+                        .transform_movement_item(*key, SPECIAL_TILES.filled_bath);
                 }
             }
             if let Some(pos) = tile_position(destination) {
-                map.facts.emit_movement_effect(pos, 54);
+                map.facts
+                    .emit_movement_effect(pos, SPECIAL_TILES.bath_entry);
             }
         }
         // trap.lua:59-69 reopens these four closed spike types on every step-out.
@@ -226,21 +239,14 @@ impl ChannelSpellStates {
         }) = origin.and_then(|at| tile_entries(map, at))
         {
             for (key, entry) in entries {
-                let pressure = match entry.appearance_id {
-                    420 => Some(419),
-                    430 => Some(431),
-                    453 => Some(452),
-                    564 => Some(563),
-                    562 => Some(549),
-                    10146 => Some(10145),
-                    _ => None,
-                };
+                let pressure = SPECIAL_TILES
+                    .pressure
+                    .iter()
+                    .find_map(|&(open, pressed)| (entry.appearance_id == pressed).then_some(open));
                 if let Some(open) = pressure {
                     changed |= transform(map, key, open);
                 }
-                if !origin_protection_zone
-                    && matches!(entry.appearance_id, 2146 | 2148 | 3945 | 44530)
-                {
+                if !origin_protection_zone && SPECIAL_TILES.reopen.contains(&entry.appearance_id) {
                     changed |= transform_trap(
                         map,
                         key,
@@ -254,7 +260,10 @@ impl ChannelSpellStates {
         }
         if let Some(at) = tile_position(destination)
             && let Some(&(key, _)) = ids.iter().find(|(key, entry)| {
-                *key >> 62 == 2 && entry.appearance_id == 53682 && entry.bound && !entry.pickupable
+                *key >> 62 == 2
+                    && entry.appearance_id == SPECIAL_TILES.rift
+                    && entry.bound
+                    && !entry.pickupable
             })
             && super::super::quest_callbacks::phosphorus::permits_hazard(
                 self,
@@ -265,11 +274,11 @@ impl ChannelSpellStates {
                 now,
             )
         {
-            changed |= map
-                .facts
-                .consume_timed_movement_item(at, key, 53682, now, || {
-                    self.apply_phosphorus_rift_health_loss(runtime, actor, session)
-                });
+            changed |=
+                map.facts
+                    .consume_timed_movement_item(at, key, SPECIAL_TILES.rift, now, || {
+                        self.apply_phosphorus_rift_health_loss(runtime, actor, session)
+                    });
         }
         changed |= super::super::quest_callbacks::phosphorus::root_contact(
             self,
@@ -278,8 +287,12 @@ impl ChannelSpellStates {
             destination,
             now,
         );
-        let enabled =
-            !protection_zone && ids.iter().filter(|(_, e)| e.appearance_id == 3482).count() <= 1;
+        let enabled = !protection_zone
+            && ids
+                .iter()
+                .filter(|(_, e)| e.appearance_id == SPECIAL_TILES.jaw_trap)
+                .count()
+                <= 1;
         if enabled {
             for (key, entry) in &ids {
                 let Some(rule) = trap(entry.appearance_id) else {
@@ -299,7 +312,9 @@ impl ChannelSpellStates {
                 changed = true;
                 // Crystal data/scripts/movements/trap.lua:36 emits CONST_ME_HITAREA (11).
                 if let Some(position) = tile_position(destination) {
-                    changed |= map.facts.emit_movement_effect(position, 11);
+                    changed |= map
+                        .facts
+                        .emit_movement_effect(position, SPECIAL_TILES.trap_hit);
                 }
                 let occurrence = Sha256::new()
                     .chain_update(actor.placement_identity())

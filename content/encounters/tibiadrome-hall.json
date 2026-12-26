@@ -1,0 +1,13 @@
+{
+  "x": [
+    32220,
+    32260
+  ],
+  "y": [
+    31080,
+    31105
+  ],
+  "floor": 6,
+  "container": 2854,
+  "potion_source": "oteryn:tibiadrome/potion"
+}

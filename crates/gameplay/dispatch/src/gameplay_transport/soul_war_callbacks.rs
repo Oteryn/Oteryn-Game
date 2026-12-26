@@ -389,8 +389,8 @@ pub(super) fn initial_helper_key(
         Role::GoshnarsHatred => {
             Some(oteryn_gameplay_encounters::bosses::goshnars_hatred::BurningForm::Ashes.key())
         }
-        Role::GoshnarsCruelty => Some(cruelty::EYE),
-        Role::GoshnarsMegalomania => Some(megalomania::ASPECT),
+        Role::GoshnarsCruelty => Some(SOUL_ROOMS.eye),
+        Role::GoshnarsMegalomania => Some(SOUL_ROOMS.aspect),
         _ => None,
     }
 }
@@ -417,9 +417,10 @@ fn sphere_cell_has_boss(
 }
 
 fn in_greed(position: MovementLocalPosition) -> bool {
-    position.floor == 14
-        && (33737..=33755).contains(&position.x)
-        && (31658..=31673).contains(&position.y)
+    taints::in_boss(
+        crate::content::bosses::activity_template::PinnedActivitySourceRoom::GoshnarsGreed,
+        position,
+    )
 }
 
 fn soul_damage(root: [u8; 32], actor: ExactActorRef, sequence: u64, ordinal: u64) -> u32 {
@@ -439,7 +440,8 @@ fn soul_damage(root: [u8; 32], actor: ExactActorRef, sequence: u64, ordinal: u64
     let occurrence = DecisionOccurrenceId::from_bytes(occurrence);
     // Rejection sampling preserves uniform 500..=1000; modulo alone biases the
     // source's inclusive integer draw. A failed derivation refuses the callback.
-    let limit = u64::MAX - u64::MAX % 501;
+    let width = u64::from(SOUL_ROOMS.damage_span.get());
+    let limit = u64::MAX - u64::MAX % width;
     for draw in 0..64 {
         let Ok(value) =
             deterministic_decision_u64(&root, occurrence, "soul_war_soulsnatcher", draw)
@@ -447,7 +449,7 @@ fn soul_damage(root: [u8; 32], actor: ExactActorRef, sequence: u64, ordinal: u64
             return 0;
         };
         if value < limit {
-            return 500 + (value % 501) as u32;
+            return SOUL_ROOMS.minimum_damage + (value % width) as u32;
         }
     }
     0
@@ -572,12 +574,7 @@ pub(super) async fn spawn_source_child(
     now: u64,
     event: u64,
 ) -> Option<ExactActorRef> {
-    if forced
-        != matches!(
-            child,
-            greed_model::SOUL_SPHERE | "oteryn:creature.soul_cage"
-        )
-    {
+    if forced != (child == greed_model::SOUL_SPHERE || child == SOUL_ROOMS.soul_cage) {
         return None;
     }
     let center_admits = map.read(runtime, center).await;
@@ -806,4 +803,56 @@ mod tests {
             .map_err(|_| "source witness test thread failed")??;
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SoulRooms<'a> {
+    eye: &'a str,
+    aspect: &'a str,
+    minimum_damage: u32,
+    damage_span: std::num::NonZeroU32,
+    widths: [i32; 13],
+    telegraph_effect: u16,
+    cross_y: i32,
+    cross_x: i32,
+    greed: (i32, i32, i32, i32, i16),
+    malice: (i32, i32, i32, i32, i16),
+    spite: (i32, i32, i32, i32, i16),
+    hatred: (i32, i32, i32, i32, i16),
+    cruelty: (i32, i32, i32, i32, i16),
+    megalomania: (i32, i32, i32, i32, i16),
+    brachiodemon: (i32, i32, i16, i32, i32, i16),
+    bony_sea_devil: (i32, i32, i16, i32, i32, i16),
+    cloak_of_terror: (i32, i32, i16, i32, i32, i16),
+    branchy_crawler: (i32, i32, i16, i32, i32, i16),
+    many_faces: (i32, i32, i16, i32, i32, i16),
+    malice_center: (i32, i32, i16),
+    megalomania_center: (i32, i32, i16),
+    soul_cage: &'a str,
+    mushroom: &'a str,
+    goshnar_s_malice: &'a str,
+    dreadful_harvester: &'a str,
+    protected_tiles: [u16; 6],
+    white: u16,
+    dark: u16,
+    effect: u16,
+    outfit: u32,
+    duration_ms: u32,
+    telegraph_us: u64,
+    taint_check_us: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static SOUL_ROOMS: std::sync::LazyLock<SoulRooms<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/soul-war-rooms.json"
+    ))
+    .expect("invalid soul-war-rooms content")
+});
+
+#[test]
+fn loads_soul_rooms() {
+    assert!(SOUL_ROOMS.white != SOUL_ROOMS.dark);
 }

@@ -42,17 +42,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if let Some(&stamp) = tracks
             .as_ref()
-            .and_then(|tracks| tracks.get("oteryn:quest-progress/spike/nests/transformed_at"))
+            .and_then(|tracks| tracks.get(SPIKE_DISGUISE.stamp))
             .filter(|stamp| **stamp > 0)
         {
             let Ok(now) = self.root.quest_clock_seconds().await else {
                 return true;
             };
             let elapsed = now.saturating_sub(stamp);
-            if (0..120).contains(&elapsed) {
+            if (0..i64::from(SPIKE_DISGUISE.seconds)).contains(&elapsed) {
                 creature = Some((
-                    "oteryn:creature.mutated_bat".into(),
-                    Some((120 - elapsed as u32) * 1000),
+                    SPIKE_DISGUISE.creature.into(),
+                    Some((SPIKE_DISGUISE.seconds - elapsed as u32) * 1000),
                 ));
             }
         }
@@ -162,4 +162,27 @@ pub(super) fn qualified_carried_disguise(
                     == Some(selection)
         })
     })
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SpikeDisguise<'a> {
+    stamp: &'a str,
+    creature: &'a str,
+    seconds: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static SPIKE_DISGUISE: std::sync::LazyLock<SpikeDisguise<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/quests/spike-disguise.json"
+        ))
+        .expect("invalid spike-disguise content")
+    });
+
+#[test]
+fn loads_spike_disguise() {
+    assert!(SPIKE_DISGUISE.seconds > 0);
 }

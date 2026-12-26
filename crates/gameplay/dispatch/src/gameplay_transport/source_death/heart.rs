@@ -13,8 +13,6 @@ use crate::map::{
 };
 use oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathSeal;
 
-const TRANSITION: &str = "oteryn:quest-transition/heart-destruction/outburst-room-death";
-
 pub(super) fn progression_error_class(
     error: &crate::durability::character_progression::CharacterProgressionError,
 ) -> &'static str {
@@ -72,7 +70,7 @@ impl HeartAction {
         runtime: &mut ChannelRuntimeV1,
         begin: &SourceCreatureDeathSeal,
     ) -> Result<Self, SourceDeathHold> {
-        if begin.definition_key() != "oteryn:creature.outburst" || !begin.current_for(runtime) {
+        if begin.definition_key() != DEATH_SOURCES.outburst || !begin.current_for(runtime) {
             return Err(SourceDeathHold(None));
         }
         let active = owner.active_generation.ok_or(())?;
@@ -86,7 +84,7 @@ impl HeartAction {
             .ok_or(SourceDeathHold(Some("source_context_absent")))?;
         let (x, y, floor) = context
             .source_frame()
-            .physical_position([32225, 31285, 14])
+            .physical_position(DEATH_SOURCES.vortex)
             .ok_or(())?;
         let tile = TilePos {
             x: u16::try_from(x).map_err(|_| ())?,
@@ -100,7 +98,7 @@ impl HeartAction {
         let vortex = stack
             .entries
             .iter()
-            .find(|entry| entry.facts.appearance_id == 23483)
+            .find(|entry| entry.facts.appearance_id == DEATH_SOURCES.sealed)
             .map(|entry| {
                 let EntrySource::Base { placement_key, .. } = entry.source else {
                     return Err(());
@@ -112,7 +110,8 @@ impl HeartAction {
                 })
             })
             .transpose()?;
-        let rule = oteryn_gameplay_quests::quest::source_deaths::rule(TRANSITION).ok_or(())?;
+        let rule = oteryn_gameplay_quests::quest::source_deaths::rule(DEATH_SOURCES.transition)
+            .ok_or(())?;
         if rule.creature != begin.definition_key() || owner.quest_catalogue.is_none() {
             return Err(SourceDeathHold(None));
         }
@@ -167,7 +166,7 @@ impl HeartAction {
                     character: *lease.character_id().as_bytes(),
                     lease_generation: lease.generation(),
                     death: NativeQuestDeath {
-                        transition: TRANSITION.into(),
+                        transition: DEATH_SOURCES.transition.into(),
                         creature: begin.definition_key().into(),
                         observed_revision,
                         definition_hash: None,
@@ -211,20 +210,20 @@ impl HeartAction {
         }).ok_or(())?;
         let revision = map.facts.object_revision(vortex.placement);
         if revision == vortex.revision
-            && current.facts.appearance_id == 23483
+            && current.facts.appearance_id == DEATH_SOURCES.sealed
             && map.facts.transform_movement_item_with_action(
                 vortex.placement,
                 vortex.revision,
-                23483,
-                23482,
-                Some(14325),
+                DEATH_SOURCES.sealed,
+                DEATH_SOURCES.opened,
+                Some(DEATH_SOURCES.action),
             )
         {
             return Ok(());
         }
         if vortex.revision.checked_add(1) == Some(revision)
-            && current.facts.appearance_id == 23482
-            && map.facts.action_at(vortex.placement) == Some(14325)
+            && current.facts.appearance_id == DEATH_SOURCES.opened
+            && map.facts.action_at(vortex.placement) == Some(DEATH_SOURCES.action)
         {
             Ok(())
         } else {

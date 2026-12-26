@@ -18,6 +18,7 @@ use crate::foundation::{
     CommandId, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition, NodeId,
     RuntimeScopeRefV1,
 };
+use crate::gameplay_transport::task_board::soulseals::SOULPIT_STATIONS;
 use oteryn_gameplay_domain::domain::soulpit::{self, EXIT_POSITION};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
@@ -719,10 +720,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Crystal 201189f data-global/scripts/quests/soulpit/soulpit_fight.lua:37-77:
             // every occupied staging tile participates; reject before burning a core.
             for slot in 0..if solo { 1 } else { soulpit::MAX_PARTICIPANTS } {
-                let y = 31158 + i32::try_from(slot).map_err(|_| ())?;
+                let (x, first_y, floor) = SOULPIT_STATIONS.leader;
+                let y = first_y + i32::try_from(slot).map_err(|_| ())?;
                 let mut occupants = census.iter().filter(|(_, at, session)| {
                     let p = at.position();
-                    session.is_some() && (p.x, p.y, p.floor) == (32375, y, 8)
+                    session.is_some() && (p.x, p.y, p.floor) == (x, y, floor)
                 });
                 let Some((actor, position, Some(session))) = occupants.next() else {
                     continue;
@@ -773,7 +775,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if !participants
             .iter()
-            .any(|p| p.source == fence && p.source_position.cell.y == 31158)
+            .any(|p| p.source == fence && p.source_position.cell.y == SOULPIT_STATIONS.leader.1)
         {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         }

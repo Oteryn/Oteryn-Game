@@ -21,8 +21,8 @@ impl CopiedDeath {
         event: &crate::content::QualifiedNativeDeathEvent,
     ) -> Result<Option<Self>, ()> {
         let (kind, expected) = match event.name() {
-            "SoulWarAspectOfPowerDeath" => (Kind::Aspect, ASPECT),
-            "NecromanticFocusDeath" => (Kind::Focus, "oteryn:creature.necromantic_focus"),
+            "SoulWarAspectOfPowerDeath" => (Kind::Aspect, SOUL_ROOMS.aspect),
+            "NecromanticFocusDeath" => (Kind::Focus, MEGA_RULES.necromantic_focus),
             _ => return Ok(None),
         };
         if begin.definition_key() != expected
@@ -76,7 +76,7 @@ impl CopiedDeath {
             if mego.phases.aspect.is_some() {
                 None
             } else {
-                Some(owner.prepare_source_names(&runtime, &[NAME])?)
+                Some(owner.prepare_source_names(&runtime, &[MEGA_RULES.name])?)
             }
         };
         let names = if let Some(plan) = &plan {

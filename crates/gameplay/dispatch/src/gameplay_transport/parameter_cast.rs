@@ -380,8 +380,7 @@ fn prepare_find_fiend(
         return Ok(ParameterSpellCastResult {
             disposition: SpellCastDisposition::Rejected,
             feedback: Some(PrivateSpellFeedback {
-                text: "At the moment there is no fiend with special loot roaming this world."
-                    .into(),
+                text: PARAMETER_FEEDBACK.no_fiend.into(),
                 effect: PrivateSpellEffect::Poff,
             }),
             editor: None,
@@ -587,9 +586,9 @@ async fn prepare_parameter(
         }
         let mut next = paid.next;
         let refusal = match policy {
-            None => Some("A creature with this name does not exist."),
+            None => Some(PARAMETER_FEEDBACK.missing_creature),
             Some(policy) if !policy.flags.illusionable && !can_illusion_all => {
-                Some("Sorry, not possible.")
+                Some(PARAMETER_FEEDBACK.refused)
             }
             _ => None,
         };
@@ -1973,4 +1972,27 @@ mod tests {
             assert!(std::ptr::eq(fixture, &entry), "{key}");
         }
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ParameterFeedback<'a> {
+    no_fiend: &'a str,
+    missing_creature: &'a str,
+    refused: &'a str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static PARAMETER_FEEDBACK: std::sync::LazyLock<ParameterFeedback<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/abilities/parameter-feedback.json"
+        ))
+        .expect("invalid parameter-feedback content")
+    });
+
+#[test]
+fn loads_parameter_feedback() {
+    assert!(!PARAMETER_FEEDBACK.no_fiend.is_empty());
 }

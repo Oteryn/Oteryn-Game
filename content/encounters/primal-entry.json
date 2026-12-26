@@ -1,0 +1,8 @@
+{
+  "creature": "oteryn:creature.the_primal_menace",
+  "minimum_players": 1,
+  "maximum_players": 5,
+  "minimum_level": 500,
+  "time_limit_ms": 1200000,
+  "after_kill_ms": 60000
+}

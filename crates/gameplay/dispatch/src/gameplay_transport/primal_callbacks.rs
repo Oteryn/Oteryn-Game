@@ -80,7 +80,9 @@ struct PrimalCallbackState {
 }
 
 fn in_room(p: MovementLocalPosition) -> bool {
-    p.floor == 15 && (33547..=33570).contains(&p.x) && (32749..=32769).contains(&p.y)
+    p.floor == PRIMAL_ROOM.floor
+        && (PRIMAL_ROOM.x.0..=PRIMAL_ROOM.x.1).contains(&p.x)
+        && (PRIMAL_ROOM.y.0..=PRIMAL_ROOM.y.1).contains(&p.y)
 }
 fn draw(root: &GameplayDecisionRoot, now: u64, ordinal: &mut u64) -> u32 {
     let mut occurrence = [0; 16];
@@ -201,10 +203,10 @@ fn emit_sparkle(room: &QualifiedNativeEntryRoom, position: MovementLocalPosition
             i8::try_from(position.floor).ok().and_then(i8::checked_neg),
         )
     {
-        collision
-            .map()
-            .facts
-            .emit_movement_effect(crate::map::overlay::TilePos { x, y, floor }, 11);
+        collision.map().facts.emit_movement_effect(
+            crate::map::overlay::TilePos { x, y, floor },
+            PRIMAL_ROOM.sparkle,
+        );
     }
 }
 
@@ -542,7 +544,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                             source,
                             started_us: now,
                             expiry_us: now
-                                .checked_add(4_000_000)
+                                .checked_add(PRIMAL_ROOM.pod_expiry_us)
                                 .ok_or(DurabilityError::Unavailable)?,
                             created: false,
                         });
@@ -592,7 +594,7 @@ fn emit_pod_speech(
             runtime,
             actor,
             36,
-            "The primal pod explode and wild emerges from it.",
+            PRIMAL_ROOM.emerge,
         )
     {
         collision.map().facts.emit_movement_speech(speech);
@@ -921,7 +923,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 self.states.server_messages.send_current(
                     pending.session,
                     oteryn_protocol_oteryn::zones_nologout::ServerMessage::StatusText(
-                        "You stepped too late on the primal pod and it explodes.".into(),
+                        PRIMAL_ROOM.explode.into(),
                     ),
                 );
             }
@@ -943,7 +945,10 @@ fn emit_pod_damage_effects(room: &QualifiedNativeEntryRoom, position: MovementLo
         )
     {
         let at = crate::map::overlay::TilePos { x, y, floor };
-        collision.map().facts.emit_movement_effect(at, 12);
+        collision
+            .map()
+            .facts
+            .emit_movement_effect(at, PRIMAL_ROOM.hit);
         collision.map().facts.emit_movement_effect(at, 1);
     }
 }
@@ -1548,4 +1553,31 @@ fn primal_parent_registered(runtime: &ChannelRuntimeV1, boss: ExactActorRef) -> 
         ) => Ok(false),
         Err(_) => Err(()),
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PrimalRoom<'a> {
+    sparkle: u16,
+    hit: u16,
+    emerge: &'a str,
+    explode: &'a str,
+    x: (i32, i32),
+    y: (i32, i32),
+    floor: i16,
+    pod_expiry_us: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static PRIMAL_ROOM: std::sync::LazyLock<PrimalRoom<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/primal-room.json"
+    ))
+    .expect("invalid primal-room content")
+});
+
+#[test]
+fn loads_primal_room() {
+    assert!(PRIMAL_ROOM.x.0 <= PRIMAL_ROOM.x.1);
 }

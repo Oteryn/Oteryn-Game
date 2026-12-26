@@ -108,7 +108,7 @@ pub(in crate::gameplay_transport) fn resolve_attack_target(
         || selects_player_for_damage(spell)
         || matches!(
             spell.carrier,
-            crate::spell::Carrier::Rune { item: 3165, .. }
+            crate::spell::Carrier::Rune { item, .. } if item == RUNE_TARGETS.paralyze
         );
     let visible = runtime.visible_entities_naming(actor, held.identity);
     let target = visible
@@ -124,7 +124,7 @@ pub(in crate::gameplay_transport) fn resolve_attack_target(
                         || (player.actor == actor
                             && matches!(
                                 spell.carrier,
-                                crate::spell::Carrier::Rune { item: 3152, .. }
+                                crate::spell::Carrier::Rune { item, .. } if item == RUNE_TARGETS.self_target
                             ))
                 })
                 .map(|p| (p.actor, p.generation)),
@@ -631,7 +631,7 @@ fn lower(
                 || effects
                     .iter()
                     .any(|e| !matches!(e, ResolvedEffect::Damage { .. })
-                        && !(matches!(spell.carrier, crate::spell::Carrier::Rune { item: 3165, .. })
+                        && !(matches!(spell.carrier, crate::spell::Carrier::Rune { item, .. } if item == RUNE_TARGETS.paralyze)
                             && matches!(e, ResolvedEffect::ResolvedOther { profile, .. }
                                 if profile.operation == "condition"
                                     && profile.condition.as_ref().is_some_and(|c| c.kind == "paralyze")))))
@@ -3064,4 +3064,25 @@ pub(in crate::gameplay_transport) async fn due_chain_presentations(
         }
     }
     Ok(cues)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RuneTargets {
+    paralyze: u32,
+    self_target: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static RUNE_TARGETS: std::sync::LazyLock<RuneTargets> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/abilities/rune-targets.json"
+    ))
+    .expect("invalid rune-targets content")
+});
+
+#[test]
+fn loads_rune_targets() {
+    assert!(RUNE_TARGETS.paralyze != RUNE_TARGETS.self_target);
 }

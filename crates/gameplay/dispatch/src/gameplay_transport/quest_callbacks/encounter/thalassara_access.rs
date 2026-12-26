@@ -8,8 +8,6 @@ pub(in crate::gameplay_transport::quest_callbacks) const PORTAL: &str =
     "oteryn:quest-callback/authored-make-believe/step-into-light-portal";
 pub(in crate::gameplay_transport::quest_callbacks) const EXIT: &str =
     "oteryn:quest-callback/authored-make-believe/step-into-light-exit";
-const PORTAL_ORDINAL: u8 = 2;
-const SEAL_ORDINAL: u8 = 3;
 static NORTH: std::sync::LazyLock<TilePos> =
     std::sync::LazyLock::new(|| super::super::phosphorus::journey_portal(LIGHT.north_stage).1);
 
@@ -28,13 +26,13 @@ pub(in crate::gameplay_transport::quest_callbacks) fn matches_open_portal(
     key: u64,
     id: u32,
 ) -> bool {
-    placement_key(*NORTH, PORTAL_ORDINAL) == Some(key)
+    placement_key(*NORTH, LIGHT.portal_ordinal) == Some(key)
         && map
             .facts
             .quest_callback_native_teleport(key, LIGHT.open_portal, LIGHT.raw_exit)
         && map
             .facts
-            .base_entry(*NORTH, PORTAL_ORDINAL, id)
+            .base_entry(*NORTH, LIGHT.portal_ordinal, id)
             .is_some_and(|entry| entry.appearance_id == LIGHT.open_portal)
 }
 
@@ -44,35 +42,35 @@ pub(super) fn project_portal(map: &BundleMap, opened: bool) -> bool {
     } else {
         LIGHT.closed_portal
     };
-    let Some(key) = placement_key(*NORTH, PORTAL_ORDINAL) else {
+    let Some(key) = placement_key(*NORTH, LIGHT.portal_ordinal) else {
         return false;
     };
-    let Some(seal) = placement_key(*NORTH, SEAL_ORDINAL) else {
+    let Some(seal) = placement_key(*NORTH, LIGHT.seal_ordinal) else {
         return false;
     };
     let Some(tile) = map.overlay.base().tile(NORTH.x, NORTH.y, NORTH.floor) else {
         return false;
     };
-    let Some(&id) = tile.ids().get(usize::from(PORTAL_ORDINAL)) else {
+    let Some(&id) = tile.ids().get(usize::from(LIGHT.portal_ordinal)) else {
         return false;
     };
-    let Some(&seal_id) = tile.ids().get(usize::from(SEAL_ORDINAL)) else {
+    let Some(&seal_id) = tile.ids().get(usize::from(LIGHT.seal_ordinal)) else {
         return false;
     };
     if map
         .facts
-        .quest_callback_base_appearance(*NORTH, PORTAL_ORDINAL, id)
+        .quest_callback_base_appearance(*NORTH, LIGHT.portal_ordinal, id)
         != Some(LIGHT.open_portal)
         || map
             .facts
-            .quest_callback_base_appearance(*NORTH, SEAL_ORDINAL, seal_id)
+            .quest_callback_base_appearance(*NORTH, LIGHT.seal_ordinal, seal_id)
             != Some(LIGHT.sealed_passage)
     {
         return false;
     }
     if map
         .facts
-        .base_entry(*NORTH, PORTAL_ORDINAL, id)
+        .base_entry(*NORTH, LIGHT.portal_ordinal, id)
         .is_some_and(|facts| facts.appearance_id == appearance)
         && map.facts.base_hidden(seal) == opened
     {
@@ -92,9 +90,6 @@ pub(super) fn project_portal(map: &BundleMap, opened: bool) -> bool {
         None,
     )
 }
-const STATUE_HEALTH: u64 = 2_000;
-const PETRIFIED_US: u64 = 40_000_000;
-const WATCH_US: u64 = 250_000;
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ThalassaraAccessContent {
@@ -110,6 +105,11 @@ struct ThalassaraAccessContent {
     #[serde(deserialize_with = "read_tile")]
     raw_return: TilePos,
     north_stage: &'static str,
+    portal_ordinal: u8,
+    seal_ordinal: u8,
+    statue_health: u64,
+    petrified_us: u64,
+    watch_us: u64,
 }
 // Invalid embedded content is a build defect.
 #[allow(clippy::expect_used)]
@@ -181,12 +181,12 @@ impl Access {
         if self.opened || self.next > now {
             return false;
         }
-        self.next = now.saturating_add(WATCH_US);
+        self.next = now.saturating_add(LIGHT.watch_us);
         for (actor, until) in self.statues.into_iter().zip(&mut self.until) {
             match *until {
-                None if runtime.live_creature_health(actor) == Some(STATUE_HEALTH) => {
+                None if runtime.live_creature_health(actor) == Some(LIGHT.statue_health) => {
                     if runtime.petrify_thalassara_fanatic(actor).is_ok() {
-                        *until = Some(now.saturating_add(PETRIFIED_US));
+                        *until = Some(now.saturating_add(LIGHT.petrified_us));
                     }
                 }
                 Some(due) if due <= now && runtime.restore_thalassara_fanatic(actor).is_ok() => {
@@ -226,4 +226,9 @@ impl Access {
         self.opened = complete && project_portal(map, true);
         self.opened
     }
+}
+
+#[test]
+fn open_and_closed_portals_differ() {
+    assert!(LIGHT.open_portal != LIGHT.closed_portal);
 }

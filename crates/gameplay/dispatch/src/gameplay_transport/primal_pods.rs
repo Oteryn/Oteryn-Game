@@ -12,14 +12,8 @@ use crate::map::view::{EntrySource, MapFacts};
 use std::sync::{Arc, Mutex};
 
 // Crystal config.lua.dist:247,255-259, exact201189f source defaults.
-const DAMAGE_TIME_MS: u64 = 2_000;
-const SPAWN_TIME_MS: u64 = 4_000;
-const DAMAGE_PERCENT: u64 = 5;
-const POD: u16 = 39176; // data/items/items.xml:71987 (00ce02a5 pinned donor).
+// data/items/items.xml:71987 (00ce02a5 pinned donor).
 // Crystal src/utils/utils_definitions.hpp:56,66-67.
-const DRAW_BLOOD: u16 = 1;
-const TELEPORT: u16 = 11;
-const ENERGY_HIT: u16 = 12;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Pin {
@@ -83,13 +77,13 @@ impl Projection {
                 let policy = owner
                     .active_generation?
                     .native_gameplay()?
-                    .item_policy("oteryn:item.tibia.i39176", "definition-r1")?;
+                    .item_policy(POD_RULES.key, "definition-r1")?;
                 if !policy.record().admission.materializable {
                     return None;
                 }
                 let position = tile(position)?;
                 let facts = &index.map().facts;
-                if !facts.create_movement_item(position, POD, 0, || true) {
+                if !facts.create_movement_item(position, POD_RULES.pod, 0, || true) {
                     return None;
                 }
                 facts
@@ -97,7 +91,7 @@ impl Projection {
                     .movement_items(position)
                     .iter()
                     .filter_map(|entry| match entry.source {
-                        EntrySource::Added(id) if entry.facts.appearance_id == POD => {
+                        EntrySource::Added(id) if entry.facts.appearance_id == POD_RULES.pod => {
                             Some(id.get())
                         }
                         _ => None,
@@ -109,8 +103,12 @@ impl Projection {
     fn remove(&self, position: MovementLocalPosition, key: u64) -> bool {
         match self {
             Self::Source(projection) => projection.remove_pod(position, key),
-            Self::Bundle(index) => tile(position)
-                .is_some_and(|position| index.map().facts.remove_movement_item(position, key, POD)),
+            Self::Bundle(index) => tile(position).is_some_and(|position| {
+                index
+                    .map()
+                    .facts
+                    .remove_movement_item(position, key, POD_RULES.pod)
+            }),
         }
     }
     fn effect(
@@ -161,18 +159,18 @@ pub(super) struct State(Mutex<Vec<Pod>>);
 fn damage(max_health: u32, hazard: u16) -> Option<u32> {
     // hazard_primal.lua:42-48: ceil each percentage separately, then add500.
     let base = u64::from(max_health)
-        .checked_mul(DAMAGE_PERCENT)?
+        .checked_mul(POD_RULES.damage_percent)?
         .div_ceil(100);
     u32::try_from(
         base.checked_mul(100 + u64::from(hazard))?
             .div_ceil(100)
-            .checked_add(500)?,
+            .checked_add(POD_RULES.damage_bonus)?,
     )
     .ok()
 }
 fn damage_window(created: u64, now: u64) -> Option<bool> {
     let elapsed = now.checked_sub(created)?;
-    Some((DAMAGE_TIME_MS..SPAWN_TIME_MS).contains(&elapsed))
+    Some((POD_RULES.damage_time_ms..POD_RULES.spawn_time_ms).contains(&elapsed))
 }
 
 pub(super) fn spawn(
@@ -240,7 +238,7 @@ pub(super) fn sparkle(
         return false;
     }
     Projection::current(owner, runtime)
-        .is_some_and(|projection| projection.effect(owner, runtime, position, TELEPORT))
+        .is_some_and(|projection| projection.effect(owner, runtime, position, POD_RULES.teleport))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -305,9 +303,9 @@ fn apply_impact(
         ImpactResult::Stale => true,
         ImpactResult::Applied => {
             pod.projection
-                .effect(owner, runtime, pod.position, ENERGY_HIT);
+                .effect(owner, runtime, pod.position, POD_RULES.energy_hit);
             pod.projection
-                .effect(owner, runtime, pod.position, DRAW_BLOOD);
+                .effect(owner, runtime, pod.position, POD_RULES.draw_blood);
             true
         }
     }
@@ -419,7 +417,7 @@ pub(super) fn tick(
             }
         } else if now_ms
             .checked_sub(pod.created_ms)
-            .is_some_and(|elapsed| elapsed >= SPAWN_TIME_MS)
+            .is_some_and(|elapsed| elapsed >= POD_RULES.spawn_time_ms)
         {
             if spawn_positions.try_reserve(1).is_err() {
                 index += 1;
@@ -597,4 +595,33 @@ mod tests {
         );
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PodRules<'a> {
+    damage_time_ms: u64,
+    spawn_time_ms: u64,
+    damage_percent: u64,
+    pub(super) pod: u16,
+    draw_blood: u16,
+    teleport: u16,
+    energy_hit: u16,
+    pub(super) key: &'a str,
+    damage_bonus: u64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(super) static POD_RULES: std::sync::LazyLock<PodRules<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/encounters/primal-pods.json"
+        ))
+        .expect("invalid primal-pods content")
+    });
+
+#[test]
+fn loads_pod_rules() {
+    assert!(POD_RULES.damage_time_ms < POD_RULES.spawn_time_ms);
 }

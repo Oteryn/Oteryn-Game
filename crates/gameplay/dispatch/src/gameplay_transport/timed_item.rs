@@ -374,7 +374,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }) else {
                     return refusal(TimedDisposition::Stale);
                 };
-                if runtime.npc_key(placed.actor) != Some("oteryn:npc.aldo")
+                if runtime.npc_key(placed.actor) != Some(BOOT_REPAIR.npc)
                     || speaker.position.floor != placed.position.floor
                     || speaker.position.x.abs_diff(placed.position.x) > 3
                     || speaker.position.y.abs_diff(placed.position.y) > 3
@@ -544,7 +544,7 @@ impl AdmittedTimedCommand<'_> {
             return refusal(TimedDisposition::Rejected);
         }
         let (definition, target, operation) = if intent.action == TimedAction::Repair {
-            if definition.production_key != "oteryn:item.tibia.i6530" {
+            if definition.production_key != BOOT_REPAIR.worn {
                 return refusal(TimedDisposition::Rejected);
             }
             let index = native.item_index()?;
@@ -555,14 +555,14 @@ impl AdmittedTimedCommand<'_> {
                     revision_ref: index.revision(key)?.into(),
                 })
             };
-            let repaired = def("oteryn:item.tibia.i6529")?;
+            let repaired = def(BOOT_REPAIR.repaired)?;
             let (full, _) = facts(native, &repaired)?;
             let bag = inventory.as_ref()?;
             let coins = FeeChangeFacts {
                 item_instance_ids: [id(b"oteryn:repair-change-0"), id(b"oteryn:repair-change-1")],
-                gold: def("oteryn:item.tibia.i3031")?,
-                platinum: def("oteryn:item.tibia.i3035")?,
-                crystal: def("oteryn:item.tibia.i3043")?,
+                gold: def(BOOT_REPAIR.gold)?,
+                platinum: def(BOOT_REPAIR.platinum)?,
+                crystal: def(BOOT_REPAIR.crystal)?,
                 backpack: generation_item_facts(native, &bag.backpack.definition).ok()?,
             };
             (
@@ -741,7 +741,7 @@ mod pending_use_settlement_tests {
             definition: TimedDefinitionFacts {
                 definition: TypedDefinitionRef {
                     family: "Item".into(),
-                    production_key: "oteryn:item.tibia.i6529".into(),
+                    production_key: BOOT_REPAIR.repaired.into(),
                     revision_ref: "definition-r1".into(),
                 },
                 full: TimedValues::new(Some(1), Some(1))?,
@@ -777,4 +777,27 @@ mod pending_use_settlement_tests {
         assert!(lane.pending.is_none());
         Ok(())
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BootRepair<'a> {
+    npc: &'a str,
+    worn: &'a str,
+    repaired: &'a str,
+    gold: &'a str,
+    platinum: &'a str,
+    crystal: &'a str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static BOOT_REPAIR: std::sync::LazyLock<BootRepair<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../content/npcs/aldo-repair.json"))
+        .expect("invalid aldo-repair content")
+});
+
+#[test]
+fn loads_boot_repair() {
+    assert!(BOOT_REPAIR.worn != BOOT_REPAIR.repaired);
 }
