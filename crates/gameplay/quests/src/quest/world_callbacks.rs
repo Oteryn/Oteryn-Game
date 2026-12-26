@@ -1704,6 +1704,7 @@ fn answer_apart(peer: &Callback, callback: &Callback) -> bool {
         || phase::exclusive(peer, callback)
         || puzzle::distinct_forms(peer, callback)
         || civic_alternatives(peer, callback)
+        || super::first_pull::step(peer, callback).is_some()
         || phase::disjoint(peer, callback)
         || phase::hoard_reentry_pair(peer, callback)
         || guarded_routes::disjoint(callback, peer)

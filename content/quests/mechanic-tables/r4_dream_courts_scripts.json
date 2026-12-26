@@ -1,0 +1,3900 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/idol-1-0",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/idol-1-0"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/altar-1",
+              "scope": "shared"
+            }
+          },
+          "message": "There is already an idol here. Try another altar."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/altar-1",
+                "scope": "shared",
+                "for_ms": 60000
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 32591,
+                    "y": 32629,
+                    "floor": -9
+                  }
+                ],
+                "appearance": 29300,
+                "for_ms": 60000
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 32591,
+                    "y": 32629,
+                    "floor": -9
+                  }
+                ]
+              }
+            },
+            {
+              "say": {
+                "text": "**placing idol**"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_idol.lua:1-65"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/idol-1-1",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/idol-1-1"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/altar-1",
+              "scope": "shared"
+            }
+          },
+          "message": "There is already an idol here. Try another altar."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/altar-1",
+                "scope": "shared",
+                "for_ms": 60000
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 32591,
+                    "y": 32629,
+                    "floor": -9
+                  }
+                ],
+                "appearance": 29300,
+                "for_ms": 60000
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 32591,
+                    "y": 32629,
+                    "floor": -9
+                  }
+                ]
+              }
+            },
+            {
+              "say": {
+                "text": "**placing idol**"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_idol.lua:1-65"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/idol-1-2",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/idol-1-2"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/altar-1",
+              "scope": "shared"
+            }
+          },
+          "message": "There is already an idol here. Try another altar."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/altar-1",
+                "scope": "shared",
+                "for_ms": 60000
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 32591,
+                    "y": 32629,
+                    "floor": -9
+                  }
+                ],
+                "appearance": 29300,
+                "for_ms": 60000
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 32591,
+                    "y": 32629,
+                    "floor": -9
+                  }
+                ]
+              }
+            },
+            {
+              "say": {
+                "text": "**placing idol**"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_idol.lua:1-65"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/idol-1-3",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/idol-1-3"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/altar-1",
+              "scope": "shared"
+            }
+          },
+          "message": "There is already an idol here. Try another altar."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/altar-1",
+                "scope": "shared",
+                "for_ms": 60000
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 32591,
+                    "y": 32629,
+                    "floor": -9
+                  }
+                ],
+                "appearance": 29300,
+                "for_ms": 60000
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 32591,
+                    "y": 32629,
+                    "floor": -9
+                  }
+                ]
+              }
+            },
+            {
+              "say": {
+                "text": "**placing idol**"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_idol.lua:1-65"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/idol-2-0",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/idol-2-0"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/altar-2",
+              "scope": "shared"
+            }
+          },
+          "message": "There is already an idol here. Try another altar."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/altar-2",
+                "scope": "shared",
+                "for_ms": 60000
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 32591,
+                    "y": 32621,
+                    "floor": -9
+                  }
+                ],
+                "appearance": 29300,
+                "for_ms": 60000
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 32591,
+                    "y": 32621,
+                    "floor": -9
+                  }
+                ]
+              }
+            },
+            {
+              "say": {
+                "text": "**placing idol**"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_idol.lua:1-65"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/idol-2-1",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/idol-2-1"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/altar-2",
+              "scope": "shared"
+            }
+          },
+          "message": "There is already an idol here. Try another altar."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/altar-2",
+                "scope": "shared",
+                "for_ms": 60000
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 32591,
+                    "y": 32621,
+                    "floor": -9
+                  }
+                ],
+                "appearance": 29300,
+                "for_ms": 60000
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 32591,
+                    "y": 32621,
+                    "floor": -9
+                  }
+                ]
+              }
+            },
+            {
+              "say": {
+                "text": "**placing idol**"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_idol.lua:1-65"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/idol-2-2",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/idol-2-2"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/altar-2",
+              "scope": "shared"
+            }
+          },
+          "message": "There is already an idol here. Try another altar."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/altar-2",
+                "scope": "shared",
+                "for_ms": 60000
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 32591,
+                    "y": 32621,
+                    "floor": -9
+                  }
+                ],
+                "appearance": 29300,
+                "for_ms": 60000
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 32591,
+                    "y": 32621,
+                    "floor": -9
+                  }
+                ]
+              }
+            },
+            {
+              "say": {
+                "text": "**placing idol**"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_idol.lua:1-65"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/idol-2-3",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/idol-2-3"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/altar-2",
+              "scope": "shared"
+            }
+          },
+          "message": "There is already an idol here. Try another altar."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/altar-2",
+                "scope": "shared",
+                "for_ms": 60000
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 32591,
+                    "y": 32621,
+                    "floor": -9
+                  }
+                ],
+                "appearance": 29300,
+                "for_ms": 60000
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 32591,
+                    "y": 32621,
+                    "floor": -9
+                  }
+                ]
+              }
+            },
+            {
+              "say": {
+                "text": "**placing idol**"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_idol.lua:1-65"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/idol-3-0",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/idol-3-0"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/altar-3",
+              "scope": "shared"
+            }
+          },
+          "message": "There is already an idol here. Try another altar."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/altar-3",
+                "scope": "shared",
+                "for_ms": 60000
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 32602,
+                    "y": 32629,
+                    "floor": -9
+                  }
+                ],
+                "appearance": 29300,
+                "for_ms": 60000
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 32602,
+                    "y": 32629,
+                    "floor": -9
+                  }
+                ]
+              }
+            },
+            {
+              "say": {
+                "text": "**placing idol**"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_idol.lua:1-65"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/idol-3-1",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/idol-3-1"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/altar-3",
+              "scope": "shared"
+            }
+          },
+          "message": "There is already an idol here. Try another altar."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/altar-3",
+                "scope": "shared",
+                "for_ms": 60000
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 32602,
+                    "y": 32629,
+                    "floor": -9
+                  }
+                ],
+                "appearance": 29300,
+                "for_ms": 60000
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 32602,
+                    "y": 32629,
+                    "floor": -9
+                  }
+                ]
+              }
+            },
+            {
+              "say": {
+                "text": "**placing idol**"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_idol.lua:1-65"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/idol-3-2",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/idol-3-2"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/altar-3",
+              "scope": "shared"
+            }
+          },
+          "message": "There is already an idol here. Try another altar."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/altar-3",
+                "scope": "shared",
+                "for_ms": 60000
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 32602,
+                    "y": 32629,
+                    "floor": -9
+                  }
+                ],
+                "appearance": 29300,
+                "for_ms": 60000
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 32602,
+                    "y": 32629,
+                    "floor": -9
+                  }
+                ]
+              }
+            },
+            {
+              "say": {
+                "text": "**placing idol**"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_idol.lua:1-65"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/idol-3-3",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/idol-3-3"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/altar-3",
+              "scope": "shared"
+            }
+          },
+          "message": "There is already an idol here. Try another altar."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/altar-3",
+                "scope": "shared",
+                "for_ms": 60000
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 32602,
+                    "y": 32629,
+                    "floor": -9
+                  }
+                ],
+                "appearance": 29300,
+                "for_ms": 60000
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 32602,
+                    "y": 32629,
+                    "floor": -9
+                  }
+                ]
+              }
+            },
+            {
+              "say": {
+                "text": "**placing idol**"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_idol.lua:1-65"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/idol-4-0",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/idol-4-0"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/altar-4",
+              "scope": "shared"
+            }
+          },
+          "message": "There is already an idol here. Try another altar."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/altar-4",
+                "scope": "shared",
+                "for_ms": 60000
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 32602,
+                    "y": 32621,
+                    "floor": -9
+                  }
+                ],
+                "appearance": 29300,
+                "for_ms": 60000
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 32602,
+                    "y": 32621,
+                    "floor": -9
+                  }
+                ]
+              }
+            },
+            {
+              "say": {
+                "text": "**placing idol**"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_idol.lua:1-65"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/idol-4-1",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/idol-4-1"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/altar-4",
+              "scope": "shared"
+            }
+          },
+          "message": "There is already an idol here. Try another altar."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/altar-4",
+                "scope": "shared",
+                "for_ms": 60000
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 32602,
+                    "y": 32621,
+                    "floor": -9
+                  }
+                ],
+                "appearance": 29300,
+                "for_ms": 60000
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 32602,
+                    "y": 32621,
+                    "floor": -9
+                  }
+                ]
+              }
+            },
+            {
+              "say": {
+                "text": "**placing idol**"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_idol.lua:1-65"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/idol-4-2",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/idol-4-2"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/altar-4",
+              "scope": "shared"
+            }
+          },
+          "message": "There is already an idol here. Try another altar."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/altar-4",
+                "scope": "shared",
+                "for_ms": 60000
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 32602,
+                    "y": 32621,
+                    "floor": -9
+                  }
+                ],
+                "appearance": 29300,
+                "for_ms": 60000
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 32602,
+                    "y": 32621,
+                    "floor": -9
+                  }
+                ]
+              }
+            },
+            {
+              "say": {
+                "text": "**placing idol**"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_idol.lua:1-65"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/idol-4-3",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/idol-4-3"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/altar-4",
+              "scope": "shared"
+            }
+          },
+          "message": "There is already an idol here. Try another altar."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/altar-4",
+                "scope": "shared",
+                "for_ms": 60000
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 32602,
+                    "y": 32621,
+                    "floor": -9
+                  }
+                ],
+                "appearance": 29300,
+                "for_ms": 60000
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 32602,
+                    "y": 32621,
+                    "floor": -9
+                  }
+                ]
+              }
+            },
+            {
+              "say": {
+                "text": "**placing idol**"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_idol.lua:1-65"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/mine-01",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/mine-01"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/mine-01",
+              "scope": "shared"
+            }
+          },
+          "message": "You must wait a while to use this item again."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/mine-01",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_axe.lua:31-52"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/mine-02",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/mine-02"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/mine-02",
+              "scope": "shared"
+            }
+          },
+          "message": "You must wait a while to use this item again."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/mine-02",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_axe.lua:31-52"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/mine-03",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/mine-03"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/mine-03",
+              "scope": "shared"
+            }
+          },
+          "message": "You must wait a while to use this item again."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/mine-03",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_axe.lua:31-52"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/mine-04",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/mine-04"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/mine-04",
+              "scope": "shared"
+            }
+          },
+          "message": "You must wait a while to use this item again."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/mine-04",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_axe.lua:31-52"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/mine-05",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/mine-05"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/mine-05",
+              "scope": "shared"
+            }
+          },
+          "message": "You must wait a while to use this item again."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/mine-05",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_axe.lua:31-52"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/mine-06",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/mine-06"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/mine-06",
+              "scope": "shared"
+            }
+          },
+          "message": "You must wait a while to use this item again."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/mine-06",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_axe.lua:31-52"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/mine-07",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/mine-07"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/mine-07",
+              "scope": "shared"
+            }
+          },
+          "message": "You must wait a while to use this item again."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/mine-07",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_axe.lua:31-52"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/mine-08",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/mine-08"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/mine-08",
+              "scope": "shared"
+            }
+          },
+          "message": "You must wait a while to use this item again."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/mine-08",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_axe.lua:31-52"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/mine-09",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/mine-09"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/mine-09",
+              "scope": "shared"
+            }
+          },
+          "message": "You must wait a while to use this item again."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/mine-09",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_axe.lua:31-52"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/mine-10",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/mine-10"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/mine-10",
+              "scope": "shared"
+            }
+          },
+          "message": "You must wait a while to use this item again."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/mine-10",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_axe.lua:31-52"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/mine-11",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/mine-11"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/mine-11",
+              "scope": "shared"
+            }
+          },
+          "message": "You must wait a while to use this item again."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/mine-11",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_axe.lua:31-52"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/mine-12",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/mine-12"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/mine-12",
+              "scope": "shared"
+            }
+          },
+          "message": "You must wait a while to use this item again."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/mine-12",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_golden_axe.lua:31-52"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/table-book-return",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/table-book-return"
+      },
+      "require": [
+        {
+          "check": {
+            "boss_ready": {
+              "boss": "oteryn:boss.faceless_bane"
+            }
+          },
+          "message": "You have to wait to challange this enemy again!"
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_book_on_table.lua:19-24"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/nightmare-portal",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/nightmare-portal"
+      },
+      "require": [
+        {
+          "check": {
+            "boss_ready": {
+              "boss": "oteryn:boss.the_nightmare_beast"
+            }
+          },
+          "message": "You have to wait to challenge The Nightmare Beast again!"
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/movements_access_teleports.lua:76-83"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/sarcophagus-01-mummy",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/sarcophagus-01-mummy"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/sarcophagus-01",
+              "scope": "shared"
+            }
+          },
+          "message": "The opening of the last sarcophagus still haunts you. Wait some time for your spirits to return."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/sarcophagus-01",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            },
+            {
+              "spawn": {
+                "creature": "oteryn:creature.mummy",
+                "positions": [
+                  {
+                    "x": 33081,
+                    "y": 32355,
+                    "floor": -8
+                  }
+                ]
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 33081,
+                    "y": 32355,
+                    "floor": -8
+                  }
+                ]
+              }
+            },
+            {
+              "message": {
+                "text": "The curse of disturbing this fragile, ancient peace is your price to pay!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:28-54"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/sarcophagus-01-key",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/sarcophagus-01-key"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/sarcophagus-01",
+              "scope": "shared"
+            }
+          },
+          "message": "The opening of the last sarcophagus still haunts you. Wait some time for your spirits to return."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/sarcophagus-01",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            },
+            {
+              "say": {
+                "text": "You got a strangely ornamented key!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:28-54"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/sarcophagus-02-mummy",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/sarcophagus-02-mummy"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/sarcophagus-02",
+              "scope": "shared"
+            }
+          },
+          "message": "The opening of the last sarcophagus still haunts you. Wait some time for your spirits to return."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/sarcophagus-02",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            },
+            {
+              "spawn": {
+                "creature": "oteryn:creature.mummy",
+                "positions": [
+                  {
+                    "x": 33093,
+                    "y": 32356,
+                    "floor": -8
+                  }
+                ]
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 33093,
+                    "y": 32356,
+                    "floor": -8
+                  }
+                ]
+              }
+            },
+            {
+              "message": {
+                "text": "The curse of disturbing this fragile, ancient peace is your price to pay!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:28-54"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/sarcophagus-02-key",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/sarcophagus-02-key"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/sarcophagus-02",
+              "scope": "shared"
+            }
+          },
+          "message": "The opening of the last sarcophagus still haunts you. Wait some time for your spirits to return."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/sarcophagus-02",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            },
+            {
+              "say": {
+                "text": "You got a strangely ornamented key!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:28-54"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/sarcophagus-03-mummy",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/sarcophagus-03-mummy"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/sarcophagus-03",
+              "scope": "shared"
+            }
+          },
+          "message": "The opening of the last sarcophagus still haunts you. Wait some time for your spirits to return."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/sarcophagus-03",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            },
+            {
+              "spawn": {
+                "creature": "oteryn:creature.mummy",
+                "positions": [
+                  {
+                    "x": 33081,
+                    "y": 32349,
+                    "floor": -8
+                  }
+                ]
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 33081,
+                    "y": 32349,
+                    "floor": -8
+                  }
+                ]
+              }
+            },
+            {
+              "message": {
+                "text": "The curse of disturbing this fragile, ancient peace is your price to pay!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:28-54"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/sarcophagus-03-key",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/sarcophagus-03-key"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/sarcophagus-03",
+              "scope": "shared"
+            }
+          },
+          "message": "The opening of the last sarcophagus still haunts you. Wait some time for your spirits to return."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/sarcophagus-03",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            },
+            {
+              "say": {
+                "text": "You got a strangely ornamented key!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:28-54"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/sarcophagus-04-mummy",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/sarcophagus-04-mummy"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/sarcophagus-04",
+              "scope": "shared"
+            }
+          },
+          "message": "The opening of the last sarcophagus still haunts you. Wait some time for your spirits to return."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/sarcophagus-04",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            },
+            {
+              "spawn": {
+                "creature": "oteryn:creature.mummy",
+                "positions": [
+                  {
+                    "x": 33092,
+                    "y": 32347,
+                    "floor": -8
+                  }
+                ]
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 33092,
+                    "y": 32347,
+                    "floor": -8
+                  }
+                ]
+              }
+            },
+            {
+              "message": {
+                "text": "The curse of disturbing this fragile, ancient peace is your price to pay!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:28-54"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/sarcophagus-04-key",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/sarcophagus-04-key"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/sarcophagus-04",
+              "scope": "shared"
+            }
+          },
+          "message": "The opening of the last sarcophagus still haunts you. Wait some time for your spirits to return."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/sarcophagus-04",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            },
+            {
+              "say": {
+                "text": "You got a strangely ornamented key!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:28-54"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/sarcophagus-05-mummy",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/sarcophagus-05-mummy"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/sarcophagus-05",
+              "scope": "shared"
+            }
+          },
+          "message": "The opening of the last sarcophagus still haunts you. Wait some time for your spirits to return."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/sarcophagus-05",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            },
+            {
+              "spawn": {
+                "creature": "oteryn:creature.mummy",
+                "positions": [
+                  {
+                    "x": 33083,
+                    "y": 32338,
+                    "floor": -8
+                  }
+                ]
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 33083,
+                    "y": 32338,
+                    "floor": -8
+                  }
+                ]
+              }
+            },
+            {
+              "message": {
+                "text": "The curse of disturbing this fragile, ancient peace is your price to pay!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:28-54"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/sarcophagus-05-key",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/sarcophagus-05-key"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/sarcophagus-05",
+              "scope": "shared"
+            }
+          },
+          "message": "The opening of the last sarcophagus still haunts you. Wait some time for your spirits to return."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/sarcophagus-05",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            },
+            {
+              "say": {
+                "text": "You got a strangely ornamented key!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:28-54"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/sarcophagus-06-mummy",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/sarcophagus-06-mummy"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/sarcophagus-06",
+              "scope": "shared"
+            }
+          },
+          "message": "The opening of the last sarcophagus still haunts you. Wait some time for your spirits to return."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/sarcophagus-06",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            },
+            {
+              "spawn": {
+                "creature": "oteryn:creature.mummy",
+                "positions": [
+                  {
+                    "x": 33093,
+                    "y": 32338,
+                    "floor": -8
+                  }
+                ]
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 33093,
+                    "y": 32338,
+                    "floor": -8
+                  }
+                ]
+              }
+            },
+            {
+              "message": {
+                "text": "The curse of disturbing this fragile, ancient peace is your price to pay!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:28-54"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/sarcophagus-06-key",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/sarcophagus-06-key"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/sarcophagus-06",
+              "scope": "shared"
+            }
+          },
+          "message": "The opening of the last sarcophagus still haunts you. Wait some time for your spirits to return."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/sarcophagus-06",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            },
+            {
+              "say": {
+                "text": "You got a strangely ornamented key!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:28-54"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/sarcophagus-07-mummy",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/sarcophagus-07-mummy"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/sarcophagus-07",
+              "scope": "shared"
+            }
+          },
+          "message": "The opening of the last sarcophagus still haunts you. Wait some time for your spirits to return."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/sarcophagus-07",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            },
+            {
+              "spawn": {
+                "creature": "oteryn:creature.mummy",
+                "positions": [
+                  {
+                    "x": 33054,
+                    "y": 32335,
+                    "floor": -8
+                  }
+                ]
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 33054,
+                    "y": 32335,
+                    "floor": -8
+                  }
+                ]
+              }
+            },
+            {
+              "message": {
+                "text": "The curse of disturbing this fragile, ancient peace is your price to pay!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:28-54"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/sarcophagus-07-key",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/sarcophagus-07-key"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/sarcophagus-07",
+              "scope": "shared"
+            }
+          },
+          "message": "The opening of the last sarcophagus still haunts you. Wait some time for your spirits to return."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/sarcophagus-07",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            },
+            {
+              "say": {
+                "text": "You got a strangely ornamented key!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:28-54"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/sarcophagus-08-mummy",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/sarcophagus-08-mummy"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/sarcophagus-08",
+              "scope": "shared"
+            }
+          },
+          "message": "The opening of the last sarcophagus still haunts you. Wait some time for your spirits to return."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/sarcophagus-08",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            },
+            {
+              "spawn": {
+                "creature": "oteryn:creature.mummy",
+                "positions": [
+                  {
+                    "x": 33058,
+                    "y": 32323,
+                    "floor": -8
+                  }
+                ]
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 33058,
+                    "y": 32323,
+                    "floor": -8
+                  }
+                ]
+              }
+            },
+            {
+              "message": {
+                "text": "The curse of disturbing this fragile, ancient peace is your price to pay!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:28-54"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/sarcophagus-08-key",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/sarcophagus-08-key"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/sarcophagus-08",
+              "scope": "shared"
+            }
+          },
+          "message": "The opening of the last sarcophagus still haunts you. Wait some time for your spirits to return."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/sarcophagus-08",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            },
+            {
+              "say": {
+                "text": "You got a strangely ornamented key!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:28-54"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/sarcophagus-09-mummy",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/sarcophagus-09-mummy"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/sarcophagus-09",
+              "scope": "shared"
+            }
+          },
+          "message": "The opening of the last sarcophagus still haunts you. Wait some time for your spirits to return."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/sarcophagus-09",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            },
+            {
+              "spawn": {
+                "creature": "oteryn:creature.mummy",
+                "positions": [
+                  {
+                    "x": 33051,
+                    "y": 32309,
+                    "floor": -8
+                  }
+                ]
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 33051,
+                    "y": 32309,
+                    "floor": -8
+                  }
+                ]
+              }
+            },
+            {
+              "message": {
+                "text": "The curse of disturbing this fragile, ancient peace is your price to pay!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:28-54"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/sarcophagus-09-key",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/sarcophagus-09-key"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/sarcophagus-09",
+              "scope": "shared"
+            }
+          },
+          "message": "The opening of the last sarcophagus still haunts you. Wait some time for your spirits to return."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/sarcophagus-09",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            },
+            {
+              "say": {
+                "text": "You got a strangely ornamented key!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:28-54"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/sarcophagus-10-mummy",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/sarcophagus-10-mummy"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/sarcophagus-10",
+              "scope": "shared"
+            }
+          },
+          "message": "The opening of the last sarcophagus still haunts you. Wait some time for your spirits to return."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/sarcophagus-10",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            },
+            {
+              "spawn": {
+                "creature": "oteryn:creature.mummy",
+                "positions": [
+                  {
+                    "x": 33055,
+                    "y": 32297,
+                    "floor": -8
+                  }
+                ]
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 33055,
+                    "y": 32297,
+                    "floor": -8
+                  }
+                ]
+              }
+            },
+            {
+              "message": {
+                "text": "The curse of disturbing this fragile, ancient peace is your price to pay!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:28-54"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/sarcophagus-10-key",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/sarcophagus-10-key"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/sarcophagus-10",
+              "scope": "shared"
+            }
+          },
+          "message": "The opening of the last sarcophagus still haunts you. Wait some time for your spirits to return."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/sarcophagus-10",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            },
+            {
+              "say": {
+                "text": "You got a strangely ornamented key!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:28-54"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/sarcophagus-11-mummy",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/sarcophagus-11-mummy"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/sarcophagus-11",
+              "scope": "shared"
+            }
+          },
+          "message": "The opening of the last sarcophagus still haunts you. Wait some time for your spirits to return."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/sarcophagus-11",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            },
+            {
+              "spawn": {
+                "creature": "oteryn:creature.mummy",
+                "positions": [
+                  {
+                    "x": 33091,
+                    "y": 32301,
+                    "floor": -8
+                  }
+                ]
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 33091,
+                    "y": 32301,
+                    "floor": -8
+                  }
+                ]
+              }
+            },
+            {
+              "message": {
+                "text": "The curse of disturbing this fragile, ancient peace is your price to pay!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:28-54"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/sarcophagus-11-key",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/sarcophagus-11-key"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/sarcophagus-11",
+              "scope": "shared"
+            }
+          },
+          "message": "The opening of the last sarcophagus still haunts you. Wait some time for your spirits to return."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/sarcophagus-11",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            },
+            {
+              "say": {
+                "text": "You got a strangely ornamented key!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:28-54"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/sarcophagus-12-mummy",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/sarcophagus-12-mummy"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/sarcophagus-12",
+              "scope": "shared"
+            }
+          },
+          "message": "The opening of the last sarcophagus still haunts you. Wait some time for your spirits to return."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/sarcophagus-12",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            },
+            {
+              "spawn": {
+                "creature": "oteryn:creature.mummy",
+                "positions": [
+                  {
+                    "x": 33091,
+                    "y": 32319,
+                    "floor": -8
+                  }
+                ]
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 33091,
+                    "y": 32319,
+                    "floor": -8
+                  }
+                ]
+              }
+            },
+            {
+              "message": {
+                "text": "The curse of disturbing this fragile, ancient peace is your price to pay!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:28-54"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/sarcophagus-12-key",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/sarcophagus-12-key"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/sarcophagus-12",
+              "scope": "shared"
+            }
+          },
+          "message": "The opening of the last sarcophagus still haunts you. Wait some time for your spirits to return."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/sarcophagus-12",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            },
+            {
+              "say": {
+                "text": "You got a strangely ornamented key!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:28-54"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/sarcophagus-13-mummy",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/sarcophagus-13-mummy"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/sarcophagus-13",
+              "scope": "shared"
+            }
+          },
+          "message": "The opening of the last sarcophagus still haunts you. Wait some time for your spirits to return."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/sarcophagus-13",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            },
+            {
+              "spawn": {
+                "creature": "oteryn:creature.mummy",
+                "positions": [
+                  {
+                    "x": 33103,
+                    "y": 32344,
+                    "floor": -8
+                  }
+                ]
+              }
+            },
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 33103,
+                    "y": 32344,
+                    "floor": -8
+                  }
+                ]
+              }
+            },
+            {
+              "message": {
+                "text": "The curse of disturbing this fragile, ancient peace is your price to pay!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:28-54"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/sarcophagus-13-key",
+      "on": {
+        "callback": "oteryn:quest-callback/dream-courts/sarcophagus-13-key"
+      },
+      "require": [
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/sarcophagus-13",
+              "scope": "shared"
+            }
+          },
+          "message": "The opening of the last sarcophagus still haunts you. Wait some time for your spirits to return."
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/sarcophagus-13",
+                "scope": "shared",
+                "for_ms": 30000
+              }
+            },
+            {
+              "say": {
+                "text": "You got a strangely ornamented key!"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_sacrophagus_use.lua:28-54"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/cracked-tiles",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 32616,
+              "y": 32620,
+              "floor": -8
+            },
+            {
+              "x": 32663,
+              "y": 32645,
+              "floor": -8
+            },
+            {
+              "x": 32667,
+              "y": 32656,
+              "floor": -8
+            },
+            {
+              "x": 32662,
+              "y": 32658,
+              "floor": -8
+            },
+            {
+              "x": 32641,
+              "y": 32647,
+              "floor": -8
+            },
+            {
+              "x": 32643,
+              "y": 32633,
+              "floor": -8
+            },
+            {
+              "x": 32640,
+              "y": 32631,
+              "floor": -8
+            },
+            {
+              "x": 32628,
+              "y": 32635,
+              "floor": -8
+            },
+            {
+              "x": 32635,
+              "y": 32618,
+              "floor": -8
+            }
+          ]
+        }
+      },
+      "then": [
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 1,
+                  "to": 1,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 20,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 2,
+                  "to": 2,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 21,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 3,
+                  "to": 3,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 22,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 4,
+                  "to": 4,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 23,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 5,
+                  "to": 5,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 24,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 6,
+                  "to": 6,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 25,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 7,
+                  "to": 7,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 26,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 8,
+                  "to": 8,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 27,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 9,
+                  "to": 9,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 28,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 10,
+                  "to": 10,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 29,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 11,
+                  "to": 11,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 30,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 12,
+                  "to": 12,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 31,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 13,
+                  "to": 13,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 32,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 14,
+                  "to": 14,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 33,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 15,
+                  "to": 15,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 34,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 16,
+                  "to": 16,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 35,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 17,
+                  "to": 17,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 36,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 18,
+                  "to": 18,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 37,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 19,
+                  "to": 19,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 38,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 20,
+                  "to": 20,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 39,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 21,
+                  "to": 21,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 40,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 22,
+                  "to": 22,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 41,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 23,
+                  "to": 23,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 42,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 24,
+                  "to": 24,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 43,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 25,
+                  "to": 25,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 44,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 26,
+                  "to": 26,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 45,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 27,
+                  "to": 27,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 46,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 28,
+                  "to": 28,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 47,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 29,
+                  "to": 29,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 48,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 30,
+                  "to": 30,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 49,
+                "effect": 18
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 31,
+                  "to": 31,
+                  "of": 31
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "harm_percent": {
+                "element": "death",
+                "percent": 50,
+                "effect": 18
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/movements_cracked_tile.lua:1-19",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:1282-1295"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/dream-courts/spider-ambush",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 32772,
+              "y": 32644,
+              "floor": -10
+            },
+            {
+              "x": 32787,
+              "y": 32634,
+              "floor": -10
+            },
+            {
+              "x": 32791,
+              "y": 32625,
+              "floor": -10
+            },
+            {
+              "x": 32769,
+              "y": 32613,
+              "floor": -10
+            },
+            {
+              "x": 32773,
+              "y": 32626,
+              "floor": -10
+            },
+            {
+              "x": 32750,
+              "y": 32605,
+              "floor": -10
+            },
+            {
+              "x": 32751,
+              "y": 32638,
+              "floor": -10
+            },
+            {
+              "x": 32740,
+              "y": 32619,
+              "floor": -10
+            },
+            {
+              "x": 32749,
+              "y": 32622,
+              "floor": -10
+            },
+            {
+              "x": 32785,
+              "y": 32603,
+              "floor": -10
+            },
+            {
+              "x": 32805,
+              "y": 32619,
+              "floor": -10
+            },
+            {
+              "x": 32758,
+              "y": 32622,
+              "floor": -10
+            },
+            {
+              "x": 32756,
+              "y": 32632,
+              "floor": -10
+            },
+            {
+              "x": 32804,
+              "y": 32628,
+              "floor": -10
+            },
+            {
+              "x": 32764,
+              "y": 32634,
+              "floor": -10
+            },
+            {
+              "x": 32779,
+              "y": 32636,
+              "floor": -10
+            },
+            {
+              "x": 32784,
+              "y": 32619,
+              "floor": -10
+            },
+            {
+              "x": 32771,
+              "y": 32602,
+              "floor": -10
+            },
+            {
+              "x": 32770,
+              "y": 32621,
+              "floor": -10
+            },
+            {
+              "x": 32792,
+              "y": 32606,
+              "floor": -10
+            },
+            {
+              "x": 32757,
+              "y": 32643,
+              "floor": -10
+            }
+          ]
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/has_bait",
+              "minimum": 1,
+              "maximum": 1
+            }
+          }
+        },
+        {
+          "check": {
+            "unlocked": {
+              "lock": "dream-courts/spider",
+              "scope": "tile"
+            }
+          }
+        }
+      ],
+      "then": [
+        {
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/spider",
+                "scope": "tile",
+                "for_ms": 60000
+              }
+            },
+            {
+              "spawn": {
+                "creature": "oteryn:creature.lucifuga_aranea"
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 2,
+                  "to": 2,
+                  "of": 10
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/spider",
+                "scope": "tile",
+                "for_ms": 120000
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 3,
+                  "to": 3,
+                  "of": 10
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/spider",
+                "scope": "tile",
+                "for_ms": 180000
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 4,
+                  "to": 4,
+                  "of": 10
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/spider",
+                "scope": "tile",
+                "for_ms": 240000
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 5,
+                  "to": 5,
+                  "of": 10
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/spider",
+                "scope": "tile",
+                "for_ms": 300000
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 6,
+                  "to": 6,
+                  "of": 10
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/spider",
+                "scope": "tile",
+                "for_ms": 360000
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 7,
+                  "to": 7,
+                  "of": 10
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/spider",
+                "scope": "tile",
+                "for_ms": 420000
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 8,
+                  "to": 8,
+                  "of": 10
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/spider",
+                "scope": "tile",
+                "for_ms": 480000
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 9,
+                  "to": 9,
+                  "of": 10
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/spider",
+                "scope": "tile",
+                "for_ms": 540000
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 10,
+                  "to": 10,
+                  "of": 10
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "lock": {
+                "lock": "dream-courts/spider",
+                "scope": "tile",
+                "for_ms": 600000
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/movements_spider_summon.lua:1-31",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:1338-1363"
+      ]
+    }
+  ]
+}
