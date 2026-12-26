@@ -1,0 +1,11 @@
+{
+  "service": "oteryn:service.grizzly_adams.trade",
+  "offer_count": 56,
+  "minimum_points": [
+    10,
+    20,
+    40,
+    70
+  ],
+  "quantity": 1
+}

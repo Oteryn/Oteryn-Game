@@ -1,4 +1,28 @@
 //! CRAFT-1: existing bounded USE/use-with → current map station → atomic item owner.
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ConversionFeedback {
+    recipe: String,
+    effect: u16,
+}
+
+// A malformed embedded record is a build defect.
+#[allow(clippy::expect_used)]
+static CONVERSION_FEEDBACK: std::sync::LazyLock<ConversionFeedback> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/craft/conversion-feedback.json"
+        ))
+        .expect("invalid embedded craft/conversion-feedback.json")
+    });
+
+#[cfg(test)]
+#[test]
+fn loads_conversion_feedback() {
+    assert!(!CONVERSION_FEEDBACK.recipe.is_empty() && CONVERSION_FEEDBACK.effect > 0);
+}
+
 use super::connection::{FreshAdmissionAuthority, UseCommand, UseOutcome};
 use super::item_ref_admission::{NativeItemWeights, pinned_index};
 use super::item_view::{ItemKey, SessionItemView};
@@ -396,14 +420,11 @@ fn sacred_antler_feedback(
     used: &TypedDefinitionRef,
     target: &TypedDefinitionRef,
 ) -> Option<(&'static str, u16)> {
-    if used.production_key != "oteryn:item.tibia.i133"
-        || target.production_key != "oteryn:item.tibia.i22008"
-    {
+    let conversion = carried_cooking_conversion(native, used, target)?;
+    if conversion.recipe != CONVERSION_FEEDBACK.recipe {
         return None;
     }
-    let line = carried_cooking_conversion(native, used, target)?.success_message()?;
-    // Crystal src/utils/utils_definitions.hpp:70, CONST_ME_MAGIC_GREEN.
-    Some((line, 15))
+    Some((conversion.success_message()?, CONVERSION_FEEDBACK.effect))
 }
 
 async fn sculpture_tile(
