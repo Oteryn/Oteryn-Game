@@ -1,0 +1,24 @@
+{
+  "source": "Make Believe, phosphorus.rs:17-64,235-248,599-640",
+  "role_spawns": [[33742, 32745], [33743, 32745], [33744, 32745]],
+  "roles": [
+    {"creature": "oteryn:creature.knight_rival", "appearance": 54390, "pedestal": [33752, 32756], "boss_landing": [33751, 32757]},
+    {"creature": "oteryn:creature.paladin_rival", "appearance": 54391, "pedestal": [33742, 32759], "boss_landing": [33744, 32758]},
+    {"creature": "oteryn:creature.sorcerer_rival", "appearance": 54392, "pedestal": [33752, 32748], "boss_landing": [33751, 32748]},
+    {"creature": "oteryn:creature.druid_rival", "appearance": 54393, "pedestal": [33732, 32748], "boss_landing": [33734, 32748]},
+    {"creature": "oteryn:creature.monk_rival", "appearance": 54394, "pedestal": [33732, 32756], "boss_landing": [33734, 32757]}
+  ],
+  "boss": "oteryn:creature.phosphorus",
+  "hall_floor": 15,
+  "sentinel": "oteryn:creature.moonsilver_sentinel",
+  "protector": "oteryn:creature.moonsilver_protector",
+  "augur": "oteryn:creature.moonsilver_augur",
+  "sentinel_spawns": [[33737, 32750], [33749, 32752]],
+  "protector_spawn": [33743, 32747],
+  "passages": [
+    "phosphorus-retreat",
+    "phosphorus-maior-passage",
+    "phosphorus-mimar-passage",
+    "phosphorus-victory-exit"
+  ]
+}

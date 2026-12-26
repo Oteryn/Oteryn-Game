@@ -1,0 +1,40 @@
+{
+  "source": "Copied creature scripts that add, move or heal creatures of the Channel. Crystal 201189f8 data-global/scripts/quests: forgotten_knowledge/creaturescripts_thorn_knight_death.lua:12-28, heart_of_destruction/creaturescripts_charging_out_death.lua:3-12, heart_of_destruction/creaturescripts_charged_anomaly_death.lua:6-30, heart_of_destruction/creaturescripts_anomaly_transform.lua and the ferumbras_ascension disgusting_ooze_death, bone_capsule and possessed_tree scripts. Their say lines are not copied.",
+  "anomaly_thresholds": [75, 50, 25, 5],
+  "anomaly_removed": [72500, 145000, 217500, 275500],
+  "anomaly_transform_tiles": [
+    [32267, 31253, 14],
+    [32274, 31255, 14],
+    [32274, 31249, 14],
+    [32267, 31249, 14],
+    [32271, 31249, 14]
+  ],
+  "events": [
+    "ThornKnightDeath",
+    "ChargingOutDeath",
+    "ChargedAnomalyDeath",
+    "DisgustingOozeDeath",
+    "BoneCapsule",
+    "PossessedTree"
+  ],
+  "outburst_tile": [[32234, 31285, 14]],
+  "ragiaz_tiles": [[33485, 32333, 14], [33487, 32333, 14]],
+  "summons": [
+    "oteryn:creature.unbound_blightwalker",
+    "oteryn:creature.unbound_demon",
+    "oteryn:creature.unbound_demon_outcast",
+    "oteryn:creature.unbound_defiler"
+  ],
+  "mounted_forms": ["oteryn:creature.the_shielded_thorn_knight", "oteryn:creature.thorn_steed"],
+  "shielded_forms": ["oteryn:creature.the_enraged_thorn_knight"],
+  "charged_anomaly": "oteryn:creature.charged_anomaly",
+  "anomaly": "oteryn:creature.anomaly",
+  "charging_outburst": "oteryn:creature.charging_outburst",
+  "bone_capsule": "oteryn:creature.bone_capsule",
+  "disgusting_ooze": "oteryn:creature.disgusting_ooze",
+  "possessed_tree": "oteryn:creature.possessed_tree",
+  "mounted_thorn_knight": "oteryn:creature.mounted_thorn_knight",
+  "outburst": "oteryn:creature.outburst",
+  "spark_of_destruction": "oteryn:creature.spark_of_destruction",
+  "ragiaz": "oteryn:creature.ragiaz"
+}

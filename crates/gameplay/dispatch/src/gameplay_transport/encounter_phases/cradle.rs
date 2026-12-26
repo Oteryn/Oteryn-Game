@@ -7,65 +7,65 @@ use oteryn_gameplay_encounters::bosses::phase_controller::{
 use oteryn_gameplay_entities::carrier::encounter_damage::EncounterDamageRule;
 use oteryn_gameplay_quests::quest::world_callbacks::cradle as source;
 
-const BOSS: &str = "oteryn:creature.the_monster";
-const ANTENNA: &str = "oteryn:creature.antenna";
-const DOCTOR: &str = "oteryn:creature.doctor_marrow";
-const CONTAINER: &str = "oteryn:creature.alchemist_container";
-const BARS: u16 = 2184;
-const GOO: u16 = 42075;
-const CONTAINER_SHELL: u16 = 39949;
 const CYCLE_US: u64 = 10_000_000;
 // Crystal items.xml:42075, duration=10.
 const PUDDLE_US: u64 = 10_000_000;
 const ATTEMPT_US: u64 = 1_200_000_000;
 const VICTORY_US: u64 = 60_000_000;
 const SHIELDS: u8 = 20;
-const ROLES: [Role; 5] = [
-    Role {
-        creature: BOSS,
-        after: 0,
-    },
-    Role {
-        creature: ANTENNA,
-        after: 0,
-    },
-    Role {
-        creature: ANTENNA,
-        after: 0,
-    },
-    Role {
-        creature: ANTENNA,
-        after: 0,
-    },
-    Role {
-        creature: ANTENNA,
-        after: 0,
-    },
-];
-const POSTS: [(u16, u16); 10] = [
-    (33834, 32585),
-    (33840, 32585),
-    (33845, 32587),
-    (33845, 32595),
-    (33840, 32597),
-    (33834, 32597),
-    (33829, 32595),
-    (33829, 32592),
-    (33829, 32590),
-    (33829, 32587),
-];
-const CAGE: TilePos = TilePos {
-    x: 33844,
-    y: 32591,
-    floor: -12,
-};
+static ROLES: std::sync::LazyLock<[Role; 5]> = std::sync::LazyLock::new(|| {
+    CRADLE
+        .roles
+        .map(|(creature, after)| Role { creature, after })
+});
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CradleContent {
+    #[serde(rename = "source")]
+    _source: &'static str,
+    posts: [(u16, u16); POST_COUNT],
+    #[serde(deserialize_with = "read_tile")]
+    cage: TilePos,
+    roles: [(&'static str, u64); 5],
+    doctor: &'static str,
+    container_shell: u16,
+    bars: u16,
+    goo: u16,
+    container: &'static str,
+}
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static CRADLE: std::sync::LazyLock<CradleContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/cradle.json"
+    ))
+    .expect("invalid cradle content")
+});
+const POST_COUNT: usize = 10;
+fn read_tile<'de, D: serde::Deserializer<'de>>(d: D) -> Result<TilePos, D::Error> {
+    let (x, y, floor) = serde::Deserialize::deserialize(d)?;
+    Ok(TilePos { x, y, floor })
+}
+#[test]
+fn cradle_content_invariants() {
+    assert_eq!(CRADLE.posts.len(), 10);
+    assert!(
+        CRADLE
+            .posts
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !CRADLE.posts[..i].iter().any(|prior| prior == row))
+    );
+    assert_eq!(CRADLE.roles.len(), 5);
+    assert!(CRADLE.roles[1..].iter().all(|row| row == &CRADLE.roles[1]));
+}
 
 #[derive(Debug)]
 pub(super) struct MonsterFight {
     phase: StagedDamage,
-    containers: [Option<ExactActorRef>; POSTS.len()],
+    containers: [Option<ExactActorRef>; POST_COUNT],
     pending: Vec<(usize, MovementLocalPosition, u64)>,
-    shells: [Option<TilePos>; POSTS.len()],
+    shells: [Option<TilePos>; POST_COUNT],
     puddles: Vec<(TilePos, u64)>,
     next_spawn: u64,
     deadline: u64,
@@ -87,7 +87,7 @@ impl MonsterFight {
             return Err(CarrierError::PlanConflict);
         };
         let facts = facts(cells)?;
-        for item in [BARS, GOO, CONTAINER_SHELL] {
+        for item in [CRADLE.bars, CRADLE.goo, CRADLE.container_shell] {
             if facts
                 .movement_item_facts(item)
                 .is_none_or(|item| item.pickupable)
@@ -95,14 +95,14 @@ impl MonsterFight {
                 return Err(CarrierError::PlanConflict);
             }
         }
-        if !runtime.matches_live_creature_identity(*doctor, DOCTOR.as_bytes()) {
+        if !runtime.matches_live_creature_identity(*doctor, CRADLE.doctor.as_bytes()) {
             return Err(CarrierError::CreatureTargetMismatch);
         }
-        runtime.companion_policy(CONTAINER)?;
+        runtime.companion_policy(CRADLE.container)?;
         let phase = StagedDamage::bind(
             runtime,
             Plan {
-                roles: &ROLES,
+                roles: &*ROLES,
                 terminal: 1,
             },
             players,
@@ -119,9 +119,9 @@ impl MonsterFight {
         )?;
         Ok(Self {
             phase,
-            containers: [None; POSTS.len()],
+            containers: [None; POST_COUNT],
             pending: Vec::new(),
-            shells: [None; POSTS.len()],
+            shells: [None; POST_COUNT],
             puddles: Vec::new(),
             next_spawn: now.saturating_add(CYCLE_US),
             deadline: now.saturating_add(ATTEMPT_US),
@@ -208,7 +208,7 @@ impl MonsterFight {
         }
 
         if !self.bars && !self.released {
-            project(map, owner, CAGE, BARS, true, false)?;
+            project(map, owner, CRADLE.cage, CRADLE.bars, true, false)?;
             self.bars = true;
         }
         let boss = self.phase.terminal();
@@ -217,7 +217,7 @@ impl MonsterFight {
         }
         if !self.released && self.phase.gate_reached(runtime) {
             runtime.assert_actor_spell_unreserved(boss)?;
-            project(map, owner, CAGE, BARS, true, true)?;
+            project(map, owner, CRADLE.cage, CRADLE.bars, true, true)?;
             self.bars = false;
             self.phase.open(runtime, self.shields * 5)?;
             runtime.set_encounter_movement_locked(boss, false)?;
@@ -225,7 +225,7 @@ impl MonsterFight {
         }
 
         self.puddles.retain(|&(at, expires)| {
-            now < expires || project(map, owner, at, GOO, false, true).is_err()
+            now < expires || project(map, owner, at, CRADLE.goo, false, true).is_err()
         });
 
         for (index, death, died_ms) in self.pending.drain(..) {
@@ -235,9 +235,9 @@ impl MonsterFight {
                 let tile = TilePos {
                     x,
                     y,
-                    floor: CAGE.floor,
+                    floor: CRADLE.cage.floor,
                 };
-                if project(map, owner, tile, CONTAINER_SHELL, true, false).is_ok() {
+                if project(map, owner, tile, CRADLE.container_shell, true, false).is_ok() {
                     self.shells[index] = Some(tile);
                 }
             }
@@ -247,7 +247,7 @@ impl MonsterFight {
                 died_ms.saturating_mul(1_000)
             }
             .saturating_add(PUDDLE_US);
-            if now >= expires || self.puddles.len() >= POSTS.len() * 2 {
+            if now >= expires || self.puddles.len() >= POST_COUNT * 2 {
                 continue;
             }
             // Crystal's first qualifying neighbour in north/east/south/west order.
@@ -269,10 +269,10 @@ impl MonsterFight {
                 let at = TilePos {
                     x,
                     y,
-                    floor: CAGE.floor,
+                    floor: CRADLE.cage.floor,
                 };
                 if !self.puddles.iter().any(|&(p, _)| p == at)
-                    && project(map, owner, at, GOO, false, false).is_ok()
+                    && project(map, owner, at, CRADLE.goo, false, false).is_ok()
                 {
                     self.puddles.push((at, expires));
                 }
@@ -283,8 +283,13 @@ impl MonsterFight {
         if now >= self.next_spawn {
             let late = now.saturating_sub(self.next_spawn) % CYCLE_US;
             self.next_spawn = now.saturating_add(CYCLE_US - late);
-            let health = runtime.companion_policy(CONTAINER)?.maximum_health;
-            for (index, ((x, y), slot)) in POSTS.into_iter().zip(&mut self.containers).enumerate() {
+            let health = runtime.companion_policy(CRADLE.container)?.maximum_health;
+            for (index, ((x, y), slot)) in CRADLE
+                .posts
+                .into_iter()
+                .zip(&mut self.containers)
+                .enumerate()
+            {
                 if slot.is_some_and(|actor| {
                     runtime.contains_live_creature(actor)
                         || runtime.retains_corpse_projection(actor)
@@ -294,20 +299,20 @@ impl MonsterFight {
                 let at = local_tile(TilePos {
                     x,
                     y,
-                    floor: CAGE.floor,
+                    floor: CRADLE.cage.floor,
                 });
                 if census.iter().any(|(_, pos, _)| pos.position() == at) {
                     continue;
                 }
                 if let Some(shell) = self.shells[index] {
-                    if project(map, owner, shell, CONTAINER_SHELL, true, true).is_err() {
+                    if project(map, owner, shell, CRADLE.container_shell, true, true).is_err() {
                         continue;
                     }
                     self.shells[index] = None;
                 }
                 if placement(cells, runtime, at)
                     && let Ok(actors) =
-                        runtime.commit_quest_creature_spawn(&[(CONTAINER, health, at)])
+                        runtime.commit_quest_creature_spawn(&[(CRADLE.container, health, at)])
                 {
                     *slot = actors.first().copied();
                 }
@@ -340,7 +345,7 @@ impl MonsterFight {
             return;
         };
         let (pos, _) = self.puddles[i];
-        if project(map, owner, pos, GOO, false, true).is_ok() {
+        if project(map, owner, pos, CRADLE.goo, false, true).is_ok() {
             self.puddles.swap_remove(i);
             if self.shields > 0 {
                 self.shields -= 1;
@@ -380,16 +385,16 @@ impl MonsterFight {
         owner: u64,
     ) -> Result<(), CarrierError> {
         if self.bars {
-            project(map, owner, CAGE, BARS, true, true)?;
+            project(map, owner, CRADLE.cage, CRADLE.bars, true, true)?;
             self.bars = false;
         }
         while let Some(&(at, _)) = self.puddles.last() {
-            project(map, owner, at, GOO, false, true)?;
+            project(map, owner, at, CRADLE.goo, false, true)?;
             self.puddles.pop();
         }
         for shell in &mut self.shells {
             if let Some(at) = *shell {
-                project(map, owner, at, CONTAINER_SHELL, true, true)?;
+                project(map, owner, at, CRADLE.container_shell, true, true)?;
                 *shell = None;
             }
         }
