@@ -239,6 +239,14 @@ const GUARDED_TELEPORT_GATES: &[(&str, Position)] = &[
         position(33743, 32778, -7),
     ),
     (
+        "oteryn:quest-callback/dream-courts/portal-06",
+        position(33695, 32191, -5),
+    ),
+    (
+        "oteryn:quest-callback/dream-courts/portal-08",
+        position(33688, 32111, -5),
+    ),
+    (
         "oteryn:quest-callback/hero-shared-maxxen-exit",
         position(33718, 32047, -15),
     ),
@@ -265,6 +273,10 @@ const GUARDED_TELEPORT_GATES: &[(&str, Position)] = &[
     (
         "oteryn:quest-callback/secret-library-main-descent",
         position(32672, 32736, -11),
+    ),
+    (
+        "oteryn:quest-callback/secret-library/asura-gallery-return",
+        position(32886, 32772, -9),
     ),
     (
         "oteryn:quest-callback/too-hot/brainstealer-access",
