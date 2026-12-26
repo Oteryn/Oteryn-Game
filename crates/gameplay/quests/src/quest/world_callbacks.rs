@@ -3273,6 +3273,12 @@ pub fn gated_binding(callback: &Callback) -> Result<Option<[u8; 32]>, String> {
         .and_then(serde_json::Value::as_object_mut)
     {
         effects.remove("tool_refusal");
+        if let Some(encounter) = effects
+            .get_mut("encounter")
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            encounter.remove("busy");
+        }
     }
     let bytes = serde_json::to_vec(&value).map_err(|error| error.to_string())?;
     Ok(Some(Sha256::digest(bytes).into()))

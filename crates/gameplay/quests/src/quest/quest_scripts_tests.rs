@@ -663,6 +663,10 @@ fn embedded_scripts_resolve_all_starts_rewards_and_credit_outcomes() -> Result<(
         .collect();
     for start in &mechanic_tables::get().use_starts {
         assert!(!known.contains(start.starts.as_str()), "{}", start.starts);
+        assert!(!of_callback(&start.starts).is_empty(), "{}", start.starts);
+        for callback in &start.callbacks {
+            assert!(known.contains(callback.as_str()), "{callback}");
+        }
     }
     let missing = missing_rows(|key| known.contains(key));
     assert!(missing.is_empty(), "{missing:?}");

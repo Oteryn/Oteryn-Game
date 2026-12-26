@@ -131,7 +131,24 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
     // The per-entry World documents are counted from their files.
     // Cults of Tibia adds twelve investigation and vortex callbacks.
     let entry_rows = crate::r4_entries::rows("world-callbacks", "callbacks")?.len();
-    assert_eq!(base.len(), 2_783 + entry_rows);
+    // Six Cults callbacks moved from the shared document to the scripted entries.
+    let cults: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../tools/content-schema/quest-authoring/batches/quests4/cults_of_tibia.json"
+    ))
+    .map_err(|error| error.to_string())?;
+    let moved = cults["runtime_exclusions"]
+        .as_array()
+        .ok_or("Cults runtime exclusions")?;
+    assert_eq!(moved.len(), 6);
+    for row in moved {
+        let key = row["key"].as_str().ok_or("excluded callback key")?;
+        assert_eq!(
+            callbacks.iter().filter(|cb| cb.key == key).count(),
+            1,
+            "{key}"
+        );
+    }
+    assert_eq!(base.len(), 2_777 + entry_rows);
     for key in [
         "oteryn:quest-callback/authored-make-believe-pocaro-approach",
         "oteryn:quest-callback/authored-windward-survey-entry",
@@ -178,7 +195,7 @@ fn published_registry_does_not_exhaust_the_resolved_source_bound() -> Result<(),
     // and Bewitched add the shared and bound rows counted above. The four
     // Grave Danger boss levers and the crackler room lever add five, the Scarlett
     // alcove wall one, the Grave Danger ways back thirteen.
-    assert_eq!(callbacks.len(), 3_223 + entry_rows + bound_rows);
+    assert_eq!(callbacks.len(), 3_217 + entry_rows + bound_rows);
     assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
     assert!(bindings.world_callbacks().next().is_some());
     // The authored ring reset replaces its base callback in the composed registry.
