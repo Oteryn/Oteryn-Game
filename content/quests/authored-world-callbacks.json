@@ -10018,6 +10018,1027 @@
       "return_on_failure": false
     },
     {
+      "key": "oteryn:quest-callback/authored-ferumbras-basin/33487-32788",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33487,
+            "y": 32788,
+            "floor": -11
+          },
+          "ordinal": 1,
+          "appearance": 22875
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/spirit-animal",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/basins",
+          "minimum": 0,
+          "maximum": 6,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i5467",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true,
+        "target_replacement": 22876
+      },
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 120000
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/spirit-animal": 0,
+        "oteryn:quest-progress/fa/basins": 0
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/basin/33487-32788",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:82-98",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:172",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3456-3468",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:6-18"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-basin/33487-32788-last",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33487,
+            "y": 32788,
+            "floor": -11
+          },
+          "ordinal": 1,
+          "appearance": 22875
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/spirit-animal",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/basins",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 8
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/monster_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i5467",
+        "count": 1,
+        "reusable": false,
+        "selected_instance": true,
+        "target_replacement": 22876
+      },
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 120000
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/spirit-animal": 0,
+        "oteryn:quest-progress/fa/basins": 0,
+        "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/monster_door": -1
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/basin/33487-32788-last",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:82-98",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:172",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3456-3468",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:6-18"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-basin/33487-32789",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33487,
+            "y": 32789,
+            "floor": -11
+          },
+          "ordinal": 1,
+          "appearance": 22875
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/spirit-animal",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/basins",
+          "minimum": 0,
+          "maximum": 6,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i5467",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true,
+        "target_replacement": 22876
+      },
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 120000
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/spirit-animal": 0,
+        "oteryn:quest-progress/fa/basins": 0
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/basin/33487-32789",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:82-98",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:172",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3456-3468",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:6-18"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-basin/33487-32789-last",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33487,
+            "y": 32789,
+            "floor": -11
+          },
+          "ordinal": 1,
+          "appearance": 22875
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/spirit-animal",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/basins",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 8
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/monster_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i5467",
+        "count": 1,
+        "reusable": false,
+        "selected_instance": true,
+        "target_replacement": 22876
+      },
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 120000
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/spirit-animal": 0,
+        "oteryn:quest-progress/fa/basins": 0,
+        "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/monster_door": -1
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/basin/33487-32789-last",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:82-98",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:172",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3456-3468",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:6-18"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-basin/33487-32792",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33487,
+            "y": 32792,
+            "floor": -11
+          },
+          "ordinal": 1,
+          "appearance": 22875
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/spirit-animal",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/basins",
+          "minimum": 0,
+          "maximum": 6,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i5467",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true,
+        "target_replacement": 22876
+      },
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 120000
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/spirit-animal": 0,
+        "oteryn:quest-progress/fa/basins": 0
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/basin/33487-32792",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:82-98",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:172",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3456-3468",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:6-18"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-basin/33487-32792-last",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33487,
+            "y": 32792,
+            "floor": -11
+          },
+          "ordinal": 1,
+          "appearance": 22875
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/spirit-animal",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/basins",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 8
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/monster_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i5467",
+        "count": 1,
+        "reusable": false,
+        "selected_instance": true,
+        "target_replacement": 22876
+      },
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 120000
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/spirit-animal": 0,
+        "oteryn:quest-progress/fa/basins": 0,
+        "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/monster_door": -1
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/basin/33487-32792-last",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:82-98",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:172",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3456-3468",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:6-18"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-basin/33487-32793",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33487,
+            "y": 32793,
+            "floor": -11
+          },
+          "ordinal": 1,
+          "appearance": 22875
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/spirit-animal",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/basins",
+          "minimum": 0,
+          "maximum": 6,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i5467",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true,
+        "target_replacement": 22876
+      },
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 120000
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/spirit-animal": 0,
+        "oteryn:quest-progress/fa/basins": 0
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/basin/33487-32793",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:82-98",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:172",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3456-3468",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:6-18"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-basin/33487-32793-last",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33487,
+            "y": 32793,
+            "floor": -11
+          },
+          "ordinal": 1,
+          "appearance": 22875
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/spirit-animal",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/basins",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 8
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/monster_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i5467",
+        "count": 1,
+        "reusable": false,
+        "selected_instance": true,
+        "target_replacement": 22876
+      },
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 120000
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/spirit-animal": 0,
+        "oteryn:quest-progress/fa/basins": 0,
+        "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/monster_door": -1
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/basin/33487-32793-last",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:82-98",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:172",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3456-3468",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:6-18"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-basin/33493-32788",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33493,
+            "y": 32788,
+            "floor": -11
+          },
+          "ordinal": 1,
+          "appearance": 22875
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/spirit-animal",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/basins",
+          "minimum": 0,
+          "maximum": 6,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i5467",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true,
+        "target_replacement": 22876
+      },
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 120000
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/spirit-animal": 0,
+        "oteryn:quest-progress/fa/basins": 0
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/basin/33493-32788",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:82-98",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:172",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3456-3468",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:6-18"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-basin/33493-32788-last",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33493,
+            "y": 32788,
+            "floor": -11
+          },
+          "ordinal": 1,
+          "appearance": 22875
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/spirit-animal",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/basins",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 8
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/monster_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i5467",
+        "count": 1,
+        "reusable": false,
+        "selected_instance": true,
+        "target_replacement": 22876
+      },
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 120000
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/spirit-animal": 0,
+        "oteryn:quest-progress/fa/basins": 0,
+        "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/monster_door": -1
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/basin/33493-32788-last",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:82-98",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:172",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3456-3468",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:6-18"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-basin/33493-32789",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33493,
+            "y": 32789,
+            "floor": -11
+          },
+          "ordinal": 1,
+          "appearance": 22875
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/spirit-animal",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/basins",
+          "minimum": 0,
+          "maximum": 6,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i5467",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true,
+        "target_replacement": 22876
+      },
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 120000
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/spirit-animal": 0,
+        "oteryn:quest-progress/fa/basins": 0
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/basin/33493-32789",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:82-98",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:172",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3456-3468",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:6-18"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-basin/33493-32789-last",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33493,
+            "y": 32789,
+            "floor": -11
+          },
+          "ordinal": 1,
+          "appearance": 22875
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/spirit-animal",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/basins",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 8
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/monster_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i5467",
+        "count": 1,
+        "reusable": false,
+        "selected_instance": true,
+        "target_replacement": 22876
+      },
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 120000
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/spirit-animal": 0,
+        "oteryn:quest-progress/fa/basins": 0,
+        "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/monster_door": -1
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/basin/33493-32789-last",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:82-98",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:172",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3456-3468",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:6-18"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-basin/33493-32792",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33493,
+            "y": 32792,
+            "floor": -11
+          },
+          "ordinal": 1,
+          "appearance": 22875
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/spirit-animal",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/basins",
+          "minimum": 0,
+          "maximum": 6,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i5467",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true,
+        "target_replacement": 22876
+      },
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 120000
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/spirit-animal": 0,
+        "oteryn:quest-progress/fa/basins": 0
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/basin/33493-32792",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:82-98",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:172",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3456-3468",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:6-18"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-basin/33493-32792-last",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33493,
+            "y": 32792,
+            "floor": -11
+          },
+          "ordinal": 1,
+          "appearance": 22875
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/spirit-animal",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/basins",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 8
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/monster_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i5467",
+        "count": 1,
+        "reusable": false,
+        "selected_instance": true,
+        "target_replacement": 22876
+      },
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 120000
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/spirit-animal": 0,
+        "oteryn:quest-progress/fa/basins": 0,
+        "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/monster_door": -1
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/basin/33493-32792-last",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:82-98",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:172",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3456-3468",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:6-18"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-basin/33493-32793",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33493,
+            "y": 32793,
+            "floor": -11
+          },
+          "ordinal": 1,
+          "appearance": 22875
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/spirit-animal",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/basins",
+          "minimum": 0,
+          "maximum": 6,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i5467",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true,
+        "target_replacement": 22876
+      },
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 120000
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/spirit-animal": 0,
+        "oteryn:quest-progress/fa/basins": 0
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/basin/33493-32793",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:82-98",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:172",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3456-3468",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:6-18"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-basin/33493-32793-last",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33493,
+            "y": 32793,
+            "floor": -11
+          },
+          "ordinal": 1,
+          "appearance": 22875
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/spirit-animal",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/basins",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 8
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/monster_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i5467",
+        "count": 1,
+        "reusable": false,
+        "selected_instance": true,
+        "target_replacement": 22876
+      },
+      "effects": {
+        "storage_branch": true,
+        "reset_after_ms": 120000
+      },
+      "track_initials": {
+        "oteryn:quest-progress/fa/spirit-animal": 0,
+        "oteryn:quest-progress/fa/basins": 0,
+        "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/monster_door": -1
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/basin/33493-32793-last",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:82-98",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:172",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3456-3468",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute.lua:6-18"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-bone-flute",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33482,
+            "y": 32774,
+            "floor": -11
+          },
+          "ordinal": 2,
+          "appearance": 22253
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/flute-wall",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22254",
+          "count": 1,
+          "contents": []
+        }
+      },
+      "success_message": "You have found a bone flute.",
+      "track_initials": {
+        "oteryn:quest-progress/fa/flute-wall": 0
+      },
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/bone-flute",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_bone_flute_wall.lua:2-15",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3451-3454"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/authored-ferumbras-elements/gem-red",
       "quest": "oteryn:quest.ferumbras_ascension_quest",
       "trigger": "step_in",
