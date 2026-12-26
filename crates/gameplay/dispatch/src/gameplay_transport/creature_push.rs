@@ -15,7 +15,7 @@ use oteryn_protocol_oteryn::creature_push::CreaturePushDisposition;
 use oteryn_protocol_oteryn::creature_push::CreaturePushIntent;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
-pub(super) const PUSH_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::creature_push::PUSH_DELAY;
 
 #[cfg(test)]
 tokio::task_local! {

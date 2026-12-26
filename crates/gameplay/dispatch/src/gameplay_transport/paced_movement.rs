@@ -20,6 +20,9 @@ use special_movement::DoorClose;
 pub(super) use special_movement::door_step_out_destination;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::player_trade::STEP_TRADE_CHECKOUT_BARRIER;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::{
+    MovementWitness, movement_failure, player_bundle_doors, unmoved_step_at_deadline,
+};
 pub(super) mod underwater_drown;
 
 #[cfg(test)]
@@ -32,36 +35,6 @@ tokio::task_local! {
     /// Parks a STEP between its lane-entry drain and its detached preflight.
     pub(in crate::gameplay_transport) static STEP_PREFLIGHT_BARRIER:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum MovementWitness {
-    Follow(ExactActorRef, MovementPositionSnapshot),
-    ForcedPush(ExactActorRef, MovementPositionSnapshot),
-}
-
-impl MovementWitness {
-    pub(super) fn is_current(
-        self,
-        runtime: &ChannelRuntimeV1,
-        states: &ChannelSpellStates,
-        mover: ExactActorRef,
-        now: oteryn_simulation_determinism::SemanticTimeMicros,
-    ) -> bool {
-        let (witness, expected, observer, target) = match self {
-            Self::Follow(target, expected) => (target, expected, mover, target),
-            Self::ForcedPush(pusher, expected) => (pusher, expected, pusher, mover),
-        };
-        !states.is_dead(witness)
-            && (runtime.contains_live_creature(witness)
-                || runtime
-                    .visible_players_and_npcs()
-                    .players
-                    .iter()
-                    .any(|player| player.actor == witness))
-            && runtime.read_actor_position(witness) == Ok(expected)
-            && !states.player_hidden_from(runtime, observer, target, now)
-    }
 }
 
 /// Every holder FIFO ticket one STEP takes, at lane entry and in its detached
@@ -79,37 +52,6 @@ impl StepTickets<'_> {
         for retry in [&mut self.lane, &mut self.preflight].into_iter().flatten() {
             drop(retry.waiter.take());
         }
-    }
-}
-
-pub(super) struct PlayerBundleDoors<'a> {
-    facts: &'a crate::map::facts::BundleFacts,
-    level: Option<u32>,
-}
-
-impl crate::map::floor::CellBlocker for PlayerBundleDoors<'_> {
-    fn blocks(&self, cell: crate::content::LogicalCell) -> bool {
-        self.facts.doors_block_player(cell, self.level.unwrap_or(0))
-    }
-
-    fn admits_door_entry(&self, requirement: crate::map::door::DoorEntryRequirement) -> bool {
-        matches!(requirement, crate::map::door::DoorEntryRequirement::Level(required)
-            if self.level.is_some_and(|level| level >= required))
-    }
-}
-
-pub(super) fn player_bundle_doors<'a>(
-    facts: &'a crate::map::facts::BundleFacts,
-    states: &ChannelSpellStates,
-    runtime: &ChannelRuntimeV1,
-    actor: ExactActorRef,
-    session: GameSessionId,
-) -> PlayerBundleDoors<'a> {
-    PlayerBundleDoors {
-        facts,
-        level: states
-            .get(runtime, actor, session)
-            .map(|state| state.character_facts().level),
     }
 }
 
@@ -644,19 +586,9 @@ impl PendingStepPublication {
 /// The answer of a step whose time ran out. A step that moved nothing met a busy store, not an
 /// obstacle: it is parked like a refused holder, so an autowalk repeats it instead of ending.
 fn step_at_deadline(moved: Option<StepAcknowledgement>) -> (StepOutcome, Option<Duration>) {
-    moved.map_or_else(
-        || {
-            operator_event("event=step_rejected_operation_deadline");
-            super::park_command(super::HolderBusy::deadline());
-            (StepOutcome::rejected(), None)
-        },
-        |acknowledgement| acknowledgement.finish(None),
-    )
-}
-
-/// [`step_at_deadline`] of a step that moved nothing, for the movement owners outside this file.
-pub(super) fn unmoved_step_at_deadline() -> (StepOutcome, Option<Duration>) {
-    step_at_deadline(None)
+    moved.map_or_else(unmoved_step_at_deadline, |acknowledgement| {
+        acknowledgement.finish(None)
+    })
 }
 
 /// Whether a step whose read another owner overtook reads again: at once the first time, and
@@ -2106,48 +2038,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-pub(super) fn movement_failure(
-    error: crate::movement::MovementError,
-) -> (StepOutcome, Option<Duration>) {
-    use crate::movement::MovementError;
-    match error {
-        MovementError::Blocked
-        | MovementError::Cell(crate::content::static_cell_engine::StaticCellEngineError::Absent) => {
-            (
-                StepOutcome {
-                    disposition: StepDisposition::Blocked,
-                    moved_to: None,
-                },
-                None,
-            )
-        }
-        error => {
-            // Only the closed variant name is operator evidence; payloads can
-            // contain actor/cell facts and must never enter this event.
-            operator_event(match error {
-                MovementError::Actor(_) => "event=step_rejected_movement kind=Actor",
-                MovementError::SnapshotMismatch => {
-                    "event=step_rejected_movement kind=SnapshotMismatch"
-                }
-                MovementError::ContextMismatch => {
-                    "event=step_rejected_movement kind=ContextMismatch"
-                }
-                MovementError::ScopeMismatch => "event=step_rejected_movement kind=ScopeMismatch",
-                MovementError::CoordinateOverflow => {
-                    "event=step_rejected_movement kind=CoordinateOverflow"
-                }
-                MovementError::Cell(_) => "event=step_rejected_movement kind=Cell",
-                MovementError::Blocked => "event=step_rejected_movement kind=Blocked",
-                MovementError::CapacityExceeded => {
-                    "event=step_rejected_movement kind=CapacityExceeded"
-                }
-                MovementError::NotQualified => "event=step_rejected_movement kind=NotQualified",
-            });
-            (StepOutcome::rejected(), None)
-        }
-    }
-}
-
 #[cfg(test)]
 #[test]
 fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), &'static str> {
@@ -2157,6 +2047,11 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
     let (body, _) = source
         .split_once("\n#[cfg(test)]\n#[test]\nfn nbroute_step_rejections")
         .ok_or("production body")?;
+    // The step answers that other features share are in the core package.
+    let body = &format!(
+        "{body}{}",
+        include_str!("../../../dispatch-core/src/gameplay_transport/paced_movement.rs")
+    );
     let (owner, _) = include_str!("../../../dispatch-core/src/gameplay_transport/mod.rs")
         .split_once("\npub fn detect_parked_command")
         .ok_or("parked step helper")?;

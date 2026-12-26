@@ -3,7 +3,11 @@
 use crate::foundation::ChannelRuntimeV1;
 use crate::foundation::ExactActorRef;
 use crate::foundation::GameSessionId;
+use crate::foundation::MovementLocalPosition;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
+use crate::map::boot::BundleMap;
+use crate::map::overlay::TilePos;
+use crate::map::view::MapFacts;
 use oteryn_gameplay_domain::domain::condition::ConditionType;
 use oteryn_gameplay_domain::domain::condition::ConditionValues;
 use oteryn_gameplay_domain::domain::condition::ConflictKey;
@@ -141,4 +145,28 @@ impl ChannelSpellStates {
         *state = next;
         true
     }
+}
+
+/// The ground ids Crystal `drowning.lua` registers (5404-5409, 5743, 5764, 8755-8757, 9291).
+pub const UNDERWATER_GROUND_IDS: [u16; 12] = [
+    5404, 5405, 5406, 5407, 5408, 5409, 5743, 5764, 8755, 8756, 8757, 9291,
+];
+
+/// Whether the bundle ground of `position` is one of [`UNDERWATER_GROUND_IDS`].
+pub fn underwater(map: &BundleMap, position: MovementLocalPosition) -> bool {
+    let Some(pos) = (|| {
+        Some(TilePos {
+            x: position.x.try_into().ok()?,
+            y: position.y.try_into().ok()?,
+            floor: i8::try_from(position.floor).ok()?.checked_neg()?,
+        })
+    })() else {
+        return false;
+    };
+    map.overlay
+        .base()
+        .tile(pos.x, pos.y, pos.floor)
+        .and_then(|tile| tile.ground())
+        .and_then(|(ordinal, id)| map.facts.base_entry(pos, ordinal, id))
+        .is_some_and(|entry| UNDERWATER_GROUND_IDS.contains(&entry.appearance_id))
 }
