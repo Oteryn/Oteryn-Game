@@ -1,0 +1,20 @@
+{
+  "cyclops_services": [
+    "uth'lokr",
+    "uth'kean",
+    "za'ralator",
+    "uth'prta",
+    "soul orb",
+    "melt",
+    "gear whell",
+    "amulet"
+  ],
+  "always": [
+    "uth'lokr",
+    "melt",
+    "gear whell",
+    "amulet"
+  ],
+  "reply": "Big Ben still hammering! Come back in {time}!",
+  "short_time": "less than a minute"
+}

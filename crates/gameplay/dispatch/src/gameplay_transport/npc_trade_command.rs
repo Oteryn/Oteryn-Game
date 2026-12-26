@@ -459,7 +459,7 @@ pub(super) async fn trade(
         if !available {
             return Err(Box::new(NpcTradeStep::rejected()));
         }
-        let yasir_position = if offer.npc_key == "oteryn:npc.yasir" {
+        let yasir_position = if offer.npc_key == TRADE_EXCEPTIONS.traveller {
             let source = runtime
                 .visible_players_and_npcs()
                 .npcs
@@ -507,11 +507,12 @@ pub(super) async fn trade(
             yasir_position,
         )
     };
-    // Crystal npc.cpp590-595: source23721 invokes the actual LootPouch sweep.
+    // Crystal npc.cpp590-595: sourceTRADE_EXCEPTIONS.pouch invokes the actual LootPouch sweep.
     // It remains visible/lookable, but may never enter the physical single-item SELL owner.
     if offer.side == NpcTradeSide::Sell
         && hireling.as_ref().is_some_and(|selection| {
-            crate::domain::hireling::catalogue::ROWS[selection.source_row].item_id == 23721
+            crate::domain::hireling::catalogue::ROWS[selection.source_row].item_id
+                == TRADE_EXCEPTIONS.pouch
         })
     {
         return Err(Box::new(NpcTradeStep::rejected()));
@@ -884,7 +885,7 @@ fn offer_full_charges(
     // The reference catalogue counts the Amulet of Loss's single use as a
     // charge. The death owner consumes the whole item, so the native instance
     // has no mutable charge counter for the shop to initialize or match.
-    let death_consumes_item = offer.item_key == "oteryn:item.tibia.i3057"
+    let death_consumes_item = offer.item_key == TRADE_EXCEPTIONS.death_item
         && offer.sub_type == Some(1)
         && offer.count == 1;
     if fluid_container || death_consumes_item {
@@ -903,4 +904,27 @@ mod tests;
 tokio::task_local! {
     pub(super) static TRADE_BACKPACK_CHECKOUT_PROBE:
         std::cell::Cell<Option<std::sync::Arc<super::composed_admission::HolderCheckoutProbe>>>;
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TradeExceptions<'a> {
+    traveller: &'a str,
+    death_item: &'a str,
+    pouch: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static TRADE_EXCEPTIONS: std::sync::LazyLock<TradeExceptions<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/npcs/trade-exceptions.json"
+        ))
+        .expect("invalid trade-exceptions content")
+    });
+
+#[test]
+fn loads_trade_exceptions() {
+    assert!(TRADE_EXCEPTIONS.pouch > 0);
 }

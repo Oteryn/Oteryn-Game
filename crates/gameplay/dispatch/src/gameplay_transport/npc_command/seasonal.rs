@@ -42,7 +42,7 @@ async fn committed_reply(
         session,
         intent,
     ) == Some(context.clone());
-    let mut outcome = NpcConversations::bank_reply(intent, "Merry Christmas!".into());
+    let mut outcome = NpcConversations::bank_reply(intent, SANTA_DIALOGUE.greeting.into());
     outcome.inventory_changed = true;
     if !current && let Some(conversation) = outcome.conversation.as_mut() {
         conversation.open = None;
@@ -55,9 +55,9 @@ async fn committed_reply(
 // "presents" and "present?" qualify, but any alphanumeric prefix blocks it.
 fn present_topic(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
-    lower.contains("present")
+    lower.contains(SANTA_DIALOGUE.topic)
         && !lower
-            .match_indices("present")
+            .match_indices(SANTA_DIALOGUE.topic)
             .any(|(index, _)| index != 0 && lower.as_bytes()[index - 1].is_ascii_alphanumeric())
 }
 
@@ -76,7 +76,7 @@ pub(super) fn prepare(
         intent,
     )?;
     // Crystal data-global/npc/santa_claus.lua:103-105 accepts the present topic.
-    (context.2 == "oteryn:npc.santa_claus" && present_topic(&intent.text)).then_some(context)
+    (context.2 == SANTA_DIALOGUE.npc && present_topic(&intent.text)).then_some(context)
 }
 
 fn draw(
@@ -184,7 +184,7 @@ pub(super) async fn apply(
             return rejected();
         };
         {
-            for id in std::iter::once(&6510).chain(ids) {
+            for id in std::iter::once(&SANTA_DIALOGUE.container).chain(ids) {
                 let key = format!("oteryn:item.tibia.i{id}");
                 let Some(revision) = index.revision(&key) else {
                     return rejected();
@@ -223,11 +223,10 @@ pub(super) async fn apply(
             let Ok(item) = facts(definition) else {
                 return rejected();
             };
-            if matches!(
-                definition.production_key.as_str(),
-                "oteryn:item.tibia.i2992" | "oteryn:item.tibia.i3599"
-            ) {
-                count = 10;
+            if [SANTA_DIALOGUE.first_stack, SANTA_DIALOGUE.second_stack]
+                .contains(&definition.production_key.as_str())
+            {
+                count = SANTA_DIALOGUE.quantity;
             }
             let quantity = if matches!(item.stack, ItemStackClass::Stackable { .. }) {
                 count
@@ -259,7 +258,7 @@ pub(super) async fn apply(
                 production_key: SANTA_PRESENT_CLAIM.into(),
                 revision_ref: "oteryn:santa-present.v1".into(),
             },
-            source_placement: "oteryn:npc.santa_claus".into(),
+            source_placement: SANTA_DIALOGUE.npc.into(),
             item,
             quantity: 1,
             contents,
@@ -354,7 +353,7 @@ pub(super) async fn apply(
                 error,
                 RewardClaimMintError::Refused(RewardClaimRefusal::AlreadyClaimed)
             ) {
-                NpcConversations::bank_reply(&intent, "You can't get other present.".into())
+                NpcConversations::bank_reply(&intent, SANTA_DIALOGUE.refusal.into())
             } else {
                 rejected()
             }
@@ -472,4 +471,32 @@ mod tests {
             assert!(!present_topic(refused), "{refused}");
         }
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SantaDialogue<'a> {
+    greeting: &'a str,
+    topic: &'a str,
+    npc: &'a str,
+    first_stack: &'a str,
+    second_stack: &'a str,
+    refusal: &'a str,
+    quantity: u32,
+    container: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static SANTA_DIALOGUE: std::sync::LazyLock<SantaDialogue<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/npcs/santa-dialogue.json"
+        ))
+        .expect("invalid santa-dialogue content")
+    });
+
+#[test]
+fn loads_santa_dialogue() {
+    assert!(!SANTA_DIALOGUE.topic.is_empty());
 }

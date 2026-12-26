@@ -7,7 +7,6 @@ pub(super) const QUESTLINE: &str =
     "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline";
 pub(super) const DUST: &str =
     "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/storkus_vampiredust";
-const DUST_ITEM: &str = "oteryn:item.tibia.i5905";
 pub(super) const COLLECTION_TOPIC: u16 = 1;
 
 pub(super) fn track(
@@ -43,13 +42,18 @@ pub(super) fn keyword(
     if focus_intercepts(text) {
         return None;
     }
-    ["mission", "vampire lord token", "yes"]
-        .into_iter()
-        .find(|word| {
-            classic_talk::contains(text, word)
-                && (*word != "vampire lord token"
-                    || track(admission, command, QUESTLINE).is_some_and(|value| value >= 11))
-        })
+    [
+        DUST_COLLECTION.mission,
+        DUST_COLLECTION.token,
+        DUST_COLLECTION.confirm,
+    ]
+    .into_iter()
+    .find(|word| {
+        classic_talk::contains(text, word)
+            && (*word != DUST_COLLECTION.token
+                || track(admission, command, QUESTLINE)
+                    .is_some_and(|value| value >= DUST_COLLECTION.stage))
+    })
 }
 
 // Crystal's FocusModule handles these before CALLBACK_MESSAGE_DEFAULT.
@@ -81,7 +85,7 @@ pub(super) fn collection_prompt(
 ) -> Vec<String> {
     let count = facts
         .quantities
-        .get(DUST_ITEM)
+        .get(DUST_COLLECTION.dust_item)
         .copied()
         .unwrap_or(0)
         .to_string();
@@ -89,4 +93,29 @@ pub(super) fn collection_prompt(
         .iter()
         .map(|line| line.replace("{carried_dust}", &count))
         .collect()
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DustCollection<'a> {
+    dust_item: &'a str,
+    mission: &'a str,
+    token: &'a str,
+    confirm: &'a str,
+    stage: i64,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static DUST_COLLECTION: std::sync::LazyLock<DustCollection<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../../content/npcs/storkus-collection.json"
+        ))
+        .expect("invalid storkus-collection content")
+    });
+
+#[test]
+fn loads_dust_collection() {
+    assert!(!DUST_COLLECTION.token.is_empty());
 }

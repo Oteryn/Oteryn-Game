@@ -1,0 +1,10 @@
+{
+  "greeting": "Merry Christmas!",
+  "topic": "present",
+  "npc": "oteryn:npc.santa_claus",
+  "first_stack": "oteryn:item.tibia.i2992",
+  "second_stack": "oteryn:item.tibia.i3599",
+  "refusal": "You can't get other present.",
+  "quantity": 10,
+  "container": 6510
+}

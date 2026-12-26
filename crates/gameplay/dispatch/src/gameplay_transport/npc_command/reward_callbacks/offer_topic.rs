@@ -5,7 +5,8 @@ use super::{Offer, quest_dialogue::Context};
 impl Offer {
     pub(in crate::gameplay_transport::npc_command) fn cyclops_service_message(text: &str) -> bool {
         let lower = text.to_ascii_lowercase();
-        CYCLOPS_SERVICES
+        SMITH_SERVICES
+            .cyclops_services
             .iter()
             .any(|word| super::crystal_keyword(&lower, word))
     }
@@ -17,24 +18,13 @@ impl Offer {
 
 pub(super) const CYCLOPS: &str = "oteryn:npc.a_sweaty_cyclops";
 
-const CYCLOPS_SERVICES: [&str; 8] = [
-    "uth'lokr",
-    "uth'kean",
-    "za'ralator",
-    "uth'prta",
-    "soul orb",
-    "melt",
-    "gear whell",
-    "amulet",
-];
-
 /// Crystal checks the unlocked smithing branches before the amulet service.
 pub(super) fn keyword(text: &str, unlocked: bool) -> &str {
-    CYCLOPS_SERVICES
+    SMITH_SERVICES
+        .cyclops_services
         .into_iter()
         .find(|word| {
-            (unlocked || matches!(*word, "uth'lokr" | "melt" | "gear whell" | "amulet"))
-                && super::crystal_keyword(text, word)
+            (unlocked || SMITH_SERVICES.always.contains(word)) && super::crystal_keyword(text, word)
         })
         .unwrap_or(text)
 }
@@ -51,11 +41,11 @@ pub(super) fn waiting_reply(remaining: i64) -> String {
         }
     }
     let time = if parts.is_empty() {
-        "less than a minute".into()
+        SMITH_SERVICES.short_time.into()
     } else {
         parts.join(" and ")
     };
-    format!("Big Ben still hammering! Come back in {time}!")
+    SMITH_SERVICES.reply.replace("{time}", &time)
 }
 
 /// An admitted service entering at topic zero supersedes the previous quote.
@@ -83,4 +73,33 @@ pub(super) fn retire_cyclops_offer(
         }
     }
     Some(())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SmithServices<'a> {
+    cyclops_services: [&'a str; 8],
+    always: [&'a str; 4],
+    reply: &'a str,
+    short_time: &'a str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static SMITH_SERVICES: std::sync::LazyLock<SmithServices<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../../content/npcs/cyclops-services.json"
+        ))
+        .expect("invalid cyclops-services content")
+    });
+
+#[test]
+fn loads_smith_services() {
+    assert!(
+        SMITH_SERVICES
+            .always
+            .iter()
+            .all(|word| SMITH_SERVICES.cyclops_services.contains(word))
+    );
 }
