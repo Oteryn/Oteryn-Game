@@ -358,7 +358,15 @@ fn publish_timer(
                     };
                     let selected = plan
                         .select(
-                            |at| map.source_placement_cell(runtime, native, ASPECT, at, None),
+                            |at| {
+                                map.source_placement_cell(
+                                    runtime,
+                                    native,
+                                    SOUL_ROOMS.aspect,
+                                    at,
+                                    None,
+                                )
+                            },
                             |_, _| None,
                         )
                         .map_err(|_| ())?;
@@ -371,10 +379,10 @@ fn publish_timer(
                     if let Some(at) = selected
                         && let Ok(actor) = runtime.spawn_soul_war_child_from_source(
                             &owner.source,
-                            ASPECT,
+                            SOUL_ROOMS.aspect,
                             at,
                             |r, p| {
-                                map.source_placement_cell(r, native, ASPECT, p, None)
+                                map.source_placement_cell(r, native, SOUL_ROOMS.aspect, p, None)
                                     .map(|cell| cell.query_add)
                             },
                         )

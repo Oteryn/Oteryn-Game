@@ -8,7 +8,6 @@ use std::sync::Arc;
 pub(in crate::gameplay_transport) mod phases;
 pub(in crate::gameplay_transport) mod sanity;
 pub(in crate::gameplay_transport) mod splinter;
-pub(super) const ASPECT: &str = "oteryn:creature.aspect_of_power";
 pub(super) static FORMS: std::sync::LazyLock<[&str; 3]> =
     std::sync::LazyLock::new(|| MEGA_RULES.forms);
 #[derive(Debug)]
@@ -119,7 +118,7 @@ impl MegalomaniaCallbacks {
         runtime
             .spawn_soul_war_child(
                 boss,
-                ASPECT,
+                SOUL_ROOMS.aspect,
                 MovementLocalPosition {
                     x: MEGA_RULES.aspect_spawn.0,
                     y: MEGA_RULES.aspect_spawn.1,

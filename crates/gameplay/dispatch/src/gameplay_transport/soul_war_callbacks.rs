@@ -389,8 +389,8 @@ pub(super) fn initial_helper_key(
         Role::GoshnarsHatred => {
             Some(oteryn_gameplay_encounters::bosses::goshnars_hatred::BurningForm::Ashes.key())
         }
-        Role::GoshnarsCruelty => Some(cruelty::EYE),
-        Role::GoshnarsMegalomania => Some(megalomania::ASPECT),
+        Role::GoshnarsCruelty => Some(SOUL_ROOMS.eye),
+        Role::GoshnarsMegalomania => Some(SOUL_ROOMS.aspect),
         _ => None,
     }
 }
@@ -808,6 +808,8 @@ mod tests {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SoulRooms<'a> {
+    eye: &'a str,
+    aspect: &'a str,
     minimum_damage: u32,
     damage_span: std::num::NonZeroU32,
     widths: [i32; 13],

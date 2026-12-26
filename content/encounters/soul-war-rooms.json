@@ -129,5 +129,7 @@
   ],
   "telegraph_effect": 13,
   "cross_y": 7,
-  "cross_x": 8
+  "cross_x": 8,
+  "eye": "oteryn:creature.a_greedy_eye",
+  "aspect": "oteryn:creature.aspect_of_power"
 }

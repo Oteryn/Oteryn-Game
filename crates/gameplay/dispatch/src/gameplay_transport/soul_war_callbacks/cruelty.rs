@@ -3,7 +3,6 @@
 use super::*;
 pub(in crate::gameplay_transport) mod maw;
 const BOSS: &str = "oteryn:creature.goshnar_s_cruelty";
-pub(super) const EYE: &str = "oteryn:creature.a_greedy_eye";
 #[derive(Debug)]
 pub(super) struct CrueltyCallbacks {
     boss: ExactActorRef,
@@ -45,11 +44,11 @@ impl CrueltyCallbacks {
             floor: CRUELTY_RULES.eye_spawn.2,
         };
         let eye = runtime
-            .spawn_soul_war_child(boss, EYE, at, |_, at| {
+            .spawn_soul_war_child(boss, SOUL_ROOMS.eye, at, |_, at| {
                 super::super::soul_war_scene::current_ground(room, at).map(|_| true)
             })
             .map_err(|_| ())?;
-        if source_actor(runtime, native, eye).as_deref() != Some(EYE) {
+        if source_actor(runtime, native, eye).as_deref() != Some(SOUL_ROOMS.eye) {
             return Err(());
         }
         Ok(Self {
@@ -95,7 +94,7 @@ pub(super) async fn drive(
             // of that type. This literal lever child is the oldest admitted
             // Eye in this private source room.
             if runtime.contains_live_creature(owner.eye)
-                && source_actor(runtime, native, owner.eye).as_deref() == Some(EYE)
+                && source_actor(runtime, native, owner.eye).as_deref() == Some(SOUL_ROOMS.eye)
             {
                 runtime.remove_encounter_actor(owner.eye).map_err(|_| ())?;
             }
