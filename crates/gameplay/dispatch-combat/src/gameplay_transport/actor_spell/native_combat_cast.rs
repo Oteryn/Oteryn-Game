@@ -7,6 +7,7 @@
 //! S answers from reads made before it. A read it misses is noted, the guards are released,
 //! the read is made and S starts again, at most [`SPAN_REREADS`] times.
 
+use crate::gameplay_transport::host::{CombatHost, CombatOwner};
 use oteryn_gameplay_spell_rules::dispatch_plans::ordinary_combat::may_heal_player;
 pub mod cast_reads;
 pub mod delayed_strikes;
@@ -1330,5 +1331,405 @@ impl SpanCast<'_> {
                 Some((presence, *lease.character_id().as_bytes()))
             })
             .collect()
+    }
+}
+
+impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
+    pub async fn queued_spell_lane_permit(&self) -> Option<SpellLanePermit> {
+        self.queued_spell_lane().await.ok()
+    }
+
+    pub async fn queued_spell_lane(&self) -> Result<SpellLanePermit, DurabilityError> {
+        self.wait_for_spell_lane(false).await
+    }
+
+    pub async fn wait_for_spell_lane(
+        &self,
+        bounded: bool,
+    ) -> Result<SpellLanePermit, DurabilityError> {
+        use crate::durability::CheckoutOutcome;
+        use oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget;
+        use oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmissionRefusal;
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        loop {
+            // A first-run command has no holder deadline, so without the budget's deadline it
+            // waits for a lane that another writer holds until that writer releases it. A
+            // cancelled wait leaves the lane as it was.
+            let attempt: std::pin::Pin<Box<dyn std::future::Future<Output = _> + Send + '_>> =
+                if bounded {
+                    Box::pin(crate::durability::with_holder_deadline(
+                        budget.deadline,
+                        self.host.try_spell_lane_permit(),
+                    ))
+                } else {
+                    self.host.try_spell_lane_permit()
+                };
+            let (attempt, flagged) =
+                oteryn_gameplay_dispatch_core::gameplay_transport::observe_parking(attempt).await;
+            let error = match attempt.checkout_outcome() {
+                // A holder refusal that a later attempt recovered from must not park, and so
+                // repeat, the command which now runs under this permit.
+                CheckoutOutcome::Acquired(permit) => return Ok(permit),
+                CheckoutOutcome::Busy(_)
+                    if budget
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await =>
+                {
+                    continue;
+                }
+                CheckoutOutcome::Busy(busy) => {
+                    crate::durability::note_refused_lane_wait();
+                    DurabilityError::HolderBusy(busy)
+                }
+                CheckoutOutcome::Failed(error) => error,
+            };
+            if let Some(busy) = flagged {
+                oteryn_gameplay_dispatch_core::gameplay_transport::flag_busy(busy);
+            }
+            return Err(error);
+        }
+    }
+}
+
+impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
+    /// Retry the retained original before durable control loss removes its current
+    /// source authority. Pending keeps the actor and original command outstanding. The lane
+    /// comes first, so an attempt parked in `unresolved` is resolved before the marker is read.
+    pub async fn reconcile_pending_native_for_control_loss<
+        A: crate::gameplay_transport::spell_access_facts::CurrentSpellAccessOwner + Sync,
+    >(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        access: &A,
+    ) -> Option<NativeCastDispatch> {
+        let Some(mut permit) = self.host.optional_spell_lane_permit().await else {
+            return self
+                .states
+                .spell_states
+                .lock()
+                .await
+                .has_pending_native(actor, session)
+                .then_some(NativeCastDispatch::Pending);
+        };
+        let original = {
+            let states = self.states.spell_states.lock().await;
+            states
+                .pending_native
+                .iter()
+                .find(|p| p.is_for(actor, session))
+                .map(|p| (p.command.command_id().get(), p.intent.clone()))
+        };
+        let (command, (intent, rune, parameter, legacy)) = original?;
+        let result = self
+            .host
+            .cast_native_combat_inner(
+                actor,
+                session,
+                command,
+                &intent,
+                rune,
+                legacy,
+                parameter,
+                &mut None,
+                access,
+                true,
+                Some(&mut permit),
+            )
+            .await;
+        if self
+            .states
+            .spell_states
+            .lock()
+            .await
+            .has_pending_native(actor, session)
+        {
+            Some(NativeCastDispatch::Pending)
+        } else {
+            Some(result)
+        }
+    }
+
+    /// A missing registered source owner is passed explicitly by the caller and
+    /// remains unknown. No default Premium, learned spell or Wheel grant is added.
+    pub async fn cast_native_combat<
+        A: crate::gameplay_transport::spell_access_facts::CurrentSpellAccessOwner + Sync,
+    >(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command_id: u64,
+        intent: &SpellCastIntent,
+        access: &A,
+    ) -> NativeCastDispatch {
+        self.host
+            .cast_native_combat_inner(
+                actor, session, command_id, intent, None, None, None, &mut None, access, false,
+                None,
+            )
+            .await
+    }
+
+    /// The live session and Character fence of a cast, read before the cast takes the lane.
+    pub async fn read_cast_fence(
+        &self,
+        session: GameSessionId,
+    ) -> Result<
+        Option<crate::durability::character_progression::CurrentCharacterGameplayFence>,
+        CharacterAuthorityError,
+    > {
+        use crate::durability::character_progression::CurrentCharacterGameplayFence;
+        use crate::durability::fresh_admission::FreshAdmissionStore;
+        let (current, _) = FreshAdmissionStore::from_root(self.root.clone())
+            .current_session_at(session)
+            .await?;
+        if current.session_state() != crate::foundation::GameSessionState::Active {
+            return Ok(None);
+        }
+        let Ok(character) =
+            crate::domain::CharacterId::from_bytes(*current.commit().character_id().as_bytes())
+        else {
+            return Ok(None);
+        };
+        let record = self
+            .root
+            .read_current_character(self.character, character)
+            .await?;
+        Ok(Some(CurrentCharacterGameplayFence {
+            character_id: character,
+            game_session_id: session,
+            connection_generation: current.current_connection_generation(),
+            character_lease_generation: current.current_character_lease().generation(),
+            runtime_scope: current.current_runtime_scope(),
+            scope_ownership_generation: current.current_scope_generation(),
+            expected_character_revision: record.revision,
+        }))
+    }
+
+    /// [`Self::read_cast_fence`], repeated on a busy holder within one command window if the
+    /// caller `waits`.
+    pub async fn read_cast_fence_in_turn(
+        &self,
+        session: GameSessionId,
+        waits: bool,
+    ) -> Result<
+        Option<crate::durability::character_progression::CurrentCharacterGameplayFence>,
+        CharacterAuthorityError,
+    > {
+        use oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget;
+        use oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmissionRefusal;
+        let budget = waits.then(|| AdmissionRetryBudget::for_command(self.root));
+        loop {
+            let read = self.read_cast_fence(session).await;
+            let busy = matches!(&read, Err(CharacterAuthorityError::Unavailable(error))
+                if error.is_holder_unavailable());
+            let repeats = match &budget {
+                Some(budget) if busy => {
+                    budget
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
+                }
+                _ => false,
+            };
+            if !repeats {
+                return read;
+            }
+        }
+    }
+
+    /// Answers a cast which could not reach its owner write. Contention refuses a fresh
+    /// foreground cast or rune. A refused rune also flags the busy holder, so its command
+    /// repeats within its window. Any other error, and every retained original, keeps its command.
+    pub async fn settle_unreached_cast(
+        &self,
+        caller: CastCaller,
+        exit: &'static str,
+        error: &CharacterAuthorityError,
+        actor: ExactActorRef,
+        command: CommandRef,
+        native: &NativeGameplayState,
+    ) -> NativeCastDispatch {
+        if caller != CastCaller::Reconcile && is_cast_contention(error) {
+            let settled = self
+                .refuse_unstarted_native_cast(exit, actor, command, native)
+                .await;
+            if caller == CastCaller::Rune
+                && matches!(settled, NativeCastDispatch::Outcome(_))
+                && let CharacterAuthorityError::Unavailable(error) = error
+            {
+                oteryn_gameplay_dispatch_core::gameplay_transport::flag_checkout_ref(error);
+            }
+            return settled;
+        }
+        caller.keep_pending(exit, authority_error_token(error))
+    }
+
+    /// [`Self::settle_unreached_cast`] for a rune step before the cast itself.
+    pub async fn settle_unreached_rune(
+        &self,
+        exit: &'static str,
+        error: &CharacterAuthorityError,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command_id: u64,
+    ) -> NativeCastDispatch {
+        let (Some(native), Ok(command)) = (
+            self.active_generation
+                .and_then(|active| active.native_gameplay()),
+            crate::foundation::CommandId::new(command_id),
+        ) else {
+            return CastCaller::Rune.keep_pending(exit, authority_error_token(error));
+        };
+        let command = CommandRef::new(session, command);
+        self.settle_unreached_cast(CastCaller::Rune, exit, error, actor, command, native)
+            .await
+    }
+
+    /// A failed read can refuse a fresh cast, but an original cast may
+    /// already have a retained attempt or a committed result to replay.
+    pub async fn refuse_unstarted_native_cast(
+        &self,
+        exit: &'static str,
+        actor: ExactActorRef,
+        command: CommandRef,
+        native: &NativeGameplayState,
+    ) -> NativeCastDispatch {
+        let session = command.game_session_id();
+        let runtime = self.runtime.lock().await;
+        let states = self.states.spell_states.lock().await;
+        if runtime.owner_fence().is_ok()
+            && runtime.content_pin().server_artifact_digest() == native.source_digest()
+            && !states.has_pending_spell_commit(actor, session)
+            && let Ok(lease) = runtime.bound_attacker_lease(actor, session)
+            && matches!(
+                runtime.retained_spell_batch(
+                    actor,
+                    lease.character_id(),
+                    lease.generation(),
+                    command
+                ),
+                Ok(None)
+            )
+        {
+            oteryn_gameplay_dispatch_core::gameplay_transport::operator_event(&format!(
+                "event=spell_cast_refused_unstarted exit={exit}"
+            ));
+            NativeCastDispatch::Outcome(oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::SpellCastOutcome::rejected())
+        } else {
+            CastCaller::Foreground.keep_pending(exit, "original_unsettled")
+        }
+    }
+
+    /// Gated legacy USE port: the current Item owner resolves the revision for a fresh
+    /// direct source; a retained attempt keeps its original instance and revision.
+    pub async fn cast_rune_item<
+        A: crate::gameplay_transport::spell_access_facts::CurrentSpellAccessOwner + Sync,
+    >(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command_id: u64,
+        rune: &ItemSpellCastIntent,
+        legacy: LegacyRuneUse,
+        access: &A,
+    ) -> NativeCastDispatch {
+        if self
+            .spells
+            .indexed(rune.intent.spell)
+            .is_some_and(crate::gameplay_transport::actor_spell::native_combat_cast::native_companion_item_cast::applicable)
+        {
+            return self
+                .host.cast_native_combat_inner(
+                    actor,
+                    session,
+                    command_id,
+                    &rune.intent,
+                    Some(*rune),
+                    Some(legacy),
+                    None,
+                    &mut None,
+                    access,
+                    false,
+                    None,
+                )
+                .await;
+        }
+        let mut permit = match self.host.spell_lane_permit().await {
+            Ok(permit) => permit,
+            Err(error) => {
+                return self
+                    .settle_unreached_rune("rune_lane", &error.into(), actor, session, command_id)
+                    .await;
+            }
+        };
+        let mut rune = *rune;
+        if rune.expected_state_revision == 0 {
+            rune.expected_state_revision = match self
+                .host
+                .current_legacy_rune_revision(&permit, actor, session, command_id, &rune, &legacy)
+                .await
+            {
+                Ok(revision) => revision,
+                Err(outcome) => {
+                    if matches!(&outcome, NativeCastDispatch::Outcome(cast)
+                        if cast.disposition == SpellCastDisposition::Rejected)
+                    {
+                        oteryn_gameplay_dispatch_core::gameplay_transport::command_refused(
+                            command_id,
+                            "rune_revision_unread",
+                        );
+                    }
+                    return outcome;
+                }
+            };
+        }
+        self.host
+            .cast_native_combat_inner(
+                actor,
+                session,
+                command_id,
+                &rune.intent,
+                Some(rune),
+                Some(legacy),
+                None,
+                &mut None,
+                access,
+                false,
+                Some(&mut permit),
+            )
+            .await
+    }
+
+    pub async fn cast_named_player_parameters<
+        A: crate::gameplay_transport::spell_access_facts::CurrentSpellAccessOwner + Sync,
+    >(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command_id: u64,
+        parameter: &ParameterSpellCastIntent,
+        access: &A,
+    ) -> crate::gameplay_transport::actor_spell::parameter_cast::ParameterCastDispatch {
+        let mut output = None;
+        let cast = self
+            .host
+            .cast_native_combat_inner(
+                actor,
+                session,
+                command_id,
+                &parameter.intent,
+                None,
+                None,
+                Some(parameter.clone()),
+                &mut output,
+                access,
+                false,
+                None,
+            )
+            .await;
+        crate::gameplay_transport::actor_spell::parameter_cast::ParameterCastDispatch {
+            cast,
+            result: output,
+        }
     }
 }

@@ -3,13 +3,8 @@ use std::sync::Arc;
 
 use super::ComposedFreshAdmission;
 use crate::content::bosses::activity_template::herald::{HeraldFireFieldAttack, HeraldRedFloors};
-use crate::durability::{
-    creature_source_items::{HeraldFieldClear, HeraldFieldRefresh},
-    spell_owner_commit::SpellLanePermit,
-};
-
-use oteryn_gameplay_dispatch_combat::gameplay_transport::herald_fire_fields::red_floors;
-use oteryn_gameplay_dispatch_core::gameplay_transport::herald_fire_fields::HeraldFloorReset;
+use crate::durability::creature_source_items::HeraldFieldRefresh;
+use crate::durability::spell_owner_commit::SpellLanePermit;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn herald_activity_room(
@@ -169,68 +164,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: crate::foundation::GameSessionId,
         step: crate::foundation::MovementPositionSnapshot,
     ) -> bool {
-        use crate::map::{facts::MovementSpeech, view::MapFacts};
-        let at = step.position();
-        let Some(pos) = crate::content::bundle_spell_tiles::tile_pos(crate::content::LogicalCell {
-            x: at.x,
-            y: at.y,
-            z: i32::from(at.floor),
-        }) else {
-            return false;
-        };
-        let Some(index) = HeraldRedFloors::PLATES
-            .iter()
-            .position(|cell| pos.floor == -15 && *cell == (pos.x, pos.y))
-        else {
-            return false;
-        };
-        let Some(map) = self.bundle_map() else {
-            return false;
-        };
-        let Some(plates) = red_floors(map) else {
-            return false;
-        };
-        let (key, mut floor) = plates[index];
-        if floor.appearance_id != HeraldRedFloors::UNSTEPPED {
-            return false;
-        }
-        let Ok(clear) =
-            HeraldFieldClear::from_committed_step(runtime, source, actor, session, step)
-        else {
-            return false;
-        };
-        floor.appearance_id = HeraldRedFloors::STEPPED;
-        if !map.facts.apply_quest_callback(
-            key,
-            map.facts.object_revision(key),
-            floor,
-            &[],
-            &[],
-            false,
-            None,
-        ) {
-            return false;
-        }
-        map.facts.emit_movement_speech(MovementSpeech {
-            speaker: actor,
-            position: pos,
-            talk_type: 36,
-            text: "Click!".into(),
-            captured_name: self.states.chat.speaker_name(session).and_then(|name| {
-                oteryn_protocol_oteryn::entity_names::EntityDisplayName::new(&name).ok()
-            }),
-        });
-        let mut plates = plates;
-        plates[index].1 = floor;
-        if plates
-            .iter()
-            .all(|(_, facts)| facts.appearance_id == HeraldRedFloors::STEPPED)
-        {
-            states.herald_field_schedule.floor_reset =
-                Some(Arc::new(HeraldFloorReset { clear, plates }));
-            return true;
-        }
-        false
+        self.combat()
+            .stage_herald_red_floor_step(runtime, states, source, actor, session, step)
     }
 
     pub(super) async fn drain_herald_floor_reset(&self, permit: &SpellLanePermit) -> bool {

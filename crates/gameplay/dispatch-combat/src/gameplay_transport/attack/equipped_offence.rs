@@ -3,18 +3,24 @@
 
 use crate::content::QualifiedNativeEntryRoom;
 use crate::foundation::CommandRef;
+use crate::foundation::MovementLocalPosition;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use crate::gameplay_transport::attack::drain;
+use crate::gameplay_transport::attack::hex;
+use crate::gameplay_transport::host::{CombatHost, CombatOwner};
+use oteryn_error_codes::{FieldValue, Level, Line};
 use oteryn_gameplay_combat_rules::resolution::SwingWeapon;
 use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
 use oteryn_gameplay_combat_rules::resolution::equipped_offence::{
     FATAL_ROLL_MAX, leech_amount_for_targets,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
+use oteryn_gameplay_dispatch_core::gameplay_transport::attack::equipped_offence::HitModifiers;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::{
     ActorAttack, swing_draw, target_facts,
 };
 use oteryn_simulation_determinism::{GameplayDecisionRoot, SemanticTimeMicros};
+use sha2::Digest;
 
 /// The attacker's installed offence and the current swing's event bonus.
 pub fn attacker_offence(
@@ -247,4 +253,67 @@ pub fn cleave_targets(
         }
     }
     targets
+}
+
+impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
+    pub fn publish_hit_modifiers(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        (attacker, session): (ExactActorRef, GameSessionId),
+        (target, position): (ExactActorRef, Option<MovementLocalPosition>),
+        occurrence: &str,
+        modifiers: HitModifiers,
+    ) {
+        let HitModifiers {
+            critical,
+            fatal,
+            perfect_shot,
+        } = modifiers;
+        if !critical && !fatal && !perfect_shot {
+            return;
+        }
+
+        let trace_id = hex(&sha2::Sha256::new()
+            .chain_update(occurrence.as_bytes())
+            .chain_update(target.placement_identity())
+            .finalize()[..16]);
+        oteryn_error_codes::emit(
+            "oteryn-game-server",
+            &Line::new(Level::Info, "gameplay_transport", "combat_hit_modifiers")
+                .trace(&trace_id)
+                .field(
+                    "critical",
+                    FieldValue::Token(if critical { "true" } else { "false" }),
+                )
+                .field(
+                    "fatal",
+                    FieldValue::Token(if fatal { "true" } else { "false" }),
+                )
+                .field(
+                    "perfect_shot",
+                    FieldValue::Token(if perfect_shot { "true" } else { "false" }),
+                ),
+        );
+
+        // Crystal game.cpp:8103-8106 and utils_definitions.hpp:141,195.
+        let effect_id = if fatal {
+            230
+        } else if critical {
+            173
+        } else {
+            0
+        };
+        if let Some(position) = position {
+            states
+                .sounds
+                .record_item_effect(runtime, attacker, position, effect_id, false);
+        }
+        // Crystal adds the label to attacker feedback, with no perfect-shot magic effect.
+        if perfect_shot {
+            self.states
+                .chat
+                .push_system_feedback(session, "perfect shot");
+        }
+    }
 }

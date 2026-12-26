@@ -77,8 +77,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
-    /// The lane comes first, so an attempt parked in `unresolved` is resolved before the marker
-    /// is read.
     pub(in crate::gameplay_transport) async fn reconcile_pending_parameters_for_control_loss<
         A: super::super::spell_access_facts::CurrentSpellAccessOwner + Sync,
     >(
@@ -87,45 +85,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         access: &A,
     ) -> Option<ParameterCastDispatch> {
-        let Some(mut permit) = self.optional_spell_lane_permit().await else {
-            return self
-                .states
-                .spell_states
-                .lock()
-                .await
-                .has_pending_parameters(actor, session)
-                .then(|| ParameterCastDispatch::bare(NativeCastDispatch::Pending));
-        };
-        let original = {
-            let states = self.states.spell_states.lock().await;
-            states
-                .pending_parameters
-                .iter()
-                .find(|p| p.is_for(actor, session))
-                .map(|p| (p.command.command_id().get(), p.intent.clone()))
-        };
-        let (command, intent) = original?;
-        let result = self
-            .cast_parameters_inner(
-                actor,
-                session,
-                command,
-                &intent,
-                access,
-                ParameterCastPass::Retained(&mut permit),
-            )
-            .await;
-        if self
-            .states
-            .spell_states
-            .lock()
+        self.combat()
+            .reconcile_pending_parameters_for_control_loss(actor, session, access)
             .await
-            .has_pending_parameters(actor, session)
-        {
-            Some(ParameterCastDispatch::bare(NativeCastDispatch::Pending))
-        } else {
-            Some(result)
-        }
     }
     /// The resolver of a parameter attempt parked in `unresolved` (ARCH-SPELL-LOCK-2 §1.6): the
     /// writer's retained retry path with the original attempt. An attempt the pass does not
@@ -178,12 +140,11 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         intent: &ParameterSpellCastIntent,
         access: &A,
     ) -> ParameterCastDispatch {
-        self.cast_parameters_at(actor, session, command_id, intent, access, None)
+        self.combat()
+            .cast_parameters(actor, session, command_id, intent, access)
             .await
     }
 
-    /// Called by V2, speech and the action bar through the common dispatcher.
-    /// The internal parameter intent never reinterprets the accepted v1 command.
     pub(in crate::gameplay_transport) async fn cast_parameters_at<
         A: super::super::spell_access_facts::CurrentSpellAccessOwner + Sync,
     >(
@@ -195,69 +156,11 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         access: &A,
         fiend_origin: Option<crate::foundation::MovementPositionSnapshot>,
     ) -> ParameterCastDispatch {
-        use super::super::AdmissionRetryBudget;
-        let find_fiend = self
-            .spells
-            .indexed(intent.intent.spell)
-            .is_some_and(is_find_fiend);
-        // The client does not send a refused cast again, so a cast that contention refused
-        // before it started is repeated within one command window. Find Fiend reads more and
-        // keeps the longer recovery window.
-        let retry = if find_fiend {
-            AdmissionRetryBudget::for_root(&session, self.root)
-        } else {
-            AdmissionRetryBudget::for_command(self.root)
-        };
-        // Keep the original caster binding across retries. The existing
-        // retained attempt or receipt takes precedence over a new occurrence.
-        let mut connection = None;
-        #[cfg(test)]
-        let mut retry_barrier = FIND_FIEND_RETRY_BARRIER
-            .try_with(std::sync::Arc::clone)
-            .ok();
-        loop {
-            let mut contended = false;
-            // A holder refusal that a later attempt recovered from must not park, and so
-            // repeat, the finished command.
-            let (dispatch, flagged) =
-                super::super::observe_parking(Box::pin(self.cast_parameters_inner(
-                    actor,
-                    session,
-                    command_id,
-                    intent,
-                    access,
-                    ParameterCastPass::Foreground {
-                        connection: &mut connection,
-                        fiend_origin,
-                        contended: &mut contended,
-                    },
-                )))
-                .await;
-            let repeats =
-                contended || (find_fiend && matches!(dispatch.cast, NativeCastDispatch::Pending));
-            if !repeats {
-                if let Some(busy) = flagged {
-                    super::super::flag_busy(busy);
-                }
-                return dispatch;
-            }
-            #[cfg(test)]
-            if let Some(barrier) = retry_barrier.take() {
-                barrier.0.notify_one();
-                barrier.1.notified().await;
-            }
-            if !retry
-                .retries_unavailable(super::super::connection::AdmissionRefusal::Unavailable)
-                .await
-            {
-                if let Some(busy) = flagged {
-                    super::super::flag_busy(busy);
-                }
-                return dispatch;
-            }
-        }
+        self.combat()
+            .cast_parameters_at(actor, session, command_id, intent, access, fiend_origin)
+            .await
     }
-    async fn cast_parameters_inner<
+    pub(in crate::gameplay_transport) async fn cast_parameters_inner<
         A: super::super::spell_access_facts::CurrentSpellAccessOwner + Sync,
     >(
         &self,

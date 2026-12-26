@@ -11,7 +11,6 @@ use super::{
     charm_combat::{self, AutoAttackTarget},
     equipped_offence,
 };
-use crate::ability::creature_bite::CreatureBiteVitals;
 use crate::ability::exact_actor_resolution::{ExactActorProposal, resolve_exact_actor};
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::task_board::BountyTalismanSnapshot;
@@ -21,17 +20,15 @@ use crate::gameplay_transport::kill_reward::KillSettlementQueue;
 use crate::gameplay_transport::monster_reflection::MonsterReflection;
 use crate::gameplay_transport::node_metrics::{RuntimeUser, wait_runtime};
 use crate::gameplay_transport::task_board::bounty_talisman;
-use crate::spell::combat_execution::actor_atom;
 #[cfg(test)]
 use crate::spell::formula::FormulaInputs;
 use oteryn_gameplay_combat_rules::elite_bounty;
+use oteryn_gameplay_combat_rules::resolution::creature_physically_immune;
 #[cfg(test)]
 use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
 use oteryn_gameplay_combat_rules::resolution::equipped_offence::{
     CRITICAL_ROLL_MAX, CRITICAL_ROLL_MIN,
 };
-use oteryn_gameplay_combat_rules::resolution::{creature_physically_immune, swing_mitigated};
-use oteryn_gameplay_items::equipment_effects::apply_protection;
 use oteryn_gameplay_progression::charm_effects::{
     CharmAttackerFacts, CharmEffectOutcome, CharmHookEvent,
 };
@@ -44,12 +41,15 @@ pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::drain:
 };
 use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::drain::{
     AttackOwners, LandingPvpSwing, PvpLanding, apply_wheel_leech, battle_instinct_for_actor,
-    boost_attack_components, clear_refused_pvp_target, companion_reaches, elite_attack_components,
-    finish_melee_components, finish_pvp_block, finish_pvp_swing, hit_element,
-    native_health_swing_targets, observe_native_attack_health, player_melee_after_defence,
-    publish_hit_sound, pvp_swing_components, ranged_player_damage, record_hit_activity,
-    reported_primary, scale_outgoing, select_swing_result, soul_war_swing_source,
-    swing_candidate_targets, swing_element, train_swing,
+    boost_attack_components, clear_refused_pvp_target, elite_attack_components,
+    finish_melee_components, finish_pvp_block, finish_pvp_swing, native_health_swing_targets,
+    observe_native_attack_health, publish_hit_sound, record_hit_activity, reported_primary,
+    scale_outgoing, select_swing_result, soul_war_swing_source, swing_candidate_targets,
+    swing_element, train_swing,
+};
+#[cfg(test)]
+use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::drain::{
+    player_melee_after_defence, pvp_swing_components,
 };
 #[cfg(test)]
 use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::drain::{
@@ -60,36 +60,17 @@ pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::drain::{PvpEquipment, SwingDamageContext, draw_swing_damage, select_swing};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// One owner pass over every held target: at most one swing per attacker (`DEADLINE_STATE`
-    /// catch-up), never a backlog. Fixtures drive their swings with it.
     #[cfg(test)]
     pub(in crate::gameplay_transport) async fn drain_auto_attacks(&self) {
-        self.drain_auto_attacks_at_time(None, SwingCaller::Every)
-            .await;
+        self.combat().drain_auto_attacks().await;
     }
 
-    /// The combat tick of one connection. The first tick after a due time makes that swing for
-    /// the whole Channel; a tick that finds none due makes no pass. The Bounty state of the own
-    /// session stays as fresh as its tick while its copy is proven.
     pub(in crate::gameplay_transport) async fn tick_auto_attacks(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
     ) {
-        self.drain_auto_attacks_at_time(None, SwingCaller::Tick(session))
-            .await;
-        let attacks = {
-            let attack = self.states.attack.lock().await;
-            attack.index(actor, session).is_some_and(|index| {
-                let entry = &attack.entries[index];
-                entry.state.target().is_some() && entry.weapon.is_some()
-            })
-        };
-        if attacks && self.states.owner_copies.note(session).proven() {
-            self.root
-                .with_periodic_lock_budget(self.swing_talisman(actor, session))
-                .await;
-        }
+        self.combat().tick_auto_attacks(actor, session).await;
     }
 
     #[cfg(test)]
@@ -97,8 +78,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         now: SemanticTimeMicros,
     ) {
-        self.drain_auto_attacks_at_time(Some(now), SwingCaller::Every)
-            .await;
+        self.combat().drain_auto_attacks_at(now).await;
     }
 
     // Preserve the owner order without blocking position readers behind a lower owner.
@@ -128,63 +108,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
-    async fn drain_auto_attacks_at_time(
-        &self,
-        now: Option<SemanticTimeMicros>,
-        caller: SwingCaller,
-    ) {
-        let mut starved = false;
-        Box::pin(self.auto_attack_turn(now, caller, &mut starved)).await;
-        if starved {
-            // The combat tick runs in a player's connection, which answers nothing meanwhile.
-            // The scope's owner waits for the write connection instead of this pass.
-            let swings = Arc::clone(&self.states.attack.lock().await.starved);
-            swings.report(now);
-        }
-    }
-
-    /// Makes the swings that found the write connection busy, now with a place in its queue.
-    /// The combat tick is background work and may take none, so on a busy channel its single
-    /// attempt loses to the waiting owners every time and an arrow never leaves the bow. One
-    /// owner per scope: a pass runs every attacker that is due. Runs until it is dropped.
     pub(in crate::gameplay_transport) async fn run_starved_swings(&self) {
-        let swings = Arc::clone(&self.states.attack.lock().await.starved);
-        loop {
-            let now = swings.reported().await;
-            self.fire_starved_swings(now).await;
-        }
-    }
-
-    /// The wait holds neither the lane nor a guard and is bounded by the command window. Swings
-    /// that are still due after it are reported by the next combat tick.
-    async fn fire_starved_swings(&self, now: Option<SemanticTimeMicros>) {
-        use crate::gameplay_transport::{COMMAND_HOLDER_WINDOW, HOLDER_RETRY_FLOOR};
-        crate::durability::DurabilityRoot::with_holder_owner(Box::pin(async move {
-            let deadline = Instant::now() + COMMAND_HOLDER_WINDOW;
-            let Some(_place) = self.root.holder_waiter_by(deadline) else {
-                return;
-            };
-            loop {
-                let earliest = Instant::now() + HOLDER_RETRY_FLOOR;
-                if !self.root.wait_holder_turn(earliest, deadline).await
-                    || Instant::now() >= deadline
-                {
-                    return;
-                }
-                let mut starved = false;
-                self.auto_attack_turn(now, SwingCaller::Starved, &mut starved)
-                    .await;
-                if !starved {
-                    return;
-                }
-            }
-        }))
-        .await;
+        self.combat().run_starved_swings().await;
     }
 
     /// One pass. `starved` tells that a due swing was not made because the write connection was
     /// busy; that swing kept its clock, its ordinal and its ammunition.
-    async fn auto_attack_turn(
+    pub(in crate::gameplay_transport) async fn auto_attack_turn(
         &self,
         now: Option<SemanticTimeMicros>,
         caller: SwingCaller,
@@ -2646,10 +2576,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         (runtime, states, objects, attack)
     }
 
-    /// PVP-DEFENCE-1 (`Creature::blockHit`, `Player::getDefense`): a PvP swing spends one of the
-    /// target's blocks and meets the defence of what the target's hands hold, then the target's
-    /// worn armor. A block trains the target's shielding (SKILL-TRAIN-1), and the attacker trains
-    /// by what is left: a swing they stop commits nothing and trains as blocked.
     #[allow(clippy::too_many_arguments)]
     fn land_pvp_swing<'a>(
         &self,
@@ -2658,7 +2584,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         attack: &mut ChannelAttackStates,
         room: &QualifiedNativeEntryRoom,
         content: &NativeGameplayState,
-        (root, digest, constants, now): (
+        arg6: (
             &GameplayDecisionRoot,
             &[u8; 32],
             &AttackConstants,
@@ -2671,406 +2597,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             crate::durability::DurabilityError,
         >,
     ) -> PvpLanding<'a> {
-        if let Some((magnitude, health_loss, block)) = hit.committed_impact {
-            // The reconciled receipt no longer carries the landing's Perfect Shot bonus.
-            self.emit_pvp_swing_visuals(runtime, hit, magnitude, health_loss, false);
-            finish_pvp_block(
-                runtime,
-                states,
-                attack,
-                content,
-                (hit.target, block, now),
-                trained,
-            );
-            self.spend_pvp_charge(hit);
-            finish_pvp_swing(states, runtime, content, hit, magnitude, now, trained);
-            return PvpLanding::Done(true);
-        }
-        if !attack.holds_swing(
-            (runtime, states),
-            hit.actor,
-            hit.session,
-            hit.primary,
-            hit.lineage,
-            hit.extension,
-        ) || !self
-            .states
-            .player_trades
-            .allows_combat_write(hit.session, [])
-            || !self
-                .states
-                .player_trades
-                .allows_combat_write(hit.target_session, [])
-            || hit.weapon.content_digest != *digest
-        {
-            return PvpLanding::Done(true);
-        }
-        let reaches = match hit.companion {
-            Some(companion) => companion_reaches(runtime, room, companion, hit),
-            None => {
-                hit.weapon.ranged.is_some()
-                    || target_facts(runtime, room, hit.actor, hit.session, hit.target, now)
-                        .is_ok_and(|facts| facts.same_floor && facts.distance <= 1)
-            }
-        };
-        if !reaches {
-            // No ammunition or mana was paid. Preserve the target for a later swing.
-            return PvpLanding::Done(true);
-        }
-        let Some(target_session) = states
-            .actors
-            .iter()
-            .find(|(actor, _, _)| *actor == hit.target)
-            .map(|(_, session, _)| *session)
-        else {
-            clear_refused_pvp_target(attack, hit);
-            return PvpLanding::Done(true);
-        };
-        if target_session != hit.target_session {
-            return PvpLanding::Done(true);
-        }
-        let modes = attack.expert_modes(hit.actor, hit.session);
-        let target_protection = match legality {
-            Ok(Some(current)) => current,
-            Ok(None) => {
-                clear_refused_pvp_target(attack, hit);
-                return PvpLanding::Done(true);
-            }
-            Err(_) => return PvpLanding::Done(false),
-        };
-        // Crystal combat.cpp:790-803 halves the damage of an attacking player; a summon's stays.
-        let components = if hit.companion.is_some() {
-            Some(hit.components)
-        } else {
-            pvp_swing_components(
-                hit.components,
-                target_protection.black,
-                hit.outgoing_percent,
-            )
-        };
-        let Some(components) = components else {
-            return PvpLanding::Done(true);
-        };
-        let Some(occurrence) =
-            swing_ability_occurrence(hit.actor, hit.lineage, hit.ordinal, digest, hit.revision)
-        else {
-            return PvpLanding::Done(true);
-        };
-        if (components.0 > 0 || components.1 > 0)
-            && states
-                .get(runtime, hit.target, target_session)
-                .is_some_and(|target| {
-                    crate::spell::actor_conditions::ruse_dodges(
-                        runtime,
-                        hit.target,
-                        target,
-                        occurrence.id().as_str().as_bytes(),
-                        0,
-                    )
-                })
-        {
-            self.spend_pvp_charge(hit);
-            finish_pvp_swing(states, runtime, content, hit, 0, now, trained);
-            return PvpLanding::Done(true);
-        }
-        let ranged_damage = hit.weapon.ranged.as_ref().and_then(|ranged| {
-            ranged_player_damage(
-                ranged,
-                hit,
-                components,
-                constants,
-                root,
-                states.target_armor(runtime, hit.target, target_session),
-                states.target_physical_protection(runtime, hit.target, target_session),
-            )
-        });
-        let (physical_raw, secondary_raw, converted_element) = components;
-        // The physical primary meets a block even on a pure elemental swing.
-        let spell = hit.companion.and_then(|companion| companion.spell);
-        let block = if hit.weapon.ranged.is_some() || spell.is_some() {
-            None
-        } else {
-            attack.preview_pvp_block(runtime, states, hit.target, target_session, now)
-        };
-        let defence = block.and_then(|block| block.bounds);
-        let armor = states.target_armor(runtime, hit.target, target_session);
-        let protection = states.target_physical_protection(runtime, hit.target, target_session);
-        let Some(mitigated) = (if hit.weapon.ranged.is_some() {
-            ranged_damage
-                .as_ref()
-                .and_then(|read| read.primary.0.checked_add(read.secondary.0))
-                .map(i64::from)
-        } else {
-            let reduce = |damage, defence, armor| {
-                swing_mitigated(
-                    root,
-                    constants,
-                    hit.actor.placement_identity(),
-                    (
-                        *hit.lineage.game_session_id().as_bytes(),
-                        hit.lineage.command_id().get(),
-                    ),
-                    hit.ordinal,
-                    damage,
-                    defence,
-                    armor,
-                )
-            };
-            // A spell of the attacker's creature meets the armour only where it says so.
-            let physical = spell.is_none_or(|spell| {
-                spell.kind == Some(crate::player_lethal::PlayerHitKind::Physical)
-            });
-            if !physical {
-                Some(physical_raw)
-            } else if spell.is_some_and(|spell| !spell.armor) {
-                player_melee_after_defence(physical_raw, protection, Some)
-            } else {
-                reduce(physical_raw, defence, 0).and_then(|damage| {
-                    player_melee_after_defence(damage, protection, |protected| {
-                        reduce(protected, None, armor)
-                    })
-                })
-            }
-        }) else {
-            return PvpLanding::Done(true);
-        };
-        let Some(perfect_damage) = perfect_shot::damage(
-            runtime,
-            (hit.actor, hit.target),
-            hit.weapon.ranged.as_deref(),
-            hit.extension,
-            |dx, dy| {
-                equipped_offence::attacker_offence(states, runtime, hit.actor, hit.session)
-                    .perfect_damage(dx, dy)
-            },
-        ) else {
-            return PvpLanding::Done(true);
-        };
-        let parts = if hit.weapon.ranged.is_some() {
-            let Some(read) = &ranged_damage else {
-                return PvpLanding::Done(true);
-            };
-            *read
-        } else {
-            let Ok(primary) = u32::try_from(mitigated) else {
-                return PvpLanding::Done(true);
-            };
-            crate::spell::cast::WheelAttackComponents {
-                primary: (
-                    primary,
-                    spell
-                        .and_then(|spell| spell.kind)
-                        .unwrap_or(crate::player_lethal::PlayerHitKind::Physical),
-                ),
-                secondary: (
-                    u32::try_from(secondary_raw).unwrap_or(0),
-                    match converted_element {
-                        crate::content::ProjectV2RangedElement::Fire => {
-                            crate::player_lethal::PlayerHitKind::Fire
-                        }
-                        crate::content::ProjectV2RangedElement::Earth => {
-                            crate::player_lethal::PlayerHitKind::Earth
-                        }
-                        crate::content::ProjectV2RangedElement::Ice => {
-                            crate::player_lethal::PlayerHitKind::Ice
-                        }
-                        crate::content::ProjectV2RangedElement::Energy => {
-                            crate::player_lethal::PlayerHitKind::Energy
-                        }
-                        crate::content::ProjectV2RangedElement::Death => {
-                            crate::player_lethal::PlayerHitKind::Death
-                        }
-                        crate::content::ProjectV2RangedElement::Physical => {
-                            crate::player_lethal::PlayerHitKind::Physical
-                        }
-                    },
-                ),
-            }
-        };
-        let Some(attacker) = states.get(runtime, hit.actor, hit.session) else {
-            return PvpLanding::Done(true);
-        };
-        let Some(target) = states.get(runtime, hit.target, target_session) else {
-            return PvpLanding::Done(true);
-        };
-        let mut spends = std::collections::BTreeSet::new();
-        let charges = target_protection.charges();
-        let mut after_equipment = |magnitude: u32, kind: crate::player_lethal::PlayerHitKind| {
-            use crate::content::ReferenceResistanceKind as Kind;
-            use crate::player_lethal::PlayerHitKind;
-            let magnitude = if let Some(charges) = &charges {
-                charges.mitigate(&mut spends, magnitude, kind)?
-            } else {
-                magnitude
-            };
-            let kind = match kind {
-                PlayerHitKind::Physical => Kind::Physical,
-                PlayerHitKind::Death => Kind::Death,
-                PlayerHitKind::Earth => Kind::Earth,
-                PlayerHitKind::Energy => Kind::Energy,
-                PlayerHitKind::Fire => Kind::Fire,
-                PlayerHitKind::Ice => Kind::Ice,
-                PlayerHitKind::Holy => Kind::Holy,
-                _ => return None,
-            };
-            let sum = if kind != Kind::Physical {
-                target.equipped_element_protection(kind)
-            } else {
-                None
-            };
-            let magnitude = match sum {
-                Some(sum) => apply_protection(i64::from(magnitude), sum)?,
-                None => i64::from(magnitude),
-            };
-            let magnitude = if hit.weapon.ranged.is_none() {
-                super::monk_shrines::taken(
-                    &self.states.quest_sessions,
-                    target_session,
-                    target.character_facts().vocation,
-                    magnitude,
-                )?
-            } else {
-                magnitude
-            };
-            u32::try_from(magnitude).ok()
-        };
-        let source = crate::spell::cast::WheelAttackActor {
-            actor: hit.actor,
-            session: hit.session,
-            state: attacker,
-        };
-        let struck = crate::spell::cast::WheelAttackActor {
-            actor: hit.target,
-            session: target_session,
-            state: target,
-        };
-        let damage = if hit.companion.is_some() {
-            crate::spell::cast::PreparedWheelAttackHit::prepare_companion(
-                runtime,
-                source,
-                struck,
-                parts,
-                now.get(),
-                &mut after_equipment,
-            )
-        } else {
-            crate::spell::cast::PreparedWheelAttackHit::prepare(
-                runtime,
-                source,
-                struck,
-                parts,
-                perfect_damage,
-                now.get(),
-                &mut after_equipment,
-            )
-        };
-        let Some(damage) = damage else {
-            return PvpLanding::Done(true);
-        };
-        let magnitude = i64::from(damage.magnitude());
-        if magnitude == 0 && spends.is_empty() {
-            finish_pvp_block(
-                runtime,
-                states,
-                attack,
-                content,
-                (hit.target, block, now),
-                trained,
-            );
-            self.spend_pvp_charge(hit);
-            finish_pvp_swing(states, runtime, content, hit, magnitude, now, trained);
-            return PvpLanding::Done(true);
-        }
-        let atom = actor_atom(hit.target);
-        let mut conditions = hit
-            .conditions
-            .iter()
-            .filter(|_| magnitude > 0)
-            .enumerate()
-            .map(|(index, definition)| {
-                let tag = [b"summon-condition:".as_slice(), &index.to_be_bytes()].concat();
-                (
-                    definition.clone(),
-                    swing_occurrence(hit.actor, hit.lineage, hit.ordinal, &tag),
-                )
-            })
-            .collect::<Vec<_>>();
-        let poison = hit
-            .weapon
-            .ranged
-            .as_ref()
-            .filter(|_| magnitude > 0)
-            .and_then(|r| r.scripted_arrow())
-            .filter(|arrow| *arrow == ranged::ScriptedArrow::Poison)
-            .and_then(|_| ranged::poison_definition())
-            .map(|definition| {
-                (
-                    definition,
-                    swing_occurrence(hit.actor, hit.lineage, hit.ordinal, b"poison-arrow"),
-                )
-            });
-        conditions.extend(poison);
-        let batch = crate::spell::combat_batch::OwnerCombatBatch {
-            caster: hit.actor,
-            attacker: hit.attacker,
-            current_lease_generation: hit.generation,
-            command: hit.lineage,
-            occurrence: occurrence.into(),
-            binding: b"oteryn:pvp-melee:v1".to_vec(),
-            anchor: None,
-            now_us: Some(now),
-            now_ms: now.get() / 1000,
-            effects: vec![crate::spell::combat_batch::OwnerCombatEffect {
-                target: hit.target,
-                sub_ordinal: 0,
-                change: crate::spell::combat_batch::OwnerCombatChange::Damage {
-                    target_atom: atom,
-                    magnitude,
-                },
-            }],
-            deferred: None,
-        };
-        let perfect_shot = perfect_damage != 0;
-        let Some((staged, write)) = self.stage_pvp_swing(
-            runtime,
-            states,
-            batch,
-            hit.ordinal,
-            modes,
-            super::super::pvp_live::PvpSwingProtection {
-                target: target_protection,
-                leech: hit.leech.as_ref(),
-                spends,
-                block,
-            },
-            damage,
-            conditions,
-            HitModifiers {
-                perfect_shot,
-                ..hit.modifiers
-            },
-        ) else {
-            clear_refused_pvp_target(attack, hit);
-            return PvpLanding::Done(true);
-        };
-        PvpLanding::Swing(Box::new(LandingPvpSwing {
-            staged,
-            write,
-            magnitude,
-            block,
-            perfect_shot,
-        }))
+        self.combat().land_pvp_swing(
+            runtime, states, attack, room, content, arg6, hit, trained, legality,
+        )
     }
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// A committed PvP swing shows the HP it took to the attacker and the struck player,
-    /// and its critical or fatal hit effect to every observer of the target tile.
-    /// The weapon of the player pays for its own hit, not for one of its creature.
     fn spend_pvp_charge(&self, hit: &PvpSwing) {
-        if hit.companion.is_none() && hit.weapon.ranged.is_none() {
-            self.spend_weapon_charge(hit.session);
-        }
+        self.combat().spend_pvp_charge(hit);
     }
 
     fn emit_pvp_swing_visuals(
@@ -3081,34 +2616,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         health_loss: Option<std::num::NonZeroU64>,
         perfect_shot: bool,
     ) {
-        if magnitude <= 0 {
-            return;
-        }
-        let Some(map) = self.bundle_map() else {
-            return;
-        };
-        if let Some(applied) = health_loss
-            && let Ok(stamp) = runtime.issue_owner_work()
-            && let Some(cue) = crate::map::facts::CreatureVisualCue::player_swing_damage(
-                runtime,
-                stamp,
-                hit.actor,
-                hit.target,
-                applied,
-                hit_element(hit),
-                perfect_shot,
-            )
-        {
-            map.facts.emit_creature_visual(runtime, cue);
-        }
-        if let Some(effect) = hit.effect
-            && let Ok(stamp) = runtime.issue_owner_work()
-            && let Some(cue) = crate::map::facts::CreatureVisualCue::player_hit_effect(
-                runtime, stamp, hit.actor, hit.target, effect,
-            )
-        {
-            map.facts.emit_creature_visual(runtime, cue);
-        }
+        self.combat()
+            .emit_pvp_swing_visuals(runtime, hit, magnitude, health_loss, perfect_shot);
     }
 }
 

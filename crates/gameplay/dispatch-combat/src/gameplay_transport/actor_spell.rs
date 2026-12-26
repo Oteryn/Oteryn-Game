@@ -2,6 +2,7 @@
 
 use crate::ability::{AbilityOccurrence, RevisionSet};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use crate::gameplay_transport::host::{CombatHost, CombatOwner};
 use crate::spell::SpellBook;
 use crate::spell::cast::PlayerSpellState;
 use crate::spell::cast::{CastContext, cast};
@@ -199,4 +200,23 @@ pub fn cast_in_channel(
             vitals: None,
         },
     }
+}
+
+/// Whether a fresh cast must stop at the Channel owner's gates: a staff mute, a chat mute or a
+/// condition gate. A cast asks before it starts, and again once it holds the guards after its
+/// reads, because each of the three may begin while the guards are free.
+pub fn fresh_cast_stopped(
+    owner: &CombatOwner<'_, '_, '_, '_, impl CombatHost>,
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    (actor, session): (ExactActorRef, GameSessionId),
+    intent: &SpellCastIntent,
+    staff_mute_end: u64,
+    now: SemanticTimeMicros,
+) -> bool {
+    oteryn_gameplay_dispatch_core::gameplay_transport::staff::staff_mute_end_is_active(
+        staff_mute_end,
+    ) || owner.states.chat.muted_cast(session, now).is_some()
+        || condition_gated_cast(runtime, states, owner.spells, actor, session, intent, now)
+            .is_some()
 }

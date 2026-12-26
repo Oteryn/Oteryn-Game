@@ -8,59 +8,12 @@
 //! its transaction before the shot hits: a throwing weapon, ammunition in the ammunition slot, a
 //! shot during a stored command of the shooter, and every shot while the list is off.
 use super::*;
-use crate::durability::native_world_items::QualifiedItemDefinition;
-use crate::durability::spell_items_abi::{DurableInventoryConsumption, InventoryCustody};
+use crate::durability::spell_items_abi::DurableInventoryConsumption;
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::ranged::from_memory::{
     DecidedShot, ShotReads,
 };
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// The unit that a shot takes out of the worn quiver, while the list can hold it. It passes
-    /// what its writer asks of it, so no save refuses it for its definition.
-    pub(super) fn unit_in_memory(
-        &self,
-        room: &QualifiedNativeEntryRoom,
-        content: &NativeGameplayState,
-        staged: &StagedShot,
-        fence: &CurrentCharacterItemFence,
-    ) -> Option<DurableInventoryConsumption> {
-        self.journal_of(fence)?;
-        let stack = staged.projectile.as_ref()?;
-        let (parent, ordinal) = self
-            .states
-            .owner_copies
-            .quiver_place(fence.game_session_id, stack)?;
-        let policy = content.item_policy(
-            &stack.definition.production_key,
-            &stack.definition.revision_ref,
-        )?;
-        let definition = QualifiedItemDefinition::from_native_policy(policy).ok()?;
-        if !definition.materializable
-            || !definition.inventory_destination
-            || !definition.movable
-            || definition.definition != stack.definition
-            || definition.content_generation_digest != content.source_digest()
-            || stack.quantity > definition.stack_maximum
-            || ordinal == 0
-            || stack.state_revision == 0
-        {
-            return None;
-        }
-        Some(DurableInventoryConsumption {
-            item_instance_id: stack.item_instance_id,
-            definition,
-            state_revision: stack.state_revision,
-            quantity_before: stack.quantity,
-            quantity_after: stack.quantity.checked_sub(1)?,
-            custody: InventoryCustody::Container { parent, ordinal },
-            caster_ground: staged
-                .map
-                .target(room, staged.from.position())
-                .ok()?
-                .placement(Vec::new()),
-        })
-    }
-
     /// Decides a shot without a pass. `None` when the stored rows decide, `Some(None)` when the
     /// shooter does not see its target.
     pub(super) async fn decide_shot_from_memory(

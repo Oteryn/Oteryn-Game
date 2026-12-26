@@ -8,16 +8,13 @@ use super::{
     ChannelSpellStates, SpellCastIntent, SpellCastOutcome, check_committed_owner_batch,
     install_owner_batch,
 };
-use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::character_build::BuildCommitOutcome;
-use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::spell_items_abi::*;
 use crate::durability::spell_owner_commit::{SpellLanePermit, SpellWriterPass};
 use crate::durability::{DurabilityError, spell_item_transaction as items};
 use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId};
-use crate::spell::cast::OwnerCastRefusal;
-use crate::spell::{Execution, SpellDefinition};
+use crate::spell::Execution;
 use oteryn_protocol_oteryn::actor_spell::SpellCastDisposition;
 use sha2::Digest;
 use tokio::sync::MutexGuard;
@@ -27,19 +24,14 @@ mod from_memory;
 use grant_reads::GrantReads;
 use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::world_item_cast::grant_reads;
 
-pub use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::world_item_cast::PreparedWorldItemCast;
+pub use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::world_item_cast::restore_parked_world_items;
 use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::world_item_cast::{
     CommittedConjureCooldown, WORLD_ITEM_NEW_GRANT_REFUSED, current_facts_match, nonce,
     prepare_item_grant,
 };
-pub use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::world_item_cast::{restore_parked_world_items};
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::world_item_cast::{grants_items};
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::world_item_cast::PreparedWorldItemCast;
 
 impl super::super::ComposedFreshAdmission<'_, '_, '_> {
-    /// Background recovery consumes only the privately retained original
-    /// occurrence. It cannot allocate a new grant when no pending source exists.
-    /// The lane comes first, so an attempt parked in `unresolved` is resolved before the marker
-    /// is read.
     pub(in crate::gameplay_transport) async fn reconcile_pending_world_items<
         A: super::super::spell_access_facts::CurrentSpellAccessOwner + Sync,
     >(
@@ -48,33 +40,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         access: &A,
     ) -> NativeCastDispatch {
-        let Some(mut permit) = self.optional_spell_lane_permit().await else {
-            return NativeCastDispatch::Pending;
-        };
-        let original = {
-            let states = self.states.spell_states.lock().await;
-            states
-                .pending_world_items
-                .iter()
-                .find(|p| p.is_for(actor, session))
-                .map(|p| (p.intent, p.command.command_id().get()))
-        };
-        let Some((intent, command)) = original else {
-            return NativeCastDispatch::NotApplicable;
-        };
-        self.cast_world_items_inner(
-            actor,
-            session,
-            command,
-            &intent,
-            access,
-            true,
-            Some(&mut permit),
-        )
-        .await
+        self.combat()
+            .reconcile_pending_world_items(actor, session, access)
+            .await
     }
-    /// Only this Item lane returns NotApplicable. A missing wire Item-instance
-    /// handle remains unavailable; it is never supplied by target position.
     pub(in crate::gameplay_transport) async fn cast_world_items<
         A: super::super::spell_access_facts::CurrentSpellAccessOwner + Sync,
     >(
@@ -85,7 +54,8 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         intent: &SpellCastIntent,
         access: &A,
     ) -> NativeCastDispatch {
-        self.cast_world_items_inner(actor, session, command_id, intent, access, false, None)
+        self.combat()
+            .cast_world_items(actor, session, command_id, intent, access)
             .await
     }
     /// The resolver of a world-item attempt parked in `unresolved` (ARCH-SPELL-LOCK-2 §1.6). It
@@ -134,7 +104,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         clippy::too_many_arguments,
         reason = "the lane is the caller's when it resolves a parked attempt"
     )]
-    async fn cast_world_items_inner<
+    pub(in crate::gameplay_transport) async fn cast_world_items_inner<
         A: super::super::spell_access_facts::CurrentSpellAccessOwner + Sync,
     >(
         &self,

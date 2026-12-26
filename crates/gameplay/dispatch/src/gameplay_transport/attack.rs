@@ -34,7 +34,6 @@ mod monk_shrines;
 mod perfect_shot;
 pub(super) mod player_block;
 pub(in crate::gameplay_transport) mod ranged;
-use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::shared_experience;
 pub(super) mod skill_training;
 mod swing_inputs;
 
@@ -67,7 +66,6 @@ use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{LogicalCell, QualifiedNativeEntryRoom};
 #[cfg(test)]
 use crate::durability::character_equipment::EquippedItem;
-use crate::durability::character_proficiency::ProficiencyDefinitions;
 #[cfg(test)]
 #[allow(unused_imports)]
 use crate::foundation::CommandId;
@@ -103,15 +101,17 @@ pub use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::{
     COMBAT_REFRESH, swing_weapon,
 };
 use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::{
-    creature_mitigated, hex, swing_ability_occurrence, swing_occurrence, swing_plan,
+    creature_mitigated, hex, swing_occurrence, swing_plan,
 };
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ChannelAttackStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::{
-    ActorAttack, WeaponFacts, WeaponSource, swing_draw, target_facts,
+    ActorAttack, swing_draw, target_facts,
 };
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::{
     AttackTargetReason, log_target_reason, sees,
 };
+#[cfg(test)]
+use oteryn_gameplay_dispatch_core::gameplay_transport::attack::{WeaponFacts, WeaponSource};
 #[cfg(test)]
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::{
@@ -186,78 +186,49 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         Some((outcome, duration))
     }
-    /// CHASE-1: the actor-owned pacing deadline of `actor` still ahead of now.
     pub(in crate::gameplay_transport) async fn actor_step_deadline_now(
         &self,
         actor: ExactActorRef,
     ) -> Option<Instant> {
-        self.states
-            .attack
-            .lock()
-            .await
-            .step_deadline(actor, Instant::now())
+        self.combat().actor_step_deadline_now(actor).await
     }
-    /// CHASE-1: claim `actor`'s pacing clock for one step; `Some` when it is still held.
     pub(in crate::gameplay_transport) async fn begin_actor_step_now(
         &self,
         actor: ExactActorRef,
         holder: &Arc<()>,
     ) -> Option<Instant> {
-        self.states
-            .attack
-            .lock()
-            .await
-            .begin_step(actor, holder, Instant::now())
+        self.combat().begin_actor_step_now(actor, holder).await
     }
-    /// CHASE-1: the claimed step ended; `actor`'s pacing clock is now due at `due`, or free.
     pub(in crate::gameplay_transport) async fn record_actor_step_deadline_now(
         &self,
         actor: ExactActorRef,
         holder: &Arc<()>,
         due: Option<Instant>,
     ) {
-        self.states
-            .attack
-            .lock()
-            .await
-            .record_step_deadline(actor, holder, Instant::now(), due);
+        self.combat()
+            .record_actor_step_deadline_now(actor, holder, due)
+            .await;
     }
-    /// CHASE-1: whether `actor`'s chase search waits for a later owner window.
     pub(in crate::gameplay_transport) async fn chase_search_waiting_now(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> bool {
-        self.states
-            .attack
-            .lock()
-            .await
-            .chase_search_waiting(actor, session)
+        self.combat().chase_search_waiting_now(actor, session).await
     }
-    /// CHASE-1: a client step of `actor` wins over its chase.
     pub(in crate::gameplay_transport) async fn chase_yield_to_client(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
     ) {
-        let now = self.owner_now();
-        self.states
-            .attack
-            .lock()
-            .await
-            .chase_yield_to_client(actor, session, now);
+        self.combat().chase_yield_to_client(actor, session).await;
     }
-    /// Read the swing weapon of this connection's `actor` from the equipment owner when its
-    /// held target's swings need one ([`ChannelAttackStates::weapon_read_due`]). A failed read
-    /// stores nothing: the swings go on with the last weapon while its equipment has not moved,
-    /// and wait without one.
     pub(in crate::gameplay_transport) async fn refresh_attack_weapon(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
     ) {
-        self.refresh_attack_weapon_at_time(actor, session, None)
-            .await;
+        self.combat().refresh_attack_weapon(actor, session).await;
     }
 
     #[cfg(test)]
@@ -267,204 +238,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         now: SemanticTimeMicros,
     ) {
-        self.refresh_attack_weapon_at_time(actor, session, Some(now))
+        self.combat()
+            .refresh_attack_weapon_at(actor, session, now)
             .await;
-    }
-
-    async fn refresh_attack_weapon_at_time(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        now: Option<SemanticTimeMicros>,
-    ) {
-        let Some(content) = self
-            .active_generation
-            .and_then(|active| active.native_gameplay())
-        else {
-            return;
-        };
-        let requested_at = now.unwrap_or_else(|| self.owner_now());
-        let (digest, level) = {
-            let runtime = self.runtime.lock().await;
-            let level = self.states.spell_states.try_lock().ok().and_then(|states| {
-                states
-                    .get(&runtime, actor, session)
-                    .map(|state| state.character_facts().level)
-            });
-            (runtime.content_pin().server_artifact_digest(), level)
-        };
-        let copies = &self.states.owner_copies;
-        let due = self.states.attack.lock().await.weapon_read_due(
-            actor,
-            session,
-            &digest,
-            level,
-            requested_at,
-            copies,
-        );
-        let Some(epoch) = due else {
-            return;
-        };
-        let Some(before) = copies.gear(session) else {
-            return;
-        };
-        let inputs = if copies.note(session).proven() {
-            let Some(inputs) = self.swing_inputs(actor, session, true).await else {
-                return;
-            };
-            Some(inputs)
-        } else {
-            None
-        };
-        let equipment = match &inputs {
-            Some(inputs) => Some(inputs.worn.equipment().clone()),
-            None => super::equipment_move::read_current_equipment(self, session).await,
-        };
-        let Some(equipment) = equipment else {
-            return;
-        };
-        let read_at = now.unwrap_or_else(|| self.owner_now());
-        if equipment.content_digest != digest || content.source_digest() != digest {
-            return;
-        }
-        let weights = super::item_ref_admission::NativeItemWeights(content);
-        let quiver_entries = if let Some(inputs) = &inputs {
-            inputs.quiver.as_ref().clone()
-        } else if equipment.items.iter().any(|item| {
-            matches!(item.slot, 6 | 10)
-                && crate::durability::item_loop_move::ItemLoopContent::is_quiver(
-                    &weights,
-                    &item.definition,
-                )
-        }) {
-            let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
-                self.root.clone(),
-            )
-            .current_session_at(session)
-            .await;
-            let Some(fence) = current
-                .ok()
-                .and_then(|current| super::item_fence_of(current.0))
-            else {
-                return;
-            };
-            let Some(entries) = self
-                .root
-                .read_quiver_ammunition(
-                    self.character,
-                    self.holder,
-                    &fence,
-                    equipment.clone(),
-                    &super::item_ref_admission::NativeItemWeights(content),
-                )
-                .await
-                .ok()
-            else {
-                return;
-            };
-            copies.after_shots(session, entries)
-        } else {
-            Vec::new()
-        };
-        if !quiver_entries.is_empty() && level.is_none() {
-            return;
-        }
-        let Some(ranged) = ranged::loadout(
-            content,
-            &equipment,
-            &quiver_entries,
-            level.unwrap_or_default(),
-        ) else {
-            return;
-        };
-        let Some(weapon) = swing_weapon(content, &equipment.items) else {
-            return;
-        };
-        let item_key = self.proficiency_catalogue.as_ref().and_then(|catalogue| {
-            equipment
-                .items
-                .iter()
-                .filter(|item| matches!(item.slot, 5 | 6 | 10))
-                .find_map(|item| {
-                    catalogue
-                        .resolve_weapon(&item.definition.production_key)
-                        .map(|value| value.canonical_item_key)
-                })
-        });
-        if inputs.is_none()
-            && let Some(catalogue) = self.proficiency_catalogue.as_ref()
-            && let Ok((current, _)) =
-                crate::durability::fresh_admission::FreshAdmissionStore::from_root(
-                    self.root.clone(),
-                )
-                .current_session_at(session)
-                .await
-            && let Ok(character) =
-                crate::domain::CharacterId::from_bytes(*current.commit().character_id().as_bytes())
-            && let Ok((tracks, _)) = self
-                .root
-                .read_character_proficiency_with_definitions(
-                    self.character,
-                    character,
-                    None,
-                    std::sync::Arc::clone(catalogue) as std::sync::Arc<dyn ProficiencyDefinitions>,
-                )
-                .await
-            && let Ok(mut sessions) = self.states.proficiencies.lock()
-        {
-            let owner = sessions.entry(session).or_default();
-            for stored in tracks {
-                if let Some(track) = catalogue.live_track(&stored) {
-                    owner.install_track(stored.state.item_key().to_owned(), track);
-                }
-            }
-            if let Some(key) = item_key.as_deref()
-                && owner.track(key).is_none()
-                && let Some(track) = catalogue.empty_track(key)
-            {
-                owner.install_track(key, track);
-            }
-        }
-        // The combined read or its copy installed the stored tracks already.
-        if inputs.as_ref().is_some_and(|inputs| inputs.tracked)
-            && let Some(catalogue) = self.proficiency_catalogue.as_ref()
-            && let Some(key) = item_key.as_deref()
-            && let Ok(mut sessions) = self.states.proficiencies.lock()
-            && let Some(owner) = sessions.get_mut(&session)
-            && owner.track(key).is_none()
-            && let Some(track) = catalogue.empty_track(key)
-        {
-            owner.install_track(key, track);
-        }
-        let gear = match &inputs {
-            // A write since the copies were taken: the next turn reads again.
-            Some(inputs) => match copies.gear_of(inputs.note) {
-                Some(gear) => gear,
-                None => return,
-            },
-            None => before,
-        };
-        self.states.attack.lock().await.store_weapon(
-            actor,
-            session,
-            epoch,
-            WeaponFacts {
-                weapon,
-                item_key,
-                ranged,
-                content_digest: digest,
-            },
-            WeaponSource {
-                gear,
-                inputs: inputs.as_ref().map(|inputs| inputs.note),
-                read_at,
-            },
-        );
-        // The Cyclopedia's combat page follows the worn equipment; its own reads would otherwise
-        // repeat for every swing.
-        if inputs.is_none_or(|inputs| inputs.equipment_read) {
-            let _ = self.refresh_cyclopedia_combat(actor, session, None).await;
-        }
     }
 }
 

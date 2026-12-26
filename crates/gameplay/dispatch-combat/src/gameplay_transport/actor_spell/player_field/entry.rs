@@ -23,7 +23,6 @@ use oteryn_gameplay_combat_rules::pvp::{
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_foundation::foundation::condition::{ConditionTick, TickKind};
-use sha2::Digest;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Source {
@@ -438,9 +437,7 @@ impl PreparedPlayerFieldEntry {
                         &next,
                         tick,
                     );
-                owner
-                    .host
-                    .drop_harmed_copies([source.session, self.session]);
+                owner.drop_harmed_copies([source.session, self.session]);
                 pvp_storage::record_field_pvp_harm_in_transaction(
                     tx, authority, facts, occurrence, binding, damage,
                 )

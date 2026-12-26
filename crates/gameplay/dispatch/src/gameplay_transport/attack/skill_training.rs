@@ -14,13 +14,13 @@ use oteryn_gameplay_combat_rules::resolution::{MeleeSkill, SwingWeapon};
 use oteryn_gameplay_foundation::scheduled_events::current_rates;
 #[cfg(test)]
 use oteryn_gameplay_progression::hit_training::{HitBlock, HitTrainingCounters, SkillFamily};
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::skill_training::{TrainingDue, swing_block, swing_family, train_hit};
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::skill_training::{TrainingDue, train_hit};
+#[cfg(test)]
+pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::skill_training::{swing_block, swing_family};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn save_trained_levels(&self, due: TrainingDue) {
-        if !due.is_empty() {
-            self.states.training_checkpoint_due.notify_one();
-        }
+        self.combat().save_trained_levels(due).await;
     }
 }
 

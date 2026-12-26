@@ -1,16 +1,10 @@
 //! PvP joins the existing exact-actor combat batch and source SQL owners.
+use super::ComposedFreshAdmission;
 use super::actor_spell::native_combat_cast::CastReads;
-use super::equipment_move::equipment_effects_owner::combat_charges::CombatCharges;
-use super::{
-    ComposedFreshAdmission,
-    actor_spell::{
-        ChannelSpellStates, PlayerBatchPreflight, check_committed_owner_batch, install_owner_batch,
-    },
-    attack::HitModifiers,
-    owner_copy::{Part, Whose},
-};
+use super::actor_spell::{ChannelSpellStates, PlayerBatchPreflight};
+use super::owner_copy::{Part, Whose};
 use crate::content::QualifiedNativeEntryRoom;
-use crate::durability::character_equipment::{self, EquipmentAuthority, EquipmentSnapshot};
+use crate::durability::character_equipment;
 use crate::durability::spell_owner_commit::{SpellCommitWindow, SpellLanePermit};
 use crate::durability::{DurabilityError, pvp_live as storage, spell_item_transaction as item_tx};
 use crate::foundation::GameSessionId;
@@ -20,13 +14,12 @@ use crate::world_runtime::LocalObjectRuntime;
 pub use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::PendingPvpHit;
 #[cfg(any(test, feature = "test-support"))]
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::faults;
-use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::park;
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::selected_player;
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::selection_refusal;
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::{
-    HitCopies, PvpPairReads, PvpSwingProtection, PvpSwingTarget, PvpSwingWrite, SpellChargeWrite,
-    SpellHarm, SpellPvp, StagedPvpEquipment, black_skull_is_clear, harm_locks, is_player_hit,
-    open_pvp_window, skull_allows_spell, skull_permits_spell,
+    HitCopies, PvpPairReads, PvpSwingTarget, PvpSwingWrite, SpellChargeWrite, SpellHarm, SpellPvp,
+    StagedPvpEquipment, black_skull_is_clear, harm_locks, open_pvp_window, skull_allows_spell,
+    skull_permits_spell,
 };
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::{
     PreparedPvpTarget, PvpRefusal,
@@ -184,163 +177,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .await
     }
 
-    /// Reads the rows of the worn items that have charges. No equip in memory moves one of these.
-    async fn read_charge_protection(
-        &self,
-        tx: &mut Transaction<'_, Postgres>,
-        session: GameSessionId,
-        digest: [u8; 32],
-    ) -> Result<(EquipmentAuthority, EquipmentSnapshot, CombatCharges), PvpRefusal> {
-        let current =
-            crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.root.clone())
-                .current_session_in_transaction(tx, session)
-                .await
-                .map_err(PvpRefusal::Unavailable)?;
-        let fence = super::item_fence_of(current).ok_or(PvpRefusal::Illegal)?;
-        let (authority, equipment) = character_equipment::read_combat_equipment_in_transaction(
-            tx,
-            self.root,
-            self.character,
-            self.holder,
-            &fence,
-            digest,
-        )
-        .await?;
-        let native = self
-            .active_generation
-            .and_then(|active| active.native_gameplay())
-            .ok_or(PvpRefusal::Illegal)?;
-        let charges = CombatCharges::qualify(&equipment, native).ok_or(PvpRefusal::Illegal)?;
-        Ok((authority, equipment, charges))
-    }
-
-    /// Resolve the current target under the runtime lock, then read its worn rows
-    /// with neither the Channel nor the physical lane held.
     pub(super) async fn stage_pvp_equipment(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
         digest: [u8; 32],
     ) -> Result<Option<StagedPvpEquipment>, DurabilityError> {
-        let read = self
-            .root
-            .observe_movement_equipment(self.character, self.holder, session, digest)
-            .await;
-        let read = match read.map_err(PvpRefusal::from) {
-            Ok(read) => read,
-            Err(PvpRefusal::Illegal) => return Ok(None),
-            Err(PvpRefusal::Unavailable(error)) => return Err(error),
-        };
-        // The hit is decided from what the target wears. Its write compares the rows with that,
-        // so it comes after the save of a new gear.
-        self.states.owes_worn(session);
-        let read = self.states.owner_copies.worn_read(read);
-        let charges = self
-            .active_generation
-            .and_then(|active| active.native_gameplay())
-            .and_then(|native| CombatCharges::qualify(read.equipment(), native));
-        Ok(Some(StagedPvpEquipment {
-            actor,
-            fence: *read.fence(),
-            equipment: read.equipment().clone(),
-            charges,
-        }))
+        self.combat()
+            .stage_pvp_equipment(actor, session, digest)
+            .await
     }
 
-    /// The part of a PvP hit that needs the Channel guards: stages the hit and reserves both
-    /// players. The reservation keeps their staged state until the hit resolves, so
-    /// [`Self::commit_pvp_swing`] writes it with only the physical lane held. `None` is a hit
-    /// that cannot land; it reserves nothing.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn stage_pvp_swing<'a>(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
-        batch: OwnerCombatBatch,
-        ordinal: u16,
-        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
-        protection: PvpSwingProtection<'_, 'a>,
-        damage: crate::spell::cast::PreparedWheelAttackHit,
-        conditions: Vec<(
-            crate::foundation::ConditionDefinition,
-            oteryn_simulation_determinism::DecisionOccurrenceId,
-        )>,
-        modifiers: HitModifiers,
-    ) -> Option<(PendingPvpHit, PvpSwingWrite<'a>)> {
-        let effect = batch.effects.first()?;
-        let (target, effect_ordinal) = (effect.target, effect.sub_ordinal);
-        let target_session = states
-            .actors
-            .iter()
-            .find(|(actor, _, _)| *actor == target)?
-            .1;
-        let lease = runtime.bound_attacker_lease(target, target_session).ok()?;
-        let target_character = *lease.character_id().as_bytes();
-        let mut physical = runtime.stage_pvp_swing_batch(&batch, ordinal).ok()?;
-        if !physical.will_apply() {
-            return None;
-        }
-        let mut player =
-            super::actor_spell::stage_player_batch_with_attack(runtime, states, &batch, &damage)
-                .ok()?;
-        if let Some(leech) = protection.leech {
-            player
-                .stage_pvp_swing_leech(runtime, &physical, leech)
-                .ok()?;
-        }
-        for (definition, occurrence) in &conditions {
-            player.stage_pvp_hit_condition(
-                runtime.content_pin().server_artifact_digest(),
-                target,
-                definition,
-                *occurrence,
-            );
-        }
-        if states.deaths.try_reserve(batch.effects.len()).is_err()
-            || states.pvp_locks.try_reserve(2).is_err()
-            || runtime.reserve_spell_batch(&mut physical).is_err()
-        {
-            return None;
-        }
-        let mut binding = Sha256::new();
-        binding.update(format!("{batch:?}").as_bytes());
-        for item in &protection.spends {
-            binding.update(item);
-        }
-        for (definition, occurrence) in conditions {
-            binding.update(format!("{definition:?}{occurrence:?}").as_bytes());
-        }
-        let binding = binding.finalize().into();
-        let hit = PendingPvpHit {
-            batch,
-            physical,
-            player,
-            target_character,
-            digest: runtime.content_pin().server_artifact_digest(),
-            expired_equipment_of: None,
-            modifiers,
-            impact_position: runtime
-                .read_actor_position(target)
-                .ok()
-                .map(|at| at.position()),
-            block: protection.block,
-            ordinal,
-            binding,
-        };
-        Some((
-            hit,
-            PvpSwingWrite {
-                target: protection.target,
-                spends: protection.spends,
-                modes,
-                player: (target, target_session),
-                effect_ordinal,
-            },
-        ))
-    }
-
-    /// Writes a staged hit with neither the Channel nor its players held. The answer says whether
-    /// the transaction committed; the caller gives it to [`Self::settle_pvp_swing`] under the guards.
     pub(super) fn commit_pvp_swing(
         &self,
         window: &mut SpellCommitWindow<'_, PendingPvpHit>,
@@ -348,177 +195,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         prepared: &PreparedPvpTarget,
         write: PvpSwingWrite<'_>,
     ) -> impl std::future::Future<Output = Result<bool, DurabilityError>> {
-        Box::pin(async move {
-            #[cfg(test)]
-            faults::equipment_read(faults::EquipmentCheckpoint::Commit).await;
-            // A busy holder keeps the target held, so its next due swing can ask again.
-            #[cfg(test)]
-            if faults::take(faults::Point::SwingHolderBusy) {
-                return Err(DurabilityError::RootNotReady);
-            }
-            let pass = (match self
-                .root
-                .checkout_players_pass(&prepared.actors.characters())
-                .await
-                .checkout_outcome()
-            {
-                crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
-                crate::durability::CheckoutOutcome::Busy(busy) => {
-                    crate::gameplay_transport::flag_busy(busy);
-                    Err(crate::durability::DurabilityError::RootNotReady)
-                }
-                crate::durability::CheckoutOutcome::Failed(error) => Err(error),
-            })?;
-            let mut context = (self, window, room, prepared, write);
-            pass.run_with_context(&mut context, move |holder, deadline, ctx| {
-                Box::pin(async move {
-                    let (owner, window, room, prepared, write) = ctx;
-                    let mut tx = owner
-                        .root
-                        .with_periodic_lock_budget(item_tx::begin_field_owner_transaction(
-                            holder, deadline,
-                        ))
-                        .await?;
-                    let hit = window.attempt();
-                    let (digest, ordinal) = (hit.digest, hit.ordinal);
-                    let authority = match item_tx::assert_spell_item_authority_in_transaction(
-                        &mut tx,
-                        window.permit(),
-                        owner.root,
-                        owner.character,
-                        owner.holder,
-                        &write.target.fence,
-                        hit.batch.command,
-                        digest,
-                    )
-                    .await
-                    .map_err(PvpRefusal::from)
-                    {
-                        Ok(authority) => authority,
-                        Err(PvpRefusal::Illegal) => return Ok(false),
-                        Err(PvpRefusal::Unavailable(error)) => return Err(error),
-                    };
-                    storage::lock_swing_guilds(
-                        &mut tx,
-                        authority.character_id_bytes(),
-                        hit.target_character,
-                    )
-                    .await?;
-                    let facts = match prepared
-                        .legal_in_transaction(&mut tx, owner.root, &authority, room, write.modes)
-                        .await
-                    {
-                        Ok(facts) => facts,
-                        Err(PvpRefusal::Illegal) => return Ok(false),
-                        Err(PvpRefusal::Unavailable(error)) => return Err(error),
-                    };
-                    if facts.target_black != write.target.black {
-                        return Err(DurabilityError::RootNotReady);
-                    }
-                    let source = hit.batch.caster;
-                    let source_session = hit.batch.command.game_session_id();
-                    let (target, target_session) = write.player;
-                    if !owner
-                        .states
-                        .player_trades
-                        .allows_combat_write(source_session, [])
-                        || !owner
-                            .states
-                            .player_trades
-                            .allows_combat_write(target_session, write.spends.iter().copied())
-                    {
-                        return Ok(false);
-                    }
-                    let equipment = write.target.equipment;
-                    let equipment_authority = if write.spends.is_empty() {
-                        None
-                    } else {
-                        Some(
-                            character_equipment::assert_combat_equipment_authority(
-                                &mut tx,
-                                owner.root,
-                                owner.character,
-                                owner.holder,
-                                &equipment.fence,
-                                digest,
-                            )
-                            .await
-                            .map_err(
-                                |error| match PvpRefusal::from(error) {
-                                    PvpRefusal::Unavailable(error) => error,
-                                    PvpRefusal::Illegal => DurabilityError::RootNotReady,
-                                },
-                            )?,
-                        )
-                    };
-                    if !facts.matches_equipment_fence(&equipment.fence) {
-                        return Err(DurabilityError::RootNotReady);
-                    }
-                    character_equipment::check_combat_equipment_revisions(
-                        &mut tx,
-                        &equipment.equipment,
-                    )
-                    .await?;
-                    if let Some(equipment_authority) = equipment_authority {
-                        let charges = equipment
-                            .charges
-                            .as_ref()
-                            .ok_or(DurabilityError::RootNotReady)?;
-                        let expired = charges
-                            .spend(
-                                &mut tx,
-                                &equipment_authority,
-                                (hit.batch.command, ordinal, hit.binding),
-                                digest,
-                                &write.spends,
-                            )
-                            .await?;
-                        if expired {
-                            window.attempt_mut().expired_equipment_of = Some(target_session);
-                        }
-                    }
-                    window.attempt_mut().player.pvp_locks =
-                        harm_locks(&facts, (source, source_session), (target, target_session))
-                            .into();
-                    let hit = window.attempt();
-                    use crate::foundation::runtime_actor_spell_types::PlayerBatchProof;
-                    let damage = hit
-                        .player
-                        .health_receipt(target, write.effect_ordinal)
-                        .ok_or(DurabilityError::Unavailable)?;
-                    let damage = u32::try_from(damage.health_before - damage.health_after)
-                        .map_err(|_| DurabilityError::Unavailable)?;
-                    if let Err(refusal) = storage::record_live_pvp_harm_in_transaction(
-                        &mut tx,
-                        &authority,
-                        &facts,
-                        ordinal,
-                        hit.binding,
-                        damage,
-                    )
-                    .await
-                    .map_err(PvpRefusal::from)
-                    {
-                        // A definite refusal rolls back the hit and lets the queue drop it.
-                        return match refusal {
-                            PvpRefusal::Illegal => Ok(false),
-                            PvpRefusal::Unavailable(error) => Err(error),
-                        };
-                    }
-                    #[cfg(test)]
-                    if faults::take(faults::Point::BeforeCommit) {
-                        return Err(DurabilityError::Unavailable);
-                    }
-                    storage::commit_live_pvp_transaction(tx.into_inner(), deadline, window).await?;
-                    Ok(true)
-                })
-            })
-            .await
-        })
+        self.combat()
+            .commit_pvp_swing(window, room, prepared, write)
     }
 
-    /// Installs a committed hit, or releases the reservation of one that never committed. Any
-    /// other outcome parks the hit in the lane until its receipt is read.
     pub(super) fn settle_pvp_swing(
         &self,
         runtime: &mut ChannelRuntimeV1,
@@ -526,35 +206,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         window: SpellCommitWindow<'_, PendingPvpHit>,
         result: Result<bool, DurabilityError>,
     ) -> Result<bool, DurabilityError> {
-        if !matches!(result, Ok(true)) {
-            if (!window.commit_called()
-                || matches!(
-                    result,
-                    Err(DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout)
-                ))
-                && runtime
-                    .release_definitely_uncommitted_spell_batch(&window.attempt().physical)
-                    .is_ok()
-            {
-                window.release();
-                return result;
-            }
-            return Err(DurabilityError::CommitOutcomeUnknown);
-        }
-        #[cfg(test)]
-        if faults::take(faults::Point::AfterCommit) {
-            return Err(DurabilityError::CommitOutcomeUnknown);
-        }
-        let Ok(checked) = check_committed_owner_batch(
-            runtime,
-            states,
-            &window.attempt().physical,
-            Some(&window.attempt().player),
-        ) else {
-            return Err(DurabilityError::CommitOutcomeUnknown);
-        };
-        let hit = window.install();
-        Ok(self.install_pvp_hit(runtime, states, hit, checked))
+        self.combat()
+            .settle_pvp_swing(runtime, states, window, result)
     }
 
     /// The copies a hit makes stale: it writes both PvP rows and may spend or expire the
@@ -581,170 +234,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         copies
     }
 
-    /// Drops the copies of both sides of a harm that the caller's open transaction records. A
-    /// later read waits for that transaction: every read of these rows uses its connection.
-    pub(super) fn drop_harmed_copies(&self, sessions: [GameSessionId; 2]) {
-        for session in sessions {
-            self.states
-                .owner_copies
-                .drop_part(Whose::Session(session), Part::All);
-            self.worn_item_used_up(session);
-        }
-    }
-
     pub(super) async fn resolve_pvp_hit(&self, permit: &mut SpellLanePermit, hit: PendingPvpHit) {
-        let mut window = permit.open_commit_window(hit, park);
-        window.mark_already_committed();
-        let command = window.attempt().batch.command;
-        let Ok(Some(fence)) = self.current_quest_fence(command.game_session_id()).await else {
-            return;
-        };
-        let players = [
-            *fence.character_id.as_bytes(),
-            window.attempt().target_character,
-        ];
-        let Some(pass) = (match self
-            .root
-            .checkout_players_pass(&players)
-            .await
-            .checkout_outcome()
-        {
-            crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
-            crate::durability::CheckoutOutcome::Busy(busy) => {
-                crate::gameplay_transport::flag_busy(busy);
-                None
-            }
-            crate::durability::CheckoutOutcome::Failed(error) => {
-                crate::gameplay_transport::report_checkout_failure(&error);
-                None
-            }
-        }) else {
-            return;
-        };
-        // The receipt is immutable and the reservation keeps both players, so the read needs
-        // only the lane.
-        let mut context = (self, &mut window);
-        let result = pass
-            .run_with_context(&mut context, move |holder, deadline, ctx| {
-                Box::pin(async move {
-                    let (owner, window) = ctx;
-                    let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
-                    let hit = window.attempt();
-                    let authority = item_tx::assert_spell_item_authority_in_transaction(
-                        &mut tx,
-                        window.permit(),
-                        owner.root,
-                        owner.character,
-                        owner.holder,
-                        &fence.item_fence(),
-                        command,
-                        hit.digest,
-                    )
-                    .await
-                    .map_err(|_| DurabilityError::Unavailable)?;
-                    let committed = storage::live_pvp_receipt_matches_in_transaction(
-                        &mut tx,
-                        &authority,
-                        hit.ordinal,
-                        hit.target_character,
-                        hit.binding,
-                    )
-                    .await
-                    .map_err(|_| DurabilityError::Unavailable)?;
-                    tx.rollback().await?;
-                    Ok(committed)
-                })
-            })
-            .await;
-        // The write whose outcome was unknown may have landed after the first drop.
-        let copies = &self.states.owner_copies;
-        copies.drop_part(Whose::Session(command.game_session_id()), Part::Pvp);
-        copies.drop_part(
-            Whose::Character(window.attempt().target_character),
-            Part::All,
-        );
-        #[cfg(test)]
-        faults::take(faults::Point::RecoveryRuntimeWait);
-        let mut runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
-        let mut attack = self.states.attack.lock().await;
-        let hit = window.attempt();
-        let Some(effect) = hit.batch.effects.first() else {
-            return;
-        };
-        let crate::spell::combat_batch::OwnerCombatChange::Damage { magnitude, .. } =
-            &effect.change
-        else {
-            return;
-        };
-        let block = hit.block;
-        let health_loss = hit.target_health_loss();
-        let (target, ordinal, magnitude) = (effect.target, hit.ordinal, *magnitude);
-        match result {
-            Ok(true) => {
-                let Ok(checked) = check_committed_owner_batch(
-                    &runtime,
-                    &states,
-                    &hit.physical,
-                    Some(&hit.player),
-                ) else {
-                    return;
-                };
-                let hit = window.install();
-                if self.install_pvp_hit(&mut runtime, &mut states, hit, checked) {
-                    attack.reconcile_pvp_impact(
-                        command,
-                        ordinal,
-                        target,
-                        Some((magnitude, health_loss, block)),
-                    );
-                    states.owner_wake.notify_one();
-                }
-            }
-            Ok(false) => {
-                if runtime
-                    .release_definitely_uncommitted_spell_batch(&hit.physical)
-                    .is_ok()
-                {
-                    window.release();
-                    attack.reconcile_pvp_impact(command, ordinal, target, None);
-                }
-            }
-            Err(_) => {}
-        }
+        self.combat().resolve_pvp_hit(permit, hit).await;
     }
 }
-impl ComposedFreshAdmission<'_, '_, '_> {
-    fn install_pvp_hit(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
-        hit: PendingPvpHit,
-        checked: super::actor_spell::CheckedOwnerBatch,
-    ) -> bool {
-        let applied =
-            install_owner_batch(runtime, states, hit.physical, Some(hit.player), checked).applied;
-        if applied
-            && let Some(effect) = hit.batch.effects.first()
-            && matches!(effect.change, crate::spell::combat_batch::OwnerCombatChange::Damage { magnitude, .. } if magnitude > 0)
-        {
-            self.publish_hit_modifiers(
-                runtime,
-                states,
-                (hit.batch.caster, hit.batch.command.game_session_id()),
-                (effect.target, hit.impact_position),
-                &hit.batch.occurrence.id,
-                hit.modifiers,
-            );
-        }
-        if applied && let Some(session) = hit.expired_equipment_of {
-            self.states.tutorial_sessions.inventory_changed(session);
-            self.worn_item_used_up(session);
-        }
-        applied
-    }
-}
-
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn capture_spell_equipment(
         &self,
@@ -754,21 +247,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         digest: [u8; 32],
     ) -> Result<Option<SpellTargetEquipment>, SpellCastDisposition> {
-        if storage::unarmoured_pvp_target_in_transaction(tx, facts)
+        self.combat()
+            .capture_spell_equipment(tx, facts, actor, session, digest)
             .await
-            .map_err(|_| SpellCastDisposition::Rejected)?
-        {
-            return Ok(None);
-        }
-        let (_, snapshot, charges) = self
-            .read_charge_protection(tx, session, digest)
-            .await
-            .map_err(|_| SpellCastDisposition::Rejected)?;
-        Ok(Some(SpellTargetEquipment {
-            actor,
-            snapshot,
-            charges,
-        }))
     }
 }
 
@@ -885,26 +366,6 @@ pub(super) async fn plan_spell_harm(
     Ok(harm)
 }
 
-/// Native spells write harm in their existing cost/training SQL transaction, after the owner
-/// released its Channel guards. A target whose gear changed since the cast was prepared refuses
-/// the cast, as it did under the guards. A failed statement is `Unavailable`, never a refusal:
-/// PostgreSQL accepts nothing more on that transaction.
-///
-/// All PvP writers of one World take their locks in this order: the admission relations, the
-/// writer's own Character root (melee then the two Guilds), the World party lock, the targets'
-/// equipment and worn items, the PvP state rows in ascending Character id, the damage ledger,
-/// the aggression row and the harm row. Melee and shots (`commit_pvp_swing`), death
-/// (`pvp_death_consequences`), the logout deadlines and the skull expiry (`pvp_state`) follow it
-/// for one victim or for one sorted list. A cast has several victims, so it finishes each step
-/// for all of them before the next one.
-///
-/// Two locks stand outside that order: a geared target's Character root, which the equipment read
-/// takes after the caster's own, and the roots and rows of a field cycle with several sources
-/// (`player_field`), which follow the ticks. Two ways keep them from a deadlock. Melee and shots
-/// name both players as the owners of their pass, which locks them in one order before the first
-/// row (`DurabilityRoot::checkout_players_pass`). A cast and a field cycle learn their victims
-/// and sources only inside the transaction, so they, death and the deadlines still lock the
-/// admission relations `EXCLUSIVE` and never run beside another writer.
 pub(super) async fn write_spell_harm(
     tx: &mut Transaction<'_, Postgres>,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -913,67 +374,15 @@ pub(super) async fn write_spell_harm(
     harm: &[SpellHarm],
     protection: &SpellProtection,
 ) -> Result<Vec<SpellChargeWrite>, PvpRefusal> {
-    if harm.is_empty() {
-        return Ok(Vec::new());
-    }
-    let digest = authority.compatible_content_digest();
-    let mut charge_writes: Vec<SpellChargeWrite> = Vec::new();
-    let mut geared: Vec<&SpellHarm> = harm.iter().filter(|hit| !hit.paralysis).collect();
-    // Stable, so the hits on one target keep their order and the first names its charge spend.
-    geared.sort_by_key(|hit| hit.facts.target());
-    for hit in geared {
-        if let Some(expected) = protection
-            .equipment
-            .iter()
-            .find(|gear| gear.actor == hit.target)
-        {
-            let (equipment_authority, current, charges) = owner
-                .read_charge_protection(tx, hit.target_session, digest)
-                .await?;
-            if current != expected.snapshot {
-                return Err(PvpRefusal::Illegal);
-            }
-            if let Some((_, items)) = protection
-                .spends
-                .iter()
-                .find(|(ordinal, _)| *ordinal == hit.ordinal)
-                && !hit.dodged
-            {
-                if let Some(write) = charge_writes
-                    .iter_mut()
-                    .find(|write| write.session == hit.target_session)
-                {
-                    write.items.extend(items);
-                } else {
-                    charge_writes.push(SpellChargeWrite {
-                        authority: equipment_authority,
-                        charges,
-                        items: items.clone(),
-                        hit: (command, hit.ordinal, hit.binding),
-                        session: hit.target_session,
-                    });
-                }
-            }
-        } else if !storage::unarmoured_pvp_target_in_transaction(tx, &hit.facts).await? {
-            return Err(PvpRefusal::Illegal);
-        }
-    }
-    let facts: Vec<_> = harm.iter().map(|hit| &hit.facts).collect();
-    let rows = storage::lock_spell_harm_rows_in_transaction(tx, authority, &facts).await?;
-    for hit in harm {
-        owner.drop_harmed_copies([command.game_session_id(), hit.target_session]);
-        storage::record_spell_harm_in_transaction(
-            tx,
-            authority,
-            &rows,
-            &hit.facts,
-            hit.ordinal,
-            hit.binding,
-            hit.damage,
-        )
-        .await?;
-    }
-    Ok(charge_writes)
+    oteryn_gameplay_dispatch_combat::gameplay_transport::pvp_live::write_spell_harm(
+        tx,
+        &owner.combat(),
+        authority,
+        command,
+        harm,
+        protection,
+    )
+    .await
 }
 
 #[path = "pvp_live_locks.rs"]

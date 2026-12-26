@@ -11,17 +11,15 @@ use oteryn_gameplay_dispatch_combat::gameplay_transport::actor_spell::spell_time
 mod strikes;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// The one real timer lane consumes callbacks exactly once. Native and ordinary
-    /// sources remain distinct; no saved timer value provides live lease authority.
     pub(in crate::gameplay_transport) async fn drain_native_ai_timers(
         &self,
     ) -> Result<FireReport, Error> {
-        self.root
-            .with_background_operation(self.drain_native_ai_timer_unit())
-            .await
+        self.combat().drain_native_ai_timers().await
     }
 
-    async fn drain_native_ai_timer_unit(&self) -> Result<FireReport, Error> {
+    pub(in crate::gameplay_transport) async fn drain_native_ai_timer_unit(
+        &self,
+    ) -> Result<FireReport, Error> {
         let now = self.owner_now();
         let selected = {
             let runtime = self.runtime.lock().await;

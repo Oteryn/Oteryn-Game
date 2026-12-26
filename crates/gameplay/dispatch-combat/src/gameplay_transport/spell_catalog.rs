@@ -1,5 +1,8 @@
 //! S-SPELLBOOK: read-only projection of the exact cast book and Character knowledge.
 
+use crate::domain::CharacterId;
+use crate::foundation::{ExactActorRef, GameSessionId};
+use crate::gameplay_transport::host::{CombatHost, CombatOwner};
 use crate::spell::cast::PlayerSpellState;
 use crate::spell::{Carrier, ManaCost, SpellBook};
 use oteryn_protocol_oteryn::actor_spell_catalog as wire;
@@ -107,4 +110,98 @@ pub fn catalog_with_visibility(
         });
     }
     Some(entries)
+}
+
+impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
+    pub async fn actor_spell_catalog(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<Vec<SpellCatalogEntry>> {
+        self.actor_spell_catalog_with_visibility(actor, session, false)
+            .await
+    }
+
+    pub async fn actor_spell_catalog_with_visibility(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        include_other_vocations: bool,
+    ) -> Option<Vec<SpellCatalogEntry>> {
+        // This is a required join domain. Share one bounded retry budget across
+        // its durable reads; only a busy holder is transient, never a bad fence.
+        let retry =
+            oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionRetryBudget::for_command(
+                self.root,
+            );
+        let refusal = |error: crate::durability::DurabilityError| {
+            match error {
+            error if error.is_holder_unavailable() => {
+                oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmissionRefusal::Unavailable
+            }
+            _ => oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmissionRefusal::Rejected,
+        }
+        };
+        // A House resident uses its named custody fence rather than a Channel combat lease.
+        let (character, house) = {
+            let runtime = self.runtime.lock().await;
+            if let Ok(lease) = runtime.bound_attacker_lease(actor, session) {
+                (
+                    CharacterId::from_bytes(*lease.character_id().as_bytes()).ok()?,
+                    false,
+                )
+            } else {
+                let house = runtime.house_actor_state(actor, session).ok()?;
+                (
+                    CharacterId::from_bytes(*house.lease.character_id().as_bytes()).ok()?,
+                    true,
+                )
+            }
+        };
+        let house_fence = if house {
+            let (current, _) = retry
+                .retry_unavailable(async || {
+                    crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+                        self.root.clone(),
+                    )
+                    .current_session_at(session)
+                    .await
+                    .map_err(refusal)
+                })
+                .await
+                .ok()?;
+            Some(oteryn_gameplay_dispatch_core::gameplay_transport::item_fence_of(current)?)
+        } else {
+            None
+        };
+        let learned = retry
+            .retry_unavailable(async || {
+                self.root
+                    .read_character_known_spells(self.character, character)
+                    .await
+                    .map_err(refusal)
+            })
+            .await
+            .ok()?;
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        let state = if let Some(fence) = house_fence {
+            if fence.character_id != character {
+                return None;
+            }
+            states.house_state_mut(&runtime, actor, session, fence)?
+        } else {
+            let lease = runtime.bound_attacker_lease(actor, session).ok()?;
+            if lease.character_id().as_bytes() != character.as_bytes() {
+                return None;
+            }
+            states.get_mut(&runtime, actor, session)?
+        };
+        state.install_learned_spells(learned);
+        if include_other_vocations {
+            catalog_with_visibility(self.spells, state, self.host.owner_now().get(), true)
+        } else {
+            catalog(self.spells, state, self.host.owner_now().get())
+        }
+    }
 }

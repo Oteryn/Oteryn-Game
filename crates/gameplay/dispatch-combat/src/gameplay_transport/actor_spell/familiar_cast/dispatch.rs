@@ -32,7 +32,6 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::familiar_cas
 use oteryn_gameplay_domain::domain::carrier_values::CarrierError;
 use oteryn_gameplay_spell_rules::familiar_cast::base_familiar_vocation;
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent, SpellTarget};
-use sha2::Digest;
 
 pub fn familiar_spell(spell: &crate::spell::SpellDefinition) -> bool {
     matches!(&spell.execution, Execution::NativeProfile(profile)
@@ -396,7 +395,6 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                                 .keep_pending("familiar_lane", authority_error_token(&error));
                         };
                         return self
-                            .host
                             .settle_unreached_cast(
                                 caller,
                                 "familiar_lane",
@@ -454,7 +452,6 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
             && let Ok(command) = CommandId::new(command_id)
         {
             return self
-                .host
                 .refuse_unstarted_native_cast(
                     "familiar_pass",
                     actor,
