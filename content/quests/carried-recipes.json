@@ -119,6 +119,21 @@
     "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/lucky_charm.lua:3-21"
   },
   {
+    "key": "oteryn:quest-craft/secret-library/bony-rod",
+    "ingredients": [
+      28709,
+      27847
+    ],
+    "outputs": [
+      [
+        28708,
+        1
+      ]
+    ],
+    "ordered": true,
+    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/bursting_at_the_seams_museum/actions_bony_rod.lua:6-12,28-29"
+  },
+  {
     "key": "oteryn:quest-craft/within-the-tides/beautiful-ice-flowers",
     "ingredients": [
       39578,
