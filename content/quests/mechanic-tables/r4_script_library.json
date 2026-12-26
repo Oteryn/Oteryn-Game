@@ -1,0 +1,312 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/asura-door-orchid",
+      "on": {
+        "callback": "oteryn:quest-callback/engenc/asura/orchid/library-door"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/asuras/flamming_orchid",
+              "minimum": 1,
+              "maximum": 1
+            }
+          },
+          "message": "The door seems to be sealed against unwanted intruders.",
+          "not": false
+        },
+        {
+          "check": {
+            "level": {
+              "minimum": 250
+            }
+          },
+          "message": "You do not have enough level.",
+          "not": false
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_lament_asuras/actions_doors.lua:1-28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:951-957",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/the_lament_asuras/actions_doors.lua:1-28",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:610-616"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/asura-door-questline",
+      "on": {
+        "callback": "oteryn:quest-callback/engenc/asura/orchid-exit/door"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/asuras/questline",
+              "minimum": 1,
+              "maximum": 7
+            }
+          },
+          "message": "The door seems to be sealed against unwanted intruders.",
+          "not": false
+        }
+      ],
+      "then": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_lament_asuras/actions_doors.lua:1-28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:951-957",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/the_lament_asuras/actions_doors.lua:1-28",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:610-616"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/color-blue-complete",
+      "on": {
+        "callback": "oteryn:quest-callback/secret-library/color-blue-complete"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "say": {
+                "text": "Access granted!",
+                "position": {
+                  "x": 32951,
+                  "y": 32288,
+                  "floor": -10
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_parth_of_defiances_desert/movements_color_puzzle.lua:1-41",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1089-1096",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/the_parth_of_defiances_desert/movements_color_puzzle.lua:1-41",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:748-755"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/color-green-complete",
+      "on": {
+        "callback": "oteryn:quest-callback/secret-library/color-green-complete"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "say": {
+                "text": "Access granted!",
+                "position": {
+                  "x": 32948,
+                  "y": 32288,
+                  "floor": -10
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_parth_of_defiances_desert/movements_color_puzzle.lua:1-41",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1089-1096",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/the_parth_of_defiances_desert/movements_color_puzzle.lua:1-41",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:748-755"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/color-red-complete",
+      "on": {
+        "callback": "oteryn:quest-callback/secret-library/color-red-complete"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "say": {
+                "text": "Access granted!",
+                "position": {
+                  "x": 32945,
+                  "y": 32288,
+                  "floor": -10
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_parth_of_defiances_desert/movements_color_puzzle.lua:1-41",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1089-1096",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/the_parth_of_defiances_desert/movements_color_puzzle.lua:1-41",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:748-755"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/raft-hint",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 32034,
+              "y": 32456,
+              "floor": -7
+            },
+            {
+              "x": 32034,
+              "y": 32457,
+              "floor": -7
+            }
+          ],
+          "appearance": 7272
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [
+            {
+              "track": {
+                "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/small_islands/boat_stages",
+                "minimum": 2,
+                "maximum": 2
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "message": {
+                "text": "Witout any points of orientation you will never find your way back. Try to find a way to improve your navigation."
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:18-31",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1122-1128",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:18-31",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:781-787"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/wreck-hint",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 32026,
+              "y": 32468,
+              "floor": -7
+            },
+            {
+              "x": 32025,
+              "y": 32468,
+              "floor": -7
+            },
+            {
+              "x": 32024,
+              "y": 32468,
+              "floor": -7
+            },
+            {
+              "x": 32018,
+              "y": 32467,
+              "floor": -7
+            },
+            {
+              "x": 32017,
+              "y": 32467,
+              "floor": -7
+            },
+            {
+              "x": 32023,
+              "y": 32468,
+              "floor": -7
+            },
+            {
+              "x": 32022,
+              "y": 32468,
+              "floor": -7
+            },
+            {
+              "x": 32021,
+              "y": 32468,
+              "floor": -7
+            },
+            {
+              "x": 32019,
+              "y": 32468,
+              "floor": -7
+            },
+            {
+              "x": 32020,
+              "y": 32468,
+              "floor": -7
+            },
+            {
+              "x": 32018,
+              "y": 32468,
+              "floor": -7
+            }
+          ],
+          "appearance": 4515
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [
+            {
+              "track": {
+                "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/small_islands/boat_stages",
+                "minimum": 1,
+                "maximum": 1
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "message": {
+                "text": "There are still some loose planks and hawsers. You can't use the raft like this, it will sink for sure."
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1106-1121",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/high_and_dry_isles/movements_boat_puzzle.lua:9-17",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:765-780"
+      ]
+    }
+  ]
+}

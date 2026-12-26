@@ -1,0 +1,221 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/secret-library/color-blue-complete",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32951,
+          "y": 32288,
+          "floor": -10
+        },
+        "appearance": 8695,
+        "native": {
+          "position": {
+            "x": 32951,
+            "y": 32288,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 8695
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/blue",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/color_puzzle",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/color_count",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/red",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/green",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_parth_of_defiances_desert/movements_color_puzzle.lua:1-41",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1089-1096",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/the_parth_of_defiances_desert/movements_color_puzzle.lua:1-41",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:748-755"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/blue": 0,
+        "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/color_count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/color-green-complete",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32948,
+          "y": 32288,
+          "floor": -10
+        },
+        "appearance": 5581,
+        "native": {
+          "position": {
+            "x": 32948,
+            "y": 32288,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 5581
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/green",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/color_puzzle",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/color_count",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/red",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/blue",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_parth_of_defiances_desert/movements_color_puzzle.lua:1-41",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1089-1096",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/the_parth_of_defiances_desert/movements_color_puzzle.lua:1-41",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:748-755"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/green": 0,
+        "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/color_count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/secret-library/color-red-complete",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32945,
+          "y": 32288,
+          "floor": -10
+        },
+        "appearance": 4858,
+        "native": {
+          "position": {
+            "x": 32945,
+            "y": 32288,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 4858
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/red",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/color_puzzle",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/color_count",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/green",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/blue",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_parth_of_defiances_desert/movements_color_puzzle.lua:1-41",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1089-1096",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/the_parth_of_defiances_desert/movements_color_puzzle.lua:1-41",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/item.lua:748-755"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/red": 0,
+        "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/color_count": 0
+      }
+    }
+  ]
+}
