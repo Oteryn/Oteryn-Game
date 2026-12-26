@@ -3,18 +3,40 @@ use super::*;
 use oteryn_protocol_oteryn::{analyser::AnalyserDamageSource, zones_nologout::ServerMessage};
 
 pub(super) const ENTRY: &str = "oteryn:quest-callback/authored-shards/magnolia-entry";
-const JARACAL: &str = "oteryn:creature.furious_jaracal";
 const FLOCK_DELAY_US: u64 = 70_000_000;
-const FLOCK_CELLS: [(i32, i32); 8] = [
-    (33927, 32761),
-    (33931, 32761),
-    (33927, 32762),
-    (33931, 32762),
-    (33926, 32762),
-    (33932, 32762),
-    (33926, 32763),
-    (33932, 32763),
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MoonsnowContent {
+    #[serde(rename = "source")]
+    _source: &'static str,
+    flock_cells: [(i32, i32); 8],
+    jaracal: &'static str,
+    corridor_x: (i32, i32),
+    corridor_y: (i32, i32),
+    fiddle_x: (i32, i32),
+    fiddle_y: (i32, i32),
+    floor: i16,
+}
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static FLOCK: std::sync::LazyLock<MoonsnowContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../../content/encounters/moonsnow.json"
+    ))
+    .expect("invalid moonsnow content")
+});
+
+#[test]
+fn moonsnow_content_invariants() {
+    assert_eq!(FLOCK.flock_cells.len(), 8);
+    assert!(
+        FLOCK
+            .flock_cells
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !FLOCK.flock_cells[..i].iter().any(|prior| prior == row))
+    );
+}
 
 pub(super) struct Attempt {
     boss: ExactActorRef,
@@ -26,9 +48,9 @@ pub(super) struct Attempt {
 impl Attempt {
     pub(super) fn contains_escape_corridor(&self, at: MovementLocalPosition) -> bool {
         self.escape_open
-            && at.floor == 9
-            && (33928..=33930).contains(&at.x)
-            && (32744..=32749).contains(&at.y)
+            && at.floor == FLOCK.floor
+            && (FLOCK.corridor_x.0..=FLOCK.corridor_x.1).contains(&at.x)
+            && (FLOCK.corridor_y.0..=FLOCK.corridor_y.1).contains(&at.y)
     }
 
     pub(super) fn new(
@@ -41,7 +63,7 @@ impl Attempt {
         };
         if ![first, second]
             .iter()
-            .all(|actor| runtime.matches_live_creature_identity(*actor, JARACAL.as_bytes()))
+            .all(|actor| runtime.matches_live_creature_identity(*actor, FLOCK.jaracal.as_bytes()))
         {
             return Err(crate::foundation::CarrierError::CreatureTargetMismatch);
         }
@@ -80,10 +102,12 @@ impl Attempt {
         creatures.retain(|actor| runtime.contains_live_creature(*actor));
         let living = creatures
             .iter()
-            .filter(|actor| runtime.matches_live_creature_identity(**actor, JARACAL.as_bytes()))
+            .filter(|actor| {
+                runtime.matches_live_creature_identity(**actor, FLOCK.jaracal.as_bytes())
+            })
             .count();
         let capacity = 4_usize.saturating_sub(living);
-        let Ok(policy) = runtime.companion_policy(JARACAL) else {
+        let Ok(policy) = runtime.companion_policy(FLOCK.jaracal) else {
             return false;
         };
         let life = policy.maximum_health;
@@ -91,15 +115,22 @@ impl Attempt {
             return false;
         }
         let before = creatures.len();
-        for (x, y) in FLOCK_CELLS {
+        for (x, y) in FLOCK.flock_cells {
             if creatures.len() - before == capacity {
                 break;
             }
-            let at = MovementLocalPosition { x, y, floor: 9 };
+            let at = MovementLocalPosition {
+                x,
+                y,
+                floor: FLOCK.floor,
+            };
             if runtime.native_summon_cell_free(at)
-                && let Ok(actor) = runtime.admit_encounter_actor(JARACAL, life, at)
+                && let Ok(actor) = runtime.admit_encounter_actor(FLOCK.jaracal, life, at)
             {
-                if runtime.install_creature_policy(actor, JARACAL).is_ok() {
+                if runtime
+                    .install_creature_policy(actor, FLOCK.jaracal)
+                    .is_ok()
+                {
                     creatures.push(actor);
                 } else {
                     let _ = runtime.remove_encounter_actor(actor);
@@ -241,7 +272,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         let in_room = |at: MovementLocalPosition| {
-            at.floor == 9 && (33924..=33934).contains(&at.x) && (32748..=32765).contains(&at.y)
+            at.floor == FLOCK.floor
+                && (FLOCK.fiddle_x.0..=FLOCK.fiddle_x.1).contains(&at.x)
+                && (FLOCK.fiddle_y.0..=FLOCK.fiddle_y.1).contains(&at.y)
         };
         if !self
             .runtime

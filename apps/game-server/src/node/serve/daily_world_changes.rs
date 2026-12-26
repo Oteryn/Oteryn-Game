@@ -140,30 +140,71 @@ pub(super) fn prepare_content_map(
     Ok(checked.with_daily_map(daily))
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DailyWorldChangesContent {
+    #[serde(rename = "source")]
+    _source: &'static str,
+    stations: [(
+        oteryn_gameplay_world_change::counter::CounterKind,
+        &'static str,
+        super::bundle_npcs::SpawnCell,
+    ); 5],
+    maeryn: &'static str,
+    full_moon: super::bundle_npcs::SpawnCell,
+    yasir: &'static str,
+    navigator_origin: super::bundle_npcs::SpawnCell,
+}
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static DAILY: std::sync::LazyLock<DailyWorldChangesContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/npcs/daily-world-spawns.json"
+    ))
+    .expect("invalid daily world changes content")
+});
+type Station = (
+    oteryn_gameplay_world_change::counter::CounterKind,
+    &'static str,
+    (u16, u16, i8),
+);
+static STATIONS: std::sync::LazyLock<[Station; 5]> = std::sync::LazyLock::new(|| {
+    DAILY
+        .stations
+        .map(|(kind, npc, cell)| (kind, npc, cell.resolve(npc)))
+});
+#[test]
+fn daily_world_changes_content_invariants() {
+    assert_eq!(DAILY.stations.len(), 5);
+    assert!(
+        DAILY
+            .stations
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !DAILY.stations[..i].iter().any(|prior| prior.1 == row.1))
+    );
+    assert_eq!(STATIONS.len(), 5);
+    assert_eq!(STATIONS[2].1, NAVIGATOR);
+    assert_eq!(DAILY.maeryn, MAERYN);
+    assert_eq!(DAILY.full_moon.resolve(DAILY.maeryn).2, 6);
+}
+
+#[cfg(test)]
 const MAERYN: &str = "oteryn:npc.maeryn";
+#[cfg(test)]
 const NAVIGATOR: &str = "oteryn:npc.navigator";
 
 fn shared_npcs(
     changes: &DailyWorldChanges,
 ) -> impl Iterator<Item = (&'static str, (u16, u16, i8))> {
-    use oteryn_gameplay_world_change::{counter::CounterKind as K, owner::counter_admitted};
+    use oteryn_gameplay_world_change::owner::counter_admitted;
     // Retained NPC anchors for Orockle/Benevola; adjacent admitted Navigator tile
     // and the audited Seacrest Guardian are explicit native geometry choices.
-    [
-        (K::HiveBorn, "oteryn:npc.orockle", (33448, 31309, 7)),
-        (K::Overhunting, "oteryn:npc.benevola", (32596, 31745, 7)),
-        (K::Deeplings, NAVIGATOR, (33638, 31377, 9)),
-        // Explicit native barter station, not an asserted donor Yeo coordinate.
-        (K::FireFeathered, "oteryn:npc.yeo", (33554, 31624, 14)),
-        (
-            K::FireFeathered,
-            "oteryn:npc.guardian_of_the_deep_seas",
-            (33553, 31624, 14),
-        ),
-    ]
-    .into_iter()
-    .filter(move |(kind, _, _)| changes.world_counters && counter_admitted(*kind))
-    .map(|(_, key, at)| (key, at))
+    STATIONS
+        .iter()
+        .copied()
+        .filter(move |(kind, _, _)| changes.world_counters && counter_admitted(*kind))
+        .map(|(_, key, at)| (key, at))
 }
 
 /// Remove bundle placements replaced by the day's NPCs.
@@ -172,7 +213,7 @@ pub(super) fn retain_bundle_npc(changes: &DailyWorldChanges, npc: &mut NpcPlacem
     if npc.key == DOG_LADY || (npc.key == NOODLES_NPC && changes.noodles_anchor.is_some()) {
         return false;
     }
-    if npc.key == MAERYN {
+    if npc.key == DAILY.maeryn {
         if changes.reset_epoch != 0 && changes.grimvale_full_moon {
             return false;
         }
@@ -193,7 +234,10 @@ pub(super) fn retain_bundle_npc(changes: &DailyWorldChanges, npc: &mut NpcPlacem
         && let Some((_, (x, y, z))) = shared_npcs(changes).find(|(key, _)| *key == npc.key)
     {
         // Deeplings moves Navigator from the authored contact to the adjacent daily station.
-        let relocated_from = (npc.key == NAVIGATOR).then_some((33639, 31377, -9));
+        let relocated_from = (npc.key == STATIONS[2].1).then(|| {
+            let (x, y, z) = DAILY.navigator_origin.resolve(&npc.key);
+            (x, y, -z)
+        });
         npc.placements.retain(|placement| {
             let cell = (placement.x, placement.y, placement.floor);
             cell != (x, y, -z) && Some(cell) != relocated_from
@@ -222,11 +266,11 @@ pub(super) fn apply(
                 map.enterable(crate::map::overlay::TilePos { x, y, floor: -z })
             })
         })
-        .map(|town| ("oteryn:npc.yasir", town.yasir_position()));
+        .map(|town| (DAILY.yasir, town.yasir_position()));
     // TibiaWiki BR Maeryn revid 396987 supplies her upstairs full-moon cell.
     let maeryn = changes
         .grimvale_full_moon
-        .then_some((MAERYN, (33332, 31686, 6)));
+        .then(|| (DAILY.maeryn, DAILY.full_moon.resolve(DAILY.maeryn)));
     let variant_npcs = map.into_iter().flat_map(|world| {
         world.daily_variant_npcs().filter(|(_, (x, y, z))| {
             world.enterable(TilePos {

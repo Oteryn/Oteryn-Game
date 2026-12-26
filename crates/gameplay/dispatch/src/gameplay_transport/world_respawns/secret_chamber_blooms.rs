@@ -8,44 +8,59 @@ const BLOOM_CYCLE_MS: u64 = 8_000;
 const BLOOM_VISIBLE_MS: u64 = 2_000;
 
 struct Bloom {
-    callback: &'static str,
+    callback: String,
     pos: Position,
     appearance: u16,
     fleeting: bool,
 }
 
-const BLOOMS: [Bloom; 3] = [
-    Bloom {
-        callback: "oteryn:quest-callback/authored-within-the-tides/dawnfire-blossoms",
-        pos: Position {
-            x: 33279,
-            y: 32785,
-            floor: -7,
-        },
-        appearance: 38644,
-        fleeting: true,
-    },
-    Bloom {
-        callback: "oteryn:quest-callback/authored-within-the-tides/frost-flowers",
-        pos: Position {
-            x: 32082,
-            y: 31527,
-            floor: -7,
-        },
-        appearance: 38648,
-        fleeting: true,
-    },
-    Bloom {
-        callback: "oteryn:quest-callback/authored-within-the-tides/midnight-flowers",
-        pos: Position {
-            x: 33262,
-            y: 31735,
-            floor: -10,
-        },
-        appearance: 38850,
-        fleeting: false,
-    },
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SecretChamberBloomsContent {
+    #[serde(rename = "source")]
+    _source: &'static str,
+    stages: [(&'static str, bool); 3],
+}
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static FLOWERS: std::sync::LazyLock<SecretChamberBloomsContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/secret-chamber-blooms.json"
+    ))
+    .expect("invalid secret chamber blooms content")
+});
+// Reuse the authored selectors. Only the display timing is local to this projection.
+#[allow(clippy::expect_used)]
+static BLOOMS: std::sync::LazyLock<[Bloom; 3]> = std::sync::LazyLock::new(|| {
+    use oteryn_gameplay_quests::quest::authored_bindings::{Bindings, Trigger};
+    let journey: Bindings = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/authored-bindings/within_the_tides_journey.json"
+    ))
+    .expect("invalid journey");
+    FLOWERS.stages.map(|(key, fleeting)| {
+        let callback = journey
+            .quests
+            .iter()
+            .flat_map(|q| &q.stages)
+            .find_map(|stage| match &stage.trigger {
+                Trigger::MapUse { callback } if stage.key == key => Some(callback),
+                _ => None,
+            })
+            .expect("missing bloom stage");
+        Bloom {
+            callback: callback.key.clone(),
+            pos: callback.selector.position.expect("bloom position"),
+            appearance: callback.selector.appearance.expect("bloom appearance"),
+            fleeting,
+        }
+    })
+});
+#[test]
+fn secret_chamber_blooms_content_invariants() {
+    assert_eq!(FLOWERS.stages.len(), 3);
+    assert!(FLOWERS.stages.windows(2).all(|w| w[0].0 < w[1].0));
+    assert_eq!(BLOOMS.len(), 3);
+}
 
 pub(in crate::gameplay_transport) fn matches_source(
     callback: &Callback,
@@ -64,7 +79,7 @@ pub(in crate::gameplay_transport) fn sync(map: &BundleMap, utc_ms: Option<u64>) 
     let offset = now % BLOOM_CYCLE_MS;
     let visible = offset < BLOOM_VISIBLE_MS;
     let mut fleeting_on_map = false;
-    for bloom in BLOOMS {
+    for bloom in BLOOMS.iter() {
         let pos = tile(bloom.pos);
         if map.overlay.base().tile(pos.x, pos.y, pos.floor).is_none() {
             continue;

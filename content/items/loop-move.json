@@ -1,0 +1,19 @@
+{
+  "source": "loop_move.rs:88-94,131-141",
+  "corpse_keys": [
+    "oteryn:item.tibia.i8139",
+    "oteryn:item.tibia.i8140",
+    "oteryn:item.tibia.i8141",
+    "oteryn:item.tibia.i8106"
+  ],
+  "quivers": [
+    "oteryn:item.tibia.i35562",
+    "oteryn:item.tibia.i35848",
+    "oteryn:item.tibia.i35849",
+    "oteryn:item.tibia.i35524",
+    "oteryn:item.tibia.i36666",
+    "oteryn:item.tibia.i39150",
+    "oteryn:item.tibia.i39160",
+    "oteryn:item.tibia.i45644"
+  ]
+}

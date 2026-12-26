@@ -1,0 +1,14 @@
+{
+  "source": "daily_world_changes.rs:143-165,196,221-229. Native Navigator, Yeo and Seacrest Guardian stations. TibiaWiki BR Maeryn revid 396987",
+  "stations": [
+    ["hive_born", "oteryn:npc.orockle", {"Placement": 7}],
+    ["overhunting", "oteryn:npc.benevola", {"Placement": 7}],
+    ["deeplings", "oteryn:npc.navigator", {"Fixed": [33638, 31377, 9]}],
+    ["fire_feathered", "oteryn:npc.yeo", {"Fixed": [33554, 31624, 14]}],
+    ["fire_feathered", "oteryn:npc.guardian_of_the_deep_seas", {"Fixed": [33553, 31624, 14]}]
+  ],
+  "maeryn": "oteryn:npc.maeryn",
+  "full_moon": {"Placement": 6},
+  "yasir": "oteryn:npc.yasir",
+  "navigator_origin": {"Placement": 9}
+}

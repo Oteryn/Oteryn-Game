@@ -3,12 +3,6 @@ use super::*;
 use crate::durability::world_event::vintage::{EMILIE, EMILIE_CELL, EVENT, GRUFFY, GRUFFY_CELL};
 use crate::map::overlay::TilePos;
 
-pub(super) const CASPER: &str = "oteryn:npc.casper";
-const BRUTUS: &str = "oteryn:npc.brutus_the_baker";
-const BRUTUS_POSITION: (u16, u16, i8) = (33303, 32064, 7);
-
-const SANTA: &str = "oteryn:npc.santa_claus";
-pub(super) const MESSENGER: &str = "oteryn:npc.messenger_of_santa";
 const SANTA_COUNT: usize = 15;
 
 // Crystal201189f data-global/npc/santa_claus.lua:1-25 identifies the native NPC;
@@ -16,43 +10,58 @@ const SANTA_COUNT: usize = 15;
 // retained structured BR source, not donor spawn coordinates:
 // docs/reference/content-prep/season-20261107/seasonal-calendar-source.json:87
 // binds all15 placements to Santa Claus revision443236, original lines38-52.
-const POSITIONS: [(u16, u16, i8); 20] = [
-    (32655, 31665, 8),
-    (33070, 32878, 6),
-    (32307, 31837, 8),
-    (33233, 32488, 7),
-    (33192, 31810, 7),
-    (32999, 31538, 10),
-    (33447, 31317, 8),
-    (32642, 31892, 9),
-    (32322, 32834, 7),
-    (32623, 32751, 7),
-    (33613, 31899, 6),
-    (32239, 31138, 7),
-    (32357, 32210, 7),
-    (32915, 32070, 9),
-    (32809, 31245, 7),
-    // Crystal data-global/scripts/lib/a_piece_of_cake_config.lua:232-239,
-    // :489-495 binds these exact baker positions to their native identities.
-    (32345, 31819, 7),
-    (32348, 32272, 7),
-    (33248, 31799, 7),
-    (33192, 32401, 7),
-    (32375, 32798, 7),
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SeasonalContent {
+    #[serde(rename = "source")]
+    _source: &'static str,
+    positions: [(u16, u16, i8); 20],
+    bakers: [&'static str; 5],
+    brutus_position: (u16, u16, i8),
+    brutus: &'static str,
+    santa: &'static str,
+    pub(super) casper: &'static str,
+    pub(super) messenger: &'static str,
+    casper_fallback: (u16, u16, i8),
+}
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(super) static SEASONAL: std::sync::LazyLock<SeasonalContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/npcs/seasonal-spawns.json"
+    ))
+    .expect("invalid seasonal content")
+});
 
-const BAKERS: [&str; 5] = [
-    "oteryn:npc.benny_the_baker",
-    "oteryn:npc.biff_the_baker",
-    "oteryn:npc.brian_the_baker",
-    "oteryn:npc.balduin_the_baker",
-    "oteryn:npc.billy_the_baker",
-];
+#[test]
+fn seasonal_content_invariants() {
+    assert_eq!(SEASONAL.positions.len(), 20);
+    assert!(
+        SEASONAL
+            .positions
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !SEASONAL.positions[..i].iter().any(|prior| prior == row))
+    );
+    assert_eq!(SEASONAL.bakers.len(), 5);
+    assert!(
+        SEASONAL
+            .bakers
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !SEASONAL.bakers[..i].iter().any(|prior| prior == row))
+    );
+    assert_eq!(
+        SEASONAL.positions.len(),
+        SANTA_COUNT + SEASONAL.bakers.len()
+    );
+}
+
 fn key(index: usize) -> &'static str {
     if index < SANTA_COUNT {
-        SANTA
+        SEASONAL.santa
     } else {
-        BAKERS[index - SANTA_COUNT]
+        SEASONAL.bakers[index - SANTA_COUNT]
     }
 }
 
@@ -80,7 +89,7 @@ impl SeasonalNpcSpawns {
         let mut placements = Vec::new();
         let christmas = seasonal.iter().any(|event| event == "christmas");
         let cake = seasonal.iter().any(|event| event == "piece_of_cake");
-        for (index, (x, y, z)) in POSITIONS.into_iter().enumerate() {
+        for (index, (x, y, z)) in SEASONAL.positions.into_iter().enumerate() {
             let key = key(index);
             let active = if index < SANTA_COUNT { christmas } else { cake };
             if active
@@ -127,18 +136,18 @@ impl SeasonalNpcSpawns {
             && let Some(NpcBoot::Place {
                 table, admitted, ..
             }) = boot
-            && admitted.contains(CASPER)
+            && admitted.contains(SEASONAL.casper)
         {
             let fallback = [NpcPlacement {
-                x: 33261,
-                y: 32363,
-                floor: -7,
+                x: SEASONAL.casper_fallback.0,
+                y: SEASONAL.casper_fallback.1,
+                floor: SEASONAL.casper_fallback.2,
                 direction: MovementFacing::South,
             }];
             let cells = table
                 .npcs
                 .iter()
-                .find(|npc| npc.key == CASPER)
+                .find(|npc| npc.key == SEASONAL.casper)
                 .map_or(fallback.as_slice(), |npc| npc.placements.as_slice());
             for &placement in cells {
                 if enterable(TilePos {
@@ -147,7 +156,7 @@ impl SeasonalNpcSpawns {
                     floor: placement.floor,
                 }) {
                     placements.push(SeasonalPlacement {
-                        key: CASPER,
+                        key: SEASONAL.casper,
                         placement,
                         actor: None,
                     });
@@ -158,8 +167,8 @@ impl SeasonalNpcSpawns {
             && let Some(NpcBoot::Place {
                 table, admitted, ..
             }) = boot
-            && admitted.contains(MESSENGER)
-            && let Some(messenger) = table.npcs.iter().find(|npc| npc.key == MESSENGER)
+            && admitted.contains(SEASONAL.messenger)
+            && let Some(messenger) = table.npcs.iter().find(|npc| npc.key == SEASONAL.messenger)
         {
             placements.extend(
                 messenger
@@ -173,16 +182,16 @@ impl SeasonalNpcSpawns {
                             floor: placement.floor,
                         })
                         .then_some(SeasonalPlacement {
-                            key: MESSENGER,
+                            key: SEASONAL.messenger,
                             placement,
                             actor: None,
                         })
                     }),
             );
         }
-        let (x, y, z) = BRUTUS_POSITION;
+        let (x, y, z) = SEASONAL.brutus_position;
         Self {
-            brutus_admitted: boot.is_some_and(|boot| boot.admits(BRUTUS))
+            brutus_admitted: boot.is_some_and(|boot| boot.admits(SEASONAL.brutus))
                 && enterable(TilePos { x, y, floor: -z }),
             brutus_present: false,
             brutus_actor: None,
@@ -216,14 +225,14 @@ impl SeasonalNpcSpawns {
         }
         if self
             .brutus_actor
-            .is_some_and(|actor| runtime.npc_key(actor) == Some(BRUTUS))
+            .is_some_and(|actor| runtime.npc_key(actor) == Some(SEASONAL.brutus))
         {
             return Ok(());
         }
         // Crystal data-global/scripts/lib/a_piece_of_cake_config.lua:242-243.
-        let (x, y, z) = BRUTUS_POSITION;
+        let (x, y, z) = SEASONAL.brutus_position;
         if let Some(npc) = runtime.visible_entities().npcs.into_iter().find(|npc| {
-            runtime.npc_key(npc.actor) == Some(BRUTUS)
+            runtime.npc_key(npc.actor) == Some(SEASONAL.brutus)
                 && npc.position.x == i32::from(x)
                 && npc.position.y == i32::from(y)
                 && npc.position.floor == i16::from(z)

@@ -1,0 +1,20 @@
+{
+  "source": "Make Believe, thalassara_access.rs:11-33,113-122",
+  "pads": [
+    [33995, 32623],
+    [34001, 32623],
+    [33995, 32627],
+    [34001, 32627],
+    [33995, 32631],
+    [34001, 32631],
+    [33997, 32625],
+    [33999, 32629]
+  ],
+  "ornamented_floor": 51636,
+  "closed_portal": 39238,
+  "open_portal": 37000,
+  "sealed_passage": 53841,
+  "raw_exit": [33990, 32617, -1],
+  "raw_return": [33990, 32623, -1],
+  "north_stage": "step-into-light-portal"
+}

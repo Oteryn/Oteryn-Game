@@ -48,18 +48,33 @@ tokio::task_local! {
 mod unlocks;
 
 /// The Canary imbuing shrines, sorted (`data/items/items.xml`, `script="imbuement_shrine"`).
-pub(super) const SHRINE_KEYS: [&str; 10] = [
-    "oteryn:item.tibia.i24964",
-    "oteryn:item.tibia.i25060",
-    "oteryn:item.tibia.i25061",
-    "oteryn:item.tibia.i25103",
-    "oteryn:item.tibia.i25104",
-    "oteryn:item.tibia.i25174",
-    "oteryn:item.tibia.i25175",
-    "oteryn:item.tibia.i25182",
-    "oteryn:item.tibia.i25183",
-    "oteryn:item.tibia.i25202",
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ImbuementContent {
+    #[serde(rename = "source")]
+    _source: &'static str,
+    coins: [&'static str; 3],
+    shrine_keys: [&'static str; 10],
+}
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static IMBUEMENT_ITEMS: std::sync::LazyLock<ImbuementContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/items/imbuement-shrines.json"
+    ))
+    .expect("invalid imbuement content")
+});
+
+#[test]
+fn imbuement_content_invariants() {
+    assert_eq!(IMBUEMENT_ITEMS.coins.len(), 3);
+    assert!(IMBUEMENT_ITEMS.coins.windows(2).all(|w| w[0] < w[1]));
+    assert_eq!(IMBUEMENT_ITEMS.shrine_keys.len(), 10);
+    assert!(IMBUEMENT_ITEMS.shrine_keys.windows(2).all(|w| w[0] < w[1]));
+}
+
+pub(super) static SHRINE_KEYS: std::sync::LazyLock<&[&'static str]> =
+    std::sync::LazyLock::new(|| &IMBUEMENT_ITEMS.shrine_keys);
 
 #[derive(Debug)]
 pub enum ImbuementReply {
@@ -902,10 +917,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 revision_ref: index.revision(key)?.into(),
             })
         };
+        let [gold_key, platinum_key, crystal_key] = IMBUEMENT_ITEMS.coins;
         let (Some(gold), Some(platinum), Some(crystal), Ok(backpack)) = (
-            coin("oteryn:item.tibia.i3031"),
-            coin("oteryn:item.tibia.i3035"),
-            coin("oteryn:item.tibia.i3043"),
+            coin(gold_key),
+            coin(platinum_key),
+            coin(crystal_key),
             generation_item_facts(native, &bag.backpack.definition),
         ) else {
             return ImbuementReply::Unavailable;

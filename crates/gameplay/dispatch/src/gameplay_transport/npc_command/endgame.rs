@@ -98,8 +98,44 @@ fn topic_line(topic: Topic) -> &'static str {
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EndgameContent {
+    #[serde(rename = "source")]
+    _source: &'static str,
+    flickering_soul: &'static str,
+    bloodshade_rotten: &'static str,
+    torkada: &'static str,
+    bloodshade_sacrifice: &'static str,
+}
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static ENDGAME: std::sync::LazyLock<EndgameContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/npcs/endgame-speakers.json"
+    ))
+    .expect("invalid endgame content")
+});
+
+#[test]
+fn endgame_content_invariants() {
+    let speakers = [
+        ENDGAME.flickering_soul,
+        ENDGAME.bloodshade_rotten,
+        ENDGAME.torkada,
+        ENDGAME.bloodshade_sacrifice,
+    ];
+    assert_eq!(
+        speakers
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        4
+    );
+}
+
 fn choose(npc: &str, text: &str, topic: Option<Topic>) -> Option<(Option<Topic>, Action)> {
-    if npc == "oteryn:npc.flickering_soul" {
+    if npc == ENDGAME.flickering_soul {
         // Source text must be present before any durable action is selected.
         soul_dialogue::reply(SoulReply::TaskOffer)?;
         return Some(
@@ -117,7 +153,7 @@ fn choose(npc: &str, text: &str, topic: Option<Topic>) -> Option<(Option<Topic>,
         return Some((None, Action::Reply("Very well.")));
     }
     match npc {
-        "oteryn:npc.bloodshade_rotten" => match text {
+        npc if npc == ENDGAME.bloodshade_rotten => match text {
             "quest" => Some((None, Action::Commit(Mutation::RottenAcknowledge))),
             "taints" | "cleanse" | "purify" => Some((
                 Some(Topic::RottenCleanse),
@@ -140,7 +176,7 @@ fn choose(npc: &str, text: &str, topic: Option<Topic>) -> Option<(Option<Topic>,
             },
             _ => None,
         },
-        "oteryn:npc.torkada" => match text {
+        npc if npc == ENDGAME.torkada => match text {
             // Rotten Blood Quest/Spoiler, curid 102953, oldid 1107075, Method.
             "expedition" | "time" => Some((
                 Some(Topic::TorkadaTime),
@@ -156,7 +192,7 @@ fn choose(npc: &str, text: &str, topic: Option<Topic>) -> Option<(Option<Topic>,
             "mission" | "access" => Some((None, Action::Torkada(None))),
             _ => None,
         },
-        "oteryn:npc.bloodshade_sacrifice" => match text {
+        npc if npc == ENDGAME.bloodshade_sacrifice => match text {
             "quest" => Some((
                 Some(Topic::SacrificeQuest),
                 Action::Reply(topic_line(Topic::SacrificeQuest)),

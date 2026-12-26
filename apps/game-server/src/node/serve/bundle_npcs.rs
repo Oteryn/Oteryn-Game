@@ -45,107 +45,119 @@ mod weekday;
 /// night NPC the reverse (`onPeriodChange`, :134-174). Crystal's periods start at its world
 /// minutes 360 and 1050 (`game.hpp:967-968`, `game.cpp:9061-9073`), the same instants as this
 /// world clock's `SUNRISE_START` and `SUNSET_START`. Positions are the donor's `(x, y, z)`.
-const TIMED_NPCS: [(&str, (u16, u16, i8), TimedPeriod); 21] = [
-    (
-        "oteryn:npc.ghostly_wolf",
-        (33_332, 32_052, 7),
-        TimedPeriod::Night,
-    ),
-    ("oteryn:npc.talila", (33_504, 32_222, 7), TimedPeriod::Night),
-    (
-        "oteryn:npc.valindara",
-        (33_504, 32_222, 7),
-        TimedPeriod::Day,
-    ),
-    (
-        "oteryn:npc.evrard_the_miller",
-        (32_422, 32_464, 7),
-        TimedPeriod::Day,
-    ),
-    ("oteryn:npc.evrard", (32_404, 32_493, 6), TimedPeriod::Night),
-    (
-        "oteryn:npc.innkeeper_alphonse",
-        (32_417, 32_501, 7),
-        TimedPeriod::Night,
-    ),
-    (
-        "oteryn:npc.wes_the_blacksmith_day",
-        (32_423, 32_481, 5),
-        TimedPeriod::Day,
-    ),
-    (
-        "oteryn:npc.wes_the_blacksmith_night",
-        (32_374, 32_467, 6),
-        TimedPeriod::Night,
-    ),
-    (
-        "oteryn:npc.onfroi_day",
-        (32_428, 32_489, 5),
-        TimedPeriod::Day,
-    ),
-    (
-        "oteryn:npc.onfroi_night",
-        (32_429, 32_487, 2),
-        TimedPeriod::Night,
-    ),
-    (
-        "oteryn:npc.dal_the_huntress_day",
-        (32_436, 32_492, 5),
-        TimedPeriod::Day,
-    ),
-    (
-        "oteryn:npc.dal_the_huntress_night",
-        (32_436, 32_494, 4),
-        TimedPeriod::Night,
-    ),
-    (
-        "oteryn:npc.jehan_the_baker_day",
-        (32_421, 32_481, 4),
-        TimedPeriod::Day,
-    ),
-    (
-        "oteryn:npc.jehan_the_baker_night",
-        (32_391, 32_458, 6),
-        TimedPeriod::Night,
-    ),
-    (
-        "oteryn:npc.fral_the_butcher_day",
-        (32_445, 32_480, 4),
-        TimedPeriod::Day,
-    ),
-    (
-        "oteryn:npc.fral_the_butcher_night",
-        (32_399, 32_496, 6),
-        TimedPeriod::Night,
-    ),
-    (
-        "oteryn:npc.fitzmaurice",
-        (32_411, 32_486, 7),
-        TimedPeriod::Night,
-    ),
-    (
-        "oteryn:npc.kesar_the_younger_day",
-        (32_365, 32_478, 2),
-        TimedPeriod::Day,
-    ),
-    (
-        "oteryn:npc.kesar_the_younger_night",
-        (32_368, 32_473, 3),
-        TimedPeriod::Night,
-    ),
-    (
-        "oteryn:npc.kesar_s_valet_day",
-        (32_367, 32_476, 2),
-        TimedPeriod::Day,
-    ),
-    (
-        "oteryn:npc.kesar_s_valet_night",
-        (32_372, 32_473, 3),
-        TimedPeriod::Night,
-    ),
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BundleNpcsContent {
+    #[serde(rename = "source")]
+    _source: &'static str,
+    spawns: [(&'static str, SpawnCell, TimedPeriod); TIMED_COUNT],
+    viola: &'static str,
+}
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static TIMED: std::sync::LazyLock<BundleNpcsContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/npcs/timed-spawns.json"
+    ))
+    .expect("invalid bundle npcs content")
+});
+const TIMED_COUNT: usize = 21;
+type TimedSpawn = (&'static str, (u16, u16, i8), TimedPeriod);
+static TIMED_NPCS: std::sync::LazyLock<[TimedSpawn; TIMED_COUNT]> =
+    std::sync::LazyLock::new(|| {
+        TIMED
+            .spawns
+            .map(|(key, cell, period)| (key, cell.resolve(key), period))
+    });
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A schedule either names a unique authored floor or supplies its own event cell.
+#[derive(serde::Deserialize, Clone, Copy)]
+pub(super) enum SpawnCell {
+    Placement(i8),
+    Fixed(u16, u16, i8),
+}
+impl SpawnCell {
+    // Ambiguous or missing embedded placement data is a build defect.
+    #[allow(clippy::expect_used)]
+    pub(super) fn resolve(self, key: &str) -> (u16, u16, i8) {
+        let floor = match self {
+            Self::Fixed(x, y, z) => return (x, y, z),
+            Self::Placement(z) => z,
+        };
+        // Project only the cell and speaker from each world declaration.
+        #[derive(serde::Deserialize)]
+        struct Shard {
+            records: Vec<Record>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Record {
+            declaration: Declaration,
+        }
+        #[derive(serde::Deserialize)]
+        struct Declaration {
+            npc: String,
+            cell: Cell,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Cell {
+            x: u16,
+            y: u16,
+            floor: i8,
+        }
+        static CELLS: std::sync::LazyLock<Vec<Declaration>> = std::sync::LazyLock::new(|| {
+            let mut cells: Vec<_> = [
+                include_str!(
+                    "../../../../../content/world/npc-placements/placements-00000-00055.json"
+                ),
+                include_str!(
+                    "../../../../../content/world/npc-placements/placements-00500-00999.json"
+                ),
+                include_str!(
+                    "../../../../../content/world/npc-placements/placements-01000-01201.json"
+                ),
+            ]
+            .into_iter()
+            .flat_map(|source| {
+                serde_json::from_str::<Shard>(source)
+                    .expect("invalid NPC placements")
+                    .records
+            })
+            .map(|r| r.declaration)
+            .collect();
+            cells.sort_unstable_by(|a, b| a.npc.cmp(&b.npc));
+            cells
+        });
+        let first = CELLS.partition_point(|d| d.npc.as_str() < key);
+        let mut matches = CELLS[first..]
+            .iter()
+            .take_while(|d| d.npc == key)
+            .filter(|d| d.cell.floor == floor);
+        let cell = &matches
+            .next()
+            .expect("missing scheduled NPC placement")
+            .cell;
+        assert!(
+            matches.next().is_none(),
+            "ambiguous scheduled NPC placement"
+        );
+        (cell.x, cell.y, floor)
+    }
+}
+#[test]
+fn bundle_npcs_content_invariants() {
+    assert_eq!(TIMED.spawns.len(), 21);
+    assert!(
+        TIMED
+            .spawns
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !TIMED.spawns[..i].iter().any(|prior| prior.0 == row.0))
+    );
+    assert_eq!(TIMED_NPCS.len(), TIMED_COUNT);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 enum TimedPeriod {
     Day,
     Night,
@@ -154,7 +166,7 @@ enum TimedPeriod {
 /// Admitted day/night and source-qualified weekday NPCs kept on the map by the world clock.
 #[derive(Debug)]
 pub(super) struct TimedNpcSpawns {
-    admitted: [bool; TIMED_NPCS.len()],
+    admitted: [bool; TIMED_COUNT],
     day_night: day_night::Transition,
     weekday: Option<weekday::WeekdayNpcSpawns>,
     seasonal: seasonal::SeasonalNpcSpawns,
@@ -164,7 +176,7 @@ pub(super) struct TimedNpcSpawns {
 
 impl TimedNpcSpawns {
     pub(super) fn from_boot(boot: Option<&NpcBoot>) -> Self {
-        let mut admitted = [false; TIMED_NPCS.len()];
+        let mut admitted = [false; TIMED_COUNT];
         if let Some(NpcBoot::Place { admitted: keys, .. }) = boot {
             for (index, (key, _, _)) in TIMED_NPCS.iter().enumerate() {
                 admitted[index] = keys.contains(*key);
@@ -503,10 +515,7 @@ impl LoadedNpcCatalogue {
                     .filter(|reward| reward.carried_item.is_none())
                     .map(|reward| reward.npc.as_str()),
             )
-            .chain([
-                "oteryn:npc.viola",
-                crate::durability::world_event::vintage::GRUFFY,
-            ])
+            .chain([TIMED.viola, crate::durability::world_event::vintage::GRUFFY])
             .chain(authored_npcs.iter().map(String::as_str))
             .collect::<BTreeSet<_>>()
             .into_iter()
@@ -635,7 +644,7 @@ pub(super) fn place(
             let mut table = table.clone();
             // The Christmas calendar owns when the compiled Messenger cells become actors.
             table.npcs.retain(|npc| {
-                (npc.key != seasonal::MESSENGER && npc.key != seasonal::CASPER)
+                (npc.key != seasonal::SEASONAL.messenger && npc.key != seasonal::SEASONAL.casper)
                     || !admitted.contains(&npc.key)
             });
             if let Some(daily) = daily {

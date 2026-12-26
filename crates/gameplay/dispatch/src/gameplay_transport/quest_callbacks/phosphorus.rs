@@ -14,54 +14,95 @@ pub(super) fn admits_arena(at: MovementLocalPosition) -> bool {
         .any(|battle| battle.admits(at))
 }
 
-pub(super) const EXIT: &str = "oteryn:quest-callback/authored-make-believe/phosphorus-victory-exit";
-pub(super) const RETREAT: &str = "oteryn:quest-callback/authored-make-believe/phosphorus-retreat";
-const BOSS: &str = "oteryn:creature.phosphorus";
-const HALL_FLOOR: i16 = 15;
 const VULNERABLE_US: u64 = 40_000_000;
 const CHECK_US: u64 = 250_000;
 const REPLACEMENT_US: u64 = 1_000_000;
-const ROLE_SPAWNS: [(i32, i32); 3] = [(33742, 32745), (33743, 32745), (33744, 32745)];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PhosphorusContent {
+    #[serde(rename = "source")]
+    _source: &'static str,
+    role_spawns: [(i32, i32); 3],
+    roles: [Role; 5],
+    boss: &'static str,
+    hall_floor: i16,
+    sentinel: &'static str,
+    protector: &'static str,
+    augur: &'static str,
+    sentinel_spawns: [(i32, i32); 2],
+    protector_spawn: (i32, i32),
+    passages: [&'static str; 4],
+}
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static TRIAL: std::sync::LazyLock<PhosphorusContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/phosphorus.json"
+    ))
+    .expect("invalid phosphorus content")
+});
+// The authored journey owns each portal's callback identity and native position.
+#[allow(clippy::expect_used)]
+pub(super) fn journey_portal(stage_key: &str) -> (&'static str, TilePos) {
+    use oteryn_gameplay_quests::quest::authored_bindings::{Bindings, Trigger};
+    static JOURNEY: std::sync::LazyLock<Bindings> = std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/quests/authored-bindings/make_believe_journey.json"
+        ))
+        .expect("invalid Make Believe journey")
+    });
+    JOURNEY
+        .quests
+        .iter()
+        .flat_map(|quest| &quest.stages)
+        .find_map(|stage| {
+            if stage.key != stage_key {
+                return None;
+            }
+            let Trigger::StepIn { callback } = &stage.trigger else {
+                return None;
+            };
+            Some((
+                callback.key.as_str(),
+                super::tile(callback.selector.position?),
+            ))
+        })
+        .expect("missing Make Believe portal")
+}
+static PASSAGES: std::sync::LazyLock<[(&str, TilePos); 4]> =
+    std::sync::LazyLock::new(|| TRIAL.passages.map(journey_portal));
+#[test]
+fn phosphorus_content_invariants() {
+    assert_eq!(TRIAL.role_spawns.len(), 3);
+    assert!(TRIAL.role_spawns.windows(2).all(|w| w[0] < w[1]));
+    assert_eq!(TRIAL.roles.len(), 5);
+    assert!(
+        TRIAL
+            .roles
+            .windows(2)
+            .all(|w| w[0].appearance < w[1].appearance)
+    );
+    assert_eq!(TRIAL.sentinel_spawns.len(), 2);
+    assert!(TRIAL.sentinel_spawns.windows(2).all(|w| w[0] < w[1]));
+    assert_eq!(TRIAL.passages.len(), 4);
+    assert!(
+        TRIAL
+            .passages
+            .iter()
+            .enumerate()
+            .all(|(i, row)| !TRIAL.passages[..i].iter().any(|prior| prior == row))
+    );
+    assert_eq!(PASSAGES.len(), 4);
+}
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Role {
     creature: &'static str,
     appearance: u16,
     pedestal: (i32, i32),
     boss_landing: (i32, i32),
 }
-
-const ROLES: [Role; 5] = [
-    Role {
-        creature: "oteryn:creature.knight_rival",
-        appearance: 54390,
-        pedestal: (33752, 32756),
-        boss_landing: (33751, 32757),
-    },
-    Role {
-        creature: "oteryn:creature.paladin_rival",
-        appearance: 54391,
-        pedestal: (33742, 32759),
-        boss_landing: (33744, 32758),
-    },
-    Role {
-        creature: "oteryn:creature.sorcerer_rival",
-        appearance: 54392,
-        pedestal: (33752, 32748),
-        boss_landing: (33751, 32748),
-    },
-    Role {
-        creature: "oteryn:creature.druid_rival",
-        appearance: 54393,
-        pedestal: (33732, 32748),
-        boss_landing: (33734, 32748),
-    },
-    Role {
-        creature: "oteryn:creature.monk_rival",
-        appearance: 54394,
-        pedestal: (33732, 32756),
-        boss_landing: (33734, 32757),
-    },
-];
 
 #[derive(Debug)]
 pub(in crate::gameplay_transport) struct Trial {
@@ -103,12 +144,12 @@ impl Trial {
         let mut boss = actors
             .iter()
             .copied()
-            .filter(|actor| runtime.matches_live_creature_identity(*actor, BOSS.as_bytes()));
+            .filter(|actor| runtime.matches_live_creature_identity(*actor, TRIAL.boss.as_bytes()));
         let first = boss.next().ok_or(CarrierError::CreatureTargetMismatch)?;
         if boss.next().is_some() {
             return Err(CarrierError::CreatureTargetMismatch);
         }
-        if participants.is_empty() || !ROLES.iter().all(|role| native_pedestal(map, role)) {
+        if participants.is_empty() || !TRIAL.roles.iter().all(|role| native_pedestal(map, role)) {
             return Err(CarrierError::PlanConflict);
         }
         for actor in actors.iter().copied() {
@@ -211,7 +252,7 @@ impl Trial {
             Some(Battle::Maior) => self.retreated(),
             Some(Battle::Mimar) => self.rematches[0].defeated,
             Some(Battle::Phosphorus) => self.rematches[1].defeated,
-            None => callback == EXIT && self.rematches[2].defeated,
+            None => callback == PASSAGES[3].0 && self.rematches[2].defeated,
         }
     }
 
@@ -237,14 +278,8 @@ impl Trial {
                 && self.level() >= 10
                 && battle == Battle::Phosphorus
             {
-                for at in [(33737, 32750), (33749, 32752)] {
-                    self.spawn_add(
-                        runtime,
-                        map,
-                        cells,
-                        "oteryn:creature.moonsilver_sentinel",
-                        cell(at),
-                    );
+                for at in TRIAL.sentinel_spawns {
+                    self.spawn_add(runtime, map, cells, TRIAL.sentinel, cell(at));
                 }
             }
         }
@@ -268,7 +303,7 @@ impl Trial {
                 let _ = runtime.remove_encounter_actor(actor);
             }
         }
-        for phase in [RETREAT, AFTER_REMATCH[0], AFTER_REMATCH[1], EXIT] {
+        for &(_, phase) in PASSAGES.iter() {
             publish_portal(map, phase, false);
         }
     }
@@ -399,10 +434,7 @@ impl Trial {
             self.rematches[1].defeated,
             self.rematches[2].defeated,
         ];
-        for (index, phase) in [RETREAT, AFTER_REMATCH[0], AFTER_REMATCH[1], EXIT]
-            .into_iter()
-            .enumerate()
-        {
+        for (index, &(_, phase)) in PASSAGES.iter().enumerate() {
             if unlocked[index] && !self.visible_passages[index] {
                 self.visible_passages[index] = publish_portal(map, phase, true);
             }
@@ -435,8 +467,8 @@ impl Trial {
                         runtime,
                         map,
                         cells,
-                        "oteryn:creature.moonsilver_protector",
-                        cell((33743, 32747)),
+                        TRIAL.protector,
+                        cell(TRIAL.protector_spawn),
                     );
                 }
                 if runtime.live_creature_health(self.boss) == Some(1)
@@ -457,8 +489,9 @@ impl Trial {
             }
             Phase::Pending(role) => {
                 self.next_due = now.saturating_add(REPLACEMENT_US);
-                let role_data = &ROLES[role];
-                let Some(spawn) = ROLE_SPAWNS
+                let role_data = &TRIAL.roles[role];
+                let Some(spawn) = TRIAL
+                    .role_spawns
                     .into_iter()
                     .map(cell)
                     .find(|at| walkable(runtime, map, cells, *at))
@@ -500,13 +533,7 @@ impl Trial {
                         .retain(|actor| runtime.contains_live_creature(*actor));
                     self.creatures.push(*rival);
                     if self.level() >= 10 {
-                        self.spawn_add(
-                            runtime,
-                            map,
-                            cells,
-                            "oteryn:creature.moonsilver_augur",
-                            retreat,
-                        );
+                        self.spawn_add(runtime, map, cells, TRIAL.augur, retreat);
                     }
                 }
             }
@@ -537,7 +564,7 @@ impl Trial {
                 .committed_lethal_receipt(actor)
                 .is_ok()
             && let Ok(snapshot) = runtime.companion_snapshot_including_dead(actor)
-            && snapshot.state.policy.definition_key == "oteryn:creature.moonsilver_sentinel"
+            && snapshot.state.policy.definition_key == TRIAL.sentinel
         {
             self.sentinel_fields.push(snapshot.position);
             self.next_rift = now;
@@ -560,7 +587,7 @@ impl Trial {
         {
             return false;
         }
-        let role_data = &ROLES[role];
+        let role_data = &TRIAL.roles[role];
         let Some(placed) = runtime
             .companion_snapshot_including_dead(actor)
             .ok()
@@ -578,7 +605,7 @@ impl Trial {
             if runtime.enrage_phosphorus_hall(self.boss).is_err() {
                 return false;
             }
-        } else if role + 1 == ROLES.len() {
+        } else if role + 1 == TRIAL.roles.len() {
             let until = now.saturating_add(VULNERABLE_US);
             if runtime
                 .expose_phosphorus_hall(self.boss, until / 1_000)
@@ -595,12 +622,6 @@ impl Trial {
         true
     }
 }
-
-const AFTER_REMATCH: [&str; 3] = [
-    "oteryn:quest-callback/authored-make-believe/phosphorus-maior-passage",
-    "oteryn:quest-callback/authored-make-believe/phosphorus-mimar-passage",
-    EXIT,
-];
 
 fn native_pedestal(map: &BundleMap, role: &Role) -> bool {
     let (x, y) = role.pedestal;
@@ -620,15 +641,7 @@ fn native_pedestal(map: &BundleMap, role: &Role) -> bool {
     })
 }
 
-fn publish_portal(map: &BundleMap, phase: &str, visible: bool) -> bool {
-    let (x, y) = match phase {
-        RETREAT => (33749, 32745),
-        EXIT => (33749, 32746),
-        name if name == AFTER_REMATCH[0] => (33817, 32756),
-        name if name == AFTER_REMATCH[1] => (33879, 32752),
-        _ => return false,
-    };
-    let position = TilePos { x, y, floor: -15 };
+fn publish_portal(map: &BundleMap, position: TilePos, visible: bool) -> bool {
     let Some(key) = placement_key(position, 1) else {
         return false;
     };
@@ -653,13 +666,13 @@ fn cell((x, y): (i32, i32)) -> MovementLocalPosition {
     MovementLocalPosition {
         x,
         y,
-        floor: HALL_FLOOR,
+        floor: TRIAL.hall_floor,
     }
 }
 
 fn on_pedestal(role: &Role, at: MovementLocalPosition) -> bool {
     let (x, y) = role.pedestal;
-    at.floor == HALL_FLOOR && (x..=x + 1).contains(&at.x) && (y..=y + 1).contains(&at.y)
+    at.floor == TRIAL.hall_floor && (x..=x + 1).contains(&at.x) && (y..=y + 1).contains(&at.y)
 }
 
 fn walkable(
@@ -746,7 +759,7 @@ pub(super) fn allows_step(
     callback: &str,
     now: u64,
 ) -> bool {
-    if Battle::from_passage(callback).is_none() && callback != EXIT {
+    if Battle::from_passage(callback).is_none() && callback != PASSAGES[3].0 {
         return true;
     }
     states.phosphorus_trial.lock().is_ok_and(|slot| {
@@ -762,7 +775,7 @@ pub(super) fn note_arrival(
     callback: &str,
     now: u64,
 ) {
-    if callback == EXIT {
+    if callback == PASSAGES[3].0 {
         hazards::clear(runtime, states, player.0, player.1);
         return;
     }

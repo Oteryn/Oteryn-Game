@@ -1,0 +1,19 @@
+{
+  "source": "Eastern Citadel, moonsnow.rs:6-17, escape corridor and fiddle area",
+  "flock_cells": [
+    [33927, 32761],
+    [33931, 32761],
+    [33927, 32762],
+    [33931, 32762],
+    [33926, 32762],
+    [33932, 32762],
+    [33926, 32763],
+    [33932, 32763]
+  ],
+  "jaracal": "oteryn:creature.furious_jaracal",
+  "corridor_x": [33928, 33930],
+  "corridor_y": [32744, 32749],
+  "fiddle_x": [33924, 33934],
+  "fiddle_y": [32748, 32765],
+  "floor": 9
+}

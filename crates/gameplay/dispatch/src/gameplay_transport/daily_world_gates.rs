@@ -23,42 +23,38 @@ enum Gate {
 }
 
 // Crystal 201189f fury_gates.lua:5–15; values are legacy z, as in movement's sealed proof.
-const FURY_EXITS: [(&str, u16, u16); 10] = [
-    ("abdendriel", 32680, 31720),
-    ("ankrahmun", 33269, 32841),
-    ("carlin", 32263, 31848),
-    ("darashia", 33304, 32371),
-    ("edron", 33221, 31923),
-    ("kazordoon", 32575, 31981),
-    ("libertybay", 32348, 32693),
-    ("porthope", 32530, 32712),
-    ("thais", 32265, 32164),
-    ("venore", 32834, 32082),
-];
-const NIGHTMARE_EXITS: [(&str, u16, u16); 3] = [
-    ("ankrahmun-north", 33255, 32678),
-    ("darashia-north", 33215, 32273),
-    ("darashia-west", 33032, 32400),
-];
-// Crystal nightmare_isles.lua:75–92, keyed by the actual placed action id.
-const LADDERS: [(u16, u16, u16, i16); 16] = [
-    (64103, 33475, 32641, 10),
-    (64104, 33473, 32647, 9),
-    (64105, 33463, 32585, 8),
-    (64106, 33457, 32580, 8),
-    (64107, 33422, 32582, 8),
-    (64108, 33430, 32600, 10),
-    (64109, 33420, 32604, 10),
-    (64120, 33446, 32616, 11),
-    (64121, 33460, 32632, 10),
-    (64122, 33429, 32626, 10),
-    (64123, 33425, 32633, 8),
-    (64124, 33435, 32631, 8),
-    (64125, 33478, 32621, 10),
-    (64126, 33484, 32629, 8),
-    (64127, 33452, 32617, 11),
-    (64128, 33419, 32589, 10),
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DailyWorldGatesContent {
+    #[serde(rename = "source")]
+    _source: &'static str,
+    fury_exits: [(&'static str, u16, u16); 10],
+    nightmare_exits: [(&'static str, u16, u16); 3],
+    ladders: [(u16, u16, u16, i16); 16],
+    nightmare_entries: [u16; 3],
+    nightmare_landing: (u16, u16, i16),
+    fury_landing: (i32, i32, i16),
+}
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static GATES: std::sync::LazyLock<DailyWorldGatesContent> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/movement/daily-world-gates.json"
+    ))
+    .expect("invalid daily world gates content")
+});
+
+#[test]
+fn daily_world_gates_content_invariants() {
+    assert_eq!(GATES.fury_exits.len(), 10);
+    assert!(GATES.fury_exits.windows(2).all(|w| w[0].0 < w[1].0));
+    assert_eq!(GATES.nightmare_exits.len(), 3);
+    assert!(GATES.nightmare_exits.windows(2).all(|w| w[0].0 < w[1].0));
+    assert_eq!(GATES.ladders.len(), 16);
+    assert!(GATES.ladders.windows(2).all(|w| w[0].0 < w[1].0));
+    assert_eq!(GATES.nightmare_entries.len(), 3);
+    assert!(GATES.nightmare_entries.windows(2).all(|w| w[0] < w[1]));
+}
 
 fn selected_exit<const N: usize>(
     layers: &[String],
@@ -78,7 +74,7 @@ fn selected_exit<const N: usize>(
 
 pub(super) fn nightmare_entry_active(map: &BundleMap, variant: &str) -> bool {
     let layers = map.overlay.base().active_layers();
-    selected_exit(layers, "nightmare_isle/", &NIGHTMARE_EXITS).is_some()
+    selected_exit(layers, "nightmare_isle/", &GATES.nightmare_exits).is_some()
         && layers
             .iter()
             .any(|layer| layer.strip_prefix("nightmare_isle/") == Some(variant))
@@ -100,9 +96,13 @@ fn gate(map: &BundleMap, at: MovementLocalPosition) -> Option<Gate> {
             Passage::Exit((x, y, z)) => Gate::To(x, y, i16::from(z)),
         });
     }
-    let fury = selected_exit(active, "fury_gates/", &FURY_EXITS);
-    let fury_exit = selected_exit(map.overlay.base().exit_layers(), "fury_gates/", &FURY_EXITS);
-    let nightmare = selected_exit(active, "nightmare_isle/", &NIGHTMARE_EXITS);
+    let fury = selected_exit(active, "fury_gates/", &GATES.fury_exits);
+    let fury_exit = selected_exit(
+        map.overlay.base().exit_layers(),
+        "fury_gates/",
+        &GATES.fury_exits,
+    );
+    let nightmare = selected_exit(active, "nightmare_isle/", &GATES.nightmare_exits);
     let mut found = None;
     for ordinal in 0..tile.depths().iter().filter(|d| **d == 0).count() {
         let key = placement_key(pos, u8::try_from(ordinal).ok()?)?;
@@ -117,13 +117,16 @@ fn gate(map: &BundleMap, at: MovementLocalPosition) -> Option<Gate> {
         } else if let Some((x, y)) = nightmare.filter(|_| matches(Some(35020), None)) {
             Some(Gate::To(x, y, 7))
         } else if nightmare.is_some()
-            && [64001, 64002, 64003]
+            && GATES
+                .nightmare_entries
                 .iter()
                 .any(|id| matches(Some(*id), None))
         {
-            Some(Gate::To(33497, 32616, 8))
+            let (x, y, z) = GATES.nightmare_landing;
+            Some(Gate::To(x, y, z))
         } else if nightmare.is_some() {
-            LADDERS
+            GATES
+                .ladders
                 .iter()
                 .find(|(id, _, _, _)| matches(None, Some(*id)))
                 .map(|(_, x, y, z)| Gate::To(*x, *y, *z))
@@ -345,11 +348,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                 });
                 if admitted {
-                    MovementLocalPosition {
-                        x: 33290,
-                        y: 31786,
-                        floor: 13,
-                    }
+                    let (x, y, floor) = GATES.fury_landing;
+                    MovementLocalPosition { x, y, floor }
                 } else {
                     origin.position()
                 }
