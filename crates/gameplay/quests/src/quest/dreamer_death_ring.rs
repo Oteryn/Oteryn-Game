@@ -1,35 +1,25 @@
 //! Crystal 201189f: the shared Death Ring room and its UID9234 reset.
 use super::world_callbacks::Position;
-pub const RESET: &str = "oteryn:quest-callback/dreamers-challenge-death-ring-reset";
-pub const JOURNEY_RESET: &str = "oteryn:quest-callback/dreamers-challenge/entrance";
-pub const ORDER_RANKS: [&str; 2] = [
-    "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
-    "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
-];
-pub(crate) const ENTRANCE_TRACK: &str =
-    "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s1";
-pub const TREES: [Position; 3] = [
-    Position {
-        x: 32857,
-        y: 32231,
-        floor: -11,
-    },
-    Position {
-        x: 32857,
-        y: 32232,
-        floor: -11,
-    },
-    Position {
-        x: 32857,
-        y: 32233,
-        floor: -11,
-    },
-];
-pub const DESTINATION: Position = Position {
-    x: 32819,
-    y: 32347,
-    floor: -9,
-};
+super::const_facts::facts!(include_str!("../../../../../content/quests/dreamer-death-ring.json"),
+    reset: Key,
+    journey_reset: Key,
+    entrance_track: Key,
+    order_ranks: [Key; 2],
+    trees: [Position; 3],
+    destination: Position,
+    blocked_track: Key,
+    unique: u16,
+    effect: u16,
+    appearance: u16,
+    entrance_stage: i64,
+);
+
+pub const RESET: &str = DATA.reset;
+pub const JOURNEY_RESET: &str = DATA.journey_reset;
+pub const ORDER_RANKS: [&str; 2] = DATA.order_ranks;
+pub(crate) const ENTRANCE_TRACK: &str = DATA.entrance_track;
+pub const TREES: [Position; 3] = DATA.trees;
+pub const DESTINATION: Position = DATA.destination;
 
 pub fn reset_callback() -> super::world_callbacks::Callback {
     use super::world_callbacks::{Passage, Selector, Trigger};
@@ -43,19 +33,19 @@ pub fn reset_callback() -> super::world_callbacks::Callback {
         ordinal: None,
         native: None,
         position: None,
-        unique: Some(9234),
+        unique: Some(DATA.unique),
         action: None,
         appearance: None,
     };
     callback.storage.clear();
     callback.effects = Default::default();
-    callback.effects.teleport_effect = Some(11);
+    callback.effects.teleport_effect = Some(DATA.effect);
     callback.passages = TREES
         .into_iter()
         .map(|position| Passage {
             require_state: false,
             position,
-            appearance: 3636,
+            appearance: DATA.appearance,
             replacement: None,
             create_on_close: None,
             if_present: false,
@@ -76,7 +66,7 @@ pub fn shared_reset(callback: &super::world_callbacks::Callback) -> bool {
                 set_if: None,
                 add: None,
                 read_only: false,
-                track: "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s4".into(),
+                track: DATA.blocked_track.into(),
                 minimum: 0,
                 maximum: 0,
                 set: 0,
@@ -90,8 +80,8 @@ pub fn shared_reset(callback: &super::world_callbacks::Callback) -> bool {
                 read_only: false,
                 track: ENTRANCE_TRACK.into(),
                 minimum: 0,
-                maximum: 1,
-                set: 1,
+                maximum: DATA.entrance_stage,
+                set: DATA.entrance_stage,
                 preserve: false,
                 increment: false,
                 at_least: true,
