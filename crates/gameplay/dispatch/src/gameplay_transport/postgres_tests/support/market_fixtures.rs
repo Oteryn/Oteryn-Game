@@ -682,8 +682,8 @@ fn run_scenario(scenario: MarketScenario) -> TestResult {
                 found,
                 "{key} omitted from market catalogue"
             );
-            // The Crystal catalogue alone admits this ware: no Item profile states it.
-            let unprofiled = ("oteryn:item.tibia.i21348", "definition-r1");
+            // The Crystal catalogue alone admits the Tibia Coin: it is the last ware no Item profile states.
+            let unprofiled = ("oteryn:item.tibia.i22118", "definition-r1");
             assert!(native.item_policy(unprofiled.0, unprofiled.1).is_none());
             assert!(native.marketable_definition(unprofiled.0, unprofiled.1));
             let unprofiled = index
