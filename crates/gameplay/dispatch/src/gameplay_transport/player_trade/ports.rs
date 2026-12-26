@@ -162,7 +162,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // An idle holder can return the FIFO turn immediately. Back off with the
         // reservation suspended so the current lane owner can use the holder.
         self.root
-            .without_holder_reservation(tokio::time::sleep(super::super::HOLDER_RETRY_FLOOR))
+            .without_holder_reservation(tokio::time::sleep(super::host::HOLDER_RETRY_FLOOR))
             .await;
         CheckError::Unavailable
     }
@@ -173,7 +173,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn trade_item_available(
         &self,
         actor: ExactActorRef,
-        command: super::super::connection::UseCommand,
+        command: super::host::UseCommand,
         item: Option<ItemKey>,
     ) -> Option<bool> {
         let runtime = self.runtime.lock().await;
@@ -234,14 +234,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn trade_inventory_deltas(
         &self,
         admitted: AdmittedSession,
-        view: &mut super::super::item_view::SessionItemView,
-        containers: Option<&mut super::super::container_view::ContainerViewState>,
-    ) -> Option<Vec<super::super::item_view::ItemViewDelta>> {
+        view: &mut super::host::SessionItemView,
+        containers: Option<&mut super::host::ContainerViewState>,
+    ) -> Option<Vec<super::host::ItemViewDelta>> {
         let _permit = self.optional_spell_lane_permit().await?;
         let actor = admitted.runtime_actor?;
         let inventory =
-            super::super::item_move::observe_inventory(self, actor, admitted.game_session_id, view)
-                .await?;
+            super::host::observe_inventory(self, actor, admitted.game_session_id, view).await?;
         let mut deltas: Vec<_> = view
             .inventory_committed(inventory)
             .ok()?
@@ -249,15 +248,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .collect();
         if let Some(containers) = containers {
             deltas.extend(
-                super::super::container_view::refresh::refresh(
-                    self,
-                    actor,
-                    Some(admitted),
-                    containers,
-                    view,
-                )
-                .await
-                .ok()?,
+                super::host::refresh(self, actor, Some(admitted), containers, view)
+                    .await
+                    .ok()?,
             );
         }
         Some(deltas)
