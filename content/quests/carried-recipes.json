@@ -197,5 +197,64 @@
     ],
     "ordered": true,
     "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/tinder_box_quest_chyllfroest/actions_tinder_box.lua:9-20"
+  },
+  {
+    "key": "oteryn:quest-craft/wrath-of-the-emperor/sacred-bowl",
+    "ingredients": [
+      11344,
+      11331
+    ],
+    "outputs": [
+      [
+        11347,
+        1
+      ]
+    ],
+    "ordered": true,
+    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/actions_mission02_firstcontact_repair_teleport.lua:26-30"
+  },
+  {
+    "key": "oteryn:quest-craft/wrath-of-the-emperor/sacred-clay",
+    "ingredients": [
+      11329,
+      11341
+    ],
+    "outputs": [
+      [
+        11344,
+        1
+      ]
+    ],
+    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/actions_mission02_firstcontact_repair_teleport.lua:20-25"
+  },
+  {
+    "key": "oteryn:quest-craft/wrath-of-the-emperor/sacred-coal",
+    "ingredients": [
+      11333,
+      11345
+    ],
+    "outputs": [
+      [
+        11334,
+        1
+      ]
+    ],
+    "world_station": true,
+    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/actions_mission02_firstcontact_repair_teleport.lua:35-38"
+  },
+  {
+    "key": "oteryn:quest-craft/wrath-of-the-emperor/sacred-water",
+    "ingredients": [
+      11347,
+      10494
+    ],
+    "outputs": [
+      [
+        11333,
+        1
+      ]
+    ],
+    "world_station": true,
+    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/actions_mission02_firstcontact_repair_teleport.lua:31-34"
   }
 ]
