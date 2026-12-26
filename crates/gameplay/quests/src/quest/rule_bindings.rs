@@ -165,15 +165,6 @@ bindings!(
     undercover: Text,
 );
 
-#[test]
-fn embedded_bindings_agree_with_serde_and_have_unique_keys() -> Result<(), serde_json::Error> {
-    WORLD.verify()?;
-    REWARDS.verify()?;
-    KILLS.verify()?;
-    NPC_RULES.verify()?;
-    Ok(())
-}
-
 bindings!(
     NpcBindings, NPC_RULES, "npc-rule-bindings.json",
     start: Text,
@@ -311,3 +302,46 @@ bindings!(
     very_far_squared: u32,
     far_squared: u32,
 );
+
+bindings!(
+    GrizzlyBindings, GRIZZLY, "grizzly-rule-bindings.json",
+    quest: Text,
+    npc: Text,
+    transition_prefix: Text,
+    quest_storage_base: u32,
+    points_storage: u32,
+    kills_storage_base: u32,
+    repeat_storage_base: u32,
+    kill_counter_base: u32,
+    join_storage: u32,
+    boss_points_storage: u32,
+    quest_log_storage: u32,
+    promotion_storage: u32,
+    active_task_limit: usize,
+    boss_room_seconds: u64,
+    storage_prefix: Text,
+    task_count: u8,
+    boss_count: usize,
+    regional_prefix: Text,
+    max_phase: i64,
+    max_count: i64,
+    boss_reported: i64,
+    rank_2: i64,
+    rank_3: i64,
+    rank_4: i64,
+    rank_5: i64,
+    rank_6: i64,
+    phase: Text,
+    count: Text,
+    reported: Text,
+);
+
+#[test]
+fn embedded_bindings_agree_with_serde_and_have_unique_keys() -> Result<(), serde_json::Error> {
+    WORLD.verify()?;
+    GRIZZLY.verify()?;
+    REWARDS.verify()?;
+    KILLS.verify()?;
+    NPC_RULES.verify()?;
+    Ok(())
+}
