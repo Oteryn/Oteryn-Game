@@ -20,36 +20,39 @@ pub(in crate::gameplay_transport) struct CarriedPortal {
 
 // Crystal 201189f8 and Canary 47dfd51f, the_cursed_crystal/actions_Misc.lua:3–6,42–64
 // and movements_StepIn_CursedCrystal.lua:16–24.
-pub(in crate::gameplay_transport) const CARRIED_PORTALS: &[CarriedPortal] = &[CarriedPortal {
-    item: "oteryn:item.tibia.i21554",
-    portal: TemporaryQuestPortal {
-        min: TilePos {
-            x: 31957,
-            y: 32935,
-            floor: -9,
-        },
-        max: TilePos {
-            x: 31966,
-            y: 32942,
-            floor: -9,
-        },
-        appearance: 7804,
-        action: 35001,
-        destination: TilePos {
-            x: 31961,
-            y: 32938,
-            floor: -10,
-        },
-        duration_us: 10_000_000,
-        arrival_effect: 11,
-    },
-    object: "oteryn:item.tibia.i7804",
-    // The retained B3 lake uses the other shallow-water appearances (629–634).
-    ground: &[629, 630, 631, 632, 633, 634, 4809, 4810, 4811, 4812, 4813],
-    opened: "As you ring the bell, an unearthly sound rises and the lake begins to whirl.",
-    occupied: "A vortex already exists in this area.",
-    opening_effect: 24,
-}];
+pub(in crate::gameplay_transport) static CARRIED_PORTALS: std::sync::LazyLock<[CarriedPortal; 1]> =
+    std::sync::LazyLock::new(|| {
+        [CarriedPortal {
+            item: PORTAL_CONTENT.item,
+            portal: TemporaryQuestPortal {
+                min: TilePos {
+                    x: PORTAL_CONTENT.min.0,
+                    y: PORTAL_CONTENT.min.1,
+                    floor: PORTAL_CONTENT.min.2,
+                },
+                max: TilePos {
+                    x: PORTAL_CONTENT.max.0,
+                    y: PORTAL_CONTENT.max.1,
+                    floor: PORTAL_CONTENT.max.2,
+                },
+                appearance: PORTAL_CONTENT.appearance,
+                action: PORTAL_CONTENT.action,
+                destination: TilePos {
+                    x: PORTAL_CONTENT.destination.0,
+                    y: PORTAL_CONTENT.destination.1,
+                    floor: PORTAL_CONTENT.destination.2,
+                },
+                duration_us: PORTAL_CONTENT.duration_us,
+                arrival_effect: PORTAL_CONTENT.arrival_effect,
+            },
+            object: PORTAL_CONTENT.object,
+            // The retained B3 lake uses the other shallow-water appearances (629–634).
+            ground: &PORTAL_CONTENT.ground,
+            opened: PORTAL_CONTENT.opened,
+            occupied: PORTAL_CONTENT.occupied,
+            opening_effect: PORTAL_CONTENT.opening_effect,
+        }]
+    });
 
 impl CarriedPortal {
     pub(in crate::gameplay_transport) fn open(
@@ -138,4 +141,37 @@ impl CarriedPortal {
         owner.states.chat.push_quest_feedback(session, self.opened);
         UseDisposition::Committed
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PortalContent<'a> {
+    min: (u16, u16, i8),
+    max: (u16, u16, i8),
+    destination: (u16, u16, i8),
+    item: &'a str,
+    object: &'a str,
+    opened: &'a str,
+    occupied: &'a str,
+    appearance: u16,
+    action: u16,
+    duration_us: u64,
+    ground: [u16; 11],
+    arrival_effect: u16,
+    opening_effect: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static PORTAL_CONTENT: std::sync::LazyLock<PortalContent<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/quests/carried-portal.json"
+        ))
+        .expect("invalid carried-portal content")
+    });
+
+#[test]
+fn loads_portal_content() {
+    assert!(CARRIED_PORTALS[0].portal.min.x <= CARRIED_PORTALS[0].portal.max.x);
 }

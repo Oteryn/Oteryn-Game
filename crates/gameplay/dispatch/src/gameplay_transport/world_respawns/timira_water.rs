@@ -9,8 +9,6 @@ pub(in crate::gameplay_transport) use oteryn_gameplay_quests::quest::world_callb
     is_dump_tool, is_shore_callback, is_sparkle_callback, matches_source,
 };
 
-const PERIOD_MS: u64 = 8_000;
-const VISIBLE_MS: u64 = 2_000;
 
 pub(in crate::gameplay_transport) fn matches_shore(
     map: &BundleMap,
@@ -22,9 +20,9 @@ pub(in crate::gameplay_transport) fn matches_shore(
     let Some((at, ordinal)) = crate::map::view::placement_of(key) else {
         return Some(false);
     };
-    if at.floor != -10
-        || !(33777..=33801).contains(&at.x)
-        || !(32673..=32700).contains(&at.y)
+    if at.floor != SPARKLES.existing.2
+        || !(SPARKLES.x.0..=SPARKLES.x.1).contains(&at.x)
+        || !(SPARKLES.y.0..=SPARKLES.y.1).contains(&at.y)
         || map.facts.base_hidden(key)
         || map.facts.house_tile(at)
     {
@@ -45,7 +43,7 @@ pub(in crate::gameplay_transport) fn matches_shore(
         .map(|facts| facts.appearance_id);
     Some(appearance.is_some_and(|appearance| match action {
         ShoreUse::Fill { .. } => ordinal == 1 && SHORE.contains(&(at.x, at.y, appearance)),
-        ShoreUse::Empty => appearance != 39269,
+        ShoreUse::Empty => appearance != SPARKLES.empty,
     }))
 }
 
@@ -55,7 +53,11 @@ pub(in crate::gameplay_transport) fn shore_available(map: &BundleMap, callback: 
         return true;
     };
     let (x, y) = WATER[0];
-    let marker = crate::map::overlay::TilePos { x, y, floor: -10 };
+    let marker = crate::map::overlay::TilePos {
+        x,
+        y,
+        floor: SPARKLES.existing.2,
+    };
     let active = map.facts.movement_items(marker).into_iter().any(|entry| {
         matches!(entry.source, EntrySource::Added(id) if
             oteryn_gameplay_items::event_planting::world_change_item_source(id.get())
@@ -74,36 +76,67 @@ pub(in crate::gameplay_transport) fn sync(
 ) -> Option<u64> {
     let now = utc_ms?;
     let existing = crate::map::overlay::TilePos {
-        x: 33793,
-        y: 32679,
-        floor: -10,
+        x: SPARKLES.existing.0,
+        y: SPARKLES.existing.1,
+        floor: SPARKLES.existing.2,
     };
     map.overlay
         .base()
         .tile(existing.x, existing.y, existing.floor)?;
-    let offset = now % PERIOD_MS;
+    let offset = now % SPARKLES.period_ms;
     let with_player = runtime
         .positioned_melee_player_census()
         .is_ok_and(|census| {
             census.into_iter().any(|(_, cell, _)| {
                 let at = cell.position();
-                at.floor == 10 && (33777..=33801).contains(&at.x) && (32673..=32700).contains(&at.y)
+                at.floor == -i16::from(SPARKLES.existing.2)
+                    && (i32::from(SPARKLES.x.0)..=i32::from(SPARKLES.x.1)).contains(&at.x)
+                    && (i32::from(SPARKLES.y.0)..=i32::from(SPARKLES.y.1)).contains(&at.y)
             })
         });
-    let sparkling = with_player && offset < VISIBLE_MS;
+    let sparkling = with_player && offset < SPARKLES.visible_ms;
     for (x, y) in WATER {
-        let at = crate::map::overlay::TilePos { x, y, floor: -10 };
+        let at = crate::map::overlay::TilePos {
+            x,
+            y,
+            floor: SPARKLES.existing.2,
+        };
         // Alternate the two original sprite forms deterministically across cells and cycles.
-        let first = ((now / PERIOD_MS + u64::from(x) + u64::from(y)) & 1) == 0;
+        let first = ((now / SPARKLES.period_ms + u64::from(x) + u64::from(y)) & 1) == 0;
         map.facts
             .project_light_period_item(at, FIRST_SPARKLE, sparkling && first, 0);
         map.facts
             .project_light_period_item(at, SECOND_SPARKLE, sparkling && !first, 0);
     }
-    let wait = if offset < VISIBLE_MS {
-        VISIBLE_MS - offset
+    let wait = if offset < SPARKLES.visible_ms {
+        SPARKLES.visible_ms - offset
     } else {
-        PERIOD_MS - offset
+        SPARKLES.period_ms - offset
     };
     Some(wait)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Sparkles {
+    period_ms: u64,
+    visible_ms: u64,
+    existing: (u16, u16, i8),
+    x: (u16, u16),
+    y: (u16, u16),
+    empty: u16,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static SPARKLES: std::sync::LazyLock<Sparkles> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/quests/timira-sparkles.json"
+    ))
+    .expect("invalid timira-sparkles content")
+});
+
+#[test]
+fn loads_sparkles() {
+    assert!(SPARKLES.visible_ms < SPARKLES.period_ms);
 }

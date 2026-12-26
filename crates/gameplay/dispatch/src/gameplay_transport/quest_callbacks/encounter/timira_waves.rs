@@ -2,13 +2,6 @@
 use super::*;
 use crate::content::NativeEntryMovementCells;
 
-const WAVE_INTERVAL_US: u64 = 1_000_000;
-const ROGUE: &str = "oteryn:creature.rogue_naga";
-const CORRUPT: &str = "oteryn:creature.corrupt_naga";
-const PER_SPECIES: usize = 3;
-const WATER_ROOM: &str = "oteryn:quest-callback/authored-within-the-tides/timira-lever";
-const CORRUPTION_ROOM: &str =
-    "oteryn:quest-callback/authored-within-the-tides/timira-corruption-room";
 
 pub(super) struct Wave {
     next_due: u64,
@@ -16,9 +9,11 @@ pub(super) struct Wave {
 
 impl Wave {
     pub(super) fn for_callback(key: &str, now: u64) -> Option<Self> {
-        matches!(key, WATER_ROOM | CORRUPTION_ROOM).then_some(Self {
-            next_due: now.saturating_add(WAVE_INTERVAL_US),
-        })
+        [NAGA_WAVES.water_room, NAGA_WAVES.corruption_room]
+            .contains(&key)
+            .then_some(Self {
+                next_due: now.saturating_add(NAGA_WAVES.wave_interval_us),
+            })
     }
 
     pub(super) fn next_due(&self) -> u64 {
@@ -39,17 +34,17 @@ impl Wave {
         }
         // Crystal actions_boss_timira_fight.lua:248–262 adds at most one of
         // each missing species per one-second tick, in the current room.
-        self.next_due = now.saturating_add(WAVE_INTERVAL_US);
+        self.next_due = now.saturating_add(NAGA_WAVES.wave_interval_us);
         creatures.retain(|actor| runtime.contains_live_creature(*actor));
         for (species, seed) in [
-            (ROGUE, *b"TimiraRogueNagas"),
-            (CORRUPT, *b"TimiraCorrupts!!"),
+            (NAGA_WAVES.rogue, *b"TimiraRogueNagas"),
+            (NAGA_WAVES.corrupt, *b"TimiraCorrupts!!"),
         ] {
             if creatures
                 .iter()
                 .filter(|actor| runtime.matches_live_creature_identity(**actor, species.as_bytes()))
                 .count()
-                >= PER_SPECIES
+                >= NAGA_WAVES.per_species
             {
                 continue;
             }
@@ -109,4 +104,29 @@ fn spawn_cell(
             }))
         .then_some(at)
     })
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NagaWaves<'a> {
+    wave_interval_us: u64,
+    rogue: &'a str,
+    corrupt: &'a str,
+    per_species: usize,
+    water_room: &'a str,
+    corruption_room: &'a str,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static NAGA_WAVES: std::sync::LazyLock<NagaWaves<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../../content/quests/timira-waves.json"
+    ))
+    .expect("invalid timira-waves content")
+});
+
+#[test]
+fn loads_naga_waves() {
+    assert!(NAGA_WAVES.rogue != NAGA_WAVES.corrupt);
 }

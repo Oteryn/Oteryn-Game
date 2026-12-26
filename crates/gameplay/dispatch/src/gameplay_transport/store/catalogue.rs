@@ -350,18 +350,20 @@ impl RuntimeCatalogue {
             } else if let Some(hireling) = offer.hireling {
                 let valid = match hireling.effect.as_str() {
                     "hire" => {
-                        hireling.source_id == 25440
+                        hireling.source_id == HIRELING_IDS.hire
                             && offer.item.as_ref().is_some_and(|item| {
-                                item.key == "oteryn:item.tibia.i29432"
+                                item.key == crate::durability::house_hireling::HIRELING_LAMP_KEY
                                     && item.revision == "definition-r1"
                             })
                     }
                     "unlock" => {
-                        (1001..=1004).contains(&hireling.source_id)
-                            || (2001..=2009).contains(&hireling.source_id)
+                        (HIRELING_IDS.skills.0..=HIRELING_IDS.skills.1)
+                            .contains(&hireling.source_id)
+                            || (HIRELING_IDS.outfits.0..=HIRELING_IDS.outfits.1)
+                                .contains(&hireling.source_id)
                     }
-                    "rename" => hireling.source_id == 25438,
-                    "sex_change" => hireling.source_id == 25437,
+                    "rename" => hireling.source_id == HIRELING_IDS.rename,
+                    "sex_change" => hireling.source_id == HIRELING_IDS.sex_change,
                     _ => false,
                 };
                 if offer.unlock_key.is_some()
@@ -573,4 +575,28 @@ mod tests {
         assert!(super::super::CATALOGUE.is_some());
         assert!(super::super::HIRELING_CATALOGUE.is_some());
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HirelingIds {
+    hire: u16,
+    rename: u16,
+    sex_change: u16,
+    skills: (u16, u16),
+    outfits: (u16, u16),
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static HIRELING_IDS: std::sync::LazyLock<HirelingIds> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../../content/services/hireling-offer-ids.json"
+    ))
+    .expect("invalid hireling-offer-ids content")
+});
+
+#[test]
+fn loads_hireling_ids() {
+    assert!(HIRELING_IDS.skills.1 < HIRELING_IDS.outfits.0);
 }

@@ -99,14 +99,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(true);
         };
         // A generation only activates this source lane when an elemental corpse is qualified.
-        if ![
-            "oteryn:item.tibia.i8139",
-            "oteryn:item.tibia.i8140",
-            "oteryn:item.tibia.i8141",
-            "oteryn:item.tibia.i8106",
-        ]
-        .iter()
-        .any(|key| native.item_policy(key, "definition-r1").is_some())
+        if !ELEMENTAL_CORPSES
+            .keys
+            .iter()
+            .any(|key| native.item_policy(key, "definition-r1").is_some())
         {
             return Ok(true);
         }
@@ -188,4 +184,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Confirmed clocks may remain queued for an occupied or blocked cell.
         Ok(true)
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ElementalCorpses<'a> {
+    keys: [&'a str; 4],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static ELEMENTAL_CORPSES: std::sync::LazyLock<ElementalCorpses<'static>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../../content/items/elemental-corpses.json"
+        ))
+        .expect("invalid elemental-corpses content")
+    });
+
+#[test]
+fn loads_elemental_corpses() {
+    assert!(ELEMENTAL_CORPSES.keys.iter().all(|key| !key.is_empty()));
 }
