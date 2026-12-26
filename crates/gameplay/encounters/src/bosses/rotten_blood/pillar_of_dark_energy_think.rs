@@ -1,17 +1,22 @@
 //! Crystal "pillar of dark energy.lua":100-134.
 
+type Key = &'static str;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/bosses/pillar-of-dark-energy.json",
+    pillar_key: Key,
+    pillar_bosses: [Key; 3],
+    pillar_lifetime_thinks: u8,
+    boss_presence_range_tiles: u16,
+}
+
 use super::RoomPosition;
 use std::collections::BTreeMap;
 
-pub const PILLAR_KEY: &str = "oteryn:creature.pillar_of_dark_energy";
+pub const PILLAR_KEY: &str = FACTS.pillar_key;
 /// Bosses whose presence keeps a pillar (sorted).
-pub const PILLAR_BOSSES: [&str; 3] = [
-    "oteryn:creature.bakragore",
-    "oteryn:creature.chagorz",
-    "oteryn:creature.vemiath",
-];
-pub const PILLAR_LIFETIME_THINKS: u8 = 10;
-pub const BOSS_PRESENCE_RANGE_TILES: u16 = 15;
+pub const PILLAR_BOSSES: [&str; 3] = FACTS.pillar_bosses;
+pub const PILLAR_LIFETIME_THINKS: u8 = FACTS.pillar_lifetime_thinks;
+pub const BOSS_PRESENCE_RANGE_TILES: u16 = FACTS.boss_presence_range_tiles;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PillarThink {

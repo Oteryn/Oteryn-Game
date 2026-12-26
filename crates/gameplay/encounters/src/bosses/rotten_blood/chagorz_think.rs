@@ -1,34 +1,57 @@
 //! Crystal chagorz.lua:166-367: summons, the 90 s centre teleport and agony stacks.
 
+type Key = &'static str;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/rotten-blood-chagorz/mechanics.json",
+    chagorz_key: Key,
+    pillar_key: Key,
+    elder_bloodjaw_key: Key,
+    chagorz_room_centre: (i32,i32,i16),
+    pillar_floor: u8,
+    pillar_count_range_tiles: u16,
+    pillar_offset_tiles: u8,
+    bloodjaw_offset_tiles: u8,
+    agony_range_tiles: u16,
+    agony_stack_cap: u8,
+    teleport_cycle_ms: u64,
+    teleport_lifetime_ms: u64,
+    teleport_item_id: u16,
+    teleport_action_id: u16,
+    low_limit: u8,
+    middle_limit: u8,
+    high_percent: u32,
+    low_percent: u32,
+    middle_percent: u32,
+}
+
 use super::{AgonyDamage, RoomPosition};
 use std::collections::BTreeMap;
 
-pub const CHAGORZ_KEY: &str = "oteryn:creature.chagorz";
-pub const PILLAR_KEY: &str = "oteryn:creature.pillar_of_dark_energy";
-pub const ELDER_BLOODJAW_KEY: &str = "oteryn:creature.elder_bloodjaw";
-pub const CHAGORZ_ROOM_CENTRE: RoomPosition = RoomPosition {
-    x: 33_043,
-    y: 32_366,
-    floor: 15,
+pub const CHAGORZ_KEY: &str = FACTS.chagorz_key;
+pub const PILLAR_KEY: &str = FACTS.pillar_key;
+pub const ELDER_BLOODJAW_KEY: &str = FACTS.elder_bloodjaw_key;
+pub const CHAGORZ_ROOM_CENTRE: RoomPosition = {
+    let (x, y, floor) = FACTS.chagorz_room_centre;
+    RoomPosition { x, y, floor }
 };
-pub const PILLAR_FLOOR: u8 = 4;
-pub const PILLAR_COUNT_RANGE_TILES: u16 = 16;
-pub const PILLAR_OFFSET_TILES: u8 = 1;
-pub const BLOODJAW_OFFSET_TILES: u8 = 2;
-pub const AGONY_RANGE_TILES: u16 = 16;
-pub const AGONY_STACK_CAP: u8 = 21;
-pub const TELEPORT_CYCLE_MS: u64 = 90_000;
-pub const TELEPORT_LIFETIME_MS: u64 = 15_000;
-pub const TELEPORT_ITEM_ID: u16 = 37_000;
-pub const TELEPORT_ACTION_ID: u16 = 50_001;
+pub const PILLAR_FLOOR: u8 = FACTS.pillar_floor;
+pub const PILLAR_COUNT_RANGE_TILES: u16 = FACTS.pillar_count_range_tiles;
+pub const PILLAR_OFFSET_TILES: u8 = FACTS.pillar_offset_tiles;
+pub const BLOODJAW_OFFSET_TILES: u8 = FACTS.bloodjaw_offset_tiles;
+pub const AGONY_RANGE_TILES: u16 = FACTS.agony_range_tiles;
+pub const AGONY_STACK_CAP: u8 = FACTS.agony_stack_cap;
+pub const TELEPORT_CYCLE_MS: u64 = FACTS.teleport_cycle_ms;
+pub const TELEPORT_LIFETIME_MS: u64 = FACTS.teleport_lifetime_ms;
+pub const TELEPORT_ITEM_ID: u16 = FACTS.teleport_item_id;
+pub const TELEPORT_ACTION_ID: u16 = FACTS.teleport_action_id;
 
 /// Percentages of chagorz.lua:326-340; 0 for count 0.
 pub const fn agony_percent(count: u8) -> u32 {
     match count {
         0 => 0,
-        1..=14 => 3,
-        15..=19 => 7,
-        _ => 15,
+        n if n <= FACTS.low_limit => FACTS.low_percent,
+        n if n <= FACTS.middle_limit => FACTS.middle_percent,
+        _ => FACTS.high_percent,
     }
 }
 

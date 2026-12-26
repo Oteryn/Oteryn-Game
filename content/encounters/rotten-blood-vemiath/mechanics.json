@@ -1,0 +1,13 @@
+{
+  "vemiath_key": "oteryn:creature.vemiath",
+  "pillar_key": "oteryn:creature.pillar_of_dark_energy",
+  "elder_bloodjaw_key": "oteryn:creature.elder_bloodjaw",
+  "vemiath_room_centre": [
+    33043,
+    32335,
+    15
+  ],
+  "summon_count_range_tiles": 17,
+  "summon_offset_tiles": 1,
+  "pillar_floor": 4
+}

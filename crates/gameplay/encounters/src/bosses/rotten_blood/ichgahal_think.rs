@@ -1,21 +1,37 @@
 //! Crystal ichgahal.lua onThink (:201-225) for Ichgahal.
+type Key = &'static str;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/rotten-blood-ichgahal/mechanics.json",
+    ichgahal_key: Key,
+    mushroom_key: Key,
+    elder_bloodjaw_key: Key,
+    mushroom_floor: u8,
+    mushroom_count_range_tiles: u16,
+    bloodjaw_count_range_tiles: u16,
+    summon_2_tiles: u8,
+    bloodjaw_2_tiles: u8,
+    wave_mushrooms: u8,
+    wave_interval_min_ms: u64,
+    wave_interval_max_ms: u64,
+}
+
 use super::RoomPosition;
 
 #[allow(
     non_upper_case_globals,
     reason = "the packet API fixes this exported name"
 )]
-pub const ICHGAHAL_KEY: &str = "oteryn:creature.ichgahal";
-pub const MUSHROOM_KEY: &str = "oteryn:creature.mushroom";
-pub const ELDER_BLOODJAW_KEY: &str = "oteryn:creature.elder_bloodjaw";
-pub const MUSHROOM_FLOOR: u8 = 4;
-pub const MUSHROOM_COUNT_RANGE_TILES: u16 = 14;
-pub const BLOODJAW_COUNT_RANGE_TILES: u16 = 15;
-pub const SUMMON_2_TILES: u8 = 2;
-pub const BLOODJAW_2_TILES: u8 = 2;
-pub const WAVE_MUSHROOMS: u8 = 3;
-pub const WAVE_INTERVAL_MIN_MS: u64 = 8_000;
-pub const WAVE_INTERVAL_MAX_MS: u64 = 9_000;
+pub const ICHGAHAL_KEY: &str = FACTS.ichgahal_key;
+pub const MUSHROOM_KEY: &str = FACTS.mushroom_key;
+pub const ELDER_BLOODJAW_KEY: &str = FACTS.elder_bloodjaw_key;
+pub const MUSHROOM_FLOOR: u8 = FACTS.mushroom_floor;
+pub const MUSHROOM_COUNT_RANGE_TILES: u16 = FACTS.mushroom_count_range_tiles;
+pub const BLOODJAW_COUNT_RANGE_TILES: u16 = FACTS.bloodjaw_count_range_tiles;
+pub const SUMMON_2_TILES: u8 = FACTS.summon_2_tiles;
+pub const BLOODJAW_2_TILES: u8 = FACTS.bloodjaw_2_tiles;
+pub const WAVE_MUSHROOMS: u8 = FACTS.wave_mushrooms;
+pub const WAVE_INTERVAL_MIN_MS: u64 = FACTS.wave_interval_min_ms;
+pub const WAVE_INTERVAL_MAX_MS: u64 = FACTS.wave_interval_max_ms;
 
 /// How the caller places a creature.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
