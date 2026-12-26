@@ -10,6 +10,15 @@
           "x": 32767,
           "y": 31771,
           "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32767,
+            "y": 31771,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
         }
       },
       "reversible": false,
@@ -53,14 +62,19 @@
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
       "trigger": "step_in",
       "selector": {
+        "position": {
+          "x": 32760,
+          "y": 31813,
+          "floor": -10
+        },
         "native": {
           "position": {
             "x": 32760,
             "y": 31813,
             "floor": -10
           },
-          "ordinal": 1,
-          "appearance": 15320
+          "appearance": 15320,
+          "ordinal": 1
         }
       },
       "reversible": false,
@@ -105,14 +119,19 @@
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
       "trigger": "step_in",
       "selector": {
+        "position": {
+          "x": 32750,
+          "y": 31775,
+          "floor": -11
+        },
         "native": {
           "position": {
             "x": 32750,
             "y": 31775,
             "floor": -11
           },
-          "ordinal": 0,
-          "appearance": 15472
+          "appearance": 15472,
+          "ordinal": 0
         }
       },
       "reversible": false,
@@ -1810,14 +1829,19 @@
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
       "trigger": "step_in",
       "selector": {
+        "position": {
+          "x": 32751,
+          "y": 31789,
+          "floor": -10
+        },
         "native": {
           "position": {
             "x": 32751,
             "y": 31789,
             "floor": -10
           },
-          "ordinal": 0,
-          "appearance": 15717
+          "appearance": 15717,
+          "ordinal": 0
         }
       },
       "reversible": false,
@@ -1834,11 +1858,19 @@
       "offerings": [],
       "return_on_failure": true,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:25,31-40,53,58-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:1-81",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
       ],
-      "effects": [
-        {
+      "effects": {
+        "target_range": {
+          "position": {
+            "x": 32751,
+            "y": 31784,
+            "floor": -10
+          },
+          "every_seconds": 4
+        },
+        "magic": {
           "position": {
             "x": 32751,
             "y": 31789,
@@ -1846,7 +1878,7 @@
           },
           "effect": 3
         }
-      ],
+      },
       "track_initials": {
         "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line": 0
       }
@@ -1856,14 +1888,19 @@
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
       "trigger": "step_in",
       "selector": {
+        "position": {
+          "x": 32753,
+          "y": 31789,
+          "floor": -10
+        },
         "native": {
           "position": {
             "x": 32753,
             "y": 31789,
             "floor": -10
           },
-          "ordinal": 0,
-          "appearance": 15717
+          "appearance": 15717,
+          "ordinal": 0
         }
       },
       "reversible": false,
@@ -1880,11 +1917,19 @@
       "offerings": [],
       "return_on_failure": true,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:26,31-40,53,58-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:1-81",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
       ],
-      "effects": [
-        {
+      "effects": {
+        "target_range": {
+          "position": {
+            "x": 32753,
+            "y": 31784,
+            "floor": -10
+          },
+          "every_seconds": 4
+        },
+        "magic": {
           "position": {
             "x": 32753,
             "y": 31789,
@@ -1892,7 +1937,7 @@
           },
           "effect": 3
         }
-      ],
+      },
       "track_initials": {
         "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line": 0
       }
@@ -1902,14 +1947,19 @@
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
       "trigger": "step_in",
       "selector": {
+        "position": {
+          "x": 32755,
+          "y": 31789,
+          "floor": -10
+        },
         "native": {
           "position": {
             "x": 32755,
             "y": 31789,
             "floor": -10
           },
-          "ordinal": 0,
-          "appearance": 15717
+          "appearance": 15717,
+          "ordinal": 0
         }
       },
       "reversible": false,
@@ -1926,11 +1976,19 @@
       "offerings": [],
       "return_on_failure": true,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:27,31-40,53,58-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:1-81",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
       ],
-      "effects": [
-        {
+      "effects": {
+        "target_range": {
+          "position": {
+            "x": 32755,
+            "y": 31784,
+            "floor": -10
+          },
+          "every_seconds": 4
+        },
+        "magic": {
           "position": {
             "x": 32755,
             "y": 31789,
@@ -1938,7 +1996,7 @@
           },
           "effect": 3
         }
-      ],
+      },
       "track_initials": {
         "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line": 0
       }
@@ -2628,6 +2686,15 @@
           "x": 32764,
           "y": 31758,
           "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32764,
+            "y": 31758,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
         }
       },
       "reversible": false,
@@ -2675,6 +2742,15 @@
           "x": 32765,
           "y": 31758,
           "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32765,
+            "y": 31758,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
         }
       },
       "reversible": false,
@@ -2722,6 +2798,15 @@
           "x": 32766,
           "y": 31758,
           "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32766,
+            "y": 31758,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
         }
       },
       "reversible": false,
@@ -2769,6 +2854,15 @@
           "x": 32764,
           "y": 31759,
           "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32764,
+            "y": 31759,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
         }
       },
       "reversible": false,
@@ -2816,6 +2910,15 @@
           "x": 32765,
           "y": 31759,
           "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32765,
+            "y": 31759,
+            "floor": -10
+          },
+          "appearance": 470,
+          "ordinal": 0
         }
       },
       "reversible": false,
@@ -2863,6 +2966,15 @@
           "x": 32766,
           "y": 31759,
           "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32766,
+            "y": 31759,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
         }
       },
       "reversible": false,
@@ -2910,6 +3022,15 @@
           "x": 32764,
           "y": 31760,
           "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32764,
+            "y": 31760,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
         }
       },
       "reversible": false,
@@ -2957,6 +3078,15 @@
           "x": 32765,
           "y": 31760,
           "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32765,
+            "y": 31760,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
         }
       },
       "reversible": false,
@@ -3004,6 +3134,15 @@
           "x": 32766,
           "y": 31760,
           "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32766,
+            "y": 31760,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
         }
       },
       "reversible": false,
@@ -3051,6 +3190,15 @@
           "x": 32764,
           "y": 31761,
           "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32764,
+            "y": 31761,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
         }
       },
       "reversible": false,
@@ -3098,6 +3246,15 @@
           "x": 32765,
           "y": 31761,
           "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32765,
+            "y": 31761,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
         }
       },
       "reversible": false,
@@ -3145,6 +3302,15 @@
           "x": 32766,
           "y": 31761,
           "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32766,
+            "y": 31761,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
         }
       },
       "reversible": false,
@@ -3192,6 +3358,15 @@
           "x": 32764,
           "y": 31762,
           "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32764,
+            "y": 31762,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
         }
       },
       "reversible": false,
@@ -3239,6 +3414,15 @@
           "x": 32765,
           "y": 31762,
           "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32765,
+            "y": 31762,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
         }
       },
       "reversible": false,
@@ -3286,6 +3470,15 @@
           "x": 32766,
           "y": 31762,
           "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32766,
+            "y": 31762,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
         }
       },
       "reversible": false,
@@ -3333,6 +3526,15 @@
           "x": 32764,
           "y": 31763,
           "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32764,
+            "y": 31763,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
         }
       },
       "reversible": false,
@@ -3381,6 +3583,15 @@
           "x": 32765,
           "y": 31763,
           "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32765,
+            "y": 31763,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
         }
       },
       "reversible": false,
@@ -3429,6 +3640,15 @@
           "x": 32766,
           "y": 31763,
           "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32766,
+            "y": 31763,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
         }
       },
       "reversible": false,
@@ -3477,6 +3697,15 @@
           "x": 32767,
           "y": 31763,
           "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32767,
+            "y": 31763,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
         }
       },
       "reversible": false,
