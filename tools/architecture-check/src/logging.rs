@@ -645,7 +645,7 @@ fn module_for_path(path: &str) -> String {
     if path.starts_with("apps/game-server/src/node/") {
         return "node".to_owned();
     }
-    if path.contains("/dispatch/") {
+    if path.contains("/dispatch/") || path.starts_with("crates/gameplay/dispatch-") {
         return "gameplay_transport".to_owned();
     }
     if path.contains("native-admission-source") || path.contains("character-recovery-fence") {
@@ -799,6 +799,16 @@ mod tests {
         );
         assert_eq!(emissions[0].event, "ready");
         assert_eq!(emissions[1].event, "second");
+    }
+
+    #[test]
+    fn events_keep_their_module_in_every_dispatch_package() {
+        for package in ["dispatch", "dispatch-core", "dispatch-market"] {
+            assert_eq!(
+                module_for_path(&format!("crates/gameplay/{package}/src/item.rs")),
+                "gameplay_transport"
+            );
+        }
     }
 
     #[test]

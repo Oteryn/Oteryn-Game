@@ -25,7 +25,9 @@ impl GameplayPolicy {
         let layer = key
             .strip_prefix('l')
             .and_then(|key| key.parse::<u8>().ok())
-            .filter(|layer| *layer <= 5)
+            // L5 is the dispatch core, L6 its features, which never use each other (an exception
+            // for a peer ends at L4), and L7 the connection and router above them.
+            .filter(|layer| *layer <= 7)
             .ok_or_else(|| format!("invalid gameplay layer {key}"))?;
         for member in members {
             if self.layers.insert(member.clone(), layer).is_some() {
@@ -332,8 +334,8 @@ mod tests {
         let mut policy = policy()?;
         policy.gameplay.layers.clear();
         policy.gameplay.same_layer_edges.clear();
-        for source in 0..=5 {
-            for target in 0..=5 {
+        for source in 0..=7 {
+            for target in 0..=7 {
                 policy.gameplay.layers =
                     BTreeMap::from([("source".to_owned(), source), ("target".to_owned(), target)]);
                 policy.edges =
@@ -402,7 +404,7 @@ mod tests {
         let mut gameplay = GameplayPolicy::default();
         assert!(gameplay.add_layer("l0", vec!["domain".to_owned()]).is_ok());
         assert!(gameplay.add_layer("l1", vec!["domain".to_owned()]).is_err());
-        assert!(gameplay.add_layer("l6", Vec::new()).is_err());
+        assert!(gameplay.add_layer("l8", Vec::new()).is_err());
         assert!(gameplay.add_layer("not-a-layer", Vec::new()).is_err());
     }
 
@@ -462,6 +464,35 @@ mod tests {
         result?;
         assert_eq!(violations.len(), 1);
         assert!(violations[0].contains("old-persistence"));
+        Ok(())
+    }
+
+    #[test]
+    fn transport_scans_walk_every_product_package_of_dispatch() -> Result<(), String> {
+        let text = |error: std::io::Error| error.to_string();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!(".dispatch-packages-test-{}", std::process::id()));
+        for package in [
+            "dispatch",
+            "dispatch-core",
+            "dispatch-market",
+            "dispatch-open",
+            "dispatch-scenarios",
+            "domain",
+        ] {
+            fs::create_dir_all(root.join(package).join("src")).map_err(text)?;
+        }
+        let found = crate::dispatch_packages::transport_roots(&root);
+        fs::remove_dir_all(&root).map_err(text)?;
+        assert_eq!(
+            found.map_err(text)?,
+            [
+                "dispatch/src/gameplay_transport",
+                "dispatch-core/src",
+                "dispatch-market/src",
+            ]
+            .map(|path| root.join(path))
+        );
         Ok(())
     }
 

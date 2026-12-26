@@ -3,6 +3,7 @@
 mod client_fragments;
 pub mod client_layering;
 pub mod client_structure;
+mod dispatch_packages;
 mod gameplay;
 pub mod logging;
 mod qualification;

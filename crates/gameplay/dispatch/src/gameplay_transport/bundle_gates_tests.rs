@@ -15,6 +15,9 @@ use std::path::{Path, PathBuf};
 use syn::ext::IdentExt as _;
 use syn::visit::{self, Visit};
 
+#[path = "../../../../../tools/architecture-check/src/dispatch_packages.rs"]
+mod dispatch_packages;
+
 const PLAN: &str = "docs/architecture/reviews/OTERYN_GAME_MECHANICS_COMPLETION_PLAN_2026-10-13.md";
 
 enum Gate {
@@ -506,17 +509,31 @@ fn repository_root() -> PathBuf {
 
 #[allow(clippy::expect_used)]
 fn parse_source(relative: &str) -> syn::File {
-    let package = if relative.starts_with("src/gameplay_transport/") {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
+    let packages = if relative.starts_with("src/gameplay_transport/") {
+        transport_packages()
     } else {
-        Path::new(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../../apps/game-server"
-        ))
+        vec![repository_root().join("apps/game-server")]
     };
-    let path = package.join(relative);
-    let source = std::fs::read_to_string(&path).expect("production source");
-    syn::parse_file(&source).expect("production source parses")
+    // The same module may have a part in more than one package of the transport.
+    packages
+        .iter()
+        .map(|package| package.join(relative))
+        .filter(|path| path.is_file())
+        .map(|path| {
+            let source = std::fs::read_to_string(path).expect("production source");
+            syn::parse_file(&source).expect("production source parses")
+        })
+        .reduce(|mut file, part| {
+            file.items.extend(part.items);
+            file
+        })
+        .expect("production source")
+}
+
+#[allow(clippy::expect_used)]
+fn transport_packages() -> Vec<PathBuf> {
+    dispatch_packages::dispatch_packages(&repository_root().join("crates/gameplay"))
+        .expect("dispatch packages")
 }
 
 #[allow(clippy::expect_used)]
@@ -873,8 +890,13 @@ fn mentions_of(names: &[&str]) -> BTreeMap<(String, String), usize> {
     ))
     .join("src");
     let mut calls = BTreeMap::new();
-    let transport_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut sources = vec![root.clone(), transport_root.clone()];
+    let mut roots = vec![root];
+    roots.extend(
+        transport_packages()
+            .iter()
+            .map(|package| package.join("src")),
+    );
+    let mut sources = roots.clone();
     while let Some(path) = sources.pop() {
         if path.is_dir() {
             let entries = std::fs::read_dir(&path).expect("source directory");
@@ -884,9 +906,9 @@ fn mentions_of(names: &[&str]) -> BTreeMap<(String, String), usize> {
         if path.extension().is_none_or(|extension| extension != "rs") {
             continue;
         }
-        let relative = path
-            .strip_prefix(&root)
-            .or_else(|_| path.strip_prefix(&transport_root))
+        let relative = roots
+            .iter()
+            .find_map(|root| path.strip_prefix(root).ok())
             .expect("source under src")
             .to_string_lossy()
             .replace('\\', "/");
@@ -901,7 +923,9 @@ fn mentions_of(names: &[&str]) -> BTreeMap<(String, String), usize> {
         for name in names {
             let count = mentions(tokens.begin(), name);
             if count > 0 {
-                calls.insert(((*name).to_owned(), relative.clone()), count);
+                *calls
+                    .entry(((*name).to_owned(), relative.clone()))
+                    .or_default() += count;
             }
         }
     }

@@ -1,6 +1,9 @@
 //! Source guards for the cross-crate holder contract. PostgreSQL and wire
 //! behavior is exercised by the separately mounted integration regressions.
 
+#[path = "../../../../../tools/architecture-check/src/dispatch_packages.rs"]
+mod dispatch_packages;
+
 #[test]
 fn creature_push_can_name_spell_state_without_test_reexports() {
     let push = include_str!("creature_push.rs");
@@ -463,8 +466,9 @@ fn swallowed_checkout_offsets(code: &str, check_legacy: bool) -> Vec<usize> {
 
 #[test]
 fn holder_fifo_checkout_refusals_are_not_erased_by_transport_source() -> std::io::Result<()> {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/gameplay_transport");
-    let mut pending = vec![root.clone()];
+    let gameplay = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let roots = dispatch_packages::transport_roots(&gameplay)?;
+    let mut pending = roots.clone();
     let mut violations = Vec::new();
     while let Some(directory) = pending.pop() {
         for entry in std::fs::read_dir(directory)? {
@@ -482,9 +486,12 @@ fn holder_fifo_checkout_refusals_are_not_erased_by_transport_source() -> std::io
                     .is_some_and(|name| name.to_string_lossy().ends_with("tests.rs"))
             {
                 let code = compact_code(&std::fs::read_to_string(&path)?);
-                let check_legacy = CHECKOUT_ROUTES
-                    .iter()
-                    .any(|(name, _)| path == root.join(name));
+                let check_legacy = CHECKOUT_ROUTES.iter().any(|(name, _)| {
+                    roots.iter().any(|root| {
+                        path == root.join(name)
+                            || path == root.join("gameplay_transport").join(name)
+                    })
+                });
                 violations.extend(
                     swallowed_checkout_offsets(&code, check_legacy)
                         .into_iter()
@@ -718,12 +725,11 @@ mod checkout_sources {
     fn audit_sources() -> std::io::Result<CheckoutAudit> {
         let dispatch = Path::new(env!("CARGO_MANIFEST_DIR"));
         let server = dispatch.join("../../../apps/game-server");
-        let mut pending = vec![
-            dispatch.join("src"),
-            dispatch.join("tests"),
-            server.join("src"),
-            server.join("tests"),
-        ];
+        let mut pending = vec![server.join("src"), server.join("tests")];
+        for package in super::dispatch_packages::dispatch_packages(&dispatch.join(".."))? {
+            pending.push(package.join("src"));
+            pending.extend(Some(package.join("tests")).filter(|tests| tests.is_dir()));
+        }
         let mut results = CheckoutAudit::default();
         while let Some(directory) = pending.pop() {
             for entry in std::fs::read_dir(directory)? {
