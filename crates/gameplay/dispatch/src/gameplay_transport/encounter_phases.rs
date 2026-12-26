@@ -256,7 +256,7 @@ pub(super) struct Registry {
     /// Items that a fight takes, until their durable answer is known.
     pub(super) paid_uses: paid_uses::PaidUses,
     /// Boss cooldowns owed for a kill, until each player's own turn writes them.
-    kill_charges: Mutex<Vec<KillCharge>>,
+    kill_charges: Mutex<BTreeMap<GameSessionId, Vec<KillCharge>>>,
     /// Players on the doors of open rooms, until each one's own turn answers. By session, so
     /// a turn does not look at the calls of the others.
     door_calls: Mutex<BTreeMap<GameSessionId, Vec<boss_room::OpenCall>>>,
@@ -775,10 +775,8 @@ impl Registry {
                     .filter_map(|(actor, _, session)| Some((actor, session?)))
                     .collect();
                 let owed = fight.kill_charges(target, &entry.damage_shares, &present);
-                if !owed.is_empty()
-                    && let Ok(mut charges) = self.kill_charges.lock()
-                {
-                    charges.extend(owed);
+                for charge in owed {
+                    self.keep_kill_charge(charge);
                 }
                 return;
             }

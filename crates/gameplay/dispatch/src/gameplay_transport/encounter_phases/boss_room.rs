@@ -2711,29 +2711,45 @@ impl Registry {
         welcome
     }
 
-    /// Take the cooldowns this session owes for bosses it helped to kill.
-    pub(in crate::gameplay_transport) fn take_kill_charges(
+    /// Remember a cooldown until it is written. By session, so a turn does not look at what
+    /// the others owe.
+    pub(in crate::gameplay_transport) fn keep_kill_charge(&self, charge: KillCharge) {
+        if let Ok(mut charges) = self.kill_charges.lock() {
+            charges.entry(charge.session).or_default().push(charge);
+        }
+    }
+
+    /// The cooldowns this session owes for bosses it helped to kill. They stay owed until
+    /// [`Self::settle_kill_charge`], so a cancelled settlement loses none.
+    pub(in crate::gameplay_transport) fn kill_charges_of(
         &self,
         session: GameSessionId,
     ) -> Vec<KillCharge> {
-        let Ok(mut charges) = self.kill_charges.lock() else {
-            return Vec::new();
-        };
-        if !charges.iter().any(|charge| charge.session == session) {
-            return Vec::new();
-        }
-        let (own, rest) = std::mem::take(&mut *charges)
-            .into_iter()
-            .partition(|charge| charge.session == session);
-        *charges = rest;
-        own
+        self.kill_charges
+            .lock()
+            .ok()
+            .and_then(|charges| charges.get(&session).cloned())
+            .unwrap_or_default()
     }
 
-    /// Put back a charge that a busy database could not write yet.
-    pub(in crate::gameplay_transport) fn keep_kill_charge(&self, charge: KillCharge) {
-        if let Ok(mut charges) = self.kill_charges.lock() {
-            charges.push(charge);
+    /// The charge is written, or nobody can write it any more.
+    pub(in crate::gameplay_transport) fn settle_kill_charge(&self, charge: &KillCharge) {
+        if let Ok(mut charges) = self.kill_charges.lock()
+            && let Some(own) = charges.get_mut(&charge.session)
+        {
+            own.retain(|owed| owed != charge);
+            if own.is_empty() {
+                charges.remove(&charge.session);
+            }
         }
+    }
+
+    /// Sessions that owe the cooldown of a kill, at most `limit`.
+    pub(in crate::gameplay_transport) fn kill_debtors(&self, limit: usize) -> Vec<GameSessionId> {
+        self.kill_charges
+            .lock()
+            .map(|charges| charges.keys().take(limit).copied().collect())
+            .unwrap_or_default()
     }
 }
 

@@ -17,6 +17,9 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+/// How many players without a turn one pass of the Channel settles.
+const DEBTORS_PER_PASS: usize = 16;
+
 type SourceBossMember = (
     ExactActorRef,
     MovementPositionSnapshot,
@@ -876,9 +879,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: Option<GameSessionId>,
     ) -> bool {
         // The Channel's own pass also ends the item uses that nobody repeats.
-        if session.is_none() {
+        // It also writes the cooldowns that players without a turn owe.
+        let paid_up = if session.is_none() {
             self.settle_lost_uses().await;
-        }
+            self.settle_kill_debtors().await
+        } else {
+            true
+        };
         let admission = || {
             self.states
                 .quest_callbacks
@@ -894,7 +901,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .map(|p| (p.admission.clone(), p.wire_command, p.active.clone()))
         };
         if admission().is_none() {
-            return true;
+            return paid_up;
         }
         if session.is_some() {
             return retry_source_boss_reconcile(self.root, async || {
@@ -930,7 +937,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return false;
         };
         let Some((admission, wire_command, active)) = admission() else {
-            return true;
+            return paid_up;
         };
         // The active dispatcher must see its pending original before the owner sweep can settle it.
         if active.strong_count() != 0
@@ -941,14 +948,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let read_receipt =
             || self.source_boss_admission(&admission, SourceBossAdmission::Reconcile);
         let paid = read_receipt().await;
-        match paid {
+        let settled = match paid {
             Ok(true) => match self.bundle_map() {
                 Some(map) => self.publish_paid_source_boss(map, admission.id).await,
                 None => false,
             },
             Ok(false) => self.clear_source_boss(admission.id),
             Err(_) => false,
-        }
+        };
+        settled && paid_up
     }
 
     async fn publish_paid_source_boss(&self, map: &BundleMap, id: [u8; 16]) -> bool {
@@ -1096,19 +1104,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// Write the cooldowns this player owes for bosses that died. `false` keeps the
-    /// player's release waiting, because the database was too busy for one of them.
+    /// player's release waiting, because the database was too busy for one of them. A charge
+    /// stays owed until its answer is known; the receipt of the death writes it once.
     pub(in crate::gameplay_transport) async fn settle_kill_charges(
         &self,
         session: GameSessionId,
     ) -> bool {
         let charges = {
             let states = self.states.spell_states.lock().await;
-            states.encounter_phases.take_kill_charges(session)
+            states.encounter_phases.kill_charges_of(session)
         };
         let mut settled = true;
         for charge in charges {
-            let written = match self.source_boss_fence(session).await {
-                Ok(fence) => {
+            let written = match self.debt_fence(session).await {
+                Ok(Some(fence)) => {
                     let admission = SourceBossReservation {
                         id: super::super::npc_trade_command::derived(
                             format!("boss-room-kill:{}", charge.boss).as_bytes(),
@@ -1124,7 +1133,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             max_party: 1,
                             gate: None,
                         }),
-                        party: vec![fence.item_fence()],
+                        party: vec![fence],
                     };
                     super::super::AdmissionRetryBudget::for_command(self.root)
                         .retry_durability("boss_kill_cooldown", || {
@@ -1132,9 +1141,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         })
                         .await
                 }
-                Err(UseDisposition::Exhausted) => Err(DurabilityError::RootNotReady),
                 // The session no longer owns its character; nothing can be charged to it.
-                Err(_) => continue,
+                Ok(None) => Ok(false),
+                Err(_) => {
+                    settled = false;
+                    continue;
+                }
             };
             match written {
                 // `false` is an already written receipt of this same death.
@@ -1146,12 +1158,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Err(_) => {
                     settled = false;
-                    let states = self.states.spell_states.lock().await;
-                    states.encounter_phases.keep_kill_charge(charge);
+                    continue;
                 }
             }
+            let states = self.states.spell_states.lock().await;
+            states.encounter_phases.settle_kill_charge(&charge);
         }
         settled
+    }
+
+    /// Write what players without a turn owe: one whose connection is lost still pays for a
+    /// boss that dies during his grace. `false` while a charge is left.
+    async fn settle_kill_debtors(&self) -> bool {
+        let debtors = {
+            let states = self.states.spell_states.lock().await;
+            states.encounter_phases.kill_debtors(DEBTORS_PER_PASS)
+        };
+        for session in debtors {
+            if !self.settle_kill_charges(session).await {
+                return false;
+            }
+        }
+        let states = self.states.spell_states.lock().await;
+        states.encounter_phases.kill_debtors(1).is_empty()
     }
 
     /// The fence that writes a debt of this session. `None`: it no longer owns its character,

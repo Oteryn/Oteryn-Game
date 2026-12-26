@@ -7,7 +7,7 @@ use crate::durability::boss_encounter::{
 };
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::connection::{ControlLossResult, FreshAdmissionAuthority};
-use crate::gameplay_transport::encounter_phases::DoorCall;
+use crate::gameplay_transport::encounter_phases::{DoorCall, KillCharge};
 
 const PAID: &str = "oteryn:boss.debt_paid";
 const OTHER: &str = "oteryn:boss.debt_other";
@@ -132,5 +132,48 @@ async fn door_debt(
     drop(states);
     assert!(!pay(owner, &paid).await?, "one entry pays once");
     assert_eq!(rows(h, PAID).await?, 0);
+    Ok(())
+}
+
+#[test]
+fn a_boss_that_dies_during_the_grace_charges_its_cooldown_postgres() -> TestResult {
+    with_player("boss-room-kill-debt", "boss_kill_debt", kill_debt)
+}
+
+async fn kill_debt(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    deps: &Dependencies,
+) -> TestResult {
+    owe_in_grace(owner, deps, 7).await?;
+    // The pass of the Channel, for a player who has no turn of his own.
+    assert!(owner.reconcile_source_boss(None).await);
+    assert_eq!(rows(h, PAID).await?, 1);
+    let states = owner.states.spell_states.lock().await;
+    assert!(states.encounter_phases.kill_debtors(1).is_empty());
+    Ok(())
+}
+
+/// The player loses his connection, and then the boss that he fought dies.
+async fn owe_in_grace(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    deps: &Dependencies,
+    death: u64,
+) -> TestResult {
+    assert_eq!(
+        owner
+            .lose_control(deps.admitted, std::time::Duration::ZERO, None)
+            .await,
+        ControlLossResult::Recorded
+    );
+    let states = owner.states.spell_states.lock().await;
+    states.encounter_phases.keep_kill_charge(KillCharge {
+        session: deps.admitted.game_session_id,
+        boss: PAID,
+        creature: "oteryn:creature.debt",
+        cooldown_s: COOLDOWN_S,
+        replaces: false,
+        death,
+    });
     Ok(())
 }
