@@ -3,6 +3,47 @@ use super::*;
 use oteryn_gameplay_world_change::{daily::DailyWorldChanges, owner::is_active};
 use std::borrow::Cow;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Lines<'a> {
+    granary_active: &'a str,
+    granary_complete: &'a str,
+    ankrahmun_north: &'a str,
+    darashia_north: &'a str,
+    darashia_west: &'a str,
+    volcano: &'a str,
+    fury_gates: &'a str,
+    grimvale: &'a str,
+    lumberjack: &'a str,
+    oriental_trader: &'a str,
+    stampede: &'a str,
+    thawing: &'a str,
+}
+
+#[allow(
+    clippy::expect_used,
+    reason = "invalid embedded text is a build defect"
+)]
+static LINES: std::sync::LazyLock<Lines<'static>> = std::sync::LazyLock::new(|| {
+    let source = include_str!("../../../../../../content/encounters/world-changes/world-board.json");
+    assert!(source.trim_start().starts_with('{'));
+    let lines: Lines = serde_json::from_str(source).expect("invalid world-board text");
+    for line in [lines.granary_active, lines.granary_complete] {
+        assert!(
+            line.split_once("{count}")
+                .is_some_and(|(_, tail)| tail.contains("{goal}"))
+        );
+    }
+    assert_eq!(source.matches('{').count(), 5);
+    assert_eq!(source.matches('}').count(), 5);
+    lines
+});
+
+#[test]
+fn embedded_world_board_loads() {
+    std::sync::LazyLock::force(&LINES);
+}
+
 impl DurabilityRoot {
     /// Read the current World's Board lines under the live player fence.
     pub async fn world_board_announcements(
@@ -48,9 +89,9 @@ impl DurabilityRoot {
                         return Err(DurabilityError::InvalidStoredState);
                     }
                     lines.push(Cow::Owned(if active {
-                        format!("Granary Watch: defeat rats anywhere on this world before the next save. Cleared {count}/{goal}.")
+                        granary_line(LINES.granary_active, count, goal)
                     } else {
-                        format!("Granary Watch complete: {count}/{goal} rats cleared. The granaries are secure until the next save.")
+                        granary_line(LINES.granary_complete, count, goal)
                     }));
                 }
             }
@@ -72,21 +113,28 @@ fn daily_lines(
     lumberjack: bool,
 ) -> Result<impl Iterator<Item = &'static str>, DurabilityError> {
     let nightmare = match day.nightmare_isles {
-        "nightmare_isle/ankrahmun-north" => "A sandstorm travels through Darama, leading to isles full of deadly creatures inside a nightmare. Avoid the Ankhramun tar pits!.",
-        "nightmare_isle/darashia-north" => "A sandstorm travels through Darama, leading to isles full of deadly creatures inside a nightmare. Avoid the northernmost coast!",
-        "nightmare_isle/darashia-west" => "A sandstorm travels through Darama, leading to isles full of deadly creatures inside a nightmare. Avoid the river near Drefia!",
+        "nightmare_isle/ankrahmun-north" => LINES.ankrahmun_north,
+        "nightmare_isle/darashia-north" => LINES.darashia_north,
+        "nightmare_isle/darashia-west" => LINES.darashia_west,
         _ => return Err(DurabilityError::InvalidStoredState),
     };
     Ok([
-        (is_active(day, "fire_from_the_earth"), "The volcano on Goroma sends its fiery message into the sky. A lot of creatures are flooding the lands together with its lava."),
-        (fury, "A fiery fury gate has opened near one of the major cities somewhere in Tibia."),
-        (grimvale, "The full moon has a strange impact on the island of Grimvale. The small forest there seems darker, filled with nightly howls."),
-        (lumberjack, "Looks like the Queen's own royal trees are being cut down! The lumberjacks responsible shall be put to justice."),
+        (is_active(day, "fire_from_the_earth"), LINES.volcano),
+        (fury, LINES.fury_gates),
+        (grimvale, LINES.grimvale),
+        (lumberjack, LINES.lumberjack),
         (true, nightmare),
-        (is_active(day, "oriental_trader"), "Oriental ships sighted! A trader for exotic creature products may currently be visiting Carlin, Ankrahmun or Liberty Bay."),
-        (is_active(day, "stampede"), "Stampede! The Ape God has stirred up Tiquanda's elephants again!"),
-        (is_active(day, "thawing"), "Judging by the unnerved mammoths in Svargrond, enough snow has melted away to reveal some very special flora."),
+        (is_active(day, "oriental_trader"), LINES.oriental_trader),
+        (is_active(day, "stampede"), LINES.stampede),
+        (is_active(day, "thawing"), LINES.thawing),
     ]
     .into_iter()
     .filter_map(|(active, text)| active.then_some(text)))
+}
+
+#[allow(clippy::expect_used, reason = "granary markers checked on load")]
+fn granary_line(template: &str, count: i64, goal: i64) -> String {
+    let (before, tail) = template.split_once("{count}").expect("granary count");
+    let (middle, after) = tail.split_once("{goal}").expect("granary goal");
+    format!("{before}{count}{middle}{goal}{after}")
 }
