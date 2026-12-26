@@ -59,7 +59,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(full_row_c02::PLATFORM_ADMISSION_GAP.into());
     }
     // Both rune legs need level 15 and the healing rune needs magic level.
-    character_prep::declare_seeded("C06", "level-100-sorcerer-magic-level-4-500-gold-wand",
+    // The gold is 4 platinum of the build's own gear and the 5 granted below.
+    character_prep::declare_seeded("C06", "level-100-sorcerer-magic-level-4-900-gold-wand",
         "use both runes and clear the cave way back");
     character_prep::prepare_build(clients, 1, 100, "c16c-sorcerer").await?;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;

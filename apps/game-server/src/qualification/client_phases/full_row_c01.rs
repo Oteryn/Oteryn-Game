@@ -306,6 +306,9 @@ async fn mode_attack(
     let starting_hp = client.actor_vitals().ok_or("step=armor observed=no-vitals")?.health;
     let counted_from = tokio::time::Instant::now();
     let mut taken = 0_u64;
+    // One regenerated point can hide a one-point hit, so a shown hit also has to be seen as a drop.
+    let mut last_hp = starting_hp;
+    let mut fell = false;
     let EntityDetail::Actor { health_percent: mut before, .. } = client.world_entities()
         .and_then(|entities| entities.get(&creature)).ok_or("step=mode observed=target-vanished")?.detail
     else { return Err("step=mode observed=target-without-health".into()); };
@@ -351,6 +354,10 @@ async fn mode_attack(
             attacking = Some(tokio::time::Instant::now() + Duration::from_secs(5));
         }
         client.service_liveness(Duration::from_millis(50)).await?;
+        if let Some(vitals) = client.actor_vitals() {
+            fell |= vitals.health < last_hp;
+            last_hp = vitals.health;
+        }
         targeted |= client
             .session_mut()
             .combat_state()
@@ -415,19 +422,22 @@ async fn mode_attack(
             .actor_vitals()
             .ok_or("step=armor observed=post-vitals-absent")?
             .health;
+        fell |= ending_hp < last_hp;
+        last_hp = ending_hp;
         let elapsed_ms = counted_from.elapsed().as_millis();
         let regenerated = u32::try_from(
             elapsed_ms
                 / u128::from(oteryn_gameplay_progression::regeneration::FED_HEALTH_PERIOD_MS),
         )? + 1;
         let expected_hp = starting_hp.checked_sub(u32::try_from(taken)?);
-        if expected_hp
-            .is_some_and(|low| (low..=low.saturating_add(regenerated)).contains(&ending_hp))
+        if (taken == 0 || fell)
+            && expected_hp
+                .is_some_and(|low| (low..=low.saturating_add(regenerated)).contains(&ending_hp))
         {
             break;
         }
         if settled {
-            return Err(format!("step=armor observed=hp-{starting_hp}->{ending_hp}/shown-{taken}/elapsed-ms-{elapsed_ms} need=matching-observed-delta-plus-at-most-{regenerated}-regenerated").into());
+            return Err(format!("step=armor observed=hp-{starting_hp}->{ending_hp}/shown-{taken}/fell-{fell}/elapsed-ms-{elapsed_ms} need=matching-observed-delta-plus-at-most-{regenerated}-regenerated").into());
         }
         taken = taken.saturating_add(settle_hits(client, own, &mut armor_block).await?);
         settled = true;
