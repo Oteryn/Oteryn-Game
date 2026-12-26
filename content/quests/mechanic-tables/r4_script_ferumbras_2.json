@@ -35339,13 +35339,6 @@
             {
               "effect": {
                 "effect": 18,
-                "positions": [
-                  {
-                    "x": 33614,
-                    "y": 32672,
-                    "floor": -15
-                  }
-                ],
                 "on_player": false
               }
             }
@@ -35385,13 +35378,6 @@
             {
               "effect": {
                 "effect": 18,
-                "positions": [
-                  {
-                    "x": 33204,
-                    "y": 31503,
-                    "floor": -13
-                  }
-                ],
                 "on_player": false
               }
             }
@@ -35431,13 +35417,6 @@
             {
               "effect": {
                 "effect": 18,
-                "positions": [
-                  {
-                    "x": 33466,
-                    "y": 32385,
-                    "floor": -13
-                  }
-                ],
                 "on_player": false
               }
             }
@@ -35477,13 +35456,6 @@
             {
               "effect": {
                 "effect": 18,
-                "positions": [
-                  {
-                    "x": 33357,
-                    "y": 32433,
-                    "floor": -13
-                  }
-                ],
                 "on_player": false
               }
             }
@@ -35523,13 +35495,6 @@
             {
               "effect": {
                 "effect": 18,
-                "positions": [
-                  {
-                    "x": 33459,
-                    "y": 32813,
-                    "floor": -14
-                  }
-                ],
                 "on_player": false
               }
             }
@@ -35569,13 +35534,6 @@
             {
               "effect": {
                 "effect": 18,
-                "positions": [
-                  {
-                    "x": 33427,
-                    "y": 32845,
-                    "floor": -13
-                  }
-                ],
                 "on_player": false
               }
             }
@@ -35615,13 +35573,6 @@
             {
               "effect": {
                 "effect": 18,
-                "positions": [
-                  {
-                    "x": 33678,
-                    "y": 32751,
-                    "floor": -13
-                  }
-                ],
                 "on_player": false
               }
             }
