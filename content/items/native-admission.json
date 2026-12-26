@@ -1,0 +1,71 @@
+{
+  "bottle_binding": {
+    "source_key": "oteryn:source.tibiawiki",
+    "source_revision": "fandom-r1041565",
+    "identity_namespace": "tibiawiki/item_id",
+    "external_id": "44179",
+    "target": {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i44179",
+      "revision": "definition-r1"
+    },
+    "disposition": "EXACT"
+  },
+  "sugar_corpse_binding": {
+    "source_key": "oteryn:source.crystalserver",
+    "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "identity_namespace": "ots/item_server_id",
+    "external_id": "48416",
+    "target": {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i48416",
+      "revision": "definition-r1"
+    },
+    "disposition": "EXACT"
+  },
+  "arbaziloth_fire": {
+    "source_key": "oteryn:source.crystalserver",
+    "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "identity_namespace": "ots/item_server_id",
+    "external_id": "49362",
+    "target": {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i49362",
+      "revision": "definition-r1"
+    },
+    "disposition": "EXACT"
+  },
+  "old_paper_binding": {
+    "source_key": "oteryn:source.crystalserver",
+    "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "identity_namespace": "ots/item_server_id",
+    "external_id": "8748",
+    "target": {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i8748",
+      "revision": "definition-r1"
+    },
+    "disposition": "EXACT"
+  },
+  "tentacle": "35136",
+  "ground_candidate": "40450",
+  "sugar_capacity": 8,
+  "bottle_weight": 60,
+  "corpse_ids": [
+    35384,
+    35388,
+    35846,
+    36929,
+    44667,
+    44671,
+    48406
+  ],
+  "red_box": [
+    "50062",
+    "oteryn:item.tibia.i50062"
+  ],
+  "golden_box": [
+    "50063",
+    "oteryn:item.tibia.i50063"
+  ]
+}
