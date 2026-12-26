@@ -2165,6 +2165,10 @@ fn tick_library(
         counter += 1;
         value.map_or(upper, |value| (value % u64::from(upper)) as u32)
     };
+    if let Some(at) = fight.take_ward(runtime) {
+        // CONST_ME_HOLYAREA
+        map.facts.emit_movement_effect(at, 50);
+    }
     fight.advance(runtime, now_us, draw, |runtime, at| {
         super::quest_callbacks::room_contains(room, at) && placement(cells, runtime, at)
     })?;

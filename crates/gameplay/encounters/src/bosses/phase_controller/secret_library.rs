@@ -348,6 +348,14 @@ impl LibraryEncounter {
         self.phase.projected_death(runtime, actor)
     }
 
+    /// The tile where Oberon's ward turned a hit away.
+    pub fn take_ward(&mut self, runtime: &ChannelRuntimeV1) -> Option<MovementLocalPosition> {
+        match &mut self.mechanic {
+            Mechanic::Oberon(fight) => fight.take_ward(runtime),
+            _ => None,
+        }
+    }
+
     pub fn take_speech(&mut self) -> Option<(ExactActorRef, &'static str)> {
         match &mut self.mechanic {
             Mechanic::Oberon(fight) => fight.take_cue(),
