@@ -43,13 +43,18 @@ static CONDITION_POTIONS: std::sync::LazyLock<ConditionPotions> = std::sync::Laz
 
 #[test]
 fn loads_condition_potions() {
-    assert!(
-        !CONDITION_POTIONS.potions.is_empty()
-            && CONDITION_POTIONS
-                .potions
-                .iter()
-                .all(|(key, rule)| key == rule.condition.key())
-    );
+    let conditions = [
+        PotionCondition::Skill(ConditionPotion::Berserk),
+        PotionCondition::Skill(ConditionPotion::Mastermind),
+        PotionCondition::Skill(ConditionPotion::Bullseye),
+        PotionCondition::Skill(ConditionPotion::Transcendence),
+        PotionCondition::Antidote,
+        PotionCondition::MagicShield,
+    ];
+    assert_eq!(CONDITION_POTIONS.potions.len(), conditions.len());
+    for condition in conditions {
+        assert_eq!(PotionCondition::from_key(condition.key()), Some(condition));
+    }
 }
 
 impl ConditionPotion {
@@ -60,13 +65,8 @@ impl ConditionPotion {
         }
     }
 
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Berserk => "oteryn:item.tibia.i7439",
-            Self::Mastermind => "oteryn:item.tibia.i7440",
-            Self::Bullseye => "oteryn:item.tibia.i7443",
-            Self::Transcendence => "oteryn:item.tibia.i49271",
-        }
+    pub fn key(self) -> &'static str {
+        PotionCondition::Skill(self).key()
     }
 
     pub fn allows_base_vocation(self, vocation: &str) -> bool {
@@ -127,12 +127,17 @@ impl PotionCondition {
             .map(|rule| rule.condition)
     }
 
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Skill(potion) => potion.key(),
-            Self::Antidote => "oteryn:item.tibia.i7644",
-            Self::MagicShield => "oteryn:item.tibia.i35563",
-        }
+    fn entry(self) -> Option<(&'static str, &'static PotionRule)> {
+        CONDITION_POTIONS
+            .potions
+            .iter()
+            .find(|(_, rule)| rule.condition == self)
+            .map(|(key, rule)| (key.as_str(), rule))
+    }
+
+    /// The load test proves that every condition has exactly one item.
+    pub fn key(self) -> &'static str {
+        self.entry().map_or("", |(key, _)| key)
     }
 
     pub const fn duration_ms(self) -> u32 {
@@ -154,14 +159,11 @@ impl PotionCondition {
     }
 
     pub fn allows_base_vocation(self, vocation: &str) -> bool {
-        CONDITION_POTIONS
-            .potions
-            .get(self.key())
-            .is_some_and(|rule| {
-                rule.vocations
-                    .as_ref()
-                    .is_none_or(|allowed| allowed.iter().any(|key| key == vocation))
-            })
+        self.entry().is_some_and(|(_, rule)| {
+            rule.vocations
+                .as_ref()
+                .is_none_or(|allowed| allowed.iter().any(|key| key == vocation))
+        })
     }
 
     /// Lua's integer setter truncates the donor's positive floating-point formula.
