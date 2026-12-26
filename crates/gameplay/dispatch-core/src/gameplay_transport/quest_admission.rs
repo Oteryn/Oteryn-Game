@@ -22,11 +22,12 @@ pub struct QuestSession {
 
 impl QuestSession {
     pub fn publish_arena_journal(&mut self, action: ArenaAction, result: &ArenaResult) {
-        let paid_rank = if action == ArenaAction::Enter && result.disposition == ArenaDisposition::Applied {
-            result.state.active_rank
-        } else {
-            0
-        };
+        let paid_rank =
+            if action == ArenaAction::Enter && result.disposition == ArenaDisposition::Applied {
+                result.state.active_rank
+            } else {
+                0
+            };
         self.publish_arena_progress(paid_rank, result.state.completed_rank);
     }
 

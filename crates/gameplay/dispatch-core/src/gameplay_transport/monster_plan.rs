@@ -239,3 +239,12 @@ impl std::fmt::Debug for MonsterPlans {
 
 #[cfg(any(test, feature = "test-support"))]
 pub struct PlansOut(pub Arc<Flight>);
+
+#[cfg(any(test, feature = "test-support"))]
+impl PlansOut {
+    pub async fn answered(self) {
+        while self.0.running.load(std::sync::atomic::Ordering::Acquire) > 0 {
+            tokio::task::yield_now().await;
+        }
+    }
+}
