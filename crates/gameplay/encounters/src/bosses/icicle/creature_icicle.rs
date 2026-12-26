@@ -1,5 +1,17 @@
 //! Crystal00ce Icicle: raw Dragon Egg HP callback + literal-string target clear.
 //! SOURCE_CPP_RAW_ADDHEALTH; PROJECT_COMPLETE_CURRENT_CENSUS_BATCH; no fake Combat facts.
+type Key = &'static str;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/bosses/icicle.json",
+    caster: Key,
+    egg: Key,
+    ability: Key,
+    behavior: Key,
+    interval_ms: u64,
+    chance_ppm: u32,
+    widths: [i64; 7],
+}
+
 use crate::content::{
     ProjectV2AuthoringProfileData as Data, ProjectV2DefinitionRef as Ref, ProjectV2Draft,
 };
@@ -36,9 +48,9 @@ pub struct IcicleSource {
     pub content: [u8; 32],
     fingerprint: [u8; 32],
 }
-pub const CASTER: &str = "oteryn:creature.icicle";
-pub const EGG: &str = "oteryn:creature.dragon_egg";
-const ABILITY: &str = "oteryn:ability.creature.icicle.optional-field-core-defenses-1";
+pub const CASTER: &str = FACTS.caster;
+pub const EGG: &str = FACTS.egg;
+const ABILITY: &str = FACTS.ability;
 impl IcicleSource {
     pub fn qualify(
         d: &ProjectV2Draft,
@@ -79,15 +91,15 @@ impl IcicleSource {
             .authoring_profiles
             .iter()
             .find_map(|p| match &p.data {
-                Data::Behavior(b) if p.target.key == "oteryn:behavior.creature.icicle" => Some(b),
+                Data::Behavior(b) if p.target.key == FACTS.behavior => Some(b),
                 _ => None,
             })
             .ok_or(IcicleError::Source)?;
         let entry = behavior.defenses.get(index).ok_or(IcicleError::Source)?;
         if entry.ability.key != ABILITY
             || entry.ability.revision != "definition-r1"
-            || entry.interval_ms != 2000
-            || entry.chance_ppm != 600000
+            || entry.interval_ms != FACTS.interval_ms
+            || entry.chance_ppm != FACTS.chance_ppm
         {
             return Err(IcicleError::Source);
         }
@@ -240,7 +252,8 @@ impl IcicleOwner {
             let at = position.position();
             let x = i64::from(at.x) - i64::from(o.x);
             let y = i64::from(at.y) - i64::from(o.y);
-            if at.floor != o.floor || x.abs() > 3 || y.abs() > 3 {
+            let radius = (FACTS.widths.len() / 2) as i64;
+            if at.floor != o.floor || x.abs() > radius || y.abs() > radius {
                 continue;
             }
             let egg = session.is_none()
@@ -248,7 +261,7 @@ impl IcicleOwner {
                     .map_err(IcicleError::Carrier)?
                     == EGG.as_bytes();
             spectator_egg |= egg;
-            let radius_width = [1, 2, 3, 3, 3, 2, 1][(y + 3) as usize];
+            let radius_width = FACTS.widths[(y + radius) as usize];
             if x.abs() > radius_width {
                 continue;
             }

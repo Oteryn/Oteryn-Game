@@ -1,6 +1,16 @@
 //! Crystal201189f lib/quests/soul_war.lua1398-1450,1545-1579.
 //! Values only: HP, icons and persistent Remorse remain with their existing owners.
-pub const MAX_TORMENT: u8 = 36;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../content/encounters/soul-war-torment.json",
+    max_torment: u8,
+    damage: [u32; 13],
+    unbearable: u8,
+    tearing: u8,
+    killing: u8,
+    step: u32,
+}
+
+pub const MAX_TORMENT: u8 = FACTS.max_torment;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Warning {
     Begins,
@@ -56,10 +66,10 @@ impl PlayerCounter {
         let old = self.value;
         let warning = match old {
             5 => Some(Warning::Begins),
-            15 => Some(Warning::Unbearable),
-            24 => Some(Warning::Tearing),
-            30 => Some(Warning::Killing),
-            36 => Some(Warning::Lethal),
+            n if n == FACTS.unbearable => Some(Warning::Unbearable),
+            n if n == FACTS.tearing => Some(Warning::Tearing),
+            n if n == FACTS.killing => Some(Warning::Killing),
+            MAX_TORMENT => Some(Warning::Lethal),
             _ => None,
         };
         if old > maximum {
@@ -71,10 +81,8 @@ impl PlayerCounter {
         self.value = old.saturating_add(1).min(maximum).min(MAX_TORMENT);
         let damage = match old {
             0 => 0,
-            1..=23 => u32::from(old) * 35,
-            24..=36 => [
-                1400, 1600, 1800, 2200, 2400, 2600, 3000, 3400, 3800, 4200, 4800, 5200, 5600,
-            ][usize::from(old - 24)],
+            n if n < FACTS.tearing => u32::from(old) * FACTS.step,
+            n if n <= MAX_TORMENT => FACTS.damage[usize::from(old - FACTS.tearing)],
             _ => 0,
         };
         Pulse {

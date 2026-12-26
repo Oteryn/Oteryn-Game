@@ -191,14 +191,48 @@ struct PrimalOrdealEntry {
     pub hazard_level: u16,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HazardData {
+    x: [i32; 2],
+    y: [i32; 2],
+    floors: [i16; 2],
+    first_x: [i32; 2],
+    first_y: [i32; 2],
+    second_x: [i32; 2],
+    second_y: [i32; 2],
+    excluded_floor: i16,
+    critical_ppm: u32,
+    dodge_ppm: u32,
+    damage_ppm: u32,
+    experience_ppm: u32,
+    pod_ppm: u32,
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static HAZARD: std::sync::LazyLock<HazardData> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../content/encounters/primal/gnomprona.json"
+    ))
+    .expect("invalid encounters/primal/gnomprona")
+});
+
+#[test]
+fn hazard_content_loads() {
+    assert!(HAZARD.x.is_sorted() && HAZARD.y.is_sorted() && HAZARD.floors.is_sorted());
+}
+
 /// Canary hazard_primal.lua:3-21, inclusive bounds minus both Magma Bubble exclusions.
 pub fn gnomprona_contains(x: i32, y: i32, floor: i16) -> bool {
-    (33502..=33796).contains(&x)
-        && (32740..=32996).contains(&y)
-        && (13..=15).contains(&floor)
-        && !(floor == 15
-            && (((33633..=33649).contains(&x) && (32915..=32928).contains(&y))
-                || ((33630..=33672).contains(&x) && (32887..=32921).contains(&y))))
+    (HAZARD.x[0]..=HAZARD.x[1]).contains(&x)
+        && (HAZARD.y[0]..=HAZARD.y[1]).contains(&y)
+        && (HAZARD.floors[0]..=HAZARD.floors[1]).contains(&floor)
+        && !(floor == HAZARD.excluded_floor
+            && (((HAZARD.first_x[0]..=HAZARD.first_x[1]).contains(&x)
+                && (HAZARD.first_y[0]..=HAZARD.first_y[1]).contains(&y))
+                || ((HAZARD.second_x[0]..=HAZARD.second_x[1]).contains(&x)
+                    && (HAZARD.second_y[0]..=HAZARD.second_y[1]).contains(&y))))
 }
 
 /// The carrier stores donor x/y and positive legacy z. Only map-view construction
@@ -239,13 +273,13 @@ pub fn provisional_effects(level: u16) -> Result<HazardAreaEffects, HazardError>
     }
     let level = u32::from(level);
     let coefficients = HazardCoefficients {
-        creature_critical_chance_ppm: 75_000,
-        creature_dodge_chance_ppm: level * 8_500,
-        creature_damage_ppm: PPM + level * 20_000,
+        creature_critical_chance_ppm: HAZARD.critical_ppm,
+        creature_dodge_chance_ppm: level * HAZARD.dodge_ppm,
+        creature_damage_ppm: PPM + level * HAZARD.damage_ppm,
         creature_defense_ppm: PPM,
-        experience_ppm: PPM + level * 35_000,
+        experience_ppm: PPM + level * HAZARD.experience_ppm,
         loot_chance_ppm: PPM,
-        primal_pod_spawn_chance_ppm: level * 8_700,
+        primal_pod_spawn_chance_ppm: level * HAZARD.pod_ppm,
     }
     .validate()?;
     Ok(HazardAreaEffects {
