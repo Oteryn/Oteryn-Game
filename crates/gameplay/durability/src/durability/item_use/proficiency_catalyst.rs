@@ -17,13 +17,8 @@ pub const CATALYST_CAUSE: u32 = 494;
 
 /// The progress one catalyst adds, before the track's final-progress cap.
 pub fn catalyst_progress(production_key: &str) -> Option<u32> {
-    match production_key {
-        // Lesser Proficiency Catalyst: Global only, absent from Crystal's script.
-        "oteryn:item.tibia.i54266" => Some(5_000),
-        "oteryn:item.tibia.i51588" => Some(25_000),
-        "oteryn:item.tibia.i51589" => Some(100_000),
-        _ => None,
-    }
+    CATALYSTS.progress.iter()
+        .find_map(|&(key, amount)| (key == production_key).then_some(amount))
 }
 
 impl DurabilityRoot {
@@ -157,4 +152,22 @@ mod tests {
         assert_eq!(catalyst_progress("oteryn:item.tibia.i51589"), Some(100_000));
         assert_eq!(catalyst_progress("oteryn:item.tibia.i3031"), None);
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalysts {
+    progress: [(&'static str, u32); 3],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static CATALYSTS: std::sync::LazyLock<Catalysts> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../content/items/proficiency-catalysts.json"))
+        .expect("invalid items/proficiency-catalysts.json")
+});
+
+#[test]
+fn loads_catalysts() {
+    assert!(CATALYSTS.progress.iter().all(|&(_, amount)| amount > 0));
 }

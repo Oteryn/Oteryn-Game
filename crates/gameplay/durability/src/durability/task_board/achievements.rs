@@ -12,17 +12,26 @@ use oteryn_gameplay_quests::quest::task_board::full::{
 use sqlx::{Postgres, Transaction};
 
 const SOURCE: &str = "oteryn:task-board";
-const TASKMASTER: (&str, u32) = ("oteryn:achievement/taskmaster", 500);
-const WEEKLY_KILLS: [(&str, u32); 4] = [
-    ("oteryn:achievement/verminbane", 100),
-    ("oteryn:achievement/monsterhunter", 200),
-    TASKMASTER,
-    TASKMASTER,
-];
-const WEEKLY: [(&str, u32); 2] = [
-    ("oteryn:achievement/errand_runner", 100),
-    ("oteryn:achievement/workhorse", 500),
-];
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BoardAwards {
+    weekly_kills: [(&'static str, u32); 4],
+    weekly: [(&'static str, u32); 2],
+    bounty: (&'static str, u32),
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static BOARD_AWARDS: std::sync::LazyLock<BoardAwards> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../content/services/tasks/board-achievements.json"))
+        .expect("invalid services/tasks/board-achievements.json")
+});
+
+#[test]
+fn loads_board_awards() {
+    assert!(BOARD_AWARDS.weekly_kills.iter().chain(&BOARD_AWARDS.weekly).chain([&BOARD_AWARDS.bounty]).all(|&(_, total)| total > 0));
+}
 
 pub(super) async fn award_completed_tasks(
     tx: &mut Transaction<'_, Postgres>,
@@ -51,10 +60,10 @@ pub(super) async fn award_completed_tasks(
             .as_ref()
             .ok_or(DurabilityError::InvalidStoredState)?
             .difficulty;
-        let &tier = WEEKLY_KILLS
+        let &tier = BOARD_AWARDS.weekly_kills
             .get(usize::from(difficulty))
             .ok_or(DurabilityError::InvalidStoredState)?;
-        for (key, total) in WEEKLY.into_iter().chain(killed.then_some(tier)) {
+        for (key, total) in BOARD_AWARDS.weekly.into_iter().chain(killed.then_some(tier)) {
             for _ in 0..effects.weekly_completions {
                 add_progress(tx, character, key, total, SOURCE, &occurrence).await?;
             }
@@ -64,8 +73,8 @@ pub(super) async fn award_completed_tasks(
         add_progress(
             tx,
             character,
-            "oteryn:achievement/pest_control",
-            10_000,
+            BOARD_AWARDS.bounty.0,
+            BOARD_AWARDS.bounty.1,
             SOURCE,
             &occurrence,
         )

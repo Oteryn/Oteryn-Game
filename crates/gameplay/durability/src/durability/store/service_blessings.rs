@@ -3,22 +3,30 @@ use super::codec::uuid_string;
 use sqlx::{Postgres, Transaction};
 
 // Crystal blessing IDs, bound to the existing Game death/NPC catalogue keys.
-const BLESSINGS: [&str; 8] = [
-    "oteryn:blessing.twist_of_fate",
-    "oteryn:blessing.the_wisdom_of_solitude",
-    "oteryn:blessing.the_spark_of_the_phoenix",
-    "oteryn:blessing.the_fire_of_the_suns",
-    "oteryn:blessing.the_spiritual_shielding",
-    "oteryn:blessing.the_embrace_of_tibia",
-    "oteryn:blessing.heart_of_the_mountain",
-    "oteryn:blessing.blood_of_the_mountain",
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BlessingOrder {
+    keys: [&'static str; 8],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+static BLESSINGS: std::sync::LazyLock<BlessingOrder> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../../content/services/blessings/store-order.json"))
+        .expect("invalid services/blessings/store-order.json")
+});
+
+#[test]
+fn loads_blessings() {
+    assert!(BLESSINGS.keys.iter().all(|key| key.starts_with("oteryn:blessing.")));
+}
+
 pub(super) fn keys(id: Option<u8>) -> Option<&'static [&'static str]> {
     match id {
-        None => Some(&BLESSINGS),
+        None => Some(&BLESSINGS.keys),
         Some(id) => {
             let index = usize::from(id.checked_sub(1)?);
-            BLESSINGS.get(index..=index)
+            BLESSINGS.keys.get(index..=index)
         }
     }
 }
