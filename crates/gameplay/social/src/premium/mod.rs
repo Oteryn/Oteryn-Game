@@ -27,6 +27,7 @@ pub mod client;
 pub mod clock;
 mod diagnostics;
 pub mod refresh;
+pub mod scroll_grants;
 pub mod snapshot;
 #[cfg(test)]
 pub mod test_producer;

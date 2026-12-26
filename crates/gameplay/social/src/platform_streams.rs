@@ -354,6 +354,7 @@ pub fn enabled(
 pub fn enabled_identity_paths(
     lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
 ) -> impl Iterator<Item = (&'static str, std::ffi::OsString)> {
+    use crate::premium::scroll_grants;
     use enforcement::transport::{READER_IDENTITY_VAR, RESULTS_IDENTITY_VAR};
     use profile_b::transport::{
         AUTHORITY_ENABLED_VAR, AUTHORITY_IDENTITY_VAR, CHANGES_ENABLED_VAR, CHANGES_IDENTITY_VAR,
@@ -370,6 +371,10 @@ pub fn enabled_identity_paths(
         (Some(enforcement::ENABLED_VAR), RESULTS_IDENTITY_VAR),
         (Some(AUTHORITY_ENABLED_VAR), AUTHORITY_IDENTITY_VAR),
         (Some(CHANGES_ENABLED_VAR), CHANGES_IDENTITY_VAR),
+        (
+            Some(scroll_grants::ENABLED_VAR),
+            scroll_grants::CLIENT_IDENTITY_VAR,
+        ),
     ]
     .into_iter()
     .filter_map(move |(flag, key)| {

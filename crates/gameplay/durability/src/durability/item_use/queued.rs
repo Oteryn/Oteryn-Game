@@ -333,6 +333,7 @@ mod tests {
         for kind in [
             ItemUseKind::Concoction,
             ItemUseKind::PromotionScroll,
+            ItemUseKind::PremiumScroll,
             ItemUseKind::TempleScroll,
             ItemUseKind::MountTaming,
         ] {

@@ -9,6 +9,7 @@ pub(super) mod drome_cube;
 pub(super) mod from_memory;
 #[path = "item_use_gourmet.rs"]
 pub(super) mod gourmet;
+pub(super) mod premium_scroll;
 mod rotten_essence;
 mod soul_war_source;
 #[path = "item_use_temple_scroll.rs"]
@@ -45,6 +46,7 @@ use crate::durability::item_use::concoction::stamina_extension_after;
 use crate::durability::item_use::fluid::{
     ItemFluidChange, ItemFluidOutcome, ItemFluidRequest, ItemFluidSplash,
 };
+use crate::durability::item_use::premium_scroll::is_premium_scroll;
 use crate::durability::item_use::promotion_scroll::{
     self, PromotionScrollOutcome, PromotionScrollReceiptKey,
 };
@@ -177,6 +179,7 @@ impl ItemUseGate {
             ItemUseKind::Concoction
             | ItemUseKind::StaminaExtension { .. }
             | ItemUseKind::PromotionScroll
+            | ItemUseKind::PremiumScroll
             | ItemUseKind::TempleScroll => {
                 self.in_flight_since_ms = Some(now_ms);
                 return Ok(());
@@ -1623,6 +1626,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 (ItemUseKind::PromotionScroll, None, ItemUseFlaskPlan::None)
             }
+            _ if is_premium_scroll(&item.definition.family, &item.definition.production_key) => {
+                if !self.states.premium_scroll_grants_enabled {
+                    return Err(UseDisposition::NotPossible);
+                }
+                (ItemUseKind::PremiumScroll, None, ItemUseFlaskPlan::None)
+            }
             _ if item.definition.production_key
                 == crate::durability::item_use::concoction::WEALTH_DUPLEX_KEY =>
             {
@@ -1726,7 +1735,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let analyser_supply =
             matches!(kind, ItemUseKind::Potion).then(|| request.source_definition.clone());
-        let scroll = kind == ItemUseKind::PromotionScroll;
+        // The two kinds that keep the receipt reservation of `UseReceipt::PromotionScroll`.
+        let scroll = matches!(
+            kind,
+            ItemUseKind::PromotionScroll | ItemUseKind::PremiumScroll
+        );
         let wealth = kind == ItemUseKind::Concoction;
         let wire = if wealth {
             self.retain_consumable(
@@ -1759,6 +1772,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
         }
         let commit = async {
+            if kind == ItemUseKind::PremiumScroll {
+                let outcome = self
+                    .root
+                    .use_premium_scroll(self.character, self.holder, fence, request)
+                    .await?;
+                let (disposition, written, refusal) = premium_scroll::answer(outcome);
+                if let Some(text) = refusal {
+                    self.states.chat.push_quest_feedback(session, text);
+                }
+                return Ok((disposition, written));
+            }
             if scroll {
                 let redeem =
                     self.root
@@ -1943,6 +1967,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     session,
                     "You have successfully used the item and received bonus promotion points.",
                 );
+            }
+            if kind == ItemUseKind::PremiumScroll {
+                self.states
+                    .chat
+                    .push_quest_feedback(session, premium_scroll::ACTIVATED);
+                if let Ok(at) = runtime.read_actor_position(actor) {
+                    states.sounds.record_item_effect(
+                        &runtime,
+                        actor,
+                        at.position(),
+                        super::character_home_town::TELEPORT_EFFECT,
+                        false,
+                    );
+                }
             }
         }
         if disposition == UseDisposition::Committed && matches!(kind, ItemUseKind::Potion) {
@@ -3033,6 +3071,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             !crate::durability::item_use::gourmet::is_gourmet_key(key)
                 && Concoction::from_production_key(key).is_none()
                 && promotion_scroll::points("Item", key).is_none()
+                && !is_premium_scroll("Item", key)
                 && native.item_policy(key, revision).is_some_and(|policy| {
                     match &policy.record().semantics.consumption {
                         ReferenceItemField::Known(ReferenceItemConsumption::Food(food)) => {

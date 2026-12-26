@@ -40,6 +40,7 @@ pub struct PromotionScrollReceiptKey {
 impl DurabilityRoot {
     /// Resolve an old connection's exact receipt after control loss. A missing
     /// receipt is rechecked under the writer's Character lock to prove absence.
+    /// The same reservation keeps a Premium scroll's receipt (cause 5300).
     pub async fn read_promotion_scroll_receipt(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -65,7 +66,7 @@ impl DurabilityRoot {
             assert_recovery_fence(&mut tx, &recovery).await?;
             let session = command.game_session_id();
             let read_receipt = || sqlx::query_scalar(
-                "SELECT cause_kind=3358 AND shape=1 AND character_id=encode($3,'hex')::uuid \
+                "SELECT cause_kind IN (3358,5300) AND shape=1 AND character_id=encode($3,'hex')::uuid \
                     AND world_id=encode($4,'hex')::uuid AND channel_id=encode($5,'hex')::uuid \
                     AND expected_session_generation=$6::text::numeric \
                     AND runtime_scope_ownership_generation=$7::text::numeric \

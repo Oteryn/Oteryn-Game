@@ -4495,6 +4495,21 @@ fn enforcement_startup(
     Ok(clients)
 }
 
+/// The Premium scroll publisher's client, when its switch is on.
+fn premium_scroll_startup(
+    lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
+    other_identities: impl FnOnce() -> Result<Vec<(&'static str, Vec<u8>)>, BootError>,
+) -> Result<Option<crate::premium::scroll_grants::Client>, BootError> {
+    let client = crate::premium::scroll_grants::Client::from_lookup(lookup)
+        .map_err(|crate::premium::client::ClientConfigError::Invalid(key)| invalid(key))?;
+    if let Some(client) = &client {
+        client
+            .check_other_identities(&other_identities()?)
+            .map_err(|crate::premium::client::ClientConfigError::Invalid(key)| invalid(key))?;
+    }
+    Ok(client)
+}
+
 fn log_locator_identity_error(config: &NodeConfig, started: tokio::time::Instant) {
     use crate::native_admission_source::recovery_locator::OPERATION;
     event_traced(
@@ -4847,6 +4862,10 @@ async fn boot_and_serve(
         || platform_client_identities(config),
     )?;
     let enforcement_clients = enforcement_startup(
+        |key| std::env::var_os(key),
+        || platform_client_identities(config),
+    )?;
+    let premium_scroll_client = premium_scroll_startup(
         |key| std::env::var_os(key),
         || platform_client_identities(config),
     )?;
@@ -5504,6 +5523,12 @@ async fn boot_and_serve(
         }
         std::future::pending::<()>().await;
     };
+    let premium_scrolls = async {
+        if let Some(client) = premium_scroll_client {
+            crate::gameplay_transport::run_premium_scroll_grants(root, authority, client).await;
+        }
+        std::future::pending::<()>().await;
+    };
     let result = first(
         first(
             first(
@@ -5514,7 +5539,9 @@ async fn boot_and_serve(
             ),
             Box::pin(receipts),
         ),
-        Box::pin(delivery_status),
+        Box::pin(async {
+            first(delivery_status, premium_scrolls).await;
+        }),
     )
     .await
     .flatten()
