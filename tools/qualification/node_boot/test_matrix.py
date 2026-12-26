@@ -35,7 +35,7 @@ class CoverageTests(unittest.TestCase):
     def assert_groups_once(self, shards):
         planned = [name for s in shards if s["env"].get("NODE_BOOT_E2E_ONLY", "rows") != "rows"
                    for name in s["env"]["NODE_BOOT_E2E_ONLY"].split(",")]
-        self.assertEqual(sorted(planned), sorted(g for g in self.groups if g not in {"rows", "c19a", "p16"} and not matrix.opt_in(g)))
+        self.assertEqual(sorted(planned), sorted(g for g in self.groups if g not in {"rows", "c19a", "corerows", "p16"} and not matrix.opt_in(g)))
 
     def test_full_set_runs_every_group_row_and_mode_once(self):
         shards = matrix.plan("full")
@@ -149,6 +149,10 @@ class CoverageTests(unittest.TestCase):
     def test_custom_can_select_blessings_without_other_journeys(self):
         shards = matrix.plan("custom", groups="p16")
         self.assertEqual([shard["env"]["NODE_BOOT_E2E_ONLY"] for shard in shards], ["p16"])
+
+    def test_custom_can_select_core_rows_without_the_map_walk(self):
+        shards = matrix.plan("custom", groups="corerows")
+        self.assertEqual([shard["env"]["NODE_BOOT_E2E_ONLY"] for shard in shards], ["corerows"])
 
     def test_custom_can_select_starter_without_other_journeys(self):
         shards = matrix.plan("custom", groups="c19a")

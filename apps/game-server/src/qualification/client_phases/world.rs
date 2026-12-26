@@ -346,6 +346,7 @@ mod map_journey;
 include!("native_content.rs");
 #[path = "character_prep.rs"]
 mod character_prep;
+pub(super) use character_prep::move_item_unless_busy;
 #[path = "full_e2ef1.rs"]
 mod provisioning;
 #[path = "pvp_fixture.rs"]
@@ -3732,11 +3733,17 @@ pub(super) async fn journeys(
         }
     }
     // The core/profile pair has not inherited packet movement, loot or death.
-    if !groups.runs("core") {
+    if !groups.runs("corerows") {
         evidence("e2e_groups core=skipped");
         return packets_released.and(sweeps);
     }
-    let profile_result = profile_journey(clients, world, &bytes, &metadata.spawns).await;
+    // `corerows` alone leaves out the long map walk; `core` always runs both.
+    let profile_result = if groups.runs("core") {
+        profile_journey(clients, world, &bytes, &metadata.spawns).await
+    } else {
+        evidence("e2e_groups core-profile=skipped");
+        Ok(())
+    };
     if let Err(error) = &profile_result {
         evidence(&format!("world_profile state=failed error={error}"));
         // The profile peer can still occupy the cell used by core's saved-position check.
@@ -4081,7 +4088,7 @@ async fn profile_journey(
     walk(&mut client, world, &back).await?;
     let map = map_journey::run(&mut client, world, &model, samples).await;
     let combat = match travel_to_spawn(&mut client, world, spawns, "oteryn:creature.rat").await {
-        Ok(()) => client_combat_journey::combat_journey(&mut client).await,
+        Ok(()) => client_combat_journey::combat_journey(&mut client, world, spawns).await,
         Err(error) => Err(error),
     };
     let spells = client_spell_journey::spell_journey(&mut client, pz).await;
@@ -4185,14 +4192,13 @@ async fn attack_unmarked_players(attacker: &mut oteryn_dev_client::DevClientSess
         },
         expert: wire::ExpertMode::RedFist,
     };
-    let reply = attacker
-        .session_mut()
-        .gated_command(
-            wire::CAPABILITY_PVP_EXPERT_V1,
-            wire::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
-            &wire::encode_expert_fight_modes(&modes),
-        )
-        .await?;
+    let reply = character_prep::command_unless_busy(
+        attacker,
+        wire::CAPABILITY_PVP_EXPERT_V1,
+        wire::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
+        &wire::encode_expert_fight_modes(&modes),
+    )
+    .await?;
     if reply.status != CommandStatus::Accepted
         || attack::decode_attack_intent_result(&reply.payload)
             .map_err(|error| format!("expert mode reply: {error:?}"))?
@@ -4587,7 +4593,7 @@ fn authored_spawn_path(
     })
 }
 
-async fn travel_to_spawn(
+pub(super) async fn travel_to_spawn(
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
@@ -5362,17 +5368,25 @@ async fn platform_row_grant(clients: &SeamClients<'_>, index: usize) -> TestResu
 
 tokio::task_local! {
     /// Set while a journey must prove Platform-issued admission.
-    static PLATFORM_ADMISSION: ();
+    static PLATFORM_ADMISSION: bool;
 }
 
 /// Runs `journey` with every admission issued by the Platform instead of the local signer.
 /// An account the Platform cannot log in fails its admission; there is no fallback.
 pub(super) async fn with_platform_admission<T>(journey: impl Future<Output = T>) -> T {
-    PLATFORM_ADMISSION.scope((), Box::pin(journey)).await
+    PLATFORM_ADMISSION.scope(true, Box::pin(journey)).await
+}
+
+/// Inside a Platform-admitted family: admits declared seeded characters, whose accounts have no
+/// Platform login, with the local signer. An account that needs a Platform grant still gets one.
+pub(super) async fn with_local_admission<T>(journey: impl Future<Output = T>) -> T {
+    PLATFORM_ADMISSION.scope(false, Box::pin(journey)).await
 }
 
 pub(super) fn platform_admission_active() -> bool {
-    PLATFORM_ADMISSION.try_with(|()| ()).is_ok()
+    PLATFORM_ADMISSION
+        .try_with(|active| *active)
+        .unwrap_or(false)
 }
 
 pub(super) fn requires_platform_grant(account: &str) -> bool {

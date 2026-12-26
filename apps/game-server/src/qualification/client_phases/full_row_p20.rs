@@ -174,18 +174,23 @@ async fn talk_with(
     .map_err(|error| format!("step-3 {text} encode: {error:?}"))?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let reply = loop {
-        let reply = client
-            .session_mut()
-            .gated_command(
-                wire::CAPABILITY_NPC_SERVICE_V1,
-                wire::COMMAND_TYPE_NPC_TALK_INTENT,
-                &payload,
-            )
-            .await?;
+        let reply = character_prep::command_unless_busy(
+            client,
+            wire::CAPABILITY_NPC_SERVICE_V1,
+            wire::COMMAND_TYPE_NPC_TALK_INTENT,
+            &payload,
+        )
+        .await?;
         let disposition = wire::decode_npc_intent_result(&reply.payload)
-            .map_err(|error| format!("NPC {text} reply decode: {error:?}"))?;
-        if reply.status != CommandStatus::Accepted {
-            return Err(format!("NPC {text} command status={:?}", reply.status).into());
+            .map_err(|error| format!("NPC {text} reply decode: {error:?} {reply:?}"))?;
+        // The server sends the disposition Rejected with the command status Rejected.
+        let status = if disposition == wire::NpcIntentDisposition::Rejected {
+            CommandStatus::Rejected
+        } else {
+            CommandStatus::Accepted
+        };
+        if reply.status != status {
+            return Err(format!("NPC {text} status and disposition differ: {reply:?}").into());
         }
         if disposition == wire::NpcIntentDisposition::RateLimited
             && tokio::time::Instant::now() < deadline

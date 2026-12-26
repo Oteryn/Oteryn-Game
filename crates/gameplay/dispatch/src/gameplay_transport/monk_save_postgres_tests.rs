@@ -3,6 +3,9 @@
 // Keep sorted by module name; insert in order, never append.
 #[path = "equipment_effects_owner_tests/monk_scenario.rs"]
 pub(in crate::gameplay_transport) mod equipment_scenarios;
+#[path = "first_vocation_vitals_postgres_tests.rs"]
+#[cfg(oteryn_pg_shard_primary)]
+mod first_vocation_vitals;
 #[path = "../../../../../apps/game-server/tests/support/character_revision_sequencer_postgres_cases.rs"]
 mod fixture;
 use crate::gameplay_transport::composed_test_owner::fresh_fixture;

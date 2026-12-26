@@ -1,8 +1,11 @@
 //! Combat observations against the bundle spawn approached by the World journey.
 //! Missing qualification setup is a failure, never a missing-content skip.
 use super::*;
-use oteryn_dev_client::{DevClientSession, EntityDetail, EntityKind};
+use oteryn_dev_client::{
+    DevClientSession, EntityDetail, EntityKind, SessionEvent, WorldSpatialEntity,
+};
 use oteryn_protocol_oteryn::attack::{AttackIntentDisposition, ChaseMode, FightMode, FightModes};
+use oteryn_protocol_oteryn::presentation::{PresentationEventKind, PresentationValueKind};
 
 /// Keep all verdicts, including prerequisite failures, until the phase ends. The core checks are
 /// slices with ids of their own (`C01.core-<case>`): only the row's journey answers for `C01.full`.
@@ -75,7 +78,11 @@ impl Checks {
     }
 }
 
-pub(super) async fn combat_journey(client: &mut DevClientSession) -> TestResult {
+pub(super) async fn combat_journey(
+    client: &mut DevClientSession,
+    world: &crate::map::boot::BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+) -> TestResult {
     let mut checks = Checks::default();
     for (name, fight_mode) in [
         ("offensive", FightMode::Offensive),
@@ -83,22 +90,53 @@ pub(super) async fn combat_journey(client: &mut DevClientSession) -> TestResult 
         ("defensive", FightMode::Defensive),
     ] {
         for (chase_name, chase) in [("stand", ChaseMode::Stand), ("chase", ChaseMode::Chase)] {
-            checks.record(
-                "C01",
-                &format!("{name}-{chase_name}"),
-                melee_damage(
-                    client,
-                    FightModes {
-                        fight_mode,
-                        chase,
-                        secure: true,
-                    },
-                )
-                .await,
-            );
+            let modes = FightModes {
+                fight_mode,
+                chase,
+                secure: true,
+            };
+            // The previous case can have killed the only creature beside the player.
+            let approached = match adjacent_creature(client) {
+                Some(_) => Ok(()),
+                None => {
+                    client_world::travel_to_spawn(client, world, spawns, "oteryn:creature.rat")
+                        .await
+                }
+            };
+            let result = match approached {
+                Ok(()) => melee_damage(client, modes).await,
+                Err(error) => Err(error),
+            };
+            checks.record("C01", &format!("{name}-{chase_name}"), result);
         }
     }
     checks.finish()
+}
+
+fn health(entry: &WorldSpatialEntity) -> Option<u8> {
+    match entry.detail {
+        EntityDetail::Actor { health_percent, .. }
+        | EntityDetail::ActorWithIcons { health_percent, .. } => Some(health_percent),
+        _ => None,
+    }
+}
+
+fn adjacent_creature(client: &DevClientSession) -> Option<WorldSpatialEntity> {
+    let here = client.world_spatial().actor_position;
+    client
+        .world_entities()?
+        .iter()
+        .find(|entity| {
+            entity.kind == EntityKind::Creature
+                && entity.position.floor == here.floor
+                && entity
+                    .position
+                    .x
+                    .abs_diff(here.x)
+                    .max(entity.position.y.abs_diff(here.y))
+                    <= 1
+        })
+        .copied()
 }
 
 async fn melee_damage(client: &mut DevClientSession, modes: FightModes) -> TestResult {
@@ -117,30 +155,17 @@ async fn melee_damage(client: &mut DevClientSession, modes: FightModes) -> TestR
     if outcome.disposition != AttackIntentDisposition::Ok {
         return Err(format!("fight modes refused: {outcome:?}").into());
     }
-    let here = client.world_spatial().actor_position;
-    let target = client
+    let own = client
         .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == EntityKind::Creature
-                    && entity.position.floor == here.floor
-                    && entity
-                        .position
-                        .x
-                        .abs_diff(here.x)
-                        .max(entity.position.y.abs_diff(here.y))
-                        <= 1
-            })
+        .and_then(|view| {
+            view.iter()
+                .find(|entry| &entry.entity.identity == view.own_identity())
         })
-        .copied()
-        .ok_or("bundle spawn has no adjacent live monster")?;
-    let EntityDetail::Actor {
-        health_percent: before,
-        ..
-    } = target.detail
-    else {
-        return Err("monster has no protocol health".into());
-    };
+        .ok_or("own entity absent")?
+        .entity;
+    let target = adjacent_creature(client).ok_or("bundle spawn has no adjacent live monster")?;
+    let before = health(&target).ok_or("monster has no protocol health")?;
+    client.take_events();
     let outcome = client
         .session_mut()
         .attack_target(Some(&target.entity))
@@ -149,14 +174,45 @@ async fn melee_damage(client: &mut DevClientSession, modes: FightModes) -> TestR
         return Err(format!("attack refused: {outcome:?}").into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    // A first hit can kill: the target is then removed and never shown with lower health. The
+    // removal counts only with the damage this player dealt to this target; a creature that
+    // walks out of view leaves no such value.
+    let mut dealt = 0_u64;
+    let mut present;
     let observed = loop {
         client.service_liveness(Duration::from_millis(50)).await?;
-        let damage = client.take_events().iter().any(|event| {
-            matches!(event, oteryn_dev_client::SessionEvent::WorldSpatialEntities(delta)
-                if delta.value.update.iter().any(|entry| entry.entity == target.entity
-                    && matches!(entry.detail, EntityDetail::Actor { health_percent, .. } if health_percent < before)))
-        });
-        if damage {
+        let mut lowered = false;
+        for event in client.take_events() {
+            match event {
+                SessionEvent::WorldSpatialEntities(delta) => {
+                    lowered |= delta.value.update.iter().any(|entry| {
+                        entry.entity == target.entity
+                            && health(entry).is_some_and(|health| health < before)
+                    });
+                }
+                SessionEvent::Presentation(delta) => {
+                    for shown in &delta.value {
+                        if let PresentationEventKind::ValueText {
+                            kind: PresentationValueKind::DamageDealt,
+                            target: hit,
+                            attacker: Some(by),
+                            primary,
+                            ..
+                        } = &shown.kind
+                            && *hit == target.entity
+                            && *by == own
+                        {
+                            dealt = dealt.saturating_add(primary.value);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        present = client
+            .world_entities()
+            .is_none_or(|view| view.get(&target.entity).is_some());
+        if lowered || (dealt > 0 && !present) {
             break true;
         }
         if tokio::time::Instant::now() >= deadline {
@@ -165,7 +221,10 @@ async fn melee_damage(client: &mut DevClientSession, modes: FightModes) -> TestR
     };
     let stopped = client.session_mut().attack_target(None).await?;
     if stopped.disposition != AttackIntentDisposition::Ok || !observed {
-        return Err("attack did not lower monster HP or failed to stop".into());
+        return Err(format!(
+            "attack did not lower monster HP or failed to stop: stopped={stopped:?} observed={observed} health_before={before} own_damage={dealt} target_in_view={present}"
+        )
+        .into());
     }
     if client
         .session_mut()
