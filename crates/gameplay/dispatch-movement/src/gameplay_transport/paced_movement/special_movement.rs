@@ -3,9 +3,9 @@
 //! Donor values are from Crystal `data/scripts/movements/swimming.lua` lines 1-3, 20-37 and
 //! 46-53, `trap.lua` lines 1-8, 23-44 and 59-69, `yellow_pillow.lua` lines 3-10,
 //! `bath_tub.lua` lines 3-17,25-33 and `snow.lua` lines 3-23 at `201189f8`.
-use crate::durability::fresh_admission::{FreshAdmissionStore, GameSessionState};
+use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::{CheckoutOutcome, CheckoutResult, HolderBusy};
-use crate::foundation::{ExactActorRef, GameSessionId};
+use crate::foundation::{ExactActorRef, GameSessionId, GameSessionState};
 use crate::gameplay_transport::host::{
     AdmissionRefusal, AdmissionRetryBudget, SnowDeparture, command_movement_policy, item_fence_of,
     movement_policy_outcome, operator_event, report_checkout_failure, spell_item_durability_error,
