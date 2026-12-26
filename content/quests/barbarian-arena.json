@@ -1,0 +1,54 @@
+{
+  "source": "Crystal 201189f data-global/scripts/quests/svargrond_arena/creaturescripts_arena_kill.lua:2-38 and data-global/lib/quests/svargrond_arena.lua:7-22,25-115,118-172,193-256,285-313; pit reset_from, reset_to, center, pillar, summon",
+  "kick_position": [32251, 31098, -6],
+  "reward_position": [32222, 31080, -6],
+  "greenhorn": [
+    "oteryn:creature.frostfur",
+    "oteryn:creature.bloodpaw",
+    "oteryn:creature.bovinus",
+    "oteryn:creature.achad",
+    "oteryn:creature.colerian_the_barbarian",
+    "oteryn:creature.the_hairy_one",
+    "oteryn:creature.axeitus_headbanger",
+    "oteryn:creature.rocky",
+    "oteryn:creature.cursed_gladiator",
+    "oteryn:creature.orcus_the_cruel"
+  ],
+  "scrapper": [
+    "oteryn:creature.avalanche",
+    "oteryn:creature.kreebosh_the_exile",
+    "oteryn:creature.the_dark_dancer",
+    "oteryn:creature.the_hag",
+    "oteryn:creature.slim",
+    "oteryn:creature.grimgor_guteater",
+    "oteryn:creature.drasilla",
+    "oteryn:creature.spirit_of_earth",
+    "oteryn:creature.spirit_of_water",
+    "oteryn:creature.spirit_of_fire"
+  ],
+  "warlord": [
+    "oteryn:creature.webster",
+    "oteryn:creature.darakan_the_executioner",
+    "oteryn:creature.norgle_glacierbeard",
+    "oteryn:creature.the_pit_lord",
+    "oteryn:creature.svoren_the_mad",
+    "oteryn:creature.the_masked_marauder",
+    "oteryn:creature.gnorre_chyllson",
+    "oteryn:creature.fallen_mooh_tah_master_ghar",
+    "oteryn:creature.deathbringer",
+    "oteryn:creature.the_obliverator"
+  ],
+  "protected_items": [21464, 1841, 2181, 2182, 2183],
+  "pits": [
+    [[32205, 31094, -7], [32214, 31103, -7], [32210, 31098, -7], [32204, 31098, -7], [32210, 31100, -7]],
+    [[32191, 31094, -7], [32200, 31103, -7], [32196, 31098, -7], [32190, 31098, -7], [32196, 31100, -7]],
+    [[32177, 31094, -7], [32186, 31103, -7], [32182, 31098, -7], [32176, 31098, -7], [32182, 31100, -7]],
+    [[32163, 31094, -7], [32172, 31103, -7], [32168, 31098, -7], [32162, 31098, -7], [32168, 31100, -7]],
+    [[32170, 31080, -7], [32179, 31089, -7], [32175, 31084, -7], [32169, 31084, -7], [32175, 31086, -7]],
+    [[32184, 31080, -7], [32193, 31089, -7], [32189, 31084, -7], [32183, 31084, -7], [32189, 31086, -7]],
+    [[32198, 31080, -7], [32207, 31089, -7], [32203, 31084, -7], [32197, 31084, -7], [32203, 31086, -7]],
+    [[32191, 31066, -7], [32200, 31075, -7], [32196, 31070, -7], [32190, 31070, -7], [32196, 31072, -7]],
+    [[32177, 31066, -7], [32186, 31075, -7], [32182, 31070, -7], [32176, 31070, -7], [32182, 31072, -7]],
+    [[32184, 31052, -7], [32193, 31061, -7], [32189, 31057, -7], [32183, 31057, -7], [32189, 31059, -7]]
+  ]
+}

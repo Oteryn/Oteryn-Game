@@ -1,0 +1,8 @@
+{
+  "source": "Chosen native B3 USE geometry in native-facts/world-callbacks.json key order. Crystal 201189f8 movements_deepling_bosses.lua:2-4 supplies the access predicate only.",
+  "bindings": [
+    [{"x": 33637, "y": 31376, "floor": -9}, 1949],
+    [{"x": 33637, "y": 31377, "floor": -9}, 1949],
+    [{"x": 33637, "y": 31379, "floor": -9}, 1949]
+  ]
+}

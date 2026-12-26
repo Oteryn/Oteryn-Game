@@ -12,38 +12,61 @@ pub struct NativePortal {
     pub appearance: u16,
 }
 
-pub const BINDINGS: [NativePortal; 3] = [
-    NativePortal {
-        key: "oteryn:quest-callback/deeplings-native-boss-28574",
-        source_key: "oteryn:quest-callback/deeplings-boss-28574",
-        position: Position {
-            x: 33637,
-            y: 31376,
-            floor: -9,
-        },
-        appearance: 1949,
-    },
-    NativePortal {
-        key: "oteryn:quest-callback/deeplings-native-boss-28575",
-        source_key: "oteryn:quest-callback/deeplings-boss-28575",
-        position: Position {
-            x: 33637,
-            y: 31377,
-            floor: -9,
-        },
-        appearance: 1949,
-    },
-    NativePortal {
-        key: "oteryn:quest-callback/deeplings-native-boss-28576",
-        source_key: "oteryn:quest-callback/deeplings-boss-28576",
-        position: Position {
-            x: 33637,
-            y: 31379,
-            floor: -9,
-        },
-        appearance: 1949,
-    },
-];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue<'a> {
+    #[serde(rename = "source")]
+    _source: &'a str,
+    bindings: [(Position, u16); 3],
+}
+
+// A malformed embedded catalogue is a build defect.
+#[allow(clippy::expect_used)]
+static CATALOGUE: std::sync::LazyLock<Catalogue<'static>> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/quests/deepling-portals.json"
+    ))
+    .expect("invalid embedded deepling-portals catalogue")
+});
+
+#[allow(clippy::expect_used)] // Key order is shared with the world callback gates.
+static PORTALS: std::sync::LazyLock<[NativePortal; 3]> = std::sync::LazyLock::new(|| {
+    #[derive(serde::Deserialize)]
+    struct Keys<'a> {
+        #[serde(borrow)]
+        deepling_bosses: [&'a str; 6],
+    }
+    let keys: Keys = serde_json::from_str(include_str!(
+        "../../../../../content/quests/native-facts/world-callbacks.json"
+    ))
+    .expect("Deepling callback keys");
+    std::array::from_fn(|i| {
+        let (position, appearance) = CATALOGUE.bindings[i];
+        NativePortal {
+            key: keys.deepling_bosses[i],
+            source_key: keys.deepling_bosses[i + 3],
+            position,
+            appearance,
+        }
+    })
+});
+
+/// Preserve array indexing and by-value iteration for the scheduler.
+pub struct Portals;
+pub const BINDINGS: Portals = Portals;
+impl std::ops::Deref for Portals {
+    type Target = [NativePortal; 3];
+    fn deref(&self) -> &Self::Target {
+        &PORTALS
+    }
+}
+impl IntoIterator for Portals {
+    type Item = NativePortal;
+    type IntoIter = std::array::IntoIter<NativePortal, 3>;
+    fn into_iter(self) -> Self::IntoIter {
+        (*PORTALS).into_iter()
+    }
+}
 
 /// Added-entry matching joins its existing physical identity and revision owner.
 pub fn matches(key: &str, position: Position, appearance: u16) -> bool {
@@ -154,4 +177,17 @@ mod tests {
             ]
         );
     }
+}
+
+#[cfg(test)]
+#[test]
+fn deepling_catalogue_invariants() {
+    assert_eq!(
+        BINDINGS
+            .iter()
+            .map(|b| b.position)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        3
+    );
 }

@@ -2,35 +2,32 @@
 //! Crystal marks the raid odds, blocks, population and refill period as estimates.
 use super::Position;
 
-pub const BOSS: &str = "oteryn:creature.overseer_osverger";
-pub const BOSS_AT: Position = Position {
-    x: 33878,
-    y: 32121,
-    floor: -2,
-};
-pub const HARPY: &str = "oteryn:creature.night_harpy";
+crate::quest::const_facts::facts!(include_str!("../../../../../../content/quests/stag-surface.json"),
+    source: Key,
+    boss: Key,
+    boss_at: Position,
+    harpy: Key,
+    blocks: [Position;15],
+);
+const _: &str = DATA.source;
+pub const BOSS: &str = DATA.boss;
+pub const BOSS_AT: Position = DATA.boss_at;
+pub const HARPY: &str = DATA.harpy;
 pub const RAID_CHANCE_PERCENT: u8 = 50;
 pub const REFILL_MS: u64 = 60_000;
 pub const HARPIES_PER_BLOCK: usize = 3;
 
-pub const BLOCKS: [Position; 15] = [
-    block(33896, 32120, -4),
-    block(33888, 32144, -4),
-    block(33904, 32120, -4),
-    block(33880, 32104, -4),
-    block(33880, 32160, -5),
-    block(33872, 32176, -5),
-    block(33888, 32184, -5),
-    block(33840, 32176, -6),
-    block(33816, 32184, -6),
-    block(33856, 32192, -6),
-    block(33896, 32200, -6),
-    block(33848, 32208, -6),
-    block(33824, 32216, -6),
-    block(33808, 32224, -6),
-    block(33888, 32224, -6),
-];
+pub const BLOCKS: [Position; 15] = DATA.blocks;
 
-const fn block(x: u16, y: u16, floor: i8) -> Position {
-    Position { x, y, floor }
+#[cfg(test)]
+#[test]
+fn stag_catalogue_invariants() {
+    assert_eq!(
+        DATA.blocks
+            .iter()
+            .map(|r| r)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        15
+    );
 }

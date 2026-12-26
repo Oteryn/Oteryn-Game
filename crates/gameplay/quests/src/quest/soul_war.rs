@@ -1,6 +1,14 @@
 //! Character-owned Soul War progression. Crystal `201189f` supplies the flags and
 //! fourteen-day window; accepted Global/Wiki decisions govern final success/failure.
 
+crate::quest::const_facts::facts!(include_str!("../../../../../content/quests/soul-war-rewards.json"),
+    source: Key,
+    final_reward_item_ids: [u32;18],
+    bosses: [Key;7],
+    taint_creatures: [Key;28],
+);
+const _: &str = DATA.source;
+
 pub const MINIMUM_LEVEL: u32 = 250;
 pub const TAINT_DURATION_SECONDS: i64 = 14 * 24 * 60 * 60;
 pub const ALL_MINI_BOSSES: u8 = 0b1_1111;
@@ -18,16 +26,18 @@ pub enum SoulWarBoss {
 impl SoulWarBoss {
     #[must_use]
     pub fn from_creature(key: &str) -> Option<Self> {
-        Some(match key {
-            "oteryn:creature.goshnar_s_malice" => Self::Malice,
-            "oteryn:creature.goshnar_s_hatred" => Self::Hatred,
-            "oteryn:creature.goshnar_s_spite" => Self::Spite,
-            "oteryn:creature.goshnar_s_cruelty" => Self::Cruelty,
-            "oteryn:creature.goshnar_s_greed" => Self::Greed,
-            "oteryn:creature.goshnar_s_megalomania_blue"
-            | "oteryn:creature.goshnar_s_megalomania_green" => Self::Megalomania,
-            _ => return None,
-        })
+        let [malice, hatred, spite, cruelty, greed, blue, green] = DATA.bosses;
+        [
+            (malice, Self::Malice),
+            (hatred, Self::Hatred),
+            (spite, Self::Spite),
+            (cruelty, Self::Cruelty),
+            (greed, Self::Greed),
+            (blue, Self::Megalomania),
+            (green, Self::Megalomania),
+        ]
+        .into_iter()
+        .find_map(|(name, boss)| (key == name).then_some(boss))
     }
 
     #[must_use]
@@ -214,39 +224,9 @@ impl SoulWarState {
 /// and the invulnerable Megalomania phase do not receive a Soul War XP bonus.
 #[must_use]
 pub fn qualifies_for_taint_experience(creature: &str) -> bool {
-    matches!(
-        creature.strip_prefix("oteryn:creature."),
-        Some(
-            "bony_sea_devil"
-                | "brachiodemon"
-                | "branchy_crawler"
-                | "capricious_phantom"
-                | "cloak_of_terror"
-                | "courage_leech"
-                | "distorted_phantom"
-                | "druid_s_apparition"
-                | "infernal_demon"
-                | "infernal_phantom"
-                | "knight_s_apparition"
-                | "monk_s_apparition"
-                | "many_faces"
-                | "mould_phantom"
-                | "paladin_s_apparition"
-                | "rotten_golem"
-                | "sorcerer_s_apparition"
-                | "turbulent_elemental"
-                | "vibrant_phantom"
-                | "hazardous_phantom"
-                | "goshnar_s_cruelty"
-                | "goshnar_s_spite"
-                | "goshnar_s_malice"
-                | "goshnar_s_hatred"
-                | "goshnar_s_greed"
-                | "goshnar_s_megalomania"
-                | "goshnar_s_megalomania_blue"
-                | "goshnar_s_megalomania_green"
-        )
-    )
+    creature
+        .strip_prefix("oteryn:creature.")
+        .is_some_and(|name| DATA.taint_creatures.contains(&name))
 }
 
 /// Exact 1.045^n, with one integer floor at the XP boundary. W11's accepted
@@ -270,10 +250,7 @@ pub fn failure_pair(draw: u64) -> u8 {
 }
 
 /// Crystal `data-global/lib/quests/soul_war.lua:84-103`, one uniform once-only item.
-pub const FINAL_REWARD_ITEM_IDS: [u32; 18] = [
-    34082, 34083, 34084, 34085, 34086, 34087, 34088, 34089, 34090, 34091, 34092, 34093, 34094,
-    34095, 34096, 34097, 34098, 34099,
-];
+pub const FINAL_REWARD_ITEM_IDS: [u32; 18] = DATA.final_reward_item_ids;
 
 #[cfg(test)]
 #[path = "soul_war_tests.rs"]
@@ -281,3 +258,32 @@ mod tests;
 
 #[path = "soul_war/source_items.rs"]
 pub mod source_items;
+
+#[cfg(test)]
+#[test]
+fn soul_war_catalogue_invariants() {
+    assert_eq!(
+        DATA.final_reward_item_ids
+            .iter()
+            .map(|r| r)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        18
+    );
+    assert_eq!(
+        DATA.bosses
+            .iter()
+            .map(|r| r)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        7
+    );
+    assert_eq!(
+        DATA.taint_creatures
+            .iter()
+            .map(|r| r)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        28
+    );
+}
