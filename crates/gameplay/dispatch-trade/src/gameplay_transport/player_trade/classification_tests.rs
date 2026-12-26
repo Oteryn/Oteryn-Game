@@ -18,7 +18,11 @@ fn player_trade_pass_deadline_keeps_its_cause() {
     assert!(matches!(error, CheckError::Caused(_)));
     let outcome = CommandOutcome::from(error);
     assert_eq!(outcome.code, ResultCode::Rejected);
-    assert!(outcome.cause.starts_with("durability_"), "{}", outcome.cause);
+    assert!(
+        outcome.cause.starts_with("durability_"),
+        "{}",
+        outcome.cause
+    );
     assert_ne!(outcome.cause, "retry_budget_exhausted");
 }
 

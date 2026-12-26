@@ -1,7 +1,9 @@
 use super::*;
 #[test]
 fn player_trade_book_capacity_and_identity_boundaries() -> Result<(), Box<dyn std::error::Error>> {
-    use super::super::capabilities::{ITEM_VIEW_OFFERED_CAPABILITIES, SelectedCapabilities};
+    use oteryn_gameplay_dispatch_core::gameplay_transport::capabilities::{
+        ITEM_VIEW_OFFERED_CAPABILITIES, SelectedCapabilities,
+    };
     for supported in [&[4, 6][..], &[6, 60][..]] {
         let legacy = SelectedCapabilities::select(ITEM_VIEW_OFFERED_CAPABILITIES, supported)
             .ok_or("selection")?;
@@ -48,7 +50,7 @@ fn nonconsuming_bar_use_preserves_editable_trade_and_refuses_reserved_weapon()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::durability::item_transfer::CurrentCharacterItemFence;
     use crate::foundation::ConnectionGeneration;
-    use crate::gameplay_transport::actor_spell::tests::runtime_with_player;
+    use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::test_runtime::runtime_with_player;
 
     let uuid_v7 = |tag| [1, 0x90, 0, 0, 0, tag, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, tag];
     let (runtime, _, session) = runtime_with_player(0x71);
@@ -81,10 +83,12 @@ fn nonconsuming_bar_use_preserves_editable_trade_and_refuses_reserved_weapon()
 #[tokio::test(start_paused = true)]
 async fn a_cancelled_accept_keeps_both_traders_frozen_until_its_result()
 -> Result<(), Box<dyn std::error::Error>> {
-    use super::super::channel_journal::{ChannelJournal, Timing};
     use crate::durability::channel_batch::SaveSession;
     use crate::foundation::ConnectionGeneration;
-    use crate::gameplay_transport::actor_spell::tests::runtime_with_player;
+    use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::test_runtime::runtime_with_player;
+    use oteryn_gameplay_dispatch_core::gameplay_transport::channel_journal::{
+        ChannelJournal, Timing,
+    };
 
     let uuid_v7 = |tag| [1, 0x90, 0, 0, 0, tag, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, tag];
     let (runtime, _, session) = runtime_with_player(0x76);

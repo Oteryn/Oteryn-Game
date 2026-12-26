@@ -1,11 +1,7 @@
 use super::*;
 
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(in crate::gameplay_transport) fn trade_source_closed(
-        &self,
-        admitted: AdmittedSession,
-        source: ItemKey,
-    ) -> Option<()> {
+impl<H: TradeHost> TradeOwner<'_, '_, '_, '_, H> {
+    pub fn trade_source_closed(&self, admitted: AdmittedSession, source: ItemKey) -> Option<()> {
         let ItemKey::Instance(source) = source else {
             return Some(());
         };
@@ -17,7 +13,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(());
         }
         let session = admitted.game_session_id;
-        let trades = &self.states.player_trades;
+        let trades = self.host.trades();
         // This only withdraws a live offer. The book serializes cancellation
         // with publication of a frozen request, independently of runtime reads.
         let mut book = trades.0.lock().ok()?;

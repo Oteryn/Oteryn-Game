@@ -5222,6 +5222,7 @@ dependencies = [
  "oteryn-gameplay-dispatch-mail",
  "oteryn-gameplay-dispatch-market",
  "oteryn-gameplay-dispatch-store",
+ "oteryn-gameplay-dispatch-trade",
  "oteryn-gameplay-domain",
  "oteryn-gameplay-durability",
  "oteryn-gameplay-economy",
@@ -5349,6 +5350,24 @@ dependencies = [
  "serde_json",
  "sha2",
  "sqlx",
+ "tokio",
+]
+
+[[package]]
+name = "oteryn-gameplay-dispatch-trade"
+version = "0.1.0"
+dependencies = [
+ "oteryn-gameplay-content",
+ "oteryn-gameplay-dispatch-core",
+ "oteryn-gameplay-domain",
+ "oteryn-gameplay-durability",
+ "oteryn-gameplay-economy",
+ "oteryn-gameplay-entities",
+ "oteryn-gameplay-items",
+ "oteryn-protocol-oteryn",
+ "oteryn-simulation-determinism",
+ "serde_json",
+ "sha2",
  "tokio",
 ]
 
