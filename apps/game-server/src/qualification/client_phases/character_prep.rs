@@ -501,6 +501,40 @@ pub(super) async fn seed_quest_track(
     Ok(())
 }
 
+/// Mark a quest of a released character as completed. The same rules as for `seed_quest_track`.
+pub(super) async fn seed_quest_completed(
+    clients: &SeamClients<'_>,
+    index: usize,
+    quest: &str,
+) -> TestResult {
+    wait_character_released(clients, index).await?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = db.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let written = sqlx::query(
+        "INSERT INTO game_character_quest_states
+         (character_id,quest_key,pinned_content_revision,definition_hash,
+          started_character_revision,completed_character_revision,committed_character_revision)
+         SELECT character_id,$2,'node-boot-fixture',sha256(convert_to($2,'UTF8')),
+                character_revision,character_revision,character_revision
+         FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid
+         ON CONFLICT(character_id,quest_key) DO UPDATE SET
+           completed_character_revision=EXCLUDED.completed_character_revision,
+           committed_character_revision=EXCLUDED.committed_character_revision",
+    )
+    .bind(clients.characters[index].as_slice())
+    .bind(quest)
+    .execute(&mut *tx)
+    .await?;
+    if written.rows_affected() != 1 {
+        return Err(format!("completed quest fixture {quest} was not written").into());
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
 pub(super) fn nearby_start(
     world: &BundleWorld,
     target: TilePos,
