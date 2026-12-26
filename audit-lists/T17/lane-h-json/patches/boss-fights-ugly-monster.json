@@ -1,0 +1,71 @@
+{
+ "note": "Addition to a row of content/quests/world-callbacks/boss-fights.json, same form as lane d's boss-fights-additions.json: 'add_rules' go behind the rules that are there. Needs migration 5313 on the server.",
+ "rows": {
+  "oteryn:quest-callback/boss-fight-ugly-monster": {
+   "add_rules": [
+    {
+     "when": {
+      "hit": {
+       "creature": "oteryn:creature.ugly_monster",
+       "chance": 1
+      }
+     },
+     "actions": [
+      {
+       "leave": {
+        "creature": "oteryn:creature.ugly_monster",
+        "items": [
+         {
+          "item": "oteryn:item.tibia.i836",
+          "weight": 97
+         },
+         {
+          "item": "oteryn:item.tibia.i3577",
+          "weight": 97
+         },
+         {
+          "item": "oteryn:item.tibia.i3582",
+          "weight": 97
+         },
+         {
+          "item": "oteryn:item.tibia.i3586",
+          "weight": 97
+         },
+         {
+          "item": "oteryn:item.tibia.i3587",
+          "weight": 97
+         },
+         {
+          "item": "oteryn:item.tibia.i3591",
+          "weight": 97
+         },
+         {
+          "item": "oteryn:item.tibia.i3593",
+          "weight": 97
+         },
+         {
+          "item": "oteryn:item.tibia.i3601",
+          "weight": 97
+         },
+         {
+          "item": "oteryn:item.tibia.i30059",
+          "weight": 8
+         },
+         {
+          "item": "oteryn:item.tibia.i30060",
+          "weight": 8
+         },
+         {
+          "item": "oteryn:item.tibia.i30061",
+          "weight": 8
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "source": "data-global/scripts/quests/grave_danger/cobra_bastion/creaturescripts_ugly_monster.lua (UglyMonsterDrop): 1 of 100 hits; then 97 % one of 8 plain items, 3 % one of 3 giant gems"
+  }
+ }
+}

@@ -1,0 +1,8 @@
+{
+ "note": "Patch of content/quests/world-callbacks/r4_secret_library.json: 'set' adds these members to the row. Needs the commit that admits achievements on step rows.",
+ "rows": {
+  "oteryn:quest-callback/secret-library/liquid-temple-entry": {
+   "set": {"achievements": ["oteryn:achievement/spectulation"]}
+  }
+ }
+}

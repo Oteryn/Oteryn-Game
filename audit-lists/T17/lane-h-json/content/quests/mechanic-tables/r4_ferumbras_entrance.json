@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras-ascension/entrance",
+      "on": {"callback": "oteryn:quest-callback/authored-ferumbras-entrance"},
+      "require": [
+        {"check": {"level": {"minimum": 150}}, "message": "You need to be at least level 150 to enter."},
+        {"check": {"track": {"track": "oteryn:quest-progress/fa/access", "minimum": 1, "maximum": 1}}, "message": "This portal is not yet strong enough to breach the destination dimension."}
+      ],
+      "then": [],
+      "sources": ["crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_entrance.lua:11-60"]
+    }
+  ]
+}

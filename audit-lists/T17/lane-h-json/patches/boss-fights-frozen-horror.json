@@ -1,0 +1,51 @@
+{
+ "note": "Addition to a row of content/quests/world-callbacks/boss-fights.json, same form as lane d's additions. No new engine word.",
+ "rows": {
+  "oteryn:quest-callback/boss-fight-frozen-horror": {
+   "add_rules": [
+    {
+     "when": {
+      "cast": {
+       "creature": "oteryn:creature.icicle",
+       "spell": "oteryn:ability.creature.icicle.optional-field-core-defenses-1"
+      }
+     },
+     "only_if": [
+      {
+       "beside": {
+        "creature": "oteryn:creature.dragon_egg",
+        "tiles": 3
+       }
+      }
+     ],
+     "actions": [
+      {
+       "lower": {
+        "creature": "oteryn:creature.dragon_egg",
+        "amount": [
+         100,
+         100
+        ]
+       }
+      },
+      {
+       "effect": {
+        "at": {
+         "spots": [
+          {
+           "x": 32269,
+           "y": 31084,
+           "floor": -14
+          }
+         ]
+        },
+        "effect": 13
+       }
+      }
+     ]
+    }
+   ],
+   "source": "data-global/scripts/spells/monster/icicle_heal.lua: each cast of an icicle takes 100 health of the egg near it; creaturescripts_dragon_egg.lua keeps one point (as `lower` does)"
+  }
+ }
+}
