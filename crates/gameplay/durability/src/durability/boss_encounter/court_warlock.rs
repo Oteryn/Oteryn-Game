@@ -26,6 +26,10 @@ pub struct SourceRoom {
     pub creature: &'static str,
     /// 0 checks an open cooldown but starts none.
     pub cooldown_s: u32,
+    /// The new cooldown takes the place of an open one, which then refuses nothing.
+    pub replaces: bool,
+    /// The cooldown is for a boss that died. It binds a player who died in the same fight too.
+    pub at_kill: bool,
     pub max_party: u8,
     /// Quest, track and the lowest stage that every member needs.
     pub gate: Option<(&'static str, &'static str, i64)>,
@@ -323,7 +327,7 @@ impl DurabilityRoot {
                     "SELECT EXISTS(SELECT 1 FROM game_character_pending_respawns
                                     WHERE character_id=encode($1,'hex')::uuid)",
                 ).bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
-                if pending {
+                if pending && !matches!(lever, SourceBossLever::Room(room) if room.at_kill) {
                     return Ok(None);
                 }
             }
@@ -340,6 +344,16 @@ impl DurabilityRoot {
             };
             let now: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint")
                 .fetch_one(&mut *tx).await?;
+            if matches!(lever, SourceBossLever::Room(room) if room.replaces) {
+                // The same transaction writes the new row, under the root locks above.
+                for key in &keys {
+                    sqlx::query(
+                        "DELETE FROM game_character_boss_cooldowns
+                          WHERE character_id=encode($1,'hex')::uuid AND boss_key=$2",
+                    ).bind(key.character.as_bytes().as_slice()).bind(key.boss.as_str())
+                        .execute(&mut *tx).await?;
+                }
+            }
             let change = cooldown_storage::set_boss_cooldowns_data(&mut tx, &keys, &BossCooldownAdmissionData {
                 admission, now, reset_epoch, cooldown_s: lever.cooldown_seconds(), boosted_epoch,
             }).await.map_err(cooldown_error)?;

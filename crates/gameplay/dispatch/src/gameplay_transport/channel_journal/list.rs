@@ -59,6 +59,10 @@ const MAX_HELD: usize = 32_768;
 /// themselves.
 pub(super) const MOST_STORED_CORPSES: usize =
     crate::durability::item_decay_retire::COMBAT01_CORPSES_PER_SCOPE - 1_024;
+/// So many may be stored when a session that ends leaves its bodies: nobody could take from them
+/// otherwise, so they may use half of the places kept for the other writers.
+const MOST_CORPSES_WHEN_LEFT: usize =
+    crate::durability::item_decay_retire::COMBAT01_CORPSES_PER_SCOPE - 512;
 /// So many unsaved corpses may wait when a session that ends adds the bodies that it leaves. A MINT
 /// takes a few milliseconds, so these are saved long before the clock of the list stops play. When a
 /// whole Channel leaves at once, the others end after them.
@@ -86,6 +90,8 @@ struct Touched {
     characters: BTreeSet<CharacterId>,
     /// Item instances. A container is one too.
     items: BTreeSet<[u8; 16]>,
+    /// The cells where a drop waits. The stack of a cell is stored in the order that was shown.
+    cells: BTreeSet<Vec<u8>>,
 }
 
 impl Entry {
@@ -127,6 +133,18 @@ impl Entry {
             || self.items().iter().any(|item| touched.items.contains(item))
     }
 
+    /// Where this entry puts an item on the Ground.
+    fn cell(&self) -> Option<&[u8]> {
+        let ground = &self.dropped()?.item.ground;
+        Some(ground.spatial_position.as_slice())
+    }
+
+    /// Whether this entry may not go past what `left` holds. A drop also keeps its place behind
+    /// the other drops on its cell. A refused drop does not take them with it.
+    fn waits_behind(&self, left: &Touched) -> bool {
+        self.touches(left) || self.cell().is_some_and(|cell| left.cells.contains(cell))
+    }
+
     /// Whether this entry needs a save under the spell lane, or one without it. `None`: it fits
     /// both, because it moves no revision of a Character.
     fn under_lane(&self) -> Option<bool> {
@@ -143,6 +161,7 @@ impl Touched {
         Self {
             characters: parties.iter().map(|party| party.character).collect(),
             items: items.iter().copied().collect(),
+            cells: BTreeSet::new(),
         }
     }
 
@@ -150,6 +169,7 @@ impl Touched {
         let characters = entry.sessions.iter().map(|session| session.character);
         self.characters.extend(characters);
         self.items.extend(entry.items());
+        self.cells.extend(entry.cell().map(<[u8]>::to_vec));
     }
 }
 
@@ -472,7 +492,7 @@ pub(super) struct List {
     /// went back that players saw, or a corpse was saved after it was shown.
     drops_lost: u64,
     /// Reads of carried items that run now. One is good only while its number still stands here.
-    reading: BTreeMap<CharacterId, (GameSessionId, u64)>,
+    reading: BTreeMap<CharacterId, (SaveSession, u64)>,
     reads: u64,
     /// The last entry of the present round. Everything up to it is saved without a pause.
     round: u64,
@@ -574,7 +594,7 @@ impl List {
     fn add(&mut self, sessions: Vec<SaveSession>, change: Change, now: Instant) {
         // A newer value of the same kind takes the place of the one that still waits. It goes
         // to the end, so that no save holds a value from after its last entry.
-        let mut born = now;
+        let (mut born, mut replaced) = (now, false);
         if change.is_state()
             && let [session] = sessions.as_slice()
             && let Some(index) = self.waiting.iter().rposition(|entry| {
@@ -582,7 +602,7 @@ impl List {
             })
             && let Some(older) = self.waiting.remove(index)
         {
-            born = older.born;
+            (born, replaced) = (older.born, true);
         } else {
             self.figures.produced += 1;
         }
@@ -618,6 +638,10 @@ impl List {
             sessions,
             change,
         });
+        if replaced {
+            // The older value may have been the last one of the round.
+            self.count_settled();
+        }
     }
 
     pub(super) fn may_push(
@@ -906,7 +930,7 @@ impl List {
                 }
             }
             // The rest goes when the session tries to end again, unless the store is full.
-            if waits && self.may_store_corpse() {
+            if waits && self.may_store_corpse(MOST_CORPSES_WHEN_LEFT) {
                 self.save_early();
                 return None;
             }
@@ -1036,7 +1060,8 @@ impl List {
     /// [`Self::end_carried_write`]. `alone`: nothing is planned from the carried items meanwhile.
     pub(super) fn begin_carried_write(&mut self, game_session: GameSessionId, alone: bool) -> u64 {
         // A read that began before the write may find the rows as they were.
-        self.reading.retain(|_, (own, _)| *own != game_session);
+        self.reading
+            .retain(|_, (own, _)| own.game_session != game_session);
         let character = self
             .carried
             .iter()
@@ -1106,6 +1131,7 @@ impl List {
         let kept = self.writing.iter().filter_map(|write| write.kept.as_ref());
         recorded
             .chain(carried.chain(kept).map(|carried| carried.session))
+            .chain(self.reading.values().map(|(session, _)| *session))
             .find(|session| session.game_session == game_session && !self.is_ended(*session))
     }
 
@@ -1135,8 +1161,7 @@ impl List {
             return None;
         }
         self.reads += 1;
-        self.reading
-            .insert(character, (session.game_session, self.reads));
+        self.reading.insert(character, (session, self.reads));
         Some(self.reads)
     }
 
@@ -1148,8 +1173,7 @@ impl List {
         inventory: Arc<ItemUseInventory>,
         limit: Option<u64>,
     ) -> bool {
-        if self.reading.get(&session.character) != Some(&(session.game_session, read))
-            || self.is_ended(session)
+        if self.reading.get(&session.character) != Some(&(session, read)) || self.is_ended(session)
         {
             return false;
         }
@@ -1450,7 +1474,7 @@ impl List {
                 return Err(NotRecorded::Differs);
             }
             let (session, change) = (held.item.session, Change::Item(Arc::clone(&held.item)));
-            if !self.may_store_corpse() {
+            if !self.may_store_corpse(MOST_STORED_CORPSES) {
                 return Err(NotRecorded::Full);
             }
             self.may_push(&[session], &change, now)?;
@@ -1476,9 +1500,9 @@ impl List {
 
     /// Whether the store has a place for one more corpse. Its MINT counts them again and must find
     /// room, or the play of the killer would go back.
-    fn may_store_corpse(&self) -> bool {
+    fn may_store_corpse(&self, most: usize) -> bool {
         let unsaved = self.entries().filter_map(Entry::corpse).count();
-        self.stored_corpses.saturating_add(unsaved) < MOST_STORED_CORPSES
+        self.stored_corpses.saturating_add(unsaved) < most
     }
 
     /// `corpse` becomes an entry because its session or the list ends. Nobody plays here, so the
@@ -1488,7 +1512,7 @@ impl List {
             return Ok(());
         };
         let (session, change) = (held.item.session, Change::Item(Arc::clone(&held.item)));
-        if !self.may_store_corpse() {
+        if !self.may_store_corpse(MOST_CORPSES_WHEN_LEFT) {
             return Err(NotRecorded::Full);
         }
         self.may_join(&[session], &change)?;
@@ -1865,7 +1889,7 @@ impl List {
                 }
                 break;
             }
-            if !entry.touches(&left) && picked.add(entry, self.group_items) {
+            if !entry.waits_behind(&left) && picked.add(entry, self.group_items) {
                 places.push(place);
                 if places.len() == MAX_RUN {
                     break;
@@ -2092,7 +2116,7 @@ impl List {
         };
         let mut touched = Touched {
             characters,
-            items: BTreeSet::new(),
+            ..Touched::default()
         };
         self.put_back(flight.entries);
         let (mut dropped, mut kinds) = (0, Kinds::default());
@@ -2135,10 +2159,20 @@ impl List {
         }
     }
 
+    /// Everything before the oldest entry of the list is settled.
+    fn count_settled(&mut self) {
+        // `waiting` is in the order of the numbers.
+        let sent = self.flights.iter().flat_map(|flight| flight.entries.iter());
+        let first = sent
+            .chain(self.waiting.front())
+            .map(|entry| entry.number)
+            .min();
+        self.settled = first.unwrap_or(self.next).saturating_sub(1);
+    }
+
     /// Entries left the list.
     fn advance(&mut self) {
-        let first = self.entries().map(|entry| entry.number).min();
-        self.settled = first.unwrap_or(self.next).saturating_sub(1);
+        self.count_settled();
         // The newest entry of a Character is saved last, so with it all of them are.
         let unsaved: BTreeSet<_> = self.entries().map(|entry| entry.number).collect();
         self.tails.retain(|_, tail| unsaved.contains(&tail.number));

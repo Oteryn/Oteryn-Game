@@ -96,6 +96,23 @@ impl SourceStepOccurrence {
         &self.0
     }
 
+    /// The credit one bystander gets from another player's committed Use.
+    #[allow(
+        dead_code,
+        reason = "standalone durability suites path-load this module without the Use owner"
+    )]
+    pub fn nearby_use(command: CommandRef, transition: &str) -> Self {
+        Self::from_binding_digest(
+            Sha256::new()
+                .chain_update(b"oteryn:nearby-use-credit:v1")
+                .chain_update(command.game_session_id().as_bytes())
+                .chain_update(command.command_id().get().to_be_bytes())
+                .chain_update(transition.as_bytes())
+                .finalize()
+                .into(),
+        )
+    }
+
     fn from_binding_digest(digest: [u8; 32]) -> Self {
         let mut id = [0; 16];
         id.copy_from_slice(&digest[..16]);
@@ -130,6 +147,8 @@ pub enum QuestCause {
     SourceStep(SourceStepOccurrence),
     /// One exact creature translation, shared by all quest credit recipients.
     MonsterStep(SourceStepOccurrence),
+    /// Another player's committed Use, which credits every player near it.
+    NearbyUse(SourceStepOccurrence),
     /// The exact durable burn receipt of a committed Ground AddItem callback.
     GroundAdd([u8; 16]),
 }
@@ -147,6 +166,7 @@ impl QuestCause {
             Self::SourceThink(_) => "source_think",
             Self::SourceStep(_) => "source_step",
             Self::MonsterStep(_) => "monster_step",
+            Self::NearbyUse(_) => "nearby_use",
             Self::GroundAdd(_) => "ground_add",
         }
     }
@@ -166,7 +186,9 @@ impl QuestCause {
             Self::NativeHit(occurrence) => (*occurrence.as_bytes(), 0),
             Self::CreatureDeath(occurrence) => (*occurrence.as_bytes(), 0),
             Self::SourceThink(occurrence) => (*occurrence.as_bytes(), 0),
-            Self::SourceStep(occurrence) | Self::MonsterStep(occurrence) => (*occurrence.as_bytes(), 0),
+            Self::SourceStep(occurrence)
+            | Self::MonsterStep(occurrence)
+            | Self::NearbyUse(occurrence) => (*occurrence.as_bytes(), 0),
             Self::GroundAdd(transaction) => (transaction, 0),
         }
     }
@@ -192,6 +214,9 @@ impl QuestCause {
                 Self::CreatureDeath(ExperienceRewardOccurrence::from_bytes(id).map_err(invalid)?)
             }
             "monster_step" if ordinal == 0 => Self::MonsterStep(
+                SourceStepOccurrence::from_bytes(id).ok_or(DurabilityError::InvalidStoredState)?,
+            ),
+            "nearby_use" if ordinal == 0 => Self::NearbyUse(
                 SourceStepOccurrence::from_bytes(id).ok_or(DurabilityError::InvalidStoredState)?,
             ),
             "ground_add" if ordinal == 0 && super::spell_item_transaction::uuid_v7(&id) => Self::GroundAdd(id),

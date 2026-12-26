@@ -617,6 +617,17 @@ impl ChannelJournal {
         Some(CorpseWrite(Some(self)))
     }
 
+    /// Store those of `corpses` that lie in memory alone, each for itself. The answer is the ones
+    /// that have a place in the store now.
+    pub(super) fn store_corpses(&self, corpses: &[[u8; 16]]) -> Vec<[u8; 16]> {
+        let Some(mut list) = self.lock() else {
+            return corpses.to_vec();
+        };
+        let now = Instant::now();
+        let stored = |corpse: &[u8; 16]| list.store_held(&[*corpse], now).is_ok();
+        corpses.iter().copied().filter(stored).collect()
+    }
+
     /// Wait until all loot from `corpses` that is unsaved now is saved. `false` when it is not by
     /// `deadline`. The caller holds no lane: the save of loot needs it.
     pub async fn loot_saved(&self, corpses: Corpses<'_>, deadline: Instant) -> bool {

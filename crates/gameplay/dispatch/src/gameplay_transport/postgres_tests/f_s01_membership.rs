@@ -975,7 +975,7 @@ async fn capture_shared_rat_kill(
         owner.admit_progression_session(player).await;
         let actor = player.runtime_actor.ok_or("combat actor")?;
         let session = player.game_session_id;
-        let (facts, build) = super::party_xp_fixtures::initialize_build(
+        let (facts, build) = super::character_build_fixtures::initialize_build(
             owner,
             session,
             vocation,
@@ -1044,7 +1044,7 @@ async fn capture_shared_rat_kill(
                 let state = states
                     .get(&runtime, actor, session)
                     .ok_or("activity attacker")?;
-                let damage = super::party_xp_fixtures::fixture_fist_damage(
+                let damage = super::character_build_fixtures::fixture_fist_damage(
                     &runtime,
                     (actor, session),
                     state,

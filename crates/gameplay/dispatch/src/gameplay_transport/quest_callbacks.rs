@@ -33,6 +33,9 @@ mod endurance;
 pub(super) use encounter::room_contains;
 pub(super) mod erayo;
 mod execute;
+mod fireworks;
+mod fuses;
+mod gathering;
 mod goblin_elevator;
 mod ground_stack;
 pub(super) mod maior;
@@ -41,6 +44,7 @@ pub(super) use make_believe::CARGO_CRATE_DISGUISE;
 mod mead;
 pub(super) mod monsters;
 mod mummy;
+mod nearby_credit;
 #[cfg(test)]
 mod owner_tests;
 mod paid_projection;
@@ -53,6 +57,7 @@ mod phosphorus_selection;
 pub(super) mod puzzle;
 mod pythius_portal;
 mod rafzane_elevator;
+mod refusal;
 mod reward_door;
 mod rewards;
 mod rotten_flame;
@@ -69,6 +74,7 @@ pub(super) use shared_gate::TIMED_GATE_READ;
 mod shared_latch;
 mod soul_war_reward;
 mod source_transforms;
+mod staged_death;
 pub(super) mod startup_transforms;
 mod survey;
 mod target_range;
@@ -104,6 +110,7 @@ use oteryn_gameplay_quests::quest::world_callbacks::{
     self, Callback, Position, Trigger, VampireCoffinKind,
 };
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
+use refusal::{finish_quest_use, refused};
 use std::sync::OnceLock;
 
 type CallbackGuards<'a> = (
@@ -196,6 +203,8 @@ pub(super) struct PendingCallbacks {
     pub(super) interrupt_source_boss_before_projection: std::sync::atomic::AtomicBool,
     endurance: std::sync::Mutex<endurance::Trials>,
     target_lanes: std::sync::Mutex<target_range::Lanes>,
+    fuses: std::sync::Mutex<fuses::Fuses>,
+    fireworks: std::sync::Mutex<fireworks::Fireworks>,
     shared_trials: std::sync::Mutex<timed_encounter::shared_trial::Registry>,
     gong: std::sync::Mutex<make_believe::GongPulses>,
     source_boss_parties: std::sync::Arc<court_warlock::PublishingParties>,
@@ -1367,21 +1376,6 @@ impl PendingCallbacks {
 tokio::task_local! {
     pub(super) static ROOKIE_REVISION_WAIT: std::sync::Arc<tokio::sync::Notify>;
     pub(super) static ROOKIE_SNAPSHOT_WAIT: std::sync::Arc<tokio::sync::Notify>;
-}
-
-/// Once a callback starts a bounded commit whose result drives publication,
-/// keep its reserved world state alive until that result is resolved.
-async fn finish_quest_use(
-    deadline: tokio::time::Instant,
-    publication: &std::sync::atomic::AtomicBool,
-    operation: impl Future<Output = UseDisposition>,
-) -> UseDisposition {
-    let mut operation = Box::pin(operation);
-    match tokio::time::timeout_at(deadline, operation.as_mut()).await {
-        Ok(result) => result,
-        Err(_) if publication.load(std::sync::atomic::Ordering::Relaxed) => operation.await,
-        Err(_) => UseDisposition::Rejected,
-    }
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -2930,7 +2924,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .unwrap_or_else(|| tokio::time::Instant::now() + std::time::Duration::from_secs(10));
         let publication = std::sync::atomic::AtomicBool::new(false);
         let source_lever = court_warlock::source_boss_lever(callback).is_some();
-        let result = finish_quest_use(deadline, &publication, async {
+        let result = finish_quest_use(deadline, &publication, &callback.key, async {
             let source_fence = if source_lever && character_fence_required(callback) {
                 match self.source_boss_fence(command.game_session_id).await {
                     Ok(fence) => Some(fence),
@@ -2955,11 +2949,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     },
                     None if source_lever => match self.optional_spell_lane_permit().await {
                         Some(permit) => (permit, None),
-                        None => return UseDisposition::Rejected,
+                        None => return refused(),
                     },
                     None => match self.command_special_movement_policy(actor, command.game_session_id, false).await {
                         Some(value) => value,
-                        None => return UseDisposition::Rejected,
+                        None => return refused(),
                     },
                 };
                 let fence = if source_lever {
@@ -2999,7 +2993,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 } else { None };
                 if fence.is_some_and(|f| command.item_fence != Some(f.item_fence())) {
-                    return UseDisposition::Rejected;
+                    return refused();
                 }
                 let slot = match fence {
                     Some(f) if rookie_pile => {
@@ -3022,7 +3016,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if callback.item_reward().is_some()
                 && let Ok(Some(claim)) = world_callbacks::legacy_world_claim(callback)
             {
-                let Some(fence) = fence else { return UseDisposition::Rejected };
+                let Some(fence) = fence else { return refused() };
                 match self.root.reward_claimed_before_use(
                     self.character,
                     self.holder,
@@ -3034,13 +3028,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Ok(true) if callback.key == world_callbacks::OUTFOX_CACHE => {
                         return UseDisposition::NothingToUse;
                     }
-                    Ok(true) | Err(_) => return UseDisposition::Rejected,
+                    Ok(true) | Err(_) => return refused(),
                 }
             }
             if requires_encounter_copy(callback) {
-                let Some(fence) = fence else { return UseDisposition::Rejected; };
+                let Some(fence) = fence else { return refused(); };
                 if !self.prepare_encounter_quest_copy(fence).await {
-                    return UseDisposition::Rejected;
+                    return refused();
                 }
             }
             let observation=match self.observe_stateless_world_callback(
@@ -3048,15 +3042,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ).await {Ok(observation)=>observation,Err(disposition)=>return disposition};
             let read_only_gate = if callback.is_read_only() {
                 let (Some(fence), Some(catalogue)) = (fence, self.quest_catalogue.as_ref()) else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 let (expected, context) = {
                     let runtime = self.runtime.lock().await;
                     let Ok(expected) = runtime.read_actor_position(actor) else {
-                        return UseDisposition::Rejected;
+                        return refused();
                     };
                     let Some(at) = native(expected.position()) else {
-                        return UseDisposition::Rejected;
+                        return refused();
                     };
                     if !callback.reaches(Position { x: at.x, y: at.y, floor: at.floor }, Position { x: resolved.pos.x, y: resolved.pos.y, floor: resolved.pos.floor }) {
                         return UseDisposition::TooFar;
@@ -3086,7 +3080,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if let Some(message) = &callback.failure_message {
                         self.states.chat.push_quest_feedback(command.game_session_id, message);
                     }
-                    return UseDisposition::Rejected;
+                    return refused();
                 }
                 Some(ReadOnlyGate {
                     actor, session: command.game_session_id, expected, callback: callback.key.clone(),
@@ -3096,10 +3090,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             let runtime = self.runtime.lock().await;
             let Ok(expected) = runtime.read_actor_position(actor) else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             let Some(at) = native(expected.position()) else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             let actor_position = Position { x: at.x, y: at.y, floor: at.floor };
             let reaches = if callback.effects.direct_use_area.is_some() {
@@ -3114,12 +3108,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if let Some(message) = &callback.failure_message {
                     self.states.chat.push_quest_feedback(command.game_session_id, message);
                 }
-                return UseDisposition::Rejected;
+                return refused();
             }
             if changes_carried_items(callback)
                 && !self.states.player_trades.physical_service(command.game_session_id)
             {
-                return UseDisposition::Rejected;
+                return refused();
             }
             if !callback.is_read_only() && !self
                 .states
@@ -3134,13 +3128,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return UseDisposition::Exhausted;
             }
             let Ok(id) = CommandId::new(command.command_id) else {
-                return UseDisposition::Rejected;
+                return refused();
             };
             let mut directional;
             let callback = if oteryn_gameplay_quests::quest::hive_access::gate(&callback.key).is_some() {
                 directional = (*callback).clone();
                 let Some(destination)=oteryn_gameplay_quests::quest::hive_access::destination(&callback.key,
-                    Position {x:at.x,y:at.y,floor:at.floor}) else { return UseDisposition::Rejected; };
+                    Position {x:at.x,y:at.y,floor:at.floor}) else { return refused(); };
                 directional.teleport=Some(destination);
                 &directional
             } else { callback };
@@ -3185,10 +3179,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let mut guards = Some(self.lock_callback_guards().await);
             if callback.effects.weapon_destruction.is_some() {
                 let Some(attack) = weapon_attack else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 let Some((runtime, states)) = guards.as_mut() else {
-                    return UseDisposition::Rejected;
+                    return refused();
                 };
                 if fence.is_none()
                     || runtime.read_actor_position(actor) != Ok(expected)
@@ -3203,7 +3197,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         selected_tool.as_ref().map(|(source, _)| *source),
                     )
                 {
-                    return UseDisposition::Rejected;
+                    return refused();
                 }
                 let Some(before) = map
                     .overlay
@@ -3295,6 +3289,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             result
         })
         .await;
+        if result == UseDisposition::Committed {
+            self.credit_players_nearby(callback, resolved.pos, actor, command)
+                .await;
+            self.light_fuse(callback, actor, command);
+        }
         Some(UseOutcome {
             disposition: result,
             ..UseOutcome::rejected()
@@ -3596,7 +3595,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         self.step_demon_helmet_plates(actor, session, origin, entered)
             .await;
-        entered
+        self.step_gathering(actor, session, origin, entered).await
     }
 
     #[allow(
@@ -3645,6 +3644,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .filter(move |c| {
                             c.actor_kind == world_callbacks::ActorKind::Player
                                 && c.trigger == trigger
+                                && c.effects.gathering.is_none()
+                                && c.effects.blast_room.is_none()
                                 && self.calendar_admits(c)
                                 && c.sources
                                     .iter()
@@ -4249,6 +4250,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 );
             }
             self.apply_spike_transform(callback, result, session).await;
+            if result == UseDisposition::Committed
+                && let Some(home) = self.staged_death(map, callback, actor, session).await
+            {
+                final_position = Some(home);
+            }
             (result, optional_pvp, final_position, gate_failure_message)
         };
         let operation = encounter::STEP_ORIGIN.scope(Some(origin.position()), operation);

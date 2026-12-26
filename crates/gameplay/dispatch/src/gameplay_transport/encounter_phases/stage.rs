@@ -2,6 +2,7 @@
 use super::*;
 use crate::gameplay_transport::paced_movement::special_movement::tile_entries;
 use crate::map::boot::BundleMap;
+use crate::spell::Vocation;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_gameplay_world::map::overlay::TilePos;
 
@@ -27,6 +28,9 @@ pub(super) struct Stage<'a> {
     ) -> Result<(), CarrierError>,
     /// The appearance of the mirror now on this tile, if one of the given ids is there.
     pub mirror: &'a dyn Fn(Position, [u16; 4]) -> Option<u16>,
+    /// The base vocation of a player, by its content key.
+    pub vocation:
+        &'a dyn Fn(&ChannelRuntimeV1, ExactActorRef, GameSessionId) -> Option<&'static str>,
 }
 
 impl Stage<'_> {
@@ -46,6 +50,8 @@ impl Stage<'_> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Cue {
     Say(ExactActorRef, u8, &'static str),
+    /// Words over a tile; the actor only lends the voice.
+    Cry(ExactActorRef, MovementLocalPosition, u8, &'static str),
     Effect(MovementLocalPosition, u16),
     /// A fight-owned item on a tile.
     Item {
@@ -58,7 +64,7 @@ pub(super) enum Cue {
         at: Position,
         appearance: u16,
     },
-    /// Transform the mirror on a tile.
+    /// Transform the mirror on a tile. The look 0 stands for an object that is away.
     Mirror {
         at: Position,
         ids: [u16; 4],
@@ -95,6 +101,50 @@ fn mirror_at(map: &BundleMap, at: Position, ids: [u16; 4]) -> Option<(u64, u16)>
         .map(|(key, facts)| (key, facts.appearance_id))
 }
 
+/// Hide the object of the map with one of these looks, together with its collision.
+fn take_away(map: &BundleMap, at: Position, ids: [u16; 4]) -> Option<bool> {
+    let (key, facts) = tile_entries(map, local(at))?
+        .entries
+        .into_iter()
+        .find(|(_, facts)| ids.contains(&facts.appearance_id))?;
+    let revision = map.facts.object_revision(key);
+    Some(
+        map.facts
+            .apply_quest_callback(key, revision, facts, &[key], &[], false, None),
+    )
+}
+
+/// Show the hidden object of the map again that had this look first.
+fn bring_back(map: &BundleMap, at: Position, appearance: u16) -> Option<bool> {
+    let pos = tile(local(at))?;
+    let stack = map.overlay.base().tile(pos.x, pos.y, pos.floor)?;
+    let objects = stack.ids().iter().zip(stack.depths());
+    for (ordinal, (&id, _)) in (0_u8..).zip(objects.filter(|(_, depth)| **depth == 0)) {
+        let key = crate::map::view::placement_key(pos, ordinal)?;
+        if map.facts.base_hidden(key)
+            && map.facts.quest_callback_base_appearance(pos, ordinal, id) == Some(appearance)
+        {
+            let now = map.facts.base_entry(pos, ordinal, id)?;
+            let facts = if now.appearance_id == appearance {
+                now
+            } else {
+                map.facts.movement_item_facts(appearance)?
+            };
+            let revision = map.facts.object_revision(key);
+            return Some(map.facts.apply_quest_callback(
+                key,
+                revision,
+                facts,
+                &[key],
+                &[],
+                true,
+                None,
+            ));
+        }
+    }
+    None
+}
+
 /// An object that lies on the tile as a ground Item, such as the vortex that a corrupted
 /// soul leaves behind.
 fn ground_item(map: &BundleMap, at: Position, ids: [u16; 4]) -> Option<u16> {
@@ -105,6 +155,20 @@ fn ground_item(map: &BundleMap, at: Position, ids: [u16; 4]) -> Option<u16> {
         .iter()
         .map(|entry| entry.facts.appearance_id)
         .find(|id| ids.contains(id))
+}
+
+/// The vocation before its promotion.
+pub(in crate::gameplay_transport) const fn base_vocation(
+    vocation: Vocation,
+) -> Option<&'static str> {
+    match vocation {
+        Vocation::None => None,
+        Vocation::Druid | Vocation::ElderDruid => Some("druid"),
+        Vocation::Sorcerer | Vocation::MasterSorcerer => Some("sorcerer"),
+        Vocation::Knight | Vocation::EliteKnight => Some("knight"),
+        Vocation::Paladin | Vocation::RoyalPaladin => Some("paladin"),
+        Vocation::Monk | Vocation::ExaltedMonk => Some("monk"),
+    }
 }
 
 /// Run one fight tick against the live room.
@@ -126,12 +190,21 @@ pub(super) fn drive(
             .map(|found| found.1)
             .or_else(|| ground_item(map, at, ids))
     };
+    let vocation = |runtime: &ChannelRuntimeV1, actor, session| {
+        base_vocation(
+            states
+                .get(runtime, actor, session)?
+                .character_facts()
+                .vocation,
+        )
+    };
     run(&Stage {
         inside: &inside,
         dead: &dead,
         walkable: &walkable,
         eject: &eject,
         mirror: &mirror,
+        vocation: &vocation,
     })
 }
 
@@ -155,6 +228,18 @@ pub(super) fn publish_map(map: &BundleMap, runtime: &ChannelRuntimeV1, owner: u6
                     crate::map::facts::MovementSpeech::capture_monster(runtime, speaker, talk, text)
                 {
                     map.facts.emit_movement_speech(line);
+                }
+            }
+            Cue::Cry(speaker, at, talk_type, text) => {
+                if let Some(position) = tile(at) {
+                    map.facts
+                        .emit_movement_speech(crate::map::facts::MovementSpeech {
+                            speaker,
+                            position,
+                            talk_type,
+                            text: text.into(),
+                            captured_name: None,
+                        });
                 }
             }
             Cue::Effect(at, effect) => {
@@ -185,7 +270,11 @@ pub(super) fn publish_map(map: &BundleMap, runtime: &ChannelRuntimeV1, owner: u6
                 ids,
                 appearance,
             } => {
-                if let Some((key, _)) = mirror_at(map, at, ids) {
+                if ids[0] == 0 {
+                    bring_back(map, at, appearance);
+                } else if appearance == 0 {
+                    take_away(map, at, ids);
+                } else if let Some((key, _)) = mirror_at(map, at, ids) {
                     map.facts.transform_movement_item(key, appearance);
                 }
             }
@@ -374,6 +463,7 @@ pub(super) mod fixture {
         pub dead: RefCell<Vec<ExactActorRef>>,
         pub ejected: RefCell<Vec<(ExactActorRef, MovementLocalPosition)>>,
         pub mirrors: RefCell<BTreeMap<(u16, u16), u16>>,
+        pub vocations: RefCell<BTreeMap<[u8; 16], &'static str>>,
     }
 
     impl Room {
@@ -402,12 +492,19 @@ pub(super) mod fixture {
                     .copied()
                     .filter(|id| ids.contains(id))
             };
+            let vocation = |_: &ChannelRuntimeV1, actor: ExactActorRef, _: GameSessionId| {
+                self.vocations
+                    .borrow()
+                    .get(&actor.placement_identity())
+                    .copied()
+            };
             run(&Stage {
                 inside: &inside,
                 dead: &dead,
                 walkable: &walkable,
                 eject: &eject,
                 mirror: &mirror,
+                vocation: &vocation,
             })
         }
     }

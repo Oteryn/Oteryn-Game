@@ -336,7 +336,7 @@ pub(super) fn use_owned_door(
                 match requirement {
                     DoorEntryRequirement::Level(level) => actor_level >= level,
                     DoorEntryRequirement::Storage(_) => quest_storage_met,
-                    DoorEntryRequirement::MissingAction => false,
+                    DoorEntryRequirement::MissingAction | DoorEntryRequirement::WalkBack => false,
                 }
             }) {
                 if (pos != actor_tile && occupied) || map.overlay.has_added_item(pos) {

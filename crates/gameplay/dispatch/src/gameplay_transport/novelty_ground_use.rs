@@ -110,6 +110,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.record_crystal_outcome(command, receipt.disposition);
                 return Ok(Some(outcome(receipt.disposition)));
             }
+            if novelty_items::is_special_firework(&definition.production_key)
+                && !self.states.quest_callbacks.accepts_firework()
+            {
+                return Ok(Some(outcome(UseDisposition::NotPossible)));
+            }
             let ground = context.effect_position();
             if novelty_items::rule_for_key(&definition.production_key)
                 .is_some_and(|rule| rule.kind == NoveltyKind::Dice)

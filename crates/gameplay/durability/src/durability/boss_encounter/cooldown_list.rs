@@ -65,6 +65,41 @@ impl super::super::DurabilityRoot {
             .await
     }
 
+    /// The whole seconds until this admitted Character may face the boss again, by the
+    /// cooldown row alone; 0 without one. It only words a refusal and admits nobody.
+    pub async fn read_boss_cooldown_left(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        boss_key: &'static str,
+    ) -> std::result::Result<Option<u64>, DurabilityError> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        let node = node.clone();
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                if observe_item_only_fence(tx, &fence, &node).await?.is_err() {
+                    return Ok(None);
+                }
+                let left: Option<i64> = sqlx::query_scalar(
+                    "SELECT ceil((available_at-extract(epoch FROM clock_timestamp())*1000)/1000)::bigint \
+                     FROM game_character_boss_cooldowns \
+                     WHERE character_id=encode($1,'hex')::uuid AND boss_key=$2",
+                )
+                .bind(fence.character_id.as_bytes().as_slice())
+                .bind(boss_key)
+                .fetch_optional(&mut **tx)
+                .await?;
+                Ok(Some(
+                    left.and_then(|left| u64::try_from(left).ok()).unwrap_or(0),
+                ))
+            })
+        })
+        .await
+    }
+
     /// Same retained admission and Character fences as cooldown reads; only the requested,
     /// bounded catalogue keys are joined to private progress in this transaction.
     pub async fn read_boss_catalogue_page(

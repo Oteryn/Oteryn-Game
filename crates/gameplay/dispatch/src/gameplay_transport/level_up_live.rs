@@ -103,24 +103,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if binding.character_id != character {
             return;
         }
-        let CastFactsLoad::Ready {
-            facts,
-            character_revision,
-        } = load_character_cast_facts(self.root, self.character, character).await
-        else {
-            return;
-        };
+        // A Character without a vocation has the same maxima to install, but no spells to learn.
+        let (facts, character_revision, learns) =
+            match load_character_cast_facts(self.root, self.character, character).await {
+                CastFactsLoad::Ready {
+                    facts,
+                    character_revision,
+                } => (facts, character_revision, true),
+                CastFactsLoad::NoVocation {
+                    facts,
+                    character_revision,
+                } => (facts, character_revision, false),
+                CastFactsLoad::Unavailable => return,
+            };
         // The durable projection is reconciled before the live level becomes observable. A
         // transient store failure keeps the level mark, so the ordinary cadence retries it.
-        if !self
-            .reconcile_automatic_spells(
-                character,
-                session,
-                character_revision,
-                facts.level,
-                facts.vocation,
-            )
-            .await
+        if learns
+            && !self
+                .reconcile_automatic_spells(
+                    character,
+                    session,
+                    character_revision,
+                    facts.level,
+                    facts.vocation,
+                )
+                .await
         {
             return;
         }

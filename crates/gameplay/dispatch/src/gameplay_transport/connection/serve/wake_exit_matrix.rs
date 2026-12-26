@@ -2274,11 +2274,17 @@ async fn a_route_repeats_after_a_refused_holder_and_tells_a_deadline_as_busy() {
             let told = crate::durability::track_holder_use(async {
                 command::busy_attempt(error, read_only)
             });
-            assert!(matches!(
-                told.await,
-                Some(Dispatch::Reply(CommandStatus::Rejected, payload))
-                    if payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
-            ));
+            let told = told.await;
+            // Without any pass on record a mutating attempt has not proven that it only read.
+            if read_only {
+                assert!(matches!(
+                    told,
+                    Some(Dispatch::Reply(CommandStatus::Rejected, payload))
+                        if payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+                ));
+            } else {
+                assert!(told.is_none());
+            }
         }
         let settled =
             crate::durability::track_holder_use(async { command::busy_attempt(&own, read_only) });

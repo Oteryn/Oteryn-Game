@@ -2889,6 +2889,27 @@ async fn a_take_without_a_place_for_its_corpse_changes_nothing() {
     assert_eq!(journal.unsaved_corpses().len(), 1);
 }
 
+/// The store holds as many corpses as takes may fill. The bodies of a killer who leaves still get a
+/// place: nobody could loot them otherwise.
+#[tokio::test(start_paused = true)]
+async fn the_bodies_of_a_leaving_killer_are_stored_beside_a_full_store() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    load(&journal, A);
+    load(&journal, B);
+    leave_lying(&journal, (1, A), (CORPSE, &[81]), MOST_STORED_CORPSES).expect("memory has room");
+    assert_eq!(take_now(&journal, 2, B, 81), Err(NotRecorded::Full));
+    beside(&journal, &store, &owner, async {
+        journal
+            .leave(session(A), Instant::now() + Duration::from_secs(20))
+            .await
+            .expect("saved")
+            .released(session(A));
+    })
+    .await;
+    assert_eq!(store.with(|durable| durable.items.clone()), [id(1)]);
+    assert!(!lies_in_memory(&journal));
+}
+
 /// Body `number`, on a cell of its own for every four of them, with one item in it.
 fn lying(number: u16) -> ([u8; 16], [u8; 16], Vec<u8>, QueuedItem) {
     let bytes = number.to_be_bytes();
@@ -3351,4 +3372,100 @@ async fn a_planned_stop_drains_every_stream() {
         durable.items.sort_unstable();
         assert_eq!(durable.items, [1, 2, 3].map(id));
     });
+}
+
+/// A newer value takes the place of the last one that waits for the present round. The round is
+/// over then, or a planned stop would find nothing to send and still never begin the next one.
+#[tokio::test(start_paused = true)]
+async fn a_round_ends_when_its_last_value_is_replaced() {
+    let journal = journal();
+    let record = |sequence, x| journal.record_position(session(A), position(sequence, x));
+    assert_eq!(record(1, 100), Ok(()));
+    let in_round = || journal.lock().expect("on").in_round();
+    journal.lock().expect("on").begin_round();
+    assert!(in_round());
+    assert_eq!(record(2, 101), Ok(()));
+    assert!(!in_round());
+}
+
+/// An owner that keeps when it was asked.
+#[derive(Default)]
+struct Asked(Mutex<Vec<Instant>>);
+
+impl ChannelOwner for Asked {
+    async fn collect(&self, _: &ChannelJournal) {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(Instant::now());
+    }
+
+    fn report(&self, _: SaveReport) {}
+}
+
+/// Somebody always asks for an early save while another one is on its way, so the round never
+/// ends. What nobody recorded is still asked for in time.
+#[tokio::test(start_paused = true)]
+async fn early_saves_do_not_put_off_the_values_of_everybody() {
+    let (journal, store, owner) = (journal(), Store::default(), Asked::default());
+    store.with(|durable| {
+        durable.streams = 4;
+        durable.latency = Duration::from_secs(1);
+    });
+    load(&journal, A);
+    load(&journal, B);
+    let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+    let begin = Instant::now();
+    let play = async {
+        for number in 1..=60_u8 {
+            let actor = if number % 2 == 0 { A } else { B };
+            act(&journal, number, actor, &[100 + number]).expect("potion");
+            journal.save_early();
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    };
+    tokio::select! {
+        _ = journal.run(&store, &owner, &sequencer, &shutdown) => panic!("the saver ended"),
+        () = play => {}
+    }
+    let asked = owner.0.into_inner().unwrap_or_else(PoisonError::into_inner);
+    let mut last = begin;
+    for at in asked.into_iter().chain([Instant::now()]) {
+        assert!(at - last <= Duration::from_secs(6), "{:?}", at - last);
+        last = at;
+    }
+}
+
+/// The drop of A waits for the save of what A did before. The later drop of B on the same cell
+/// goes after it, because the stack of the cell is stored in this order.
+#[tokio::test(start_paused = true)]
+async fn drops_on_one_cell_are_saved_in_their_order() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    store.with(|durable| {
+        durable.streams = 4;
+        durable.latency = Duration::from_millis(200);
+    });
+    load(&journal, A);
+    load(&journal, B);
+    act(&journal, 1, A, &[50]).expect("potion");
+    drop_on(&journal, (2, A, 60), 1);
+    drop_on(&journal, (3, B, 61), 1);
+    beside(&journal, &store, &owner, seconds(8)).await;
+    store.with(|durable| assert_eq!(durable.items, [id(1), id(2), id(3)]));
+}
+
+/// The first read of the carried items is under way: the session is known, and an action that
+/// commits by itself makes the read worthless.
+#[test]
+fn a_session_is_found_while_its_items_are_read() {
+    let journal = journal();
+    let read = journal.begin_carried_read(session(A)).expect("free");
+    assert_eq!(
+        journal.session_of(session(A).game_session),
+        Some(session(A))
+    );
+    journal.forget_carried(session(A).character);
+    assert_eq!(journal.session_of(session(A).game_session), None);
+    assert!(!journal.keep_carried(read, Arc::new(inventory(0))));
 }

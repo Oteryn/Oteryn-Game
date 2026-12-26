@@ -758,6 +758,29 @@ fn native_source_profiles<'a>(
     Some(std::borrow::Cow::Owned(projected))
 }
 
+/// Whether this spell can meet a player. One that a wild creature casts at another creature does
+/// so only with its area; the rest of it belongs to the owner of the casts on creatures.
+pub(super) fn reaches_players(
+    runtime: &ChannelRuntimeV1,
+    native: &NativeGameplayState,
+    proposal: &ProfileAbilityProposal,
+) -> bool {
+    if proposal.list != crate::ai_think::profile_schedule::ScheduleList::Attack
+        || runtime.positioned_player_session(proposal.target).is_some()
+        || runtime.companion_snapshot(proposal.target).is_err()
+    {
+        return true;
+    }
+    source_for(runtime, native, proposal).is_some_and(|parent| {
+        let source = match parent.selected_variant(proposal) {
+            Ok(Some((_, child))) => child,
+            Ok(None) => &parent,
+            Err(_) => return false,
+        };
+        source.area.is_some() && source.chain.is_none()
+    })
+}
+
 fn source_for(
     runtime: &ChannelRuntimeV1,
     native: &NativeGameplayState,

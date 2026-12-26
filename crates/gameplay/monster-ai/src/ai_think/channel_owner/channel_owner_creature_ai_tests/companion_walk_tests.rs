@@ -121,7 +121,7 @@ fn companion_with(
     let creature = channel.admit(position, 0);
     let mut behavior = rat(1);
     change(&mut behavior.targeting);
-    let profile = CreatureBehaviourProfile::project(Some(&behavior), &abilities())
+    let profile = CreatureBehaviourProfile::project(Some(&behavior), &spells())
         .expect("profile")
         .of_companion();
     channel

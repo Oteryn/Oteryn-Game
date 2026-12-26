@@ -103,3 +103,152 @@ fn storage_branches_share_a_selector_only_when_declared_and_disjoint() -> Result
     assert!(registered(0)?.is_err_and(|error| error.contains("duplicate callback selector")));
     Ok(())
 }
+
+#[test]
+fn a_credit_radius_raises_storage_only_and_forms_part_the_rows_of_one_source() -> Result<(), String>
+{
+    let pump = |key: &str, form: u16| {
+        let mut row = row(key, "use");
+        row["storage"] = json!([{"track": "oteryn:quest-progress/t15/stage",
+            "minimum": 0, "maximum": 1, "set": 1, "at_least": true}]);
+        row["effects"] = json!({"credit_radius": 5, "requires_form": form});
+        row
+    };
+    let whole = pump("oteryn:quest-callback/t15/pump", 1629);
+    assert!(accepted(std::slice::from_ref(&whole)));
+    let with = |field: &str, value: Value| {
+        let mut row = whole.clone();
+        row[field] = value;
+        accepted(&[row])
+    };
+    assert!(!with("effects", json!({"credit_radius": 0})));
+    assert!(!with("effects", json!({"credit_radius": 9})));
+    assert!(!with("experience", json!(10)));
+    assert!(!with("storage", json!([])));
+    assert!(!with(
+        "storage",
+        json!([{"track": "oteryn:quest-progress/t15/stage", "minimum": 0, "maximum": 1, "set": 1}])
+    ));
+    let registered = |form| {
+        let broken = pump("oteryn:quest-callback/t15/broken-pump", form);
+        let rows = json!({"schema": 1, "callbacks": [whole.clone(), broken]});
+        parse(&rows.to_string()).map(|rows| validate_registry(&rows))
+    };
+    registered(1630)??;
+    assert!(registered(1629)?.is_err());
+    Ok(())
+}
+
+#[test]
+fn a_gathering_needs_a_station_for_every_player_and_credits_storage_only() {
+    let position = |x: u16| json!({"x": x, "y": 100, "floor": -7});
+    let mut gate = row("oteryn:quest-callback/t15/gathering", "step_in");
+    gate["return_on_failure"] = json!(false);
+    gate["storage"] = json!([
+        {"track": "oteryn:quest-progress/t15/mission",
+            "minimum": 3, "maximum": 5, "set": 3, "preserve": true},
+        {"track": "oteryn:quest-progress/t15/stage",
+            "minimum": 0, "maximum": 1, "set": 1, "at_least": true}
+    ]);
+    gate["effects"] = json!({"gathering": {
+        "stations": [{"from": position(100), "to": position(110)},
+            {"from": position(105), "to": position(111)}],
+        "carries": "oteryn:item.tibia.i8225", "effect": 11}});
+    assert!(accepted(std::slice::from_ref(&gate)));
+    let with = |change: &dyn Fn(&mut Value)| {
+        let mut row = gate.clone();
+        change(&mut row);
+        accepted(&[row])
+    };
+    assert!(!with(&|row| row["trigger"] = json!("use")));
+    assert!(!with(&|row| row["storage"] = json!([])));
+    assert!(!with(&|row| row["experience"] = json!(5)));
+    let stations = |row: &mut Value, stations| row["effects"]["gathering"]["stations"] = stations;
+    let at = |from: u16, to: u16| json!({"from": position(from), "to": position(to)});
+    assert!(!with(&|row| stations(row, json!([at(100, 110)]))));
+    assert!(!with(&|row| stations(
+        row,
+        json!([at(105, 110), at(100, 111)])
+    )));
+    assert!(!with(&|row| stations(
+        row,
+        json!([at(100, 110), at(100, 111)])
+    )));
+    assert!(!with(&|row| stations(
+        row,
+        json!([at(100, 105), at(105, 111)])
+    )));
+}
+
+#[test]
+fn a_fuse_item_burns_for_a_bounded_time_and_its_rooms_credit_storage_only() -> Result<(), String> {
+    let position = |x: u16, y: u16| json!({"x": x, "y": y, "floor": -7});
+    let mut lever = row("oteryn:quest-callback/t16/lever", "use");
+    lever["storage"] = json!([{"track": "oteryn:quest-progress/t16/growth",
+        "minimum": 1, "maximum": 1, "set": 1, "preserve": true}]);
+    lever["effects"] = json!({"fuse": {"item": 27492, "lit": 27491, "position": position(90, 90),
+        "burn_ms": 120_000, "lit_ms": 2_000, "radius": 6, "effect": 7,
+        "lit_text": "Tsssss...!", "blast_text": "KABOOM!!"}});
+    assert!(accepted(std::slice::from_ref(&lever)));
+    let mut forever = lever.clone();
+    forever["effects"]["fuse"]["burn_ms"] = json!(3_600_000);
+    assert!(!accepted(&[forever]));
+
+    let mut room = row("oteryn:quest-callback/t16/room", "step_in");
+    room["return_on_failure"] = json!(false);
+    room["storage"] = json!([
+        {"track": "oteryn:quest-progress/t16/first",
+            "minimum": 0, "maximum": 0, "set": 1, "at_least": true},
+        {"track": "oteryn:quest-progress/t16/count",
+            "minimum": 0, "maximum": 4, "set": 1, "increment": true}
+    ]);
+    room["effects"] = json!({"blast_room": {
+        "fuse": "oteryn:quest-callback/t16/lever", "to": position(110, 108)}});
+    assert!(accepted(std::slice::from_ref(&room)));
+    let callback: super::Callback =
+        serde_json::from_value(room.clone()).map_err(|error| error.to_string())?;
+    let blast = callback.effects.blast_room.as_ref().ok_or("room")?;
+    let native = callback.selector.native.as_ref().ok_or("native")?.position;
+    assert!(blast.contains(&callback, native));
+    assert!(blast.contains(&callback, blast.to));
+    assert!(!blast.contains(
+        &callback,
+        super::Position {
+            x: blast.to.x + 1,
+            ..blast.to
+        }
+    ));
+    assert!(!blast.contains(
+        &callback,
+        super::Position {
+            floor: -13,
+            ..native
+        }
+    ));
+    let mut paid = room.clone();
+    paid["experience"] = json!(10);
+    assert!(!accepted(&[paid]));
+    let mut inside_out = room;
+    inside_out["effects"]["blast_room"]["to"] = position(1, 1);
+    assert!(!accepted(&[inside_out]));
+    Ok(())
+}
+
+#[test]
+fn a_staged_death_happens_once_because_its_row_leaves_its_own_stage() {
+    let mut ice = row("oteryn:quest-callback/t16/ice", "step_in");
+    ice["storage"] = json!([{"track": "oteryn:quest-progress/t16/ice",
+        "minimum": 2, "maximum": 2, "set": 3}]);
+    ice["effects"] = json!({"staged_death": {"corpse": 4240, "corpse_ms": 300_000,
+        "lines": ["You were killed by something evil and others."]}});
+    assert!(accepted(std::slice::from_ref(&ice)));
+    let mut again = ice.clone();
+    again["storage"][0]["maximum"] = json!(3);
+    assert!(!accepted(&[again]));
+    let mut silent = ice.clone();
+    silent["effects"]["staged_death"]["lines"] = json!([]);
+    assert!(!accepted(&[silent]));
+    let mut used = ice;
+    used["trigger"] = json!("use");
+    assert!(!accepted(&[used]));
+}

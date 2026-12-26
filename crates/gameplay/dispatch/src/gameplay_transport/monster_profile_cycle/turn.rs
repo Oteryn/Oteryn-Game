@@ -771,6 +771,9 @@ pub(super) async fn run(
                             catalogue.attack_abilities.contains(&proposal.ability)
                                 || accepts_source_overlay(runtime, native, actor, &proposal.ability)
                         })
+                        .filter(|proposal| {
+                            physical_spell::reaches_players(runtime, native, proposal)
+                        })
                         .cloned()
                         .collect::<Vec<_>>();
                     if let Some(primal) = primal_pending.as_ref() {
@@ -907,7 +910,11 @@ pub(super) async fn run(
             runtime,
             &mut states.native_self_heals,
             &mut states.native_self_heal_content,
-            native,
+            &source_heals::DefenceTurn {
+                native,
+                room,
+                now: execution_now,
+            },
             &proposals,
         );
         pending.finish_heals();

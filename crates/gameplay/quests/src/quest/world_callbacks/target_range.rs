@@ -33,7 +33,10 @@ pub(super) fn valid(callback: &Callback) -> bool {
     effects.target_range.is_none_or(|range| {
         player
             && callback.trigger == Trigger::StepIn
-            && callback.selector.position.is_some_and(|at| at != range.position)
+            && callback
+                .selector
+                .position
+                .is_some_and(|at| at != range.position)
             && placed(range.position)
             && (1..=60).contains(&range.every_seconds)
     }) && effects.target_hit.is_none_or(|hit| {

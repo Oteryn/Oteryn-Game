@@ -21,8 +21,12 @@ fn row(key: &str, (x, y): (u16, u16)) -> Value {
 
 /// Crystal movements_tar.lua:4-8,52-60: enter at (32748, 31489), 90 seconds inside.
 fn enter() -> Value {
-    let mut enter = row("oteryn:quest-callback/cults-of-tibia/tar-enter", (32748, 31489));
-    enter["step_requirements"] = json!({"previous_positions": [{"x": 32748, "y": 31488, "floor": -8}]});
+    let mut enter = row(
+        "oteryn:quest-callback/cults-of-tibia/tar-enter",
+        (32748, 31489),
+    );
+    enter["step_requirements"] =
+        json!({"previous_positions": [{"x": 32748, "y": 31488, "floor": -8}]});
     enter["success_message"] = json!("As you enter the tar pits, you feel the heat.");
     enter["effects"] = json!({"endurance": {
         "trial": "cults-of-tibia/tar",
@@ -41,7 +45,10 @@ fn enter() -> Value {
 
 /// Crystal movements_tar.lua:101-104: the first tile takes a passed trial.
 fn first_tile() -> Value {
-    let mut tile = row("oteryn:quest-callback/cults-of-tibia/tar-first", (32750, 31508));
+    let mut tile = row(
+        "oteryn:quest-callback/cults-of-tibia/tar-first",
+        (32750, 31508),
+    );
     tile["storage"] = json!([{"track": TRACK, "minimum": 0, "maximum": 1, "set": 2}]);
     tile["effects"] = json!({"requires_endurance": "cults-of-tibia/tar"});
     tile

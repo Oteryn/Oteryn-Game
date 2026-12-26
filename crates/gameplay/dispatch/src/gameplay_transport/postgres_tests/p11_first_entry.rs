@@ -67,7 +67,8 @@ fn p11_first_entry_after_release_reaches_live_start_postgres() -> TestResult {
 }
 
 /// Every monster cast takes the spell lane, so on a populated Channel the predecessor moves
-/// several times while a login proves its loaded state. The state is not loaded again.
+/// at every attempt of a login to prove its loaded state. The state is not loaded again, and after
+/// three such attempts the login keeps the lane for its proof.
 #[test]
 fn first_entry_keeps_its_loaded_state_across_monster_casts_postgres() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
@@ -78,7 +79,7 @@ fn first_entry_keeps_its_loaded_state_across_monster_casts_postgres() -> TestRes
             let harness =
                 Harness::create_with_admission_seed(admin, "first_entry_lane", true, false).await?;
             let probe = FirstEntryLaneProbe {
-                casts: 3,
+                casts: usize::MAX,
                 ..FirstEntryLaneProbe::default()
             };
             let result = FIRST_ENTRY_LANE

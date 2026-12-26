@@ -1234,6 +1234,16 @@
       "note": "PR3056 test-only (cfg(test)): finite native profile boundary observations for actual pinned Primal/Bakragore rooms. Phase and class are static source tokens only; no identifiers, numeric clocks, payloads or raw errors. No production logging or authority is added."
     },
     {
+      "event": "nearby_quest_credit_skipped",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A player near a committed quest Use did not get its storage credit; using the object again repeats it. No player identity."
+    },
+    {
       "event": "npc_trade_refused",
       "level": "warn",
       "span": false,
@@ -1435,6 +1445,17 @@
       ],
       "codes": [],
       "note": "Quest USE teleport preparation refusal with its callback key, map positions and typed movement error."
+    },
+    {
+      "event": "quest_use_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "key",
+        "at"
+      ],
+      "codes": [],
+      "note": "A quest USE was refused by the check at this source line; unnamed when no check named itself, as at the time limit. Callback key only, no player identity."
     },
     {
       "event": "quick_loot_refused",

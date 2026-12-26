@@ -74,6 +74,13 @@ impl CompanionTurn<'_> {
         )
         .ok()?;
         let source = parent.on_creatures(proposal)?;
+        // The owner of the spells on players has a spell of a wild monster that hits one player.
+        if source.area.is_none()
+            && snapshot.state.master.is_none()
+            && runtime.positioned_player_session(proposal.target).is_some()
+        {
+            return None;
+        }
         let victims = self.victims(runtime, source, proposal, hits)?;
         // A source without an element deals nothing; its conditions are all it does.
         let spell = SpellBlow {

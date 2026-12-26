@@ -3,6 +3,7 @@ use super::super::item_ref_admission::NativeItemWeights;
 use super::super::item_use::from_memory::SAVED_BEFORE_COMMAND;
 use super::super::owner_copy::{Part, Whose, Writing};
 use super::*;
+use crate::durability::channel_batch::SaveSession;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -115,16 +116,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(journal) = self.states.journal.get().filter(|journal| journal.is_on()) else {
             return Ok(None);
         };
-        let traders = {
+        let traders: Vec<_> = {
             let Ok(book) = self.states.player_trades.0.lock() else {
                 return Ok(None);
             };
-            book.record(session).map(|record| record.sessions)
+            let sessions = book.record(session).map(|record| record.sessions);
+            let fence_of = |trader| book.live.get(&trader)?.admitted.item_fence.as_ref();
+            sessions
+                .into_iter()
+                .flatten()
+                .map(|trader| (trader, fence_of(trader).map(SaveSession::of)))
+                .collect()
         };
+        // The list knows a trader only from the first read of its items on. That read may begin
+        // while the exchange runs, so the admitted session counts.
         let parties: Vec<_> = traders
             .into_iter()
-            .flatten()
-            .filter_map(|trader| journal.session_of(trader))
+            .filter_map(|(trader, admitted)| journal.session_of(trader).or(admitted))
             .collect();
         if parties.is_empty() {
             return Ok(None);

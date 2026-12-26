@@ -29,7 +29,12 @@ struct Beat {
 }
 
 impl Trials {
-    fn start(&mut self, (actor, session): (ExactActorRef, GameSessionId), rule: &Endurance, now: u64) {
+    fn start(
+        &mut self,
+        (actor, session): (ExactActorRef, GameSessionId),
+        rule: &Endurance,
+        now: u64,
+    ) {
         let watch = self
             .0
             .entry((session, rule.trial.clone()))
@@ -89,7 +94,11 @@ impl Trials {
             // A late pass keeps the beat of the room and never beats twice for lost time.
             let period = u64::from(BEAT_SECONDS) * 1_000_000;
             let next = due.saturating_add(period);
-            watch.next_beat_us = if next > now { next } else { now.saturating_add(period) };
+            watch.next_beat_us = if next > now {
+                next
+            } else {
+                now.saturating_add(period)
+            };
             beats.push(Beat {
                 session: *session,
                 at,

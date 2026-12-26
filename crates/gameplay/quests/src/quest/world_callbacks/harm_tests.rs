@@ -46,11 +46,18 @@ fn oasis_hats_share_one_lever_through_separate_bands() -> Result<(), String> {
     );
     let chosen = |draw| {
         rows.iter()
-            .filter(|row| row.effects.chance_band.is_some_and(|band| band.contains(draw)))
+            .filter(|row| {
+                row.effects
+                    .chance_band
+                    .is_some_and(|band| band.contains(draw))
+            })
             .map(|row| row.key.rsplit('-').next().unwrap_or_default())
             .collect::<Vec<_>>()
     };
-    assert_eq!([chosen(1), chosen(2), chosen(3)], [["carrot"], ["wrong"], ["wrong"]]);
+    assert_eq!(
+        [chosen(1), chosen(2), chosen(3)],
+        [["carrot"], ["wrong"], ["wrong"]]
+    );
     // Two rows one draw could both choose stay a refused duplicate.
     assert!(validate_registry(&parse(&hats(2))?).is_err());
     Ok(())
@@ -62,16 +69,23 @@ fn impossible_bands_and_hits_are_refused() {
         let rows = [row("oteryn:quest-callback/t18/harm", effects)];
         parse(&json!({"schema": 1, "callbacks": rows}).to_string()).is_ok()
     };
-    let harm = |minimum: u32, maximum: u32| {
-        json!({"vitals": {"harm": {"element": "fire", "minimum": minimum, "maximum": maximum}}})
-    };
+    let harm = |minimum: u32, maximum: u32| json!({"vitals": {"harm": {"element": "fire", "minimum": minimum, "maximum": maximum}}});
     assert!(accepted(json!({"vitals": {"refill": true}})));
     assert!(!accepted(json!({"vitals": {"refill": false}})));
     assert!(accepted(harm(10, 30)));
     assert!(!accepted(harm(0, 30)));
     assert!(!accepted(harm(31, 30)));
     for (from, to, of) in [(0, 1, 3), (2, 1, 3), (1, 4, 3), (1, 1, 1)] {
-        assert!(!accepted(json!({"chance_band": {"from": from, "to": to, "of": of}})));
+        assert!(!accepted(
+            json!({"chance_band": {"from": from, "to": to, "of": of}})
+        ));
     }
-    assert!(!ChanceBand { from: 2, to: 3, of: 3 }.contains(1));
+    assert!(
+        !ChanceBand {
+            from: 2,
+            to: 3,
+            of: 3
+        }
+        .contains(1)
+    );
 }

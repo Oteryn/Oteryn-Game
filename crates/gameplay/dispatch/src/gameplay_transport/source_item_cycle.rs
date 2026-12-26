@@ -81,6 +81,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map(|map| {
                 super::quest_callbacks::startup_transforms::Cycle::new(map, self.callback_content())
             });
+        let mut toggles = startup_transforms.as_ref().map(|_| {
+            super::paced_movement::tile_mechanics::Toggles::new(
+                oteryn_gameplay_quests::quest::creature_steps::toggles(),
+                self.owner_now().get(),
+            )
+        });
         loop {
             let mut notified = pin!(wake.notified());
             notified.as_mut().enable();
@@ -114,9 +120,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .as_ref()
                             .and_then(super::quest_callbacks::startup_transforms::Cycle::next_due),
                     )
+                    .chain(
+                        toggles
+                            .as_ref()
+                            .and_then(super::paced_movement::tile_mechanics::Toggles::next_due),
+                    )
                     .chain(self.states.quest_callbacks.next_encounter_due_us())
                     .chain(self.states.quest_callbacks.next_endurance_due_us())
                     .chain(self.states.quest_callbacks.next_target_due_us())
+                    .chain(self.states.quest_callbacks.next_fuse_due_us())
+                    .chain(self.states.quest_callbacks.next_firework_due_us())
                     .chain(states.herald_field_schedule.next_due())
                     .chain(super::quest_callbacks::phosphorus::next_due(
                         &states, &runtime,
@@ -201,6 +214,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             super::SecureIdentifiers::random::<8>().map(u64::from_le_bytes)
                         });
                     }
+                    if let Some(toggles) = &mut toggles {
+                        toggles.tick(map, now);
+                    }
                 }
                 if let Ok(mut gate) = self.states.world_gate.lock() {
                     gate.begin_turn();
@@ -240,6 +256,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     .with_background_operation(self.reconcile_source_boss(None))
                                     .await;
                                 self.drain_quest_encounter_deadlines().await;
+                                self.root.with_background_operation(self.burn_fuses()).await;
+                                self.show_fireworks();
                             }
                         }
                         5 => {

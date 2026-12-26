@@ -363,6 +363,22 @@ impl RewardChance {
 pub struct CallbackEffects {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub eject_players: Option<super::EjectPlayers>,
+    /// Every other player this near the committed Use, on its floor, gets the row's
+    /// storage values too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit_radius: Option<u8>,
+    /// A player on every station at once: each gets the row's storage values and all pass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gathering: Option<super::Gathering>,
+    /// A committed Use puts down an item that players may push and that blows up later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fuse: Option<super::FuseItem>,
+    /// The storage credit of a fuse item that blows up in this room.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blast_room: Option<super::BlastRoom>,
+    /// A committed step looks like a death that costs nothing and ends at home.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub staged_death: Option<super::StagedDeath>,
     /// The appearance the selected placement must show now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requires_form: Option<u16>,
@@ -1057,6 +1073,10 @@ pub struct VisitTimeout {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "one phase per encounter row, parsed once and then only borrowed"
+)]
 pub enum EncounterPhase {
     #[serde(rename = "court_warlock")]
     CourtWarlock,

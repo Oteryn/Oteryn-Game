@@ -32,6 +32,10 @@ enum Case {
     Charm,
     CharmHeld,
     GroundCharm,
+    ChristmasCard,
+    Blackjack,
+    Amulet,
+    AmuletInBag,
     DefinitionWatch(u32),
     DefinitionWatchReadFailure,
     DefinitionLanternBusyWrite,
@@ -43,6 +47,7 @@ enum Case {
     DefinitionLanternOn,
     EquippedLantern,
     GroundRocket,
+    GroundSpecialFirework,
     GroundTrumpet,
     NestedCostume,
     NestedTrumpet,
@@ -73,6 +78,7 @@ impl Case {
             Self::Dice | Self::DiceStreak | Self::GroundDice => "oteryn:item.tibia.i5792",
             Self::Trumpet | Self::LiveTrumpet | Self::RuntimeRoleTrumpet | Self::GroundTrumpet | Self::NestedTrumpet => "oteryn:item.tibia.i6572",
             Self::Rocket | Self::GroundRocket | Self::PendingLifecycle => "oteryn:item.tibia.i6576",
+            Self::GroundSpecialFirework => "oteryn:item.tibia.i37448",
             Self::Hat | Self::HatInBag => "oteryn:item.tibia.i6578",
             Self::VoodooSuccess
             | Self::VoodooFailure
@@ -81,7 +87,19 @@ impl Case {
             | Self::GroundVoodoo => "oteryn:item.tibia.i3002",
             Self::Present | Self::GroundPresent => "oteryn:item.tibia.i906",
             Self::Charm | Self::CharmHeld | Self::GroundCharm => "oteryn:item.tibia.i10345",
+            Self::ChristmasCard => "oteryn:item.tibia.i6387",
+            Self::Blackjack => "oteryn:item.tibia.i11586",
+            Self::Amulet | Self::AmuletInBag => "oteryn:item.tibia.i22767",
             Self::FeroxaTrap | Self::FeroxaTrapOutside => "oteryn:item.tibia.i22074",
+        }
+    }
+    /// The equipment slot from which the item is used.
+    fn slot(self) -> Option<i16> {
+        match self {
+            Self::Hat => Some(1),
+            Self::Amulet => Some(2),
+            Self::EquippedLantern => Some(10),
+            _ => None,
         }
     }
     fn ground(self) -> bool {
@@ -91,6 +109,7 @@ impl Case {
                 | Self::GroundLanternOff
                 | Self::GroundLanternOn
                 | Self::GroundRocket
+                | Self::GroundSpecialFirework
                 | Self::GroundTrumpet
                 | Self::GroundCostume
                 | Self::GroundPresent
@@ -128,7 +147,11 @@ impl Case {
     fn refused(self) -> bool {
         matches!(
             self,
-            Self::HatInBag | Self::VoodooWithoutTarget | Self::VoodooFarTarget | Self::FeroxaTrapOutside
+            Self::HatInBag
+                | Self::AmuletInBag
+                | Self::VoodooWithoutTarget
+                | Self::VoodooFarTarget
+                | Self::FeroxaTrapOutside
         )
     }
 }
@@ -178,6 +201,22 @@ fn novelty_equipped_hat_preserves_item_and_retains_donor_cues_once() -> TestResu
 #[test]
 fn novelty_hat_in_backpack_refuses_without_progress_or_effect() -> TestResult {
     run_case(Case::HatInBag)
+}
+#[test]
+fn novelty_christmas_card_is_kept() -> TestResult {
+    run_case(Case::ChristmasCard)
+}
+#[test]
+fn novelty_pot_of_blackjack_is_eaten_once_and_fills_for_ten_minutes() -> TestResult {
+    run_case(Case::Blackjack)
+}
+#[test]
+fn novelty_worn_amulet_works_once_and_then_recharges() -> TestResult {
+    run_case(Case::Amulet)
+}
+#[test]
+fn novelty_amulet_in_backpack_refuses_without_receipt() -> TestResult {
+    run_case(Case::AmuletInBag)
 }
 #[test]
 fn novelty_voodoo_success_targets_player_without_consumption() -> TestResult {
@@ -331,6 +370,10 @@ fn novelty_definition_lantern_toggles() -> TestResult {
 #[test]
 fn novelty_ground_rocket_consumes_without_health_loss() -> TestResult {
     run_case(Case::GroundRocket)
+}
+#[test]
+fn novelty_ground_special_firework_is_taken_from_its_tile_once() -> TestResult {
+    run_case(Case::GroundSpecialFirework)
 }
 #[test]
 fn novelty_ground_trumpet_keeps_ground_order_and_original_deadline() -> TestResult {

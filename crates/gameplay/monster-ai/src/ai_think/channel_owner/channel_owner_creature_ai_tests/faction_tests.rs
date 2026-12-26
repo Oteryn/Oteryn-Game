@@ -31,7 +31,7 @@ fn of_faction(
     });
     channel
         .table
-        .admit_creature(&channel.runtime, creature, Some(&behavior), &abilities(), 0)
+        .admit_creature(&channel.runtime, creature, Some(&behavior), &spells(), 0)
         .expect("admitted");
     creature
 }
@@ -93,10 +93,12 @@ fn a_spell_on_an_enemy_creature_is_set_aside() {
         let reports =
             reserved_current_think_tests::finish_with_players(&mut channel, batch, &players)
                 .expect("thinks");
+        // The lion leaves players alone, so none of its spells may look for one.
         assert!(
             reports
                 .iter()
-                .all(|(_, report)| report.proposals.is_empty())
+                .flat_map(|(_, report)| &report.proposals)
+                .all(|cast| cast.issuer != lion)
         );
         asides.extend(channel.table.take_creature_casts());
     }

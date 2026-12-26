@@ -8,11 +8,20 @@ use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 
 mod feroxa_trap;
+mod fireworks;
 mod item_uses;
 mod party_animal;
+mod personal;
 mod repairs;
+mod watering;
 
-pub use repairs::{is_repair_tool, plan_repair};
+pub use fireworks::{
+    BURN_MS, BURNING_ROCKET, IN_A_CONTAINER, Spark, SpecialFirework, is_special_firework,
+    special_firework,
+};
+pub use personal::{PersonalChange, PersonalCooldown, PersonalUse, WornUse};
+pub use repairs::{is_quest_recipe_target, is_repair_tool, plan_repair};
+pub use watering::{WATERING_CAN, WATERING_RECIPE, WateringPlan, is_flower_pot, plan_watering};
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -129,6 +138,8 @@ pub struct NoveltyEffects {
     /// Storage key of the blessing that the use grants.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blessing: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub personal: Option<PersonalUse>,
 }
 
 impl NoveltyEffects {
@@ -347,6 +358,7 @@ pub fn select(
             .collect(),
         timed_output: None,
         blessing: None,
+        personal: None,
     };
     let output = match rule.kind {
         NoveltyKind::Reward | NoveltyKind::Cosmetic | NoveltyKind::HouseTransform => return None,
@@ -676,6 +688,7 @@ pub fn plan_ground(
                     achievement_progress: Vec::new(),
                     timed_output: None,
                     blessing: None,
+                    personal: None,
                 },
             },
             format!("oteryn:house-item.i{id}.v1"),

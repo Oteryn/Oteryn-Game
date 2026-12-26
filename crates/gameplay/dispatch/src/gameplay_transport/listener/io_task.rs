@@ -76,6 +76,8 @@ struct State {
     shut: bool,
     /// The game side is gone.
     gone: bool,
+    /// What is not written yet is not written any more, also the rest of a frame.
+    purged: bool,
     /// The task is gone, whatever ended it.
     ended: bool,
     on_input: Option<Waker>,
@@ -172,7 +174,9 @@ impl IoStream {
     }
 
     /// From here a flush is done when the frames are queued. For a writer that gives a peer one
-    /// synchronous attempt and drops one that is behind: the full queue is what is behind.
+    /// synchronous attempt and drops one that is behind: the full queue is what is behind. When
+    /// this side is dropped, what the socket did not take yet is dropped too: nobody may see it
+    /// after the end of the right to watch.
     pub(super) fn flush_when_queued(&mut self) {
         self.flush_is_queued = true;
     }
@@ -370,6 +374,10 @@ impl Drop for IoStream {
     fn drop(&mut self) {
         self.link.change(|state| {
             state.gone = true;
+            if self.flush_is_queued {
+                state.output.clear();
+                state.purged = true;
+            }
             [state.on_task.take(), None, None]
         });
     }
@@ -420,6 +428,10 @@ impl TaskSide {
             state.opened = Some(result);
             [state.on_input.take(), None, None]
         });
+    }
+
+    fn purged(&self) -> bool {
+        self.0.lock().purged
     }
 
     fn wants_input(&self) -> bool {
@@ -649,6 +661,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Pump<S> {
 
     /// Ready when the task is over.
     fn write(&mut self, context: &mut Context<'_>) -> Poll<()> {
+        if self.leaving && self.link.purged() {
+            return Poll::Ready(());
+        }
         loop {
             let mut batch = match self.batch.take() {
                 Some(batch) => batch,
