@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "provenance": "authored",
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-flower/activate",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33476,
+            "y": 32700,
+            "floor": -14
+          },
+          "ordinal": 2,
+          "appearance": 9110
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/flower/timer",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "A portal forms as two beams of a strange construction dividing this room move towards each other.",
+      "track_initials": {
+        "oteryn:quest-progress/fa/flower/timer": 0
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/fa/flower/since",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 30
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "source_appearance": 9110,
+        "transform": 9111
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_flower_puzzle_lever.lua:29-65",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:267-270",
+        "content/world/placements/region-z14-x130-y127.b3:1"
+      ]
+    }
+  ]
+}

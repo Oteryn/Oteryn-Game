@@ -1,0 +1,4495 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/elements-seal-blue",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-elements/seal-blue"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 33593,
+                    "y": 32658,
+                    "floor": -14
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua:32-37",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua:77-95",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/elements-seal-green",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-elements/seal-green"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 33593,
+                    "y": 32658,
+                    "floor": -14
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua:32-37",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua:77-95",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/elements-seal-red",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-elements/seal-red"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 33593,
+                    "y": 32658,
+                    "floor": -14
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua:32-37",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua:77-95",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/entrance",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-entrance"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 33319,
+                    "y": 32317,
+                    "floor": -13
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_entrance.lua:19-54",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flower-13-22538",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 33452,
+              "y": 32727,
+              "floor": -14
+            }
+          ],
+          "appearance": 22538
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33455,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33455,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33455,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33455,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33455,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33455,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3677
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33455,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33455,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33455,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3678
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33455,
+                    "y": 32707,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676,
+                "for_ms": 0
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33452,
+                    "y": 32727,
+                    "floor": -14
+                  }
+                ],
+                "from": 22538,
+                "to": 22539
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:74-79",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:114-161"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flower-13-22539",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 33452,
+              "y": 32727,
+              "floor": -14
+            }
+          ],
+          "appearance": 22539
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33455,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33455,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33455,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33455,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33455,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33455,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3677
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33455,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33455,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33455,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3678
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33455,
+                    "y": 32708,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676,
+                "for_ms": 0
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33452,
+                    "y": 32727,
+                    "floor": -14
+                  }
+                ],
+                "from": 22539,
+                "to": 22540
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:74-79",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:114-161"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flower-13-22540",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 33452,
+              "y": 32727,
+              "floor": -14
+            }
+          ],
+          "appearance": 22540
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33455,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33455,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33455,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33455,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33455,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33455,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3677
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33455,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33455,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33455,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3678
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33455,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676,
+                "for_ms": 0
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33452,
+                    "y": 32727,
+                    "floor": -14
+                  }
+                ],
+                "from": 22540,
+                "to": 22541
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:74-79",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:114-161"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flower-13-22541",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 33452,
+              "y": 32727,
+              "floor": -14
+            }
+          ],
+          "appearance": 22541
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33455,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33455,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33455,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33455,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33455,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33455,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3677
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33455,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33455,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33455,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3678
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33452,
+                    "y": 32727,
+                    "floor": -14
+                  }
+                ],
+                "from": 22541,
+                "to": 22538
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:74-79",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:114-161"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flower-14-22538",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 33455,
+              "y": 32727,
+              "floor": -14
+            }
+          ],
+          "appearance": 22538
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33456,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33456,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33456,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33456,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33456,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33456,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3677
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33456,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33456,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33456,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3678
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33456,
+                    "y": 32707,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676,
+                "for_ms": 0
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33455,
+                    "y": 32727,
+                    "floor": -14
+                  }
+                ],
+                "from": 22538,
+                "to": 22539
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:80-85",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:114-161"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flower-14-22539",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 33455,
+              "y": 32727,
+              "floor": -14
+            }
+          ],
+          "appearance": 22539
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33456,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33456,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33456,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33456,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33456,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33456,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3677
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33456,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33456,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33456,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3678
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33456,
+                    "y": 32708,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676,
+                "for_ms": 0
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33455,
+                    "y": 32727,
+                    "floor": -14
+                  }
+                ],
+                "from": 22539,
+                "to": 22540
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:80-85",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:114-161"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flower-14-22540",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 33455,
+              "y": 32727,
+              "floor": -14
+            }
+          ],
+          "appearance": 22540
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33456,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33456,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33456,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33456,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33456,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33456,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3677
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33456,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33456,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33456,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3678
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33456,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676,
+                "for_ms": 0
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33455,
+                    "y": 32727,
+                    "floor": -14
+                  }
+                ],
+                "from": 22540,
+                "to": 22541
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:80-85",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:114-161"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flower-14-22541",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 33455,
+              "y": 32727,
+              "floor": -14
+            }
+          ],
+          "appearance": 22541
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33456,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33456,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33456,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33456,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33456,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33456,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3677
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33456,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33456,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33456,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3678
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33455,
+                    "y": 32727,
+                    "floor": -14
+                  }
+                ],
+                "from": 22541,
+                "to": 22538
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:80-85",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:114-161"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flower-15-22538",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 33458,
+              "y": 32727,
+              "floor": -14
+            }
+          ],
+          "appearance": 22538
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33457,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33457,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33457,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33457,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33457,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33457,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3677
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33457,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33457,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33457,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3678
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33457,
+                    "y": 32707,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676,
+                "for_ms": 0
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33458,
+                    "y": 32727,
+                    "floor": -14
+                  }
+                ],
+                "from": 22538,
+                "to": 22539
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:86-91",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:114-161"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flower-15-22539",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 33458,
+              "y": 32727,
+              "floor": -14
+            }
+          ],
+          "appearance": 22539
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33457,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33457,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33457,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33457,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33457,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33457,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3677
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33457,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33457,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33457,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3678
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33457,
+                    "y": 32708,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676,
+                "for_ms": 0
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33458,
+                    "y": 32727,
+                    "floor": -14
+                  }
+                ],
+                "from": 22539,
+                "to": 22540
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:86-91",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:114-161"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flower-15-22540",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 33458,
+              "y": 32727,
+              "floor": -14
+            }
+          ],
+          "appearance": 22540
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33457,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33457,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33457,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33457,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33457,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33457,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3677
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33457,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33457,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33457,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3678
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33457,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676,
+                "for_ms": 0
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33458,
+                    "y": 32727,
+                    "floor": -14
+                  }
+                ],
+                "from": 22540,
+                "to": 22541
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:86-91",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:114-161"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flower-15-22541",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 33458,
+              "y": 32727,
+              "floor": -14
+            }
+          ],
+          "appearance": 22541
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33457,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33457,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33457,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33457,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33457,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33457,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3677
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33457,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33457,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33457,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3678
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33458,
+                    "y": 32727,
+                    "floor": -14
+                  }
+                ],
+                "from": 22541,
+                "to": 22538
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:86-91",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:114-161"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flower-16-22538",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 33461,
+              "y": 32727,
+              "floor": -14
+            }
+          ],
+          "appearance": 22538
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33458,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33458,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33458,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33458,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33458,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33458,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3677
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33458,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33458,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33458,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3678
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33458,
+                    "y": 32707,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676,
+                "for_ms": 0
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33461,
+                    "y": 32727,
+                    "floor": -14
+                  }
+                ],
+                "from": 22538,
+                "to": 22539
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:92-97",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:114-161"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flower-16-22539",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 33461,
+              "y": 32727,
+              "floor": -14
+            }
+          ],
+          "appearance": 22539
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33458,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33458,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33458,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33458,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33458,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33458,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3677
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33458,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33458,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33458,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3678
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33458,
+                    "y": 32708,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676,
+                "for_ms": 0
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33461,
+                    "y": 32727,
+                    "floor": -14
+                  }
+                ],
+                "from": 22539,
+                "to": 22540
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:92-97",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:114-161"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flower-16-22540",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 33461,
+              "y": 32727,
+              "floor": -14
+            }
+          ],
+          "appearance": 22540
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33458,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33458,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33458,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33458,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33458,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33458,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3677
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33458,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33458,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33458,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3678
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33458,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676,
+                "for_ms": 0
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33461,
+                    "y": 32727,
+                    "floor": -14
+                  }
+                ],
+                "from": 22540,
+                "to": 22541
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:92-97",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:114-161"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flower-16-22541",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 33461,
+              "y": 32727,
+              "floor": -14
+            }
+          ],
+          "appearance": 22541
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33458,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33458,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33458,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33458,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33458,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33458,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3677
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33458,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33458,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33458,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3678
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33461,
+                    "y": 32727,
+                    "floor": -14
+                  }
+                ],
+                "from": 22541,
+                "to": 22538
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:92-97",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:114-161"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flower-17-22538",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 33464,
+              "y": 32727,
+              "floor": -14
+            }
+          ],
+          "appearance": 22538
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33459,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33459,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33459,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33459,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33459,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33459,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3677
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33459,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33459,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33459,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3678
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33459,
+                    "y": 32707,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676,
+                "for_ms": 0
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33464,
+                    "y": 32727,
+                    "floor": -14
+                  }
+                ],
+                "from": 22538,
+                "to": 22539
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:98-103",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:114-161"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flower-17-22539",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 33464,
+              "y": 32727,
+              "floor": -14
+            }
+          ],
+          "appearance": 22539
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33459,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33459,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33459,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33459,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33459,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33459,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3677
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33459,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33459,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33459,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3678
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33459,
+                    "y": 32708,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676,
+                "for_ms": 0
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33464,
+                    "y": 32727,
+                    "floor": -14
+                  }
+                ],
+                "from": 22539,
+                "to": 22540
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:98-103",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:114-161"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flower-17-22540",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 33464,
+              "y": 32727,
+              "floor": -14
+            }
+          ],
+          "appearance": 22540
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33459,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33459,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33459,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33459,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33459,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33459,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3677
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33459,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33459,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33459,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3678
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33459,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676,
+                "for_ms": 0
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33464,
+                    "y": 32727,
+                    "floor": -14
+                  }
+                ],
+                "from": 22540,
+                "to": 22541
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:98-103",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:114-161"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flower-17-22541",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 33464,
+              "y": 32727,
+              "floor": -14
+            }
+          ],
+          "appearance": 22541
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33459,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33459,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33459,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33459,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33459,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33459,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3677
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33459,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33459,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33459,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3678
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33464,
+                    "y": 32727,
+                    "floor": -14
+                  }
+                ],
+                "from": 22541,
+                "to": 22538
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:98-103",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:114-161"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flower-18-22538",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 33467,
+              "y": 32727,
+              "floor": -14
+            }
+          ],
+          "appearance": 22538
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33460,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33460,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33460,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33460,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33460,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33460,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3677
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33460,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33460,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33460,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3678
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33460,
+                    "y": 32707,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676,
+                "for_ms": 0
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33467,
+                    "y": 32727,
+                    "floor": -14
+                  }
+                ],
+                "from": 22538,
+                "to": 22539
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:104-109",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:114-161"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flower-18-22539",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 33467,
+              "y": 32727,
+              "floor": -14
+            }
+          ],
+          "appearance": 22539
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33460,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33460,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33460,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33460,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33460,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33460,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3677
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33460,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33460,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33460,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3678
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33460,
+                    "y": 32708,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676,
+                "for_ms": 0
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33467,
+                    "y": 32727,
+                    "floor": -14
+                  }
+                ],
+                "from": 22539,
+                "to": 22540
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:104-109",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:114-161"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flower-18-22540",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 33467,
+              "y": 32727,
+              "floor": -14
+            }
+          ],
+          "appearance": 22540
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33460,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33460,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33460,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33460,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33460,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33460,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3677
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33460,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33460,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33460,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3678
+              }
+            },
+            {
+              "place": {
+                "positions": [
+                  {
+                    "x": 33460,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676,
+                "for_ms": 0
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33467,
+                    "y": 32727,
+                    "floor": -14
+                  }
+                ],
+                "from": 22540,
+                "to": 22541
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:104-109",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:114-161"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flower-18-22541",
+      "on": {
+        "step": {
+          "positions": [
+            {
+              "x": 33467,
+              "y": 32727,
+              "floor": -14
+            }
+          ],
+          "appearance": 22541
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33460,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33460,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33460,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3676
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33460,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33460,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33460,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3677
+              }
+            },
+            {
+              "remove": {
+                "positions": [
+                  {
+                    "x": 33460,
+                    "y": 32707,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33460,
+                    "y": 32708,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33460,
+                    "y": 32709,
+                    "floor": -14
+                  }
+                ],
+                "appearance": 3678
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33467,
+                    "y": 32727,
+                    "floor": -14
+                  }
+                ],
+                "from": 22541,
+                "to": 22538
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:104-109",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_flower_puzzle.lua:114-161"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/flower-activate",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-flower/activate"
+      },
+      "require": [
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33455,
+                "y": 32708,
+                "floor": -14
+              },
+              "appearance": 3676
+            }
+          },
+          "not": false,
+          "message": "The order of the flowers in the garden are wrong.",
+          "effect": 0
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33459,
+                "y": 32707,
+                "floor": -14
+              },
+              "appearance": 3676
+            }
+          },
+          "not": false,
+          "message": "The order of the flowers in the garden are wrong.",
+          "effect": 0
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33460,
+                "y": 32708,
+                "floor": -14
+              },
+              "appearance": 3676
+            }
+          },
+          "not": false,
+          "message": "The order of the flowers in the garden are wrong.",
+          "effect": 0
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33456,
+                "y": 32692,
+                "floor": -14
+              },
+              "appearance": 3678
+            }
+          },
+          "not": false,
+          "message": "The order of the flowers in the garden are wrong.",
+          "effect": 0
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33458,
+                "y": 32692,
+                "floor": -14
+              },
+              "appearance": 3678
+            }
+          },
+          "not": false,
+          "message": "The order of the flowers in the garden are wrong.",
+          "effect": 0
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33460,
+                "y": 32693,
+                "floor": -14
+              },
+              "appearance": 3678
+            }
+          },
+          "not": false,
+          "message": "The order of the flowers in the garden are wrong.",
+          "effect": 0
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33457,
+                "y": 32686,
+                "floor": -14
+              },
+              "appearance": 3677
+            }
+          },
+          "not": false,
+          "message": "The order of the flowers in the garden are wrong.",
+          "effect": 0
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33459,
+                "y": 32686,
+                "floor": -14
+              },
+              "appearance": 3677
+            }
+          },
+          "not": false,
+          "message": "The order of the flowers in the garden are wrong.",
+          "effect": 0
+        },
+        {
+          "check": {
+            "object": {
+              "position": {
+                "x": 33456,
+                "y": 32687,
+                "floor": -14
+              },
+              "appearance": 3677
+            }
+          },
+          "not": false,
+          "message": "The order of the flowers in the garden are wrong.",
+          "effect": 0
+        },
+        {
+          "check": {
+            "timer": {
+              "track": "oteryn:quest-progress/fa/flower/since",
+              "after_s": 30
+            }
+          },
+          "not": false,
+          "message": "The portal still activated.",
+          "effect": 0
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 3,
+                "positions": [
+                  {
+                    "x": 33475,
+                    "y": 32698,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33476,
+                    "y": 32698,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33477,
+                    "y": 32698,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33478,
+                    "y": 32698,
+                    "floor": -14
+                  },
+                  {
+                    "x": 33479,
+                    "y": 32698,
+                    "floor": -14
+                  }
+                ],
+                "on_player": false
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33476,
+                    "y": 32698,
+                    "floor": -14
+                  }
+                ],
+                "from": 7144,
+                "to": 1635
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33478,
+                    "y": 32698,
+                    "floor": -14
+                  }
+                ],
+                "from": 7144,
+                "to": 1634
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33475,
+                    "y": 32698,
+                    "floor": -14
+                  }
+                ],
+                "from": 1635,
+                "to": 7144
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33479,
+                    "y": 32698,
+                    "floor": -14
+                  }
+                ],
+                "from": 1634,
+                "to": 7144
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 30000,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33476,
+                    "y": 32698,
+                    "floor": -14
+                  }
+                ],
+                "from": 7144,
+                "to": 1635
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33478,
+                    "y": 32698,
+                    "floor": -14
+                  }
+                ],
+                "from": 7144,
+                "to": 1634
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33475,
+                    "y": 32698,
+                    "floor": -14
+                  }
+                ],
+                "from": 1635,
+                "to": 7144
+              }
+            },
+            {
+              "transform": {
+                "positions": [
+                  {
+                    "x": 33479,
+                    "y": 32698,
+                    "floor": -14
+                  }
+                ],
+                "from": 1634,
+                "to": 7144
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_flower_puzzle_lever.lua:1-25",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_flower_puzzle_lever.lua:29-57",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/habitat-corrupted",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-habitat/corrupted"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.lovely_yielothax",
+                "positions": [
+                  {
+                    "x": 33619,
+                    "y": 32722,
+                    "floor": -12
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 0,
+          "only_if": [
+            {
+              "object": {
+                "position": {
+                  "x": 33628,
+                  "y": 32721,
+                  "floor": -12
+                },
+                "appearance": 22196
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 38,
+                "positions": [
+                  {
+                    "x": 33628,
+                    "y": 32721,
+                    "floor": -12
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_corrupted.lua:392-408",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_corrupted.lua:425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:93"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/habitat-desert",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-habitat/desert"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.lovely_rotworm",
+                "positions": [
+                  {
+                    "x": 33641,
+                    "y": 32684,
+                    "floor": -12
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 0,
+          "only_if": [
+            {
+              "object": {
+                "position": {
+                  "x": 33631,
+                  "y": 32685,
+                  "floor": -12
+                },
+                "appearance": 22196
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 38,
+                "positions": [
+                  {
+                    "x": 33631,
+                    "y": 32685,
+                    "floor": -12
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_desert.lua:371-387",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_desert.lua:404",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:93"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/habitat-dimension",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-habitat/dimension"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.lovely_souleater",
+                "positions": [
+                  {
+                    "x": 33642,
+                    "y": 32722,
+                    "floor": -12
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 0,
+          "only_if": [
+            {
+              "object": {
+                "position": {
+                  "x": 33631,
+                  "y": 32721,
+                  "floor": -12
+                },
+                "appearance": 22196
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 38,
+                "positions": [
+                  {
+                    "x": 33631,
+                    "y": 32721,
+                    "floor": -12
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_dimension.lua:407-423",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_dimension.lua:440",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:93"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/habitat-grass",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-habitat/grass"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.lovely_frazzlemaw",
+                "positions": [
+                  {
+                    "x": 33642,
+                    "y": 32666,
+                    "floor": -12
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 0,
+          "only_if": [
+            {
+              "object": {
+                "position": {
+                  "x": 33631,
+                  "y": 32667,
+                  "floor": -12
+                },
+                "appearance": 22196
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 38,
+                "positions": [
+                  {
+                    "x": 33631,
+                    "y": 32667,
+                    "floor": -12
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_grass.lua:439-455",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_grass.lua:472",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:93"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/habitat-ice",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-habitat/ice"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.lovely_snake",
+                "positions": [
+                  {
+                    "x": 33642,
+                    "y": 32702,
+                    "floor": -12
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 0,
+          "only_if": [
+            {
+              "object": {
+                "position": {
+                  "x": 33631,
+                  "y": 32703,
+                  "floor": -12
+                },
+                "appearance": 22196
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 38,
+                "positions": [
+                  {
+                    "x": 33631,
+                    "y": 32703,
+                    "floor": -12
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_ice.lua:454-470",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_ice.lua:487",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:93"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/habitat-mushroom",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-habitat/mushroom"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.lovely_scorpion",
+                "positions": [
+                  {
+                    "x": 33617,
+                    "y": 32684,
+                    "floor": -12
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 0,
+          "only_if": [
+            {
+              "object": {
+                "position": {
+                  "x": 33628,
+                  "y": 32685,
+                  "floor": -12
+                },
+                "appearance": 22196
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 38,
+                "positions": [
+                  {
+                    "x": 33628,
+                    "y": 32685,
+                    "floor": -12
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_mushroom.lua:407-423",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_mushroom.lua:440",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:93"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/habitat-roshamuul",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-habitat/roshamuul"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.lovely_deer",
+                "positions": [
+                  {
+                    "x": 33619,
+                    "y": 32666,
+                    "floor": -12
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 0,
+          "only_if": [
+            {
+              "object": {
+                "position": {
+                  "x": 33628,
+                  "y": 32667,
+                  "floor": -12
+                },
+                "appearance": 22196
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 38,
+                "positions": [
+                  {
+                    "x": 33628,
+                    "y": 32667,
+                    "floor": -12
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_roshamuul.lua:480-496",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_roshamuul.lua:513",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:93"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/habitat-venom",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-habitat/venom"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.lovely_polar_bear",
+                "positions": [
+                  {
+                    "x": 33617,
+                    "y": 32702,
+                    "floor": -12
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "after_ms": 0,
+          "only_if": [
+            {
+              "object": {
+                "position": {
+                  "x": 33628,
+                  "y": 32703,
+                  "floor": -12
+                },
+                "appearance": 22196
+              }
+            }
+          ],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 38,
+                "positions": [
+                  {
+                    "x": 33628,
+                    "y": 32703,
+                    "floor": -12
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_venom.lua:463-479",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_habitat_venom.lua:496",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:93"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/notes-1",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-notes/1"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33493,
+                    "y": 32795,
+                    "floor": -11
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_tarbaz_notes.lua:2-21",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3470-3478",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:128"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/notes-2",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-notes/2"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 73,
+                "positions": [
+                  {
+                    "x": 33492,
+                    "y": 32783,
+                    "floor": -10
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_tarbaz_notes.lua:2-21",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3470-3478",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:128"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/piece-mazoran",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-piece/mazoran"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 18,
+                "positions": [
+                  {
+                    "x": 33614,
+                    "y": 32672,
+                    "floor": -15
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:13-31",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:73"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/piece-plagirath",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-piece/plagirath"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 18,
+                "positions": [
+                  {
+                    "x": 33204,
+                    "y": 31503,
+                    "floor": -13
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:8",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:13-31",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:73"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/piece-ragiaz",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-piece/ragiaz"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 18,
+                "positions": [
+                  {
+                    "x": 33466,
+                    "y": 32385,
+                    "floor": -13
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:3",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:13-31",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:73"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/piece-razzagorn",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-piece/razzagorn"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 18,
+                "positions": [
+                  {
+                    "x": 33357,
+                    "y": 32433,
+                    "floor": -13
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:2",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:13-31",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:73"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/piece-shulgrax",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-piece/shulgrax"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 18,
+                "positions": [
+                  {
+                    "x": 33459,
+                    "y": 32813,
+                    "floor": -14
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:7",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:13-31",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:73"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/piece-tarbaz",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-piece/tarbaz"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 18,
+                "positions": [
+                  {
+                    "x": 33427,
+                    "y": 32845,
+                    "floor": -13
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:6",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:13-31",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:73"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/piece-zamulosh",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-piece/zamulosh"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 18,
+                "positions": [
+                  {
+                    "x": 33678,
+                    "y": 32751,
+                    "floor": -13
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:4",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_teleportation_rod.lua:13-31",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:73"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/return",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-return"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 33275,
+                    "y": 32390,
+                    "floor": -9
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_entrance.lua:19-54",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/seal-final",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-seal/final"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 33270,
+                    "y": 31474,
+                    "floor": -14
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua:2-121",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/seal-plagirath",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-seal/plagirath"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 33230,
+                    "y": 31493,
+                    "floor": -13
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua:2-121",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/seal-ragiaz",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-seal/ragiaz"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 33452,
+                    "y": 32356,
+                    "floor": -13
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua:2-121",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/seal-razzagorn",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-seal/razzagorn"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 33380,
+                    "y": 32454,
+                    "floor": -14
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua:2-121",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/seal-shulgrax",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-seal/shulgrax"
+      },
+      "require": [
+        {
+          "check": {
+            "timer": {
+              "track": "oteryn:quest-progress/fa/flower/since",
+              "after_s": 30
+            }
+          },
+          "not": true,
+          "message": "You not proven your worth. There is no escape for you here.",
+          "effect": 11
+        }
+      ],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 33436,
+                    "y": 32800,
+                    "floor": -13
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua:2-121",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_flower_puzzle_lever.lua:38-44"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/seal-tarbaz",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-seal/tarbaz"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 33419,
+                    "y": 32841,
+                    "floor": -11
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua:2-121",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/seal-zamulosh",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-seal/zamulosh"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 33680,
+                    "y": 32736,
+                    "floor": -11
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_seal.lua:2-121",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/zamulosh-34313",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-zamulosh/34313"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 33618,
+                    "y": 32620,
+                    "floor": -10
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_zamulosh_teleport.lua:9-44",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/ferumbras/zamulosh-34314",
+      "on": {
+        "callback": "oteryn:quest-callback/authored-ferumbras-zamulosh/34314"
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "effect": {
+                "effect": 11,
+                "positions": [
+                  {
+                    "x": 33618,
+                    "y": 32620,
+                    "floor": -10
+                  }
+                ],
+                "on_player": false
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_zamulosh_teleport.lua:9-44",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    }
+  ]
+}
