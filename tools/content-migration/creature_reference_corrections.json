@@ -9286,6 +9286,759 @@
    ]
   },
   {
+   "after": {
+    "enemy_factions": [
+     "FACTION_LIONUSURPERS"
+    ],
+    "faction": "FACTION_LION",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/quests/the_order_of_lion/bosses/ancient_lion_archer.lua:23-24, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/quests/the_order_of_lion/bosses/ancient_lion_archer.lua:23-24",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.ancient_lion_archer"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_LION",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_LIONUSURPERS",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/quests/the_order_of_lion/bosses/ancient_lion_knight.lua:23-24, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/quests/the_order_of_lion/bosses/ancient_lion_knight.lua:23-24",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.ancient_lion_knight"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_LIONUSURPERS"
+    ],
+    "faction": "FACTION_LION",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/quests/the_order_of_lion/bosses/ancient_lion_warlock.lua:23-24, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/quests/the_order_of_lion/bosses/ancient_lion_warlock.lua:23-24",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.ancient_lion_warlock"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_ANUMA",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_FAFNAR",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/humans/black_sphinx_acolyte.lua:36-37, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/humans/black_sphinx_acolyte.lua:36-37",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.black_sphinx_acolyte"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_EFREET",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_MARID",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/magicals/blue_djinn.lua:36-37, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/magicals/blue_djinn.lua:36-37",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.blue_djinn"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_ANUMA",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_FAFNAR",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/humans/burning_gladiator.lua:40-41, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/humans/burning_gladiator.lua:40-41",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.burning_gladiator"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_FAFNAR",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_ANUMA",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/magicals/crypt_warden.lua:36-37, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/magicals/crypt_warden.lua:36-37",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.crypt_warden"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_DEEPLING",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_DEATHLING",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/aquatics/deathling_scout.lua:36-37, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/aquatics/deathling_scout.lua:36-37",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.deathling_scout"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_DEEPLING",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_DEATHLING",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/aquatics/deathling_spellsinger.lua:36-37, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/aquatics/deathling_spellsinger.lua:36-37",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.deathling_spellsinger"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_DEATHLING",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_DEEPLING",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/aquatics/deepling_brawler.lua:36-37, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/aquatics/deepling_brawler.lua:36-37",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.deepling_brawler"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_DEATHLING",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_DEEPLING",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/aquatics/deepling_elite.lua:36-37, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/aquatics/deepling_elite.lua:36-37",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.deepling_elite"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_DEATHLING",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_DEEPLING",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/aquatics/deepling_guard.lua:37-38, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/aquatics/deepling_guard.lua:37-38",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.deepling_guard"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_DEATHLING",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_DEEPLING",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/aquatics/deepling_scout.lua:36-37, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/aquatics/deepling_scout.lua:36-37",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.deepling_scout"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_DEATHLING",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_DEEPLING",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/aquatics/deepling_spellsinger.lua:36-37, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/aquatics/deepling_spellsinger.lua:36-37",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.deepling_spellsinger"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_DEATHLING",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_DEEPLING",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/aquatics/deepling_tyrant.lua:36-37, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/aquatics/deepling_tyrant.lua:36-37",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.deepling_tyrant"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_DEATHLING",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_DEEPLING",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/aquatics/deepling_warrior.lua:36-37, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/aquatics/deepling_warrior.lua:36-37",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.deepling_warrior"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_DEATHLING",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_DEEPLING",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/aquatics/deepling_worker.lua:36-37, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/aquatics/deepling_worker.lua:36-37",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.deepling_worker"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_LION",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_LIONUSURPERS",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/quests/the_order_of_lion/bosses/drume.lua:28-29, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/quests/the_order_of_lion/bosses/drume.lua:28-29",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.drume"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_MARID",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_EFREET",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/magicals/efreet.lua:36-37, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/magicals/efreet.lua:36-37",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.efreet"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_MARID",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_EFREET",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/magicals/green_djinn.lua:37-38, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/magicals/green_djinn.lua:37-38",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.green_djinn"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_LION",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_LIONUSURPERS",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/humans/hardened_usurper_archer.lua:23-24, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/humans/hardened_usurper_archer.lua:23-24",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.hardened_usurper_archer"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_LION",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_LIONUSURPERS",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/humans/hardened_usurper_knight.lua:23-24, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/humans/hardened_usurper_knight.lua:23-24",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.hardened_usurper_knight"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_LION",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_LIONUSURPERS",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/humans/hardened_usurper_warlock.lua:23-24, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/humans/hardened_usurper_warlock.lua:23-24",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.hardened_usurper_warlock"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_LIONUSURPERS"
+    ],
+    "faction": "FACTION_LION",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/quests/the_order_of_lion/bosses/kesar.lua:23-24, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/quests/the_order_of_lion/bosses/kesar.lua:23-24",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.kesar"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_FAFNAR",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_ANUMA",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/magicals/lamassu.lua:36-37, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/magicals/lamassu.lua:36-37",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.lamassu"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_LIONUSURPERS"
+    ],
+    "faction": "FACTION_LION",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/humans/lion_archer.lua:23-24, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/humans/lion_archer.lua:23-24",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.lion_archer"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_LIONUSURPERS"
+    ],
+    "faction": "FACTION_LION",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/quests/the_order_of_lion/lion_commander.lua:23-24, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/quests/the_order_of_lion/lion_commander.lua:23-24",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.lion_commander"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_LIONUSURPERS"
+    ],
+    "faction": "FACTION_LION",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/humans/lion_knight.lua:23-24, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/humans/lion_knight.lua:23-24",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.lion_knight"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_LIONUSURPERS"
+    ],
+    "faction": "FACTION_LION",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/humans/lion_warlock.lua:23-24, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/humans/lion_warlock.lua:23-24",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.lion_warlock"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_EFREET",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_MARID",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/magicals/marid.lua:36-37, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/magicals/marid.lua:36-37",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.marid"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_FAFNAR",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_ANUMA",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/giants/ogre_rowdy.lua:36-37, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/giants/ogre_rowdy.lua:36-37",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.ogre_rowdy"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_FAFNAR",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_ANUMA",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/giants/ogre_ruffian.lua:36-37, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/giants/ogre_ruffian.lua:36-37",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.ogre_ruffian"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_FAFNAR",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_ANUMA",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/giants/ogre_sage.lua:36-37, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/giants/ogre_sage.lua:36-37",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.ogre_sage"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_FAFNAR",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_ANUMA",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/magicals/sphinx.lua:36-37, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/magicals/sphinx.lua:36-37",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.sphinx"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_LION",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_LIONUSURPERS",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/humans/usurper_archer.lua:36-37, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/humans/usurper_archer.lua:36-37",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.usurper_archer"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_LION",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_LIONUSURPERS",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/quests/the_order_of_lion/usurper_commander.lua:23-24, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/quests/the_order_of_lion/usurper_commander.lua:23-24",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.usurper_commander"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_LION",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_LIONUSURPERS",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/humans/usurper_knight.lua:36-37, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/humans/usurper_knight.lua:36-37",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.usurper_knight"
+   ]
+  },
+  {
+   "after": {
+    "enemy_factions": [
+     "FACTION_LION",
+     "FACTION_PLAYER"
+    ],
+    "faction": "FACTION_LIONUSURPERS",
+    "prefer_master": false,
+    "prefer_player": false
+   },
+   "before": null,
+   "path": [
+    "faction"
+   ],
+   "source": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8 data-global/monster/humans/usurper_warlock.lua:36-37, src/creatures/monsters/monsters.hpp:136-137 (defaults); opentibiabr/canary@47dfd51f45280a59a1d3e50ba7edd573d7234446 data-otservbr-global/monster/humans/usurper_warlock.lua:36-37",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.usurper_warlock"
+   ]
+  },
+  {
    "after": 0,
    "before": 5,
    "path": [
