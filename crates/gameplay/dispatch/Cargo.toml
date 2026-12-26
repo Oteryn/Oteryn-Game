@@ -47,6 +47,7 @@ oteryn-gameplay-dispatch-progression = { version = "=0.1.0", path = "../dispatch
 oteryn-gameplay-dispatch-npc = { version = "=0.1.0", path = "../dispatch-npc" }
 oteryn-gameplay-dispatch-monsters = { version = "=0.1.0", path = "../dispatch-monsters" }
 oteryn-gameplay-dispatch-social = { version = "=0.1.0", path = "../dispatch-social" }
+oteryn-gameplay-dispatch-movement = { version = "=0.1.0", path = "../dispatch-movement" }
 oteryn-gameplay-domain = { version = "=0.1.0", path = "../domain" }
 oteryn-gameplay-durability = { version = "=0.1.0", path = "../durability" }
 oteryn-gameplay-encounter-rules = { version = "=0.1.0", path = "../encounter-rules" }
@@ -90,6 +91,7 @@ oteryn-gameplay-dispatch-progression = { version = "=0.1.0", path = "../dispatch
 oteryn-gameplay-dispatch-npc = { version = "=0.1.0", path = "../dispatch-npc", features = ["test-support"] }
 oteryn-gameplay-dispatch-monsters = { version = "=0.1.0", path = "../dispatch-monsters", features = ["test-support"] }
 oteryn-gameplay-dispatch-social = { version = "=0.1.0", path = "../dispatch-social", features = ["test-support"] }
+oteryn-gameplay-dispatch-movement = { version = "=0.1.0", path = "../dispatch-movement", features = ["test-support"] }
 oteryn-gameplay-durability = { version = "=0.1.0", path = "../../gameplay/durability", features = ["test-support"] }
 oteryn-gameplay-entities = { version = "=0.1.0", path = "../entities", features = ["test-support"] }
 oteryn-gameplay-foundation = { version = "=0.1.0", path = "../../gameplay/foundation", features = ["test-support"] }
