@@ -672,3 +672,12 @@ fn embedded_scripts_resolve_all_starts_rewards_and_credit_outcomes() -> Result<(
     assert!(missing.is_empty(), "{missing:?}");
     Ok(())
 }
+
+#[test]
+fn unsafe_release_step_spawn_requires_a_creature_key() {
+    let mut script = row();
+    script["on"] = json!({"step":{"positions":[at(1000)],"spawn":"oteryn:item.tibia.i1"}});
+    assert!(read(script.clone()).is_err());
+    script["on"]["step"]["spawn"] = json!("oteryn:creature.rat");
+    assert!(read(script).is_ok());
+}

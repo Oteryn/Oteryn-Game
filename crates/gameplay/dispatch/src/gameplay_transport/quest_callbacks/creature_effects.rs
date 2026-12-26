@@ -6,22 +6,25 @@ use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::reward_callbacks::TemporaryCreature;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) fn prepare_quest_spawn(&self, runtime: &mut ChannelRuntimeV1) -> bool {
+        let Some(native) = self
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+        else {
+            return false;
+        };
+        runtime.owner_fence().is_ok()
+            && native.source_digest() == runtime.content_pin().server_artifact_digest()
+            && native.install_companion_policies(runtime).is_ok()
+    }
+
     pub(in crate::gameplay_transport) fn spawn_quest_creatures(
         &self,
         runtime: &mut ChannelRuntimeV1,
         origin: MovementLocalPosition,
         keys: &[&str],
     ) -> Vec<ExactActorRef> {
-        let Some(native) = self
-            .active_generation
-            .and_then(|active| active.native_gameplay())
-        else {
-            return Vec::new();
-        };
-        if runtime.owner_fence().is_err()
-            || native.source_digest() != runtime.content_pin().server_artifact_digest()
-            || native.install_companion_policies(runtime).is_err()
-        {
+        if !self.prepare_quest_spawn(runtime) {
             return Vec::new();
         }
 
