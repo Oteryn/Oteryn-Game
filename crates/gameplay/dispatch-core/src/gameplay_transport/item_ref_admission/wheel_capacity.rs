@@ -57,9 +57,9 @@ impl<'a> NativeItemWeights<'a> {
         content.with_suspended_imbuements(owner, owner.live_premium())
     }
 
-    pub fn with_suspended_imbuements(
+    pub fn with_suspended_imbuements<'p>(
         self,
-        owner: &impl LiveWeightOwner<'_>,
+        owner: &impl LiveWeightOwner<'p>,
         premium: Option<&'a SpellPremiumCoordinator>,
     ) -> WheelItemWeights<'a> {
         let mut weights = self.with_wheel(premium);
