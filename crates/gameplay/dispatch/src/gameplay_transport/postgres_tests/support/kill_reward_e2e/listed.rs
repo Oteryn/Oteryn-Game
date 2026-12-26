@@ -14,13 +14,17 @@ use crate::gameplay_transport::analytics_spool::{
     AnalyticsSpool, AnalyticsSpoolDrain, StreamScope,
 };
 use crate::gameplay_transport::channel_journal::{Corpses, RunEnd};
-use crate::gameplay_transport::connection::AdmittedSession;
+use crate::gameplay_transport::connection::{AdmittedSession, FreshAdmissionAuthority, UseCommand};
+use crate::gameplay_transport::item_view::ItemKey;
 use crate::gameplay_transport::world_spatial::{ChannelEntity, VisibleKind};
 use crate::gameplay_transport::{
-    CastFactsLoad, ComposedFreshAdmission, canonical_uuid, load_character_cast_facts,
+    CastFactsLoad, ComposedFreshAdmission, WriteState, canonical_uuid, load_character_cast_facts,
+    observe_parking, with_command_write,
 };
 use oteryn_foundation::CancellationToken;
+use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseDisposition, UseIntent, UseTarget};
 use std::collections::BTreeMap;
+use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -33,6 +37,8 @@ pub(super) enum End {
     Crashed,
     /// The player leaves with the kill unsaved.
     Left,
+    /// A tool is used on the corpse while the store is too slow to save it.
+    Used,
 }
 
 /// Turn the statistics on. The returned end is where the publisher takes them.
@@ -179,6 +185,9 @@ pub(super) async fn qualify(
             assert_eq!(corpse_receipts(harness).await?, 0);
             return assert_custody(&harness.pool).await;
         }
+        End::Used => {
+            return tool_waits_for_the_corpse(owner, harness, body.0, admitted).await;
+        }
         End::Left => {
             let journal = owner.states.journal.get().ok_or("the list is on")?;
             let corpse = journal.held_corpses().first().map(|made| made.copy.corpse);
@@ -212,6 +221,45 @@ pub(super) async fn qualify(
     if matches!(end, End::Left) {
         relogin_sees_it_once(owner, harness, admitted, (killer, experience)).await?;
     }
+    assert_custody(&harness.pool).await
+}
+
+/// Nobody saves here, so the wait for the first save of the corpse runs out. The use gives way and
+/// is tried again; it is not refused for good.
+async fn tool_waits_for_the_corpse(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    actor: ExactActorRef,
+    admitted: AdmittedSession,
+) -> TestResult {
+    let journal = owner.states.journal.get().ok_or("the list is on")?;
+    let corpse = journal.held_corpses().first().map(|made| made.copy.corpse);
+    let corpse = corpse.ok_or("the corpse in memory")?;
+    let attempt = owner.use_quest_tool(
+        actor,
+        UseCommand {
+            game_session_id: admitted.game_session_id,
+            command_id: 1,
+            item_fence: admitted.item_fence,
+        },
+        UseIntent {
+            target: UseTarget::Item(NonZeroU64::MIN),
+            use_with: None,
+            use_with_map_item: Some(MapUseTarget::Item(NonZeroU64::MIN)),
+            use_with_position: None,
+        },
+        None,
+        Some(ItemKey::Instance(corpse)),
+        None,
+    );
+    let attempt = crate::durability::track_holder_use(attempt);
+    let attempt = with_command_write(WriteState::not_issued(), attempt);
+    let ((outcome, written), busy) = observe_parking(attempt).await;
+    let outcome = outcome.map_err(|()| "USE")?.ok_or("the quest tool owner")?;
+    assert_eq!(outcome.disposition, UseDisposition::Rejected);
+    assert!(written.is_not_issued());
+    assert!(busy.is_some(), "the attempt is repeated");
+    assert_eq!(corpse_receipts(harness).await?, 0);
     assert_custody(&harness.pool).await
 }
 

@@ -252,6 +252,10 @@ pub(super) fn scenario_with_lost_kill() -> TestResult {
     scenario_with_rat_check(CorpseDecayCheck::Listed(listed::End::Crashed))
 }
 
+pub(super) fn scenario_with_tool_on_unsaved_corpse() -> TestResult {
+    scenario_with_rat_check(CorpseDecayCheck::Listed(listed::End::Used))
+}
+
 pub(super) fn scenario_with_kill_before_logout() -> TestResult {
     scenario_with_rat_check(CorpseDecayCheck::Listed(listed::End::Left))
 }

@@ -2,7 +2,7 @@
 use super::TestResult;
 use super::kill_reward_e2e_fixtures::{
     scenario_thread, scenario_with_kill_before_logout, scenario_with_listed_kill,
-    scenario_with_lost_kill,
+    scenario_with_lost_kill, scenario_with_tool_on_unsaved_corpse,
 };
 
 fn run(name: &'static str, scenario: fn() -> TestResult) -> TestResult {
@@ -25,4 +25,12 @@ fn a_kill_is_lost_whole_when_the_process_ends_before_its_save_postgres() -> Test
 #[test]
 fn a_session_ends_only_after_the_save_of_its_kill_postgres() -> TestResult {
     run("kill-before-logout", scenario_with_kill_before_logout)
+}
+
+#[test]
+fn a_tool_on_a_corpse_whose_save_is_slow_is_tried_again_postgres() -> TestResult {
+    run(
+        "tool-on-unsaved-corpse",
+        scenario_with_tool_on_unsaved_corpse,
+    )
 }
