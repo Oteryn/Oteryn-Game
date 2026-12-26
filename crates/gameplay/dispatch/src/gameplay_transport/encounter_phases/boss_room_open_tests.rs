@@ -107,6 +107,9 @@ fn deathstrike_waits_behind_the_charged_crystals() -> Result<(), CarrierError> {
     assert!(fight.calls().is_empty(), "one step asks once");
     assert!(fight.waits(&calls[0], 202)?);
     assert!(!fight.waits(&calls[0], 100_000)?, "the fight is over");
+    fight.objects.remove(&(door, TELEPORT));
+    assert!(!fight.waits(&calls[0], 202)?, "the door closed again");
+    fight.objects.insert((door, TELEPORT));
     let mut other = calls[0].clone();
     other.session = fight.party[1].1;
     assert!(
@@ -510,7 +513,10 @@ fn a_door_call_that_may_be_paid_stays_until_it_is_answered() -> Result<(), Carri
         matches!(registry.lease_door_call(call.session), Some((_, None))),
         "one settlement at a time"
     );
+    assert_eq!(registry.open_debts(), 0, "nothing is paid yet");
     assert!(registry.try_door_call(call));
+    assert_eq!(registry.open_debts(), 1);
+    assert_eq!(registry.door_callers(), [call.session]);
     // The turn ends without an answer. The call stays, however late the next turn comes.
     drop(payer);
     registry.queue_door_calls(Vec::new(), 900 * SECOND);
@@ -524,6 +530,7 @@ fn a_door_call_that_may_be_paid_stays_until_it_is_answered() -> Result<(), Carri
         "what goes back is not paid again"
     );
     registry.close_door_call(call);
+    assert_eq!(registry.open_debts(), 0);
     assert!(registry.lease_door_call(call.session).is_none());
 
     // A call that never tried to pay ends with its time.

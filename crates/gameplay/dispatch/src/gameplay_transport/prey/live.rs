@@ -71,6 +71,12 @@ impl ChannelSpellStates {
             .any(|entry| entry.game_session_id == session)
     }
 
+    /// Whether combat has no slots of this session and a later attempt of the load gives them.
+    pub(in crate::gameplay_transport) fn prey_is_late(&self, session: GameSessionId) -> bool {
+        self.prey_deferred.iter().any(|entry| entry.game_session_id == session)
+            && !self.prey.iter().any(|prey| prey.session == session)
+    }
+
     /// The next deferred session that still controls its actor. It goes to the back, so one
     /// that keeps failing never holds up the others.
     pub(in crate::gameplay_transport) fn next_deferred_prey(

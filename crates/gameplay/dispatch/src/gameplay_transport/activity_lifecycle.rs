@@ -217,6 +217,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 else {
                     return Ok(());
                 };
+                // The debts of this Instance live only in its memory, so they go first.
+                if Box::pin(self.runtime_view(owner).settle_debts()).await > 0 {
+                    deferred = true;
+                    return Ok(());
+                }
                 let permit = match owner.lane.acquire().await {
                     Ok(permit) => permit,
                     Err(_) => {

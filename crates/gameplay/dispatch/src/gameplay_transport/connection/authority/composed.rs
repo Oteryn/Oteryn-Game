@@ -155,12 +155,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     fn drop_owner_copies(&self, session: GameSessionId) {
-        if let Some(journal) = self.states.journal.get() {
-            // A command that was answered from memory changed nothing that a kill reads.
-            if journal.end_command(session) {
-                self.states.kill_copies.forget(session);
-            }
-        }
+        self.end_stored_command(session);
         self.states.owner_copies.after_command(session);
     }
 

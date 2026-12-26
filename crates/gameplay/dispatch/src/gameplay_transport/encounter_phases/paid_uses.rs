@@ -125,6 +125,26 @@ impl PaidUses {
         }
     }
 
+    /// How many uses are still open.
+    pub(in crate::gameplay_transport) fn len(&self) -> usize {
+        self.0.lock().map_or(MAX_OPEN, |uses| uses.len())
+    }
+
+    /// The cannons with a load that is still open.
+    pub(in crate::gameplay_transport) fn owed_cannons(&self) -> Vec<ExactActorRef> {
+        self.0.lock().map_or_else(
+            |_| Vec::new(),
+            |uses| {
+                uses.iter()
+                    .filter_map(|open| match open.effect {
+                        PaidEffect::Cannon(cannon) => Some(cannon),
+                        PaidEffect::Fight => None,
+                    })
+                    .collect()
+            },
+        )
+    }
+
     /// The other open loads of this cannon. Each keeps its place until it is settled.
     pub(in crate::gameplay_transport) fn cannon_loads(
         &self,

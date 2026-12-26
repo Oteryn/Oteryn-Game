@@ -364,13 +364,13 @@ async fn lose_commit_answer(
     admitted: &AdmittedSession,
     cannon: ExactActorRef,
     target: EntityRef,
-    health: u64,
+    (health, command_id): (u64, u64),
 ) -> TestResult {
     let intent = crystal_intent(owner, target)?;
     let loader = admitted.runtime_actor.ok_or("Mimar loader")?;
     let use_command = || UseCommand {
         game_session_id: admitted.game_session_id,
-        command_id: 97_000,
+        command_id,
         item_fence: admitted.item_fence,
     };
     let lost = crate::gameplay_transport::command_write::with_lost_use_ack(
@@ -407,8 +407,8 @@ async fn fill_cannon(
     for expected in (10..=100).step_by(10) {
         let command = admitted.continuity.next_command_id;
         if !lose_last && expected == 50 {
-            lose_commit_answer(owner, admitted, actor, target, expected).await?;
-            continue;
+            // The wire command below repeats this use and must not load the cannon again.
+            lose_commit_answer(owner, admitted, actor, target, (expected, command)).await?;
         }
         if lose_last && expected == 100 {
             // The last Crystal is spent but its outcome was lost; the retry

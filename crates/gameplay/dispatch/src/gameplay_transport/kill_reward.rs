@@ -64,6 +64,7 @@ use list_kill::CorpseRoute;
 mod boss_reward_contribution;
 #[path = "boss_reward_settlement.rs"]
 mod boss_reward_settlement;
+mod late_prey;
 mod list_experience;
 mod list_kill;
 pub(super) mod loot_notice;
@@ -196,6 +197,8 @@ pub struct PendingKillSettlement {
     /// PREY-DIFF: freeze selection and access on the lethal turn; retries must not
     /// re-evaluate a later Premium state or attribute this kill to a successor.
     pub(super) prey_checkpoint: Option<crate::durability::prey::PreyCheckpoint>,
+    /// The Prey of the principal was not loaded at the death. The reward waits for it.
+    late_prey: Option<late_prey::LatePrey>,
     pub(super) forge: Option<ForgeDeath>,
     /// Special drops frozen at death and added after ordinary loot modifiers.
     corpse_bonus_loot: Option<Arc<CorpseBonusLoot>>,
@@ -395,6 +398,7 @@ impl PendingKillSettlement {
             world_change: None,
             world_encounter: None,
             prey_checkpoint: None,
+            late_prey: None,
             forge: None,
             corpse_bonus_loot: None,
             echo: None,
@@ -583,6 +587,8 @@ struct KillQueueState {
     proficiency_deaths: Vec<FrozenProficiencyDeath>,
     /// One frozen contribution per retained exact corpse projection; pruned on each death.
     prey_loot: Vec<(ExactActorRef, u8)>,
+    /// Since when the kills of a session wait for its Prey.
+    prey_waits: Vec<(GameSessionId, std::time::Instant)>,
     /// At most one clock per bounded native corpse projection, including settled
     /// deaths whose original command may still replay. Pruned on every capture.
     death_clocks: Vec<(ExactActorRef, CapturedActivityDeath)>,
@@ -2780,6 +2786,9 @@ fn record_quest_encounter_kill(
             observed_at.map_or(now_ms.saturating_mul(1000), |at| at.get()),
         )
     });
+    let prey_is_late = sink
+        .prey
+        .is_some_and(|states| states.prey_is_late(principal.session));
     let portal_draw =
         || super::echo_warden::draw(runtime, facts.occurrence, "ECHO_WARDEN_PORTAL", 1, 200_000);
     #[cfg(any(test, feature = "qualification-clock"))]
@@ -2849,6 +2858,7 @@ fn record_quest_encounter_kill(
                 // Prey kill counter. Its actual settled loot value remains zero.
                 if echo.is_some()
                     || prey_checkpoint.is_some()
+                    || prey_is_late
                     || spider_death.is_some()
                     || world_change.is_some()
                     || ground.boss_spawn.is_some()
@@ -2885,6 +2895,7 @@ fn record_quest_encounter_kill(
                             world_change,
                             world_encounter,
                             prey_checkpoint,
+                            late_prey: prey_is_late.then(late_prey::LatePrey::default),
                             forge: None,
                             corpse_bonus_loot: None,
                             echo,
@@ -3001,6 +3012,7 @@ fn record_quest_encounter_kill(
             entry.seasonal_boss = seasonal_boss;
             refuse(reason.as_str(), &creature);
             entry.prey_checkpoint = prey_checkpoint;
+            entry.late_prey = prey_is_late.then(late_prey::LatePrey::default);
             accept_encounter_kill(runtime, sink.queue, sink.prey, entry, lethal_unix_micros);
             return;
         }
@@ -3158,25 +3170,14 @@ fn record_quest_encounter_kill(
         .row(&creature)
         .ok()
         .filter(|base| base.loot_table.entries.len() <= 7);
-    if percent > 0
-        && let Some(base) = base
+    let late_prey = prey_is_late.then(|| late_prey::LatePrey::new(&creature, base.as_deref()));
+    if let Some(base) = base
+        && late_prey::loot_draw(facts.occurrence) < percent
     {
-        use sha2::Digest as _;
-        let roll = sha2::Sha256::digest(
-            [
-                b"oteryn.prey.loot.v1".as_slice(),
-                facts.occurrence.as_slice(),
-            ]
-            .concat(),
+        loot_reasons.prey = true;
+        Arc::make_mut(&mut row).loot_table.entries.extend(
+            orc_sam_backpack::ordinary_entries(&creature, &base.loot_table.entries).cloned(),
         );
-        let value = u64::from_be_bytes(roll[..8].try_into().unwrap_or([0; 8]));
-        let draw = ((u128::from(value) * 100) >> 64) as u8;
-        if draw < percent {
-            loot_reasons.prey = true;
-            Arc::make_mut(&mut row).loot_table.entries.extend(
-                orc_sam_backpack::ordinary_entries(&creature, &base.loot_table.entries).cloned(),
-            );
-        }
     }
     let activity_at_death = match super::party_xp::capture_activity_at_death(
         runtime,
@@ -3354,6 +3355,7 @@ fn record_quest_encounter_kill(
         boss_achievements,
         death_outfit: None,
         prey_checkpoint,
+        late_prey,
         facts,
         creature,
         row: Some(row),
@@ -4059,6 +4061,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
+    /// Drain once what the kill queue still holds, for whichever session it is.
+    pub(super) async fn drain_held_rewards(&self) {
+        let held = {
+            let attack = self.states.attack.lock().await;
+            attack.kills().pending_principals()
+        };
+        if let Some(session) = held.and_then(|held| held.into_iter().next()) {
+            let _ = self.drain_kill_rewards(session).await;
+        }
+    }
+
     /// The kill queue's turn in one combat refresh. Every step of a settlement takes the holder
     /// with a single attempt, which has no place in the holder order, so on a busy Channel a
     /// kill could be refused at some step in every refresh. A drain that a busy holder refused
@@ -4282,6 +4295,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(_) => continue,
                 Err(()) => return Ok(self.kill_reward_deferred("core_head", None)),
             };
+            if !self.late_prey_is_settled(core_head.1).await {
+                return Ok(self.kill_reward_deferred("prey_load", Some(core_head.0)));
+            }
             // The actual queued lethal owner clock bounds retained callbacks;
             // an unavailable clock never authorizes skipping a Primal prefix.
             if self.rooms().gate_monster_ai().is_some_and(|room| {
@@ -4302,6 +4318,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     return Ok(self.kill_reward_deferred("primal_callbacks", Some(core_head.0)));
                 }
+            }
+            // A reward is paid and shown only after the cooldowns of its death are written.
+            if let Err(error) = Box::pin(self.settle_death_charges(core_head.0)).await {
+                if let Some(busy) = error.holder_busy() {
+                    return Err(busy);
+                }
+                return Ok(self.kill_reward_deferred("boss_cooldown", Some(core_head.0)));
             }
             let taken = {
                 let attack = self.states.attack.lock().await;

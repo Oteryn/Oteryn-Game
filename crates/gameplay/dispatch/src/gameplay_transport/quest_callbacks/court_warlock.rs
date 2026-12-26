@@ -5,7 +5,7 @@ use crate::durability::{
     DurabilityError,
     boss_encounter::{SourceBossAdmission, SourceBossLever, SourceBossReservation, SourceRoom},
 };
-use crate::gameplay_transport::encounter_phases::{DoorCall, Registry};
+use crate::gameplay_transport::encounter_phases::{DoorCall, KillCharge, Registry};
 use oteryn_gameplay_entities::ScopeRuntimeAssignmentBinding;
 use oteryn_gameplay_quests::quest::world_callbacks::{
     Encounter, EncounterPhase,
@@ -1116,38 +1116,62 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let mut settled = true;
         for charge in charges {
-            let written = match self.debt_fence(session).await {
-                Ok(Some(fence)) => {
-                    let admission = SourceBossReservation {
-                        id: super::super::npc_trade_command::derived(
-                            format!("boss-room-kill:{}", charge.boss).as_bytes(),
-                            session,
-                            charge.death,
-                        ),
-                        lever: SourceBossLever::Room(SourceRoom {
-                            boss: charge.boss,
-                            creature: charge.creature,
-                            cooldown_s: charge.cooldown_s,
-                            replaces: charge.replaces,
-                            at_kill: true,
-                            max_party: 1,
-                            gate: None,
-                        }),
-                        party: vec![fence],
-                    };
-                    super::super::AdmissionRetryBudget::for_command(self.root)
-                        .retry_durability("boss_kill_cooldown", || {
-                            self.source_boss_admission(&admission, SourceBossAdmission::Commit)
-                        })
-                        .await
-                }
-                // The session no longer owns its character; nothing can be charged to it.
-                Ok(None) => Ok(false),
-                Err(_) => {
-                    settled = false;
-                    continue;
-                }
+            settled &= self.settle_kill_charge(&charge).await.is_ok();
+        }
+        settled
+    }
+
+    /// Write the open cooldowns of one death before its rewards are paid or shown: a player who
+    /// has the reward has the cooldown too. A session that no longer owns its character owes
+    /// nothing any more, so no debtor holds the rewards for ever.
+    pub(in crate::gameplay_transport) async fn settle_death_charges(
+        &self,
+        target: ExactActorRef,
+    ) -> Result<(), DurabilityError> {
+        let charges = {
+            let states = self.states.spell_states.lock().await;
+            states
+                .encounter_phases
+                .kill_charges_of_death(target.actor_local_generation())
+        };
+        let mut settled = Ok(());
+        for charge in charges {
+            settled = settled.and(self.settle_kill_charge(&charge).await);
+        }
+        settled
+    }
+
+    /// Write one cooldown that is owed. An error leaves it owed. The fence and the write have
+    /// their own turns: the scheduled turn of a caller ends after a fixed time, so on a slow
+    /// store the write after the fence would be refused in every pass again.
+    async fn settle_kill_charge(&self, charge: &KillCharge) -> Result<(), DurabilityError> {
+        let session = charge.session;
+        // Without a fence the session no longer owns its character; nothing can be charged.
+        if let Some(fence) = self.debt_fence(session).await? {
+            let admission = SourceBossReservation {
+                id: super::super::npc_trade_command::derived(
+                    format!("boss-room-kill:{}", charge.boss).as_bytes(),
+                    session,
+                    charge.death,
+                ),
+                lever: SourceBossLever::Room(SourceRoom {
+                    boss: charge.boss,
+                    creature: charge.creature,
+                    cooldown_s: charge.cooldown_s,
+                    replaces: charge.replaces,
+                    at_kill: true,
+                    max_party: 1,
+                    gate: None,
+                }),
+                party: vec![fence],
             };
+            let written = super::super::AdmissionRetryBudget::for_command(self.root)
+                .retry_durability("boss_kill_cooldown", || {
+                    self.root.with_own_background_operation(
+                        self.source_boss_admission(&admission, SourceBossAdmission::Commit),
+                    )
+                })
+                .await;
             match written {
                 // `false` is an already written receipt of this same death.
                 Ok(_) => {}
@@ -1156,15 +1180,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         "source_boss_admission_deferred reason=kill_cooldown_invalid",
                     );
                 }
-                Err(_) => {
-                    settled = false;
-                    continue;
-                }
+                Err(error) => return Err(error),
             }
-            let states = self.states.spell_states.lock().await;
-            states.encounter_phases.settle_kill_charge(&charge);
         }
-        settled
+        let states = self.states.spell_states.lock().await;
+        states.encounter_phases.settle_kill_charge(charge);
+        Ok(())
     }
 
     /// Write what players without a turn owe: one whose connection is lost still pays for a
@@ -1191,7 +1212,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<Option<CurrentCharacterItemFence>, DurabilityError> {
         let read = super::super::AdmissionRetryBudget::for_command(self.root)
             .retry_preflight("boss_debt_fence", || {
-                self.current_quest_fence_durable(session)
+                self.root
+                    .with_own_background_operation(self.current_quest_fence_durable(session))
             })
             .await;
         match read {
@@ -1217,6 +1239,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     async fn settle_doors(&self, session: GameSessionId, ending: bool) -> bool {
+        // A Channel that stops lets nobody in any more.
+        let ending = ending || self.states.input_gate.stands_still();
         loop {
             let leased = {
                 let states = self.states.spell_states.lock().await;
@@ -1275,14 +1299,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let budget = super::super::AdmissionRetryBudget::for_command(self.root);
         let mut admitted = budget
             .retry_durability("boss_door_entry", || {
-                self.source_boss_admission(&admission, SourceBossAdmission::Commit)
+                self.root.with_own_background_operation(
+                    self.source_boss_admission(&admission, SourceBossAdmission::Commit),
+                )
             })
             .await;
         if matches!(admitted, Ok(false)) {
             // A repeated call may have paid already, with its answer lost.
             admitted = budget
                 .retry_durability("boss_door_receipt", || {
-                    self.source_boss_admission(&admission, SourceBossAdmission::Reconcile)
+                    self.root.with_own_background_operation(
+                        self.source_boss_admission(&admission, SourceBossAdmission::Reconcile),
+                    )
                 })
                 .await;
         }
@@ -1295,7 +1323,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(false) => {
                 let left = self
                     .root
-                    .read_boss_cooldown_left(self.character, self.holder, fence, call.boss)
+                    .with_own_background_operation(self.root.read_boss_cooldown_left(
+                        self.character,
+                        self.holder,
+                        fence,
+                        call.boss,
+                    ))
                     .await;
                 let Ok(left) = left else {
                     return false;
@@ -1327,11 +1360,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let refunded = super::super::AdmissionRetryBudget::for_command(self.root)
             .retry_durability("boss_door_refund", || {
-                self.root.refund_source_boss_admission(
-                    self.character,
-                    self.holder,
-                    admission.clone(),
-                )
+                self.root
+                    .with_own_background_operation(self.root.refund_source_boss_admission(
+                        self.character,
+                        self.holder,
+                        admission.clone(),
+                    ))
             })
             .await;
         match refunded {

@@ -503,23 +503,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(mut admitted) = next else {
             return;
         };
+        let session = admitted.game_session_id;
         self.root
             .with_background_operation(async {
+                // The stored slots come from a read connection, so a fight never waits for the
+                // write connection to get its bonus.
+                if self.states.spell_states.lock().await.prey_is_late(session) {
+                    let budget = super::AdmissionRetryBudget::for_optional_read(self.root);
+                    let read = self.observed_quest_fence(session);
+                    if let Ok(Ok(Some(fence))) =
+                        super::within_operation(budget.deadline, read).await
+                    {
+                        admitted.item_fence = Some(fence.item_fence());
+                        self.show_stored_prey(admitted).await;
+                    }
+                }
                 let budget = super::AdmissionRetryBudget::for_optional_read(self.root);
-                let Ok(Some(fence)) = super::character_gameplay_fence::current_once(
-                    self,
-                    admitted.game_session_id,
-                    true,
-                )
-                .await
+                let Ok(Some(fence)) =
+                    super::character_gameplay_fence::current_once(self, session, true).await
                 else {
                     return;
                 };
                 admitted.item_fence = Some(fence.item_fence());
                 // A failure keeps the entry deferred for a later tick.
-                if self.load_deferred_prey(admitted, &budget).await.is_err() {
-                    self.show_stored_prey(admitted).await;
-                }
+                let _ = self.load_deferred_prey(admitted, &budget).await;
             })
             .await;
     }

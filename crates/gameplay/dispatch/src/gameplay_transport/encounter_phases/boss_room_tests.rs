@@ -371,6 +371,10 @@ fn a_kill_charge_names_the_damagers_of_the_last_boss_only() -> Result<(), Carrie
         "a settlement that is cancelled leaves the charge"
     );
     assert_eq!(registry.kill_debtors(16), [session]);
+    assert_eq!(registry.open_debts(), 1);
+    let death = boss.actor_local_generation();
+    assert_eq!(registry.kill_charges_of_death(death), owed);
+    assert!(registry.kill_charges_of_death(death + 1).is_empty());
     registry.settle_kill_charge(&owed[0]);
     assert!(registry.kill_charges_of(session).is_empty(), "exactly once");
     assert!(registry.kill_debtors(16).is_empty());

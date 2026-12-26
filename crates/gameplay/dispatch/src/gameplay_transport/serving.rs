@@ -547,17 +547,19 @@ pub async fn serve_gameplay(
     let mut flush = pin!(async {
         match owners.last_position_flush {
             Some(flush) => {
-                // Unsaved items go first: no command adds one any more, and the sessions are still
-                // fenced in.
-                flush.requested().await;
-                authority.states.input_gate.quiesce().await;
-                list_stop.cancel();
-                list_saved.cancelled().await;
-                flush.serve(&authority).await;
+                authority
+                    .flush_at_stop(flush, &list_stop, &list_saved)
+                    .await;
             }
             None => std::future::pending().await,
         }
     });
+    // A stop without the node's flush settles the debts too, once nobody hits any more.
+    let mut debts = Box::pin(async {
+        authority.states.input_gate.quiesce().await;
+        authority.settle_debts_at_stop().await;
+    });
+    let mut debts_done = false;
     // CHAT-2B: the relay listener; it parks once shutdown is requested.
     let mut relay = pin!(async {
         match authority.states.chat.relay() {
@@ -642,10 +644,16 @@ pub async fn serve_gameplay(
             activities_done = true;
         }
         if serving_done && cycles_done && activities_done {
-            // Nothing adds to the list any more.
-            list_stop.cancel();
-            if saver_done {
-                return Poll::Ready(());
+            // A debt may still go into the list, so the list ends after the last one.
+            if !debts_done && debts.as_mut().poll(context).is_ready() {
+                debts_done = true;
+            }
+            if debts_done {
+                // Nothing adds to the list any more.
+                list_stop.cancel();
+                if saver_done {
+                    return Poll::Ready(());
+                }
             }
         }
         Poll::Pending
@@ -657,6 +665,7 @@ pub async fn serve_gameplay(
     // its local child owners can be polled while the terminal SQL awaits.
     drop(respawns);
     drop(deaths);
+    drop(debts);
     if !saver_done {
         // Another part of the owner failed. What the players were shown is saved all the same, if
         // this owner still has the right to it. Nobody may hold a lock or a lane meanwhile.

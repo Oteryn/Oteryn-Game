@@ -141,8 +141,9 @@ enum Event {
     Presence(usize),
     /// The time of this mark ran out.
     Faded(String),
-    /// The last object of this rule was used, or an item on its creature.
-    Used(usize, MovementLocalPosition),
+    /// The last object of this rule was used, or an item on its creature. `true`: an item
+    /// was taken for it, so nothing may drop it.
+    Used(usize, MovementLocalPosition, bool),
     Health {
         creature: &'static str,
         at: MovementLocalPosition,
@@ -175,6 +176,8 @@ struct Due {
     done: usize,
     /// How often the next action failed.
     tries: u8,
+    /// An item was taken for this run, which did not end yet.
+    paid: bool,
 }
 
 /// What still waits for a free tile.
@@ -380,11 +383,12 @@ impl RoomFight {
         if done && !self.won {
             self.won = true;
             self.won_at = Some(at);
-            // Nothing planned before the victory still happens; the last death may
-            // start its own rules.
-            self.due.clear();
+            // Nothing planned before the victory still happens, except what an item paid for;
+            // the last death may start its own rules.
+            self.due.retain(|due| due.paid);
             self.late.clear();
-            self.events.clear();
+            self.events
+                .retain(|event| matches!(event, Event::Used(_, _, true)));
             let leave_by = now_us.saturating_add(u64::from(self.room.after_kill_ms) * 1_000);
             if !self.room.open {
                 self.deadline = leave_by;
@@ -476,7 +480,7 @@ impl RoomFight {
             if state.used.len() == positions.len() {
                 state.fired = true;
                 self.events
-                    .push(Event::Used(index, super::opposed_forces::local(at)));
+                    .push(Event::Used(index, super::opposed_forces::local(at), false));
             }
         }
         answered
@@ -593,7 +597,8 @@ impl RoomFight {
         if let Some(words) = wanted.misfit {
             return Some(ItemAnswer::Refused(words.map(interned)));
         }
-        if self.won || self.claims.len() >= MAX_DUE {
+        // After its time a fight only waits for the uses that it already accepted.
+        if self.won || now >= self.deadline || self.claims.len() >= MAX_DUE {
             return Some(ItemAnswer::Refused(None));
         }
         let kept = match wanted.keep {
@@ -608,7 +613,7 @@ impl RoomFight {
             if self.events.len() >= MAX_DUE || (depends && !self.claims.is_empty()) {
                 return Some(ItemAnswer::Refused(None));
             }
-            self.events.push(Event::Used(rule, at));
+            self.events.push(Event::Used(rule, at, false));
             return Some(ItemAnswer::Kept);
         }
         self.claims.push(Claim {
@@ -632,7 +637,7 @@ impl RoomFight {
             BossCondition::Counter { counter, min, max } => {
                 let claimed = self.claims.iter().map(|claim| (claim.rule, 0));
                 let used = self.events.iter().filter_map(|event| match event {
-                    Event::Used(rule, _) => Some((*rule, 0)),
+                    Event::Used(rule, ..) => Some((*rule, 0)),
                     _ => None,
                 });
                 let due = self.due.iter().map(|due| (due.rule, due.done));
@@ -682,7 +687,8 @@ impl RoomFight {
         }
     }
 
-    /// The item of this claim was taken, or was not. `true` if the fight still knew it.
+    /// The item of this claim was taken, or was not. `true` if the fight still knew it. A
+    /// taken item has its effect also when the fight was won meanwhile.
     pub(super) fn settle_item(&mut self, command: CommandRef, taken: bool) -> bool {
         let Some(index) = self
             .claims
@@ -692,8 +698,8 @@ impl RoomFight {
             return false;
         };
         let claim = self.claims.remove(index);
-        if taken && !self.won {
-            self.events.push(Event::Used(claim.rule, claim.at));
+        if taken {
+            self.events.push(Event::Used(claim.rule, claim.at, true));
         }
         true
     }
@@ -732,19 +738,39 @@ impl RoomFight {
                 .events
                 .iter()
                 .any(|event| matches!(event, Event::Death(..)));
-        if (now_us >= self.deadline && !last_death) || deserted {
+        let over = (now_us >= self.deadline && !last_death) || deserted;
+        if over && !self.owes_an_effect() {
             return self.close(runtime, stage, &players, feedback);
         }
         self.leave_due(runtime, now_us);
         self.open_portal(runtime, stage, &players)?;
         self.expire(now_us);
-        self.ask_at_doors(runtime, stage, (&players, now_us), feedback)?;
+        if !over {
+            self.ask_at_doors(runtime, stage, (&players, now_us), feedback)?;
+        }
         self.fade_marks(now_us);
         self.schedule(stage, now_us);
+        if over {
+            // Only the paid effects keep this fight open, so they do not wait for their time.
+            for due in self.due.iter_mut().filter(|due| due.paid && due.tries == 0) {
+                due.at_us = due.at_us.min(now_us);
+            }
+        }
         self.bring_late(runtime, stage, &players, now_us, feedback);
         self.run_due(runtime, stage, &players, now_us, feedback);
         self.watch_presence();
         Ok(true)
+    }
+
+    /// Whether an item use is still open here: its answer is missing, or its effect did not
+    /// run yet. Such a fight does not close, so a taken item always has its effect.
+    fn owes_an_effect(&self) -> bool {
+        !self.claims.is_empty()
+            || self.due.iter().any(|due| due.paid)
+            || self
+                .events
+                .iter()
+                .any(|event| matches!(event, Event::Used(_, _, true)))
     }
 
     /// Whether something still happens by itself.
@@ -905,21 +931,31 @@ impl RoomFight {
     }
 
     /// Whether the player of this call still stands before the door, so a cooldown may be
-    /// charged. A call of a player who left ends here; the next step asks again.
+    /// charged. The door must still be open to him, as it was when he stepped on it. A call
+    /// that ends here is asked again by the next step.
     fn waits_at_door(
         &mut self,
         runtime: &ChannelRuntimeV1,
         stage: &Stage<'_>,
         (call, now_us): (&DoorCall, u64),
     ) -> Result<bool, CarrierError> {
-        let door = self.room.doors.get(call.door);
-        let waits = match door.map(|door| super::opposed_forces::local(door.at)) {
-            Some(at) if now_us < self.deadline => stage.players(runtime)?.iter().any(|player| {
+        let open = self.room.doors.get(call.door).and_then(|door| {
+            let at = super::opposed_forces::local(door.at);
+            let open = now_us < self.deadline
+                && holds_item(stage, &self.placed, at, door.item)
+                && !door
+                    .refusals
+                    .iter()
+                    .any(|refusal| self.holds(runtime, stage, (Some(at), now_us), &refusal.when));
+            open.then_some(at)
+        });
+        let waits = match open {
+            Some(at) => stage.players(runtime)?.iter().any(|player| {
                 player.0 == call.actor
                     && player.2 == Some(call.session)
                     && player.1.position() == at
             }),
-            _ => false,
+            None => false,
         };
         if !waits {
             self.asked.retain(|asked| asked.0 != call.session);
@@ -1243,8 +1279,8 @@ impl RoomFight {
                     ) if creature == seen && holds_item(stage, &self.placed, *at, *item) => {
                         Some(*at)
                     }
-                    (BossWhen::Used { .. }, Event::Used(of, at)) if *of == index => Some(*at),
-                    (BossWhen::UsedOn { .. } | BossWhen::UsedAt { .. }, Event::Used(of, at))
+                    (BossWhen::Used { .. }, Event::Used(of, at, _)) if *of == index => Some(*at),
+                    (BossWhen::UsedOn { .. } | BossWhen::UsedAt { .. }, Event::Used(of, at, _))
                         if self
                             .rules
                             .get(*of)
@@ -1323,11 +1359,15 @@ impl RoomFight {
                     _ => continue,
                 };
                 let endless = rule.every_ms.is_some() && rule.times == 0;
+                let mut paid = matches!(event, Event::Used(_, _, true));
                 if endless {
                     // The trigger starts the clock of a rule without an end over again.
-                    self.due.retain(|due| due.rule != index);
+                    self.due.retain(|due| {
+                        paid |= due.rule == index && due.paid;
+                        due.rule != index
+                    });
                 }
-                if self.due.len() >= MAX_DUE {
+                if self.due.len() >= MAX_DUE && !paid {
                     continue;
                 }
                 self.sequence = self.sequence.wrapping_add(1);
@@ -1339,6 +1379,7 @@ impl RoomFight {
                     place,
                     done: 0,
                     tries: 0,
+                    paid,
                 });
             }
         }
@@ -1406,7 +1447,7 @@ impl RoomFight {
                     continue;
                 }
             }
-            (due.done, due.tries) = (0, 0);
+            (due.done, due.tries, due.paid) = (0, 0, false);
             if let Some(every) = rule.every_ms
                 && due.left != Some(0)
                 && !self.won
@@ -2741,6 +2782,50 @@ impl Registry {
                 charges.remove(&charge.session);
             }
         }
+    }
+
+    /// The open cooldowns of the boss with this generation; the rewards of its death wait
+    /// for them.
+    pub(in crate::gameplay_transport) fn kill_charges_of_death(
+        &self,
+        death: u64,
+    ) -> Vec<KillCharge> {
+        self.kill_charges.lock().map_or_else(
+            |_| Vec::new(),
+            |charges| {
+                charges
+                    .values()
+                    .flatten()
+                    .filter(|charge| charge.death == death)
+                    .cloned()
+                    .collect()
+            },
+        )
+    }
+
+    /// Sessions with an open call at a door.
+    pub(in crate::gameplay_transport) fn door_callers(&self) -> Vec<GameSessionId> {
+        self.door_calls
+            .lock()
+            .map(|calls| calls.keys().copied().collect())
+            .unwrap_or_default()
+    }
+
+    /// Taken items without an effect, unwritten cooldowns, and door entries that may be paid
+    /// but are not answered.
+    pub(in crate::gameplay_transport) fn open_debts(&self) -> usize {
+        let charges = self
+            .kill_charges
+            .lock()
+            .map_or(0, |charges| charges.values().map(Vec::len).sum());
+        let entries = self.door_calls.lock().map_or(0, |calls| {
+            calls
+                .values()
+                .flatten()
+                .filter(|open| open.call.tried)
+                .count()
+        });
+        self.paid_uses.len() + charges + entries
     }
 
     /// Sessions that owe the cooldown of a kill, at most `limit`.

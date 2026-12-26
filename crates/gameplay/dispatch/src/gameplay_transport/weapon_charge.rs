@@ -40,6 +40,9 @@ use std::time::{Duration, Instant};
 /// The least time between two writes of a player's count without a list, as the list is saved.
 const UNLISTED_EVERY: Duration = Duration::from_secs(5);
 
+/// How often a command without a list writes the count again because a swing came after the write.
+const WRITES_BEFORE_COMMAND: usize = 3;
+
 /// The spells of Crystal with `COMBAT_PARAM_USECHARGES` (`data/scripts/spells/attack/`). The one
 /// of Inflict Wound is misspelled there and does nothing.
 const SPELLS_THAT_USE_A_CHARGE: [&str; 8] = [
@@ -176,7 +179,8 @@ impl Lane {
     }
 
     /// Take what the row holds, when nothing was recorded since `marks`. True: the weapon is
-    /// empty and its count is saved.
+    /// empty and its count is saved. Uses that came before the read may be more than the weapon
+    /// had, and what it did not have is not owed.
     fn learn(&mut self, marks: u64, stored: u32) -> bool {
         if self.marks != marks || self.writing.is_some() {
             return false;
@@ -184,6 +188,10 @@ impl Lane {
         // The entry left the last charge of an empty weapon in the row.
         let empty = self.left == Some(0) && stored <= 1 && self.spent == 0;
         if !empty {
+            self.spent = self.spent.min(stored.saturating_sub(self.kept()));
+            if self.spent == 0 {
+                self.owed = None;
+            }
             self.left = Some(stored.saturating_sub(self.spent).max(self.kept()));
         }
         empty
@@ -240,21 +248,53 @@ enum Due {
 
 type Lanes = HashMap<[u8; 16], Lane>;
 
-/// A leaf lock, never held across an await. Only the list of the Channel is locked under it.
+/// Leaf locks, never held across an await. Under `lanes` only `commands` and the list of the
+/// Channel are locked.
 #[derive(Default)]
-pub(super) struct WeaponCharges(Mutex<HashMap<GameSessionId, Lanes>>);
+pub(super) struct WeaponCharges {
+    lanes: Mutex<HashMap<GameSessionId, Lanes>>,
+    /// Sessions whose command may move their weapon, where no list knows of the command.
+    commands: Mutex<HashSet<GameSessionId>>,
+}
 
 impl WeaponCharges {
     fn lock(&self) -> MutexGuard<'_, HashMap<GameSessionId, Lanes>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.lanes.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn commands(&self) -> MutexGuard<'_, HashSet<GameSessionId>> {
+        self.commands.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Let a command begin that may move the weapon, when nothing is owed. Its swings wait until
+    /// [`Self::end_command`]. False: a swing came after the last write, and no command began.
+    fn begin_command_if_paid(&self, session: GameSessionId) -> bool {
+        let sessions = self.lock();
+        let paid = sessions
+            .get(&session)
+            .is_none_or(|lanes| lanes.values().all(|lane| lane.spent == 0));
+        if paid {
+            self.commands().insert(session);
+        }
+        paid
+    }
+
+    pub(super) fn end_command(&self, session: GameSessionId) {
+        self.commands().remove(&session);
+    }
+
+    fn in_command(&self, session: GameSessionId) -> bool {
+        self.commands().contains(&session)
     }
 
     pub(super) fn retain(&self, present: &HashSet<GameSessionId>) {
         self.lock().retain(|session, _| present.contains(session));
+        self.commands().retain(|session| present.contains(session));
     }
 
     /// The player goes on in another session, maybe of another scope.
     pub(super) fn follow(&self, old: GameSessionId, destination: &Self, new: GameSessionId) {
+        self.end_command(old);
         let lanes = self.lock().remove(&old);
         if let Some(lanes) = lanes {
             destination.lock().insert(new, lanes);
@@ -345,11 +385,30 @@ impl WeaponCharges {
             .collect()
     }
 
+    /// Whether a weapon that turns into another one was used before its row was read, so nobody
+    /// knows whether it is empty.
+    fn may_be_empty(&self, session: GameSessionId) -> bool {
+        self.lock().get(&session).is_some_and(|lanes| {
+            lanes
+                .values()
+                .any(|lane| lane.kept() == 0 && lane.left.is_none() && lane.spent > 0)
+        })
+    }
+
     /// Whether the clock still has to end a weapon of this session.
-    fn has_empty(&self, session: GameSessionId) -> bool {
+    pub(super) fn has_empty(&self, session: GameSessionId) -> bool {
         self.lock()
             .get(&session)
             .is_some_and(|lanes| lanes.values().any(Lane::is_empty))
+    }
+
+    /// Every session that owes something.
+    fn debtors(&self) -> Vec<GameSessionId> {
+        let sessions = self.lock();
+        let owing = sessions
+            .iter()
+            .filter(|(_, lanes)| lanes.values().any(|lane| lane.spent > 0));
+        owing.map(|(session, _)| *session).collect()
     }
 
     fn owes(&self, session: GameSessionId) -> bool {
@@ -426,6 +485,13 @@ impl WeaponCharges {
         }
     }
 
+    /// Whether the row of this weapon was read.
+    #[cfg(test)]
+    pub(super) fn is_known(&self, session: GameSessionId, item: [u8; 16]) -> bool {
+        self.with(session, item, |lane| lane.left.is_some())
+            .unwrap_or(false)
+    }
+
     #[cfg(test)]
     pub(super) fn unsaved(&self, session: GameSessionId, item: [u8; 16]) -> u32 {
         self.with(session, item, |lane| lane.spent).unwrap_or(0)
@@ -486,25 +552,72 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// hand, and what is used after the count was saved would find no weapon to pay. The caller
     /// holds the runtime from here to [`Self::spend_weapon_charge`], and a command begins under it.
     pub(super) fn charged_weapon_may_move(&self, session: GameSessionId) -> bool {
-        self.states
-            .journal
-            .get()
-            .is_some_and(|journal| journal.in_command(session))
+        let listed = self.states.journal.get();
+        (listed.is_some_and(|journal| journal.in_command(session))
+            || self.states.timed_items.weapon_charges.in_command(session))
             && self.wears_charged_weapon(session)
+    }
+
+    /// Without a list, before a command that may move the weapon: write all that its swings used,
+    /// and only when nothing is owed let the command begin. The write cannot run under the runtime,
+    /// so a swing after it is written again. False: something is owed, and no command began.
+    pub(super) async fn write_charges_before_command(
+        &self,
+        fence: &CurrentCharacterItemFence,
+    ) -> bool {
+        let session = fence.game_session_id;
+        let charges = &self.states.timed_items.weapon_charges;
+        for _ in 0..WRITES_BEFORE_COMMAND {
+            if !self.write_unlisted_charges(fence, true).await {
+                return false;
+            }
+            // A swing that already looked at the gate ends before the count is looked at.
+            let _no_swing = if self.wears_charged_weapon(session) {
+                Some(self.runtime.lock().await)
+            } else {
+                None
+            };
+            if charges.begin_command_if_paid(session) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Before the Channel stops: every session that owes charges pays them, with a list and
+    /// without one, also a session that the clock of the worn items does not know. What the list
+    /// does not take is written here. The caller holds no guard of the runtime, and the list still
+    /// runs. Returns how many sessions still owe something, for the caller to try again.
+    pub(super) async fn settle_all_charges(&self) -> usize {
+        let mut owing = 0;
+        for session in self.states.timed_items.weapon_charges.debtors() {
+            if !self.settle_charges_before_death(session).await {
+                owing += 1;
+            }
+        }
+        owing
+    }
+
+    /// Before the end of a session writes its count: learn whether its weapon is empty, as a
+    /// command does, so the last clock of the session can end it. A read that fails costs only
+    /// that, because the count is written in any case.
+    pub(super) async fn learn_before_the_end(&self, fence: &CurrentCharacterItemFence) {
+        let charges = &self.states.timed_items.weapon_charges;
+        if charges.may_be_empty(fence.game_session_id) {
+            let _ = self.read_used_weapons(fence).await;
+        }
     }
 
     /// Without a list, write what the weapons of a session lost: with `force` all of it, else only
     /// what was owed long enough. False: something is still owed after `force`, and what would take
-    /// the weapon away or end the session has to wait. With a list, and outside a Channel, there is
-    /// nothing to do here. The caller holds no guard of the runtime.
+    /// the weapon away or end the session has to wait. With a list there is nothing to do here. A
+    /// House or an Instance has no list. The caller holds no guard of the runtime.
     pub(super) async fn write_unlisted_charges(
         &self,
         fence: &CurrentCharacterItemFence,
         force: bool,
     ) -> bool {
-        if !matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. })
-            || self.journal_of(fence).is_some()
-        {
+        if self.journal_of(fence).is_some() {
             return true;
         }
         self.write_owed_charges(fence, force).await
@@ -548,7 +661,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// Before a death takes items: the store draws them out of what it knows, and a weapon that is
-    /// lost pays no more. False: try again.
+    /// lost pays no more. A planned stop pays the same way. False: try again.
     pub(super) async fn settle_charges_before_death(&self, session: GameSessionId) -> bool {
         let charges = &self.states.timed_items.weapon_charges;
         if !charges.owes(session) {
@@ -840,12 +953,86 @@ mod tests {
         assert_eq!((lane.spent, lane.marks), (0, 2));
     }
 
+    fn session() -> GameSessionId {
+        let mut bytes = [7; 16];
+        (bytes[6], bytes[8]) = (0x70, 0x80);
+        GameSessionId::decode(&bytes).unwrap()
+    }
+
+    /// Swings before the read count without a limit, and the row then says how many were real.
+    #[test]
+    fn uses_before_the_read_are_not_more_than_the_weapon_had() {
+        let mut keeps_one = lane(None);
+        let mut ends = lane(Some("oteryn:item.tibia.i3271"));
+        for lane in [&mut keeps_one, &mut ends] {
+            for _ in 0..5 {
+                lane.spend();
+            }
+            assert!(!lane.learn(0, 2));
+            lane.spend();
+        }
+        assert_eq!((keeps_one.spent, keeps_one.left), (1, Some(1)));
+        assert_eq!((ends.spent, ends.left), (2, Some(0)));
+
+        let mut nothing_to_lose = lane(None);
+        nothing_to_lose.spend();
+        assert!(!nothing_to_lose.learn(0, 1));
+        assert!(nothing_to_lose.spent == 0 && nothing_to_lose.owed.is_none());
+    }
+
+    /// Without a list a command begins only when nothing is owed, and then its weapon waits until
+    /// the command ends or the player goes on in another session.
+    #[test]
+    fn an_unlisted_command_begins_when_its_charges_are_paid() {
+        let session = session();
+        let charges = WeaponCharges::default();
+        let mut used = lane(None);
+        used.spend();
+        charges
+            .lock()
+            .insert(session, HashMap::from([([1; 16], used)]));
+        assert_eq!(charges.debtors(), [session]);
+        assert!(!charges.begin_command_if_paid(session));
+        assert!(!charges.in_command(session), "a swing came after the write");
+
+        charges.with(session, [1; 16], |lane| lane.paid(1));
+        assert!(charges.debtors().is_empty());
+        assert!(charges.begin_command_if_paid(session));
+        assert!(charges.in_command(session));
+        charges.end_command(session);
+        assert!(!charges.in_command(session));
+
+        assert!(charges.begin_command_if_paid(session));
+        charges.follow(session, &charges, session);
+        assert!(!charges.in_command(session));
+        assert!(charges.begin_command_if_paid(session));
+        charges.retain(&HashSet::new());
+        assert!(!charges.in_command(session));
+    }
+
+    /// Only a weapon that turns into another one has to be read before its session ends.
+    #[test]
+    fn the_end_of_a_session_reads_a_weapon_that_may_be_empty() {
+        let session = session();
+        let charges = WeaponCharges::default();
+        let of = |turns_into| {
+            let mut lane = lane(turns_into);
+            lane.spend();
+            HashMap::from([([1; 16], lane)])
+        };
+        charges.lock().insert(session, of(None));
+        assert!(!charges.may_be_empty(session));
+        let ends = of(Some("oteryn:item.tibia.i3271"));
+        charges.lock().insert(session, ends);
+        assert!(charges.may_be_empty(session));
+        charges.with(session, [1; 16], |lane| lane.learn(0, 1));
+        assert!(!charges.may_be_empty(session) && charges.has_empty(session));
+    }
+
     /// An empty weapon that left the hand is still ended, and one with charges is forgotten.
     #[test]
     fn an_empty_weapon_is_ended_out_of_the_hand_too() {
-        let mut bytes = [7; 16];
-        (bytes[6], bytes[8]) = (0x70, 0x80);
-        let session = GameSessionId::decode(&bytes).unwrap();
+        let session = session();
         let charges = WeaponCharges::default();
         let mut empty = lane(Some("oteryn:item.tibia.i3271"));
         empty.left = Some(0);

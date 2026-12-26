@@ -531,9 +531,12 @@ const HOLDER_WAIT_REPORT: Duration = Duration::from_millis(500);
 /// A waiter refused longer ago than this gave up; its next checkout starts a new wait.
 const HOLDER_WAIT_STALE: Duration = ROOT_RECOVERY_WINDOW;
 
-/// One call site's refused checkouts since its last successful one (LOGDBG-C).
+/// One call site's refused checkouts since its last successful one (LOGDBG-C). Background and
+/// foreground passes of one site wait apart: a background pass never waits for its turn, so its
+/// checkout neither ends nor judges the wait of a player.
 struct PendingWait {
     waiter: Site,
+    background: bool,
     first: Instant,
     last: Instant,
     attempts: u64,
@@ -542,21 +545,27 @@ struct PendingWait {
 
 static HOLDER_WAITS: StdMutex<Vec<PendingWait>> = StdMutex::new(Vec::new());
 
+/// The wait of the background or of the foreground passes at `waiter`.
+fn wait_of(waits: &[PendingWait], waiter: Site, background: bool) -> Option<usize> {
+    waits
+        .iter()
+        .position(|wait| std::ptr::eq(wait.waiter, waiter) && wait.background == background)
+}
+
 /// Counts a refused checkout of `waiter` that met `owner`.
 fn note_wait_refused(waits: &mut Vec<PendingWait>, waiter: Site, owner: Blocker, now: Instant) {
-    let index = waits
-        .iter()
-        .position(|wait| std::ptr::eq(wait.waiter, waiter))
-        .unwrap_or_else(|| {
-            waits.push(PendingWait {
-                waiter,
-                first: now,
-                last: now,
-                attempts: 0,
-                owners: Vec::new(),
-            });
-            waits.len() - 1
+    let background = holder_queue::is_background();
+    let index = wait_of(waits, waiter, background).unwrap_or_else(|| {
+        waits.push(PendingWait {
+            waiter,
+            background,
+            first: now,
+            last: now,
+            attempts: 0,
+            owners: Vec::new(),
         });
+        waits.len() - 1
+    });
     if let Some(wait) = waits.get_mut(index) {
         if now.duration_since(wait.last) > HOLDER_WAIT_STALE {
             wait.first = now;
@@ -571,9 +580,7 @@ fn note_wait_refused(waits: &mut Vec<PendingWait>, waiter: Site, owner: Blocker,
 
 /// Ends `waiter`'s wait at its checkout `now`; the wait when it is worth reporting.
 fn finish_wait(waits: &mut Vec<PendingWait>, waiter: Site, now: Instant) -> Option<PendingWait> {
-    let index = waits
-        .iter()
-        .position(|wait| std::ptr::eq(wait.waiter, waiter))?;
+    let index = wait_of(waits, waiter, holder_queue::is_background())?;
     let wait = waits.swap_remove(index);
     (now.duration_since(wait.last) <= HOLDER_WAIT_STALE
         && now.duration_since(wait.first) >= HOLDER_WAIT_REPORT)
@@ -582,8 +589,8 @@ fn finish_wait(waits: &mut Vec<PendingWait>, waiter: Site, now: Instant) -> Opti
 
 /// Whether `wait` is worth a report. A background pass never waits: it leaves a busy holder and
 /// asks again at its next tick, so one refusal followed by a checkout measures that cadence.
-fn worth_reporting(wait: &PendingWait, background: bool) -> bool {
-    !background || wait.attempts > 1
+fn worth_reporting(wait: &PendingWait) -> bool {
+    !wait.background || wait.attempts > 1
 }
 
 fn holder_wait_line(wait: &PendingWait, waited: Duration) -> oteryn_error_codes::Line<'static> {
@@ -672,7 +679,7 @@ fn record_checkout(waiter: Site, now: Instant, trace: Option<[u8; 16]>) {
         .lock()
         .ok()
         .and_then(|mut waits| finish_wait(&mut waits, waiter, now))
-        .filter(|wait| worth_reporting(wait, holder_queue::is_background()))
+        .filter(worth_reporting)
     else {
         return;
     };
@@ -4248,6 +4255,7 @@ fn holder_checkout_drops_diagnostics_before_init_without_spawning_or_blocking() 
             let now = Instant::now();
             let wait = PendingWait {
                 waiter: std::panic::Location::caller(),
+                background: false,
                 first: now,
                 last: now,
                 attempts: 1,

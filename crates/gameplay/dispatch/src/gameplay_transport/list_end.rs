@@ -46,8 +46,9 @@ pub(super) fn lets_in(journal: Option<&ChannelJournal>) -> bool {
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// `None`: not everything is saved within `wait`, or another action has one of the sessions.
     /// Nothing may be ended then, and all of them play on. A session without a list, such as one
-    /// in a House or an Instance, needs nothing. The used charges of its weapons that no list takes
-    /// are written here: a Channel may make no list, and one in a brake or a hold takes no item.
+    /// in a House or an Instance, has nothing to save. The used charges of its weapons that no list
+    /// takes are written here: a Channel may make no list, and one in a brake or a hold takes no
+    /// item. A weapon that they emptied is ended by the last clock of the session.
     pub(super) async fn leave_list(
         &self,
         fences: impl IntoIterator<Item = CurrentCharacterItemFence>,
@@ -56,6 +57,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let deadline = Instant::now() + wait;
         let mut left = Vec::new();
         for fence in fences {
+            let learned = self.learn_before_the_end(&fence);
+            tokio::time::timeout_at(deadline, learned).await.ok()?;
             let Some((journal, session)) = self.journal_of(&fence) else {
                 let written = self.write_unlisted_charges(&fence, true);
                 if !tokio::time::timeout_at(deadline, written).await.ok()? {
@@ -77,10 +80,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Some(Leaving(left))
     }
 
-    /// Unsaved play is too old, so nobody moves, hurts or is hurt. Every loop that does any of it
+    /// Unsaved play is too old, or the Channel settles its debts before it stops, so nobody moves, hurts or is hurt. Every loop that does any of it
     /// asks this first, and every input of a player.
     pub(super) fn stands_still(&self) -> bool {
-        holds(self.states.journal.get().map(|journal| &**journal))
+        self.states.input_gate.stands_still()
+            || holds(self.states.journal.get().map(|journal| &**journal))
     }
 
     /// Whether a new session may enter this Channel. A resumed one always may.

@@ -291,10 +291,10 @@ fn boss_room_cleared_after_window() -> TestResult<()> {
             spectator_session,
             landing,
         )?;
-        visits.expire_returns(&mut f.runtime, 99, |_, _, _| false);
+        visits.expire_returns(&mut f.runtime, 99, |_| false, |_, _, _| false);
         assert_eq!(visits.next_due_us(), Some(100));
         assert!(f.runtime.contains_live_creature(creatures[0]));
-        visits.expire_returns(&mut f.runtime, 100, |_, _, _| false);
+        visits.expire_returns(&mut f.runtime, 100, |_| false, |_, _, _| false);
         assert_eq!(visits.next_due_us(), Some(100));
         assert!(!f.runtime.contains_live_creature(creatures[0]));
         assert_eq!(
@@ -309,7 +309,7 @@ fn boss_room_cleared_after_window() -> TestResult<()> {
             )
             .is_ok_and(|proof| runtime.commit_source_step(proof).is_ok())
         };
-        visits.expire_returns(&mut f.runtime, 101, eject);
+        visits.expire_returns(&mut f.runtime, 101, |_| false, eject);
         assert_eq!(visits.next_due_us(), None);
         assert!(!f.runtime.contains_live_creature(creatures[0]));
         assert_eq!(
@@ -320,6 +320,31 @@ fn boss_room_cleared_after_window() -> TestResult<()> {
             f.runtime.read_actor_position(spectator)?.position(),
             landing
         );
+        Ok(())
+    })
+}
+
+#[test]
+fn a_visit_waits_for_a_cannon_load_without_an_answer() -> TestResult<()> {
+    run_room_test(|| {
+        let mut f = RoomFixture::new()?;
+        let creatures = f.enter(|| true)?;
+        let cannon = creatures[0];
+        let mut visit = f.visit(creatures);
+        visit.visit.mimar = Some(mimar::Attempt::unarmed([cannon; 5]));
+        let mut visits = EncounterVisits::default();
+        visits.returns.enqueue(100, visit);
+        let owed = |open| open == cannon;
+        visits.expire_returns(&mut f.runtime, 100, owed, |_, _, _| true);
+        assert!(
+            f.runtime.contains_live_creature(cannon),
+            "the taken Crystal still loads its cannon"
+        );
+        let again = 100 + OPEN_LOAD_US;
+        assert_eq!(visits.returns.next_due_us(), Some(again));
+        visits.expire_returns(&mut f.runtime, again, |_| false, |_, _, _| true);
+        assert!(!f.runtime.contains_live_creature(cannon));
+        assert_eq!(visits.returns.next_due_us(), None);
         Ok(())
     })
 }
@@ -346,6 +371,7 @@ fn regional_return_only_ejects_the_entering_session() -> TestResult<()> {
         visits.expire_returns(
             &mut f.runtime,
             100,
+            |_| false,
             |runtime, (actor, session, before), exit| {
                 crate::map::floor::prepare_quest_encounter_ejection(
                     runtime,

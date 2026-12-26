@@ -367,14 +367,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             states.encounter_phases.paid_uses.lost(LOST_USES_PER_PASS)
         };
         for lost in lost {
+            // Each receipt has its own turn: on a slow store the turn of the caller may end
+            // before the first one is read, in every pass again.
             let receipt = self
                 .root
-                .read_consume_transform_receipt(
+                .with_own_background_operation(self.root.read_consume_transform_receipt(
                     self.character,
                     lost.fence,
                     lost.command,
                     lost.wire.clone(),
-                )
+                ))
                 .await;
             let taken = match receipt {
                 Ok(receipt) => receipt.is_some_and(|receipt| match lost.effect {

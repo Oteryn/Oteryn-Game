@@ -29,6 +29,8 @@ pub(super) struct Attempt {
     boss: ExactActorRef,
     battery: Battery,
     roster_clock: u64,
+    /// The time of the visit is over; it only waits for the loads that are still open.
+    closing: bool,
     miners: Vec<ExactActorRef>,
     souls: super::mimar_souls::Roster,
 }
@@ -56,9 +58,31 @@ impl Attempt {
             boss,
             battery: Battery::new([left, right]),
             roster_clock: now,
+            closing: false,
             miners: Vec::new(),
             souls: super::mimar_souls::Roster::new([first_soul, second_soul], now),
         })
+    }
+
+    /// A battery without the checks of [`Self::arm`]: the boss, both cannons, both souls.
+    #[cfg(test)]
+    pub(super) fn unarmed(actors: [ExactActorRef; 5]) -> Self {
+        let [boss, left, right, first_soul, second_soul] = actors;
+        Self {
+            boss,
+            battery: Battery::new([left, right]),
+            roster_clock: 0,
+            closing: false,
+            miners: Vec::new(),
+            souls: super::mimar_souls::Roster::new([first_soul, second_soul], 0),
+        }
+    }
+
+    /// Whether the visit of this battery must stay for a load whose answer is missing. After
+    /// the first call nobody starts a new load.
+    pub(super) fn waits_for_loads(&mut self, owes_load: impl Fn(ExactActorRef) -> bool) -> bool {
+        self.closing = true;
+        self.battery.cannons().into_iter().any(owes_load)
     }
 
     pub(super) fn next_due_us(&self) -> Option<u64> {
@@ -166,6 +190,16 @@ impl Attempt {
         self.battery = charged;
         Ok(charge)
     }
+}
+
+/// What became of a taken Crystal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Load {
+    Done,
+    /// The cannon stands but takes no load now.
+    Refused,
+    /// The fight ended, so nothing is left to load.
+    Gone,
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -308,7 +342,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .physical(command.game_session_id, Some(source))
                 || read_attempt(&mut |attempt| {
                     attempt.tick(&mut runtime, self.owner_now().get());
-                    (attempt.battery.can_load(cannon, waiting)
+                    (!attempt.closing
+                        && attempt.battery.can_load(cannon, waiting)
                         && runtime.contains_live_creature(attempt.boss))
                     .then_some(())
                 })
@@ -384,27 +419,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 _ => return Ok(None),
             }
         };
-        let completed = self.load_cannon(&mut runtime, cannon, cause);
-        self.close_paid_use(cause).await;
+        let loaded = self.load_cannon(&mut runtime, cannon, cause);
+        if loaded != Load::Refused {
+            self.close_paid_use(cause).await;
+        }
         drop(writer);
         // A settled receipt reports its durable spend even when the encounter moved on.
-        if !completed && !recovered {
+        if loaded != Load::Done && !recovered {
             return Err(());
         }
         reject(result.disposition)
     }
 
-    /// Load the cannon with a taken Crystal, once per command. `false` says that the fight
-    /// has no place for it any more.
+    /// Load the cannon with a taken Crystal, once per command.
     fn load_cannon(
         &self,
         runtime: &mut ChannelRuntimeV1,
         cannon: ExactActorRef,
         command: CommandRef,
-    ) -> bool {
+    ) -> Load {
         let charge = {
             let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
-                return false;
+                return Load::Gone;
             };
             let Some(attempt) = visits
                 .returns
@@ -412,10 +448,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .filter_map(|pending| pending.visit.mimar.as_mut())
                 .find(|attempt| attempt.battery.cannons().contains(&cannon))
             else {
-                return false;
+                return Load::Gone;
             };
             if attempt.battery.has_loaded(command) {
-                return true;
+                return Load::Done;
             }
             attempt.load(runtime, cannon, command, self.owner_now().get())
         };
@@ -425,7 +461,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 "Both Energy Cannons fired. Mimar Haffar's shield is down.",
             );
         }
-        charge.is_ok()
+        match charge {
+            Ok(_) => Load::Done,
+            Err(_) if runtime.contains_live_creature(cannon) => Load::Refused,
+            Err(_) => Load::Gone,
+        }
     }
 
     async fn close_paid_use(&self, command: CommandRef) {
@@ -434,7 +474,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// Settle a load whose durable answer got lost: a taken Crystal still charges the cannon,
-    /// also after its player left the fight.
+    /// also after its player left the fight. While the cannon stands but takes nothing (the
+    /// battery just fired), the load waits for the next pass.
     pub(super) async fn settle_lost_load(
         &self,
         lost: &PaidUse,
@@ -444,8 +485,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
         let uses = &states.encounter_phases.paid_uses;
-        if taken {
-            self.load_cannon(&mut runtime, cannon, lost.command);
+        if taken && self.load_cannon(&mut runtime, cannon, lost.command) == Load::Refused {
+            uses.defer(lost.command);
+            return;
         }
         if taken || uses.is_lost(lost) {
             uses.close(lost.command);

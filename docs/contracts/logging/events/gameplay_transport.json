@@ -223,6 +223,16 @@
       "note": "Once when a Channel starts to serve: state is on or off, as [database] background_save says."
     },
     {
+      "event": "channel_debts_unsettled",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "open"
+      ],
+      "codes": [],
+      "note": "The planned stop could not settle everything that players owe within its bound: open counts used weapon charges by session, taken fight items without an effect, unwritten cooldowns of dead bosses and unanswered door entries. No player identity."
+    },
+    {
       "event": "channel_limits",
       "level": "info",
       "span": false,

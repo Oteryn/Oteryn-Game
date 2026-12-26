@@ -373,7 +373,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.states
                 .owner_copies
                 .forget_loot_settings(session.game_session);
-        } else if !self.write_unlisted_charges(fence, true).await {
+        } else if !self.write_charges_before_command(fence).await {
             return StoredItems::Behind;
         }
         let stored = self.save_before_a_stored_read(fence).await;
@@ -386,6 +386,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return StoredItems::Behind;
         }
         stored
+    }
+
+    /// The command that [`Self::save_before_stored_items`] let begin is over.
+    pub(in crate::gameplay_transport) fn end_stored_command(&self, session: GameSessionId) {
+        if let Some(journal) = self.states.journal.get() {
+            // A command that was answered from memory changed nothing that a kill reads.
+            if journal.end_command(session) {
+                self.states.kill_copies.forget(session);
+            }
+        }
+        self.states.timed_items.weapon_charges.end_command(session);
     }
 
     /// As [`Self::save_before_stored_items`] for an owner that writes nothing.

@@ -105,6 +105,23 @@ async fn busy_entry_keeps_the_stored_bonus(
 
     owner.run_deferred_prey_load().await;
     assert_eq!(live().await, (false, 13, true));
+
+    // The read at the entry failed too. The next pass gives combat the stored slots while the
+    // write connection is still busy, and only the load itself waits for it.
+    {
+        let mut states = owner.states.spell_states.lock().await;
+        states.clear_prey(session);
+        states.defer_prey(admitted);
+        assert!(states.prey_is_late(session));
+    }
+    assert_eq!(live().await, (true, 0, false));
+    let held = hold_holder(&h.root, Duration::from_secs(3))?;
+    owner.run_deferred_prey_load().await;
+    assert_eq!(live().await, (true, 13, true));
+    held.await?.map_err(debug)?;
+
+    owner.run_deferred_prey_load().await;
+    assert_eq!(live().await, (false, 13, true));
     Ok(())
 }
 
