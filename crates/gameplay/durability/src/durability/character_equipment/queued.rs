@@ -477,7 +477,7 @@ impl DurabilityRoot {
                     "SELECT COALESCE((SELECT t.tier FROM game_item_tiers t WHERE t.item_instance_id=i.item_instance_id),0)::smallint, \
                             i.state_revision::text, \
                             NOT EXISTS(SELECT 1 FROM game_item_imbuements m WHERE m.item_instance_id=i.item_instance_id) \
-                        AND NOT EXISTS(SELECT 1 FROM game_item_timed_states s WHERE s.item_instance_id=i.item_instance_id) \
+                        AND NOT EXISTS(SELECT 1 FROM game_item_active_timed_states s WHERE s.item_instance_id=i.item_instance_id) \
                        FROM game_item_instances i \
                       WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1",
                 )
