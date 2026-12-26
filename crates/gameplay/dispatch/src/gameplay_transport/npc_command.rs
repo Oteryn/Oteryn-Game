@@ -30,7 +30,7 @@ use oteryn_gameplay_dispatch_npc::gameplay_transport::npc_command::host::{
 use oteryn_gameplay_domain::domain::premium::PremiumGate;
 use oteryn_gameplay_progression::atelier::AtelierState;
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
-use oteryn_protocol_oteryn::appearance_change as wire;
+use oteryn_protocol_oteryn::appearance as wire;
 use oteryn_protocol_oteryn::hireling::management::Reply;
 use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
 use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;

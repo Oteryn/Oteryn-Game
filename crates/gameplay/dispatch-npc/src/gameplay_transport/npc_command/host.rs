@@ -1,8 +1,8 @@
 //! Everything that this feature uses from the rest of the transport. Its other files name no module
 //! outside the crate, except in tests.
 use crate::content::{
-    NativeEntryMovementCells, NativeGameplayState, QualifiedNativeEntryRoom,
-    native_gameplay::NativeCosmeticsView,
+    NativeEntryMovementCells, QualifiedNativeEntryRoom,
+    native_gameplay::{NativeCosmeticsView, NativeGameplayState},
 };
 use crate::domain::CharacterId;
 use crate::durability::character_progression::CharacterProgressionError;
@@ -25,7 +25,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::quest_admission::QuestSes
 use oteryn_gameplay_domain::domain::premium::PremiumGate;
 use oteryn_gameplay_progression::atelier::AtelierState;
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
-use oteryn_protocol_oteryn::appearance_change as wire;
+use oteryn_protocol_oteryn::appearance as wire;
 use oteryn_protocol_oteryn::hireling::management::Reply;
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
