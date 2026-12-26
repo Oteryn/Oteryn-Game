@@ -98,6 +98,18 @@ static SOURCE_ITEMS: std::sync::LazyLock<SourceItems> = std::sync::LazyLock::new
 });
 
 #[test]
+fn herald_fields_require_the_registered_parent_in_instance_scope() {
+    for rule in [
+        CreatureEventRule::HeraldFieldRefresh,
+        CreatureEventRule::HeraldFieldClear,
+    ] {
+        assert!(rule.permits_source(&SOURCE_ITEMS.herald, 2));
+        assert!(!rule.permits_source(&SOURCE_ITEMS.herald, 1));
+        assert!(!rule.permits_source(&SOURCE_ITEMS.gaz, 2));
+    }
+}
+
+#[test]
 fn loads_source_items() {
     assert!(
         SOURCE_ITEMS
@@ -129,7 +141,9 @@ enum CreatureEventRule {
 impl CreatureEventRule {
     fn permits_source(self, parent: &str, scope_kind: i16) -> bool {
         match self {
-            Self::HeraldFieldRefresh | Self::HeraldFieldClear => scope_kind == SOURCE_ITEMS.herald,
+            Self::HeraldFieldRefresh | Self::HeraldFieldClear => {
+                scope_kind == 2 && parent == SOURCE_ITEMS.herald
+            }
             Self::GazMinionCreate | Self::GazMinionExpire => {
                 matches!(scope_kind, 1 | 2) && parent == SOURCE_ITEMS.gaz
             }
