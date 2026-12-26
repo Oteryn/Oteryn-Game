@@ -1929,7 +1929,7 @@ mod protected_loot_tests {
         // The integrated loot cohorts now qualify every protected yield for
         // these seven bodies. Require the full ordinary table for each.
         for (name, count) in [
-            ("sir_leonard", 22),
+            ("sir_leonard", 27),
             ("sir_leopold", 13),
             ("the_flaming_orchid", 26),
             ("ushuriel", 38),
