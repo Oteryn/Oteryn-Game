@@ -1452,9 +1452,7 @@ async fn restage_after_failure(
     let entry = spatial_basis::current(active)?.position(TOWN);
     // The server can refuse a dead character's logout; closing the connection releases it too.
     if let Err(error) = fixture_logout_retrying_busy(active).await {
-        evidence(&format!(
-            "E2EF3_OBSERVATION {I07} restage-logout: {error}"
-        ));
+        evidence(&format!("E2EF3_OBSERVATION {I07} restage-logout: {error}"));
     }
     *client = None;
     reset_core_fixture_position(clients, entry).await?;
