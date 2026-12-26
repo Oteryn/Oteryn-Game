@@ -1,18 +1,27 @@
 //! Everything that the movement uses from the rest of the transport. The other files of this
 //! feature name no module outside it, except in tests.
+use crate::content::PlacementRef;
+use crate::content::daily_reward::DailyRewardContent;
+use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::CheckoutResult;
+use crate::durability::DurabilityError;
 use crate::durability::character_equipment::{EquipmentSnapshot, MovementEquipmentSnapshot};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot,
 };
+use crate::map::WorldBase;
 use crate::map::boot::BundleMap;
+use crate::map::floor::CellBlocker;
+use crate::map::overlay::TilePos;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
 use oteryn_gameplay_dispatch_core::gameplay_transport::logout::LogoutZones;
+use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::LoopGroundOverlay;
 use oteryn_gameplay_dispatch_core::gameplay_transport::owner_copy::OwnerCopies;
 use oteryn_gameplay_dispatch_core::gameplay_transport::wire_position::WirePositionFrame;
+use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 use oteryn_gameplay_quests::tutorial::TutorialEvent;
 use oteryn_protocol_oteryn::channel_switch::SwitchLock;
 use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
@@ -25,6 +34,16 @@ use std::time::Duration;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::{AdmissionOwners, flag_busy, item_fence_of, quest_callbacks, report_checkout_failure, spell_item_durability_error, without_holder_wait};
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::sees;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::item_move::LoopMoveResult;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::ItemKey;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::{LaneGroundError, SourceRelocationControlLost, retryable_move_error};
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::map_door::doorway_occupied;
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::{PlayerDoorAccess, player_bundle_doors};
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::{SnowDeparture, command_movement_policy, movement_policy_outcome};
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::door::{DOORWAY_DOORS, DepartedDoorway};
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::{MapHandleTarget, placement_key_for_target, resolve_map_handle};
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::{AdmissionRetryBudget, LaneStepError, checkout_outcome, flag_lane_checkout, operator_event, park_step};
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ChannelAttackStates;
@@ -172,4 +191,55 @@ pub trait MovementHost: Sync {
     /// Whether no choice of a vocation is open.
     fn tutorial_vocation_settled(&self, session: GameSessionId) -> bool;
     fn wire_position_frame(&self, runtime: &ChannelRuntimeV1) -> Option<WirePositionFrame>;
+    fn callback_content(&self) -> &[Callback];
+    /// The chest placement that `placement` names, if any.
+    fn chest_target(&self, placement: &[u8]) -> Option<&PlacementRef>;
+    fn daily_content(&self) -> Option<(&NativeGameplayState, &'static DailyRewardContent)>;
+    fn items_saved_for_steps_near(
+        &self,
+        session: GameSessionId,
+        spot: TilePos,
+    ) -> impl Future<Output = bool>;
+    fn loop_ground(
+        &self,
+        base: &Arc<WorldBase>,
+        index: Option<&ItemDefinitionIndex>,
+    ) -> impl Future<Output = Option<Arc<LoopGroundOverlay>>>;
+    fn loop_ground_in_lane(
+        &self,
+        permit: &SpellLanePermit,
+        base: &Arc<WorldBase>,
+        index: &ItemDefinitionIndex,
+    ) -> impl Future<Output = Result<Arc<LoopGroundOverlay>, LaneGroundError>>;
+    /// `inner` and the protection zones, which a combat lock closes.
+    fn pvp_blocker<'b>(
+        &'b self,
+        inner: &'b dyn CellBlocker,
+        blocked: bool,
+    ) -> impl CellBlocker + 'b;
+    fn refresh_pvp_locks_result(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        generation: Option<u64>,
+    ) -> impl Future<Output = Result<(), DurabilityError>>;
+    /// Moves one item from the tile of a door, named by its tile, placement and revision.
+    fn relocate_door_item(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        command: UseCommand,
+        item: ItemKey,
+        door: (TilePos, u64, u64),
+        to: TilePos,
+    ) -> impl Future<Output = Result<LoopMoveResult, SourceRelocationControlLost>>;
+    fn runtime_floor(&self, floor: i16) -> i16;
+    fn step_quest_callback(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        origin: MovementPositionSnapshot,
+        entered: MovementPositionSnapshot,
+    ) -> impl Future<Output = MovementPositionSnapshot>;
 }

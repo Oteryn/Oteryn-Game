@@ -1,35 +1,40 @@
-use super::*;
-use crate::map::view::MapFacts as _;
+use crate::durability::{CheckoutOutcome, CheckoutResult, HolderBusy};
+use crate::foundation::{ExactActorRef, GameSessionId, MovementLocalPosition};
+use crate::gameplay_transport::host::{
+    AdmissionOwners, DOORWAY_DOORS, DepartedDoorway, ItemKey, LaneGroundError, LoopMoveResult,
+    SourceRelocationControlLost, UseCommand, doorway_occupied, pinned_index, retryable_move_error,
+    tile_entries, tile_position, without_holder_wait,
+};
+use crate::map::overlay::TilePos;
+use crate::map::view::{EntryFacts, MapFacts as _};
+use sha2::{Digest, Sha256};
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::door::DOORWAY_DOORS;
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::door::DepartedDoorway;
-
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
-    pub(in crate::gameplay_transport) static DIRECT_DOOR_GROUND_BARRIER:
+    pub static DIRECT_DOOR_GROUND_BARRIER:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(in crate::gameplay_transport) enum DoorClose {
-    Busy(crate::gameplay_transport::HolderBusy),
+pub enum DoorClose {
+    Busy(HolderBusy),
     Done,
     Parked,
     RetrySql,
 }
 
-impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
+impl<H: crate::gameplay_transport::host::MovementHost>
+    crate::gameplay_transport::host::MovementOwner<'_, '_, '_, '_, H>
+{
     /// Pins the doorway at `origin` at the movement's commit. A tile with more doors than a
     /// pin holds pins none of them, so its close declines instead of guessing.
-    pub(in crate::gameplay_transport) fn departed_doorway(
-        &self,
-        origin: MovementLocalPosition,
-    ) -> DepartedDoorway {
+    pub fn departed_doorway(&self, origin: MovementLocalPosition) -> DepartedDoorway {
         let mut doorway = DepartedDoorway {
             origin,
             doors: [None; DOORWAY_DOORS],
         };
         let Some((map, entries)) = self
+            .host
             .bundle_map()
             .and_then(|map| Some((map, tile_entries(map, origin)?)))
         else {
@@ -52,16 +57,16 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
     /// M06-CLOSE: finish durable item moves before toggling the vacated door.
     /// The caller owns the lane. A staged STEP can retry after releasing it,
     /// and a direct USE can keep the committed movement and decline cleanup.
-    pub(in crate::gameplay_transport) async fn close_departed_door(
+    pub async fn close_departed_door(
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         actor: ExactActorRef,
         session: GameSessionId,
         doorway: DepartedDoorway,
         movement_revision: u64,
-    ) -> Result<DoorClose, crate::gameplay_transport::HolderBusy> {
+    ) -> Result<DoorClose, HolderBusy> {
         let mut parked = false;
-        let result = crate::gameplay_transport::without_holder_wait(async {
+        let result = without_holder_wait(async {
             let outcome = self
                 .close_departed_door_once(permit, actor, session, doorway, movement_revision)
                 .await;
@@ -87,7 +92,6 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         doorway: DepartedDoorway,
         movement_revision: u64,
     ) -> DoorClose {
-        use crate::gameplay_transport::{connection::UseCommand, item_view::ItemKey, loop_move};
         match self
             .runtime
             .lock()
@@ -101,7 +105,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         let origin = doorway.origin;
         use crate::map::door::{DoorStepOut, DoorTileItem, door_step_out};
         use crate::map::overlay::AddedItem;
-        let (Some(map), Some(position)) = (self.bundle_map(), tile_position(origin)) else {
+        let (Some(map), Some(position)) = (self.host.bundle_map(), tile_position(origin)) else {
             return DoorClose::Done;
         };
         let Some(entries) = tile_entries(map, origin) else {
@@ -136,14 +140,10 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             let Some(at) = tile_position(at.position()) else {
                 return DoorClose::Done;
             };
-            if crate::gameplay_transport::map_door::doorway_occupied(&runtime, actor, at, position)
-            {
+            if doorway_occupied(&runtime, actor, at, position) {
                 return DoorClose::Done;
             }
-            crate::gameplay_transport::item_ref_admission::pinned_index(
-                &runtime,
-                self.active_generation,
-            )
+            pinned_index(&runtime, self.active_generation)
         };
         let Some(index) = index else {
             return DoorClose::Done;
@@ -168,17 +168,20 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 matches!(&policy.record().semantics.physical, ReferenceItemField::Known(physical) if physical.movable == ReferenceItemField::Known(true))
             })
         };
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if let Ok(barrier) = DIRECT_DOOR_GROUND_BARRIER.try_with(std::sync::Arc::clone) {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
-        let ground =
-            match loop_move::loop_ground_in_lane(self, permit, map.overlay.base(), index).await {
-                Ok(ground) => ground,
-                Err(loop_move::LaneGroundError::HolderBusy(busy)) => return DoorClose::Busy(busy),
-                Err(loop_move::LaneGroundError::Unavailable) => return DoorClose::Done,
-            };
+        let ground = match self
+            .host
+            .loop_ground_in_lane(permit, map.overlay.base(), index)
+            .await
+        {
+            Ok(ground) => ground,
+            Err(LaneGroundError::HolderBusy(busy)) => return DoorClose::Busy(busy),
+            Err(LaneGroundError::Unavailable) => return DoorClose::Done,
+        };
         let mut items = Vec::new();
         for (key, facts) in &entries.entries {
             if map.facts.doors().contains(*key) || !movable(facts) {
@@ -264,7 +267,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     CheckoutOutcome::Busy(busy) => return DoorClose::Busy(busy),
                     CheckoutOutcome::Acquired(None) => return DoorClose::Done,
                     CheckoutOutcome::Failed(error) => {
-                        return if loop_move::retryable_move_error(&error) {
+                        return if retryable_move_error(&error) {
                             DoorClose::RetrySql
                         } else {
                             DoorClose::Done
@@ -299,25 +302,14 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     command_id: u64::from_be_bytes(id).max(1),
                     item_fence: fence,
                 };
-                let result = loop_move::relocate_source_item(
-                    self,
-                    permit,
-                    actor,
-                    command,
-                    item,
-                    loop_move::SourceItemOrigin::Door {
-                        tile: position,
-                        key,
-                        revision,
-                    },
-                    to,
-                )
-                .await;
-                use crate::gameplay_transport::item_move::LoopMoveResult;
+                let result = self
+                    .host
+                    .relocate_door_item(permit, actor, command, item, (position, key, revision), to)
+                    .await;
                 match result {
                     Ok(LoopMoveResult::Committed) => {}
                     Ok(LoopMoveResult::HolderBusy(busy)) => return DoorClose::Busy(busy),
-                    Err(loop_move::SourceRelocationControlLost) => return DoorClose::Parked,
+                    Err(SourceRelocationControlLost) => return DoorClose::Parked,
                     Ok(LoopMoveResult::Retry | LoopMoveResult::Busy) => return DoorClose::RetrySql,
                     Ok(
                         LoopMoveResult::Refused(_)
@@ -338,9 +330,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             let Some(at) = tile_position(at.position()) else {
                 return DoorClose::Done;
             };
-            let occupied = crate::gameplay_transport::map_door::doorway_occupied(
-                &runtime, actor, at, position,
-            );
+            let occupied = doorway_occupied(&runtime, actor, at, position);
             // Same CAS/revision/cache invalidation as explicit USE. Closing requires no
             // level/storage predicate: only opening is gated by those donor requirements.
             if !matches!(
@@ -357,8 +347,8 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-pub(in crate::gameplay_transport) fn door_step_out_destination(
-    admission: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+pub fn door_step_out_destination(
+    admission: &AdmissionOwners<'_, '_, '_>,
     runtime: &crate::foundation::ChannelRuntimeV1,
     map: &crate::map::boot::BundleMap,
     actor: ExactActorRef,
@@ -375,10 +365,10 @@ pub(in crate::gameplay_transport) fn door_step_out_destination(
             floor: -i16::from(tile.floor),
         };
         admission
-            .movement_cells()
+            .movement_cells
             .index()
             .lookup(
-                admission.movement_cells().scope(),
+                admission.movement_cells.scope(),
                 crate::content::LogicalCell {
                     x: cell.x,
                     y: cell.y,

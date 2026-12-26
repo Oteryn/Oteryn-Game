@@ -1,18 +1,3 @@
-/// One move of command 9 through the loop owner. A dead actor, a pending spell commit, another
-/// Channel generation, a fixture World for a Ground move, a session without an item fence or a
-/// unsupported source is refused before any durable write; a Ground cell out
-/// of reach is `TooFar`; a durable failure is `Unknown`.
-/// A transient durability error other than a refused holder checkout, which is
-/// [`super::checkout_outcome`]'s alone.
-pub(super) fn retryable_move_error(error: &crate::durability::DurabilityError) -> bool {
-    use crate::durability::{DurabilityError, SqlxFailureClass};
-    matches!(
-        error,
-        DurabilityError::RootPassDeadlineExceeded
-            | DurabilityError::Database(SqlxFailureClass::RetryableStatement)
-    )
-}
-
 #[cfg(test)]
 pub(super) async fn move_loop_item(
     admission: &ComposedFreshAdmission<'_, '_, '_>,

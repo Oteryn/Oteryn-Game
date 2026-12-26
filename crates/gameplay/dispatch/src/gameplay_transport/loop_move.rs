@@ -68,6 +68,9 @@ use std::sync::Arc;
 use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::{
     CaskCollisionPin, GroundPin, ground_cell, sha256_revision,
 };
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::{
+    LaneGroundError, SourceRelocationControlLost, retryable_move_error,
+};
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::{
     LoopGroundCache, LoopGroundFacts, LoopGroundOverlay,
 };

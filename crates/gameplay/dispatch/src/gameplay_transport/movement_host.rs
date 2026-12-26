@@ -3,24 +3,38 @@ use super::ComposedFreshAdmission;
 use super::LaneStepError;
 use super::actor_spell::ChannelSpellStates;
 use super::attack::ChannelAttackStates;
+use super::connection::UseCommand;
 use super::connection::{AdmittedSession, StepOutcome};
 use super::equipment_move::equipment_effects_owner::WornEquipmentSpeed;
+use super::item_move::LoopMoveResult;
+use super::item_view::ItemKey;
 use super::logout::{LogoutReply, LogoutZones};
+use super::loop_move::{
+    LaneGroundError, LoopGroundOverlay, SourceItemOrigin, SourceRelocationControlLost,
+};
 use super::owner_copy::OwnerCopies;
 use super::paced_movement::MovementWitness;
 use super::wire_position::WirePositionFrame;
 use super::world_spatial::StepDirection;
+use crate::content::PlacementRef;
+use crate::content::daily_reward::DailyRewardContent;
+use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::CheckoutResult;
+use crate::durability::DurabilityError;
 use crate::durability::character_equipment::{EquipmentSnapshot, MovementEquipmentSnapshot};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot,
 };
+use crate::map::WorldBase;
 use crate::map::boot::BundleMap;
+use crate::map::floor::CellBlocker;
+use crate::map::overlay::TilePos;
 use oteryn_gameplay_dispatch_core::gameplay_transport::hosted::Hosted;
 use oteryn_gameplay_dispatch_movement::gameplay_transport::host::{MovementHost, MovementOwner};
+use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 use oteryn_gameplay_quests::tutorial::TutorialEvent;
 use oteryn_protocol_oteryn::channel_switch::SwitchLock;
 use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
@@ -115,7 +129,11 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
         ComposedFreshAdmission::equipment_delta(self, read, source)
     }
 
-    async fn grant_tutorial_kit(&self, session: GameSessionId, fence: CurrentCharacterGameplayFence) {
+    async fn grant_tutorial_kit(
+        &self,
+        session: GameSessionId,
+        fence: CurrentCharacterGameplayFence,
+    ) {
         ComposedFreshAdmission::grant_tutorial_kit(self, session, fence).await;
     }
 
@@ -274,5 +292,92 @@ impl MovementHost for ComposedFreshAdmission<'_, '_, '_> {
 
     fn wire_position_frame(&self, runtime: &ChannelRuntimeV1) -> Option<WirePositionFrame> {
         ComposedFreshAdmission::wire_position_frame(self, runtime)
+    }
+
+    fn callback_content(&self) -> &[Callback] {
+        ComposedFreshAdmission::callback_content(self)
+    }
+
+    fn chest_target(&self, placement: &[u8]) -> Option<&PlacementRef> {
+        ComposedFreshAdmission::chest_target(self.chest, placement)
+    }
+
+    fn daily_content(&self) -> Option<(&NativeGameplayState, &'static DailyRewardContent)> {
+        ComposedFreshAdmission::daily_content(self)
+    }
+
+    async fn items_saved_for_steps_near(&self, session: GameSessionId, spot: TilePos) -> bool {
+        ComposedFreshAdmission::items_saved_for_steps_near(self, session, spot).await
+    }
+
+    async fn loop_ground(
+        &self,
+        base: &Arc<WorldBase>,
+        index: Option<&ItemDefinitionIndex>,
+    ) -> Option<Arc<LoopGroundOverlay>> {
+        super::loop_move::loop_ground(self, base, index).await
+    }
+
+    async fn loop_ground_in_lane(
+        &self,
+        permit: &SpellLanePermit,
+        base: &Arc<WorldBase>,
+        index: &ItemDefinitionIndex,
+    ) -> Result<Arc<LoopGroundOverlay>, LaneGroundError> {
+        super::loop_move::loop_ground_in_lane(self, permit, base, index).await
+    }
+
+    fn pvp_blocker<'b>(
+        &'b self,
+        inner: &'b dyn CellBlocker,
+        blocked: bool,
+    ) -> impl CellBlocker + 'b {
+        super::pvp_live::PvpBlocker {
+            inner,
+            cells: self.movement_cells(),
+            blocked,
+        }
+    }
+
+    async fn refresh_pvp_locks_result(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        generation: Option<u64>,
+    ) -> Result<(), DurabilityError> {
+        ComposedFreshAdmission::refresh_pvp_locks_result(self, actor, session, generation).await
+    }
+
+    async fn relocate_door_item(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        command: UseCommand,
+        item: ItemKey,
+        (tile, key, revision): (TilePos, u64, u64),
+        to: TilePos,
+    ) -> Result<LoopMoveResult, SourceRelocationControlLost> {
+        let origin = SourceItemOrigin::Door {
+            tile,
+            key,
+            revision,
+        };
+        super::loop_move::relocate_source_item(self, permit, actor, command, item, origin, to).await
+    }
+
+    fn runtime_floor(&self, floor: i16) -> i16 {
+        ComposedFreshAdmission::runtime_floor(self, floor)
+    }
+
+    async fn step_quest_callback(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        origin: MovementPositionSnapshot,
+        entered: MovementPositionSnapshot,
+    ) -> MovementPositionSnapshot {
+        ComposedFreshAdmission::step_quest_callback(self, permit, actor, session, origin, entered)
+            .await
     }
 }

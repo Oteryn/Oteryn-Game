@@ -397,8 +397,6 @@ impl SourceItemOrigin {
     }
 }
 
-pub(super) struct SourceRelocationControlLost;
-
 /// A qualified source script uses the existing item-loop receipt/custody writer.
 /// Its caller holds the lane and proves the authored source/destination pair;
 /// voluntary moves retain their ordinary one-cell reach check.

@@ -5336,6 +5336,7 @@ dependencies = [
  "oteryn-gameplay-spell",
  "oteryn-gameplay-spell-rules",
  "oteryn-gameplay-world",
+ "oteryn-gameplay-world-change",
  "oteryn-protocol-oteryn",
  "oteryn-simulation-determinism",
  "oteryn-task-supervisor",
