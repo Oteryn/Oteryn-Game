@@ -13,7 +13,7 @@ include!(concat!(env!("OUT_DIR"), "/library_bosses.rs"));
 
 #[test]
 fn library_bosses_loads() {
-    assert!(BRAIN_PARASITE_LIMIT > 0);
+    const { assert!(BRAIN_PARASITE_LIMIT > 0) };
     assert_ne!(BOOK_POSITION, BONE_JAW_POSITION);
 }
 pub const INITIAL_CREATURES: [(&str, [i32; 3]); 2] =

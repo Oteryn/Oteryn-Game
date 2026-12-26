@@ -1104,7 +1104,7 @@ fn mimar_loads() {
         mimar::CHARGE_PER_CRYSTAL > 0
             && mimar::FULL_CHARGE.is_multiple_of(mimar::CHARGE_PER_CRYSTAL)
     );
-    assert!(mimar::VULNERABILITY_MS < mimar::FIGHT_LIMIT_MS);
+    const { assert!(mimar::VULNERABILITY_MS < mimar::FIGHT_LIMIT_MS) };
 }
 
 pub mod arbaziloth {
@@ -1126,7 +1126,7 @@ pub mod thalassara_fanatic {
 }
 #[test]
 fn thalassara_fanatic_loads() {
-    assert!(thalassara_fanatic::ELITE_HEALTH > thalassara_fanatic::STATUE_HEALTH);
+    const { assert!(thalassara_fanatic::ELITE_HEALTH > thalassara_fanatic::STATUE_HEALTH) };
 }
 
 pub mod drome_roles {
@@ -1163,7 +1163,7 @@ pub mod galthen_activity {
 }
 #[test]
 fn galthen_activity_loads() {
-    assert!(galthen_activity::SAPLING_HEALTH > 0);
+    const { assert!(galthen_activity::SAPLING_HEALTH > 0) };
     assert_ne!(galthen_activity::AHAU, galthen_activity::MITMAH);
 }
 

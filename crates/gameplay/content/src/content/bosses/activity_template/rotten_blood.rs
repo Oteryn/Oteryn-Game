@@ -294,7 +294,7 @@ static ROTTEN_LAYOUT: std::sync::LazyLock<Result<RottenLayout, serde_json::Error
 #[test]
 fn rotten_layout_loads() -> Result<(), &'static serde_json::Error> {
     let data = ROTTEN_LAYOUT.as_ref()?;
-    assert!(super::endgame_policy::SLOTS > 0 && super::endgame_policy::MINIMUM_PLAYERS > 0);
+    const { assert!(super::endgame_policy::SLOTS > 0 && super::endgame_policy::MINIMUM_PLAYERS > 0) };
     for exit in [&data.ichgahal, &data.vemiath] {
         assert_ne!(exit.raw, exit.destination);
     }

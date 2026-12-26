@@ -14,7 +14,7 @@ fn loads_cradle_party() -> Result<(), serde_json::Error> {
         "../../../../../../content/quests/cradle-party.json"
     ))?;
     assert_eq!(parsed["actors"], serde_json::json!(DATA.actors));
-    assert!(DATA.players > 0);
+    const { assert!(DATA.players > 0) };
     Ok(())
 }
 pub(super) const SOURCE: &str =

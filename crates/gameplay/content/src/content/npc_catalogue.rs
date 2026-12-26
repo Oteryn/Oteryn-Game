@@ -291,5 +291,5 @@ pub mod service_bindings {
 #[test]
 fn service_bindings_loads() {
     assert!(BASE_VOCATIONS.iter().all(|v| !v.is_empty()));
-    assert!(service_bindings::TARGUNA_CASH_FARE > 0);
+    const { assert!(service_bindings::TARGUNA_CASH_FARE > 0) };
 }

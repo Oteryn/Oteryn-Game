@@ -77,7 +77,7 @@ pub(super) async fn earn(
 }
 
 /// The admitted generation maps this quest grant to this mount.
-pub(super) fn mount_compatible(native: &NativeGameplayState, mount: &String) -> bool {
+pub(super) fn mount_compatible(native: &NativeGameplayState, mount: &str) -> bool {
     let key = oteryn_gameplay_quests::quest::reward_callbacks::mount_grant_key(mount);
     native.cosmetics().is_some_and(|cosmetics| {
         cosmetics.mount_metadata(mount).is_some()

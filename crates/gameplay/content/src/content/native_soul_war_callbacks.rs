@@ -105,7 +105,7 @@ pub mod realm {
 }
 #[test]
 fn realm_loads() {
-    assert!(realm::SOUL_SPHERE_MAXIMUM_HEALTH > realm::RAW_HEALTH);
+    const { assert!(realm::SOUL_SPHERE_MAXIMUM_HEALTH > realm::RAW_HEALTH) };
     assert!(!realm::BURNING.is_empty());
 }
 
