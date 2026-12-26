@@ -1,4 +1,5 @@
 //! Command-retained banker and native item-use conversion of carried coins only.
+use crate::durability::item_loop_move::CUSTODY_ITEMS;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_equipment::assert_current_equipment_in_transaction;
 use super::character_progression::CurrentCharacterGameplayFence;
@@ -755,7 +756,7 @@ struct ConverterCharge {
 
 fn converter_keys(tool: CoinConverter) -> &'static [&'static str] {
     match tool {
-        CoinConverter::Gold(_) => &["oteryn:item.tibia.i23722", "oteryn:item.tibia.i25719"],
+        CoinConverter::Gold(_) => &CUSTODY_ITEMS.converters,
         CoinConverter::Magic(_) => &[MAGIC_CONVERTER_ACTIVE],
     }
 }

@@ -1,4 +1,5 @@
 //! Empty native containers on flat immutable map tiles.
+use crate::durability::item_loop_move::CUSTODY_ITEMS;
 use super::super::item_transfer::ItemStackClass;
 use super::{ItemDefinitionFacts, MapItemPlacement};
 
@@ -9,11 +10,8 @@ pub struct FlatMapCrateProof {
     capacity: u32,
 }
 fn admitted_capacity(item: &ItemDefinitionFacts) -> Option<u32> {
-    let capacity = match item.definition.production_key.as_str() {
-        "oteryn:item.tibia.i2471" => 15,
-        "oteryn:item.tibia.i2523" => 25,
-        _ => return None,
-    };
+    let capacity = CUSTODY_ITEMS.flat_crates.iter()
+        .find_map(|&(key, capacity)| (item.definition.production_key == key).then_some(capacity))?;
     (item.definition.family == "Item"
         && item.definition.revision_ref == "definition-r1"
         && item.container_capacity == Some(capacity)

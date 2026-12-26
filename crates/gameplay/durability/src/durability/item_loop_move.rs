@@ -211,10 +211,7 @@ pub enum LoopMoveRefusal {
 
 /// The movable Ground stages of the Rat materialization chain.
 pub fn rat_drag_stage(key: &str) -> bool {
-    matches!(
-        key,
-        "oteryn:item.tibia.i3994" | "oteryn:item.tibia.i3995" | "oteryn:item.tibia.i3996"
-    )
+    CUSTODY_ITEMS.rat_stages.contains(&key)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -270,10 +267,7 @@ pub(super) async fn rotated_drawer_capacity(
     item: [u8; 16],
     definition: &TypedDefinitionRef,
 ) -> Result<Option<u16>, DurabilityError> {
-    if !matches!(
-        definition.production_key.as_str(),
-        "oteryn:item.tibia.i17355" | "oteryn:item.tibia.i17356"
-    ) {
+    if !CUSTODY_ITEMS.drawers.contains(&definition.production_key.as_str()) {
         return Ok(None);
     }
     let capacity: Option<i16> =
@@ -1133,7 +1127,7 @@ async fn plan_loop_destination<C: ItemLoopContent>(
                     return refuse(LoopMoveRefusal::NotSupported);
                 }
             }
-            let pouch = parent_definition.production_key == "oteryn:item.tibia.i23721";
+            let pouch = parent_definition.production_key == CUSTODY_ITEMS.pouch;
             if pouch {
                 if !is_loot_coin(definition) {
                     return refuse(LoopMoveRefusal::NotSupported);
@@ -3691,4 +3685,29 @@ mod split_capacity_tests {
             run().map_err(|error| error.to_string())
         })?.join().map_err(|_| "split capacity test thread panicked")?.map_err(Into::into)
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::durability) struct CustodyItems {
+    pub(in crate::durability) pouch: &'static str,
+    pub(in crate::durability) exaltation_chest: &'static str,
+    pub(in crate::durability) hireling_lamp: &'static str,
+    pub(in crate::durability) coins: [&'static str; 3],
+    pub(in crate::durability) drawers: [&'static str; 2],
+    pub(in crate::durability) rat_stages: [&'static str; 3],
+    pub(in crate::durability) converters: [&'static str; 2],
+    pub(in crate::durability) flat_crates: [(&'static str, u32); 2],
+}
+
+// Invalid embedded content is a build defect.
+#[allow(clippy::expect_used)]
+pub(in crate::durability) static CUSTODY_ITEMS: std::sync::LazyLock<CustodyItems> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../content/items/custody.json"))
+        .expect("invalid items/custody.json")
+});
+
+#[test]
+fn loads_custody_items() {
+    assert!(CUSTODY_ITEMS.flat_crates.iter().all(|&(_, capacity)| capacity > 0) && CUSTODY_ITEMS.coins.iter().all(|key| key.starts_with("oteryn:item.")));
 }

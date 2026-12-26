@@ -11,6 +11,7 @@
 //! is a plain one with room. [`quick_loot`] empties corpses with the same rules. Every other
 //! pickup, a depot, an Inbox, a House and equipment have owners, limits or derived values that
 //! only their transaction decides.
+use crate::durability::item_loop_move::CUSTODY_ITEMS;
 use super::*;
 use crate::durability::item_mint_audit::{Type2Transaction, check_uuid_v7};
 use crate::durability::item_queue::{
@@ -324,7 +325,7 @@ fn is_carried_pouch(inventory: &ItemUseInventory, item: [u8; 16]) -> bool {
                 .flat_map(|bag| bag.entries.iter().map(|entry| &entry.item)),
         )
         .any(|carried| {
-            carried.item_instance_id == item && carried.definition.production_key == GOLD_POUCH
+            carried.item_instance_id == item && carried.definition.production_key == CUSTODY_ITEMS.pouch
         })
 }
 
@@ -400,7 +401,7 @@ fn plan<C: ItemLoopContent>(
     else {
         return Err(NotSupported);
     };
-    let pouch = holder.definition.production_key == GOLD_POUCH;
+    let pouch = holder.definition.production_key == CUSTODY_ITEMS.pouch;
     if (pouch && !is_loot_coin(definition))
         || (content.is_quiver(&holder.definition)
             && (!content.is_ammunition(definition) || height > 0))
@@ -574,7 +575,6 @@ fn plan_drop<C: ItemLoopContent>(
     }))
 }
 
-const GOLD_POUCH: &str = "oteryn:item.tibia.i23721";
 
 struct Placed {
     parent: [u8; 16],
@@ -782,5 +782,7 @@ impl<C: ItemLoopContent + Send + Sync + 'static> QueuedItemWrite for QueuedMove<
     }
 }
 
+#[cfg(test)]
+const GOLD_POUCH: &str = "oteryn:item.tibia.i23721";
 #[cfg(test)]
 mod tests;

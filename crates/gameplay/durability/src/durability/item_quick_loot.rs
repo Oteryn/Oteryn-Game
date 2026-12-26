@@ -1,4 +1,5 @@
 //! Manual loot is a batch of the existing item loop's conserved moves, in one transaction.
+use crate::durability::item_loop_move::CUSTODY_ITEMS;
 use super::*;
 use crate::durability::character_quick_loot as settings_owner;
 use oteryn_gameplay_items::quick_loot::{
@@ -28,10 +29,7 @@ pub(super) enum MoveSource {
 
 pub fn is_loot_coin(definition: &TypedDefinitionRef) -> bool {
     definition.family == "Item"
-        && matches!(
-            definition.production_key.as_str(),
-            "oteryn:item.tibia.i3031" | "oteryn:item.tibia.i3035" | "oteryn:item.tibia.i3043"
-        )
+        && CUSTODY_ITEMS.coins.contains(&definition.production_key.as_str())
 }
 
 const _: () = {
@@ -125,7 +123,7 @@ pub(super) async fn recipient<C: ItemLoopContent>(
     let Some((definition, _, _)) = lock_live_item(tx, id, world).await? else {
         return refuse(LoopMoveRefusal::Stale);
     };
-    let is_pouch = definition.production_key == "oteryn:item.tibia.i23721";
+    let is_pouch = definition.production_key == CUSTODY_ITEMS.pouch;
     if pouch {
         let inbox: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_item_character_inbox_locations WHERE item_instance_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid)")
             .bind(id.as_slice()).bind(character.as_bytes().as_slice()).fetch_one(&mut **tx).await?;

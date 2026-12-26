@@ -3,6 +3,7 @@
 //! metadata, fresh identities, the Inbox destination receipt and tag-4 audit.
 //! No value write opens a second transaction or delegates authority to input.
 
+use crate::durability::item_loop_move::CUSTODY_ITEMS;
 use super::*;
 use crate::durability::character_authority::SERVER_BUILD_ID;
 use crate::durability::db::FinalSemanticPass;
@@ -113,7 +114,7 @@ fn mint_spec(request: &RewardClaimInboxMintRequest) -> Result<Vec<u8>, RewardCla
         let item = &output.item;
         // Keep this exception aligned with the SQL reservation guard in migration 3915.
         let is_gold_pouch = item.definition.family == "Item"
-            && item.definition.production_key == "oteryn:item.tibia.i23721"
+            && item.definition.production_key == CUSTODY_ITEMS.pouch
             && item.definition.revision_ref == "definition-r1"
             && item.container_capacity == Some(20)
             && item.stack == ItemStackClass::NonStackable

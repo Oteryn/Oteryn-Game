@@ -1,4 +1,5 @@
 //! Crystal hireling.lua:562-575: both capacity and StoreInbox room precede payment.
+use crate::durability::item_loop_move::CUSTODY_ITEMS;
 use super::super::DurabilityError;
 use super::super::character_progression::CurrentCharacterGameplayFence;
 use super::super::item_loop_move::{LoopError, carried_weight};
@@ -16,7 +17,7 @@ pub(super) async fn can_reserve_lamp(
     };
     let lamp = TypedDefinitionRef {
         family: "Item".into(),
-        production_key: "oteryn:item.tibia.i29432".into(),
+        production_key: CUSTODY_ITEMS.hireling_lamp.into(),
         revision_ref: "definition-r1".into(),
     };
     can_receive_items(tx, fence, weights, &[(lamp, 1)]).await
@@ -69,10 +70,9 @@ async fn can_receive_items(
 
 /// The Gold Pouch is sold once per Character (Crystal
 /// data/modules/scripts/gamestore/init.lua, `OFFER_TYPE_ITEM_UNIQUE`).
-const GOLD_POUCH: &str = "oteryn:item.tibia.i23721";
 
 fn unique_item(units: &[(TypedDefinitionRef, u32)]) -> Option<&'static str> {
-    units.iter().any(|(definition, _)| definition.production_key == GOLD_POUCH).then_some(GOLD_POUCH)
+    units.iter().any(|(definition, _)| definition.production_key == CUSTODY_ITEMS.pouch).then_some(CUSTODY_ITEMS.pouch)
 }
 
 async fn owns_unique_item(
