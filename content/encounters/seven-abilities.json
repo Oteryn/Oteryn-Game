@@ -1,0 +1,11 @@
+{
+  "abilities": {
+    "oteryn:ability.creature.cerebellum.field-fill-heal_brain_head": "BrainHeal",
+    "oteryn:ability.spell.charge_vortex": "Vortex",
+    "oteryn:ability.spell.maxxenteleport": "Maxxen",
+    "oteryn:ability.spell.ragiaz_transform": "Ragiaz",
+    "oteryn:ability.spell.time_guardian": "TimeGuardian",
+    "oteryn:ability.spell.time_guardiann": "TimeGuardiann",
+    "oteryn:ability.spell.zamulosh_tp": "Zamulosh"
+  }
+}

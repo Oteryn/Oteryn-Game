@@ -1,0 +1,93 @@
+{
+  "bosses": {
+    "oteryn:creature.the_primal_menace": {
+      "family": "PrimalOrdeal",
+      "final_boss": true,
+      "minimum_level": 500,
+      "lever": [33547, 32752, 14],
+      "retry_seconds": 72000
+    },
+    "oteryn:creature.goshnar_s_cruelty": {
+      "family": "SoulWar",
+      "final_boss": false,
+      "minimum_level": 250,
+      "lever": [33853, 31854, 6],
+      "retry_seconds": 72000
+    },
+    "oteryn:creature.goshnar_s_greed": {
+      "family": "SoulWar",
+      "final_boss": false,
+      "minimum_level": 250,
+      "lever": [33775, 31665, 14],
+      "retry_seconds": 72000
+    },
+    "oteryn:creature.goshnar_s_hatred": {
+      "family": "SoulWar",
+      "final_boss": false,
+      "minimum_level": 250,
+      "lever": [33772, 31601, 14],
+      "retry_seconds": 72000
+    },
+    "oteryn:creature.goshnar_s_malice": {
+      "family": "SoulWar",
+      "final_boss": false,
+      "minimum_level": 250,
+      "lever": [33678, 31599, 14],
+      "retry_seconds": 72000
+    },
+    "oteryn:creature.goshnar_s_spite": {
+      "family": "SoulWar",
+      "final_boss": false,
+      "minimum_level": 250,
+      "lever": [33773, 31634, 14],
+      "retry_seconds": 72000
+    },
+    "oteryn:creature.goshnar_s_megalomania_purple": {
+      "family": "SoulWar",
+      "final_boss": true,
+      "minimum_level": 250,
+      "lever": [33675, 31634, 14],
+      "retry_seconds": 244800
+    },
+    "oteryn:creature.ichgahal": {
+      "family": "RottenBlood",
+      "final_boss": false,
+      "minimum_level": 250,
+      "lever": [32979, 32333, 15],
+      "retry_seconds": 72000
+    },
+    "oteryn:creature.murcion": {
+      "family": "RottenBlood",
+      "final_boss": false,
+      "minimum_level": 250,
+      "lever": [32979, 32365, 15],
+      "retry_seconds": 72000
+    },
+    "oteryn:creature.vemiath": {
+      "family": "RottenBlood",
+      "final_boss": false,
+      "minimum_level": 250,
+      "lever": [33079, 32333, 15],
+      "retry_seconds": 72000
+    },
+    "oteryn:creature.chagorz": {
+      "family": "RottenBlood",
+      "final_boss": false,
+      "minimum_level": 250,
+      "lever": [33079, 32367, 15],
+      "retry_seconds": 72000
+    },
+    "oteryn:creature.bakragore": {
+      "family": "RottenBlood",
+      "final_boss": true,
+      "minimum_level": 250,
+      "lever": [33015, 32392, 15],
+      "retry_seconds": 244800
+    }
+  },
+  "aliases": {
+    "oteryn:creature.goshnar_s_megalomania": "oteryn:creature.goshnar_s_megalomania_purple",
+    "oteryn:creature.goshnar_s_megalomania_blue": "oteryn:creature.goshnar_s_megalomania_purple",
+    "oteryn:creature.goshnar_s_megalomania_green": "oteryn:creature.goshnar_s_megalomania_purple"
+  }
+}
