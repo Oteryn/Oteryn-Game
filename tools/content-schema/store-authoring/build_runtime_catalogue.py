@@ -48,6 +48,8 @@ HOUSE_OFFER_PREFIX = "store:house:"
 GOLD_POUCH = "oteryn:item.tibia.i23721"
 # One fulfilment unit is one stack of the Store Inbox.
 LARGEST_STACK = 100
+# Platform admits this many grant units in one offer.
+MOST_UNITS = 100
 CONVERTER_VARIANTS = {"25719", "28526"}
 
 
@@ -611,10 +613,17 @@ def platform_catalogue(catalogue: dict, platform_base: dict | None = None) -> by
         )
     if len({offer["offer_key"] for offer in offers}) != len(offers):
         raise ValueError("duplicate offer across Store catalogues")
+    if any(len(offer["units"]) > MOST_UNITS for offer in offers):
+        raise ValueError("an offer has more units than Platform admits")
     offers.sort(key=lambda offer: offer["offer_key"])
     return json.dumps(
         {"contract_version": 1, "offers": offers}, separators=(",", ":")
     ).encode()
+
+
+def active_platform_base() -> dict | None:
+    """Without --platform-base the Premium Time offers of the active document stay."""
+    return json.loads(PLATFORM_OUT.read_bytes()) if PLATFORM_OUT.is_file() else None
 
 
 def write_platform_catalogue(document: bytes) -> None:
@@ -632,6 +641,7 @@ def write_platform_catalogue(document: bytes) -> None:
 
 
 def check(platform_base: dict | None = None) -> list[str]:
+    platform_base = platform_base or active_platform_base()
     catalogue = json.loads(OUT.read_text(encoding="utf-8"))
     items = admitted_items()
     errors = []
@@ -708,7 +718,8 @@ def main() -> int:
     parser.add_argument(
         "--platform-base",
         type=Path,
-        help="active Platform S-5 import to retain Premium Time offers from",
+        help="Platform S-5 import to take Premium Time offers from"
+        " (default: the committed Platform catalogue)",
     )
     parser.add_argument("--crystal-extract", nargs=2, type=Path, metavar=("LUA", "XML"))
     args = parser.parse_args()
@@ -732,7 +743,9 @@ def main() -> int:
         for key in missing:
             print(f"{key}: not offered, no native mount has this look")
     platform_base = (
-        json.loads(args.platform_base.read_bytes()) if args.platform_base else None
+        json.loads(args.platform_base.read_bytes())
+        if args.platform_base
+        else active_platform_base()
     )
     if (
         args.canary

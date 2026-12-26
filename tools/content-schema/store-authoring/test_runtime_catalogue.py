@@ -1,3 +1,4 @@
+import hashlib
 import json
 import tempfile
 import unittest
@@ -156,6 +157,51 @@ class RuntimeCatalogueTests(unittest.TestCase):
                 self.assertEqual(runtime.main(), 0)
                 self.assertNotEqual(combined.read_text(), original)
                 self.assertIn(original, json.loads(retained.read_bytes()))
+
+    def test_active_catalogue_lists_the_agreed_premium_time_offers(self):
+        # Platform activates these exact bytes together with Game (store-v1.md).
+        active = runtime.PLATFORM_OUT.read_bytes()
+        self.assertEqual(
+            hashlib.sha256(active).hexdigest(),
+            "fdf49a1027469312d3bc44cd2e11c5fe4eaa7d8e96503f60d414a3d766dbbcaf",
+        )
+        offers = json.loads(active)["offers"]
+        premium = [row for row in offers if row["offer_key"].startswith("premium-")]
+        self.assertEqual(
+            {
+                row["offer_key"]: (row["unit_price"], row["units"][0]["quantity"])
+                for row in premium
+            },
+            {
+                "premium-30d": ("250", 30),
+                "premium-90d": ("675", 90),
+                "premium-180d": ("1200", 180),
+                "premium-360d": ("2100", 360),
+            },
+        )
+
+    def test_refresh_without_a_base_keeps_the_premium_time_offers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            combined = Path(directory) / "platform-catalogue.json"
+            catalogue = Path(directory) / "catalogue.json"
+            active = runtime.PLATFORM_OUT.read_bytes()
+            combined.write_bytes(active)
+            catalogue.write_bytes(runtime.OUT.read_bytes())
+            cosmetics = Path(directory) / "cosmetics.json"
+            cosmetics.write_bytes(runtime.COSMETICS.read_bytes())
+            cohort = Path(directory) / "s06-global-offers.json"
+            cohort.write_bytes(runtime.COSMETIC_COHORT.read_bytes())
+            with (
+                patch.object(runtime, "PLATFORM_OUT", combined),
+                patch.object(runtime, "OUT", catalogue),
+                patch.object(runtime, "COSMETICS", cosmetics),
+                patch.object(runtime, "COSMETIC_COHORT", cohort),
+                patch(
+                    "sys.argv", ["build_runtime_catalogue.py", "--refresh-owner-offers"]
+                ),
+            ):
+                self.assertEqual(runtime.main(), 0)
+            self.assertEqual(combined.read_bytes(), active)
 
     def test_platform_only_creates_claims_for_physical_inbox_deliveries(self):
         catalogue = json.loads(runtime.OUT.read_bytes())

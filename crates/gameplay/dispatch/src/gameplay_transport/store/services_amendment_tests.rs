@@ -1,7 +1,7 @@
 //! The receipts of the services that Platform does not sell yet, byte for byte the fixtures of
 //! `docs/contracts/protocol-oteryn/v1/store-services-amendment-v1.md`.
 use crate::native_admission_source::store::service::{
-    ServiceCode, ServiceIntent, ServiceRequest, receipt,
+    PRODUCT, ServiceCode, ServiceIntent, ServiceRequest, receipt,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -115,6 +115,28 @@ fn the_receipts_of_the_amendment_are_the_ones_game_writes() -> TestResult {
         assert_eq!((&*delivery.offer_key, &*delivery.grant_key), (key, key));
         assert_receipt(&intent, ServiceCode::Ok, committed)?;
         assert_receipt(&intent, refusal, refused)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn the_price_list_of_the_amendment_names_the_same_services() -> TestResult {
+    let (_, text) = fixture!("price-list");
+    let list: serde_json::Value = serde_json::from_str(text)?;
+    let offers = list["offers"].as_array().ok_or("offers")?;
+    assert_eq!(offers.len(), SERVICES.len());
+    for (key, ..) in SERVICES {
+        let offer = offers
+            .iter()
+            .find(|offer| offer["offer_key"] == key)
+            .ok_or(key)?;
+        assert_eq!(offer["max_quantity"], 1, "{key}");
+        let [unit] = offer["units"].as_array().ok_or(key)?.as_slice() else {
+            return Err(key.into());
+        };
+        assert_eq!(unit["grant_key"], key);
+        assert_eq!(unit["product_id"], PRODUCT, "{key}");
+        assert_eq!(unit["quantity"], 1, "{key}");
     }
     Ok(())
 }
