@@ -1955,7 +1955,7 @@ mod tests {
         };
         assert!(delta(&runtime, at) < 0);
         runtime
-            .commit_creature_self_speed(creature, &haste, facts)
+            .commit_creature_self_condition(creature, &haste, facts)
             .unwrap();
         assert!(delta(&runtime, at) > 0);
         // No paralysis is left behind the haste.
@@ -1963,7 +1963,7 @@ mod tests {
         // The same think again changes nothing.
         assert!(
             runtime
-                .commit_creature_self_speed(creature, &haste, facts)
+                .commit_creature_self_condition(creature, &haste, facts)
                 .is_err()
         );
     }

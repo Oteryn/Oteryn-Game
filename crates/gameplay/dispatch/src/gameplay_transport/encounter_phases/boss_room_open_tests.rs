@@ -31,6 +31,12 @@ impl Fight {
         self.on_stage(|fight, runtime, stage, _| fight.answer_door(runtime, stage, call, admitted))
     }
 
+    fn waits(&mut self, call: &DoorCall, second: u64) -> Result<bool, CarrierError> {
+        self.on_stage(|fight, runtime, stage, _| {
+            fight.waits_at_door(runtime, stage, (call, second * SECOND))
+        })
+    }
+
     /// The thirty crystals that a geode takes; the next one is too many.
     fn fill(&mut self, at: Position) -> Result<(), CarrierError> {
         const FULL: &str = "The crystal geode can't carry any more crystals.";
@@ -99,6 +105,14 @@ fn deathstrike_waits_behind_the_charged_crystals() -> Result<(), CarrierError> {
     );
     assert!(fight.tick(202)?);
     assert!(fight.calls().is_empty(), "one step asks once");
+    assert!(fight.waits(&calls[0], 202)?);
+    assert!(!fight.waits(&calls[0], 100_000)?, "the fight is over");
+    let mut other = calls[0].clone();
+    other.session = fight.party[1].1;
+    assert!(
+        !fight.waits(&other, 202)?,
+        "another session never stood here"
+    );
     assert_eq!(fight.answer(&calls[0], false)?, None);
     assert_eq!(
         fight.moved.borrow().last().map(|to| to.1),

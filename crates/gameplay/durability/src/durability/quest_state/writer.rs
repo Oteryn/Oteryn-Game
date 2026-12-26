@@ -2802,6 +2802,21 @@ impl DurabilityRoot {
                             &mut tx, fence.character_id, occurrence.as_bytes(), reward, content,
                         ).await?;
                     }
+                    let mut mount_held = false;
+                    if let Some(Death(death, content)) = &native
+                        && let Some(mount) = oteryn_gameplay_quests::quest::source_deaths::rule(&death.transition)
+                            .and_then(|rule| rule.mount_reward.as_ref())
+                    {
+                        let Some(content) = content.filter(|content|
+                            super::super::quest_mount_rewards::mount_compatible(content, mount))
+                        else {
+                            tx.rollback().await?;
+                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                        };
+                        mount_held = super::super::quest_mount_rewards::grant_mount(
+                            &mut tx, fence, &request, &death.transition, mount, content,
+                        ).await?.is_none();
+                    }
                     if let Some((rule, occurrence)) = prepare_reward {
                         super::super::character_appearance::quest_grants::grant_quest_outfit_mapping(
                             &mut tx, character, occurrence.as_bytes(), rule.outfit_grant, rule.outfit_provenance,
@@ -2952,7 +2967,8 @@ impl DurabilityRoot {
                             return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                         }
                     }
-                    if let Some(super::native_events::NativeQuestEvent::Death(death, _)) = &native
+                    if !mount_held
+                        && let Some(super::native_events::NativeQuestEvent::Death(death, _)) = &native
                         && let Some(achievement) = oteryn_gameplay_quests::quest::source_deaths::rule(&death.transition)
                             .and_then(|rule| rule.achievement.as_deref())
                     {

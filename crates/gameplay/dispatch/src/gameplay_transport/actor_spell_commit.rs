@@ -133,7 +133,7 @@ impl PlayerBatchPreflight {
         let mut next = expected.clone();
         let facts = ApplicationFacts {
             now: now.get(),
-            base_speed: 0,
+            base_speed: u16::try_from(replacement.next.owned_base_speed()).unwrap_or(u16::MAX),
             mana_shield_capacity: 0,
             target_reentry_protected: false,
             source_reentry_protected: false,
@@ -151,6 +151,24 @@ impl PlayerBatchPreflight {
             source_catalog_digest: digest,
             source_creation_command: self.batch.command.command_id().get(),
         };
+        let deflected = crate::spell::source_player_conditions::deflect_equipped_paralysis(
+            &mut next,
+            definition,
+            replacement
+                .next
+                .equipped_offence()
+                .paralysis_deflection_percent,
+            true,
+            &facts,
+        );
+        match deflected {
+            Ok(false) => {}
+            Ok(true) => {
+                let _ = replacement.next.apply_batch_conditions(&expected, &next);
+                return;
+            }
+            Err(_) => return,
+        }
         if next
             .apply_with_lineage(
                 definition,

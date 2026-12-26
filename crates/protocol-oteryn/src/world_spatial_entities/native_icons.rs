@@ -14,6 +14,7 @@ impl NativeCreatureIcon {
         if matches!(
             (self.category, self.id, self.count),
             (0, 2, 0..=111)
+                | (0, 9, 1..=20)
                 | (0, 10, 1)
                 | (0, 17, 1..=100)
                 | (0, 22, 1..=u16::MAX)
@@ -30,6 +31,12 @@ impl NativeCreatureIcon {
 pub struct NativeCreatureIcons {
     entries: [Option<NativeCreatureIcon>; 3],
     health_hidden: bool,
+}
+impl NativeCreatureIcon {
+    /// Quests `PurpleShield`: the one quest icon that a creature carries (The Monster's shields).
+    pub(super) const fn boss_shield(self) -> bool {
+        self.category == 0 && self.id == 9
+    }
 }
 impl NativeCreatureIcons {
     pub fn new(entries: &[NativeCreatureIcon]) -> Result<Self, WorldSpatialError> {

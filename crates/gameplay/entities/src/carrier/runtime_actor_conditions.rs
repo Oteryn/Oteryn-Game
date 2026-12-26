@@ -559,6 +559,23 @@ impl ChannelRuntimeV1 {
         }
         Ok(&current.store)
     }
+
+    /// The LIGHT condition of a House resident, read under its House owner.
+    pub fn house_actor_light_at(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now: u64,
+    ) -> Option<(u8, Option<u8>)> {
+        self.house_player_control_facts(actor, session).ok()?;
+        let index = usize::try_from(actor.actor_local_id())
+            .ok()?
+            .checked_sub(1)?;
+        let current = self.condition_state(index);
+        (now >= current.at && current.store.accepts_time(now))
+            .then(|| current.store.light_at(now))
+            .flatten()
+    }
     /// Read the current actor's active contribution, never an expired stored speed.
     pub fn actor_active_speed_delta(
         &self,
@@ -1106,10 +1123,10 @@ impl ChannelRuntimeV1 {
         Ok(result)
     }
 
-    /// A creature's own speed spell (Crystal monster.cpp:1352-1372). The cast bypasses the
-    /// caster's own immunity. Haste ends paralysis (creature.cpp `onAddCondition`), which may
+    /// A condition that a creature casts on itself (Crystal monster.cpp:1352-1372): its speed, its
+    /// invisibility or another look. The cast bypasses the caster's own immunity. Haste ends paralysis (creature.cpp `onAddCondition`), which may
     /// stand in either condition store of the creature. One think's occurrence applies once.
-    pub fn commit_creature_self_speed(
+    pub fn commit_creature_self_condition(
         &mut self,
         actor: ExactActorRef,
         definition: &ConditionDefinition,

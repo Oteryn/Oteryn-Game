@@ -181,7 +181,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// Removes the item. The answer names the credit that its room still owes the player.
     fn blow_up(&self, map: &BundleMap, key: u64, fuse: &Fuse) -> Option<Stage> {
-        let ((at, _), row) = map.facts.movement_item(key).zip(self.fuse_row(&fuse.row))?;
+        let row = self.fuse_row(&fuse.row)?;
+        let at = take_where_it_is(
+            || map.facts.movement_item(key).map(|(at, _)| at),
+            |at| map.facts.remove_movement_item(at, key, row.lit),
+        )?;
         for tile in square(at, row.radius) {
             if map
                 .overlay
@@ -193,7 +197,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         say(map, fuse.actor, at, &row.blast_text);
-        map.facts.remove_movement_item(at, key, row.lit);
         let at = Position {
             x: at.x,
             y: at.y,
@@ -242,6 +245,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             again
         }
     }
+}
+
+/// The tile where the item was taken. A push may come between the look and the removal; then
+/// the item is looked up again, so the blast and its credit belong to the tile it ended on.
+fn take_where_it_is(
+    find: impl Fn() -> Option<TilePos>,
+    remove: impl Fn(TilePos) -> bool,
+) -> Option<TilePos> {
+    let mut at = find()?;
+    while !remove(at) {
+        let next = find()?;
+        if next == at {
+            // It stands still and cannot be taken; the blast still happens here.
+            break;
+        }
+        at = next;
+    }
+    Some(at)
 }
 
 fn say(map: &BundleMap, speaker: ExactActorRef, position: TilePos, text: &str) {
@@ -308,6 +329,30 @@ mod tests {
         fuses.next(7, None, 122);
         assert!(fuses.0.is_empty());
         Ok(())
+    }
+
+    #[test]
+    fn a_push_during_the_blast_moves_the_blast() {
+        let from = TilePos {
+            x: 100,
+            y: 100,
+            floor: -14,
+        };
+        let to = TilePos { x: 101, ..from };
+        let place = std::cell::Cell::new(Some(from));
+        let taken = take_where_it_is(
+            || place.get(),
+            |at| {
+                if at == from {
+                    // The push wins this race.
+                    place.set(Some(to));
+                    return false;
+                }
+                place.get() == Some(at)
+            },
+        );
+        assert_eq!(taken, Some(to));
+        assert_eq!(take_where_it_is(|| None, |_| true), None);
     }
 
     #[test]

@@ -285,6 +285,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     phase: None,
                     skirmish: None,
                     sequence: None,
+                    busy: None,
                 },
             });
         }
@@ -1157,7 +1158,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let states = self.states.spell_states.lock().await;
             states.encounter_phases.take_door_calls(session)
         };
-        for call in calls {
+        for mut call in calls {
             let fence = match self.source_boss_fence(session).await {
                 Ok(fence) => fence,
                 Err(UseDisposition::Exhausted) => {
@@ -1184,6 +1185,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }),
                 party: vec![fence.item_fence()],
             };
+            // Nobody pays for a door that he left before his turn came.
+            let waits = {
+                let runtime = self.runtime.lock().await;
+                let states = self.states.spell_states.lock().await;
+                Registry::waits_at_door(&states, &runtime, &call, self.owner_now().get())
+            };
+            if !waits {
+                // An earlier try may have paid, with its answer lost.
+                if call.tried && !self.refund_door(&admission).await {
+                    self.keep_door_call(call).await;
+                }
+                continue;
+            }
+            call.tried = true;
             let budget = super::super::AdmissionRetryBudget::for_command(self.root);
             let mut admitted = budget
                 .retry_durability("boss_door_entry", || {
@@ -1199,11 +1214,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await;
             }
             let words = match admitted {
-                Ok(true) => self
-                    .answer_door(&call, true)
-                    .await
-                    .flatten()
-                    .map(str::to_owned),
+                Ok(true) => match self.answer_door(&call, true).await {
+                    Some(welcome) => welcome.map(str::to_owned),
+                    None => {
+                        // The player or the fight was gone when the payment came back.
+                        if !self.refund_door(&admission).await {
+                            self.keep_door_call(call).await;
+                        }
+                        continue;
+                    }
+                },
                 Ok(false) => {
                     let left = self
                         .root
@@ -1237,6 +1257,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if let Some(words) = words {
                 self.states.chat.push_quest_feedback(session, &words);
             }
+        }
+    }
+
+    /// Give the cooldown of this entry back; `false` asks for another try.
+    async fn refund_door(&self, admission: &SourceBossReservation) -> bool {
+        let refunded = super::super::AdmissionRetryBudget::for_command(self.root)
+            .retry_durability("boss_door_refund", || {
+                self.root.refund_source_boss_admission(
+                    self.character,
+                    self.holder,
+                    admission.clone(),
+                )
+            })
+            .await;
+        match refunded {
+            Ok(()) => true,
+            // The session no longer owns its character, so nobody can be paid back here.
+            Err(DurabilityError::CommitRejected | DurabilityError::InvalidStoredState) => {
+                super::super::operator_event(
+                    "source_boss_admission_deferred reason=door_refund_refused",
+                );
+                true
+            }
+            Err(_) => false,
         }
     }
 

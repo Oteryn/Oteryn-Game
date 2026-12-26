@@ -76,6 +76,16 @@ pub(super) async fn earn(
     Ok(true)
 }
 
+/// The admitted generation maps this quest grant to this mount.
+pub(super) fn mount_compatible(native: &NativeGameplayState, mount: &String) -> bool {
+    let key = oteryn_gameplay_quests::quest::reward_callbacks::mount_grant_key(mount);
+    native.cosmetics().is_some_and(|cosmetics| {
+        cosmetics.mount_metadata(mount).is_some()
+            && cosmetics.earned_unlock(&key, PROVENANCE, EarnedCosmetic::Mount(mount))
+                == UnlockFact::Compatible
+    })
+}
+
 /// Called inside the fenced reward transaction. An existing account unlock
 /// refuses a fresh hand-in; the command replay is resolved by the quest owner.
 pub(super) async fn grant_mount(
@@ -87,15 +97,12 @@ pub(super) async fn grant_mount(
     native: &NativeGameplayState,
 ) -> Result<Option<[u8; 32]>, DurabilityError> {
     let key = oteryn_gameplay_quests::quest::reward_callbacks::mount_grant_key(mount);
-    let Some(cosmetics) = native.cosmetics() else {
+    let Some(cosmetics) = native
+        .cosmetics()
+        .filter(|_| mount_compatible(native, mount))
+    else {
         return Ok(None);
     };
-    if cosmetics.mount_metadata(mount).is_none()
-        || cosmetics.earned_unlock(&key, PROVENANCE, EarnedCosmetic::Mount(mount))
-            != UnlockFact::Compatible
-    {
-        return Ok(None);
-    }
     let account: sqlx::types::Uuid = sqlx::query_scalar(
         "SELECT account_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
     )

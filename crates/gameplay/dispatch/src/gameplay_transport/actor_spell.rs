@@ -3731,7 +3731,15 @@ impl ChannelSpellStates {
                 Err(error) => return Err(error),
             };
             for impact in &tick.impacts {
-                if let Some(source) = impact.source
+                // The damage of a player's creature counts for its master.
+                let source = impact.source.map(|source| {
+                    runtime
+                        .companion_snapshot_including_dead(source)
+                        .ok()
+                        .and_then(|creature| creature.state.master)
+                        .map_or(source, |master| master.actor)
+                });
+                if let Some(source) = source
                     && let Some((_, session, _)) = self.actors.iter().find(|(actor, session, _)| {
                         *actor == source && runtime.bound_attacker_lease(*actor, *session).is_ok()
                     })

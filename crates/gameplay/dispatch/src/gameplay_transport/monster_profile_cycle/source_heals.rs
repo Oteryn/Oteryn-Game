@@ -1,5 +1,5 @@
 //! The defences a monster casts on itself: closed self-heals use the existing physical heal owner
-//! and replay ledger, speed spells the condition owner of the creature's slot.
+//! and replay ledger; speed, invisibility and another look the condition owner of its slot.
 use crate::ai_think::profile_schedule::ScheduleList;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::creature_auto_attack::ProfileAbilityProposal;
@@ -7,7 +7,7 @@ use crate::foundation::{
     ApplicationFacts, CarrierError, ChannelRuntimeV1, CreatureSelfHealLedger, ExactActorRef,
     OwnerDamageResult,
 };
-use crate::monster_combat_lane::native_invisibility::SelfSpeedSource;
+use crate::monster_combat_lane::native_invisibility::{SelfInvisibleSource, SelfSpeedSource};
 use crate::monster_summon::CurrentSourceCreatureRole;
 use oteryn_gameplay_encounters::self_heal_qualification::QualifiedCreatureSelfHeal;
 use oteryn_simulation_determinism::{
@@ -16,10 +16,10 @@ use oteryn_simulation_determinism::{
 use sha2::{Digest, Sha256};
 
 /// What the casts of one pass read: the activated content, the map and the clock.
-pub(super) struct DefenceTurn<'a> {
-    pub(super) native: &'a NativeGameplayState,
-    pub(super) room: &'a crate::content::QualifiedNativeEntryRoom,
-    pub(super) now: u64,
+pub(in crate::gameplay_transport) struct DefenceTurn<'a> {
+    pub(in crate::gameplay_transport) native: &'a NativeGameplayState,
+    pub(in crate::gameplay_transport) room: &'a crate::content::QualifiedNativeEntryRoom,
+    pub(in crate::gameplay_transport) now: u64,
 }
 
 /// Casts the defences that the thinks of this pass chose (Crystal monster.cpp:1352-1372). Only an
@@ -48,9 +48,10 @@ pub(super) fn execute(
     {
         let cast = match apply(runtime, ledger, native, proposal, turn.now) {
             Ok(result) => result.applied,
-            // Not a closed self-heal: the entry is a speed spell or has another owner.
+            // Not a closed self-heal: the entry is a condition or has another owner.
             Err(CarrierError::PlanConflict) => {
-                apply_speed(runtime, native, proposal, turn.now).is_some()
+                casts_for_itself(runtime, proposal.issuer)
+                    && apply_condition(runtime, native, proposal, turn.now).is_some()
             }
             Err(_) => false,
         };
@@ -104,14 +105,15 @@ pub(in crate::gameplay_transport) fn apply(
     )
 }
 
-/// The speed defence a monster chose. The occurrence of the think is its replay key.
-fn apply_speed(
+/// The condition a monster chose to put on itself: its speed, its invisibility or another look.
+/// The occurrence of the think is its replay key.
+fn apply_condition(
     runtime: &mut ChannelRuntimeV1,
     native: &NativeGameplayState,
     proposal: &ProfileAbilityProposal,
     now: u64,
 ) -> Option<()> {
-    if proposal.target != proposal.issuer || !casts_for_itself(runtime, proposal.issuer) {
+    if proposal.target != proposal.issuer {
         return None;
     }
     let creature = std::str::from_utf8(
@@ -123,25 +125,38 @@ fn apply_speed(
     .to_owned();
     let row = native.creature_records(&creature).next()?;
     let closure = row.attack_definitions.as_ref()?;
-    let source = SelfSpeedSource::from_native(
-        runtime,
-        &row.profile.target,
-        proposal.entry_index,
-        &closure.records,
-        &closure.profiles,
-        native.source_digest(),
-    )
-    .ok()?;
+    let (entry, records, profiles) = (proposal.entry_index, &closure.records, &closure.profiles);
+    let (creature, content) = (&row.profile.target, native.source_digest());
+    // Only a speed is reckoned from the base speed.
+    let (definition, base_speed) = if let Ok(speed) =
+        SelfSpeedSource::from_native(runtime, creature, entry, records, profiles, content)
+    {
+        let base = speed.base_speed();
+        (speed.inner.definition, base)
+    } else if let Ok(invisible) =
+        SelfInvisibleSource::from_native(runtime, creature, entry, records, profiles, content)
+    {
+        (invisible.definition, 1)
+    } else {
+        let look = crate::creature_damage_spell::SpellSource::from_native_appearance_defense(
+            creature, entry, records, profiles, content,
+        )
+        .ok()
+        // One that changes everybody around the caster has no owner here.
+        .filter(|look| !look.has_appearance_area())?;
+        let mut looks = look.current_appearance_conditions(runtime, native).ok()?;
+        (looks.pop()?, 1)
+    };
     let digest = Sha256::digest(proposal.occurrence.id().as_str().as_bytes());
     let mut occurrence = [0; 16];
     occurrence.copy_from_slice(&digest[..16]);
     runtime
-        .commit_creature_self_speed(
+        .commit_creature_self_condition(
             proposal.issuer,
-            &source.inner.definition,
+            &definition,
             ApplicationFacts {
                 now,
-                base_speed: source.base_speed(),
+                base_speed,
                 mana_shield_capacity: 0,
                 target_reentry_protected: false,
                 source_reentry_protected: false,
@@ -227,8 +242,27 @@ fn cast_effect(
     }
 }
 
+/// Casts the defence that the think of a player's creature chose.
+pub(in crate::gameplay_transport) fn defend_companion(
+    runtime: &mut ChannelRuntimeV1,
+    ledger: &mut CreatureSelfHealLedger,
+    turn: &DefenceTurn<'_>,
+    proposal: &ProfileAbilityProposal,
+) {
+    let cast = match heal_companion(runtime, ledger, turn.native, proposal, turn.now) {
+        Ok(result) => result.applied,
+        Err(CarrierError::PlanConflict) => {
+            apply_condition(runtime, turn.native, proposal, turn.now).is_some()
+        }
+        Err(_) => false,
+    };
+    if cast {
+        show_cast(runtime, turn, proposal);
+    }
+}
+
 /// The healing defence a player's creature chose, whatever its species.
-pub(in crate::gameplay_transport) fn heal_companion(
+fn heal_companion(
     runtime: &mut ChannelRuntimeV1,
     ledger: &mut CreatureSelfHealLedger,
     native: &NativeGameplayState,
@@ -473,7 +507,7 @@ pub(in crate::gameplay_transport) async fn execute_tile_ticks(
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
-    use super::{apply, apply_speed, cast_effect};
+    use super::{apply, apply_condition, cast_effect, casts_for_itself};
     use crate::ai_think::profile_schedule::ScheduleList;
     use crate::content::ProjectV2AuthoringProfileData as Data;
     use crate::content::channel_content_pin::ChannelContentPin;
@@ -500,16 +534,17 @@ mod tests {
         value
     }
 
-    /// The defence `entry` that a Demon chose in its think `sequence`.
+    /// The defence `entry` that a creature chose in its think `sequence`.
     fn proposal(
         native: &NativeGameplayState,
+        creature: &str,
         issuer: ExactActorRef,
         entry: usize,
         sequence: u64,
     ) -> Result<ProfileAbilityProposal, String> {
-        let row = native.creature_records(DEMON).next().ok_or("Demon")?;
+        let row = native.creature_records(creature).next().ok_or("creature")?;
         let Some(Data::Behavior(behavior)) = row.behavior.as_ref().map(|row| &row.data) else {
-            return Err("Demon behaviour".into());
+            return Err("behaviour".into());
         };
         let placement = issuer
             .placement_identity()
@@ -530,7 +565,7 @@ mod tests {
             ability: behavior
                 .defenses
                 .get(entry)
-                .ok_or("Demon defence")?
+                .ok_or("defence")?
                 .ability
                 .clone(),
             list: ScheduleList::Defence,
@@ -548,7 +583,7 @@ mod tests {
     }
 
     #[test]
-    fn a_wild_demon_heals_and_hastes_itself_and_a_players_creature_does_not() -> TestResult {
+    fn monsters_and_a_players_creature_cast_their_defences_on_themselves() -> TestResult {
         let world = WorldId::decode(&id(1)).map_err(debug)?;
         let (controller, activated) =
             crate::content::native_gameplay::test_support::activated_loop_monster(world, false);
@@ -587,7 +622,7 @@ mod tests {
         let now = 1_000_000;
 
         // demon.lua: healing 180-250 and speed +320 for 5 seconds.
-        let heal = proposal(native, demon, 0, 5)?;
+        let heal = proposal(native, DEMON, demon, 0, 5)?;
         runtime
             .set_test_creature_health(demon, 1000)
             .map_err(debug)?;
@@ -601,12 +636,12 @@ mod tests {
             u64::try_from(healed.health_after).ok()
         );
 
-        let haste = proposal(native, demon, 1, 6)?;
+        let haste = proposal(native, DEMON, demon, 1, 6)?;
         assert!(matches!(
             apply(&mut runtime, &mut ledger, native, &haste, now),
             Err(CarrierError::PlanConflict)
         ));
-        assert!(apply_speed(&mut runtime, native, &haste, now).is_some());
+        assert!(apply_condition(&mut runtime, native, &haste, now).is_some());
         let speed = |runtime: &ChannelRuntimeV1, now| {
             runtime
                 .actor_active_speed_delta(demon, None, SemanticTimeMicros::from_micros(now))
@@ -616,7 +651,7 @@ mod tests {
         // speed above 40; the base 128 gives 98 to 156, so the haste may also slow it down.
         assert!((98 - 128..=157 - 128).contains(&speed(&runtime, now)?));
         assert_eq!(speed(&runtime, now + 5_000_000)?, 0);
-        assert!(apply_speed(&mut runtime, native, &haste, now).is_none());
+        assert!(apply_condition(&mut runtime, native, &haste, now).is_none());
 
         let row = native.creature_records(DEMON).next().ok_or("Demon")?;
         let closure = row.attack_definitions.as_ref().ok_or("closure")?;
@@ -624,7 +659,41 @@ mod tests {
         assert_eq!(cast_effect(&closure.profiles, &heal.ability), Some(13));
         assert_eq!(cast_effect(&closure.profiles, &haste.ability), Some(14));
 
-        // A creature that a player owns has its own turn.
+        // jellyfish.lua: invisible for 10 seconds.
+        const JELLYFISH: &str = "oteryn:creature.jellyfish";
+        let jellyfish = runtime
+            .admit_source_pinned_lab_creature(at(105), JELLYFISH, 55)
+            .map_err(debug)?;
+        let hide = proposal(native, JELLYFISH, jellyfish, 0, 7)?;
+        assert!(apply_condition(&mut runtime, native, &hide, now).is_some());
+        let states = crate::gameplay_transport::actor_spell::ChannelSpellStates::default();
+        let hidden = |runtime: &ChannelRuntimeV1, now| {
+            let now = SemanticTimeMicros::from_micros(now);
+            states.native_actor_invisible(runtime, jellyfish, None, now)
+        };
+        assert_eq!(hidden(&runtime, now), Some(true));
+        assert_eq!(hidden(&runtime, now + 10_000_000), Some(false));
+
+        // vampire.lua: the look of a bat for 5 seconds.
+        const VAMPIRE: &str = "oteryn:creature.vampire";
+        let vampire = runtime
+            .admit_source_pinned_lab_creature(at(106), VAMPIRE, 475)
+            .map_err(debug)?;
+        let change = proposal(native, VAMPIRE, vampire, 0, 8)?;
+        assert!(apply_condition(&mut runtime, native, &change, now).is_some());
+        let bat = native
+            .spell_appearances()
+            .and_then(|looks| looks.for_creature("oteryn:creature.bat", "definition-r1"))
+            .ok_or("bat")?
+            .look_type();
+        let look = |now| {
+            let owned = runtime.actor_conditions_at(vampire, None, now);
+            owned.map(|owned| owned.outfit_at(now)).map_err(debug)
+        };
+        assert_eq!(look(now)?, Some(bat));
+        assert_eq!(look(now + 5_000_000)?, None);
+
+        // A creature that a player owns has its own turn, with the same defences.
         native
             .install_companion_policies(&mut runtime)
             .map_err(debug)?;
@@ -637,13 +706,18 @@ mod tests {
         let owned = runtime
             .create_companion(player, session, DEMON, at(104), None, None, 0)
             .map_err(debug)?;
-        let heal = proposal(native, owned, 0, 5)?;
+        let heal = proposal(native, DEMON, owned, 0, 5)?;
         assert!(matches!(
             apply(&mut runtime, &mut ledger, native, &heal, now),
             Err(CarrierError::CreatureTargetMismatch)
         ));
-        let haste = proposal(native, owned, 1, 6)?;
-        assert!(apply_speed(&mut runtime, native, &haste, now).is_none());
+        let haste = proposal(native, DEMON, owned, 1, 6)?;
+        assert!(!casts_for_itself(&runtime, owned));
+        assert!(apply_condition(&mut runtime, native, &haste, now).is_some());
+        let delta = runtime
+            .actor_active_speed_delta(owned, None, SemanticTimeMicros::from_micros(now))
+            .map_err(debug)?;
+        assert!((98 - 128..=157 - 128).contains(&delta));
         Ok(())
     }
 }

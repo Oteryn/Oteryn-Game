@@ -1723,6 +1723,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !self.settle_kill_charges(session).await {
             return false;
         }
+        self.settle_fight_items(session).await;
         if self.has_pending_paid_quest_callback(session) {
             Box::pin(self.reconcile_quest_callbacks(session)).await
                 && !self.has_pending_paid_quest_callback(session)

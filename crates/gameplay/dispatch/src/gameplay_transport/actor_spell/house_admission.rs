@@ -117,6 +117,24 @@ impl ChannelSpellStates {
         Some(state)
     }
 
+    /// The LIGHT condition in the spell state of a House resident. It stays during reconnect
+    /// grace, as the resident does.
+    pub(in crate::gameplay_transport) fn house_light_at(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now: u64,
+    ) -> Option<(u8, Option<u8>)> {
+        runtime.house_player_control_facts(actor, session).ok()?;
+        let (_, _, state) = self.actors.get(self.index(actor, session)?)?;
+        let conditions = state.owned_conditions();
+        conditions
+            .accepts_time(now)
+            .then(|| conditions.light_at(now))
+            .flatten()
+    }
+
     pub(in crate::gameplay_transport) fn house_vitals(
         &self,
         runtime: &ChannelRuntimeV1,

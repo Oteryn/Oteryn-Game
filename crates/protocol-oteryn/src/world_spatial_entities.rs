@@ -72,7 +72,7 @@ pub type EntityLights = BTreeMap<[u8; ENTITY_IDENTITY_BYTES], EntityLight>;
 /// The optional entry fields a session's negotiation selected: field 10 under capability 4 and
 /// fields 11-12 under capability 19. `inventory_capacity` admits the capacity-only delta (field
 /// 7) of capability 508 and `guild_emblems` the emblems-only delta (field 8) of capability 509.
-/// `health_hidden` admits field 17 of capability 803.
+/// `health_hidden` admits field 17 and the boss shield icon of capability 803.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct EntityFields {
     pub actor_motion: bool,
@@ -240,6 +240,7 @@ fn validate_entity(entity: &WorldSpatialEntity) -> Result<(), WorldSpatialError>
             && (entity.kind != EntityKind::Npc || health_percent == MAX_HEALTH_PERCENT)
             && (entity.kind == EntityKind::Creature || !icons.health_hidden())
             && icons.iter().all(|icon| match icon.category {
+                0 if icon.boss_shield() => entity.kind == EntityKind::Creature,
                 0 => entity.kind == EntityKind::Player,
                 1 => entity.kind == EntityKind::Creature,
                 _ => false,
@@ -328,7 +329,11 @@ fn encode_entity(
             if fields.native_icons
                 && let EntityDetail::ActorWithIcons { icons, .. } = entity.detail
             {
-                for icon in icons.iter() {
+                // A client without 803 knows no quest icon on a creature.
+                for icon in icons
+                    .iter()
+                    .filter(|icon| fields.health_hidden || !icon.boss_shield())
+                {
                     push_message(&mut output, 14, &native_icons::encode(icon));
                 }
             }
@@ -500,7 +505,11 @@ fn decode_entity(
                 once(&mut native_appearance, id)?;
             }
             0x72 if fields.native_icons => {
-                native_icons.push(native_icons::decode(read_bytes(input, &mut cursor)?)?)?
+                let icon = native_icons::decode(read_bytes(input, &mut cursor)?)?;
+                if icon.boss_shield() && !fields.health_hidden {
+                    return Err(WorldSpatialError::Malformed);
+                }
+                native_icons.push(icon)?
             }
             // Field 16: field 14 is capability 372's repeated native icons.
             0x82 if fields.actor_motion => once(
@@ -979,7 +988,6 @@ pub fn decode_world_spatial_entities_delta_with_icons(
 > {
     let fields = EntityFields {
         guild_emblems: false,
-        health_hidden: false,
         inventory_capacity: false,
         ..fields
     };

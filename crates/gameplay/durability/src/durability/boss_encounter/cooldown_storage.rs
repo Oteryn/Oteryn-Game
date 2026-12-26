@@ -158,7 +158,7 @@ pub(crate) async fn set_boss_cooldowns_data(
     facts: &BossCooldownAdmissionData,
 ) -> RewardResult<BossCooldownChange> {
     if keys.is_empty()
-        || keys.len() > 15
+        || keys.len() > 16
         || !reward_uuid(&facts.admission)
         || facts.cooldown_s > 30 * 24 * 60 * 60
         || facts

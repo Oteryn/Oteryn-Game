@@ -858,7 +858,7 @@ fn item_key(key: &str) -> bool {
     key.starts_with("oteryn:item.") && super::super::valid_quest_key(key)
 }
 
-fn text(text: &str) -> bool {
+pub(super) fn text(text: &str) -> bool {
     (1..=255).contains(&text.len())
 }
 
