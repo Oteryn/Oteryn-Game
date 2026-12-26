@@ -30,7 +30,10 @@
 #![cfg_attr(not(test), allow(dead_code))]
 
 mod house;
-pub(super) use house::{DecoratedFacts, HouseBaseMapEntry};
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::tile_pos;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::world_map::{
+    DecoratedFacts, HouseBaseMapEntry,
+};
 
 use super::item_view::{
     ItemHandleTable, ItemKey, ItemViewDelta, ItemViewError, ItemViewSnapshotDomain, SessionItemView,
@@ -225,16 +228,6 @@ fn position(pos: TilePos) -> ActorPosition {
         y: i32::from(pos.y),
         floor: -i16::from(pos.floor),
     }
-}
-
-/// The native tile position of an actor position; `None` off the native grid.
-pub fn tile_pos(actor: ActorPosition) -> Option<TilePos> {
-    let pos = TilePos {
-        x: u16::try_from(actor.x).ok()?,
-        y: u16::try_from(actor.y).ok()?,
-        floor: i8::try_from(actor.floor).ok()?,
-    };
-    (-15..=0).contains(&pos.floor).then_some(pos)
 }
 
 /// One composed window slot: its stack is `pool[start..start + len]`.

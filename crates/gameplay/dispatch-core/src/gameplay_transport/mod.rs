@@ -40,6 +40,7 @@ pub mod hazard;
 pub mod herald_fire_fields;
 pub mod hireling;
 pub mod house_item_use;
+pub mod house_transfer;
 pub mod hunting_stamina;
 pub mod hosted;
 pub mod house_wrap;
