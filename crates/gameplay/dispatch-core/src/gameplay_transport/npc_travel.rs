@@ -32,6 +32,8 @@ pub struct TravelCapture {
     pub position_revision: u64,
 }
 
+#[allow(unused_imports, reason = "preserve the former NPC module path")]
+pub use oteryn_gameplay_npc::npc_travel::{FeeOutcome, HoldError, TravelStep};
 pub type TravelHoldSlot = oteryn_gameplay_npc::npc_travel::TravelHoldSlot<FrozenTravel>;
 
 impl oteryn_gameplay_npc::npc_travel::TravelBinding for FrozenTravel {

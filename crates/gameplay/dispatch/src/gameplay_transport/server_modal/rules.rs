@@ -3,7 +3,9 @@ use super::{BedUseError, ComposedFreshAdmission, ServerModalOutcome, actor_is_cu
 use crate::durability::bed_sleep::{BedAccessEvidence, BedReservation, BedUseOutcome, BedUsePlacement};
 use crate::durability::consume_transform::HouseActionContext;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef, RuntimeScopeRefV1};
+#[cfg(test)]
+#[allow(unused_imports)]
+use crate::foundation::{ExactActorRef, RuntimeScopeRefV1};
 use crate::gameplay_transport::{
     AdmissionRetryBudget,
     connection::{AdmittedSession, UseCommand, UseOutcome},
@@ -12,73 +14,16 @@ use crate::gameplay_transport::{
         DecoratedFacts, MapTargetRefusal, MapViewSource, resolve_map_handle, resolve_map_target,
     },
 };
-use crate::map::{overlay::TilePos, view::placement_of};
 use oteryn_protocol_oteryn::{
     server_modal::{Answer, CAPABILITY_SERVER_MODAL_V1, Dialog, Reply},
     world_object::{CAPABILITY_WORLD_INTERACTION_V1, UseDisposition, UseTarget},
 };
 
+use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::rules::bed_target_reachable;
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::rules::{BedSelection, Selection};
+
 // Crystal 201189f items_definitions.hpp:99, RETURNVALUE_YOUNEEDPREMIUMACCOUNT.
 const BED_PREMIUM_MESSAGE_ID: u8 = 54;
-
-#[derive(Clone, PartialEq, Eq)]
-pub(super) enum Selection {
-    HirelingStore(super::store::Selection),
-    HirelingRenameName(super::store::RenamePrompt),
-    Bed(BedSelection),
-    StaffWarning(String),
-}
-
-impl Selection {
-    pub(super) fn same_request(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::HirelingStore(left), Self::HirelingStore(right)) =>
-                left.same_request(right),
-            (Self::HirelingRenameName(left), Self::HirelingRenameName(right)) =>
-                left.same_request(right),
-            _ => self == other,
-        }
-    }
-}
-
-#[derive(Clone, PartialEq, Eq)]
-pub(super) struct BedSelection {
-    target: ItemKey,
-    placement: BedUsePlacement,
-    fence: CurrentCharacterItemFence,
-    actor: ExactActorRef,
-    access: BedAccessEvidence,
-}
-
-impl BedSelection {
-    pub(super) fn key(&self) -> Option<(RuntimeScopeRefV1, TilePos)> {
-        let (head, _) = placement_of(self.placement.head.placement_key)?;
-        Some((self.fence.runtime_scope, head))
-    }
-
-    pub(super) fn reachable(&self, runtime: &ChannelRuntimeV1) -> bool {
-        bed_target_reachable(runtime, self.actor, self.fence, self.target)
-    }
-}
-
-fn bed_target_reachable(
-    runtime: &ChannelRuntimeV1,
-    actor: ExactActorRef,
-    fence: CurrentCharacterItemFence,
-    target: ItemKey,
-) -> bool {
-    let session = fence.game_session_id;
-    let ItemKey::MapBase { placement_key, .. } = target else {
-        return false;
-    };
-    let Some((part, _)) = placement_of(placement_key) else {
-        return false;
-    };
-    super::super::house_transfer::current_house_actor(runtime, actor, session, fence)
-        && runtime.house_actor_state(actor, session).is_ok_and(|state| {
-            super::super::bed_sleep_production::bed_part_reachable(state.position, part)
-        })
-}
 
 struct PreparedBedUse {
     context: HouseActionContext,

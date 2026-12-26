@@ -10,8 +10,6 @@ use crate::foundation::{
 };
 use crate::map::facts::ArenaPillarProjection as PillarProjection;
 use oteryn_protocol_oteryn::arena::{self as wire, ArenaAction as A, ArenaDisposition as D};
-use std::collections::HashMap;
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 #[path = "arena_match/death_poll.rs"]
@@ -68,6 +66,8 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
+use oteryn_gameplay_dispatch_core::gameplay_transport::arena_match::LiveMatch;
+
 struct ArenaCaller {
     actor: ExactActorRef,
     supplied: crate::durability::item_transfer::CurrentCharacterItemFence,
@@ -76,61 +76,6 @@ struct ArenaCaller {
 }
 
 struct ArenaGroundBusy;
-
-#[derive(Default)]
-pub(in crate::gameplay_transport) struct Matches {
-    command: tokio::sync::Mutex<()>,
-    live: Mutex<HashMap<GameSessionId, LiveMatch>>,
-    victory_poll: Mutex<Option<(u64, u64)>>,
-    relocation_cursor: Mutex<Option<crate::domain::CharacterId>>,
-    /// The sessions of the last poll that found no lease, and when it read.
-    quiet: Mutex<Option<(Vec<GameSessionId>, std::time::Instant)>>,
-    #[cfg(test)]
-    fixture_pit_ms: std::sync::atomic::AtomicU64,
-}
-impl Matches {
-    /// An arena without a fight is read again after this, or at once when a
-    /// session arrives or leaves or an arena command runs.
-    const QUIET_POLL: std::time::Duration = std::time::Duration::from_secs(10);
-
-    pub(in crate::gameplay_transport) fn wake_poll(&self) {
-        if let Ok(mut quiet) = self.quiet.lock() {
-            *quiet = None;
-        }
-    }
-
-    /// Whether the last poll still answers for these sessions.
-    fn poll_is_quiet(&self, positioned: &[GameSessionId]) -> bool {
-        self.live.lock().is_ok_and(|live| live.is_empty())
-            && self.quiet.lock().is_ok_and(|quiet| {
-                quiet.as_ref().is_some_and(|(sessions, read)| {
-                    sessions == positioned && read.elapsed() < Self::QUIET_POLL
-                })
-            })
-    }
-    fn pit_millis(&self) -> i64 {
-        #[cfg(test)]
-        {
-            let fixture = self
-                .fixture_pit_ms
-                .load(std::sync::atomic::Ordering::Relaxed);
-            if let Ok(millis) = i64::try_from(fixture)
-                && (1..=i64::from(donor::PIT_SECONDS) * 1000).contains(&millis)
-            {
-                return millis;
-            }
-        }
-        i64::from(donor::PIT_SECONDS) * 1000
-    }
-}
-
-#[derive(Clone)]
-struct LiveMatch {
-    actor: ExactActorRef,
-    opponent: Option<ExactActorRef>,
-    state: MatchState,
-    deadline: Instant,
-}
 
 fn position(point: (i32, i32, i16)) -> MovementLocalPosition {
     MovementLocalPosition {

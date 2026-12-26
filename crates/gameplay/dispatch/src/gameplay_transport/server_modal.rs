@@ -10,8 +10,7 @@ use oteryn_protocol_oteryn::world_object::UseDisposition;
 #[path = "server_modal/motd.rs"]
 pub(super) mod motd;
 
-#[path = "server_modal/owner.rs"]
-mod owner;
+use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::owner;
 #[path = "server_modal/rules.rs"]
 mod rules;
 #[path = "server_modal/store.rs"]
@@ -19,14 +18,6 @@ pub(super) mod store;
 #[path = "server_modal/warning.rs"]
 mod warning;
 pub(super) use owner::ModalHub;
-
-/// An uncertain rule commit must not become a refusal or a successful answer.
-pub enum ServerModalOutcome {
-    Reply(Vec<u8>),
-    LoggedOut(Vec<u8>),
-    Unavailable,
-    Receipt(super::ReceiptOutcome<(oteryn_protocol_oteryn::CommandStatus, Vec<u8>)>),
-}
 
 /// A bundle binding failure requires a wire resync before another command can run.
 #[derive(Debug)]
@@ -396,3 +387,5 @@ macro_rules! composed_methods {
     };
 }
 pub(super) use composed_methods;
+
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::server_modal::ServerModalOutcome;

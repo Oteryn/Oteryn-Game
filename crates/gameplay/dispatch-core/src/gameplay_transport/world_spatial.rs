@@ -46,3 +46,16 @@ pub struct ChannelEntity {
     /// The position revision: a changed revision is an update.
     pub revision: u64,
 }
+
+/// VIS-3: every entity of the session's Channel and the observer's identity among them, read in
+/// one Channel-owner work item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChannelEntities {
+    pub content_generation: [u8; 32],
+    pub observer: [u8; ENTITY_IDENTITY_BYTES],
+    pub entities: Vec<ChannelEntity>,
+    /// CLOCK-1 (§11.4): the light of each lit player and creature, by identity, in the same read.
+    pub lights: EntityLights,
+    /// The owner time of the read in milliseconds; it paces `light` updates.
+    pub observed_at_ms: u64,
+}

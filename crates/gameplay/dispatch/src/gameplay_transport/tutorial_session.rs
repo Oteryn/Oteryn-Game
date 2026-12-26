@@ -12,8 +12,6 @@ use oteryn_gameplay_quests::tutorial::{
 };
 use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
 
-#[cfg(test)]
-#[allow(unused_imports)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::tutorial_session::TutorialSessions;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::tutorial_session::tutorial_cell;
 use oteryn_gameplay_dispatch_core::gameplay_transport::tutorial_session::{owed, past_islet};

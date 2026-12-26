@@ -3,20 +3,18 @@ use super::host::{AdmittedSession, ConnectionIdentifiers, SecureIdentifiers, Use
 use super::{ComposedFreshAdmission, TaskBoardReply};
 use crate::content::ProjectV2AuthoringProfileData;
 use crate::content::native_gameplay::NativeGameplayState;
+#[cfg(test)]
+#[allow(unused_imports)]
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::task_board::SoulsealFight;
 use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef};
 use oteryn_protocol_oteryn::task_board::{self as board, soulpit as wire};
-use std::{collections::BTreeMap, sync::Mutex};
-#[derive(Clone)]
-struct Quote {
-    token: [u8; 16],
-    expires: u64,
-    fence: CurrentCharacterItemFence,
-    content: [u8; 32],
-}
-#[derive(Default)]
-pub(crate) struct Quotes(Mutex<BTreeMap<[u8; 16], Quote>>);
+
+use oteryn_gameplay_dispatch_core::gameplay_transport::task_board::soulseals::Quote;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use oteryn_gameplay_dispatch_core::gameplay_transport::task_board::soulseals::Quotes;
+
 fn rules() -> wire::EntryRules {
     wire::EntryRules {
         required_level: crate::domain::soulpit::REQUIRED_LEVEL,
@@ -77,37 +75,6 @@ fn select_fight(fights: Vec<SoulsealFight>, race: u16) -> Result<SoulsealFight, 
         .ok_or_else(|| refused("Fight is not available"))
 }
 
-impl Quotes {
-    fn revoke(&self, key: [u8; 16]) -> Result<(), ()> {
-        self.0.lock().map_err(|_| ())?.remove(&key);
-        Ok(())
-    }
-    fn issue(&self, key: [u8; 16], quote: Quote, now: u64) -> Result<(), ()> {
-        let mut quotes = self.0.lock().map_err(|_| ())?;
-        quotes.retain(|_, q| q.expires > now);
-        if !quotes.contains_key(&key) && quotes.len() >= 4096 {
-            return Err(());
-        }
-        quotes.insert(key, quote);
-        Ok(())
-    }
-    fn consume(
-        &self,
-        key: [u8; 16],
-        token: [u8; 16],
-        fence: CurrentCharacterItemFence,
-        content: [u8; 32],
-        now: u64,
-    ) -> bool {
-        self.0
-            .lock()
-            .ok()
-            .and_then(|mut q| q.remove(&key))
-            .is_some_and(|q| {
-                q.token == token && q.expires > now && q.fence == fence && q.content == content
-            })
-    }
-}
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn soulseal_wire(
         &self,

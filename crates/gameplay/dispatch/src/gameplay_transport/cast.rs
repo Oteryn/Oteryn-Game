@@ -6,7 +6,7 @@ use super::*;
 use oteryn_gameplay_social::cast::{
     Settings,
     access::CastAccessClient,
-    service::{CastService, Operation, Reply},
+    service::{Operation, Reply},
 };
 use oteryn_protocol_oteryn::cast::Message;
 use std::sync::Arc;
@@ -14,11 +14,6 @@ use std::sync::Arc;
 pub struct CastRuntimeConfig {
     pub access: Arc<CastAccessClient>,
     pub node_capacity: usize,
-}
-#[derive(Clone)]
-pub struct CastNode {
-    pub service: CastService,
-    pub access: Arc<CastAccessClient>,
 }
 macro_rules! authority_methods {
     () => {
@@ -126,6 +121,8 @@ macro_rules! composed_methods {
     };
 }
 pub(super) use composed_methods;
+
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::cast::CastNode;
 
 enum CastFactsRefusal {
     HolderUnavailable,
