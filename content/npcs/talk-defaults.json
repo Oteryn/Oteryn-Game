@@ -1,0 +1,11 @@
+{
+  "greeting": "Greetings, I am {name}.",
+  "farewell": "Farewell.",
+  "passage": "Ask me for a passage to your destination.",
+  "promotion": "Ask me about promotion or a blessing.",
+  "healing": "Greetings, I am {}. Ask me for healing if you are injured.",
+  "player_greeting": "Greetings, |PLAYERNAME|.",
+  "player_farewell": "Good bye, |PLAYERNAME|.",
+  "goodbye": "Good bye.",
+  "no_offer": "{} has nothing to offer right now."
+}

@@ -7,6 +7,50 @@
 
 use std::collections::HashMap;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Lines<'a> {
+    greeting: &'a str,
+    farewell: &'a str,
+    passage: &'a str,
+    promotion: &'a str,
+    healing: &'a str,
+    player_greeting: &'a str,
+    player_farewell: &'a str,
+    goodbye: &'a str,
+    no_offer: &'a str,
+}
+
+#[allow(
+    clippy::expect_used,
+    reason = "invalid embedded text is a build defect"
+)]
+static LINES: std::sync::LazyLock<Lines<'static>> = std::sync::LazyLock::new(|| {
+    let source = include_str!("../../../../content/npcs/talk-defaults.json");
+    assert!(source.trim_start().starts_with('{'));
+    let lines: Lines = serde_json::from_str(source).expect("invalid talk-defaults text");
+    assert!(lines.greeting.contains("{name}"));
+    assert!(
+        [lines.healing, lines.no_offer]
+            .iter()
+            .all(|line| line.contains("{}"))
+    );
+    assert!(
+        [lines.player_greeting, lines.player_farewell]
+            .iter()
+            .all(|line| line.contains("|PLAYERNAME|"))
+    );
+    assert_eq!(source.matches('{').count(), 4);
+    assert_eq!(source.matches('}').count(), 4);
+    assert_eq!(source.matches('|').count(), 4);
+    lines
+});
+
+#[test]
+fn embedded_talk_defaults_loads() {
+    std::sync::LazyLock::force(&LINES);
+}
+
 mod caller_scope;
 mod dark_trails;
 #[cfg(test)]
@@ -446,8 +490,8 @@ impl NpcTalkEntry {
             greetings: GREETINGS.iter().map(|word| (*word).to_owned()).collect(),
             farewells: FAREWELLS.iter().map(|word| (*word).to_owned()).collect(),
             greeting_continuation: Vec::new(),
-            greeting_reply: format!("Greetings, I am {name}."),
-            farewell_reply: "Farewell.".to_owned(),
+            greeting_reply: LINES.greeting.replace("{name}", name),
+            farewell_reply: LINES.farewell.to_owned(),
             focus_greet: None,
             focus_farewell: None,
             source_name_templates: false,
@@ -831,7 +875,7 @@ impl NpcTalkBook {
                 // Only these source NPCs have native stateful Quest
                 // consumers. This admits their greeting, not their Lua/script
                 // branches; dispatch owns every confirmation and durable write.
-                (greeting.into(), "Farewell.".into(), None, Vec::new())
+                (greeting.into(), LINES.farewell.into(), None, Vec::new())
             } else if let Some(messages) = reward_messages {
                 // An authored focus message takes precedence over quest contact copy.
                 // Dispatch still owns the stateful exchanges.
@@ -907,8 +951,7 @@ impl NpcTalkBook {
                 regional_source = true;
                 merged_regional_keywords = !bank;
                 regional_walkaway = messages.walkaway;
-                let passage = (!travel_routes.is_empty())
-                    .then(|| "Ask me for a passage to your destination.".into());
+                let passage = (!travel_routes.is_empty()).then(|| LINES.passage.into());
                 (
                     messages.greet,
                     messages.farewell,
@@ -951,8 +994,8 @@ impl NpcTalkBook {
                     Vec::new(),
                 )
             } else if !travel_routes.is_empty() && !has(Role::LiteralTopicsBesidePassage) {
-                let mut greeting = format!("Greetings, I am {}.", npc.name);
-                let mut farewell = "Farewell.".to_owned();
+                let mut greeting = LINES.greeting.replace("{name}", &npc.name);
+                let mut farewell = LINES.farewell.to_owned();
                 if has(Role::AuthoredPassageFocus)
                     && let Some(dialogue) = &npc.bank_dialogue
                     && let ([greet], [bye]) =
@@ -961,17 +1004,12 @@ impl NpcTalkBook {
                     greeting.clone_from(greet);
                     farewell.clone_from(bye);
                 }
-                (
-                    greeting,
-                    farewell,
-                    Some("Ask me for a passage to your destination.".into()),
-                    Vec::new(),
-                )
+                (greeting, farewell, Some(LINES.passage.into()), Vec::new())
             } else if !premium_services.is_empty() && !rotem_valos {
                 (
-                    format!("Greetings, I am {}.", npc.name),
-                    "Farewell.".into(),
-                    Some("Ask me about promotion or a blessing.".into()),
+                    LINES.greeting.replace("{name}", &npc.name),
+                    LINES.farewell.into(),
+                    Some(LINES.promotion.into()),
                     Vec::new(),
                 )
             } else if bank {
@@ -1022,11 +1060,8 @@ impl NpcTalkBook {
                 )
             } else if crate::content::npc_catalogue::healing::profile(&reference.key).is_some() {
                 (
-                    format!(
-                        "Greetings, I am {}. Ask me for healing if you are injured.",
-                        npc.name
-                    ),
-                    "Farewell.".into(),
+                    LINES.healing.replace("{}", &npc.name),
+                    LINES.farewell.into(),
                     None,
                     Vec::new(),
                 )
@@ -1060,7 +1095,7 @@ impl NpcTalkBook {
                     .as_ref()
                     .and_then(|dialogue| dialogue.farewell.first())
                     .cloned()
-                    .unwrap_or_else(|| "Farewell.".into());
+                    .unwrap_or_else(|| LINES.farewell.into());
                 (greeting, farewell, None, Vec::new())
             } else if journal_npcs.contains(&reference.key) {
                 // The authored personal programme owns subsequent choices. Use the
@@ -1078,15 +1113,15 @@ impl NpcTalkBook {
                     _ => default.into(),
                 };
                 (
-                    focus_line(&dialogue.greet, "Greetings, |PLAYERNAME|."),
-                    focus_line(&dialogue.farewell, "Good bye, |PLAYERNAME|."),
+                    focus_line(&dialogue.greet, LINES.player_greeting),
+                    focus_line(&dialogue.farewell, LINES.player_farewell),
                     None,
                     regional_keywords().cloned().collect(),
                 )
             } else if source_dialogue.is_some() {
                 (
-                    "Greetings, |PLAYERNAME|.".into(),
-                    "Good bye, |PLAYERNAME|.".into(),
+                    LINES.player_greeting.into(),
+                    LINES.player_farewell.into(),
                     None,
                     Vec::new(),
                 )
@@ -1266,7 +1301,7 @@ impl NpcTalkBook {
                                 regional_dialogue.map(|dialogue| {
                                     match dialogue.walkaway.as_slice() {
                                         [line] => line.clone(),
-                                        _ => "Good bye.".into(),
+                                        _ => LINES.goodbye.into(),
                                     }
                                 })
                             })
@@ -1443,10 +1478,11 @@ pub fn talk_with_speaker<K: Copy + PartialEq>(
             });
         }
         if says_any(&said, &TOPICS) && !npc.entry.admitted_dialogue {
-            let line =
-                npc.entry.topic_reply.clone().unwrap_or_else(|| {
-                    format!("{} has nothing to offer right now.", npc.entry.name)
-                });
+            let line = npc
+                .entry
+                .topic_reply
+                .clone()
+                .unwrap_or_else(|| LINES.no_offer.replace("{}", &npc.entry.name));
             return Some(NpcReply {
                 id: npc.id,
                 text: line,
