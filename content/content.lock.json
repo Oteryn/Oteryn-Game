@@ -25,7 +25,7 @@
     "Encounter": 108,
     "Encounter.Raid": 246,
     "Formula": 6501,
-    "Item": 34242,
+    "Item": 34243,
     "Loot": 1361,
     "Mount": 252,
     "NPC": 1296,
@@ -71,15 +71,15 @@
       },
       {
         "path": "rulesets/items/imbuements/catalogue.json",
-        "sha256": "707a1ef1dd26b5d44d005854ac841f03b4484359dfb96cd01ac2099cdbf70cee"
+        "sha256": "4791d95c2bc52cc5c7fd500eebe14d252eabd53cde52a935a70523f6f7a64fcf"
       },
       {
         "path": "rulesets/items/imbuements/equipment.json",
-        "sha256": "367971682b9c41f09bf70e38ec4358f9e2a1f15525afbd8adbbdecc8d8fd3a32"
+        "sha256": "ccd3ed83cfbfda2d4239cf3fe5f4cadf4697dfc9ba4daebcda270599035b06b9"
       },
       {
         "path": "rulesets/items/imbuements/index.json",
-        "sha256": "01110205c2e6dc90c0994c9efc71279305eabd3c5bf25f22db65b20f9eb84433"
+        "sha256": "e423f4df7715be380beb60c03b947ed7ffc236e09e2bf89d171173d7a3f205ba"
       },
       {
         "path": "rulesets/items/imbuements/owner-policy.json",
@@ -234,7 +234,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/items/definitions/spell-native-profiles.json",
-          "record_count": 12607,
+          "record_count": 12634,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_ITEM_PROFILES/v1",
@@ -242,7 +242,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "b511c8abc0a0ae2ba7d5b39bc8300317006b93a774cd8f290370ad5169853690"
+          "sha256": "f02859956be64329fd3d6132b10410a0da917c3dbb1f213cff4f6b73906513a4"
         },
         {
           "creates_canonical_identities": false,
