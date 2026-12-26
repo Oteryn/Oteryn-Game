@@ -41,6 +41,7 @@ pub mod committed_actions;
 pub mod completion_sets;
 #[cfg(test)]
 mod composed_capture_tests;
+mod const_profile;
 pub mod crystal_warlord;
 pub mod cults_of_tibia;
 pub mod dark_trails;

@@ -6,14 +6,19 @@
 use super::QuestStateCatalogue;
 use serde::Deserialize;
 
-pub const NPC: &str = "oteryn:npc.a_sleeping_dragon";
-pub const QUEST: &str = "oteryn:quest.wrath_of_the_emperor_quest";
-pub const QUESTLINE: &str = "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline";
-pub const MISSION: &str = "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission09";
-pub const POTION: &str =
-    "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/interdimensional_potion";
-pub const COMPLETE: &str = "oteryn:quest-transition/wrath-of-the-emperor/dragon-dream-complete";
-pub const ACHIEVEMENT: &str = "Wayfarer";
+crate::quest::const_profile::profile! { "wrath-sleeping-dragon.json";
+    pub NPC: &'static str = npc: text,
+    pub QUEST: &'static str = quest: text,
+    pub QUESTLINE: &'static str = questline: text,
+    pub MISSION: &'static str = mission: text,
+    pub POTION: &'static str = potion: text,
+    pub COMPLETE: &'static str = complete: text,
+    pub ACHIEVEMENT: &'static str = achievement: text,
+    REQUIRED_STAGE: i64 = required_stage: number,
+    COMPLETED_STAGE: i64 = completed_stage: number,
+    MISSION_COMPLETE: i64 = mission_complete: number,
+    POTION_READY: i64 = potion_ready: number,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -86,11 +91,11 @@ pub struct Reply {
 /// the whole lowercased message; neither whitespace trimming nor keyword contains
 /// is added. A wrong input retains the current topic and makes no durable write.
 pub fn respond(questline: i64, potion: i64, topic: u8, message: &str) -> Option<Reply> {
-    if questline != 27 {
+    if questline != REQUIRED_STAGE {
         return None;
     }
     let data = dialogue()?;
-    if message == data.entry_keyword && potion == 1 {
+    if message == data.entry_keyword && potion == POTION_READY {
         return Some(Reply {
             topic: 1,
             messages: &data.entry_messages,
@@ -132,9 +137,13 @@ pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalog
         key: COMPLETE.into(),
         quest: QUEST.into(),
         effects: [
-            (QUESTLINE, QuestComparison::Eq(27), 28),
-            (MISSION, QuestComparison::Any, 2),
-            (POTION, QuestComparison::Eq(1), 1),
+            (
+                QUESTLINE,
+                QuestComparison::Eq(REQUIRED_STAGE),
+                COMPLETED_STAGE,
+            ),
+            (MISSION, QuestComparison::Any, MISSION_COMPLETE),
+            (POTION, QuestComparison::Eq(POTION_READY), POTION_READY),
         ]
         .into_iter()
         .map(|(track, from, value)| QuestEffect {

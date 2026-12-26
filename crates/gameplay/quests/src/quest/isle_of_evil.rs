@@ -4,9 +4,12 @@ use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
-pub const QUEST: &str = "oteryn:quest.the_isle_of_evil_quest";
-pub const PREFIX: &str = "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/";
-pub const KV_PREFIX: &str = "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/";
+crate::quest::const_profile::profile! { "isle-of-evil.json";
+    pub QUEST: &'static str = quest: text,
+    pub PREFIX: &'static str = prefix: text,
+    pub KV_PREFIX: &'static str = kv_prefix: text,
+    TRANSITION_PREFIX: &'static str = transition_prefix: text,
+}
 const SOURCE: &str = "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8:";
 const DATA: &str = include_str!("../../../../../content/quests/isle-of-evil.json");
 const TEXT: &str = include_str!("../../../../../content/dialogues/quests/isle-of-evil.json");
@@ -113,7 +116,7 @@ pub fn load() -> Result<&'static Book, &'static str> {
 
 #[must_use]
 pub fn transition_key(suffix: &str) -> String {
-    format!("oteryn:quest-transition/isle-of-evil/{suffix}")
+    format!("{TRANSITION_PREFIX}{suffix}")
 }
 
 impl Book {
