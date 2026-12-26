@@ -114,6 +114,34 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3539-3551",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/movements_gnomes_ordnance_end.lua:3-65"
       ]
+    },
+    {
+      "creature": "oteryn:creature.captured_dwarf",
+      "action": 57231,
+      "appearance": 7062,
+      "positions": [
+        {
+          "x": 33773,
+          "y": 32249,
+          "floor": -14
+        },
+        {
+          "x": 33774,
+          "y": 32249,
+          "floor": -14
+        }
+      ],
+      "transition": "oteryn:quest-transition/quest/u11_50/dangerous_depths/dwarves/prisoners/movement_1",
+      "stage_track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/dwarves/home",
+      "stage": 1,
+      "radius": 5,
+      "effect": 3,
+      "notice": "Your escort has end.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/movements_lost_exiles.lua:1-41",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3503-3509",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ]
     }
   ]
 }

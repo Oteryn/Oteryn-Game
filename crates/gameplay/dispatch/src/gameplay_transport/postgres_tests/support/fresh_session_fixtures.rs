@@ -66,7 +66,6 @@ pub(super) async fn prepare_current_session_for_account(
     prepare_after_runtime_observation_for_account(harness, now, account).await
 }
 
-#[cfg(oteryn_pg_shard_primary)]
 pub(super) async fn prepare_after_runtime_observation(
     harness: &Harness,
     now: i64,

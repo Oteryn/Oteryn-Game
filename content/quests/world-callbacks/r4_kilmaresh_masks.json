@@ -1,0 +1,1087 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/kilmaresh/gryphon-mask-0",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33841,
+          "y": 31682,
+          "floor": -3
+        },
+        "native": {
+          "position": {
+            "x": 33841,
+            "y": 31682,
+            "floor": -3
+          },
+          "appearance": 31630,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/favor",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/four_masks",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/7-four-masks.lua:1-52",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4688-4691",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_empress.lua:59-81"
+      ],
+      "effects": {
+        "storage_branch": true
+      },
+      "requires_world_admission": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i31369",
+        "count": 1,
+        "contents": []
+      },
+      "success_message": "You have found a gryphon mask.",
+      "failure_message": "The gryphon nest is empty."
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/gryphon-mask-2",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33841,
+          "y": 31682,
+          "floor": -3
+        },
+        "native": {
+          "position": {
+            "x": 33841,
+            "y": 31682,
+            "floor": -3
+          },
+          "appearance": 31630,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/favor",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/four_masks",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/7-four-masks.lua:1-52",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4688-4691",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_empress.lua:59-81"
+      ],
+      "effects": {
+        "storage_branch": true
+      },
+      "requires_world_admission": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i31369",
+        "count": 1,
+        "contents": []
+      },
+      "success_message": "You have found a gryphon mask.",
+      "failure_message": "The gryphon nest is empty."
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/gryphon-mask-4",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33841,
+          "y": 31682,
+          "floor": -3
+        },
+        "native": {
+          "position": {
+            "x": 33841,
+            "y": 31682,
+            "floor": -3
+          },
+          "appearance": 31630,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/favor",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/four_masks",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/7-four-masks.lua:1-52",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4688-4691",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_empress.lua:59-81"
+      ],
+      "effects": {
+        "storage_branch": true
+      },
+      "requires_world_admission": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i31369",
+        "count": 1,
+        "contents": []
+      },
+      "success_message": "You have found a gryphon mask.",
+      "failure_message": "The gryphon nest is empty."
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/gryphon-mask-6",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33841,
+          "y": 31682,
+          "floor": -3
+        },
+        "native": {
+          "position": {
+            "x": 33841,
+            "y": 31682,
+            "floor": -3
+          },
+          "appearance": 31630,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/favor",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/four_masks",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/7-four-masks.lua:1-52",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4688-4691",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_empress.lua:59-81"
+      ],
+      "effects": {
+        "storage_branch": true
+      },
+      "requires_world_admission": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i31369",
+        "count": 1,
+        "contents": []
+      },
+      "success_message": "You have found a gryphon mask.",
+      "failure_message": "The gryphon nest is empty."
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/gryphon-mask-8",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33841,
+          "y": 31682,
+          "floor": -3
+        },
+        "native": {
+          "position": {
+            "x": 33841,
+            "y": 31682,
+            "floor": -3
+          },
+          "appearance": 31630,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/favor",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/four_masks",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/7-four-masks.lua:1-52",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4688-4691",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_empress.lua:59-81"
+      ],
+      "effects": {
+        "storage_branch": true
+      },
+      "requires_world_admission": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i31369",
+        "count": 1,
+        "contents": []
+      },
+      "success_message": "You have found a gryphon mask.",
+      "failure_message": "The gryphon nest is empty."
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/gryphon-mask-10",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33841,
+          "y": 31682,
+          "floor": -3
+        },
+        "native": {
+          "position": {
+            "x": 33841,
+            "y": 31682,
+            "floor": -3
+          },
+          "appearance": 31630,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/favor",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/four_masks",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/7-four-masks.lua:1-52",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4688-4691",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_empress.lua:59-81"
+      ],
+      "effects": {
+        "storage_branch": true
+      },
+      "requires_world_admission": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i31369",
+        "count": 1,
+        "contents": []
+      },
+      "success_message": "You have found a gryphon mask.",
+      "failure_message": "The gryphon nest is empty."
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/gryphon-mask-12",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33841,
+          "y": 31682,
+          "floor": -3
+        },
+        "native": {
+          "position": {
+            "x": 33841,
+            "y": 31682,
+            "floor": -3
+          },
+          "appearance": 31630,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/favor",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/four_masks",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/7-four-masks.lua:1-52",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4688-4691",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_empress.lua:59-81"
+      ],
+      "effects": {
+        "storage_branch": true
+      },
+      "requires_world_admission": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i31369",
+        "count": 1,
+        "contents": []
+      },
+      "success_message": "You have found a gryphon mask.",
+      "failure_message": "The gryphon nest is empty."
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/gryphon-mask-14",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33841,
+          "y": 31682,
+          "floor": -3
+        },
+        "native": {
+          "position": {
+            "x": 33841,
+            "y": 31682,
+            "floor": -3
+          },
+          "appearance": 31630,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/favor",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/four_masks",
+          "minimum": 14,
+          "maximum": 14,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/7-four-masks.lua:1-52",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4688-4691",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_empress.lua:59-81"
+      ],
+      "effects": {
+        "storage_branch": true
+      },
+      "requires_world_admission": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i31369",
+        "count": 1,
+        "contents": []
+      },
+      "success_message": "You have found a gryphon mask.",
+      "failure_message": "The gryphon nest is empty."
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/silver-mask-0",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33780,
+          "y": 31664,
+          "floor": -7
+        },
+        "native": {
+          "position": {
+            "x": 33780,
+            "y": 31664,
+            "floor": -7
+          },
+          "appearance": 31722,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/favor",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/four_masks",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 2,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/7-four-masks.lua:1-52",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4692-4695",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_empress.lua:59-81"
+      ],
+      "effects": {
+        "storage_branch": true
+      },
+      "requires_world_admission": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i31370",
+        "count": 1,
+        "contents": []
+      },
+      "success_message": "You have found a silver mask.",
+      "failure_message": "This palm is empty."
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/silver-mask-4",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33780,
+          "y": 31664,
+          "floor": -7
+        },
+        "native": {
+          "position": {
+            "x": 33780,
+            "y": 31664,
+            "floor": -7
+          },
+          "appearance": 31722,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/favor",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/four_masks",
+          "minimum": 4,
+          "maximum": 5,
+          "set": 2,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/7-four-masks.lua:1-52",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4692-4695",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_empress.lua:59-81"
+      ],
+      "effects": {
+        "storage_branch": true
+      },
+      "requires_world_admission": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i31370",
+        "count": 1,
+        "contents": []
+      },
+      "success_message": "You have found a silver mask.",
+      "failure_message": "This palm is empty."
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/silver-mask-8",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33780,
+          "y": 31664,
+          "floor": -7
+        },
+        "native": {
+          "position": {
+            "x": 33780,
+            "y": 31664,
+            "floor": -7
+          },
+          "appearance": 31722,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/favor",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/four_masks",
+          "minimum": 8,
+          "maximum": 9,
+          "set": 2,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/7-four-masks.lua:1-52",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4692-4695",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_empress.lua:59-81"
+      ],
+      "effects": {
+        "storage_branch": true
+      },
+      "requires_world_admission": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i31370",
+        "count": 1,
+        "contents": []
+      },
+      "success_message": "You have found a silver mask.",
+      "failure_message": "This palm is empty."
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/silver-mask-12",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33780,
+          "y": 31664,
+          "floor": -7
+        },
+        "native": {
+          "position": {
+            "x": 33780,
+            "y": 31664,
+            "floor": -7
+          },
+          "appearance": 31722,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/favor",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/four_masks",
+          "minimum": 12,
+          "maximum": 13,
+          "set": 2,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/7-four-masks.lua:1-52",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4692-4695",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_empress.lua:59-81"
+      ],
+      "effects": {
+        "storage_branch": true
+      },
+      "requires_world_admission": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i31370",
+        "count": 1,
+        "contents": []
+      },
+      "success_message": "You have found a silver mask.",
+      "failure_message": "This palm is empty."
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/mirror-mask-0",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33793,
+          "y": 31553,
+          "floor": -8
+        },
+        "native": {
+          "position": {
+            "x": 33793,
+            "y": 31553,
+            "floor": -8
+          },
+          "appearance": 1992,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/favor",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/four_masks",
+          "minimum": 0,
+          "maximum": 7,
+          "set": 8,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/7-four-masks.lua:1-52",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4696-4699",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_empress.lua:59-81"
+      ],
+      "effects": {
+        "storage_branch": true
+      },
+      "requires_world_admission": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i31372",
+        "count": 1,
+        "contents": []
+      },
+      "success_message": "You have found a mirror mask.",
+      "failure_message": "The sarcophagus is empty."
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/statue-40036",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33854,
+          "y": 31521,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 33854,
+            "y": 31521,
+            "floor": -9
+          },
+          "appearance": 31162,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/favor",
+          "minimum": 5,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/blessed_statues",
+          "minimum": 0,
+          "maximum": 30,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/blessed_statues/40036",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/8-blessing-the-statues.lua:1-45",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4701-4704",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_empress.lua:59-81"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i31414",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "success_message": "You bless the statue.",
+      "failure_message": "You already blessed this statue."
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/statue-40037",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33879,
+          "y": 31545,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 33879,
+            "y": 31545,
+            "floor": -9
+          },
+          "appearance": 31162,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/favor",
+          "minimum": 5,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/blessed_statues",
+          "minimum": 0,
+          "maximum": 29,
+          "set": 2,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/blessed_statues/40037",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/8-blessing-the-statues.lua:1-45",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4705-4708",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_empress.lua:59-81"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i31414",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "success_message": "You bless the statue.",
+      "failure_message": "You already blessed this statue."
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/statue-40038",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33891,
+          "y": 31504,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 33891,
+            "y": 31504,
+            "floor": -9
+          },
+          "appearance": 31161,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/favor",
+          "minimum": 5,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/blessed_statues",
+          "minimum": 0,
+          "maximum": 27,
+          "set": 4,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/blessed_statues/40038",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/8-blessing-the-statues.lua:1-45",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4709-4712",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_empress.lua:59-81"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i31414",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "success_message": "You bless the statue.",
+      "failure_message": "You already blessed this statue."
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/statue-40039",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33853,
+          "y": 31464,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 33853,
+            "y": 31464,
+            "floor": -9
+          },
+          "appearance": 31162,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/favor",
+          "minimum": 5,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/blessed_statues",
+          "minimum": 0,
+          "maximum": 23,
+          "set": 8,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/blessed_statues/40039",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/8-blessing-the-statues.lua:1-45",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4713-4716",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_empress.lua:59-81"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i31414",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "success_message": "You bless the statue.",
+      "failure_message": "You already blessed this statue."
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/statue-40040",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33874,
+          "y": 31433,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 33874,
+            "y": 31433,
+            "floor": -9
+          },
+          "appearance": 31161,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/favor",
+          "minimum": 5,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/blessed_statues",
+          "minimum": 0,
+          "maximum": 15,
+          "set": 16,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/sixth/blessed_statues/40040",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/8-blessing-the-statues.lua:1-45",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4717-4720",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_empress.lua:59-81"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i31414",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "success_message": "You bless the statue.",
+      "failure_message": "You already blessed this statue."
+    }
+  ]
+}

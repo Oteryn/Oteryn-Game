@@ -1,0 +1,14 @@
+{
+  "sewer_track": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/sewer_pipe03",
+  "sewer_source": "storage:Quest.U8_4.InServiceOfYalahar.SewerPipe03",
+  "rotten_access": "kv:rotten-blood-quest:access",
+  "rotten_door": "storage:Quest.U13_20.RottenBlood.AccessDoor",
+  "payback_quest": "oteryn:quest.wrath_of_the_emperor_quest",
+  "payback_death": "oteryn:quest-death/authored-wrath-payback-zalamon",
+  "payback_report": "oteryn:quest-reward/chosen/wrath/payback-report",
+  "payback_entrance": "oteryn:quest-callback/authored-wrath-payback-entrance",
+  "outfit_quest": "oteryn:quest.outfit_and_addon_quests",
+  "late_outfit_transitions": [
+    "oteryn:quest-callback/druid-griffinclaw"
+  ]
+}

@@ -1,0 +1,46 @@
+[
+  {
+    "suffix": "skull",
+    "item": "oteryn:item.tibia.i21770"
+  },
+  {
+    "suffix": "cursed-gold",
+    "item": "oteryn:item.tibia.i21746"
+  },
+  {
+    "suffix": "wedding-ring",
+    "item": "oteryn:item.tibia.i21745"
+  },
+  {
+    "suffix": "blue-slab",
+    "item": "oteryn:item.tibia.i21753"
+  },
+  {
+    "suffix": "blue-slab-after-report",
+    "item": "oteryn:item.tibia.i21753"
+  },
+  {
+    "suffix": "yellow-slab",
+    "item": "oteryn:item.tibia.i21861"
+  },
+  {
+    "suffix": "yellow-slab-after-report",
+    "item": "oteryn:item.tibia.i21861"
+  },
+  {
+    "suffix": "red-slab",
+    "item": "oteryn:item.tibia.i21862"
+  },
+  {
+    "suffix": "sea-ear",
+    "item": "oteryn:item.tibia.i21754"
+  },
+  {
+    "suffix": "sea-ear-after-report",
+    "item": "oteryn:item.tibia.i21754"
+  },
+  {
+    "suffix": "time-compass",
+    "item": "oteryn:item.tibia.i21795"
+  }
+]

@@ -138,8 +138,69 @@
   },
   {
    "id": "50162",
-   "pointer": "/semantics/skill_modifiers/value/modifiers/value/1/parameter/value/value/numerator",
-   "value": 5
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value",
+   "value": [
+    {
+     "evaluation_phase": {
+      "state": "UNKNOWN"
+     },
+     "kind": "ELEMENTAL_BOND",
+     "parameter": {
+      "state": "KNOWN",
+      "value": {
+       "kind": "ELEMENT",
+       "value": "ENERGY"
+      }
+     },
+     "priority": {
+      "state": "UNKNOWN"
+     },
+     "target_domain": {
+      "state": "UNKNOWN"
+     }
+    },
+    {
+     "evaluation_phase": {
+      "state": "UNKNOWN"
+     },
+     "kind": "CRITICAL_HIT_CHANCE",
+     "parameter": {
+      "state": "KNOWN",
+      "value": {
+       "kind": "RATIONAL_PERCENT",
+       "value": {
+        "denominator": 1,
+        "numerator": 5
+       }
+      }
+     },
+     "priority": {
+      "state": "UNKNOWN"
+     },
+     "target_domain": {
+      "state": "UNKNOWN"
+     }
+    },
+    {
+     "evaluation_phase": {
+      "state": "UNKNOWN"
+     },
+     "kind": "SKILL_FIST",
+     "parameter": {
+      "state": "KNOWN",
+      "value": {
+       "kind": "SIGNED_POINTS",
+       "value": 4
+      }
+     },
+     "priority": {
+      "state": "UNKNOWN"
+     },
+     "target_domain": {
+      "state": "UNKNOWN"
+     }
+    }
+   ]
   },
   {
    "id": "50162",

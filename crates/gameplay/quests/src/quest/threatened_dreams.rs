@@ -3,8 +3,104 @@ use super::mechanic_tables::{self, Key, List, leaked, leaked_rows};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
-const LIGHT_PREFIX: &str = "oteryn:quest-callback/authored-threatened-dreams/light-";
-const QUEST: &str = "oteryn:quest.threatened_dreams_quest";
+use crate::quest::mechanic_facts::facts;
+
+facts!(
+    "../../../../../content/quests/mechanic-facts/threatened-dreams.json",
+    LIGHT_PREFIX: str = light_prefix,
+    QUEST: str = quest,
+    pub ALKESTIOS: str = alkestios,
+    pub KROAZUR_ENTRY: str = kroazur_entry,
+    pub ANIMALS: str = animals,
+    pub QUESTLINE: str = questline,
+    BASE: str = base,
+    COUPLE: str = couple,
+    COUPLE_PROGRESS: str = couple_progress,
+    NIGHTMARE: str = nightmare,
+    pub NIGHTMARE_REPORT: str = nightmare_report,
+    pub NIGHTMARE_KILL_COUNTS: [str; 2] = nightmare_kill_counts,
+    KROAZUR_KILL: str = kroazur_kill,
+    FAIRIES: str = fairies,
+    MOON_MIRROR: str = moon_mirror,
+    PLAY_LAKE_PANPIPES: str = play_lake_panpipes,
+    PANPIPES: str = panpipes,
+    FAIRY_RELEASE: str = fairy_release,
+    NPC_TIRED_TREE: str = npc_tired_tree,
+    ALKESTIOS_ACCESS: str = alkestios_access,
+    ALKESTIOS_START: str = alkestios_start,
+    ALKESTIOS_REAL_ANIMALS: str = alkestios_real_animals,
+    NPC_IKASSIS: str = npc_ikassis,
+    IKASSIS_SWAN: str = ikassis_swan,
+    NPC_GHOSTLY_WOLF: str = npc_ghostly_wolf,
+    WOLF_PEACE: str = wolf_peace,
+    WOLF_SEARCH: str = wolf_search,
+    NPC_A_SWAN: str = npc_a_swan,
+    SWAN_SEARCH: str = swan_search,
+    NPC_CHIEF_GRARKHAROK: str = npc_chief_grarkharok,
+    NPC_AURITA: str = npc_aurita,
+    EMPTY_STARLIGHT_VIAL: str = empty_starlight_vial,
+    AURITA_START: str = aurita_start,
+    NPC_TAEGEN: str = npc_taegen,
+    TAEGEN_START: str = taegen_start,
+    NPC_VALINDARA: str = npc_valindara,
+    CLOAK_OFFER: str = cloak_offer,
+    TREE_START: str = tree_start,
+    NPC_GRUMPY_STONE: str = npc_grumpy_stone,
+    STONE_START: str = stone_start,
+    NPC_MAELYRRA: str = npc_maelyrra,
+    MAELYRRA_START: str = maelyrra_start,
+    MAELYRRA_FAIRIES: str = maelyrra_fairies,
+    MAELYRRA_FAIRIES_REPORT: str = maelyrra_fairies_report,
+    MAELYRRA_VESSELS: str = maelyrra_vessels,
+    MAELYRRA_GATHER_LIGHTS: str = maelyrra_gather_lights,
+    NPC_DANCING_FAIRY: str = npc_dancing_fairy,
+    FAIRY_SPELL: str = fairy_spell,
+    NPC_TOOTH_FAIRY: str = npc_tooth_fairy,
+    TOOTH_COLLECTION_OFFER: str = tooth_collection_offer,
+    POACHER_CHEST_TRACK: str = poacher_chest_track,
+    TIRED_TREE_TRACK: str = tired_tree_track,
+    TOOTH_FAIRY_TRACK: str = tooth_fairy_track,
+    GRUMPY_STONE_TRACK: str = grumpy_stone_track,
+    STONE_TRACK: str = stone_track,
+    TEETH_COLLECTION_TRACK: str = teeth_collection_track,
+    TOOL_COUNT: u16 = tool_count,
+    FAIRY_APPEARANCE: u16 = fairy_appearance,
+    FAIRY_ORDINAL: u8 = fairy_ordinal,
+    FAIRY_EFFECT: u16 = fairy_effect,
+    KROAZUR_TARGET: i64 = kroazur_target,
+    NIGHTMARE_TARGET: i128 = nightmare_target,
+    LAST_CHARGE: i64 = last_charge,
+    MULTIPLE_CHARGES: i64 = multiple_charges,
+    FULL_CHARGE: i64 = full_charge,
+    FAIRY_NUMBERS: [str; 5] = fairy_numbers,
+    POACHER: i64 = poacher,
+    POACHER_REPORT: i64 = poacher_report,
+    REAL_ANIMALS: i64 = real_animals,
+    TALISMAN: i64 = talisman,
+    WOLF_OFFER: i64 = wolf_offer,
+    WHELP: i64 = whelp,
+    WOLF_PEACE_STAGE: i64 = wolf_peace_stage,
+    SWAN_OFFER: i64 = swan_offer,
+    CLOAK: i64 = cloak,
+    FEATHERS: i64 = feathers,
+    ACCESS_STAGE: i64 = access_stage,
+    COUPLE_STARTED: i64 = couple_started,
+    COUPLE_ITEM: i64 = couple_item,
+    SUN_CATCHER: i64 = sun_catcher,
+    STARLIGHT_VIAL: i64 = starlight_vial,
+    HUNT: i64 = hunt,
+    HUNT_REPORTED: i64 = hunt_reported,
+    FAIRY_HUNT: i64 = fairy_hunt,
+    FAIRIES_REPORTED: i64 = fairies_reported,
+    VESSELS: i64 = vessels,
+    GATHER_LIGHTS: i64 = gather_lights,
+    LIGHTS_GATHERED: i64 = lights_gathered,
+    FLAG_SET: i64 = flag_set,
+    TASK_STARTED: i64 = task_started,
+    TASK_FINISHED: i64 = task_finished,
+    STONES: usize = stones,
+    FAIRY_TARGET: i64 = fairy_target,
+);
 
 /// A light of the three vessels: the empty and the filled one, and what fills the empty one.
 #[derive(Deserialize)]
@@ -52,39 +148,17 @@ pub fn is_light_use(callback: &super::world_callbacks::Callback) -> bool {
     light_needs_night(callback).is_some()
 }
 
-pub const ALKESTIOS: &str = "oteryn:npc.alkestios";
-pub const KROAZUR_ENTRY: &str = "oteryn:quest-callback/threatened-dreams-kroazur-entry";
-pub const ANIMALS: &str =
-    "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission01/troubled_animals";
-pub const QUESTLINE: &str = "oteryn:quest-progress/quest/u11_40/threatened_dreams/quest_line";
 pub fn npcs() -> &'static [&'static str] {
     mechanic_tables::get().list(List::ThreatenedDreamsNpcs)
 }
-const BASE: &str = "oteryn:quest-progress/quest/u11_40/threatened_dreams/";
-const COUPLE: &str = "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission03_1";
-const COUPLE_PROGRESS: &str =
-    "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple";
-const NIGHTMARE: &str = "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders";
-pub const NIGHTMARE_REPORT: &str =
-    "oteryn:quest-transition/threatened-dreams/maelyrra-nightmares-report";
-pub const NIGHTMARE_KILL_COUNTS: [&str; 2] = [
-    "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/enfeebled_count",
-    "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/frazzlemaws_count",
-];
-const KROAZUR_KILL: &str =
-    "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/kroazur_kill";
-const FAIRIES: &str =
-    "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairies_counter";
-const MOON_MIRROR: &str =
-    "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/dark_moon_mirror";
 
 /// Crystal music.lua:50–61 retains the played panpipes while awarding the notes.
 pub(super) fn retains_panpipes(callback: &super::world_callbacks::Callback) -> bool {
-    callback.key == "oteryn:quest-callback/authored-threatened-dreams/play-lake-panpipes"
-        && callback.quest == "oteryn:quest.threatened_dreams_quest"
+    callback.key == PLAY_LAKE_PANPIPES
+        && callback.quest == QUEST
         && callback.item_on_target.as_ref().is_some_and(|tool| {
-            tool.item == "oteryn:item.tibia.i2953"
-                && tool.count == 1
+            tool.item == PANPIPES
+                && tool.count == TOOL_COUNT
                 && tool.reusable
                 && tool.selected_instance
                 && tool.replacement.is_none()
@@ -108,10 +182,10 @@ pub(super) fn fills_light_vessel(callback: &super::world_callbacks::Callback) ->
     else {
         return false;
     };
-    callback.quest == "oteryn:quest.threatened_dreams_quest"
+    callback.quest == QUEST
         && tool.item == vessel.empty
         && tool.replacement.as_deref() == Some(filling.replacement)
-        && tool.count == 1
+        && tool.count == TOOL_COUNT
         && tool.selected_instance
         && !tool.reusable
         && tool.target_replacement.is_none()
@@ -125,13 +199,13 @@ pub(super) fn repeats_fairy_release(callback: &super::world_callbacks::Callback)
     use super::world_callbacks::CallbackEffects;
     let Some(number) = callback
         .key
-        .strip_prefix("oteryn:quest-callback/authored-threatened-dreams/fairy-release-")
+        .strip_prefix(FAIRY_RELEASE)
         .and_then(|suffix| suffix.strip_suffix("-repeat"))
     else {
         return false;
     };
-    matches!(number, "1" | "2" | "3" | "4" | "5")
-        && callback.quest == "oteryn:quest.threatened_dreams_quest"
+    FAIRY_NUMBERS.contains(&number)
+        && callback.quest == QUEST
         && !callback.requires_world_admission
         && callback.success_message.is_some()
         && callback
@@ -140,10 +214,10 @@ pub(super) fn repeats_fairy_release(callback: &super::world_callbacks::Callback)
             .as_ref()
             .zip(callback.effects.magic.as_ref())
             .is_some_and(|(native, magic)| {
-                native.appearance == 25796
-                    && native.ordinal == 1
+                native.appearance == FAIRY_APPEARANCE
+                    && native.ordinal == FAIRY_ORDINAL
                     && magic.position == Some(native.position)
-                    && magic.effect == 170
+                    && magic.effect == FAIRY_EFFECT
             })
         && callback.effects
             == CallbackEffects {
@@ -163,27 +237,27 @@ pub(super) fn light_charge_cue(callback: &super::world_callbacks::Callback, cue:
         return false;
     };
     let mut operations = callback.operations();
-    callback.quest == "oteryn:quest.threatened_dreams_quest"
+    callback.quest == QUEST
         && callback.requires_world_admission
         && callback.selector.native.is_some()
         && tool.selected_instance
         && tool.item == vessel.filled
         && cue == vessel.cue
         && matches!((operations.next(), operations.next()), (Some(operation), None)
-            if matches!(operation.from, StateCondition::Between { minimum: 1, maximum: 1 }
-                | StateCondition::Between { minimum: 2, maximum: 5 })
+            if matches!(operation.from, StateCondition::Between { minimum: LAST_CHARGE, maximum: LAST_CHARGE }
+                | StateCondition::Between { minimum: MULTIPLE_CHARGES, maximum: FULL_CHARGE })
                 && operation.effect == (StateMutation::Add { value: -1 }))
 }
 
 /// Crystal maelyrra.lua:94–100 sums the two species and requires Kroazur separately.
 pub fn nightmare_report_ready(tracks: &BTreeMap<String, i64>) -> bool {
     let observed = |key: &str| tracks.get(key).copied().unwrap_or_default();
-    observed(KROAZUR_KILL) >= 1
+    observed(KROAZUR_KILL) >= KROAZUR_TARGET
         && NIGHTMARE_KILL_COUNTS
             .iter()
             .map(|track| i128::from(observed(track)))
             .sum::<i128>()
-            >= 200
+            >= NIGHTMARE_TARGET
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -211,7 +285,7 @@ pub fn choose(
     // messages before this default callback. Captured lore remains source-only:
     // interception must preserve the old topic and cannot manufacture a writer.
     // Global spoiler revision 1202454 uses "map" to request the Tired Tree mission.
-    let tree_map = npc == "oteryn:npc.tired_tree" && text.trim().eq_ignore_ascii_case("map");
+    let tree_map = npc == NPC_TIRED_TREE && text.trim().eq_ignore_ascii_case("map");
     if (!tree_map && keyword_handler_intercepts(npc, text)?)
         || super::quests_2_focus::intercepts(text)
     {
@@ -240,57 +314,47 @@ pub fn choose(
             if contains(text, "mission") {
                 return match animals {
                     // Global spoiler revision 1202454 opens the offer with "mission".
-                    ..1 if text.trim().eq_ignore_ascii_case("mission") => Some(answer(80, 1, None)),
-                    1 if value(&format!("{BASE}mission01/poacher_chest")) == 1 => {
+                    ..POACHER if text.trim().eq_ignore_ascii_case("mission") => {
+                        Some(answer(80, 1, None))
+                    }
+                    POACHER if value(&format!("{BASE}{POACHER_CHEST_TRACK}")) == FLAG_SET => {
                         Some(answer(63, topic.map_or(0, |t| t.step), None))
                     }
-                    2 => Some(answer(65, topic.map_or(0, |t| t.step), None)),
-                    3 => Some(answer(67, 2, None)),
-                    15 => Some(answer(
+                    POACHER_REPORT => Some(answer(65, topic.map_or(0, |t| t.step), None)),
+                    REAL_ANIMALS => Some(answer(67, 2, None)),
+                    ACCESS_STAGE => Some(answer(
                         73,
                         topic.map_or(0, |t| t.step),
-                        Some("oteryn:quest-transition/threatened-dreams/alkestios-access"),
+                        Some(ALKESTIOS_ACCESS),
                     )),
                     _ => None,
                 };
             }
-            if contains(text, "help") && animals < 1 {
+            if contains(text, "help") && animals < POACHER {
                 return Some(answer(80, 1, None));
             }
             if contains(text, "yes") {
                 if at(1) {
-                    return Some(if value(QUESTLINE) == 1 {
+                    return Some(if value(QUESTLINE) == FLAG_SET {
                         answer(88, 0, None)
                     } else {
-                        answer(
-                            91,
-                            0,
-                            Some("oteryn:quest-transition/threatened-dreams/alkestios-start"),
-                        )
+                        answer(91, 0, Some(ALKESTIOS_START))
                     });
                 }
                 if at(2) {
-                    return Some(answer(
-                        101,
-                        0,
-                        Some("oteryn:quest-transition/threatened-dreams/alkestios-real-animals"),
-                    ));
+                    return Some(answer(101, 0, Some(ALKESTIOS_REAL_ANIMALS)));
                 }
             } else if contains(text, "no") {
                 return Some(answer(109, 0, None));
             }
         }
-        "oteryn:npc.ikassis" => {
+        NPC_IKASSIS => {
             // npc/ikassis.lua:61-89. Topic1 yes also grants a talisman; the
             // inventory owner handles it, never this state-only path.
             if contains(text, "mission") {
                 return Some(match animals {
-                    4 => answer(63, 1, None),
-                    10 => answer(
-                        70,
-                        0,
-                        Some("oteryn:quest-transition/threatened-dreams/ikassis-swan"),
-                    ),
+                    TALISMAN => answer(63, 1, None),
+                    WOLF_PEACE_STAGE => answer(70, 0, Some(IKASSIS_SWAN)),
                     _ => answer(74, 0, None),
                 });
             }
@@ -298,268 +362,218 @@ pub fn choose(
                 return Some(answer(88, 0, None));
             }
         }
-        "oteryn:npc.ghostly_wolf" => {
+        NPC_GHOSTLY_WOLF => {
             // Global spoiler revision 1202454 reports the laid fur with "whelp".
-            if contains(text, "mission") || (animals >= 9 && contains(text, "whelp")) {
+            if contains(text, "mission") || (animals >= WHELP && contains(text, "whelp")) {
                 return Some(match animals {
-                    5 => answer(68, 1, None),
-                    9 => answer(
-                        74,
-                        0,
-                        Some("oteryn:quest-transition/threatened-dreams/wolf-peace"),
-                    ),
-                    10.. => answer(78, 0, None),
+                    WOLF_OFFER => answer(68, 1, None),
+                    WHELP => answer(74, 0, Some(WOLF_PEACE)),
+                    WOLF_PEACE_STAGE.. => answer(78, 0, None),
                     _ => answer(81, 0, None),
                 });
             }
             if contains(text, "yes") && at(1) {
-                return Some(answer(
-                    86,
-                    0,
-                    Some("oteryn:quest-transition/threatened-dreams/wolf-search"),
-                ));
+                return Some(answer(86, 0, Some(WOLF_SEARCH)));
             }
             if !contains(text, "yes") && contains(text, "no") {
                 return Some(answer(94, 0, None));
             }
         }
-        "oteryn:npc.a_swan" => {
+        NPC_A_SWAN => {
             // npc/a_swan.lua:56-88. Stage14 requires five feathers atomically.
             if contains(text, "mission") {
                 return match animals {
-                    11 => Some(answer(58, 1, None)),
-                    14 => None,
+                    SWAN_OFFER => Some(answer(58, 1, None)),
+                    FEATHERS => None,
                     _ => Some(answer(78, 0, None)),
                 };
             }
             if contains(text, "yes") && at(1) {
-                return Some(answer(
-                    83,
-                    0,
-                    Some("oteryn:quest-transition/threatened-dreams/swan-search"),
-                ));
+                return Some(answer(83, 0, Some(SWAN_SEARCH)));
             }
         }
-        "oteryn:npc.chief_grarkharok" => {
+        NPC_CHIEF_GRARKHAROK => {
             // npc/chief_grarkharok.lua:66-72; the Troll Sabotage branches have
             // their own owner and are never claimed by this selector.
             if ["cloak", "feather", "swan", "maiden"]
                 .iter()
                 .any(|word| contains(text, word))
             {
-                return Some(if animals == 12 {
+                return Some(if animals == CLOAK {
                     answer(68, topic.map_or(0, |t| t.step), None)
                 } else {
                     answer(70, 0, None)
                 });
             }
         }
-        "oteryn:npc.aurita" => {
+        NPC_AURITA => {
             // npc/aurita.lua:56-108.
             if contains(text, "mission") {
                 return Some(match couple {
-                    ..1 => answer(58, 1, None),
-                    1 => answer(65, 0, None),
-                    2..=3 => answer(70, 0, None),
+                    ..COUPLE_STARTED => answer(58, 1, None),
+                    COUPLE_STARTED => answer(65, 0, None),
+                    COUPLE_ITEM..=SUN_CATCHER => answer(70, 0, None),
                     _ => answer(75, 0, None),
                 });
             }
             if contains(text, "starlight vial") || contains(text, "empty starlight vial") {
-                return (couple == 4 && value("oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/empty_starlight_vial") >= 1)
-                    .then(||answer(91, topic.map_or(0,|t|t.step), None));
+                return (couple == STARLIGHT_VIAL && value(EMPTY_STARLIGHT_VIAL) >= FLAG_SET)
+                    .then(|| answer(91, topic.map_or(0, |t| t.step), None));
             }
             if contains(text, "yes") && at(1) {
-                return Some(answer(
-                    98,
-                    0,
-                    Some("oteryn:quest-transition/threatened-dreams/aurita-start"),
-                ));
+                return Some(answer(98, 0, Some(AURITA_START)));
             }
             if !contains(text, "yes") && contains(text, "no") {
                 return Some(answer(107, 0, None));
             }
         }
-        "oteryn:npc.taegen" => {
+        NPC_TAEGEN => {
             // npc/taegen.lua:108-198. Stage2 and topic2/3 require Item facts.
             if contains(text, "mission") {
                 return match couple {
-                    ..1 => Some(answer(110, 1, None)),
-                    1 => Some(answer(117, 0, None)),
-                    2 => None,
+                    ..COUPLE_STARTED => Some(answer(110, 1, None)),
+                    COUPLE_STARTED => Some(answer(117, 0, None)),
+                    COUPLE_ITEM => None,
                     _ => Some(answer(131, 0, None)),
                 };
             }
             if contains(text, "sun catcher") {
                 return match couple {
-                    3 => Some(answer(138, 2, None)),
-                    4 => Some(answer(143, 3, None)),
+                    SUN_CATCHER => Some(answer(138, 2, None)),
+                    STARLIGHT_VIAL => Some(answer(143, 3, None)),
                     _ => None,
                 };
             }
             if contains(text, "yes") && at(1) {
-                return Some(answer(
-                    151,
-                    0,
-                    Some("oteryn:quest-transition/threatened-dreams/taegen-start"),
-                ));
+                return Some(answer(151, 0, Some(TAEGEN_START)));
             }
             if !contains(text, "yes") && contains(text, "no") {
                 return Some(answer(196, 0, None));
             }
         }
-        "oteryn:npc.valindara" => {
+        NPC_VALINDARA => {
             // npc/valindara.lua:74-94; source intentionally re-offers at stage4.
             if contains(text, "cloak") || contains(text, "swan") {
                 return match couple {
-                    ..4 => Some(answer(76, topic.map_or(0, |t| t.step), None)),
-                    4 => Some(answer(
-                        79,
-                        1,
-                        Some("oteryn:quest-transition/threatened-dreams/cloak-offer"),
-                    )),
+                    ..STARLIGHT_VIAL => Some(answer(76, topic.map_or(0, |t| t.step), None)),
+                    STARLIGHT_VIAL => Some(answer(79, 1, Some(CLOAK_OFFER))),
                     _ => None,
                 };
             }
         }
-        "oteryn:npc.tired_tree" => {
+        NPC_TIRED_TREE => {
             // npc/tired_tree.lua:64-87. Story conclusion also mints map24944.
-            let tired = value(&format!("{BASE}mission04/tired_tree"));
+            let tired = value(&format!("{BASE}{TIRED_TREE_TRACK}"));
             if contains(text, "mission") || tree_map {
-                if tired < 1 && value(&format!("{BASE}mission04/tooth_fairy")) == 2 {
+                if tired < TASK_STARTED
+                    && value(&format!("{BASE}{TOOTH_FAIRY_TRACK}")) == TASK_FINISHED
+                {
                     return Some(answer(66, 1, None));
                 }
-                if tired == 1 {
+                if tired == TASK_STARTED {
                     return Some(answer(70, 2, None));
                 }
                 return None;
             }
             if contains(text, "yes") {
                 if at(1) {
-                    return Some(answer(
-                        74,
-                        0,
-                        Some("oteryn:quest-transition/threatened-dreams/tree-start"),
-                    ));
+                    return Some(answer(74, 0, Some(TREE_START)));
                 }
                 if at(2) {
                     return Some(answer(78, 3, None));
                 }
             }
         }
-        "oteryn:npc.grumpy_stone" => {
+        NPC_GRUMPY_STONE => {
             // npc/grumpy_stone.lua:64-97. The five-stone completion also mints24945.
-            let stage = value(&format!("{BASE}mission04/grumpy_stone"));
+            let stage = value(&format!("{BASE}{GRUMPY_STONE_TRACK}"));
             if contains(text, "mission") {
-                if stage < 1 && value(&format!("{BASE}mission04/tired_tree")) == 2 {
+                if stage < TASK_STARTED
+                    && value(&format!("{BASE}{TIRED_TREE_TRACK}")) == TASK_FINISHED
+                {
                     return Some(answer(67, 1, None));
                 }
-                if stage == 1 && (1..=5).any(|i| value(&format!("{BASE}mission04/stone{i}")) != 1) {
+                if stage == TASK_STARTED
+                    && (1..=STONES).any(|i| value(&format!("{BASE}{STONE_TRACK}{i}")) != FLAG_SET)
+                {
                     return Some(answer(91, topic.map_or(0, |t| t.step), None));
                 }
                 return None;
             }
             if contains(text, "yes") && at(1) {
-                return Some(answer(
-                    95,
-                    0,
-                    Some("oteryn:quest-transition/threatened-dreams/stone-start"),
-                ));
+                return Some(answer(95, 0, Some(STONE_START)));
             }
         }
-        "oteryn:npc.maelyrra" => {
+        NPC_MAELYRRA => {
             // Crystal npc/maelyrra.lua:61–170. The Character writer rechecks
             // the combined kill count and Kroazur's flag for the hunt report.
             let nightmare = value(NIGHTMARE);
             if contains(text, "mission") {
                 return Some(match nightmare {
-                    ..1 => answer(63, 1, None),
-                    1..=2 => answer(66, 2, None),
-                    3..=4 => answer(69, 4, None),
-                    5 if couple == 4 => answer(72, 6, None),
-                    6 => answer(75, 7, None),
-                    7 => answer(78, 8, None),
+                    ..HUNT => answer(63, 1, None),
+                    HUNT..=HUNT_REPORTED => answer(66, 2, None),
+                    FAIRY_HUNT..=FAIRIES_REPORTED => answer(69, 4, None),
+                    VESSELS if couple == STARLIGHT_VIAL => answer(72, 6, None),
+                    GATHER_LIGHTS => answer(75, 7, None),
+                    LIGHTS_GATHERED => answer(78, 8, None),
                     _ => answer(81, 0, None),
                 });
             }
             if contains(text, "yes") {
                 if at(1) {
-                    return Some(answer(
-                        86,
-                        0,
-                        Some("oteryn:quest-transition/threatened-dreams/maelyrra-start"),
-                    ));
+                    return Some(answer(86, 0, Some(MAELYRRA_START)));
                 }
                 if at(2) {
-                    if nightmare == 2 {
+                    if nightmare == HUNT_REPORTED {
                         return Some(answer(102, 3, None));
                     }
-                    if nightmare == 1 && nightmare_report_ready(tracks) {
+                    if nightmare == HUNT && nightmare_report_ready(tracks) {
                         return Some(answer(98, 3, Some(NIGHTMARE_REPORT)));
                     }
                     return Some(answer(105, 0, None));
                 }
                 if at(3) {
-                    return Some(answer(
-                        109,
-                        0,
-                        Some("oteryn:quest-transition/threatened-dreams/maelyrra-fairies"),
-                    ));
+                    return Some(answer(109, 0, Some(MAELYRRA_FAIRIES)));
                 }
                 if at(4) {
-                    if value(FAIRIES) == 5 && value(MOON_MIRROR) == 1 {
-                        return Some(answer(
-                            119,
-                            5,
-                            Some(
-                                "oteryn:quest-transition/threatened-dreams/maelyrra-fairies-report",
-                            ),
-                        ));
+                    if value(FAIRIES) == FAIRY_TARGET && value(MOON_MIRROR) == FLAG_SET {
+                        return Some(answer(119, 5, Some(MAELYRRA_FAIRIES_REPORT)));
                     }
-                    return Some(if nightmare == 4 {
+                    return Some(if nightmare == FAIRIES_REPORTED {
                         answer(123, 5, None)
                     } else {
                         answer(126, 0, None)
                     });
                 }
                 if at(5) {
-                    return Some(answer(
-                        130,
-                        0,
-                        Some("oteryn:quest-transition/threatened-dreams/maelyrra-vessels"),
-                    ));
+                    return Some(answer(130, 0, Some(MAELYRRA_VESSELS)));
                 }
                 if at(6) {
-                    return Some(answer(
-                        137,
-                        0,
-                        Some("oteryn:quest-transition/threatened-dreams/maelyrra-gather-lights"),
-                    ));
+                    return Some(answer(137, 0, Some(MAELYRRA_GATHER_LIGHTS)));
                 }
                 // Topics7/8 require current held items or an atomic bag mint.
             } else if contains(text, "no") {
                 return Some(answer(169, 0, None));
             }
         }
-        "oteryn:npc.dancing_fairy" => {
+        NPC_DANCING_FAIRY => {
             // npc/dancing_fairy.lua:56-82. Source topic1 has no writer in this
             // NPC; do not fabricate a route to its otherwise unreachable yes.
             // Global spoiler revision 1202454 accepts "fishtail" for the spell.
             if contains(text, "spell") || contains(text, "fishtail") {
-                return Some(if couple == 1 && value(COUPLE_PROGRESS) == 1 {
-                    answer(
-                        58,
-                        0,
-                        Some("oteryn:quest-transition/threatened-dreams/fairy-spell"),
-                    )
-                } else {
-                    answer(66, 0, None)
-                });
+                return Some(
+                    if couple == COUPLE_STARTED && value(COUPLE_PROGRESS) == FLAG_SET {
+                        answer(58, 0, Some(FAIRY_SPELL))
+                    } else {
+                        answer(66, 0, None)
+                    },
+                );
             }
             if !contains(text, "yes") && contains(text, "no") {
                 return Some(answer(81, 0, None));
             }
         }
-        "oteryn:npc.tooth_fairy" => {
+        NPC_TOOTH_FAIRY => {
             // The fenced reward owner handles the item exchanges from
             // npc/tooth_fairy.lua:69-130. The older dialogue can still resume an offer.
             if contains(text, "mission") {
@@ -568,21 +582,19 @@ pub fn choose(
             if ["cause", "tooth", "teeth", "fang"]
                 .iter()
                 .any(|word| contains(text, word))
-                && value(&format!("{BASE}mission04/tooth_fairy")) == 2
+                && value(&format!("{BASE}{TOOTH_FAIRY_TRACK}")) == TASK_FINISHED
             {
-                let collection = value(&format!("{BASE}mission04/teeth_collection"));
-                if collection < 1 {
+                let collection = value(&format!("{BASE}{TEETH_COLLECTION_TRACK}"));
+                if collection < TASK_STARTED {
                     // Consecutive if statements observe the just-written one,
                     // so both literal replies belong to one atomic operation.
                     return Some(Choice {
                         topic: Some(Topic { npc, step: 2 }),
                         branches: vec![109, 116],
-                        transition: Some(
-                            "oteryn:quest-transition/threatened-dreams/tooth-collection-offer",
-                        ),
+                        transition: Some(TOOTH_COLLECTION_OFFER),
                     });
                 }
-                if collection == 1 {
+                if collection == TASK_STARTED {
                     return Some(answer(116, 2, None));
                 }
             }
@@ -777,6 +789,7 @@ pub(super) fn extend(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::quest::mechanic_facts::expected;
 
     #[test]
     fn threatened_keyword_handler_lore_cannot_open_or_confirm_a_mission() -> Result<(), String> {
@@ -823,27 +836,23 @@ mod tests {
         // Multi-keyword registrations require every literal in source order.
         for (npc, message, prerequisite) in [
             (
-                "oteryn:npc.grumpy_stone",
+                expected::GRUMPY_STONE,
                 "mission name",
                 "mission04/tired_tree",
             ),
             (
-                "oteryn:npc.grumpy_stone",
+                expected::GRUMPY_STONE,
                 "mission thais carlin venore",
                 "mission04/tired_tree",
             ),
+            (expected::TIRED_TREE, "mission job", "mission04/tooth_fairy"),
             (
-                "oteryn:npc.tired_tree",
-                "mission job",
-                "mission04/tooth_fairy",
-            ),
-            (
-                "oteryn:npc.tooth_fairy",
+                expected::TOOTH_FAIRY,
                 "cause tooth fairy",
                 "mission04/tooth_fairy",
             ),
             (
-                "oteryn:npc.tooth_fairy",
+                expected::TOOTH_FAIRY,
                 "cause fae siblings",
                 "mission04/tooth_fairy",
             ),
@@ -887,7 +896,7 @@ mod tests {
     #[test]
     fn threatened_keyword_handler_lists_are_ordered_and_not_alternative_words() -> Result<(), String>
     {
-        let stone = "oteryn:npc.grumpy_stone";
+        let stone = expected::GRUMPY_STONE;
         let tracks = BTreeMap::from([(format!("{BASE}mission04/tired_tree"), 2)]);
         assert!(choose(stone, "mission thais carlin venore", None, &tracks).is_none());
         for message in ["mission thais", "mission venore carlin thais"] {
@@ -902,7 +911,7 @@ mod tests {
             );
         }
         assert_eq!(
-            keyword_handler_intercepts("oteryn:npc.chief_grarkharok", "cloak money"),
+            keyword_handler_intercepts(expected::CHIEF_GRARKHAROK, "cloak money"),
             Some(true),
             "a source alias inherits the earlier plain-speech callback",
         );
@@ -924,11 +933,8 @@ mod tests {
         );
         assert_eq!(offer.branches, [80]);
         let accepted = choose(ALKESTIOS, "yes", offer.topic, &empty).ok_or("source acceptance")?;
-        assert_eq!(
-            accepted.transition,
-            Some("oteryn:quest-transition/threatened-dreams/alkestios-start")
-        );
-        assert!(choose("oteryn:npc.ikassis", "yes", offer.topic, &empty).is_none());
+        assert_eq!(accepted.transition, Some(expected::ALKESTIOS_START));
+        assert!(choose(expected::IKASSIS, "yes", offer.topic, &empty).is_none());
         // Source `mission` is the earlier elseif, even when help occurs too.
         assert!(choose(ALKESTIOS, "mission help", None, &empty).is_none());
         let begun = BTreeMap::from([(QUESTLINE.into(), 1)]);
@@ -941,13 +947,13 @@ mod tests {
     #[test]
     fn threatened_completed_wolf_is_idempotent_and_missing_inventory_is_not_success()
     -> Result<(), String> {
-        let wolf = "oteryn:npc.ghostly_wolf";
+        let wolf = expected::GHOSTLY_WOLF;
         let at_nine = BTreeMap::from([(ANIMALS.into(), 9)]);
         assert_eq!(
             choose(wolf, "mission", None, &at_nine)
                 .ok_or("wolf completion")?
                 .transition,
-            Some("oteryn:quest-transition/threatened-dreams/wolf-peace")
+            Some(expected::WOLF_PEACE)
         );
         let at_ten = BTreeMap::from([(ANIMALS.into(), 10)]);
         assert!(
@@ -958,7 +964,7 @@ mod tests {
         );
         let swan = BTreeMap::from([(ANIMALS.into(), 14)]);
         assert!(
-            choose("oteryn:npc.a_swan", "mission", None, &swan).is_none(),
+            choose(expected::A_SWAN, "mission", None, &swan).is_none(),
             "the five-feather hand-in must reach the inventory owner, not a state-only grant"
         );
         Ok(())
@@ -966,16 +972,13 @@ mod tests {
 
     #[test]
     fn threatened_expansion_maelyrra_source_topic_and_atomic_start() -> Result<(), String> {
-        let npc = "oteryn:npc.maelyrra";
+        let npc = expected::MAELYRRA;
         let empty = BTreeMap::new();
         assert!(choose(npc, "yes", None, &empty).is_none());
         let offered = choose(npc, "mission", None, &empty).ok_or("source mission offer")?;
         assert_eq!(offered.branches, [63]);
         let accepted = choose(npc, "yes", offered.topic, &empty).ok_or("source accepted start")?;
-        assert_eq!(
-            accepted.transition,
-            Some("oteryn:quest-transition/threatened-dreams/maelyrra-start")
-        );
+        assert_eq!(accepted.transition, Some(expected::MAELYRRA_START));
         assert_eq!(accepted.branches, [86]);
         let data = super::super::loader::parse_quest_state(
             include_str!("../../../../../content/quests/threatened-dreams-npc.json"),
@@ -986,10 +989,16 @@ mod tests {
         let rule = catalogue
             .transition(accepted.transition.ok_or("transition")?)
             .ok_or("source start")?;
-        let changes = catalogue.evaluate(rule, &BTreeMap::from([
-            ("oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/enfeebled_count".into(), 123),
-            ("oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/frazzlemaws_count".into(), 77),
-        ]), 0).map_err(|e|format!("{e:?}"))?;
+        let changes = catalogue
+            .evaluate(
+                rule,
+                &BTreeMap::from([
+                    (expected::ENFEEBLED_COUNT.into(), 123),
+                    (expected::FRAZZLEMAWS_COUNT.into(), 77),
+                ]),
+                0,
+            )
+            .map_err(|e| format!("{e:?}"))?;
         assert_eq!(
             changes.len(),
             6,
@@ -1012,8 +1021,8 @@ mod tests {
     #[test]
     fn threatened_expansion_maelyrra_each_state_only_followup_keeps_source_guards()
     -> Result<(), String> {
-        let npc = "oteryn:npc.maelyrra";
-        let nightmare = "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders";
+        let npc = expected::MAELYRRA;
+        let nightmare = expected::NIGHTMARE_INTRUDERS;
         let data = super::super::loader::parse_quest_state(
             include_str!("../../../../../content/quests/threatened-dreams-npc.json"),
             "threatened-test",
@@ -1032,7 +1041,7 @@ mod tests {
             )
             .ok_or("source topic continuation")?;
             assert_eq!(answer.branches, [line]);
-            let rule_key = format!("oteryn:quest-transition/threatened-dreams/{key}");
+            let rule_key = format!("{}{key}", expected::DREAMS_TRANSITION);
             assert_eq!(answer.transition, Some(rule_key.as_str()));
             let rule = data
                 .catalogue()
@@ -1048,8 +1057,8 @@ mod tests {
                     .any(|c| c.track == nightmare && c.after == value)
             );
         }
-        let fairies = "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairies_counter";
-        let mirror = "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/dark_moon_mirror";
+        let fairies = expected::FAIRIES_COUNTER;
+        let mirror = expected::DARK_MOON_MIRROR;
         let tracks = BTreeMap::from([(fairies.into(), 5), (mirror.into(), 1)]);
         let answer = choose(npc, "yes", Some(Topic { npc, step: 4 }), &tracks)
             .ok_or("source fairies report")?;
@@ -1073,8 +1082,8 @@ mod tests {
     #[test]
     fn threatened_expansion_fairy_spell_and_teeth_offer_keep_two_source_reads() -> Result<(), String>
     {
-        let npc = "oteryn:npc.dancing_fairy";
-        let progress = "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple";
+        let npc = expected::DANCING_FAIRY;
+        let progress = expected::UNLIKELY_COUPLE;
         let tracks = BTreeMap::from([(COUPLE.into(), 1), (progress.into(), 1)]);
         let selected = choose(npc, "spell yes", None, &tracks).ok_or("source spell priority")?;
         assert_eq!(selected.branches, [58]);
@@ -1093,7 +1102,7 @@ mod tests {
             stale.insert(changed.into(), 0);
             assert!(data.catalogue().evaluate(rule, &stale, 0).is_err());
         }
-        let tooth = "oteryn:npc.tooth_fairy";
+        let tooth = expected::TOOTH_FAIRY;
         let tooth_flag = format!("{BASE}mission04/tooth_fairy");
         let teeth = format!("{BASE}mission04/teeth_collection");
         let available = BTreeMap::from([(tooth_flag.clone(), 2)]);
@@ -1128,12 +1137,12 @@ mod tests {
     #[test]
     fn threatened_expansion_reports_the_nightmare_hunt_and_defers_held_inventory()
     -> Result<(), String> {
-        let npc = "oteryn:npc.maelyrra";
-        let tracks=BTreeMap::from([
-            ("oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders".into(),1),
-            ("oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/enfeebled_count".into(),150),
-            ("oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/frazzlemaws_count".into(),50),
-            ("oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/kroazur_kill".into(),1),
+        let npc = expected::MAELYRRA;
+        let tracks = BTreeMap::from([
+            (expected::NIGHTMARE_INTRUDERS.into(), 1),
+            (expected::ENFEEBLED_COUNT.into(), 150),
+            (expected::FRAZZLEMAWS_COUNT.into(), 50),
+            (expected::KROAZUR_KILL.into(), 1),
         ]);
         let report =
             choose(npc, "yes", Some(Topic { npc, step: 2 }), &tracks).ok_or("nightmare report")?;
@@ -1148,10 +1157,10 @@ mod tests {
         }
         assert!(
             choose(
-                "oteryn:npc.tooth_fairy",
+                expected::TOOTH_FAIRY,
                 "yes",
                 Some(Topic {
-                    npc: "oteryn:npc.tooth_fairy",
+                    npc: expected::TOOTH_FAIRY,
                     step: 2
                 }),
                 &tracks

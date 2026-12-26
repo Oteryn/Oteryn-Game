@@ -5,8 +5,12 @@ import json
 import re
 
 from quest_native_witness import source_shard_digest
-
-from token_exchanges import GLOBAL_ITEM_REVISIONS, JORGE
+from token_exchanges import (
+    CAPTURE_LINES,
+    GLOBAL_ITEM_REVISIONS,
+    JORGE,
+    global_item_source,
+)
 
 GOLDEN_OWNED_CONFIRMATION = "already owned"
 GOLDEN_OWNED_PROMPT = " If your account already owns it, say {already owned}."
@@ -611,8 +615,9 @@ def append_tokens(root, callbacks, offers, inputs):
         (name.decode(), int(item))
         for name, item in re.findall(rb'name = "([^"]+)", id = (\d+)', source)
     ]
+    additions = GLOBAL_ITEM_REVISIONS.keys() | CAPTURE_LINES.keys()
     replicas.extend(
-        (name.title(), item) for name, _, _, item in JORGE if item in GLOBAL_ITEM_REVISIONS
+        (name.title(), item) for name, _, _, item in JORGE if item in additions
     )
     sources = [
         f"canonical:{path}:1#/records/{index}/definition:sha256:{source_shard_digest(raw)}",
@@ -650,7 +655,9 @@ def append_tokens(root, callbacks, offers, inputs):
     source_names = {item: name for name, item in replicas}
     menu_names = [source_names.get(item, name.title()) for name, _, _, item in JORGE]
     for start in range(0, len(menu_names), 8):
-        menu.append(", ".join("{" + name + "}" for name in menu_names[start : start + 8]))
+        menu.append(
+            ", ".join("{" + name + "}" for name in menu_names[start : start + 8])
+        )
     add(
         "replica-rewards",
         menu_words,
@@ -682,13 +689,13 @@ def append_tokens(root, callbacks, offers, inputs):
             "give": {"item": f"oteryn:item.tibia.i{item}", "count": 1, "contents": []},
             "failure_reply": ["You need 20 Silver Raid Tokens for this exchange."],
         }
-        if item in GLOBAL_ITEM_REVISIONS:
+        if item in additions:
             # The programme shard sorts by key. Keep the Global additions after
             # the retained Crystal table, in their item order.
             slug = f"update-{item}-{slug}"
             payment["sources"] = [
                 *sources,
-                f"https://tibia.fandom.com/wiki/Special:PermanentLink/{GLOBAL_ITEM_REVISIONS[item]}",
+                global_item_source(item),
             ]
         add(
             slug,

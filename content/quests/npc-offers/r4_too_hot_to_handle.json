@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.brodraem_orcbeard",
+      "keywords": [
+        "report"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/too-hot/stage",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/m07/too_hot/columns_repaired",
+          "minimum": 3,
+          "maximum": 3
+        },
+        {
+          "track": "oteryn:quest-progress/too-hot/marble-total",
+          "minimum": 4,
+          "maximum": 4
+        },
+        {
+          "track": "oteryn:quest-progress/too-hot/sarcophagus-total",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ],
+      "reply": [
+        "You have restored the crypt. Please take this white gem for your work."
+      ],
+      "transition": "oteryn:quest-reward/too-hot-repair-report"
+    }
+  ]
+}

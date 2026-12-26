@@ -205,20 +205,20 @@ RELOCATIONS = {
         "tools/content-schema/item-authoring/lower_wiki_stack_default_packet.py",
         "ebfe6d0f0f1a141f5b3cf3a3606edba091845c0913acc570953fa29d46f55fde",
     ),
-    # q115 train 2 adds only the four WIKI_REKEYS Item IDs to the frozen re-key list.
+    # Frozen stack replay and its test cover the Global client re-key.
     (
         "tools/content-schema/item-authoring/check_stack_default_historical_context.py",
         "d0b52da99de9ffff5ab0804ac13f293cc77f9d654b9291a59f56119f47d21575",
     ): (
         "tools/content-schema/item-authoring/check_stack_default_historical_context.py",
-        "315c1c65c1115ab9f2353a10c4e75dfef1a5a0c36aea072c2abad90a414da518",
+        "6d31de03aa82eb49dc93f037e4b172cdd350d6a663bc8eedabe0bb556bcd818d",
     ),
     (
         "tools/content-schema/item-authoring/test_stack_default_historical_context.py",
         "bf74e7cb74521fa6ed7e506dba9d32a1c552c09a670de62cbe152df79d18d14b",
     ): (
         "tools/content-schema/item-authoring/test_stack_default_historical_context.py",
-        "b7dc47b1f179fd919950be1cb0beadece76db594e0968f41bb53356172325210",
+        "f9348a6316688031ba2f84593c2049ced382af723296c1be62964f9f18d4376c",
     ),
     # ITEMGLOB3 supersedes only the Wiki modifier rows for i47376 and i49872.
     # Neither Item belongs to the closed stack or elemental-magic cohorts.
@@ -502,6 +502,8 @@ WIKI_REKEYS = (
     # q115 train 2 admitted four authored Items; all 13,826 observations are
     # byte-equivalent by item_id.
     (44525, 44527, 44528, 54610),
+    # Global client Item admissions.
+    (53192, 53287, 53288, 53423),
 )
 
 

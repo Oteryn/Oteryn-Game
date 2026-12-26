@@ -3,6 +3,7 @@
 //! 1. Buy meat from the authored seller and verify the exact purchased stack increase.
 //! 2. Walk to a compiled poison-spider spawn and use ordinary ATTACK/combat until health is
 //!    below maximum; cast an available mana-cost spell and require its Cast reply and mana debit.
+//!    Then leave the den for a quiet tile outside every protection zone.
 //! 3. Send USE for the bought meat handle; require `Committed`, an inventory delta, and an exact
 //!    one-unit stack decrease.
 //! 4. Immediately send USE for the remaining meat as the refusal path; require `Exhausted` and
@@ -322,6 +323,37 @@ fn creature_in_melee(client: &DevClientSession) -> bool {
     })
 }
 
+/// Health the step wants to lose before it leaves the den.
+const WANTED_DAMAGE: u32 = 15;
+
+/// Leaves every creature behind: through the nearest protection zone, then one step out of it.
+/// Food regenerates nothing inside a protection zone, and in the den the character dies.
+async fn rest_outside_protection_zone(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+) -> TestResult {
+    full_row_s15b::retreat_to_protection_zone(client, world).await?;
+    let from = tile(client.world_spatial().actor_position)?;
+    let occupied = visible_blocking_tiles(client);
+    let path = route_avoiding(
+        world,
+        from,
+        |at| {
+            at.floor == from.floor
+                && world
+                    .base()
+                    .tile(at.x, at.y, at.floor)
+                    .is_some_and(|tile| !tile.protection_zone())
+        },
+        |at| !occupied.contains(&at),
+    )
+    .ok_or("need=walkable-tile-outside-the-protection-zone")?;
+    walk(client, world, &path).await?;
+    let resting = client.world_spatial().actor_position;
+    evidence(&format!("C09_REST tile={resting:?}"));
+    Ok(())
+}
+
 async fn damage_and_spend_mana(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -350,21 +382,23 @@ async fn damage_and_spend_mana(
     let before = *client.actor_vitals().ok_or("pre-combat vitals absent")?;
     client.take_events();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    let mut lowest = before.health;
     let health = loop {
         client.service_liveness(Duration::from_millis(50)).await?;
-        let changed = client
-            .take_events()
-            .into_iter()
-            .find_map(|event| match event {
-                SessionEvent::ActorVitals(delta) if delta.value.health < before.health => {
-                    Some(delta.value.health)
-                }
-                _ => None,
-            });
-        if let Some(value) = changed {
-            break value;
+        for event in client.take_events() {
+            if let SessionEvent::ActorVitals(delta) = event {
+                lowest = lowest.min(delta.value.health);
+            }
         }
-        if tokio::time::Instant::now() >= deadline {
+        if lowest == 0 {
+            return Err("the character died while it took the damage of this step".into());
+        }
+        let late = tokio::time::Instant::now() >= deadline;
+        // The missing health has to outlast the walk out of the den, not only show one hit.
+        if lowest < before.health && (late || before.health - lowest >= WANTED_DAMAGE) {
+            break lowest;
+        }
+        if late {
             return Err(format!("ATTACK produced no damage delta from {}", before.health).into());
         }
     };
@@ -420,6 +454,9 @@ async fn wait_regeneration(
         client.service_liveness(Duration::from_millis(50)).await?;
         for event in client.take_events() {
             if let SessionEvent::ActorVitals(delta) = event {
+                if delta.value.health == 0 {
+                    return Err("the character died while it waited for regeneration".into());
+                }
                 best_health = best_health.max(delta.value.health);
                 best_mana = best_mana.max(delta.value.mana);
             }
@@ -553,6 +590,15 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         "damage-and-mana-debit",
         damage_and_spend_mana(&mut client, world).await?,
     );
+    // Death ends the food and refills health and mana, so the meal waits for a safe place.
+    rest_outside_protection_zone(&mut client, world).await?;
+    let rested = *client.actor_vitals().ok_or("rested vitals absent")?;
+    if rested.health >= rested.max_health {
+        return Err(format!("the way out of the den ended with full health {}: the character died or healed before the meal", rested.health).into());
+    }
+    if rested.mana >= rested.max_mana {
+        spend_mana(&mut client).await?;
+    }
     let handle = client
         .inventory()
         .and_then(|i| {
@@ -645,6 +691,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
+    // The character logged out inside the protection zone, where food regenerates nothing.
+    rest_outside_protection_zone(&mut client, world).await?;
     spend_mana(&mut client).await?;
     let admitted = *client
         .actor_vitals()

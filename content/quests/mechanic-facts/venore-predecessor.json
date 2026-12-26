@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "quest": "oteryn:quest.authored.venore_daily_tasks_quest",
+  "prefix": "oteryn:quest-progress/chosen/venore-daily/",
+  "stage": "oteryn:quest-progress/chosen/venore-daily/stage",
+  "last_report": "oteryn:quest-progress/chosen/venore-daily/last-report",
+  "maintenance_stage": "maintenance/stage",
+  "pathfinder_stage": "pathfinder/stage",
+  "sabotage_stage": "sabotage/stage",
+  "maintenance_last_report": "maintenance/last-report",
+  "pathfinder_last_report": "pathfinder/last-report",
+  "sabotage_last_report": "sabotage/last-report",
+  "scott": "scott",
+  "frank": "frank",
+  "machine": "machine-",
+  "first_stage": 1,
+  "paid_stage": 13,
+  "job_paid": 3,
+  "job_active": 1,
+  "scott_stage": 11,
+  "frank_stage": 12,
+  "machines": 9
+}

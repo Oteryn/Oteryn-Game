@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "tiles": [
+    {
+      "x": 31921,
+      "y": 32651,
+      "floor": -8,
+      "landmark": "Talahu teleportation hub"
+    },
+    {
+      "x": 32008,
+      "y": 32862,
+      "floor": -5,
+      "landmark": "Nargor"
+    },
+    {
+      "x": 32386,
+      "y": 32950,
+      "floor": -7,
+      "landmark": "Laguna Islands"
+    },
+    {
+      "x": 32423,
+      "y": 32095,
+      "floor": -15,
+      "landmark": "Mintwallin"
+    },
+    {
+      "x": 32448,
+      "y": 31964,
+      "floor": -10,
+      "landmark": "Kazordoon Mine Hub"
+    },
+    {
+      "x": 32454,
+      "y": 31975,
+      "floor": -10,
+      "landmark": "Kazordoon Mine Hub"
+    },
+    {
+      "x": 32459,
+      "y": 31964,
+      "floor": -10,
+      "landmark": "Kazordoon Mine Hub"
+    },
+    {
+      "x": 32524,
+      "y": 32025,
+      "floor": -13,
+      "landmark": "Robson's Isle"
+    },
+    {
+      "x": 32535,
+      "y": 31969,
+      "floor": -7,
+      "landmark": "Kazordoon surface"
+    },
+    {
+      "x": 32615,
+      "y": 31434,
+      "floor": -7,
+      "landmark": "Mistrock"
+    },
+    {
+      "x": 32970,
+      "y": 31778,
+      "floor": -7,
+      "landmark": "Orc Fortress"
+    },
+    {
+      "x": 32995,
+      "y": 32446,
+      "floor": -7,
+      "landmark": "Drefia north beach"
+    },
+    {
+      "x": 33075,
+      "y": 31212,
+      "floor": -7,
+      "landmark": "Razachai magistracy"
+    },
+    {
+      "x": 33083,
+      "y": 32184,
+      "floor": -8,
+      "landmark": "Shadowthorn, north of the floor descent"
+    },
+    {
+      "x": 33200,
+      "y": 31064,
+      "floor": -9,
+      "landmark": "Zao Rebel Camp"
+    },
+    {
+      "x": 33271,
+      "y": 31656,
+      "floor": -8,
+      "landmark": "Cyclopolis"
+    },
+    {
+      "x": 33307,
+      "y": 32292,
+      "floor": -7,
+      "landmark": "Minotaur Pyramid"
+    }
+  ]
+}

@@ -192,34 +192,29 @@ impl CharacterRequirements {
 
 /// Both native Marapur vortices require a worn diver's helmet.
 pub fn marapur_dive(callback: &super::Callback) -> bool {
-    use super::{ActorKind, Position, StepInTransition, Trigger};
-    let (x, y, appearance, to_x, to_y, scripted_teleport) = match callback.key.as_str() {
-        "oteryn:quest-callback/authored-within-the-tides/reef-dive" => {
-            (33743, 32778, 21739, 33742, 32775, false)
-        }
-        "oteryn:quest-callback/authored-within-the-tides/lovers-pearl-dive" => {
-            (33884, 32741, 39725, 33884, 32740, true)
-        }
-        _ => return false,
+    use super::{ActorKind, StepInTransition, Trigger};
+    if !matches!(
+        callback.key.as_str(),
+        super::witness::REEF_DIVE | super::witness::PEARL_DIVE
+    ) {
+        return false;
+    }
+    let Some(row) = super::witness::TIDES.get(&callback.key) else {
+        return false;
     };
-    let entrance = Position { x, y, floor: -7 };
-    let destination = Position {
-        x: to_x,
-        y: to_y,
-        floor: -8,
+    let Some(destination) = row.teleport else {
+        return false;
     };
-    callback.quest == "oteryn:quest.within_the_tides_quest"
+    callback.quest == row.quest
         && callback.trigger == Trigger::StepIn
         && callback.actor_kind == ActorKind::Player
         && callback.requires_world_admission
         && callback.return_on_failure
-        && callback.selector.native.as_ref().is_some_and(|source| {
-            (source.position, source.ordinal, source.appearance) == (entrance, 1, appearance)
-        })
+        && callback.selector.native == row.selector.native
         && callback.teleport == Some(destination)
         && *callback.effects
             == super::CallbackEffects {
-                scripted_teleport,
+                scripted_teleport: row.effects.scripted_teleport,
                 step_in_transition: Some(StepInTransition::Teleport { destination }),
                 ..Default::default()
             }
@@ -235,80 +230,80 @@ pub fn marapur_dive(callback: &super::Callback) -> bool {
             })
 }
 
+crate::quest::const_profile::profile! { "character-requirements.json";
+    ANNIVERSARY: &'static str = anniversary: text,
+    ANNIVERSARY_TRACK: &'static str = anniversary_track: text,
+    PITS: &'static str = pits: text,
+    PITS_TRACK: &'static str = pits_track: text,
+    BLESSINGS: [&'static str; 5] = blessings: text[5],
+    ENTRANCES: [super::Position; 9] = entrances: position[9],
+    DESTINATION: super::Position = destination: position,
+    PITS_ENTRY: super::Position = pits_entry: position,
+    FIRST_APPEARANCE: u16 = first_appearance: word,
+    DEFAULT_PART: u16 = default_part: word,
+    ANNIVERSARY_LEVEL: u32 = anniversary_level: unsigned,
+    PITS_LEVEL: u32 = pits_level: unsigned,
+    PITS_APPEARANCE: u16 = pits_appearance: word,
+    ANNIVERSARY_ORDINAL: u8 = anniversary_ordinal: byte,
+    PITS_ORDINAL: u8 = pits_ordinal: byte,
+    INITIAL: i64 = initial: number,
+    ENTERED: i64 = entered: number,
+}
+const _: () = assert!(
+    (DEFAULT_PART as usize) < ENTRANCES.len()
+        && FIRST_APPEARANCE as usize + ENTRANCES.len() <= u16::MAX as usize + 1
+);
+
 /// Closed chosen-entry profile; source provenance is not broadened to arbitrary URLs.
 pub(super) fn entry_admitted(callback: &super::Callback) -> bool {
-    use super::{ActorKind, Position, Trigger};
+    use super::{ActorKind, Trigger};
     let Some(requirements) = &callback.character_requirements else {
         return false;
     };
     let Some(native) = &callback.selector.native else {
         return false;
     };
-    let (route, source, shape) = match callback.quest.as_str() {
-        "oteryn:quest.25_years_of_tibia_quest" => {
-            let Some(part) = (if callback.key == "oteryn:quest-callback/qm03/anniversary" {
-                Some(5)
+    let (track, source, shape) = match callback.quest.as_str() {
+        ANNIVERSARY => {
+            let Some(part) = (if callback.key == super::witness::ANNIVERSARY_USE {
+                Some(DEFAULT_PART)
             } else {
                 callback
                     .key
-                    .strip_prefix("oteryn:quest-callback/qm03/anniversary-")
+                    .strip_prefix(super::witness::ANNIVERSARY_PREFIX)
                     .and_then(|part| part.parse::<u16>().ok())
-                    .and_then(|appearance| appearance.checked_sub(25091))
-                    .filter(|part| *part < 9 && *part != 5)
+                    .and_then(|appearance| appearance.checked_sub(FIRST_APPEARANCE))
+                    .filter(|part| usize::from(*part) < ENTRANCES.len() && *part != DEFAULT_PART)
             }) else {
                 return false;
             };
-            let regular = [
-                "the_spiritual_shielding",
-                "the_embrace_of_tibia",
-                "the_fire_of_the_suns",
-                "the_spark_of_the_phoenix",
-                "the_wisdom_of_solitude",
-            ];
             (
-                "25_years_of_tibia_quest",
+                ANNIVERSARY_TRACK,
                 "content/quests/definitions/quests-00200-00299.json#/records/67",
                 callback.trigger == Trigger::Use
-                    && callback.minimum_level == Some(20)
+                    && callback.minimum_level == Some(ANNIVERSARY_LEVEL)
                     && requirements.promoted
-                    && requirements.blessings.len() == 5
-                    && regular.iter().all(|stem| {
-                        requirements
-                            .blessings
-                            .contains(&format!("oteryn:blessing.{stem}"))
-                    })
-                    && native.position
-                        == Position {
-                            x: 32429 + part % 3,
-                            y: 32164 + part / 3,
-                            floor: -8,
-                        }
-                    && native.ordinal == 1
-                    && native.appearance == 25091 + part
-                    && callback.teleport
-                        == Some(Position {
-                            x: 33453,
-                            y: 31030,
-                            floor: -8,
-                        }),
+                    && requirements.blessings.len() == BLESSINGS.len()
+                    && BLESSINGS
+                        .iter()
+                        .all(|key| requirements.blessings.iter().any(|b| b == key))
+                    && native.position == ENTRANCES[usize::from(part)]
+                    && native.ordinal == ANNIVERSARY_ORDINAL
+                    && native.appearance == FIRST_APPEARANCE + part
+                    && callback.teleport == Some(DESTINATION),
             )
         }
-        "oteryn:quest.the_pits_of_inferno_quest" => (
-            "the_pits_of_inferno_quest",
+        PITS => (
+            PITS_TRACK,
             "content/quests/definitions/quests-00000-00099.json#/records/89",
-            callback.key == "oteryn:quest-callback/m03/pits-of-inferno-entry"
+            callback.key == super::witness::PITS_ENTRY
                 && callback.trigger == Trigger::StepIn
-                && callback.minimum_level == Some(80)
+                && callback.minimum_level == Some(PITS_LEVEL)
                 && !requirements.promoted
                 && requirements.blessings.is_empty()
-                && native.position
-                    == Position {
-                        x: 32795,
-                        y: 32335,
-                        floor: -8,
-                    }
-                && native.ordinal == 0
-                && native.appearance == 354
+                && native.position == PITS_ENTRY
+                && native.ordinal == PITS_ORDINAL
+                && native.appearance == PITS_APPEARANCE
                 && callback.teleport.is_none()
                 && callback.sources.iter().any(|source| {
                     source == "https://www.tibiawiki.com.br/wiki/Pits_of_Inferno_Quest"
@@ -333,7 +328,7 @@ pub(super) fn entry_admitted(callback: &super::Callback) -> bool {
         && callback.item_on_target.is_none()
         && callback.native_rule.is_none()
         && (callback.effects.is_empty()
-            || (route == "25_years_of_tibia_quest"
+            || (callback.quest == ANNIVERSARY
                 && callback.effects.iter().next().is_none()
                 && *callback.effects
                     == super::CallbackEffects {
@@ -346,10 +341,10 @@ pub(super) fn entry_admitted(callback: &super::Callback) -> bool {
         && callback.sources.iter().any(|entry| entry == source)
         && callback.storage.len() == 1
         && callback.storage.iter().all(|storage| {
-            storage.track == format!("oteryn:quest-progress/chosen-source/{route}/s1")
-                && storage.minimum == 0
-                && storage.maximum == 1
-                && storage.set == 1
+            storage.track == track
+                && storage.minimum == INITIAL
+                && storage.maximum == ENTERED
+                && storage.set == ENTERED
                 && storage.at_least
                 && !storage.increment
                 && !storage.preserve
@@ -358,7 +353,7 @@ pub(super) fn entry_admitted(callback: &super::Callback) -> bool {
 
 /// Chosen first-entry counters start at zero; legacy donor storage keeps -1.
 pub(super) fn entry_initial(callback: &super::Callback, storage: &super::Storage) -> Option<i64> {
-    (entry_admitted(callback) && callback.storage.first() == Some(storage)).then_some(0)
+    (entry_admitted(callback) && callback.storage.first() == Some(storage)).then_some(INITIAL)
 }
 
 #[cfg(test)]

@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "npc": "oteryn:npc.planestrider_npc",
+  "quest": "oteryn:quest.opticording_sphere_quest",
+  "ready": "oteryn:quest-progress/opticording_sphere/planestrider_defeated",
+  "claimed": "oteryn:quest-progress/opticording_sphere/final_report",
+  "complete": "oteryn:quest-transition/opticording-sphere/planegazer-final-report",
+  "greeting": "hi",
+  "answers": [
+    "no",
+    "yes",
+    "no",
+    "yes",
+    "yes",
+    "yes"
+  ],
+  "reported": 1
+}

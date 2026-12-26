@@ -1,0 +1,20 @@
+{
+  "quest": "oteryn:quest.hot_cuisine_quest",
+  "npc": "oteryn:npc.jean_pierre",
+  "recipe_count": 15,
+  "level": 35,
+  "completed": 2,
+  "master_count": 2,
+  "menu_count": 1,
+  "bonus_used": 1,
+  "door_open": 1,
+  "achievement": "Culinary Master",
+  "confirmation": "yes",
+  "excluded": [
+    "cook",
+    "recipe",
+    "menu",
+    "apprentice"
+  ],
+  "rule_prefix": "oteryn:quest-npc/hot_cuisine_quest/jean_pierre/native-cook-"
+}

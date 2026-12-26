@@ -1964,7 +1964,7 @@ mod protected_loot_tests {
         // The integrated loot cohorts now qualify every protected yield for
         // these seven bodies. Require the full ordinary table for each.
         for (name, count) in [
-            ("sir_leonard", 22),
+            ("sir_leonard", 27),
             ("sir_leopold", 13),
             ("the_flaming_orchid", 26),
             ("ushuriel", 38),
@@ -2567,7 +2567,7 @@ mod protected_loot_tests {
         let donor: Vec<(u32, u32, u32)> = serde_json::from_slice(include_bytes!(
             "../../../../../tools/content-schema/monster-authoring/samples/arbaziloth-crystal-201189f8-loot.json"
         ))?;
-        let expected: Vec<_> = donor
+        let mut expected: Vec<_> = donor
             .into_iter()
             .map(|(id, chance, max)| {
                 (
@@ -2578,6 +2578,53 @@ mod protected_loot_tests {
                 )
             })
             .collect();
+        // Crystal duplicated a potion ID. Verify the exact donor rows before
+        // applying the reviewed replacements in their admission order.
+        #[derive(serde::Deserialize)]
+        struct Correction {
+            creature: String,
+            item: String,
+            before: Vec<(u32, u32, u32)>,
+            after: Vec<(u32, u32, u32)>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Corrections {
+            loot: Vec<Correction>,
+        }
+        let corrections: Corrections = serde_json::from_slice(include_bytes!(
+            "../../../../../tools/content-migration/creature_reference_corrections.json"
+        ))?;
+        for change in corrections
+            .loot
+            .into_iter()
+            .filter(|c| c.creature == "oteryn:creature.arbaziloth")
+        {
+            let before: Vec<_> = expected
+                .iter()
+                .filter(|r| r.0 == change.item)
+                .map(|r| (r.2, r.3, r.1))
+                .collect();
+            assert_eq!(
+                before,
+                change
+                    .before
+                    .iter()
+                    .map(|&(min, max, ppm)| (min, max, Some(ppm)))
+                    .collect::<Vec<_>>()
+            );
+            let index = expected
+                .iter()
+                .position(|r| r.0 == change.item)
+                .unwrap_or(expected.len());
+            expected.retain(|r| r.0 != change.item);
+            expected.splice(
+                index..index,
+                change
+                    .after
+                    .into_iter()
+                    .map(|(min, max, ppm)| (change.item.clone(), Some(ppm), min, max)),
+            );
+        }
         let actual: Vec<_> = row
             .loot_table
             .entries

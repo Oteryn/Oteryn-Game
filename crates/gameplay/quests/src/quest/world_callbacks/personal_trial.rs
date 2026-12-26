@@ -29,23 +29,21 @@ pub fn admitted(callback: &Callback) -> bool {
 
 /// The basin consumes one real bait and schedules native capture subjects.
 pub fn damselfly_lure(callback: &Callback) -> bool {
-    use super::Position;
-    let basin = Position {
-        x: 33703,
-        y: 32804,
-        floor: -5,
+    let Some(row) = super::witness::TIDES.get(super::witness::DAMSELFLY) else {
+        return false;
     };
-    callback.key == "oteryn:quest-callback/authored-within-the-tides/lovers-damselfly-lure"
-        && callback.quest == "oteryn:quest.within_the_tides_quest"
+    let (Some(bait), Some(trial)) = (&row.item_on_target, &row.effects.encounter) else {
+        return false;
+    };
+    callback.key == row.key
+        && callback.quest == row.quest
         && callback.trigger == Trigger::Use
-        && callback.selector.position == Some(basin)
-        && callback.selector.native.as_ref().is_some_and(|native| {
-            native.position == basin && native.ordinal == 1 && native.appearance == 38239
-        })
+        && callback.selector.position == row.selector.position
+        && callback.selector.native == row.selector.native
         && callback.item_on_target.as_ref().is_some_and(|tool| {
-            tool.item == "oteryn:item.tibia.i39339"
+            tool.item == bait.item
                 && tool.selected_instance
-                && tool.count == 1
+                && tool.count == bait.count
                 && !tool.reusable
                 && tool.replacement.is_none()
                 && tool.target_replacement.is_none()
@@ -60,11 +58,11 @@ pub fn damselfly_lure(callback: &Callback) -> bool {
             .is_some_and(|encounter| {
                 encounter.players.is_empty()
                     && encounter.phase.is_none()
-                    && encounter.monsters.len() == 3
                     && encounter
                         .monsters
                         .iter()
-                        .all(|monster| monster.creature == "oteryn:creature.emerald_damselfly")
+                        .map(|m| &m.creature)
+                        .eq(trial.monsters.iter().map(|m| &m.creature))
             })
 }
 

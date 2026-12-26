@@ -203,6 +203,8 @@ fn reconcile_mounts(
 
     // Equal suffixes reconcile the routine World/editor aliases. Reviewed
     // exceptions are named so a new unmatched identity needs an explicit decision.
+    let catalogue_only: BTreeMap<String, (u32, u16, bool)> =
+        serde_json::from_str(include_str!("../../catalogue_only_mounts.json"))?;
     let mut owner_followup = BTreeSet::new();
     let mut unresolved = BTreeSet::new();
     for key in cosmetics.mount_keys() {
@@ -234,14 +236,11 @@ fn reconcile_mounts(
                 unresolved.insert(key);
             }
             // Catalogue-only additions and rental variants have separate owners.
-            None if matches!(
-                slug,
-                "jaracal"
-                    | "radiant_nimbus"
-                    | "rented_horse"
-                    | "rented_horse_brown"
-                    | "rented_horse_gray"
-            ) =>
+            None if catalogue_only.contains_key(slug)
+                || matches!(
+                    slug,
+                    "rented_horse" | "rented_horse_brown" | "rented_horse_gray"
+                ) =>
             {
                 owner_followup.insert(key);
             }

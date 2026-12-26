@@ -66,6 +66,54 @@ GNOMALLY = (
     ("glow wine", 16129, 20, 16154),
 )
 
+# BR Jorge 454171 and Ruprecht 453787. The Global client identifies the
+# recipe and case (Crystal ruprecht.lua:57-58 uses 174 and 7527).
+CAPTURE = "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl"
+
+
+JORGE_ADDITIONS = (
+    51314,
+    51315,
+    51316,
+    51317,
+    51318,
+    51319,
+    51468,
+    53633,
+    53634,
+    53635,
+    53636,
+    53637,
+)
+
+
+def captured_exchanges():
+    selected = dict.fromkeys(JORGE_ADDITIONS, "Jorge")
+    selected.update(dict.fromkeys((6104, 6522), "Ruprecht"))
+    offers, lines = {}, {}
+    with (Path(__file__).resolve().parents[3] / CAPTURE).open("rb") as stream:
+        for line, raw in enumerate(stream, 1):
+            if b'"Jorge"' not in raw and b'"Ruprecht"' not in raw:
+                continue
+            row = json.loads(raw)
+            item = row["id"]
+            if item not in selected:
+                continue
+            (quote,) = [q for q in row["npc_buy_from"] if q["npc"] == selected[item]]
+            name = row["name"].removeprefix("a ").lower()
+            offers[item] = (
+                name,
+                quote["currency_object_type_id"],
+                quote["price"],
+                item,
+            )
+            lines[item] = line
+    return offers, lines
+
+
+CAPTURE_OFFERS, CAPTURE_LINES = captured_exchanges()
+
+
 JORGE = (
     ("abacus", 19083, 20, 19151),
     ("assassin doll", 19083, 20, 28897),
@@ -106,13 +154,14 @@ JORGE = (
     ("tibiora's box", 19083, 20, 43510),
     ("love elixir", 19083, 20, 49272),
     ("chaos critical dice", 19083, 20, 49273),
+    *(CAPTURE_OFFERS[item] for item in JORGE_ADDITIONS),
 )
 
 RUPRECHT = (
     ("gingerbreadman", 6526, 1, 6500),
     ("christmas cookie tray", 6526, 1, 20310),
-    ("gingerbread recipe", 6526, 10, 174),
-    ("jewel case", 6526, 25, 7527),
+    CAPTURE_OFFERS[6522],
+    CAPTURE_OFFERS[6104],
     ("santa hat", 6526, 50, 6531),
     ("santa backpack", 6526, 75, 10346),
     ("snow flake tapestry", 6526, 75, 20315),
@@ -154,6 +203,12 @@ GLOBAL_ITEM_REVISIONS = {
     50124: 1162761,
     52725: 1162763,
 }
+
+
+def global_item_source(item):
+    if item in CAPTURE_LINES:
+        return f"{CAPTURE}:{CAPTURE_LINES[item]}"
+    return f"https://tibia.fandom.com/wiki/Special:PermanentLink/{GLOBAL_ITEM_REVISIONS[item]}"
 
 
 def donor_replies():
@@ -220,11 +275,13 @@ def append(add, callbacks, offers):
             topic=topic,
             source=SOURCES[npc],
         )
-        if output in GLOBAL_ITEM_REVISIONS:
+        if output in CAPTURE_LINES:
+            callbacks[-1]["sources"].append(global_item_source(output))
+        elif output in GLOBAL_ITEM_REVISIONS:
             callbacks[-1]["sources"].extend(
                 [
                     f"https://tibia.fandom.com/wiki/{npc.title()}",
-                    f"https://tibia.fandom.com/wiki/Special:PermanentLink/{GLOBAL_ITEM_REVISIONS[output]}",
+                    global_item_source(output),
                 ]
             )
         callbacks[-1].update(
@@ -373,8 +430,11 @@ def append(add, callbacks, offers):
     for row in callbacks:
         if row["npc"] == "oteryn:npc.gnomally" and 101 <= row["topic"] <= 105:
             currency = "major" if row["topic"] in (101, 103) else "minor"
-            row.update(msg_contains=True, clear_topic_on_refusal=True,
-                       failure_reply=[currency.join(replies[149])])
+            row.update(
+                msg_contains=True,
+                clear_topic_on_refusal=True,
+                failure_reply=[currency.join(replies[149])],
+            )
     retained = [
         row
         for row in offers

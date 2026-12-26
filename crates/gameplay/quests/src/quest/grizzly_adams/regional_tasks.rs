@@ -24,7 +24,44 @@ struct Row {
     creatures: Vec<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Journal {
+    task: &'static str,
+    stages: Vec<Stage>,
+    projection: Option<Projection>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Stage {
+    stage: i64,
+    text: &'static str,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum Projection {
+    Bounty {
+        track: &'static str,
+        due: i64,
+        reported: i64,
+    },
+    Pirate {
+        track: &'static str,
+        visited: i64,
+        reported: i64,
+    },
+    Repeat {
+        task: &'static str,
+        after: i64,
+        hunting: i64,
+        finished: i64,
+    },
+}
+
 struct Task {
+    journal: Option<Journal>,
     key: &'static str,
     source_track: &'static str,
     phase: &'static str,
@@ -46,12 +83,55 @@ fn leak(text: String) -> &'static str {
 
 fn parse(documents: &[(&str, &str)]) -> Result<Table, String> {
     let mut table = Table::default();
+    let journals: Vec<Journal> = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/regional-hunt-journals.json"
+    ))
+    .map_err(|e| e.to_string())?;
+    let mut by_task = BTreeMap::new();
+    for journal in journals {
+        let mut stages = BTreeSet::from([1]);
+        if journal.stages.is_empty()
+            || journal
+                .stages
+                .iter()
+                .any(|row| row.stage <= 1 || row.text.is_empty() || !stages.insert(row.stage))
+        {
+            return Err(format!("invalid journal stages for {}", journal.task));
+        }
+        let valid = match journal.projection {
+            Some(Projection::Repeat {
+                after,
+                hunting,
+                finished,
+                ..
+            }) => stages.contains(&after) && stages.contains(&finished) && stages.insert(hunting),
+            Some(Projection::Bounty {
+                due,
+                reported,
+                track,
+            }) => !track.is_empty() && stages.contains(&due) && stages.contains(&reported),
+            Some(Projection::Pirate {
+                visited,
+                reported,
+                track,
+            }) => !track.is_empty() && stages.contains(&visited) && stages.contains(&reported),
+            None => true,
+        };
+        if !valid
+            || !stages.iter().copied().eq(1..=stages.len() as i64)
+            || by_task.insert(journal.task, journal).is_some()
+        {
+            return Err("invalid or duplicate regional journal".into());
+        }
+    }
     let mut keys = BTreeSet::new();
+    let mut transitions = BTreeSet::new();
     for (name, row) in parse_rows::<Row>(documents)? {
         if row.quota <= 0 || row.creatures.is_empty() || !keys.insert(row.key.clone()) {
             return Err(format!("{name}: invalid hunting task {}", row.key));
         }
         let task = Task {
+            journal: by_task.remove(row.key.as_str()),
             key: leak(row.key),
             source_track: leak(row.source_track),
             phase: leak(row.phase),
@@ -64,9 +144,13 @@ fn parse(documents: &[(&str, &str)]) -> Result<Table, String> {
                 .strip_prefix("oteryn:creature.")
                 .ok_or_else(|| format!("{name}: invalid creature {creature}"))?;
             let transition = leak(format!(
-                "oteryn:quest-transition/native-kills/hunting-tasks/{}/{short}",
+                "{}{}/{short}",
+                super::GRIZZLY.regional_prefix,
                 task.key
             ));
+            if !transitions.insert(transition) {
+                return Err(format!("{name}: duplicate hunting counter {transition}"));
+            }
             table.counters.push(Counter {
                 transition,
                 creature: leak(creature),
@@ -80,6 +164,11 @@ fn parse(documents: &[(&str, &str)]) -> Result<Table, String> {
             });
         }
         table.tasks.push(task);
+    }
+    if !by_task.is_empty() || table.tasks.iter().any(|row| {
+        matches!(row.journal.as_ref().and_then(|j|j.projection.as_ref()),Some(Projection::Repeat {task,..}) if !keys.contains(*task))
+    }) {
+        return Err("unknown regional journal task".into());
     }
     Ok(table)
 }
@@ -106,68 +195,24 @@ pub(super) fn journal(name: &str, source_track: &str) -> Option<QuestLogMission>
         .iter()
         .find(|task| task.source_track == source_track)?;
     let mut stages = BTreeMap::from([(1, hunt_text(task))]);
-    let text = |line: &str| JournalText::Text(line.into());
-    let end_value = match task.key {
-        "necromancers" => {
-            let repeat = tasks()
-                .iter()
-                .find(|task| task.phase == LUGRI_REPEAT_PHASE)?;
-            stages.insert(2, text("If you dare, you can try finding and fighting Necropharus in his Halls of Sacrifice, deep under Drefia. Note that this will be the only time you're allowed to enter his room, so be well prepared."));
-            stages.insert(
-                3,
-                text("You faced Necropharus. Go back to Lugri if you like."),
-            );
-            stages.insert(4, hunt_text(repeat));
-            stages.insert(5, text("You've finished this task - for now. If you want to kill the different necromancers and priestesses again for an experience and money bonus, talk to Lugri about this task."));
-            5
+    if let Some(journal) = &task.journal {
+        for row in &journal.stages {
+            stages.insert(row.stage, JournalText::Text(row.text.into()));
         }
-        "minotaurs" => {
-            stages.insert(2, text("Budrik found the hideout of The Horned Fox! You have a single chance of bringing him down. Go for it."));
-            stages.insert(3, text("You have slain 5000 minotaurs and fought The Horned Fox for Budrik and the whole dwarven kind."));
-            3
+        if let Some(Projection::Repeat {
+            task: key, hunting, ..
+        }) = journal.projection
+        {
+            let repeat = tasks().iter().find(|row| row.key == key)?;
+            stages.insert(hunting, hunt_text(repeat));
         }
-        "blue-djinns" | "green-djinns" => {
-            let (boss, creatures) = if task.key == "blue-djinns" {
-                ("Fahim the wise", "blue djinns or Marid")
-            } else {
-                ("Merikh the Slaughterer", "green djinns or Efreet")
-            };
-            stages.insert(
-                2,
-                text(&format!(
-                    "If you dare, you can try finding and fighting {boss}."
-                )),
-            );
-            stages.insert(
-                3,
-                text(&format!("You faced {boss}. Go back to {}.", task.report_to)),
-            );
-            stages.insert(4, text(&format!("You've finished this task. If you want to kill {creatures} again, talk to {} about this task.", task.report_to)));
-            4
-        }
-        "pirates" => {
-            stages.insert(2, text("You succesfully killed 3000 pirates. Striker sent you to find the secret hideout of the pirate leaders on Nargor and vanquish whoever you find inside."));
-            stages.insert(3, text("You discovered the secret hideout of a pirate leader. Talk to Ray Striker if you like."));
-            stages.insert(4, text("You succesfully killed 3000 pirates."));
-            4
-        }
-        "trolls" | "goblins" | "rotworms" | "cyclops" => {
-            let level = match task.key {
-                "cyclops" => 60,
-                "rotworms" => 40,
-                _ => 20,
-            };
-            stages.insert(2, text(&format!("You succesfully killed {} {}. As long as you are level {level} or lower, you may repeat this task by talking to Daniel Steelsoul about it.", task.quota, task.key)));
-            2
-        }
-        _ => {
-            stages.insert(
-                2,
-                JournalText::Text(format!("You reported this hunt to {}.", task.report_to)),
-            );
-            2
-        }
-    };
+    } else {
+        stages.insert(
+            2,
+            JournalText::Text(format!("You reported this hunt to {}.", task.report_to)),
+        );
+    }
+    let end_value = *stages.last_key_value()?.0;
     Some(QuestLogMission {
         name: name.into(),
         track: task.phase.into(),
@@ -176,9 +221,6 @@ pub(super) fn journal(name: &str, source_track: &str) -> Option<QuestLogMission>
         journal: QuestJournal::PerStage(stages),
     })
 }
-
-const LUGRI_PHASE: &str = "oteryn:quest-progress/hunting-tasks/necromancers/phase";
-const LUGRI_REPEAT_PHASE: &str = "oteryn:quest-progress/hunting-tasks/necromancers-repeat/phase";
 
 fn hunt_text(task: &Task) -> JournalText {
     JournalText::Template(vec![
@@ -197,41 +239,73 @@ pub(crate) fn journal_value(
     value: i64,
     facts: &(impl crate::quest::log::QuestLogFacts + ?Sized),
 ) -> i64 {
-    if value == 0
-        && let Some(task) = tasks().iter().find(|task| task.phase == phase)
+    let Some(task) = tasks().iter().find(|row| row.phase == phase) else {
+        return value;
+    };
+    match task
+        .journal
+        .as_ref()
+        .and_then(|journal| journal.projection.as_ref())
     {
-        match task.key {
-            "blue-djinns" | "green-djinns" if facts.track_value(task.count) == Some(task.quota) => {
-                let bounty = format!(
-                    "oteryn:quest-progress/hunting-tasks/{}/bounty-due",
-                    task.key
-                );
-                return if facts.track_value(&bounty) == Some(1) {
-                    3
-                } else {
-                    4
-                };
+        Some(Projection::Bounty {
+            track,
+            due,
+            reported,
+        }) if value == 0 && facts.track_value(task.count) == Some(task.quota) => {
+            if facts.track_value(track) == Some(1) {
+                *due
+            } else {
+                *reported
             }
-            "pirates"
-                if facts
-                    .track_value("oteryn:quest-progress/hunting-tasks/pirates/boss-visits")
-                    .unwrap_or(0)
-                    > 0 =>
-            {
-                return if facts.pirate_repeat_reported() { 4 } else { 3 };
+        }
+        Some(Projection::Pirate {
+            track,
+            visited,
+            reported,
+        }) if value == 0 && facts.track_value(track).unwrap_or(0) > 0 => {
+            if facts.pirate_repeat_reported() {
+                *reported
+            } else {
+                *visited
             }
-            _ => {}
         }
+        Some(Projection::Repeat {
+            task: key,
+            after,
+            hunting,
+            finished,
+        }) if value == *after => {
+            let Some(repeat) = tasks().iter().find(|row| row.key == *key) else {
+                return value;
+            };
+            if facts.track_value(repeat.phase) == Some(1) {
+                *hunting
+            } else if facts.track_value(repeat.count) == Some(repeat.quota) {
+                *finished
+            } else {
+                value
+            }
+        }
+        _ => value,
     }
-    if phase == LUGRI_PHASE && value == 3 {
-        if facts.track_value(LUGRI_REPEAT_PHASE) == Some(1) {
-            return 4;
-        }
-        if facts.track_value("oteryn:quest-progress/hunting-tasks/necromancers-repeat/count")
-            == Some(1000)
-        {
-            return 5;
-        }
+}
+
+#[test]
+fn shipped_hunts_have_complete_journals_and_unique_counters() -> Result<(), String> {
+    check()?;
+    for task in tasks() {
+        assert!(task.journal.is_some(), "missing journal for {}", task.key);
+        let mission = journal("hunt", task.source_track).ok_or("regional journal")?;
+        assert_eq!(mission.track, task.phase);
+        let QuestJournal::PerStage(stages) = mission.journal else {
+            return Err("expected regional stages".into());
+        };
+        assert!(
+            stages
+                .keys()
+                .copied()
+                .eq(mission.start_value..=mission.end_value)
+        );
     }
-    value
+    Ok(())
 }

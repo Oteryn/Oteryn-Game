@@ -1,6 +1,7 @@
 //! Killing in the Name Of, Grizzly Adams: sourced rules over the existing quest tracks.
 //! Crystal 201189f is the authority; `grizzly_source.py` owns the embedded fact catalogue.
 //! The durable quest owner evaluates actions under its character lock and owns replay.
+use crate::quest::rule_bindings::GRIZZLY;
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -21,21 +22,21 @@ pub(crate) mod regional_tasks;
 pub use integration::{extend, journal};
 pub use rules::{can_start_task, plan_action, points_reward, promotion_due};
 
-pub const QUEST: &str = "oteryn:quest.killing_in_the_name_of_quest";
-pub const NPC: &str = "oteryn:npc.grizzly_adams";
-pub const TRANSITION_PREFIX: &str = "oteryn:quest-transition/grizzly/";
-pub const QUEST_STORAGE_BASE: u32 = 1500;
-pub const POINTS_STORAGE: u32 = 2500;
-pub const KILLS_STORAGE_BASE: u32 = 65000;
-pub const REPEAT_STORAGE_BASE: u32 = 48950;
-pub const KILL_COUNTER_BASE: u32 = 42179;
-pub const JOIN_STORAGE: u32 = 100157;
-pub const BOSS_POINTS_STORAGE: u32 = 42169;
-pub const QUEST_LOG_STORAGE: u32 = 42170;
-pub const PROMOTION_STORAGE: u32 = 42171;
+pub const QUEST: &str = GRIZZLY.quest;
+pub const NPC: &str = GRIZZLY.npc;
+pub const TRANSITION_PREFIX: &str = GRIZZLY.transition_prefix;
+pub const QUEST_STORAGE_BASE: u32 = GRIZZLY.quest_storage_base;
+pub const POINTS_STORAGE: u32 = GRIZZLY.points_storage;
+pub const KILLS_STORAGE_BASE: u32 = GRIZZLY.kills_storage_base;
+pub const REPEAT_STORAGE_BASE: u32 = GRIZZLY.repeat_storage_base;
+pub const KILL_COUNTER_BASE: u32 = GRIZZLY.kill_counter_base;
+pub const JOIN_STORAGE: u32 = GRIZZLY.join_storage;
+pub const BOSS_POINTS_STORAGE: u32 = GRIZZLY.boss_points_storage;
+pub const QUEST_LOG_STORAGE: u32 = GRIZZLY.quest_log_storage;
+pub const PROMOTION_STORAGE: u32 = GRIZZLY.promotion_storage;
 /// killing_in_the_name_of.lua:904 and movements_boss.lua:416.
-pub const ACTIVE_TASK_LIMIT: usize = 3;
-pub const BOSS_ROOM_SECONDS: u64 = 600;
+pub const ACTIVE_TASK_LIMIT: usize = GRIZZLY.active_task_limit;
+pub const BOSS_ROOM_SECONDS: u64 = GRIZZLY.boss_room_seconds;
 const SOURCE_REVISION: &str = "201189f871d23597b82caf88fd611454a2ddefb8";
 const RULES_VERSION: &[u8] = b"oteryn-grizzly-rules-v3-chosen-campaign";
 const EMBEDDED: &str = include_str!("../../../../../content/quests/killing-in-the-name-of.json");
@@ -251,8 +252,8 @@ pub fn catalogue() -> Result<&'static GrizzlyCatalogue, GrizzlyRefusal> {
             serde_json::from_str(EMBEDDED).map_err(|_| GrizzlyRefusal::InvalidCatalogue)?;
         if data.schema != "OTERYN_GRIZZLY_ADAMS/v1"
             || data.source_revision != SOURCE_REVISION
-            || data.tasks.len() != 42
-            || data.bosses.len() != 30
+            || data.tasks.len() != usize::from(GRIZZLY.task_count)
+            || data.bosses.len() != GRIZZLY.boss_count
             || data
                 .tasks
                 .iter()
@@ -307,7 +308,7 @@ pub fn storage_track(id: u32) -> String {
     {
         return data.storages[index].key.clone();
     }
-    format!("oteryn:quest-progress/storage/{id}")
+    format!("{}{id}", GRIZZLY.storage_prefix)
 }
 
 #[must_use]
@@ -336,19 +337,24 @@ pub fn joined(state: &GrizzlyState) -> bool {
 /// Point rank and the separately confirmed promotion track are intentionally distinct.
 #[must_use]
 pub fn rank(state: &GrizzlyState) -> u8 {
-    match storage_value(state, POINTS_STORAGE) {
-        100.. => 6,
-        70..=99 => 5,
-        40..=69 => 4,
-        20..=39 => 3,
-        10..=19 => 2,
-        _ => u8::from(storage_value(state, JOIN_STORAGE) == 1),
+    let points = storage_value(state, POINTS_STORAGE);
+    for (minimum, rank) in [
+        (GRIZZLY.rank_6, 6),
+        (GRIZZLY.rank_5, 5),
+        (GRIZZLY.rank_4, 4),
+        (GRIZZLY.rank_3, 3),
+        (GRIZZLY.rank_2, 2),
+    ] {
+        if points >= minimum {
+            return rank;
+        }
     }
+    u8::from(storage_value(state, JOIN_STORAGE) == 1)
 }
 
 #[must_use]
 pub fn started_tasks(state: &GrizzlyState) -> Vec<u8> {
-    (1..=42)
+    (1..=GRIZZLY.task_count)
         .filter(|id| storage_value(state, QUEST_STORAGE_BASE + u32::from(*id)) == 1)
         .collect()
 }

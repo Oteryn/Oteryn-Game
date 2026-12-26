@@ -1,0 +1,13 @@
+{
+  "overhunting_trap": 12368,
+  "overhunting_creature": "oteryn:creature.starving_wolf",
+  "overhunting_capture": 12369,
+  "transition_prefix": "oteryn:quest-transition/capture-pickup/",
+  "source": "overhunting",
+  "item": "oteryn:item.tibia.i12369",
+  "quest": "oteryn:quest.overhunting_world_change",
+  "day": "oteryn:quest-progress/overhunting/save-day",
+  "count": "oteryn:quest-progress/overhunting/captured",
+  "reported": "oteryn:quest-progress/overhunting/reported",
+  "target": 5
+}

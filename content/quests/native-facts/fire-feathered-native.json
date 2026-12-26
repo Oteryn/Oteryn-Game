@@ -1,0 +1,11 @@
+{
+  "QUEST": "oteryn:quest.fire_feathered_native",
+  "COMPLETE": "oteryn:quest-transition/fire-feathered/native-complete",
+  "PERSONAL_COMPLETION": "oteryn:quest-progress/fire-feathered-native/completed",
+  "GUARDIAN_X": 33553,
+  "GUARDIAN_Y": 31624,
+  "GUARDIAN_FLOOR": -14,
+  "INPUT_COUNT": 1,
+  "EMPTY": 0,
+  "CHARGED": 1
+}

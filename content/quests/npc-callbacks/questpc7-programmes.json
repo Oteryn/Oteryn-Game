@@ -5293,7 +5293,7 @@
         "Your Illuminated Warrior commission is ready."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/5/definition:sha256:2651cbcf9f4e77cd7c35a1e970bcb0bcb5fc55618c21e9780942e73511e22fa5",
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/5/definition:sha256:951aeaaae185096fe5a0b3c34db7b7fe953649f6c64a947925fd362c303c5a8b",
         "crystal-summer:00ce02a57ca5a12e48f32a3476e37471167e4c3f:data-global/npc/wayland_smythers.lua:1-128:sha256:9a6b7b1ff8c351bc44275c053a6992093e69984f6ae77a519dcdc9040be7b851",
         "wiki:111141:1196354"
       ],
@@ -5339,7 +5339,7 @@
         "Your Illuminated Warrior commission is ready."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/5/definition:sha256:2651cbcf9f4e77cd7c35a1e970bcb0bcb5fc55618c21e9780942e73511e22fa5",
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/5/definition:sha256:951aeaaae185096fe5a0b3c34db7b7fe953649f6c64a947925fd362c303c5a8b",
         "crystal-summer:00ce02a57ca5a12e48f32a3476e37471167e4c3f:data-global/npc/wayland_smythers.lua:1-128:sha256:9a6b7b1ff8c351bc44275c053a6992093e69984f6ae77a519dcdc9040be7b851",
         "wiki:111141:1196354"
       ],
@@ -5398,7 +5398,7 @@
         "Your Illuminated Warrior commission is ready."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/5/definition:sha256:2651cbcf9f4e77cd7c35a1e970bcb0bcb5fc55618c21e9780942e73511e22fa5",
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/5/definition:sha256:951aeaaae185096fe5a0b3c34db7b7fe953649f6c64a947925fd362c303c5a8b",
         "crystal-summer:00ce02a57ca5a12e48f32a3476e37471167e4c3f:data-global/npc/wayland_smythers.lua:1-128:sha256:9a6b7b1ff8c351bc44275c053a6992093e69984f6ae77a519dcdc9040be7b851",
         "wiki:111141:1196354"
       ],
@@ -5444,7 +5444,7 @@
         "The full outfit requires 2500 scraps. Each addon requires 1250 more. Are you interested in the {basic} outfit, the {insignia}, or the {halo} helmet?"
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/5/definition:sha256:2651cbcf9f4e77cd7c35a1e970bcb0bcb5fc55618c21e9780942e73511e22fa5",
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/5/definition:sha256:951aeaaae185096fe5a0b3c34db7b7fe953649f6c64a947925fd362c303c5a8b",
         "crystal-summer:00ce02a57ca5a12e48f32a3476e37471167e4c3f:data-global/npc/wayland_smythers.lua:1-128:sha256:9a6b7b1ff8c351bc44275c053a6992093e69984f6ae77a519dcdc9040be7b851"
       ]
     },
@@ -9176,7 +9176,9 @@
         "{Dragon Goblet}, {Draken Doll}, {Emblem}, {Encyclopedia}, {Friendship Amulet}, {Frozen Heart}, {Golden Falcon}, {Golden Newspaper}",
         "{Goromaphone}, {Hand Puppets}, {Imortus}, {Jade Amulet}, {Key of Numerous Locks}, {Little Adventurer Doll}, {Loremaster Doll}, {Lucky Clover Amulet}",
         "{Mathmaster Shield}, {Medusa Skull}, {Music Box}, {Noble Sword}, {Norseman Doll}, {Old Radio}, {Orc's Jaw Shredder}, {Phoenix Statue}",
-        "{Pigeon Trophy}, {Shield of Destiny}, {Shield of Endless Search}, {The Mexcalibur}, {Tibiora's Box}, {Love Elixir}, {Chaos Critical Dice}"
+        "{Pigeon Trophy}, {Shield of Destiny}, {Shield of Endless Search}, {The Mexcalibur}, {Tibiora's Box}, {Love Elixir}, {Chaos Critical Dice}, {Magic Hat}",
+        "{Banor Doll}, {Bard Doll}, {Aylie}, {Aurora'S Collection}, {The Dragon Spirit}, {Dread Doll}, {Beaver Of Wisdom}, {War Backpack}",
+        "{Bonelord Tome}, {Wicked Witch}, {Tibiapedia}"
       ],
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
@@ -9769,6 +9771,1206 @@
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
         "https://tibia.fandom.com/wiki/Special:PermanentLink/1082690"
+      ],
+      "repeatable": true,
+      "failure_reply": [
+        "You need 20 Silver Raid Tokens for this exchange."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-tokens-update-51314-magic-hat-replica",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "magic hat replica",
+        "magic hat"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i51314",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Here is your Magic Hat replica. You can now {finish the commission}."
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:5975"
+      ],
+      "failure_reply": [
+        "You need 20 Silver Raid Tokens for this exchange."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-tokens-update-51314-magic-hat-replica-repeat",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "magic hat replica",
+        "magic hat"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i51314",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Here is your Magic Hat replica."
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:5975"
+      ],
+      "repeatable": true,
+      "failure_reply": [
+        "You need 20 Silver Raid Tokens for this exchange."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-tokens-update-51315-banor-doll-replica",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "banor doll replica",
+        "banor doll"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i51315",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Here is your Banor Doll replica. You can now {finish the commission}."
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:5976"
+      ],
+      "failure_reply": [
+        "You need 20 Silver Raid Tokens for this exchange."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-tokens-update-51315-banor-doll-replica-repeat",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "banor doll replica",
+        "banor doll"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i51315",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Here is your Banor Doll replica."
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:5976"
+      ],
+      "repeatable": true,
+      "failure_reply": [
+        "You need 20 Silver Raid Tokens for this exchange."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-tokens-update-51316-bard-doll-replica",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "bard doll replica",
+        "bard doll"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i51316",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Here is your Bard Doll replica. You can now {finish the commission}."
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:5977"
+      ],
+      "failure_reply": [
+        "You need 20 Silver Raid Tokens for this exchange."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-tokens-update-51316-bard-doll-replica-repeat",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "bard doll replica",
+        "bard doll"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i51316",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Here is your Bard Doll replica."
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:5977"
+      ],
+      "repeatable": true,
+      "failure_reply": [
+        "You need 20 Silver Raid Tokens for this exchange."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-tokens-update-51317-aylie-replica",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "aylie replica",
+        "aylie"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i51317",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Here is your Aylie replica. You can now {finish the commission}."
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:5978"
+      ],
+      "failure_reply": [
+        "You need 20 Silver Raid Tokens for this exchange."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-tokens-update-51317-aylie-replica-repeat",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "aylie replica",
+        "aylie"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i51317",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Here is your Aylie replica."
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:5978"
+      ],
+      "repeatable": true,
+      "failure_reply": [
+        "You need 20 Silver Raid Tokens for this exchange."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-tokens-update-51318-aurora-s-collection-replica",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "aurora's collection replica",
+        "aurora's collection"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i51318",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Here is your Aurora'S Collection replica. You can now {finish the commission}."
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:5979"
+      ],
+      "failure_reply": [
+        "You need 20 Silver Raid Tokens for this exchange."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-tokens-update-51318-aurora-s-collection-replica-repeat",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "aurora's collection replica",
+        "aurora's collection"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i51318",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Here is your Aurora'S Collection replica."
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:5979"
+      ],
+      "repeatable": true,
+      "failure_reply": [
+        "You need 20 Silver Raid Tokens for this exchange."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-tokens-update-51319-the-dragon-spirit-replica",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "the dragon spirit replica",
+        "the dragon spirit"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i51319",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Here is your The Dragon Spirit replica. You can now {finish the commission}."
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:5980"
+      ],
+      "failure_reply": [
+        "You need 20 Silver Raid Tokens for this exchange."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-tokens-update-51319-the-dragon-spirit-replica-repeat",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "the dragon spirit replica",
+        "the dragon spirit"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i51319",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Here is your The Dragon Spirit replica."
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:5980"
+      ],
+      "repeatable": true,
+      "failure_reply": [
+        "You need 20 Silver Raid Tokens for this exchange."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-tokens-update-51468-dread-doll-replica",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "dread doll replica",
+        "dread doll"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i51468",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Here is your Dread Doll replica. You can now {finish the commission}."
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:6025"
+      ],
+      "failure_reply": [
+        "You need 20 Silver Raid Tokens for this exchange."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-tokens-update-51468-dread-doll-replica-repeat",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "dread doll replica",
+        "dread doll"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i51468",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Here is your Dread Doll replica."
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:6025"
+      ],
+      "repeatable": true,
+      "failure_reply": [
+        "You need 20 Silver Raid Tokens for this exchange."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-tokens-update-53633-beaver-of-wisdom-replica",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "beaver of wisdom replica",
+        "beaver of wisdom"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i53633",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Here is your Beaver Of Wisdom replica. You can now {finish the commission}."
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:6297"
+      ],
+      "failure_reply": [
+        "You need 20 Silver Raid Tokens for this exchange."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-tokens-update-53633-beaver-of-wisdom-replica-repeat",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "beaver of wisdom replica",
+        "beaver of wisdom"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i53633",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Here is your Beaver Of Wisdom replica."
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:6297"
+      ],
+      "repeatable": true,
+      "failure_reply": [
+        "You need 20 Silver Raid Tokens for this exchange."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-tokens-update-53634-war-backpack-replica",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "war backpack replica",
+        "war backpack"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i53634",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Here is your War Backpack replica. You can now {finish the commission}."
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:6298"
+      ],
+      "failure_reply": [
+        "You need 20 Silver Raid Tokens for this exchange."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-tokens-update-53634-war-backpack-replica-repeat",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "war backpack replica",
+        "war backpack"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i53634",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Here is your War Backpack replica."
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:6298"
+      ],
+      "repeatable": true,
+      "failure_reply": [
+        "You need 20 Silver Raid Tokens for this exchange."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-tokens-update-53635-bonelord-tome-replica",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "bonelord tome replica",
+        "bonelord tome"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i53635",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Here is your Bonelord Tome replica. You can now {finish the commission}."
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:6299"
+      ],
+      "failure_reply": [
+        "You need 20 Silver Raid Tokens for this exchange."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-tokens-update-53635-bonelord-tome-replica-repeat",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "bonelord tome replica",
+        "bonelord tome"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i53635",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Here is your Bonelord Tome replica."
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:6299"
+      ],
+      "repeatable": true,
+      "failure_reply": [
+        "You need 20 Silver Raid Tokens for this exchange."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-tokens-update-53636-wicked-witch-replica",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "wicked witch replica",
+        "wicked witch"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i53636",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Here is your Wicked Witch replica. You can now {finish the commission}."
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:6300"
+      ],
+      "failure_reply": [
+        "You need 20 Silver Raid Tokens for this exchange."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-tokens-update-53636-wicked-witch-replica-repeat",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "wicked witch replica",
+        "wicked witch"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i53636",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Here is your Wicked Witch replica."
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:6300"
+      ],
+      "repeatable": true,
+      "failure_reply": [
+        "You need 20 Silver Raid Tokens for this exchange."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-tokens-update-53637-tibiapedia-replica",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "tibiapedia replica",
+        "tibiapedia"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i53637",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Here is your Tibiapedia replica. You can now {finish the commission}."
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:6301"
+      ],
+      "failure_reply": [
+        "You need 20 Silver Raid Tokens for this exchange."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-tokens-update-53637-tibiapedia-replica-repeat",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "tibiapedia replica",
+        "tibiapedia"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i53637",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Here is your Tibiapedia replica."
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:6301"
       ],
       "repeatable": true,
       "failure_reply": [

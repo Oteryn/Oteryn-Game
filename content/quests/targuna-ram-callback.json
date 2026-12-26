@@ -1,0 +1,85 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/srv7-reliable-ram",
+      "quest": "oteryn:quest.targuna_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 31926,
+          "y": 31896,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 53439,
+        "native": {
+          "position": {
+            "x": 31926,
+            "y": 31896,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 53439
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/burning_heart/turnips_reward",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/burning_heart/mission",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/reliable_ram",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "selected_instance": true,
+        "item": "oteryn:item.tibia.i53073",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null
+      },
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 31926,
+            "y": 31896,
+            "floor": -7
+          },
+          "effect": 36
+        },
+        "mount_reward": {
+          "mount": "oteryn:content.mount.reliable_ram",
+          "achievement": "oteryn:achievement/a_reliable_friend"
+        }
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "The hungry ram enjoyed your gift and is willing to join and assist you on your journey. Take good care of it!",
+      "sources": [
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:src/utils/utils_definitions.hpp:96",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/targuna/actions_reliable_ram.lua:20-50",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/emiliana.lua:169-182"
+      ]
+    }
+  ]
+}

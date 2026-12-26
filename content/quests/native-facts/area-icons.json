@@ -1,0 +1,19 @@
+{
+  "QUEST": "oteryn:quest/rotten-blood/area-icons",
+  "PREFIX": "oteryn:quest-transition/rotten-blood/area-icons/",
+  "AREA_STEP_SECONDS": 20,
+  "HAZARD": "oteryn:quest-progress/rotten-blood/area-icons/last-hazard-update",
+  "UPPER_LEFT": "oteryn:quest-progress/rotten-blood/area-icons/last-upper-left-update",
+  "LOWER_LEFT": "oteryn:quest-progress/rotten-blood/area-icons/last-lower-left-update",
+  "HAZARD_SECONDS": 8,
+  "LOWER_SECONDS": 1,
+  "MIN_FLOOR": 14,
+  "MAX_FLOOR": 15,
+  "WEST": 33800,
+  "UPPER_EAST": 33941,
+  "UPPER_NORTH": 31653,
+  "UPPER_SOUTH": 31771,
+  "LOWER_EAST": 33937,
+  "LOWER_NORTH": 31809,
+  "LOWER_SOUTH": 31931
+}

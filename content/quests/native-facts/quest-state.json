@@ -1,0 +1,9 @@
+{
+  "TRANSITION_PREFIX": "oteryn:quest-transition/",
+  "REWARD_PREFIX": "oteryn:quest-reward/",
+  "DAWNPORT_QUEST": "oteryn:quest.dawnport_quest",
+  "BENEVOLA_HANDOVER": "oteryn:quest-transition/worldchange/benevola/handover",
+  "BENEVOLA_QUEST": "oteryn:quest/worldchange/benevola",
+  "TOWER_MINIMUM_RANK": 4,
+  "LAST_TOME_DELIVERY": "oteryn:quest-progress/quest/u8_54/the_new_frontier/last_tome_delivery"
+}

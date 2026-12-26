@@ -4,22 +4,42 @@
     {
       "topic": 1,
       "line": "line-154",
-      "transition": "oteryn:quest-transition/classic/dawnport/start-the-lost-amulet"
+      "transition": "oteryn:quest-transition/classic/dawnport/start-the-lost-amulet",
+      "offer": {
+        "word": "amulet",
+        "track": "the_lost_amulet",
+        "line": "line-79"
+      }
     },
     {
       "topic": 2,
       "line": "line-164",
-      "transition": "oteryn:quest-transition/classic/dawnport/start-logbook"
+      "transition": "oteryn:quest-transition/classic/dawnport/start-logbook",
+      "offer": {
+        "word": "log book",
+        "track": "torn_log_book",
+        "line": "line-98"
+      }
     },
     {
       "topic": 3,
       "line": "line-173",
-      "transition": "oteryn:quest-transition/classic/dawnport/start-the-rare-herb"
+      "transition": "oteryn:quest-transition/classic/dawnport/start-the-rare-herb",
+      "offer": {
+        "word": "herbs",
+        "track": "the_rare_herb",
+        "line": "line-120"
+      }
     },
     {
       "topic": 4,
       "line": "line-184",
-      "transition": "oteryn:quest-transition/classic/dawnport/start-the-dorm-key"
+      "transition": "oteryn:quest-transition/classic/dawnport/start-the-dorm-key",
+      "offer": {
+        "word": "key",
+        "track": "the_dorm_key",
+        "line": "line-140"
+      }
     },
     {
       "topic": 6,

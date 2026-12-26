@@ -174,7 +174,7 @@ mod tests {
             NpcTalkBook::default().with(
                 "oteryn:npc.grizzly_adams",
                 NpcTalkEntry::new("Grizzly Adams", Some("Trade hunting rewards."))
-                    .with_offers(vec![row(9601, 1_000), row(5907, 35_000), rejected_profile]),
+                    .with_offers(vec![row(9601, 1_000), row(5907, 34_000), rejected_profile]),
             );
         let revision = book.catalogue_revision();
         let chat = ChatRuntime::default();
@@ -220,7 +220,7 @@ mod tests {
             offer_index: 0,
             side: oteryn_protocol_oteryn::npc_service::NpcTradeSide::Buy,
             quantity: 1,
-            expected_unit_price: 35_000,
+            expected_unit_price: 34_000,
         };
         let rejected_offer = NpcTradeIntent {
             offer_index: 1,
@@ -275,7 +275,7 @@ mod tests {
             .window
             .expect("eligible native offer");
         assert_eq!(missing.offers.len(), 1);
-        assert_eq!(missing.offers[0].unit_price, 35_000);
+        assert_eq!(missing.offers[0].unit_price, 34_000);
         let mut refused = request;
         refused.expected_unit_price = 1_000;
         assert_eq!(

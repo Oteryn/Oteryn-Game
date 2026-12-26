@@ -34,7 +34,7 @@ impl ActorAdmission {
                 required.requirement.trim().is_empty()
                     || required.requirement.len() > 512
                     || !crate::quest::valid_quest_key(&required.quest)
-                    || !(required.quest.starts_with("oteryn:quest.")
+                    || !(required.quest.starts_with(super::FACTS.quest_prefix)
                         || required.quest.starts_with("oteryn:quest/"))
                     || required.quest == own_quest
                     || !labels.insert(&required.requirement)

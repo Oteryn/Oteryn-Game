@@ -1,0 +1,14 @@
+[
+  {
+    "key": "oteryn:quest-reward/foolish-stage-07",
+    "item": "oteryn:item.tibia.i2874",
+    "count": 18,
+    "fluid": 2
+  },
+  {
+    "key": "oteryn:quest-reward/unnatural-selection/firewater-return",
+    "item": "oteryn:item.tibia.i3465",
+    "count": 1,
+    "fluid": 3
+  }
+]

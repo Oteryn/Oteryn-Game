@@ -9,7 +9,7 @@ fn c12_capture_provenance_refuses_stale_or_mismatched_fields() -> Result<(), Box
     let prior = "01a218115a6578e2a6913d169380b741";
     let target = "00000000000000000000000000000009";
     let current = format!(
-        "/current-run\n{session} {prior} 8 4 5 6 42 {target} 1 27000 120 305 305 70 210 100 0 0 48 45 48 false 3 26013 41 22 20000 2 28000 6 30000 9 1234 32295 32334 8\n"
+        "/current-run\n{session} {prior} 8 4 5 6 42 {target} 1 27000 120 305 305 70 210 100 0 0 50 45 50 false 3 26013 41 22 20000 2 28000 6 30000 9 1234 32295 32334 8\n"
     );
     let witness = read_witness(run, &current)?;
     assert_eq!(witness.command, 8);
@@ -20,9 +20,10 @@ fn c12_capture_provenance_refuses_stale_or_mismatched_fields() -> Result<(), Box
         current.replace(prior, session),
         current.replace(" 8 4 5 6 ", " 8 5 4 6 "),
         current.replace(" 305 305 70 210 ", " 305 305 120 210 "),
-        current.replace(" 48 45 48 false ", " 45 45 45 false "),
-        current.replace(" 48 45 48 false ", " 45 45 48 false "),
-        current.replace(" 48 45 48 false ", " 48 45 48 true "),
+        current.replace(" 50 45 50 false ", " 45 45 45 false "),
+        current.replace(" 50 45 50 false ", " 48 45 48 false "),
+        current.replace(" 50 45 50 false ", " 45 45 50 false "),
+        current.replace(" 50 45 50 false ", " 50 45 50 true "),
         current.replace(" 1234 32295 ", " 1934 32295 "),
     ] {
         assert!(read_witness(run, &invalid).is_err());

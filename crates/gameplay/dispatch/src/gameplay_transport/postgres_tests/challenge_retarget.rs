@@ -143,13 +143,13 @@ async fn scenario(harness: &Harness) -> TestResult {
                 deps.actor,
                 deps.admitted.game_session_id,
                 crate::spell::cast::CharacterCastFacts {
-                    vocation: crate::spell::Vocation::Knight,
+                    vocation: crate::spell::Vocation::EliteKnight,
                     ..crate::gameplay_transport::actor_spell::tests::FACTS
                 },
                 (0, 0),
                 owner.owner_now(),
             )
-            .ok_or("knight spell state")?;
+            .ok_or("elite knight spell state")?;
     }
     let now_ms = owner.owner_now().get() / 1_000;
     let expires_ms = now_ms + 5_000;
@@ -191,7 +191,7 @@ async fn scenario(harness: &Harness) -> TestResult {
         assert_eq!(
             target(&owner, rat).await?,
             (Some(deps.actor), 1),
-            "Challenge selects knight A over current target B"
+            "Challenge selects elite knight A over current target B"
         );
     }
     owner.clock_origin -= std::time::Duration::from_secs(4);

@@ -1,0 +1,81 @@
+{
+  "quest": "oteryn:quest.the_hunt_for_the_sea_serpent",
+  "fish": "oteryn:quest-progress/sea-serpent/fish",
+  "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hunt_for_the_sea_serpent/actions_bait.lua:",
+  "tracks": [
+    "oteryn:quest-progress/sea-serpent/quest-line",
+    "oteryn:quest-progress/sea-serpent/bait",
+    "oteryn:quest-progress/sea-serpent/direction",
+    "oteryn:quest-progress/sea-serpent/success-switch",
+    "oteryn:quest-progress/sea-serpent/access",
+    "oteryn:quest-progress/sea-serpent/observation"
+  ],
+  "messages": [
+    "You should set a new bait first.",
+    "Oops! You lost it.",
+    "You see water as far as the eye can reach. No sea serpent in sight.",
+    "It's getting away! You should tell the captain to gain speed!",
+    "There are multiple shadows under the surface. This has to be the right location.",
+    "You see dot under the surface straight ahead of you.",
+    "You see dot under the surface. It is to the starboard side.",
+    "You see dot under the surface. It is on the larboard side.",
+    "You see a dot under the surface straight ahead of you.",
+    "You see a dot under the surface. It is to the starboard side.",
+    "You see a dot under the surface. It is on the larboard side.",
+    "You see a shadow under the surface straight ahead of you.",
+    "You see a shadow under the surface. It is to the starboard side.",
+    "You see a shadow under the surface. It is on the larboard side.",
+    "You see a huge shadow under the surface straight ahead of you.",
+    "You see a huge shadow under the surface. It is to the starboard side.",
+    "You see a huge shadow under the surface. It is on the larboard side."
+  ],
+  "ranges": [
+    [
+      1,
+      1
+    ],
+    [
+      0,
+      1
+    ],
+    [
+      0,
+      4
+    ],
+    [
+      0,
+      1
+    ],
+    [
+      0,
+      1
+    ],
+    [
+      0,
+      17
+    ]
+  ],
+  "telescope": [
+    31942,
+    31045,
+    -2
+  ],
+  "ordinal": 2,
+  "appearance": 938,
+  "switched_sides": 240,
+  "normal_sides": 216,
+  "variants": 24,
+  "active": 1,
+  "finished": 2,
+  "access": 1,
+  "escaping": 4,
+  "no_bait": 1,
+  "lost": 2,
+  "water": 3,
+  "speed": 4,
+  "located": 5,
+  "sighting": 6,
+  "water_end": 4,
+  "escape_face": 9,
+  "directions": 3
+}

@@ -194,7 +194,7 @@ mod tests {
         }
         let buy = ProjectV2ServiceOfferDirection::SellToPlayer;
         assert_eq!(
-            required_points(NPC, "oteryn:item.tibia.i5907", buy, 35_000, 1)?,
+            required_points(NPC, "oteryn:item.tibia.i5907", buy, 34_000, 1)?,
             Some(20)
         );
         assert_eq!(
@@ -202,7 +202,7 @@ mod tests {
             Some(70)
         );
         assert!(required_points(NPC, "oteryn:item.tibia.i5907", buy, 1, 1).is_err());
-        assert!(required_points(NPC, "oteryn:item.tibia.i5907", buy, 35_000, 2).is_err());
+        assert!(required_points(NPC, "oteryn:item.tibia.i5907", buy, 34_000, 2).is_err());
         Ok(())
     }
 

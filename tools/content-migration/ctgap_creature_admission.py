@@ -126,6 +126,10 @@ def stage(root, *, expected_digest=None):
             if not entries:
                 del creature['loot']
                 del monster['loot']
+            else:
+                # CTRAIN2 residuals use zero for unknown rates. Keep the named
+                # table even when no roll qualifies (the major anomalies).
+                entries[:] = [e for e in entries if e["probability_percent"]]
         cohort.stage_dependencies(bundle['dependencies'], str(path))
         cohort.stage_monster(monster, str(path), {
             'source_key': SOURCE,
@@ -325,7 +329,12 @@ def _write_cohort(root, world, cohort, digest):
 
 def apply_native(root, generated):
     """Project the World cohort into the existing Creature and Presentation providers."""
-    from cake_native_successor import CREATURES, PRESENTATIONS, read_project_document, union_profiles
+    from cake_native_successor import (
+        CREATURES,
+        PRESENTATIONS,
+        read_project_document,
+        union_profiles,
+    )
     from crystal_creature_parity import RACES
     from import_spell_families import canonical_bytes
 

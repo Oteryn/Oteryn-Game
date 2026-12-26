@@ -7,6 +7,7 @@ pub enum CommittedAction {
     StashWithdrawal,
 }
 
+#[derive(Clone, Copy)]
 pub struct Binding {
     pub quest: &'static str,
     pub transition: &'static str,
@@ -15,29 +16,32 @@ pub struct Binding {
     pub after: i64,
 }
 
-macro_rules! targuna_task {
-    ($task:literal) => {
+use super::native_facts::{Reader, facts, record, rows, same_key};
+
+const fn read_binding(reader: &mut Reader) -> Binding {
+    record!(
+        reader,
         Binding {
-            quest: super::targuna_ram::QUEST,
-            transition: concat!(
-                "oteryn:quest-transition/crystalserver/quest/u15_24/targuna/secondary_tasks/",
-                $task,
-                "/event_callback_1"
-            ),
-            track: concat!(
-                "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/secondary_tasks/",
-                $task
-            ),
-            before: 1,
-            after: 2,
+            quest: text,
+            transition: text,
+            track: text,
+            before: i64,
+            after: i64,
         }
-    };
+    )
 }
 
 // Crystal 201189f, scripts/quests/targuna/eventcallbacks_secondary_tasks.lua:12–51.
-const DAILY: &[Binding] = &[targuna_task!("daily_reward")];
-const DEPOSIT: &[Binding] = &[targuna_task!("stash_item")];
-const WITHDRAWAL: &[Binding] = &[targuna_task!("take_from_stash")];
+// In event registration order: daily reward, deposit, withdrawal.
+const TASKS: [Binding; 3] = rows!(
+    "../../../../../content/quests/native-facts/committed-actions.json",
+    3,
+    read_binding,
+    |a, b| same_key(a.transition, b.transition) || same_key(a.track, b.track)
+);
+const DAILY: &[Binding] = &[TASKS[0]];
+const DEPOSIT: &[Binding] = &[TASKS[1]];
+const WITHDRAWAL: &[Binding] = &[TASKS[2]];
 
 pub fn bindings(action: CommittedAction) -> &'static [Binding] {
     match action {

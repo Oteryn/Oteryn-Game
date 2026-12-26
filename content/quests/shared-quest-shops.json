@@ -5023,6 +5023,112 @@
       ]
     },
     {
+      "npc": "oteryn:npc.the_bone_master",
+      "service": "oteryn:service.quest_shop.the_bone_master",
+      "offers": [
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i5944",
+            "revision": "definition-r1"
+          },
+          "direction": "BuyFromPlayer",
+          "unit_price": 25,
+          "count": 1,
+          "sub_type": null,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.brotherhood_outfits_quest",
+              "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 4
+            }
+          ]
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i6499",
+            "revision": "definition-r1"
+          },
+          "direction": "BuyFromPlayer",
+          "unit_price": 1000,
+          "count": 1,
+          "sub_type": null,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.brotherhood_outfits_quest",
+              "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
+              "initial": 0,
+              "minimum": 4,
+              "maximum": 4
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:1085,1149",
+        "https://www.tibiawiki.com.br/index.php?oldid=454358",
+        "https://www.tibiawiki.com.br/index.php?oldid=423437",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_bone_master.lua:90-96,123-128",
+        "tools/content-schema/quest-authoring/qengine_rewards.py:3985-4006,4096-4109,4154-4169"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.the_dream_master",
+      "service": "oteryn:service.quest_shop.the_dream_master",
+      "offers": [
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i5944",
+            "revision": "definition-r1"
+          },
+          "direction": "BuyFromPlayer",
+          "unit_price": 25,
+          "count": 1,
+          "sub_type": null,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.nightmare_outfits_quest",
+              "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 4
+            }
+          ]
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i6499",
+            "revision": "definition-r1"
+          },
+          "direction": "BuyFromPlayer",
+          "unit_price": 1000,
+          "count": 1,
+          "sub_type": null,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.nightmare_outfits_quest",
+              "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
+              "initial": 0,
+              "minimum": 4,
+              "maximum": 4
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:1085,1149",
+        "https://www.tibiawiki.com.br/index.php?oldid=454359",
+        "https://www.tibiawiki.com.br/index.php?oldid=423437",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_dream_master.lua:86-94,119-124",
+        "tools/content-schema/quest-authoring/qengine_rewards.py:3985-4006,4096-4109,4154-4169"
+      ]
+    },
+    {
       "npc": "oteryn:npc.yaman",
       "service": "oteryn:service.quest.djinn.yaman",
       "offers": [

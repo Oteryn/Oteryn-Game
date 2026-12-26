@@ -1,0 +1,8 @@
+{
+  "quest": "oteryn:quest.authored.nimmersatt_s_lair",
+  "claim": "oteryn:quest-callback/nimmersatt-claim",
+  "return_key": "oteryn:quest-callback/nimmersatt-return",
+  "snow": "oteryn:quest-callback/nimmersatt-snow",
+  "wall": "oteryn:quest-callback/nimmersatt-wall",
+  "source": "tibia_fandom:104492:1058810; tibia_fandom:103960:1082105; Oteryn Carlin-shore placement"
+}

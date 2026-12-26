@@ -1,0 +1,148 @@
+{
+  "schema": 1,
+  "runtime_enabled": true,
+  "quest": "oteryn:quest.the_dream_courts_quest.dream_scar",
+  "tracks": [],
+  "rules": [
+    {
+      "creature": "oteryn:creature.alptramun",
+      "transition": "oteryn:quest-transition/dream-courts/defeat-alptramun",
+      "define_transition": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/dream_scar/boss_count",
+          "default": 0,
+          "from": {
+            "kind": "le",
+            "value": 5
+          },
+          "add": 1
+        }
+      ],
+      "room": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/creaturescripts_dream_courts_death.lua:8-49,67-103"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.izcandar_champion_of_summer",
+      "transition": "oteryn:quest-transition/dream-courts/defeat-izcandar-champion-of-summer",
+      "define_transition": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/dream_scar/boss_count",
+          "default": 0,
+          "from": {
+            "kind": "le",
+            "value": 5
+          },
+          "add": 1
+        }
+      ],
+      "room": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/creaturescripts_dream_courts_death.lua:8-49,67-103"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.izcandar_champion_of_winter",
+      "transition": "oteryn:quest-transition/dream-courts/defeat-izcandar-champion-of-winter",
+      "define_transition": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/dream_scar/boss_count",
+          "default": 0,
+          "from": {
+            "kind": "le",
+            "value": 5
+          },
+          "add": 1
+        }
+      ],
+      "room": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/creaturescripts_dream_courts_death.lua:8-49,67-103"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.izcandar_the_banished",
+      "transition": "oteryn:quest-transition/dream-courts/defeat-izcandar-the-banished",
+      "define_transition": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/dream_scar/boss_count",
+          "default": 0,
+          "from": {
+            "kind": "le",
+            "value": 5
+          },
+          "add": 1
+        }
+      ],
+      "room": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/creaturescripts_dream_courts_death.lua:8-49,67-103"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.malofur_mangrinder",
+      "transition": "oteryn:quest-transition/dream-courts/defeat-malofur-mangrinder",
+      "define_transition": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/dream_scar/boss_count",
+          "default": 0,
+          "from": {
+            "kind": "le",
+            "value": 5
+          },
+          "add": 1
+        }
+      ],
+      "room": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/creaturescripts_dream_courts_death.lua:8-49,67-103"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.maxxenius",
+      "transition": "oteryn:quest-transition/dream-courts/defeat-maxxenius",
+      "define_transition": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/dream_scar/boss_count",
+          "default": 0,
+          "from": {
+            "kind": "le",
+            "value": 5
+          },
+          "add": 1
+        }
+      ],
+      "room": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/creaturescripts_dream_courts_death.lua:8-49,67-103"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.plagueroot",
+      "transition": "oteryn:quest-transition/dream-courts/defeat-plagueroot",
+      "define_transition": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/dream_scar/boss_count",
+          "default": 0,
+          "from": {
+            "kind": "le",
+            "value": 5
+          },
+          "add": 1
+        }
+      ],
+      "room": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/creaturescripts_dream_courts_death.lua:8-49,67-103"
+      ]
+    }
+  ]
+}

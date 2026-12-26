@@ -2,11 +2,16 @@
 use super::world_callbacks::Callback;
 use std::sync::OnceLock;
 
-pub const EVENT: &str = "lightbearer";
-pub const QUEST: &str = "oteryn:quest.authored.the_lightbearer";
-pub const TRACK: &str = "oteryn:quest-progress/lightbearer/mission";
-pub const BASINS: usize = 10;
-const PREFIX: &str = "oteryn:quest-callback/lightbearer/";
+use crate::quest::mechanic_facts::facts;
+
+facts!(
+    "../../../../../content/quests/mechanic-facts/lightbearer.json",
+    pub EVENT: str = event,
+    pub QUEST: str = quest,
+    pub TRACK: str = track,
+    pub BASINS: usize = basins,
+    PREFIX: str = prefix,
+);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {

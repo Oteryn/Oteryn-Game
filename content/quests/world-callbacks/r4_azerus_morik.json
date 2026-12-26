@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/in-service-of-yalahar/morik",
+      "quest": "oteryn:quest.in_service_of_yalahar_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32781,
+          "y": 31162,
+          "floor": -14
+        },
+        "appearance": 7739,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/questline",
+          "minimum": 51,
+          "maximum": 51,
+          "set": 52
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/mission10",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": "It seems by defeating Azerus you have stopped this army from entering your world! Better leave this ghastly place forever.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/in_service_of_yalahar/movements_morik.lua:3-25",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/palimuth.lua:240-242",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/yalahari.lua:242-244",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4290-4293",
+        "content/world/placements/region-z14-x128-y121.b3:1#(32781,31162,14)"
+      ]
+    }
+  ]
+}
