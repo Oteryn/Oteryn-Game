@@ -1,0 +1,38 @@
+{
+  "variant_counts": {
+    "oteryn:ability.spell.barbarian_brutetamer_skill_reducer": 10,
+    "oteryn:ability.spell.betrayed_wraith_skill_reducer": 20,
+    "oteryn:ability.spell.cliff_strider_skill_reducer": 31,
+    "oteryn:ability.spell.deepling_spellsinger_skill_reducer": 31,
+    "oteryn:ability.spell.demon_outcast_skill_reducer": 6,
+    "oteryn:ability.spell.diabolic_imp_skill_reducer": 16,
+    "oteryn:ability.spell.dreadbeast_skill_reducer": 11,
+    "oteryn:ability.spell.enslaved_dwarf_skill_reducer_2": 41,
+    "oteryn:ability.spell.feversleep_skill_reducer": 26,
+    "oteryn:ability.spell.glooth_fairy_skill_reducer": 21,
+    "oteryn:ability.spell.hirintror_skill_reducer": 21,
+    "oteryn:ability.spell.ice_golem_skill_reducer": 21,
+    "oteryn:ability.spell.lord_azaram_wave": 2,
+    "oteryn:ability.spell.pirate_corsair_skill_reducer": 31,
+    "oteryn:ability.spell.shock_head_skill_reducer_2": 31,
+    "oteryn:ability.spell.silencer_skill_reducer": 31,
+    "oteryn:ability.spell.stampor_skill_reducer": 26,
+    "oteryn:ability.spell.timira_explosion": 2,
+    "oteryn:ability.spell.timira_fire_ring": 3,
+    "oteryn:ability.spell.tyrn_skill_reducer": 16,
+    "oteryn:ability.spell.undead_dragon_curse": 2,
+    "oteryn:ability.spell.warlock_skill_reducer": 11,
+    "oteryn:ability.spell.werewolf_skill_reducer": 21,
+    "oteryn:ability.spell.white_weretiger_ice_ring": 3
+  },
+  "hermit_defenders": ["oteryn:creature.the_sinister_hermit", "oteryn:creature.the_sinister_hermit_dirty"],
+  "fear_casters": [
+    "oteryn:creature.bony_sea_devil",
+    "oteryn:creature.goshnar_s_megalomania_green",
+    "oteryn:creature.goshnar_s_megalomania_purple",
+    "oteryn:creature.goshnar_s_spite",
+    "oteryn:creature.hazardous_phantom",
+    "oteryn:creature.turbulent_elemental"
+  ],
+  "dispel_casters": ["oteryn:creature.blue_djinn", "oteryn:creature.green_djinn"]
+}
