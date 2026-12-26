@@ -13,6 +13,8 @@ const SPAWN: &str = "oteryn:creature.spawn_of_the_welter";
 /// Its defences are due every two seconds.
 const DEFENCE_US: u64 = 2_000_000;
 const HATCH_US: u64 = 10_000_000;
+/// How long an egg waits that found no room for its spawn.
+const HATCH_RETRY_US: u64 = 1_000_000;
 const LAY_PERCENT: u64 = 9;
 const DEVOUR_PERCENT: u64 = 8;
 /// It lays no egg where ten eggs or spawns are this near, on its floor.
@@ -75,6 +77,14 @@ impl WelterBrood {
         self.eggs.retain(|_, (_, at)| now < *at);
         hatching
     }
+
+    /// Keeps an egg whose spawn found no room.
+    fn hatch_later(&mut self, egg: ExactActorRef, now: u64) {
+        self.eggs.insert(
+            egg.actor_local_id(),
+            (egg, now.saturating_add(HATCH_RETRY_US)),
+        );
+    }
 }
 
 impl CompanionTurn<'_> {
@@ -88,7 +98,9 @@ impl CompanionTurn<'_> {
         let now = self.now.get();
         let due = brood.due(runtime, thought, now);
         for egg in brood.take_hatching(now) {
-            self.hatch(runtime, egg);
+            if !self.hatch(runtime, egg) {
+                brood.hatch_later(egg, now);
+            }
         }
         for welter in due {
             if self.rolls(welter, "welter.lay", LAY_PERCENT) {
@@ -137,10 +149,17 @@ impl CompanionTurn<'_> {
         let _ = runtime.admit_native_creature_in_place_of(welter, EGG);
     }
 
-    fn hatch(&self, runtime: &mut ChannelRuntimeV1, egg: ExactActorRef) {
+    /// `false` where the Channel is at its creature limit; the egg stays.
+    fn hatch(&self, runtime: &mut ChannelRuntimeV1, egg: ExactActorRef) -> bool {
         let cue = self.effect(runtime, egg, egg, POISON_AREA);
-        let hatched = runtime.admit_native_creature_in_place_of(egg, SPAWN);
-        let gone = runtime.issue_owner_work().is_ok_and(|stamp| {
+        if runtime
+            .admit_native_creature_in_place_of(egg, SPAWN)
+            .is_err()
+        {
+            return false;
+        }
+        // Refused only where the egg is gone already.
+        let _ = runtime.issue_owner_work().is_ok_and(|stamp| {
             runtime
                 .remove_current_native_encounter_subject(
                     stamp,
@@ -150,9 +169,8 @@ impl CompanionTurn<'_> {
                 )
                 .is_ok()
         });
-        if gone || hatched.is_ok() {
-            self.emit(runtime, cue);
-        }
+        self.emit(runtime, cue);
+        true
     }
 
     fn devour(
@@ -252,5 +270,12 @@ mod tests {
         assert_eq!(brood.take_hatching(HATCH_US), [egg]);
         assert!(brood.take_hatching(HATCH_US).is_empty(), "it hatches once");
         assert_eq!((brood.welters.len(), brood.eggs.len()), (1, 0));
+        brood.hatch_later(egg, HATCH_US);
+        assert!(brood.take_hatching(HATCH_US).is_empty());
+        assert_eq!(
+            brood.take_hatching(HATCH_US + HATCH_RETRY_US),
+            [egg],
+            "an egg without room for its spawn tries again"
+        );
     }
 }

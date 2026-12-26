@@ -74,6 +74,8 @@ pub(super) struct PvpSwing {
     /// The attacker's creature that dealt the hit, and the think it chose it in. Absent for a
     /// swing of the attacker itself.
     companion: Option<CompanionHit>,
+    /// What the hit of the creature leaves on a player it hurt.
+    conditions: Vec<crate::foundation::ConditionDefinition>,
     target_session: GameSessionId,
     leech: Option<crate::spell::delayed_execution::SpellLeechTarget>,
     pub(super) actor: ExactActorRef,
@@ -1642,6 +1644,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     pending_pvp.push_back(PvpSwing {
                         primary,
                         companion: None,
+                        conditions: Vec::new(),
                         target_session,
                         leech: (has_area && (offence.life_leech != 0 || offence.mana_leech != 0))
                             .then_some(crate::spell::delayed_execution::SpellLeechTarget {
@@ -2690,11 +2693,14 @@ impl ChannelAttackStates {
     pub(in crate::gameplay_transport) fn queue_companion_hit(
         &mut self,
         runtime: &ChannelRuntimeV1,
-        blow: &creature_blow::CreatureBlow,
+        (blow, conditions): (
+            &creature_blow::CreatureBlow,
+            &[crate::foundation::ConditionDefinition],
+        ),
         (master, session): (ExactActorRef, GameSessionId),
         target: ExactActorRef,
     ) -> Option<()> {
-        // The conditions of a companion have no owner on players.
+        // A condition reaches a player with the damage of its hit; alone it has no owner there.
         if blow.only_conditions() {
             return None;
         }
@@ -2725,6 +2731,10 @@ impl ChannelAttackStates {
         self.pending_pvp.push_back(PvpSwing {
             primary: target,
             companion: Some(think),
+            conditions: conditions
+                .iter()
+                .filter_map(super::super::pvp_live::summon_hit_condition)
+                .collect(),
             target_session,
             leech: None,
             actor: master,
@@ -3297,6 +3307,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return PvpLanding::Done(true);
         }
         let atom = actor_atom(hit.target);
+        let mut conditions = hit
+            .conditions
+            .iter()
+            .filter(|_| magnitude > 0)
+            .enumerate()
+            .map(|(index, definition)| {
+                let tag = [b"summon-condition:".as_slice(), &index.to_be_bytes()].concat();
+                (
+                    definition.clone(),
+                    swing_occurrence(hit.actor, hit.lineage, hit.ordinal, &tag),
+                )
+            })
+            .collect::<Vec<_>>();
         let poison = hit
             .weapon
             .ranged
@@ -3311,6 +3334,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     swing_occurrence(hit.actor, hit.lineage, hit.ordinal, b"poison-arrow"),
                 )
             });
+        conditions.extend(poison);
         let batch = crate::spell::combat_batch::OwnerCombatBatch {
             caster: hit.actor,
             attacker: hit.attacker,
@@ -3345,7 +3369,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 block,
             },
             damage,
-            poison,
+            conditions,
             HitModifiers {
                 perfect_shot,
                 ..hit.modifiers
