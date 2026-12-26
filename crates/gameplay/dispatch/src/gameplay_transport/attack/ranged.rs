@@ -49,6 +49,17 @@ use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::ranged::from_me
 use oteryn_gameplay_dispatch_core::gameplay_transport::attack::ranged::Consumption;
 use oteryn_gameplay_durability::durability::native_world_read::PreparedProjectileMap;
 use oteryn_gameplay_progression::hit_training::HitBlock;
+pub(super) use from_memory::install_queued_shot;
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::ranged::{
+    ShotPayment, ShotPlayers, apply_creature_poison, poison_definition,
+};
+use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::ranged::{
+    area_candidates, cost_binding, park, shooter_holds,
+};
+#[cfg(test)]
+use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::ranged::{
+    LOSE_SHOT_ACK, PAUSE_SHOT_PAYMENT, PAUSE_SHOT_READ, ShotReadPause,
+};
 
 include!("ranged/commit.rs");
 include!("ranged/damage.rs");

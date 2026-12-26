@@ -473,9 +473,9 @@ pub struct ShotReadPause {
 
 #[cfg(any(test, feature = "test-support"))]
 thread_local! {
-    static PAUSE_SHOT_READ: std::cell::RefCell<Option<ShotReadPause>> = const { std::cell::RefCell::new(None) };
-    static PAUSE_SHOT_PAYMENT: std::cell::RefCell<Option<ShotReadPause>> = const { std::cell::RefCell::new(None) };
-    static LOSE_SHOT_ACK: std::cell::Cell<Option<GameSessionId>> = const { std::cell::Cell::new(None) };
+    pub static PAUSE_SHOT_READ: std::cell::RefCell<Option<ShotReadPause>> = const { std::cell::RefCell::new(None) };
+    pub static PAUSE_SHOT_PAYMENT: std::cell::RefCell<Option<ShotReadPause>> = const { std::cell::RefCell::new(None) };
+    pub static LOSE_SHOT_ACK: std::cell::Cell<Option<GameSessionId>> = const { std::cell::Cell::new(None) };
 }
 
 #[cfg(any(test, feature = "test-support"))]

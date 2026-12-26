@@ -26,6 +26,9 @@ pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_tr
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::charm_combat::committed_hit_bonuses;
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::charm_combat::gut_bonus_hundredths;
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::attack::charm_combat::{AutoAttackTarget};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::charm_combat::{
+    damage_amount, paralyse_creature,
+};
 
 #[cfg(test)]
 #[allow(clippy::expect_used)]
