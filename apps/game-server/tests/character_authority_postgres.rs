@@ -7,7 +7,6 @@
 extern crate oteryn_game_server as production_server;
 extern crate self as oteryn_game_server;
 pub use oteryn_gameplay_dispatch::gameplay_transport;
-pub use oteryn_gameplay_social::platform_streams;
 pub use production_server::admission_evidence;
 pub use production_server::{
     character_bootstrap_intent, character_recovery_fence, domain, durability, foundation,
@@ -2548,6 +2547,10 @@ mod npc_travel_postgres_cases;
 // no CI-run PostgreSQL target includes. Runs without a database.
 #[path = "support/postgres_target_aggregation.rs"]
 mod postgres_target_aggregation;
+// The Premium sources below name this module, so both share one client error type.
+#[allow(dead_code, unused_imports)]
+#[path = "../../../crates/gameplay/social/src/platform_streams.rs"]
+mod platform_streams;
 #[allow(dead_code, unused_imports)]
 #[path = "../../../crates/gameplay/social/src/premium/mod.rs"]
 mod premium;
