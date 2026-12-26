@@ -1,6 +1,8 @@
 //! Core part of `gameplay_transport::kill_reward`, moved unchanged from `oteryn-gameplay-dispatch`.
 
 use crate::content::creature_reward::CreatureRewardTable;
+use crate::durability::DurabilityError;
+use crate::durability::character_progression::CharacterProgressionError;
 use crate::gameplay_transport::creature_death::DeathScene;
 pub mod boss_reward_contribution;
 pub mod list_experience;
@@ -2209,5 +2211,12 @@ impl KillSink<'_> {
             queue: self.queue,
             states: self.prey,
         }
+    }
+}
+
+pub fn progression_failure(error: CharacterProgressionError) -> DurabilityError {
+    match error {
+        CharacterProgressionError::Unavailable(error) => error,
+        _ => DurabilityError::CommitRejected,
     }
 }

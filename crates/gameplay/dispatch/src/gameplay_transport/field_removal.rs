@@ -5,6 +5,8 @@ use crate::durability::spell_item_transaction as storage;
 use crate::durability::spell_items_abi::SpellGroundTarget;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::field_removal::PendingFieldRemoval;
+#[cfg(test)]
+pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::field_removal::faults;
 pub(super) use oteryn_gameplay_dispatch_combat::gameplay_transport::field_removal::park;
 use oteryn_gameplay_dispatch_combat::gameplay_transport::field_removal::{
     FieldUse, is_agent_tool, is_machete,
@@ -437,34 +439,5 @@ mod tests {
             }
         }
         Ok(())
-    }
-}
-
-#[cfg(test)]
-pub(super) mod faults {
-    use std::cell::RefCell;
-    use tokio::sync::oneshot;
-    pub(in crate::gameplay_transport) const REMOVAL: u8 = 0;
-    pub(in crate::gameplay_transport) const PLAYER: u8 = 1;
-    thread_local! {static ARMED:RefCell<Option<(u8,bool,oneshot::Sender<()>)>>=const{RefCell::new(None)};}
-    pub(in crate::gameplay_transport) fn arm(family: u8, after: bool) -> oneshot::Receiver<()> {
-        let (sender, receiver) = oneshot::channel();
-        ARMED.with_borrow_mut(|slot| {
-            assert!(slot.is_none());
-            *slot = Some((family, after, sender));
-        });
-        receiver
-    }
-    pub(in crate::gameplay_transport) fn take(family: u8, after: bool) -> bool {
-        ARMED.with_borrow_mut(|slot| {
-            if let Some((_, _, sender)) =
-                slot.take_if(|(kind, point, _)| *kind == family && *point == after)
-            {
-                let _ = sender.send(());
-                true
-            } else {
-                false
-            }
-        })
     }
 }

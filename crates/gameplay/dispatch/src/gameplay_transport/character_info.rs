@@ -3,6 +3,7 @@ use crate::durability::character_title::{CharacterInfoReadError, TitleSelection}
 use oteryn_protocol_oteryn::character_info::{CharacterInfoOperation, CharacterInfoRefusal, CharacterTitle, PageRequest};
 
 use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::character_info::unix_now_ms;
 
 pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<OfferedCapability> {
     let mut result: Vec<_> = base
@@ -47,14 +48,6 @@ pub(super) use authority_methods;
 
 pub(super) fn badge_now_ms() -> Option<i64> {
     crate::world_clock::now_utc_ms().and_then(|ms| i64::try_from(ms).ok())
-}
-
-pub(super) fn unix_now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()
-        .and_then(|duration| i64::try_from(duration.as_millis()).ok())
-        .unwrap_or(0)
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {

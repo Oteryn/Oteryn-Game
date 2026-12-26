@@ -158,6 +158,7 @@ pub mod spell_premium_coordinator;
 pub mod spell_presentation_publisher;
 pub mod spite_global;
 pub mod spite_step;
+pub mod staff;
 pub mod staff_tools;
 pub mod stash;
 pub mod store;

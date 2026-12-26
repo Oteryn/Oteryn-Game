@@ -7,6 +7,7 @@
 //! S answers from reads made before it. A read it misses is noted, the guards are released,
 //! the read is made and S starts again, at most [`SPAN_REREADS`] times.
 
+use oteryn_gameplay_spell_rules::dispatch_plans::ordinary_combat::may_heal_player;
 pub mod cast_reads;
 pub mod delayed_strikes;
 pub mod empowerment;
@@ -1241,4 +1242,93 @@ pub async fn check_cast_owner_lock_wait<T>(
                 .map_err(|_| "cast stalled after owner lock release".into())
         })
         .await
+}
+
+/// The cast a [`SpanReads`] is planned for.
+pub struct SpanCast<'a> {
+    pub active: &'a crate::content::ActiveGeneration,
+    pub room: &'a QualifiedNativeEntryRoom,
+    pub spell: &'a SpellDefinition,
+    pub actor: ExactActorRef,
+    pub session: GameSessionId,
+}
+
+impl SpanCast<'_> {
+    pub fn plan(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        objects: &LocalObjectRuntime,
+        planned: PlannedReads,
+        pending: Option<&PendingNativeCast>,
+    ) -> SpanReads {
+        let (actor, session) = (self.actor, self.session);
+        let players = crate::gameplay_transport::pvp_live::PvpPairReads::plan(
+            runtime,
+            states,
+            self.room,
+            objects,
+            (actor, session),
+            |position| planned.players_on.contains(&tile(position)),
+        );
+        let party = self
+            .asks_for_party(runtime, states, pending)
+            .then(|| self.present_players(runtime, states));
+        SpanReads {
+            tiles: PreparedProjectileMap::new(self.room, runtime, objects)
+                .ok()
+                .map(|map| (map, planned.tiles)),
+            players,
+            party,
+            taints: if pending.is_none() {
+                crate::gameplay_transport::soul_war_callbacks::player_source::plan_command_source(
+                    self.active,
+                    self.room,
+                    runtime,
+                    actor,
+                    session,
+                )
+            } else {
+                None
+            },
+        }
+    }
+
+    pub fn asks_for_party(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        pending: Option<&PendingNativeCast>,
+    ) -> bool {
+        if let Some(attempt) = pending {
+            return attempt.prepared.party.is_some();
+        }
+        matches!(self.spell.execution, Execution::PartyBuff(_))
+            || may_heal_player(self.spell)
+            || states
+                .get(runtime, self.actor, self.session)
+                .is_some_and(|state| {
+                    matches!(
+                        state.source_party_vocation(),
+                        crate::spell::Vocation::Monk | crate::spell::Vocation::ExaltedMonk
+                    )
+                })
+    }
+
+    pub fn present_players(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+    ) -> Vec<(CurrentPartyPresence, [u8; 16])> {
+        states
+            .actors
+            .iter()
+            .filter(|(actor, _, _)| *actor != self.actor)
+            .filter_map(|(actor, session, _)| {
+                let lease = runtime.bound_attacker_lease(*actor, *session).ok()?;
+                let presence = CurrentPartyPresence::qualify(runtime, *actor, *session)?;
+                Some((presence, *lease.character_id().as_bytes()))
+            })
+            .collect()
+    }
 }
