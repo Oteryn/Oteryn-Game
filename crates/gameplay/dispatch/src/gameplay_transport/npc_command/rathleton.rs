@@ -2,6 +2,7 @@
 use super::super::{ComposedFreshAdmission, connection::UseCommand};
 use super::quest_dialogue::{self, Choice, Step, Topic};
 use super::*;
+use crate::gameplay_transport::npc_command::dialogue::quests::TEXT as LINES;
 use oteryn_gameplay_world_change::owner::civic::{Election, rathleton};
 use std::collections::BTreeMap;
 
@@ -38,15 +39,7 @@ pub(super) fn prepare(
             select(election, &text, topic, tracks)
         },
     )
-    .map(|step| {
-        step.with_failure_reply(
-            vec![
-                "The vote or promotion could not be recorded. Check your voting rights and rank."
-                    .into(),
-            ],
-            None,
-        )
-    })
+    .map(|step| step.with_failure_reply(vec![LINES.rathleton_refused.into()], None))
 }
 
 pub(super) async fn results(
@@ -57,19 +50,36 @@ pub(super) async fn results(
         .observed_quest_fence(command.game_session_id)
         .await
     else {
-        return vec!["The results are unavailable.".into()];
+        return vec![LINES.rathleton_unavailable.into()];
     };
     let Ok(results) = admission
         .root
         .observe_civic_results(admission.character, admission.holder, fence)
         .await
     else {
-        return vec!["The results are unavailable.".into()];
+        return vec![LINES.rathleton_unavailable.into()];
     };
     results
         .into_iter()
-        .map(|(topic, choice)| format!("{topic}: {choice}."))
+        .map(|(topic, choice)| LINES.rathleton_result.render([&topic, &choice]))
         .collect()
+}
+
+// Marvin's journal confirmation already belongs to the authored reward.
+fn journal_reply() -> Option<&'static str> {
+    static LINE: std::sync::LazyLock<Option<&str>> = std::sync::LazyLock::new(|| {
+        let election = rathleton()?;
+        let callbacks =
+            oteryn_gameplay_quests::quest::reward_callbacks::embedded_callbacks().ok()?;
+        let callback = callbacks
+            .iter()
+            .find(|row| row.key == election.journal_transition)?;
+        let [line] = callback.reply.as_slice() else {
+            return None;
+        };
+        Some(line.as_str())
+    });
+    *LINE
 }
 
 fn select(
@@ -91,11 +101,8 @@ fn select(
     };
     let value = topic.value.as_deref().unwrap_or("");
     match (text, topic.number) {
-        ("voting", _) => reply(
-            "Ask me about your amount, rank status, a voting topic, or the latest results.".into(),
-            MENU.into(),
-        ),
-        ("amount", MENU) => reply(format!("You have {rights} voting rights."), MENU.into()),
+        ("voting", _) => reply(LINES.rathleton_menu.into(), MENU.into()),
+        ("amount", MENU) => reply(LINES.rathleton_rights.render([&rights]), MENU.into()),
         ("topic", MENU) => {
             let topics = election
                 .topics
@@ -104,20 +111,20 @@ fn select(
                 .map(|t| t.key.as_str())
                 .collect::<Vec<_>>()
                 .join(", ");
-            reply(format!("You may vote on {topics}."), MENU.into())
+            reply(LINES.rathleton_topics.render([&topics]), MENU.into())
         }
         ("status", MENU) => {
             let title = usize::try_from(rank)
                 .ok()
                 .and_then(|n| n.checked_sub(1))
                 .and_then(|n| election.ranks.get(n))
-                .map_or("Unranked", |r| r.title.as_str());
-            let status = format!("{title}. You have cast {spent} votes.");
+                .map_or(LINES.rathleton_unranked, |r| r.title.as_str());
+            let status = LINES.rathleton_status.render([&title, &spent]);
             if tracks.get(&election.journal_track) == Some(&1) {
                 reply(status, MENU.into())
             } else {
                 reply(
-                    format!("{status} Add this to your quest log? Say yes or no."),
+                    LINES.rathleton_journal_offer.render([&status]),
                     at(CONFIRM, Some(election.journal_transition.clone())),
                 )
             }
@@ -125,24 +132,26 @@ fn select(
         ("promotion", MENU | 0) => {
             if let Some(next) = election.promotion(rank, spent) {
                 reply(
-                    format!("Promote you to {}? Say yes or no.", next.title),
+                    LINES.rathleton_promotion_offer.render([&next.title]),
                     at(CONFIRM, Some(next.transition.clone())),
                 )
             } else {
-                reply("You have no promotion available.".into(), MENU.into())
+                reply(LINES.rathleton_no_promotion.into(), MENU.into())
             }
         }
-        ("no", CONFIRM) => reply("Very well.".into(), MENU.into()),
+        ("no", CONFIRM) => reply(LINES.rathleton_decline.into(), MENU.into()),
         ("yes", CONFIRM) => {
             let success = if value == election.journal_transition {
-                "You can now check your civic rank in the quest log.".into()
+                journal_reply()?.to_owned()
             } else if let Some(ballot) = election.ballot(value) {
-                format!("You cast {} vote(s) for {}.", ballot.amount, ballot.choice)
+                LINES
+                    .rathleton_vote
+                    .render([&ballot.amount, &ballot.choice])
             } else {
                 let next = election
                     .promotion(rank, spent)
                     .filter(|next| next.transition == value)?;
-                format!("You have been promoted to {}.", next.title)
+                LINES.rathleton_promoted.render([&next.title])
             };
             Some(Choice {
                 transition: Some(value.into()),
@@ -153,13 +162,12 @@ fn select(
         (_, MENU) => {
             let selected = election.topics.iter().find(|entry| entry.key == text)?;
             if rank < selected.rank {
-                return reply(
-                    "Your civic rank does not qualify for that topic.".into(),
-                    MENU.into(),
-                );
+                return reply(LINES.rathleton_rank.into(), MENU.into());
             }
             reply(
-                format!("Choose {}.", selected.choices.join(", ")),
+                LINES
+                    .rathleton_choices
+                    .render([&selected.choices.join(", ")]),
                 at(CHOICE, Some(text.into())),
             )
         }
@@ -173,16 +181,12 @@ fn select(
                 .map(|b| b.amount.to_string())
                 .collect::<Vec<_>>();
             if available.is_empty() {
-                return reply(
-                    "Earn voting rights by helping Oramond first.".into(),
-                    MENU.into(),
-                );
+                return reply(LINES.rathleton_earn.into(), MENU.into());
             }
             reply(
-                format!(
-                    "How many votes for {choice}? Choose {}.",
-                    available.join(", ")
-                ),
+                LINES
+                    .rathleton_amount
+                    .render([&choice, &available.join(", ")]),
                 at(AMOUNT, Some(format!("{value}/{choice}"))),
             )
         }
@@ -193,10 +197,10 @@ fn select(
                 ballot.topic == topic && ballot.choice == choice && ballot.amount == amount
             })?;
             if amount > rights {
-                return reply("You do not have enough voting rights.".into(), MENU.into());
+                return reply(LINES.rathleton_insufficient.into(), MENU.into());
             }
             reply(
-                format!("Cast {amount} vote(s) for {choice}? Say yes or no."),
+                LINES.rathleton_confirm.render([&amount, &choice]),
                 at(CONFIRM, Some(ballot.transition.clone())),
             )
         }
