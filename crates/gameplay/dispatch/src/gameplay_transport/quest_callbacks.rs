@@ -75,6 +75,7 @@ mod scene_actors;
 mod scene_items;
 mod scheduler;
 pub(super) mod script_actors;
+mod script_players;
 mod scripts;
 mod serpentine_lever;
 mod shared_gate;
@@ -96,6 +97,7 @@ mod timira_bonus;
 mod vintage;
 pub(super) mod vitals;
 mod wave;
+mod worn_exchange;
 
 use super::paced_movement::underwater_drown::underwater;
 use crate::durability::{

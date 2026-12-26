@@ -507,7 +507,10 @@ fn parse(documents: &[(&str, &str)]) -> Result<Table, String> {
     let mut table = Table::empty();
     for document in documents {
         let rows = parse_rows::<Row>(std::slice::from_ref(document))?;
-        for (number, (name, row)) in rows.into_iter().enumerate() {
+        for (number, (name, mut row)) in rows.into_iter().enumerate() {
+            if let Row::QuestScript(script) = &mut row {
+                script.file = name.to_owned();
+            }
             table
                 .insert(row)
                 .map_err(|error| format!("{name}: {error} at row {}", number + 1))?;

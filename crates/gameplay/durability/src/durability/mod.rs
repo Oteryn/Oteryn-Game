@@ -105,6 +105,7 @@ pub mod tutorial_viola;
 pub mod vip;
 pub mod vip_presence;
 pub mod weapon_proficiency_state;
+pub mod worn_item_exchange;
 // End sorted module declarations.
 
 #[cfg(test)]

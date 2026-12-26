@@ -126,6 +126,7 @@ const WRITERS: &[(&str, usize, usize, Unsaved)] = &[
     ("torch_lifecycle.rs", 0, 2, Deadlines),
     ("torch_lifecycle/queued.rs", 0, 1, Listed),
     ("tutorial_viola.rs", 5, 0, Command),
+    ("worn_item_exchange.rs", 0, 1, Started(&["quest_callbacks/worn_exchange.rs"])),
 ];
 
 /// The writers that take something out of a corpse, or a corpse with what is in it, and the files
