@@ -1,0 +1,11 @@
+{
+  "inferno_first": "raid:soul-war.claustrophobic-inferno-1",
+  "inferno_second": "raid:soul-war.claustrophobic-inferno-2",
+  "inferno_third": "raid:soul-war.claustrophobic-inferno-3",
+  "brachiodemon": "oteryn:creature.brachiodemon",
+  "infernal_demon": "oteryn:creature.infernal_demon",
+  "infernal_phantom": "oteryn:creature.infernal_phantom",
+  "pale_count": "raid:darashia.thepalecount",
+  "pale_count_open_ms": 240000,
+  "pale_count_exit_ms": 900000
+}

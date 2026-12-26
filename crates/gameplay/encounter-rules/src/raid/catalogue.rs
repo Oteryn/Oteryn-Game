@@ -57,11 +57,116 @@ pub enum CatalogueKind {
     Calendar,
 }
 
+// Public constants and const fn callers require compile-time values. Read the
+// ordered scalar fields here and verify the same document with serde below.
+const RAID_CONSTANTS_JSON: &str =
+    include_str!("../../../../../content/encounters/raids/raid-constants.json");
+
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RaidConstants {
+    pub(super) inferno_first: &'static str,
+    pub(super) inferno_second: &'static str,
+    pub(super) inferno_third: &'static str,
+    pub(super) brachiodemon: &'static str,
+    pub(super) infernal_demon: &'static str,
+    pub(super) infernal_phantom: &'static str,
+    pale_count: &'static str,
+    pale_count_open_ms: i64,
+    pale_count_exit_ms: i64,
+}
+
+pub(super) const RAID_CONSTANTS: RaidConstants = {
+    struct Reader(&'static str);
+    impl Reader {
+        const fn space(&mut self) {
+            while matches!(
+                self.0.as_bytes().first(),
+                Some(b' ' | b'\n' | b'\r' | b'\t')
+            ) {
+                self.0 = self.0.split_at(1).1;
+            }
+        }
+        const fn token(&mut self, expected: &str) {
+            self.space();
+            let (head, tail) = self.0.split_at(expected.len());
+            let mut i = 0;
+            while i < expected.len() {
+                assert!(
+                    head.as_bytes()[i] == expected.as_bytes()[i],
+                    "unexpected raid field"
+                );
+                i += 1;
+            }
+            self.0 = tail;
+        }
+        const fn key(&mut self, field: &str) -> &'static str {
+            self.token(field);
+            self.token(":");
+            self.token("\"");
+            let mut i = 0;
+            while self.0.as_bytes()[i] != b'"' {
+                let c = self.0.as_bytes()[i];
+                assert!(c.is_ascii_graphic() && c != b'\\');
+                i += 1;
+            }
+            assert!(i > 0);
+            let (value, tail) = self.0.split_at(i);
+            self.0 = tail.split_at(1).1;
+            self.token(",");
+            value
+        }
+        const fn delay(&mut self, field: &str) -> i64 {
+            self.token(field);
+            self.token(":");
+            self.space();
+            let mut value = 0_i64;
+            assert!(self.0.as_bytes()[0] != b'0');
+            while let Some(b'0'..=b'9') = self.0.as_bytes().first() {
+                value = value * 10 + (self.0.as_bytes()[0] - b'0') as i64;
+                self.0 = self.0.split_at(1).1;
+            }
+            assert!(value > 0);
+            value
+        }
+    }
+    let mut r = Reader(RAID_CONSTANTS_JSON);
+    r.token("{");
+    let facts = RaidConstants {
+        inferno_first: r.key("\"inferno_first\""),
+        inferno_second: r.key("\"inferno_second\""),
+        inferno_third: r.key("\"inferno_third\""),
+        brachiodemon: r.key("\"brachiodemon\""),
+        infernal_demon: r.key("\"infernal_demon\""),
+        infernal_phantom: r.key("\"infernal_phantom\""),
+        pale_count: r.key("\"pale_count\""),
+        pale_count_open_ms: r.delay("\"pale_count_open_ms\""),
+        pale_count_exit_ms: {
+            r.token(",");
+            r.delay("\"pale_count_exit_ms\"")
+        },
+    };
+    r.token("}");
+    r.space();
+    assert!(r.0.is_empty());
+    assert!(facts.pale_count_open_ms < facts.pale_count_exit_ms);
+    facts
+};
+
+#[test]
+fn raid_constants_content_loads() -> Result<(), serde_json::Error> {
+    assert_eq!(
+        serde_json::from_str::<RaidConstants>(RAID_CONSTANTS_JSON)?,
+        RAID_CONSTANTS
+    );
+    Ok(())
+}
+
 /// Northern Darama Raids (Tibia Fandom archive): the lair opens four minutes
 /// after the first announcement and closes fifteen minutes after it.
-pub const PALE_COUNT_RAID: &str = "raid:darashia.thepalecount";
-pub const PALE_COUNT_OPEN_DELAY_MS: i64 = 4 * 60_000;
-pub const PALE_COUNT_EXIT_DELAY_MS: i64 = 15 * 60_000;
+pub const PALE_COUNT_RAID: &str = RAID_CONSTANTS.pale_count;
+pub const PALE_COUNT_OPEN_DELAY_MS: i64 = RAID_CONSTANTS.pale_count_open_ms;
+pub const PALE_COUNT_EXIT_DELAY_MS: i64 = RAID_CONSTANTS.pale_count_exit_ms;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]

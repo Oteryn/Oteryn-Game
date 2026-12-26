@@ -22,9 +22,9 @@ impl Raid {
     pub const ALL: [Self; 3] = [Self::First, Self::Second, Self::Third];
     pub const fn key(self) -> &'static str {
         match self {
-            Self::First => "raid:soul-war.claustrophobic-inferno-1",
-            Self::Second => "raid:soul-war.claustrophobic-inferno-2",
-            Self::Third => "raid:soul-war.claustrophobic-inferno-3",
+            Self::First => super::catalogue::RAID_CONSTANTS.inferno_first,
+            Self::Second => super::catalogue::RAID_CONSTANTS.inferno_second,
+            Self::Third => super::catalogue::RAID_CONSTANTS.inferno_third,
         }
     }
     pub fn from_key(key: &str) -> Option<Self> {
@@ -47,9 +47,9 @@ pub enum Species {
 impl Species {
     pub const fn native_key(self) -> &'static str {
         match self {
-            Self::Brachiodemon => "oteryn:creature.brachiodemon",
-            Self::InfernalDemon => "oteryn:creature.infernal_demon",
-            Self::InfernalPhantom => "oteryn:creature.infernal_phantom",
+            Self::Brachiodemon => super::catalogue::RAID_CONSTANTS.brachiodemon,
+            Self::InfernalDemon => super::catalogue::RAID_CONSTANTS.infernal_demon,
+            Self::InfernalPhantom => super::catalogue::RAID_CONSTANTS.infernal_phantom,
         }
     }
 }
