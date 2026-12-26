@@ -3,6 +3,7 @@ use super::*;
 use crate::content::{
     ProjectV2AuthoringProfileData, ReferenceItemField::Known, native_gameplay::NativeGameplayState,
 };
+use crate::domain::bestiary::BestiaryRace;
 use crate::domain::loot_data::LootTableEntry;
 use crate::durability::{item_loop_move::ItemLoopContent, item_mint::TypedDefinitionRef};
 use oteryn_protocol_oteryn::charm_progression::catalogue::{

@@ -3,6 +3,7 @@
 pub mod activity_runtime;
 pub mod actor_spell;
 pub mod analytics_spool;
+pub mod atelier;
 pub mod attack;
 pub mod battle_instinct_status;
 pub mod bulletin;
@@ -52,6 +53,7 @@ pub mod timed_item_content;
 pub mod use_admission;
 pub mod use_receipt_recovery;
 pub mod weapon_proficiency;
+pub mod weapon_proficiency_receipt;
 pub mod weapon_proficiency_select;
 pub mod world_required_capabilities;
 pub mod world_spatial;

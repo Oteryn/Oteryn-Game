@@ -9,21 +9,16 @@ mod charm_details;
 mod catalogue;
 #[path = "charm_progression/metadata.rs"]
 mod metadata;
-use std::sync::LazyLock;
 
 use super::charm::native::{CharmConnectionContent, NativeCharmProgressionPort, receipt_outcome};
 use super::task_board::host::GuildReply;
 use super::task_board::host::{
     AdmissionRetryBudget, AdmittedSession, ComposedFreshAdmission, OfferedCapability,
 };
-use crate::content::ProjectEvidenceLimits;
-use crate::domain::bestiary::BestiaryRace;
 use crate::durability::DurabilityError;
 use crate::durability::charm_state::{
-    BestiaryCharmEntry, BestiaryCharmFacts, CharacterCharmState, CharmCommandOccurrence,
-    CharmRemoveFee, CharmStateError,
+    CharacterCharmState, CharmCommandOccurrence, CharmRemoveFee, CharmStateError,
 };
-use crate::durability::item_fee_burn::FeeChangeFacts;
 use crate::foundation::{CommandId, CommandRef};
 use oteryn_protocol_oteryn::charm::{
     CharmAssignDisposition, CharmAssignIntent, CharmUnlockStageIntent,
@@ -45,71 +40,6 @@ pub(super) async fn observe_guard<T>(
     } else {
         guard.await
     }
-}
-
-/// The canonical Bestiary races and the charm facts over them; `None` when the source does not
-/// decode, and the capability is then not offered.
-struct Bestiary {
-    races: Vec<BestiaryRace>,
-    facts: BestiaryCharmFacts,
-    bosses: Vec<crate::domain::bosstiary::BosstiaryBoss>,
-}
-
-/// W18: the finished Bestiary entry required to select a Tenacity display.
-pub(super) fn bestiary_race_completion_threshold(key: &str) -> Option<u32> {
-    bestiary()?.races.iter().find(|race| race.key() == key).map(BestiaryRace::final_kill_threshold)
-}
-
-fn bestiary() -> Option<&'static Bestiary> {
-    static BESTIARY: LazyLock<Option<Bestiary>> = LazyLock::new(|| {
-        // The creature reward table's evidence limits for the same source.
-        let rows = crate::content::canonical_bestiary_rows(ProjectEvidenceLimits {
-            max_documents: 6,
-            max_document_bytes: 2_500_000,
-            max_total_bytes: 8_000_000,
-            max_json_depth: 10,
-            max_decoded_fields: 65_000,
-            max_string_bytes: 1_000_000,
-            max_locator_bytes: 128,
-            max_locator_segments: 5,
-            max_reference_records: 4096,
-            max_import_records: 1,
-            max_reimport_states: 1,
-        })
-        .ok()?;
-        let facts =
-            BestiaryCharmFacts::new(rows.iter().map(|(race, charm_points)| BestiaryCharmEntry {
-                race: race.clone(),
-                charm_points: *charm_points,
-            }))
-            .ok()?;
-        let bosses = crate::content::canonical_title_catalogue(ProjectEvidenceLimits {
-            max_documents: 6,
-            max_document_bytes: 2_500_000,
-            max_total_bytes: 8_000_000,
-            max_json_depth: 10,
-            max_decoded_fields: 65_000,
-            max_string_bytes: 1_000_000,
-            max_locator_bytes: 128,
-            max_locator_segments: 5,
-            max_reference_records: 4096,
-            max_import_records: 1,
-            max_reimport_states: 1,
-        })
-        .ok()?
-        .bosstiary;
-        Some(Bestiary {
-            bosses,
-            races: rows.into_iter().map(|(race, _)| race).collect(),
-            facts,
-        })
-    });
-    BESTIARY.as_ref()
-}
-
-/// The canonical Bestiary races in wire index order (index = position + 1).
-pub(super) fn canonical_races() -> Option<&'static [BestiaryRace]> {
-    bestiary().map(|b| b.races.as_slice())
 }
 
 #[cfg(test)]
@@ -138,35 +68,6 @@ pub(super) fn offered_for_sources(
         }
     }
     offers
-}
-
-/// The remove's coin facts: the current coin definitions and the main backpack's.
-pub(super) fn fee_change(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
-    runtime: &crate::foundation::ChannelRuntimeV1,
-    backpack: Option<&crate::durability::item_transfer::CharacterBackpack>,
-    item_instance_ids: [[u8; 16]; 2],
-) -> Option<FeeChangeFacts> {
-    let (gold, platinum, crystal) =
-        super::task_board::host::bank_coin_definitions(admission, runtime)?;
-    let index = super::task_board::host::pinned_index(runtime, admission.active_generation)?;
-    let fallback = crate::durability::item_mint::TypedDefinitionRef {
-        family: "Item".into(),
-        production_key: "oteryn:item.tibia.i2854".into(),
-        revision_ref: index.revision("oteryn:item.tibia.i2854")?.into(),
-    };
-    let native = admission
-        .active_generation
-        .and_then(crate::content::ActiveGeneration::native_gameplay)?;
-    let definition = backpack.map_or(&fallback, |b| &b.backpack.definition);
-    let backpack = super::task_board::host::generation_item_facts(native, definition).ok()?;
-    Some(FeeChangeFacts {
-        item_instance_ids,
-        gold,
-        platinum,
-        crystal,
-        backpack,
-    })
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -670,12 +571,11 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
-use oteryn_gameplay_dispatch_core::gameplay_transport::charm_progression::GUARD_STAGE;
+use oteryn_gameplay_dispatch_core::gameplay_transport::charm_progression::{Bestiary, GUARD_STAGE, bestiary};
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::charm_progression::{
+    bestiary_race_completion_threshold, canonical_bosses, canonical_races, fee_change,
+};
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "charm_progression_tests.rs"]
 mod tests;
-
-pub(super) fn canonical_bosses() -> Option<&'static [crate::domain::bosstiary::BosstiaryBoss]> {
-    bestiary().map(|b| b.bosses.as_slice())
-}
