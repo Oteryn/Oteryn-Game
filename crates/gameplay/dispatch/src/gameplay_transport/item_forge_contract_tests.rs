@@ -76,7 +76,7 @@ fn forge_guard_keeps_ambiguous_input_pending() -> Result<(), &'static str> {
     assert!(guard.contains("DurabilityError::RootPassDeadlineExceeded"));
     assert!(!guard.contains("DurabilityError::InvalidStoredState"));
 
-    let dispatch = include_str!("mod.rs");
+    let dispatch = include_str!("../../../dispatch-core/src/gameplay_transport/mod.rs");
     let (_, retry) = dispatch
         .split_once("async fn retry_input_guard")
         .ok_or("input guard retry")?;

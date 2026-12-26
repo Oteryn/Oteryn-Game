@@ -99,15 +99,13 @@ pub async fn maintain_authority_ready<
     }
 }
 
+use oteryn_gameplay_dispatch_core::gameplay_transport::HOST_NOW;
+
 thread_local! {
     /// Admit with the stored vocation, level and skills instead of the fixture defaults.
     static ADMIT_DURABLE_CAST_FACTS: Cell<bool> = const { Cell::new(false) };
-    static HOST_NOW: Cell<Option<i64>> = const { Cell::new(None) };
     static SAVES: Cell<usize> = const { Cell::new(0) };
     static NOT_EXPIRED: Cell<usize> = const { Cell::new(0) };
-}
-pub fn host_now() -> Option<i64> {
-    HOST_NOW.get()
 }
 pub fn record_save_attempt() {
     SAVES.set(SAVES.get() + 1);

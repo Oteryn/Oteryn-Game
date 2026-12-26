@@ -29,7 +29,12 @@ use oteryn_protocol_oteryn::item_view::ItemHandle;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use sha2::{Digest, Sha256};
 use std::num::NonZeroU32;
+#[cfg(test)]
 use tokio::time::{Duration, Instant};
+
+pub use oteryn_gameplay_dispatch_core::gameplay_transport::item_look::{
+    ITEM_LOOK_COMMANDS_PER_SECOND, LookWindow,
+};
 
 // The examine text is mounted here, not in `interaction/mod.rs`: the test targets that recompile
 // `interaction/mod.rs` carry no `crate::content` (the `item_view::corpse_open` pattern).
@@ -204,9 +209,6 @@ fn is_readable_document(
 #[path = "item_look_tests.rs"]
 mod tests;
 
-/// CP D1143 / ITEMLOOK1-RL-01, per GameSession, including resume and transfer.
-pub const ITEM_LOOK_COMMANDS_PER_SECOND: usize = 10;
-
 /// Crystal spellbook.lua:54.
 const SPELLBOOK_ITEM_IDS: [u16; 19] = [
     3059, 6120, 8072, 8073, 8074, 8075, 8076, 8090, 11691, 14769, 16107, 20088, 21400, 22755,
@@ -218,24 +220,6 @@ pub(super) fn is_spellbook(production_key: &str) -> bool {
         .strip_prefix("oteryn:item.tibia.i")
         .and_then(|id| id.parse::<u16>().ok())
         .is_some_and(|id| SPELLBOOK_ITEM_IDS.contains(&id))
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LookWindow([Option<Instant>; ITEM_LOOK_COMMANDS_PER_SECOND]);
-
-impl LookWindow {
-    pub const EMPTY: Self = Self([None; ITEM_LOOK_COMMANDS_PER_SECOND]);
-
-    pub fn admit(&mut self, now: Instant) -> bool {
-        let free = self.0.iter_mut().find(|slot| {
-            !matches!(slot, Some(at) if now.saturating_duration_since(*at) < Duration::from_secs(1))
-        });
-        let Some(slot) = free else {
-            return false;
-        };
-        *slot = Some(now);
-        true
-    }
 }
 
 /// Both positions use legacy z for runtime actors/corpses, or both use native -z for map

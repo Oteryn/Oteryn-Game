@@ -5263,11 +5263,33 @@ dependencies = [
 name = "oteryn-gameplay-dispatch-core"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "oteryn-error-codes",
+ "oteryn-gameplay-admission-evidence",
+ "oteryn-gameplay-combat",
+ "oteryn-gameplay-content",
+ "oteryn-gameplay-domain",
  "oteryn-gameplay-durability",
+ "oteryn-gameplay-encounters",
+ "oteryn-gameplay-entities",
  "oteryn-gameplay-items",
+ "oteryn-gameplay-monster-ai",
+ "oteryn-gameplay-native-admission-source",
+ "oteryn-gameplay-node-files",
+ "oteryn-gameplay-npc",
+ "oteryn-gameplay-progression",
+ "oteryn-gameplay-quests",
+ "oteryn-gameplay-social",
+ "oteryn-gameplay-spell",
  "oteryn-gameplay-world",
  "oteryn-protocol-oteryn",
+ "oteryn-task-supervisor",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sqlx",
  "tokio",
+ "tokio-rustls",
 ]
 
 [[package]]

@@ -11,6 +11,8 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::task::Poll;
 use tokio::sync::{Notify, futures::OwnedNotified};
 
+pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::spell_cooldowns::PausedTransportViews;
+
 type Key = (wire::ActorCooldownKind, u32);
 
 #[cfg(test)]
@@ -125,9 +127,6 @@ impl JoinSnapshotFence {
         }
     }
 }
-
-#[derive(Debug)]
-pub(super) struct PausedTransportViews(u64);
 
 #[derive(Debug, Default)]
 pub(super) struct CommittedCooldowns {
