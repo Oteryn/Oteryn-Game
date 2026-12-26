@@ -51,6 +51,97 @@ class UnnaturalSelectionProfiles(unittest.TestCase):
                                  {'state': 'KNOWN', 'value': 2180})
 
 
+class DreamCourtsProfiles(unittest.TestCase):
+    def test_dream_courts_buckets_keep_cyclopedia_weights_and_expiry(self):
+        import authored_static_item_constructors as constructors
+        import lion_trial_item_profiles as lion
+        from import_cyclopedia_global import capture_weights, load_capture
+        from item_detail_source_facts import _milliseconds
+
+        capture = load_capture(ROOT)
+        weights = capture_weights(capture)
+        numbers = (29307, 29308, 29309)
+        keys, authored, _ = profiles._requested_inputs(
+            ROOT, native_profile_admission=True
+        )
+        buckets = {f"oteryn:item.tibia.i{n}" for n in numbers}
+        self.assertLessEqual(buckets, keys & authored)
+
+        # Exercise the callback importer with its required Lion trial inputs
+        # and the buckets, independently of earlier provider generators.
+        selected = buckets | {f"oteryn:item.tibia.i{n}" for n in lion.SOURCE_RECORDS}
+        generated = {
+            PROFILE: b'{"schema":"OTERYN_NATIVE_ITEM_PROFILES/v1","records":[]}',
+            MANIFEST: b'{"item_profiles":{}}',
+            constructors.ADMISSIONS: (ROOT / constructors.ADMISSIONS).read_bytes(),
+        }
+
+        def admit():
+            with patch.object(
+                profiles, "_requested_inputs", return_value=(selected, buckets, [])
+            ):
+                profiles.admit(
+                    ROOT,
+                    generated,
+                    PROFILE,
+                    MANIFEST,
+                    lambda r: r["production_definition"]["production_key"],
+                    lambda v: json.dumps(v, sort_keys=True).encode(),
+                )
+
+        admit()
+        first = generated[PROFILE]
+        admit()
+        self.assertEqual(generated[PROFILE], first)
+        document = json.loads(generated[PROFILE])
+        rows = document["records"]
+        for number in numbers:
+            with self.subTest(number=number):
+                key = f"oteryn:item.tibia.i{number}"
+                (row,) = [
+                    r
+                    for r in rows
+                    if r["production_definition"]["production_key"] == key
+                ]
+                self.assertEqual(row["production_binding"]["external_id"], str(number))
+                self.assertEqual(row["production_binding"]["disposition"], "EXACT")
+                self.assertEqual(
+                    row["admission"],
+                    {
+                        "materializable": True,
+                        "stack_class": "NonStackable",
+                        "legal_destinations": ["CharacterInventory", "Ground"],
+                    },
+                )
+                semantics = row["semantics"]
+                self.assertEqual(
+                    semantics["physical"]["value"]["weight"],
+                    writing.known(weights[number]),
+                )
+                expiry = capture[number]["basic"]["Total Expire Time"]
+                self.assertEqual(
+                    semantics["temporal"],
+                    writing.known(
+                        {
+                            "consumption_mode": writing.known(
+                                "DURABLE_ABSOLUTE_DEADLINE"
+                            ),
+                            "duration": writing.known(_milliseconds(expiry)),
+                            "stop_duration": writing.known(False),
+                            "decay_target": {"state": "NOT_APPLICABLE"},
+                        }
+                    ),
+                )
+
+        bucket = next(
+            row for row in rows if row["production_binding"]["external_id"] == "29307"
+        )
+        bucket["semantics"]["temporal"]["value"]["duration"] = writing.known(1)
+        generated[PROFILE] = json.dumps(document).encode()
+        with self.assertRaisesRegex(ValueError, "DREAM_COURTS_BUCKET_EXPIRY_DRIFT"):
+            admit()
+
+
 class QuestCallbackProfiles(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
