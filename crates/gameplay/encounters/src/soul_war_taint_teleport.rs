@@ -2,6 +2,7 @@
 
 use crate::bosses::rotten_blood::RoomPosition;
 use oteryn_gameplay_quests::quest::soul_war::SoulWarState;
+use serde::Deserialize;
 use std::collections::BTreeMap;
 
 pub const TELEPORT_CHANCE_PERCENT: u32 = 10;
@@ -34,8 +35,8 @@ impl Bounds {
 }
 struct Zones {
     lines: [(String, String); 7],
-    hunting: [Bounds; 17],
-    safe: [Bounds; 5],
+    hunting: [Vec<Bounds>; 16],
+    safe: [Vec<Bounds>; 16],
 }
 
 // Reuse the authored encounter. Its last six boxes are boss rooms, excluded here.
@@ -58,11 +59,20 @@ static ZONES: std::sync::LazyLock<Zones> = std::sync::LazyLock::new(|| {
         .iter()
         .find(|a| a["key"] == "soul_war_taint_zones")
         .expect("taint zones")["location"];
-    let mut boxes = location["boxes"].as_array().expect("zone boxes").iter();
-    let hunting = std::array::from_fn(|_| {
-        Bounds::deserialize(boxes.next().expect("hunting floor")).expect("hunting bounds")
-    });
-    assert_eq!(boxes.len(), 6);
+    fn by_floor<const N: usize>(boxes: [Bounds; N]) -> [Vec<Bounds>; 16] {
+        let mut floors = std::array::from_fn(|_| Vec::new());
+        for bounds in boxes {
+            let floor = usize::try_from(bounds.floor).expect("nonnegative zone floor");
+            floors[floor].push(bounds);
+        }
+        floors
+    }
+    let boxes = location["boxes"].as_array().expect("zone boxes");
+    let (hunting, rooms) = boxes.split_at(17);
+    assert_eq!(rooms.len(), 6);
+    let hunting = by_floor::<17>(std::array::from_fn(|i| {
+        Bounds::deserialize(&hunting[i]).expect("hunting bounds")
+    }));
     let mut lines: Vec<_> = details["rules"]
         .as_array()
         .expect("rules")
@@ -86,10 +96,11 @@ static ZONES: std::sync::LazyLock<Zones> = std::sync::LazyLock::new(|| {
     Zones {
         lines: lines.try_into().expect("seven teleport lines"),
         hunting,
-        safe: serde::Deserialize::deserialize(&location["minus"]).expect("safe bounds"),
+        safe: by_floor::<5>(
+            serde::Deserialize::deserialize(&location["minus"]).expect("safe bounds"),
+        ),
     }
 });
-use serde::Deserialize;
 
 #[must_use]
 pub fn teleport_line(creature_key: &str) -> Option<&'static str> {
@@ -107,8 +118,14 @@ pub fn has_teleport_taint(state: SoulWarState, now_seconds: i64) -> bool {
 
 #[must_use]
 pub fn in_soul_war_hunting_zone(position: RoomPosition) -> bool {
-    ZONES.hunting.iter().any(|b| b.contains(position))
-        && !ZONES.safe.iter().any(|b| b.contains(position))
+    let Ok(floor) = usize::try_from(position.floor) else {
+        return false;
+    };
+    ZONES
+        .hunting
+        .get(floor)
+        .is_some_and(|boxes| boxes.iter().any(|b| b.contains(position)))
+        && !ZONES.safe[floor].iter().any(|b| b.contains(position))
 }
 
 #[test]
@@ -118,6 +135,7 @@ fn taint_box_bounds_are_ordered() {
             .hunting
             .iter()
             .chain(&ZONES.safe)
+            .flatten()
             .all(|b| b.x[0] <= b.x[1] && b.y[0] <= b.y[1])
     );
 }
