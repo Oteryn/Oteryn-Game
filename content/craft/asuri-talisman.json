@@ -1,0 +1,6 @@
+{
+  "recipes": [
+    ["oteryn:item.tibia.i38649", "oteryn:within-the-tides.join-silver-and-golden-hands", 38650, 38843],
+    ["oteryn:item.tibia.i38651", "oteryn:within-the-tides.complete-asuri-talisman", 38843, 38844]
+  ]
+}

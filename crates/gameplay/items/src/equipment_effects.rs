@@ -16,6 +16,29 @@ pub struct EquipmentEffectInput<'a> {
     pub profile: ItemAbilityProfile,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Vessels<'a> {
+    items: [&'a str; 3],
+    revision: &'a str,
+}
+
+// Invalid embedded content is a build defect. Never use a partial catalogue.
+#[allow(clippy::expect_used)]
+static VESSELS: std::sync::LazyLock<Vessels<'static>> = std::sync::LazyLock::new(|| {
+    let data: Vessels = serde_json::from_str(include_str!(
+        "../../../../content/items/protection-vessels.json"
+    ))
+    .expect("invalid protection-vessels content");
+    assert!(!data.revision.is_empty() && data.items.iter().all(|key| !key.is_empty()));
+    data
+});
+
+#[test]
+fn loads_vessels() {
+    std::sync::LazyLock::force(&VESSELS);
+}
+
 impl EquipmentEffectInput<'_> {
     /// Speed in the designated slot contributes while worn, including timed equipment;
     /// ammo contributes no speed. Timed lifetime is enforced by the durable timed-item owner.
@@ -28,15 +51,8 @@ impl EquipmentEffectInput<'_> {
         // Ammo. Player::blockHit at player.cpp:3896–3926 includes their resistance.
         self.in_own_slot
             && self.slot == EquipmentSlot::Ammo
-            && matches!(
-                self.definition_key,
-                (
-                    "oteryn:item.tibia.i25975"
-                        | "oteryn:item.tibia.i25976"
-                        | "oteryn:item.tibia.i25977",
-                    "definition-r1"
-                )
-            )
+            && self.definition_key.1 == VESSELS.revision
+            && VESSELS.items.contains(&self.definition_key.0)
     }
 }
 

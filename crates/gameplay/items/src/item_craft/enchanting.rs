@@ -13,6 +13,32 @@ pub struct EnchantingRule {
     pub charges: Option<u16>,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Enchantments {
+    outputs: [(u16, u16, u16); 5],
+}
+
+// Invalid embedded content is a build defect. Never use a partial catalogue.
+#[allow(clippy::expect_used)]
+static ENCHANTMENTS: std::sync::LazyLock<Enchantments> = std::sync::LazyLock::new(|| {
+    let data: Enchantments = serde_json::from_str(include_str!(
+        "../../../../../content/craft/enchantments.json"
+    ))
+    .expect("invalid enchantments content");
+    assert!(
+        data.outputs
+            .iter()
+            .all(|&(gem, target, output)| ENCHANTED.contains(&gem) && target != 0 && output != 0)
+    );
+    data
+});
+
+#[test]
+fn loads_enchantments() {
+    std::sync::LazyLock::force(&ENCHANTMENTS);
+}
+
 pub fn is_gem(key: &str) -> bool {
     source_id(key).is_some_and(|id| GEMS.contains(&id) || ENCHANTED.contains(&id))
 }
@@ -30,14 +56,10 @@ pub fn rule(
     if !(1..=100).contains(&source_count) || target_count != 1 {
         return None;
     }
-    let output = match (source, target) {
-        (676, 8077) => 8078,
-        (675, 8077) => 8079,
-        (677, 8077) => 8081,
-        (678, 8077) => 8080,
-        (676, 9020) => 9019,
-        _ => return None,
-    };
+    let &(_, _, output) = ENCHANTMENTS
+        .outputs
+        .iter()
+        .find(|&&(gem, item, _)| (gem, item) == (source, target))?;
     Some(EnchantingRule {
         output,
         count: 1,

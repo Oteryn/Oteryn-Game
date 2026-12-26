@@ -4,6 +4,29 @@
 pub const PARCHMENT_SEAL_PLACEMENT: u64 = (33063 << 32) | (31624 << 16) | (15 << 8) | 2;
 pub const PARCHMENT_SEAL_ITEM: &str = "oteryn:item.tibia.i2819";
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PushableItems<'a> {
+    #[serde(borrow)]
+    counts: [(&'a str, u32); 2],
+}
+
+// Invalid embedded content is a build defect. Never use a partial catalogue.
+#[allow(clippy::expect_used)]
+static PUSHABLE_ITEMS: std::sync::LazyLock<PushableItems<'static>> =
+    std::sync::LazyLock::new(|| {
+        let data: PushableItems =
+            serde_json::from_str(include_str!("../../../../content/items/ground-push.json"))
+                .expect("invalid ground-push content");
+        assert!(data.counts[0].0 != data.counts[1].0);
+        data
+    });
+
+#[test]
+fn loads_pushable_items() {
+    std::sync::LazyLock::force(&PUSHABLE_ITEMS);
+}
+
 /// Why an entry stays in place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ineligible {
@@ -74,11 +97,11 @@ pub fn eligibility(facts: PickupFacts) -> Result<(), Ineligible> {
 /// Empty Ground-only props use the ordinary source-binding refusals.
 /// The amphora encodes an empty fluid subtype as zero. The barrel is one unit.
 pub fn flat_ground_push_quantity(key: &str, facts: PickupFacts) -> Result<u32, Ineligible> {
-    let source_count = match key {
-        "oteryn:item.tibia.i2904" => 0,
-        "oteryn:item.tibia.i2523" => 1,
-        _ => return Err(Ineligible::NotPickupable),
-    };
+    let source_count = PUSHABLE_ITEMS
+        .counts
+        .iter()
+        .find_map(|&(item, n)| (item == key).then_some(n))
+        .ok_or(Ineligible::NotPickupable)?;
     if facts.quantity != source_count {
         return Err(Ineligible::Quantity);
     }
