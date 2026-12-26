@@ -60,9 +60,11 @@ def source_qualified_item_references(reference, root):
 
     arbaziloth_fire(records, root)
 
+    from forgotten_knowledge_reference import extend_records as forgotten_knowledge
     from galthen_door_reference import extend_records as extend_galthen_door_references
 
     extend_galthen_door_references(records)
+    forgotten_knowledge(records)
     from writable_item_profiles import old_paper_definition
 
     records.append(old_paper_definition(root))
