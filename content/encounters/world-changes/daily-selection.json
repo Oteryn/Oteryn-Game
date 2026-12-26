@@ -1,0 +1,38 @@
+{
+  "thawing_percent": 10,
+  "their_masters_voice_percent": 20,
+  "oriental_trader_percent": 33,
+  "grimvale_day": 13,
+  "ice_flower": 13842,
+  "stampede_permille": 125,
+  "fire_earth_permille": 199,
+  "river_permille": 269,
+  "down_the_drain_permille": 307,
+  "nomads_permille": 799,
+  "ankrahmun": [
+    33102,
+    32884,
+    6
+  ],
+  "ankrahmun_layer": "oriental_trader/ankrahmun",
+  "carlin": [
+    32400,
+    31815,
+    6
+  ],
+  "carlin_layer": "oriental_trader/carlin",
+  "libertybay": [
+    32314,
+    32895,
+    6
+  ],
+  "libertybay_layer": "oriental_trader/libertybay",
+  "flower_start": [
+    6,
+    1
+  ],
+  "flower_end": [
+    7,
+    1
+  ]
+}

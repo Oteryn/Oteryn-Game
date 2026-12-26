@@ -12,6 +12,29 @@
 //!
 //! SP02 projects fungus and trader tiles before map boot and adds Grimvale activation sources.
 
+type Key = &'static str;
+crate::content_constants! {
+    "../../../../content/encounters/world-changes/daily-selection.json",
+    thawing_percent: u8,
+    their_masters_voice_percent: u8,
+    oriental_trader_percent: u8,
+    grimvale_day: u8,
+    ice_flower: u16,
+    stampede_permille: u16,
+    fire_earth_permille: u16,
+    river_permille: u16,
+    down_the_drain_permille: u16,
+    nomads_permille: u16,
+    ankrahmun: (u16,u16,i8),
+    ankrahmun_layer: Key,
+    carlin: (u16,u16,i8),
+    carlin_layer: Key,
+    libertybay: (u16,u16,i8),
+    libertybay_layer: Key,
+    flower_start: (u8,u8),
+    flower_end: (u8,u8),
+}
+
 use crate::variants::NomadCamp;
 
 /// The donor `math.random(100) <= percent`, from one uniform 64-bit draw.
@@ -25,22 +48,22 @@ fn choice(draw: u64, count: u64) -> u64 {
 }
 
 /// `thawing.lua:2`: 10%.
-const THAWING_PERCENT: u8 = 10;
+const THAWING_PERCENT: u8 = FACTS.thawing_percent;
 /// `their_masters_voice.lua:4`: 20%.
-const THEIR_MASTERS_VOICE_PERCENT: u8 = 20;
+const THEIR_MASTERS_VOICE_PERCENT: u8 = FACTS.their_masters_voice_percent;
 /// `oriental_trader.lua:3`: 33%.
-const ORIENTAL_TRADER_PERCENT: u8 = 33;
+const ORIENTAL_TRADER_PERCENT: u8 = FACTS.oriental_trader_percent;
 /// `grimvale_respawn_event.lua:3`: the 13th of each month.
-const GRIMVALE_DAY: u8 = 13;
+const GRIMVALE_DAY: u8 = FACTS.grimvale_day;
 /// `raids/world_changes/flower_month.lua:63`: June.
 const FLOWER_MONTH: crate::owner::SeasonalWindow = crate::owner::SeasonalWindow {
-    start: (6, 1),
-    end: (7, 1),
+    start: FACTS.flower_start,
+    end: FACTS.flower_end,
 };
 /// `raids/world_changes/flower_month.lua:3,64`.
 const ROSEMARIE: (&str, (u16, u16, i8)) = ("oteryn:npc.rosemarie", (32_534, 32_827, 7));
 /// `thawing.lua:1`: the ice flower Item placed by Thawing.
-pub const ICE_FLOWER: u16 = 13_842;
+pub const ICE_FLOWER: u16 = FACTS.ice_flower;
 /// `thawing.lua:4-19`, in donor order, then the fifteenth flower the donor omits:
 /// TibiaWiki Thawing Mini World Change (rev 890265) lists 15 Ice Flowers, the last
 /// "south of the immovable Mammoth" (Mapper 125.152|121.55). `(x, y, z)`.
@@ -73,18 +96,18 @@ pub enum OrientalTraderTown {
 impl OrientalTraderTown {
     pub fn layer(self) -> &'static str {
         match self {
-            Self::Ankrahmun => "oriental_trader/ankrahmun",
-            Self::Carlin => "oriental_trader/carlin",
-            Self::LibertyBay => "oriental_trader/libertybay",
+            Self::Ankrahmun => FACTS.ankrahmun_layer,
+            Self::Carlin => FACTS.carlin_layer,
+            Self::LibertyBay => FACTS.libertybay_layer,
         }
     }
 
     /// `oriental_trader.lua:13,17,21`: Yasir's deck position, in source coordinates.
     pub fn yasir_position(self) -> (u16, u16, i8) {
         match self {
-            Self::Ankrahmun => (33102, 32884, 6),
-            Self::Carlin => (32400, 31815, 6),
-            Self::LibertyBay => (32314, 32895, 6),
+            Self::Ankrahmun => FACTS.ankrahmun,
+            Self::Carlin => FACTS.carlin,
+            Self::LibertyBay => FACTS.libertybay,
         }
     }
 }
@@ -277,13 +300,13 @@ impl DailyWorldChanges {
                 thawing_percent: THAWING_PERCENT,
                 voice_percent: THEIR_MASTERS_VOICE_PERCENT,
                 trader_percent: ORIENTAL_TRADER_PERCENT,
-                stampede_permille: 125,
+                stampede_permille: FACTS.stampede_permille,
                 noodles_permille: crate::escort::NOODLES_PERMILLE,
-                fire_earth_permille: 199,
+                fire_earth_permille: FACTS.fire_earth_permille,
                 fury_gate_permille: crate::content::fury_gate_activation_permille().unwrap_or(0),
-                river_permille: 269,
-                down_the_drain_permille: 307,
-                nomads_permille: 799,
+                river_permille: FACTS.river_permille,
+                down_the_drain_permille: FACTS.down_the_drain_permille,
+                nomads_permille: FACTS.nomads_permille,
             },
             draw,
         )

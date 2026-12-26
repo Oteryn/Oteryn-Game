@@ -1,0 +1,86 @@
+{
+  "exit": [
+    32172,
+    31918,
+    8
+  ],
+  "resurrection_ms": 30000,
+  "magnor": "oteryn:creature.magnor_mournbringer",
+  "nargol": "oteryn:creature.nargol_the_impaler",
+  "rewar": "oteryn:creature.rewar_the_bloody",
+  "red": "oteryn:creature.the_red_knight",
+  "king": "oteryn:creature.king_zelos",
+  "shard": "oteryn:creature.shard_of_magnor",
+  "mass": "oteryn:creature.regenerating_mass",
+  "blood": "oteryn:creature.vampiric_blood",
+  "fetter": "oteryn:creature.fetter",
+  "soldier": "oteryn:creature.risen_soldier",
+  "nargol_post": [
+    33423,
+    31529,
+    13
+  ],
+  "red_post": [
+    33423,
+    31562,
+    13
+  ],
+  "rewar_post": [
+    33463,
+    31562,
+    13
+  ],
+  "king_post": [
+    33443,
+    31545,
+    13
+  ],
+  "legacy_exit": [
+    33442,
+    31548,
+    13
+  ],
+  "gate": [
+    33443,
+    31532,
+    13
+  ],
+  "arrival": [
+    33443,
+    31540,
+    13
+  ],
+  "attempt_us": 1440000000,
+  "ritual_ms": 360000,
+  "blood_ms": 10000,
+  "soldier_ms": 15000,
+  "fetters_ms": 20000,
+  "release_ms": 60000,
+  "damage": 22500,
+  "shielded_rewar": "oteryn:creature.rewar_the_bloody_inv",
+  "fetter_spots": [
+    [
+      33461,
+      31562,
+      13
+    ],
+    [
+      33465,
+      31562,
+      13
+    ],
+    [
+      33463,
+      31560,
+      13
+    ],
+    [
+      33463,
+      31564,
+      13
+    ]
+  ],
+  "rewar_post_radius": 8,
+  "king_post_radius": 9,
+  "death_at_radius": 1
+}

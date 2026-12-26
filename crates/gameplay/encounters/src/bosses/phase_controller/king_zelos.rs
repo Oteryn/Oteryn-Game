@@ -1,24 +1,63 @@
 //! Crystal 201189f8: actions_king_zelos_lever.lua and grave_danger_king_zelos.lua.
+type Key = &'static str;
+oteryn_gameplay_world::map::content_constants! {
+    "../../../../../../content/encounters/bosses/king-zelos.json",
+    exit: (i32,i32,i16),
+    resurrection_ms: u64,
+    magnor: Key,
+    nargol: Key,
+    rewar: Key,
+    red: Key,
+    king: Key,
+    shard: Key,
+    mass: Key,
+    blood: Key,
+    fetter: Key,
+    soldier: Key,
+    nargol_post: (i32,i32,i16),
+    red_post: (i32,i32,i16),
+    rewar_post: (i32,i32,i16),
+    king_post: (i32,i32,i16),
+    legacy_exit: (i32,i32,i16),
+    gate: (i32,i32,i16),
+    arrival: (i32,i32,i16),
+    attempt_us: u64,
+    ritual_ms: u64,
+    blood_ms: u64,
+    soldier_ms: u64,
+    fetters_ms: u64,
+    release_ms: u64,
+    damage: i64,
+    shielded_rewar: Key,
+    fetter_spots: [(i32,i32,i16); 4],
+    rewar_post_radius: u32,
+    king_post_radius: u32,
+    death_at_radius: u32,
+}
+
 use super::{NativePhaseOwner, Plan, Role, gates};
 use oteryn_gameplay_entities::{
     CarrierError, ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition,
     OwnerDamageCommand,
 };
 
-pub const ATTEMPT_US: u64 = 24 * 60 * 1_000_000;
-pub const EXIT: MovementLocalPosition = at(32172, 31918, 8);
-const RITUAL_MS: u64 = 6 * 60 * 1_000;
-const RESURRECTION_MS: u64 = 30_000;
-const MAGNOR: &str = "oteryn:creature.magnor_mournbringer";
-const NARGOL: &str = "oteryn:creature.nargol_the_impaler";
-const REWAR: &str = "oteryn:creature.rewar_the_bloody";
-const RED: &str = "oteryn:creature.the_red_knight";
-const KING: &str = "oteryn:creature.king_zelos";
-const SHARD: &str = "oteryn:creature.shard_of_magnor";
-const MASS: &str = "oteryn:creature.regenerating_mass";
-const BLOOD: &str = "oteryn:creature.vampiric_blood";
-const FETTER: &str = "oteryn:creature.fetter";
-const SOLDIER: &str = "oteryn:creature.risen_soldier";
+pub const ATTEMPT_US: u64 = FACTS.attempt_us;
+pub const EXIT: MovementLocalPosition = {
+    let (x, y, floor) = FACTS.exit;
+    MovementLocalPosition { x, y, floor }
+};
+const RITUAL_MS: u64 = FACTS.ritual_ms;
+const RESURRECTION_MS: u64 = FACTS.resurrection_ms;
+const MAGNOR: &str = FACTS.magnor;
+const NARGOL: &str = FACTS.nargol;
+const REWAR: &str = FACTS.rewar;
+const RED: &str = FACTS.red;
+const KING: &str = FACTS.king;
+const SHARD: &str = FACTS.shard;
+const MASS: &str = FACTS.mass;
+const BLOOD: &str = FACTS.blood;
+const FETTER: &str = FACTS.fetter;
+const SOLDIER: &str = FACTS.soldier;
 const MAGNOR_ROLE: usize = 0;
 const NARGOL_ROLE: usize = 1;
 const REWAR_ROLE: usize = 2;
@@ -30,13 +69,34 @@ const fn at(x: i32, y: i32, floor: i16) -> MovementLocalPosition {
     MovementLocalPosition { x, y, floor }
 }
 
-const NARGOL_POST: MovementLocalPosition = at(33423, 31529, 13);
-const RED_POST: MovementLocalPosition = at(33423, 31562, 13);
-const REWAR_POST: MovementLocalPosition = at(33463, 31562, 13);
-const KING_POST: MovementLocalPosition = at(33443, 31545, 13);
-pub const LEGACY_EXIT: MovementLocalPosition = at(33442, 31548, 13);
-pub const GATE: MovementLocalPosition = at(33443, 31532, 13);
-pub const ARRIVAL: MovementLocalPosition = at(33443, 31540, 13);
+const NARGOL_POST: MovementLocalPosition = {
+    let (x, y, floor) = FACTS.nargol_post;
+    MovementLocalPosition { x, y, floor }
+};
+const RED_POST: MovementLocalPosition = {
+    let (x, y, floor) = FACTS.red_post;
+    MovementLocalPosition { x, y, floor }
+};
+const REWAR_POST: MovementLocalPosition = {
+    let (x, y, floor) = FACTS.rewar_post;
+    MovementLocalPosition { x, y, floor }
+};
+const KING_POST: MovementLocalPosition = {
+    let (x, y, floor) = FACTS.king_post;
+    MovementLocalPosition { x, y, floor }
+};
+pub const LEGACY_EXIT: MovementLocalPosition = {
+    let (x, y, floor) = FACTS.legacy_exit;
+    MovementLocalPosition { x, y, floor }
+};
+pub const GATE: MovementLocalPosition = {
+    let (x, y, floor) = FACTS.gate;
+    MovementLocalPosition { x, y, floor }
+};
+pub const ARRIVAL: MovementLocalPosition = {
+    let (x, y, floor) = FACTS.arrival;
+    MovementLocalPosition { x, y, floor }
+};
 const ROLES: [Role; 5] = [
     Role {
         creature: MAGNOR,
@@ -155,8 +215,8 @@ impl KingZelosEncounter {
             soldiers,
             next_fetters_ms: now_ms,
             rewar_shielded: false,
-            next_blood_ms: now_ms.saturating_add(10_000),
-            next_soldier_ms: now_ms.saturating_add(15_000),
+            next_blood_ms: now_ms.saturating_add(FACTS.blood_ms),
+            next_soldier_ms: now_ms.saturating_add(FACTS.soldier_ms),
             shard_explosions: Vec::new(),
         })
     }
@@ -208,7 +268,7 @@ impl KingZelosEncounter {
         now_ms >= self.started_ms.saturating_add(ATTEMPT_US / 1000)
             || self
                 .finished_ms
-                .is_some_and(|at| now_ms >= at.saturating_add(60_000))
+                .is_some_and(|at| now_ms >= at.saturating_add(FACTS.release_ms))
     }
 
     pub fn projected_death(
@@ -385,7 +445,7 @@ impl KingZelosEncounter {
                 let Ok((_, death_at)) = runtime.borrow_combat_death().projected_death(blood) else {
                     continue;
                 };
-                if near(at, death_at, 1) {
+                if near(at, death_at, FACTS.death_at_radius) {
                     let occurrence = format!(
                         "grave-blood:{:x?}:{}",
                         blood.placement_identity(),
@@ -401,7 +461,7 @@ impl KingZelosEncounter {
                                 target: RED.as_bytes(),
                                 occurrence: occurrence.as_bytes(),
                                 binding: binding.as_bytes(),
-                                damage: 22_500,
+                                damage: FACTS.damage,
                             },
                         );
                     if runtime.contains_live_creature(red) {
@@ -420,7 +480,7 @@ impl KingZelosEncounter {
                 if let Some(spot) = spot {
                     self.blood.push(spawn(runtime, BLOOD, spot, map_admits)?);
                 }
-                self.next_blood_ms = now_ms.saturating_add(10_000);
+                self.next_blood_ms = now_ms.saturating_add(FACTS.blood_ms);
             }
         }
         if let Some(rewar) =
@@ -433,15 +493,10 @@ impl KingZelosEncounter {
                     runtime.player_control_facts(*a, *s).is_ok()
                         && runtime
                             .read_actor_position(*a)
-                            .is_ok_and(|p| near(p.position(), REWAR_POST, 8))
+                            .is_ok_and(|p| near(p.position(), REWAR_POST, FACTS.rewar_post_radius))
                 })
             {
-                let spots = [
-                    at(33461, 31562, 13),
-                    at(33465, 31562, 13),
-                    at(33463, 31560, 13),
-                    at(33463, 31564, 13),
-                ];
+                let spots = FACTS.fetter_spots.map(|(x, y, z)| at(x, y, z));
                 for spot in spots
                     .into_iter()
                     .filter(|p| map_admits(runtime, *p) && runtime.native_summon_cell_free(*p))
@@ -451,7 +506,7 @@ impl KingZelosEncounter {
                     self.fetters.push(spawn(runtime, FETTER, spot, map_admits)?);
                     self.update_rewar_shield(runtime, rewar, map_admits)?;
                 }
-                self.next_fetters_ms = now_ms.saturating_add(20_000);
+                self.next_fetters_ms = now_ms.saturating_add(FACTS.fetters_ms);
             }
         }
         self.soldiers.retain(|a| runtime.contains_live_creature(*a));
@@ -462,7 +517,7 @@ impl KingZelosEncounter {
                 .filter(|a| {
                     runtime
                         .read_actor_position(**a)
-                        .is_ok_and(|p| near(p.position(), KING_POST, 9))
+                        .is_ok_and(|p| near(p.position(), KING_POST, FACTS.king_post_radius))
                 })
                 .count()
                 < 3
@@ -472,7 +527,7 @@ impl KingZelosEncounter {
                 self.soldiers
                     .push(spawn(runtime, SOLDIER, spot, map_admits)?);
             }
-            self.next_soldier_ms = now_ms.saturating_add(15_000);
+            self.next_soldier_ms = now_ms.saturating_add(FACTS.soldier_ms);
         }
         Ok(())
     }
@@ -494,7 +549,7 @@ impl KingZelosEncounter {
             Self::move_rewar_to_center(runtime, rewar, map_admits)?;
             let snapshot = runtime.companion_snapshot(rewar)?;
             let form = if shielded {
-                "oteryn:creature.rewar_the_bloody_inv"
+                FACTS.shielded_rewar
             } else {
                 REWAR
             };

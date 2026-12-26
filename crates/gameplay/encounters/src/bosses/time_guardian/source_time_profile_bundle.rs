@@ -19,12 +19,7 @@ impl TimeProfileBundle {
         key: &str,
         draft: &ProjectV2Draft,
     ) -> Result<Self, AttackError> {
-        if !matches!(
-            key,
-            "oteryn:creature.the_time_guardian"
-                | "oteryn:creature.the_blazing_time_guardian"
-                | "oteryn:creature.the_freezing_time_guardian"
-        ) {
+        if !TIME_PHASES.keys.iter().any(|form| form == key) {
             return Err(AttackError::InvalidSource);
         }
         let creature = Ref {
