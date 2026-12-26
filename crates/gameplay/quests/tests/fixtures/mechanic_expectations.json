@@ -1,5 +1,6 @@
 {
   "schema": 1,
   "podzilla_rootkraken": "oteryn:quest-transition/native-kills/podzilla-rootkraken",
-  "spite_fire": "oteryn:quest-transition/soul-war/source-items/spite-fire"
+  "spite_fire": "oteryn:quest-transition/soul-war/source-items/spite-fire",
+  "hive_native_kollos_kill": "oteryn:quest-transition/hive-native-kollos-kill"
 }

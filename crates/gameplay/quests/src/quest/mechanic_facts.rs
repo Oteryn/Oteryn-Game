@@ -129,5 +129,6 @@ pub(super) mod expected {
         "../../tests/fixtures/mechanic_expectations.json",
         pub(crate) PODZILLA_ROOTKRAKEN: str = podzilla_rootkraken,
         pub(crate) SPITE_FIRE: str = spite_fire,
+        pub(crate) HIVE_NATIVE_KOLLOS_KILL: str = hive_native_kollos_kill,
     );
 }
