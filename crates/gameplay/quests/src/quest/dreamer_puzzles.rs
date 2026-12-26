@@ -1,8 +1,25 @@
 //! Crystal 201189f Dreamer's Challenge physical puzzle controls.
 use super::world_callbacks::{Callback, Position, Trigger};
 
-pub const WALL_EXIT: &str = "oteryn:quest-callback/dreamers-challenge/wall-exit";
-pub const BOARD_EXIT: &str = "oteryn:quest-callback/dreamers-challenge/board-exit";
+use crate::quest::native_facts::facts;
+facts! {
+    "../../../../../content/quests/native-facts/dreamer-exits.json",
+    pub WALL_EXIT: text,
+    pub BOARD_EXIT: text,
+    BOARD_FLOOR: i8,
+}
+
+#[test]
+fn loads_dreamer_exits() -> Result<(), serde_json::Error> {
+    let parsed: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../content/quests/native-facts/dreamer-exits.json"
+    ))?;
+    assert_eq!(
+        parsed,
+        serde_json::json!({"WALL_EXIT":WALL_EXIT,"BOARD_EXIT":BOARD_EXIT,"BOARD_FLOOR":BOARD_FLOOR})
+    );
+    Ok(())
+}
 
 pub const WALL_CONTROLS: [(u16, u16); 4] = [
     (32763, 32291),
@@ -29,7 +46,12 @@ pub(crate) fn token_requirements(callback: &Callback) -> bool {
         && callback.world_requirements.len() == TOKENS.len()
         && TOKENS.iter().all(|&(x, y, id)| {
             callback.world_requirements.iter().any(|requirement| {
-                requirement.position == (Position { x, y, floor: -14 })
+                requirement.position
+                    == (Position {
+                        x,
+                        y,
+                        floor: BOARD_FLOOR,
+                    })
                     && requirement.appearance == 0
                     && !requirement.hidden
                     && requirement.ground.is_none()

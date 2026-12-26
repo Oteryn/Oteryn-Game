@@ -4,7 +4,29 @@ use crate::quest::mechanic_tables::{self, Key, leaked};
 use crate::quest::world_callbacks::{Callback, Selector, Storage, Trigger};
 use serde::Deserialize;
 
-pub const PREFIX: &str = "oteryn:quest-callback/rotten-blood/prepare-";
+use crate::quest::native_facts::facts;
+facts! {
+    "../../../../../../content/quests/native-facts/rotten-pillars.json",
+    pub PREFIX: text,
+    pub PILLAR_INACTIVE: u16,
+    pub PILLAR_ACTIVE: u16,
+    ACTIVATION: text,
+    REQUIRED: i64,
+    SPENT: i64,
+}
+
+#[test]
+fn loads_rotten_pillars() -> Result<(), serde_json::Error> {
+    let parsed: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/native-facts/rotten-pillars.json"
+    ))?;
+    assert_eq!(
+        parsed,
+        serde_json::json!({"PREFIX":PREFIX,"PILLAR_INACTIVE":PILLAR_INACTIVE,"PILLAR_ACTIVE":PILLAR_ACTIVE,"ACTIVATION":ACTIVATION,"REQUIRED":REQUIRED,"SPENT":SPENT})
+    );
+    Ok(())
+}
+
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct FlameSource {
@@ -20,8 +42,6 @@ pub struct FlameSource {
     pub flame: [i32; 3],
     pub pillar: [i32; 3],
 }
-pub const PILLAR_INACTIVE: u16 = 43507;
-pub const PILLAR_ACTIVE: u16 = 43508;
 pub fn flames() -> &'static [FlameSource] {
     &mechanic_tables::get().rotten_flames
 }
@@ -60,10 +80,10 @@ pub(crate) fn callbacks() -> Vec<Callback> {
         // Fixed optional source targets are resolved by the sealed current World
         // caller. They are neither a portable Item nor the clicked object's lever.
         lever:None, reversible:false, passages:Vec::new(), teleport:None,
-        storage:vec![Storage {add: None, read_only: false, set_if: None,  track:source.storage.into(), minimum:1, maximum:1, set:0, preserve:false, increment: false, at_least: false }],
+        storage:vec![Storage {add: None, read_only: false, set_if: None,  track:source.storage.into(), minimum:REQUIRED, maximum:REQUIRED, set:SPENT, preserve:false, increment: false, at_least: false }],
         minimum_level:None, experience:None, monk_reward:None, offerings:Vec::new(), item_on_target:None,
         return_on_failure:false, failure_message:None,
-        success_message:Some(format!("essence of {} activated.",source.flavor)), native_rule:None, effects:Default::default(),
+        success_message:Some(ACTIVATION.replacen("{}",source.flavor,1)), native_rule:None, effects:Default::default(),
         sources:vec!["crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/quests/rotten_blood_quest/rottenEssences.lua:70-111".into()],
     }).collect()
 }
@@ -74,6 +94,6 @@ pub fn source_only_transition(transition: &crate::quest::QuestTransition) -> boo
         || transition.quest == QUEST
             && transition.effects.iter().any(|effect| {
                 essences().iter().any(|source| source.track == effect.track)
-                    && effect.effect == crate::quest::QuestEffectKind::Set(0)
+                    && effect.effect == crate::quest::QuestEffectKind::Set(SPENT)
             })
 }
