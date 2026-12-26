@@ -1,6 +1,5 @@
 //! Dynamic Hirelings reuse command 7 conversations and command 8 trade windows.
 //! Durable admission proves the current House, placement and owner's current entitlements.
-use crate::gameplay_transport::npc_command::dialogue::travel_and_hirelings::TEXT as LINES;
 use super::super::{ComposedFreshAdmission, connection::UseCommand};
 use super::*;
 use crate::domain::hireling::{
@@ -8,6 +7,7 @@ use crate::domain::hireling::{
     dialogue::{Action, Dialogue, Topic},
 };
 use crate::durability::house_hireling::{HirelingSnapshot, npc_identity};
+use crate::gameplay_transport::npc_command::dialogue::travel_and_hirelings::TEXT as LINES;
 use oteryn_protocol_oteryn::npc_service::{MAX_OFFERS, NpcOffer, NpcTradeSide};
 use sha2::{Digest, Sha256};
 
@@ -157,10 +157,24 @@ pub(super) async fn talk(
         Action::Reply(line) => {
             if let Topic::PackageConfirmation(index) = selected_topic {
                 let package = &catalogue::PACKAGES[index];
-                reply(LINES.hireling_services_offer.render([&package.name, &package.gold]))
+                reply(
+                    LINES
+                        .hireling_services_offer
+                        .render([&package.name, &package.gold]),
+                )
             } else if selected_topic == Topic::Packages {
-                reply(LINES.hireling_services_packages.render([&catalogue::PACKAGES.iter().map(|p| p.name).collect::<Vec<_>>().join(", ")]))
-            } else { reply(line.into()) }
+                reply(
+                    LINES
+                        .hireling_services_packages
+                        .render([&catalogue::PACKAGES
+                            .iter()
+                            .map(|p| p.name)
+                            .collect::<Vec<_>>()
+                            .join(", ")]),
+                )
+            } else {
+                reply(line.into())
+            }
         }
         Action::Services => reply(LINES.hireling_services_services.into()),
         Action::OpenStash => reply(LINES.hireling_services_stash.into()),
@@ -177,16 +191,27 @@ pub(super) async fn talk(
             }
             match super::super::hireling::return_to_lamp(admission, actor, command, snapshot.id).await {
             Some(oteryn_protocol_oteryn::hireling::management::Reply::Committed)=>{
-                let mut outcome=NpcConversations::bank_reply(intent,LINES.hireling_services_wish.into());outcome.inventory_changed=true;Some(outcome)
+                let mut outcome = NpcConversations::bank_reply(
+                    intent,
+                    LINES.hireling_services_wish.into(),
+                );
+                outcome.inventory_changed = true;
+                Some(outcome)
             }
             Some(_)=>Some(rejected()),None=>Some(unknown()),
             }
         },
         Action::Outfit => reply(LINES.hireling_services_outfit.into()),
-        Action::Close => Some(NpcTalkOutcome { unknown: false, inventory_changed: false,
+        Action::Close => Some(NpcTalkOutcome {
+            unknown: false,
+            inventory_changed: false,
             disposition: NpcIntentDisposition::Ok,
-            conversation: Some(NpcConversation { open: None, lines: vec![LINES.hireling_services_farewell.into()] }),
-            window: Some(NpcTradeWindow::default()) }),
+            conversation: Some(NpcConversation {
+                open: None,
+                lines: vec![LINES.hireling_services_farewell.into()],
+            }),
+            window: Some(NpcTradeWindow::default()),
+        }),
     }
 }
 
