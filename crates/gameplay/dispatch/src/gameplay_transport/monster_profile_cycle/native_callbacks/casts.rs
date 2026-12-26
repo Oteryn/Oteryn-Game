@@ -123,14 +123,14 @@ impl CallbackStageReaders for Readers<'_, '_, '_, '_> {
                     .ok_or(crate::creature_auto_attack::AttackError::InvalidPlan)
             });
         #[cfg(test)]
-        if entry.source.creature_key() == CASTS.foam_stalker {
+        if entry.source.creature_key() == "oteryn:creature.foam_stalker" {
             eprintln!(
                 "SRX3_RETAINED_FOAM_COMBAT players={} result={result:?}",
                 entry.reader.base.players.len()
             );
         }
         #[cfg(test)]
-        if entry.source.creature_key() == CASTS.charging_outburst {
+        if entry.source.creature_key() == "oteryn:creature.charging_outburst" {
             eprintln!(
                 "SRX3_CHARGING_COMBAT stage={stage:?} result={:?}",
                 result.as_ref().map(|_| ())
@@ -151,7 +151,7 @@ impl CallbackStageReaders for Readers<'_, '_, '_, '_> {
         let result = result.and_then(|outcome| {
             let postlude = (self.postlude)(stage, runtime, stamp, now);
             #[cfg(test)]
-            if entry.source.creature_key() == CASTS.charging_outburst {
+            if entry.source.creature_key() == "oteryn:creature.charging_outburst" {
                 eprintln!("SRX3_CHARGING_POSTLUDE stage={stage:?} result={postlude:?}");
             }
             postlude?;
@@ -583,7 +583,7 @@ impl NativeCasts {
         #[cfg(test)]
         if plans
             .iter()
-            .any(|plan| plan.source().creature_key == CASTS.charging_outburst)
+            .any(|plan| plan.source().creature_key == "oteryn:creature.charging_outburst")
         {
             eprintln!(
                 "SRX3_CHARGING_READY due={} readers={} retry={} terminal={terminal_errors:?}",
@@ -665,8 +665,6 @@ struct CastsContent {
     #[serde(borrow)]
     abilities: Vec<&'static str>,
     eruption_of_destruction: &'static str,
-    foam_stalker: &'static str,
-    charging_outburst: &'static str,
     lady_tenebris: &'static str,
     plagirath: &'static str,
     plagirath_missile: u16,
