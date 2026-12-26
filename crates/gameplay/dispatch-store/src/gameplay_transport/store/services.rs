@@ -6,7 +6,7 @@ use crate::durability::task_board::TaskBoardCommit;
 use crate::native_admission_source::store::OperationKind;
 
 pub(super) async fn visible_xp_tier(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     admitted: AdmittedSession,
     catalogue: &RuntimeCatalogue,
 ) -> Option<i16> {
@@ -22,13 +22,13 @@ pub(super) async fn visible_xp_tier(
 }
 
 pub(super) async fn reserve(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     fence: CurrentCharacterGameplayFence,
     request: PurchaseRequest,
     service: StoreService,
 ) -> Result<Option<PurchaseRequestState>, StoreDurabilityError> {
     if matches!(service, StoreService::WeeklyTaskExpansion)
-        && owner.task_board_catalogue().is_none()
+        && owner.host.task_board_catalogue().is_none()
     {
         return Ok(None);
     }
@@ -39,7 +39,7 @@ pub(super) async fn reserve(
 }
 
 pub(super) async fn release(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     request: PurchaseRequest,
 ) -> Result<(), StoreDurabilityError> {
     owner
@@ -53,7 +53,7 @@ pub(super) async fn release(
 /// without such a service, which takes the ordinary path. The outer `None` is an error:
 /// the request may be paid, so it stays open and gets no other answer.
 pub(super) async fn resume_old_quote(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     admitted: AdmittedSession,
     request: &wire::StorePurchaseRequest,
     command_id: u64,
@@ -61,7 +61,7 @@ pub(super) async fn resume_old_quote(
     if request.currency != "TIBIA_COIN" || request.price == 0 {
         return Some(None);
     }
-    let Some(platform) = owner.store.as_ref() else {
+    let Some(platform) = owner.host.store() else {
         return Some(None);
     };
     let fence = gameplay_fence(owner, admitted).await?;
@@ -159,7 +159,11 @@ pub(super) fn platform_unit(
         return Some(("PREMIUM_TIME", "oteryn.premium_time", "premium_time"));
     }
     let Some(unit) = super::platform_unit(&binding.catalog_revision, &binding.offer_key) else {
-        return Some(("ITEM", "oteryn.store.item_grant", binding.offer_key.as_str()));
+        return Some((
+            "ITEM",
+            "oteryn.store.item_grant",
+            binding.offer_key.as_str(),
+        ));
     };
     let kind = match unit["unit_kind"].as_str()? {
         "ITEM" => "ITEM",
@@ -167,11 +171,15 @@ pub(super) fn platform_unit(
         "SERVICE" => "SERVICE",
         _ => return None,
     };
-    Some((kind, unit["product_id"].as_str()?, unit["grant_key"].as_str()?))
+    Some((
+        kind,
+        unit["product_id"].as_str()?,
+        unit["grant_key"].as_str()?,
+    ))
 }
 
 pub(super) async fn deliver(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     platform: &StorePlatform,
     admitted: AdmittedSession,
     binding: &rules::PurchaseStoreOffer,
@@ -231,12 +239,12 @@ pub(super) async fn deliver(
 /// The Task Board grants the expansion and writes its delivery row in one transaction.
 /// A repeat answers with the first grant.
 pub(super) async fn grant_expansion(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     admitted: AdmittedSession,
     command: CommandRef,
     delivery: StoreServiceDelivery,
 ) -> Option<TaskBoardCommit> {
-    let catalogue = Arc::new(owner.task_board_catalogue()?);
+    let catalogue = Arc::new(owner.host.task_board_catalogue()?);
     let character = admitted.item_fence?.character_id;
     let _guard = owner.revision_sequencer.acquire(character).await;
     let fence = gameplay_fence(owner, admitted).await?;

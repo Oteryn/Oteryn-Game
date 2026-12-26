@@ -9,10 +9,7 @@ fn store_purchase_history_cursor_round_trips_and_rejects_malformed() {
     ];
     let text = format_history_cursor(1_790_000_000_123, &id);
     assert_eq!(text, "1790000000123.018f2a10000070008000000000000009");
-    assert_eq!(
-        parse_history_cursor(&text),
-        Some((1_790_000_000_123, id))
-    );
+    assert_eq!(parse_history_cursor(&text), Some((1_790_000_000_123, id)));
     for bad in [
         "",
         "1.",
@@ -51,36 +48,98 @@ fn store_catalogue_revision_is_canonical_sha256_and_changes_with_an_offer() {
     let catalogue = RuntimeCatalogue::from_json(bytes).expect("catalogue");
     let revision = catalogue.rules.revision();
     assert_eq!(revision.len(), 64);
-    assert!(revision.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
-    let expected: String = Sha256::digest(&canonical).iter().map(|byte| format!("{byte:02x}")).collect();
+    assert!(
+        revision
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    );
+    let expected: String = Sha256::digest(&canonical)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     assert_eq!(revision, expected);
-    assert_eq!(RuntimeCatalogue::from_json(&canonical).expect("compact catalogue").rules.revision(), revision);
+    assert_eq!(
+        RuntimeCatalogue::from_json(&canonical)
+            .expect("compact catalogue")
+            .rules
+            .revision(),
+        revision
+    );
     document["offers"][0]["price"] = serde_json::json!(26);
-    let changed = RuntimeCatalogue::from_json(&serde_json::to_vec(&document).expect("changed JSON")).expect("changed catalogue");
+    let changed =
+        RuntimeCatalogue::from_json(&serde_json::to_vec(&document).expect("changed JSON"))
+            .expect("changed catalogue");
     assert_ne!(changed.rules.revision(), revision);
 }
 
 #[test]
 fn hireling_store_catalogue_has_every_pinned_crystal_offer_and_keeps_item_revision() {
-    let catalogue=HIRELING_CATALOGUE.as_ref().expect("hireling catalogue");
-    assert_eq!(catalogue.rules.revision(),active_catalogue_revision());
+    let catalogue = HIRELING_CATALOGUE.as_ref().expect("hireling catalogue");
+    assert_eq!(catalogue.rules.revision(), active_catalogue_revision());
     // Crystal201189f gamestore.lua:6303-6472, generated together from the donor.
-    for (id,price) in [(25440,150),(25438,250),(25437,120),(1001,250),(1002,900),(1003,250),(1004,250),(2001,500),(2002,500),(2003,500),(2004,500),(2005,300),(2006,900),(2007,900),(2008,900),(2009,900)] {
-        let key=format!("store:hireling:{id}");
-        assert_eq!(catalogue.rules.offer(&key).expect("offer").price_coins,price);
-        assert_eq!(catalogue.hireling(&key).expect("metadata").source_id,id);
+    for (id, price) in [
+        (25440, 150),
+        (25438, 250),
+        (25437, 120),
+        (1001, 250),
+        (1002, 900),
+        (1003, 250),
+        (1004, 250),
+        (2001, 500),
+        (2002, 500),
+        (2003, 500),
+        (2004, 500),
+        (2005, 300),
+        (2006, 900),
+        (2007, 900),
+        (2008, 900),
+        (2009, 900),
+    ] {
+        let key = format!("store:hireling:{id}");
+        assert_eq!(
+            catalogue.rules.offer(&key).expect("offer").price_coins,
+            price
+        );
+        assert_eq!(catalogue.hireling(&key).expect("metadata").source_id, id);
     }
-    assert_eq!(catalogue.rules.offers_in_category("houses.hirelings",None,32).expect("page").len(),7);
-    assert_eq!(catalogue.rules.offers_in_category("houses.hireling-dresses",None,32).expect("page").len(),9);
-    assert_eq!(catalogue.item_revision("store:hireling:25440"),Some("definition-r1"));
-    assert_eq!(CATALOGUE.as_ref().expect("existing catalogue").rules.revision(),active_catalogue_revision());
+    assert_eq!(
+        catalogue
+            .rules
+            .offers_in_category("houses.hirelings", None, 32)
+            .expect("page")
+            .len(),
+        7
+    );
+    assert_eq!(
+        catalogue
+            .rules
+            .offers_in_category("houses.hireling-dresses", None, 32)
+            .expect("page")
+            .len(),
+        9
+    );
+    assert_eq!(
+        catalogue.item_revision("store:hireling:25440"),
+        Some("definition-r1")
+    );
+    assert_eq!(
+        CATALOGUE
+            .as_ref()
+            .expect("existing catalogue")
+            .rules
+            .revision(),
+        active_catalogue_revision()
+    );
 }
 
 #[test]
 fn store_catalogue_admits_the_exercise_weapon_offers() {
     let catalogue = CATALOGUE.as_ref().expect("embedded catalogue");
     assert_eq!(catalogue.rules.revision(), active_catalogue_revision());
-    let offer = catalogue.rules.offer("store:exercise-sword").expect("offer");
+    let offer = catalogue
+        .rules
+        .offer("store:exercise-sword")
+        .expect("offer");
     // Canary 52550d5e consumables_exercise_weapons.lua:118-121: 25 coins, item 28552.
     assert_eq!(offer.price_coins, 25);
     assert_eq!(
@@ -91,7 +150,10 @@ fn store_catalogue_admits_the_exercise_weapon_offers() {
         }
     );
     assert_eq!(catalogue.title("store:exercise-sword"), "Exercise Sword");
-    assert_eq!(catalogue.item_revision("store:exercise-sword"), Some("definition-r1"));
+    assert_eq!(
+        catalogue.item_revision("store:exercise-sword"),
+        Some("definition-r1")
+    );
     let page = catalogue
         .rules
         .offers_in_category("consumables.exercise-weapons", None, 100)
@@ -197,14 +259,28 @@ fn entry_room_twist_of_fate_uses_character_service_delivery()
 #[test]
 fn charm_expansion_store_offer_matches_crystal_and_is_one_per_character() {
     let catalogue = CATALOGUE.as_ref().expect("embedded catalogue");
-    let offer = catalogue.rules.offer("store:charm-expansion").expect("offer");
+    let offer = catalogue
+        .rules
+        .offer("store:charm-expansion")
+        .expect("offer");
     // Crystal data/modules/scripts/gamestore/gamestore.lua:6554-6558.
-    assert_eq!((offer.price_coins, catalogue.title(&offer.key)), (450, "Charm Expansion"));
-    assert_eq!(offer.delivery, rules::DeliveryKind::Unlock { unlock_key: "charm-expansion".into() });
+    assert_eq!(
+        (offer.price_coins, catalogue.title(&offer.key)),
+        (450, "Charm Expansion")
+    );
+    assert_eq!(
+        offer.delivery,
+        rules::DeliveryKind::Unlock {
+            unlock_key: "charm-expansion".into()
+        }
+    );
     assert_eq!(offer.eligibility.per_character_limit, Some(1));
     let mut character = rules::CharacterStoreView::default();
     character.owned_unlocks.insert("charm-expansion".into());
-    assert_eq!(rules::build_quote(&catalogue.rules, &offer.key, &character), Err(rules::QuoteRefusal::UnlockAlreadyOwned));
+    assert_eq!(
+        rules::build_quote(&catalogue.rules, &offer.key, &character),
+        Err(rules::QuoteRefusal::UnlockAlreadyOwned)
+    );
 }
 
 #[test]
@@ -212,7 +288,8 @@ fn store_catalogue_refuses_open_or_unpriced_documents() {
     let base = r#"{"schema":"OTERYN_STORE_RUNTIME_CATALOGUE/v1","source":{},
         "offers":[{"key":"k","category":"c","title":"t","price":PRICE,"currency":"CUR",
         "item":{"key":"i","revision":"r","charges":1},"source_line":1}]}"#;
-    let document = |price: &str, currency: &str| base.replace("PRICE", price).replace("CUR", currency);
+    let document =
+        |price: &str, currency: &str| base.replace("PRICE", price).replace("CUR", currency);
     assert!(RuntimeCatalogue::from_json(document("5", "TIBIA_COIN").as_bytes()).is_some());
     assert!(RuntimeCatalogue::from_json(document("0", "TIBIA_COIN").as_bytes()).is_none());
     assert!(RuntimeCatalogue::from_json(document("5", "GOLD").as_bytes()).is_none());
@@ -238,14 +315,26 @@ fn store_uuid_text_round_trips_and_item_ids_are_v7() {
 #[test]
 fn store_retained_answer_keeps_every_platform_result() {
     for (result, code) in [
-        (PurchaseResult::StaleQuote, wire::StorePurchaseCode::StaleQuote),
-        (PurchaseResult::OfferUnavailable, wire::StorePurchaseCode::OfferUnavailable),
-        (PurchaseResult::PurchaseDisabled, wire::StorePurchaseCode::PurchaseDisabled),
+        (
+            PurchaseResult::StaleQuote,
+            wire::StorePurchaseCode::StaleQuote,
+        ),
+        (
+            PurchaseResult::OfferUnavailable,
+            wire::StorePurchaseCode::OfferUnavailable,
+        ),
+        (
+            PurchaseResult::PurchaseDisabled,
+            wire::StorePurchaseCode::PurchaseDisabled,
+        ),
         (
             PurchaseResult::InsufficientBalance,
             wire::StorePurchaseCode::InsufficientBalance,
         ),
-        (PurchaseResult::AccountRestricted, wire::StorePurchaseCode::AccountRestricted),
+        (
+            PurchaseResult::AccountRestricted,
+            wire::StorePurchaseCode::AccountRestricted,
+        ),
         (
             PurchaseResult::Accepted {
                 order_id: "o".into(),
@@ -283,7 +372,9 @@ fn prey_expansion_catalogue_hides_disabled_offers_and_rejects_missing_prices() {
 fn prey_expansion_store_offer_has_one_per_character_unlock_and_no_item_delivery() {
     let active = CATALOGUE.as_ref().expect("production catalogue");
     assert!(active.rules.offer("store:prey-list-expansion").is_none());
-    let catalogue = PREDECESSOR_CATALOGUES.iter().flatten()
+    let catalogue = PREDECESSOR_CATALOGUES
+        .iter()
+        .flatten()
         .find(|catalogue| catalogue.rules.offer("store:prey-list-expansion").is_some())
         .expect("retained catalogue with the previously active expansion");
     assert_eq!(
@@ -322,17 +413,29 @@ fn permanent_prey_slot_catalogue_routes_the_900_coin_entitlement() {
     let key = "store:permanent-prey-slot";
     let offer = catalogue.rules.offer(key).expect("Permanent Prey Slot");
     assert_eq!(offer.price_coins, 900);
-    assert_eq!(offer.delivery, rules::DeliveryKind::Unlock {
-        unlock_key: "permanent-prey-slot".into(),
-    });
+    assert_eq!(
+        offer.delivery,
+        rules::DeliveryKind::Unlock {
+            unlock_key: "permanent-prey-slot".into(),
+        }
+    );
     assert_eq!(catalogue.item_revision(key), None);
-    assert_eq!(platform_unit_kind(catalogue.rules.revision(), key), Some("SERVICE"));
-    assert!(matches!(prey_retry::product(key), Some(PreyStoreProduct::PermanentSlot)));
+    assert_eq!(
+        platform_unit_kind(catalogue.rules.revision(), key),
+        Some("SERVICE")
+    );
+    assert!(matches!(
+        prey_retry::product(key),
+        Some(PreyStoreProduct::PermanentSlot)
+    ));
 }
 
 #[test]
 fn store_platform_currency_refuses_the_removed_transferable_coin_kind() {
-    assert_eq!(platform_currency(rules::CurrencyKind::TibiaCoin), Ok("COINS"));
+    assert_eq!(
+        platform_currency(rules::CurrencyKind::TibiaCoin),
+        Ok("COINS")
+    );
     assert_eq!(
         platform_currency(rules::CurrencyKind::TransferableTibiaCoin),
         Err(wire::StorePurchaseCode::OfferUnavailable)
@@ -341,39 +444,80 @@ fn store_platform_currency_refuses_the_removed_transferable_coin_kind() {
 
 #[test]
 fn store_restored_backup_unit_refuses_without_platform_calls() {
-    use crate::native_admission_source::{descriptor::Operation, store::{StoreTransport, TransportFailure}};
+    use crate::native_admission_source::{
+        descriptor::Operation,
+        store::{StoreTransport, TransportFailure},
+    };
     use std::sync::atomic::{AtomicUsize, Ordering};
     struct Platform(Arc<AtomicUsize>);
     impl StoreTransport for Platform {
-        fn exchange<'a>(&'a mut self, _: Operation, _: &'a str) -> std::pin::Pin<Box<dyn std::future::Future<Output=Result<Vec<u8>, TransportFailure>> + Send + 'a>> {
+        fn exchange<'a>(
+            &'a mut self,
+            _: Operation,
+            _: &'a str,
+        ) -> std::pin::Pin<
+            Box<dyn std::future::Future<Output = Result<Vec<u8>, TransportFailure>> + Send + 'a>,
+        > {
             self.0.fetch_add(1, Ordering::SeqCst);
             Box::pin(async { Err(TransportFailure::Unavailable) })
         }
     }
     let calls = Arc::new(AtomicUsize::new(0));
-    let mut client = StoreClient::new(Box::new(Platform(calls.clone())), "oteryn-game/store-consumer".into());
-    let runtime = tokio::runtime::Builder::new_current_thread().build().expect("runtime");
+    let mut client = StoreClient::new(
+        Box::new(Platform(calls.clone())),
+        "oteryn-game/store-consumer".into(),
+    );
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .expect("runtime");
     let result = runtime.block_on(purchase_with_mode(
-        StorePurchaseMode::DisabledRestoredBackup, async { Some(false) }, async {
-            let _ = client.purchase(&PurchaseStoreOffer {
-                purchase_request_id: "018f3a00-0000-7000-8000-000000000007".into(),
-                account_id: "018f3a00-0000-7000-8000-000000000008".into(),
-                character_id: "018f3a00-0000-7000-8000-000000000009".into(),
-                offer_key: "store:exercise-sword".into(), catalog_revision: CATALOGUE.as_ref().expect("catalogue").rules.revision().into(),
-                unit_price: "25".into(), world_id: "018f3a00-0000-7000-8000-000000000010".into(), quantity: 1, currency: "COINS".into(),
-            }, "ITEM").await;
+        StorePurchaseMode::DisabledRestoredBackup,
+        async { Some(false) },
+        async {
+            let _ = client
+                .purchase(
+                    &PurchaseStoreOffer {
+                        purchase_request_id: "018f3a00-0000-7000-8000-000000000007".into(),
+                        account_id: "018f3a00-0000-7000-8000-000000000008".into(),
+                        character_id: "018f3a00-0000-7000-8000-000000000009".into(),
+                        offer_key: "store:exercise-sword".into(),
+                        catalog_revision: CATALOGUE
+                            .as_ref()
+                            .expect("catalogue")
+                            .rules
+                            .revision()
+                            .into(),
+                        unit_price: "25".into(),
+                        world_id: "018f3a00-0000-7000-8000-000000000010".into(),
+                        quantity: 1,
+                        currency: "COINS".into(),
+                    },
+                    "ITEM",
+                )
+                .await;
             None
         },
     ));
-    assert_eq!(result.expect("disabled answer").code, wire::StorePurchaseCode::PurchaseDisabled);
+    assert_eq!(
+        result.expect("disabled answer").code,
+        wire::StorePurchaseCode::PurchaseDisabled
+    );
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 }
 
 #[test]
 fn store_capability_requires_a_composed_platform_client() {
     static BASE: &[super::super::capabilities::OfferedCapability] = &[];
-    assert!(!with_store_offer(BASE, false).iter().any(|row| row.id == wire::CAPABILITY_STORE_V1));
-    assert!(with_store_offer(BASE, true).iter().any(|row| row.id == wire::CAPABILITY_STORE_V1));
+    assert!(
+        !with_store_offer(BASE, false)
+            .iter()
+            .any(|row| row.id == wire::CAPABILITY_STORE_V1)
+    );
+    assert!(
+        with_store_offer(BASE, true)
+            .iter()
+            .any(|row| row.id == wire::CAPABILITY_STORE_V1)
+    );
 }
 
 #[test]
@@ -470,7 +614,9 @@ fn store_packs_split_into_full_stacks() -> Result<(), &'static str> {
 fn store_furniture_arrives_in_decoration_kits() -> Result<(), &'static str> {
     let catalogue = CATALOGUE.as_ref().ok_or("embedded catalogue")?;
     let delivered = |offer: &str| {
-        catalogue.item_units(offer).iter()
+        catalogue
+            .item_units(offer)
+            .iter()
             .map(|unit| {
                 let (item, furniture) = unit.delivered(offer);
                 (item.production_key, furniture)
@@ -478,12 +624,21 @@ fn store_furniture_arrives_in_decoration_kits() -> Result<(), &'static str> {
             .collect::<Vec<_>>()
     };
     let kit = |furniture: u32| {
-        ("oteryn:item.tibia.i23398".to_owned(), Some(format!("oteryn:item.tibia.i{furniture}")))
+        (
+            "oteryn:item.tibia.i23398".to_owned(),
+            Some(format!("oteryn:item.tibia.i{furniture}")),
+        )
     };
     assert_eq!(delivered("store:house:artist-chair"), [kit(34036)]);
     // Crystal 201189f8 data/modules/scripts/gamestore/init.lua:1761-1807: a bed is two kits.
-    assert_eq!(delivered("store:house:flower-bed"), [kit(39788), kit(39789)]);
-    assert_eq!(delivered("store:gold-pouch"), [("oteryn:item.tibia.i23721".to_owned(), None)]);
+    assert_eq!(
+        delivered("store:house:flower-bed"),
+        [kit(39788), kit(39789)]
+    );
+    assert_eq!(
+        delivered("store:gold-pouch"),
+        [("oteryn:item.tibia.i23721".to_owned(), None)]
+    );
     Ok(())
 }
 
@@ -519,16 +674,20 @@ fn store_xp_boost_quotes_match_server_save_tiers() -> Result<(), Box<dyn std::er
     let mut document = serde_json::json!({
         "schema": "OTERYN_STORE_RUNTIME_CATALOGUE/v1", "source": {}, "offers": offers
     });
-    let catalogue = RuntimeCatalogue::from_json(&serde_json::to_vec(&document)?)
-        .ok_or("XP boost catalogue")?;
-    let offers = catalogue.rules.offers_in_category("boosts", None, 10)
+    let catalogue =
+        RuntimeCatalogue::from_json(&serde_json::to_vec(&document)?).ok_or("XP boost catalogue")?;
+    let offers = catalogue
+        .rules
+        .offers_in_category("boosts", None, 10)
         .map_err(|error| format!("{error:?}"))?;
     assert_eq!(offers.len(), prices.len());
     for (index, (offer, price)) in offers.into_iter().zip(prices).enumerate() {
         assert_eq!(offer.price_coins, price);
         assert!(matches!(offer.delivery, rules::DeliveryKind::Service));
-        assert!(matches!(catalogue.service(&offer.key), Some(StoreService::XpBoost { tier })
-            if usize::try_from(tier) == Ok(index + 1)));
+        assert!(
+            matches!(catalogue.service(&offer.key), Some(StoreService::XpBoost { tier })
+            if usize::try_from(tier) == Ok(index + 1))
+        );
     }
     for (index, price) in prices.into_iter().enumerate() {
         let tier = index + 1;

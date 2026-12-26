@@ -1,24 +1,28 @@
 //! Project the admitted buyer's unclaimed Store Inbox items.
-use super::{ComposedFreshAdmission, gameplay_fence, uuid_bytes, wire};
 use super::host::AdmittedSession;
+use super::{Hosted, StoreHost, gameplay_fence, uuid_bytes, wire};
 
 const GOLD_POUCH_KEY: &str = "oteryn:item.tibia.i23721";
 
 pub(super) async fn project(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     admitted: AdmittedSession,
     after: Option<[u8; 16]>,
 ) -> Option<wire::StoreInboxPage> {
-    owner.store.as_ref()?;
+    owner.host.store()?;
     let account = admitted.controller?.account_id;
     let fence = gameplay_fence(owner, admitted).await?;
     let character = *fence.character_id.as_bytes();
     let world = *admitted.world_id.as_bytes();
     let limit = i64::try_from(wire::MAX_INBOX_ENTRIES + 1).ok()?;
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     super::probe_store_lookup().await;
-    let pass = super::host::flag_lane_checkout(owner.root.checkout_semantic_pass().checkout_outcome())
-        .or_else(|| { super::purchase_recovery::read_failure(); None })?;
+    let pass =
+        super::host::flag_lane_checkout(owner.root.checkout_semantic_pass().checkout_outcome())
+            .or_else(|| {
+                super::purchase_recovery::read_failure();
+                None
+            })?;
     let rows: Vec<(sqlx::types::Uuid, String, String)> = pass
         .run(move |holder, _deadline| Box::pin(async move {
             Ok(sqlx::query_as(
@@ -75,20 +79,28 @@ pub(super) async fn project(
         }
         if let (Some(fulfilment_unit_id), Some(item_id)) = (
             uuid_bytes(&entitlement),
-            definition.strip_prefix("oteryn:item.tibia.i").and_then(|id| id.parse().ok()),
+            definition
+                .strip_prefix("oteryn:item.tibia.i")
+                .and_then(|id| id.parse().ok()),
         ) {
-            page.entries.push(wire::StoreInboxEntry { fulfilment_unit_id, item_id });
+            page.entries.push(wire::StoreInboxEntry {
+                fulfilment_unit_id,
+                item_id,
+            });
         }
     }
     if has_lamp
         && claims_require_channel
-        && admitted.continuity.selected_capabilities.contains(
-            oteryn_protocol_oteryn::world_object::CAPABILITY_ITEM_USE_V1,
-        )
+        && admitted
+            .continuity
+            .selected_capabilities
+            .contains(oteryn_protocol_oteryn::world_object::CAPABILITY_ITEM_USE_V1)
         && let Some(actor) = admitted.runtime_actor
     {
         let runtime = owner.runtime.lock().await;
-        if runtime.house_actor_state(actor, admitted.game_session_id).is_ok()
+        if runtime
+            .house_actor_state(actor, admitted.game_session_id)
+            .is_ok()
             && let Some(index) = super::host::pinned_index(&runtime, owner.active_generation)
             && let Some(revision) = index.revision(lamp_key)
         {

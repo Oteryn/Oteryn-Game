@@ -1,9 +1,14 @@
 //! What a consumable command retains until its receipt settles.
-use crate::content::ReferencePotionRestore;
+use crate::content::native_gameplay::{ItemProfileRecord, NativeGameplayState};
+use crate::content::{
+    ReferenceBaseVocation, ReferenceItemField, ReferenceItemUseRequirements, ReferencePotionRestore,
+};
+use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_use::ItemUseRequest;
 use crate::durability::item_use::fluid::ItemFluidRequest;
 use crate::foundation::{ConditionDefinition, DamageSchedule};
+use crate::spell::Vocation;
 
 /// What a known commit applies.
 #[derive(Clone)]
@@ -83,5 +88,55 @@ impl DrinkCondition {
                 )
             }
         }
+    }
+}
+
+/// The content record of exactly `definition`, as `generation_item_facts` resolves it.
+pub fn record<'n>(
+    native: &'n NativeGameplayState,
+    definition: &TypedDefinitionRef,
+) -> Option<&'n ItemProfileRecord> {
+    native
+        .item_policy(&definition.production_key, &definition.revision_ref)
+        .map(|policy| policy.record())
+        .filter(|record| production_ref(record) == *definition)
+}
+
+pub fn production_ref(record: &ItemProfileRecord) -> TypedDefinitionRef {
+    let production = &record.production_definition;
+    TypedDefinitionRef {
+        family: production.family.clone(),
+        production_key: production.production_key.clone(),
+        revision_ref: production.revision_ref.clone(),
+    }
+}
+
+/// Whether a character of `vocation` can ever use this item. A level it has yet to reach does not
+/// count, and an item without a stated vocation is for everyone.
+pub fn usable_by_vocation(
+    native: &NativeGameplayState,
+    definition: &TypedDefinitionRef,
+    vocation: Vocation,
+) -> bool {
+    let Some(record) = record(native, definition) else {
+        return true;
+    };
+    match &record.semantics.use_requirements {
+        ReferenceItemField::Known(ReferenceItemUseRequirements {
+            vocations: ReferenceItemField::Known(vocations),
+            ..
+        }) => vocations.contains(&base_vocation(vocation)),
+        _ => true,
+    }
+}
+
+pub const fn base_vocation(vocation: Vocation) -> ReferenceBaseVocation {
+    match vocation {
+        Vocation::None => ReferenceBaseVocation::None,
+        Vocation::Druid | Vocation::ElderDruid => ReferenceBaseVocation::Druid,
+        Vocation::Sorcerer | Vocation::MasterSorcerer => ReferenceBaseVocation::Sorcerer,
+        Vocation::Knight | Vocation::EliteKnight => ReferenceBaseVocation::Knight,
+        Vocation::Paladin | Vocation::RoyalPaladin => ReferenceBaseVocation::Paladin,
+        Vocation::Monk | Vocation::ExaltedMonk => ReferenceBaseVocation::Monk,
     }
 }

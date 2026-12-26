@@ -217,10 +217,7 @@ impl ItemHandleTable {
 
     /// A carried instance cannot enter the map-item owner through a handle
     /// issued by its inventory or an open container.
-    pub fn resolve_on_map(
-        &self,
-        handle: ItemHandle,
-    ) -> Option<ItemKey> {
+    pub fn resolve_on_map(&self, handle: ItemHandle) -> Option<ItemKey> {
         let slot = &self.slots[*self.by_handle.get(&handle)? as usize];
         (slot.views & (1 << View::Map as usize) != 0).then_some(slot.key)
     }

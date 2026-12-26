@@ -1,6 +1,6 @@
 //! Character services retain the confirmed customization in the Game purchase binding.
 use super::{
-    AdmittedSession, CATALOGUE, ComposedFreshAdmission, PREDECESSOR_CATALOGUES, RetainedAnswer,
+    AdmittedSession, CATALOGUE, Hosted, PREDECESSOR_CATALOGUES, RetainedAnswer, StoreHost,
     delivery_intent, gameplay_fence, platform_currency, platform_unit_kind, publish,
     request_platform_purchase, retain_platform_answer, rules, service_session, uuid_bytes, wire,
 };
@@ -48,13 +48,13 @@ pub(super) fn request_binding(quote: [u8; 32], action: &StoreCharacterService) -
 }
 
 /// Resume a confirmation from the journal before this controller starts taking input.
-pub(in crate::gameplay_transport) async fn recover_at_login(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+pub async fn recover_at_login(
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     admitted: AdmittedSession,
 ) {
     use super::host::{AdmissionRefusal, AdmissionRetryBudget};
 
-    if owner.store.is_none()
+    if owner.host.store().is_none()
         || !admitted.item_fence.is_some_and(|fence| {
             matches!(
                 fence.runtime_scope,
@@ -78,10 +78,10 @@ pub(in crate::gameplay_transport) async fn recover_at_login(
 }
 
 async fn recover_pending(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     admitted: AdmittedSession,
 ) -> Option<()> {
-    let platform = owner.store.as_ref()?;
+    let platform = owner.host.store()?;
     let account = admitted.controller?.account_id;
     let fence = gameplay_fence(owner, admitted).await?;
     let Some((pending, action, state)) = owner
@@ -169,7 +169,7 @@ async fn recover_pending(
 }
 
 pub(super) async fn fulfil(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     admitted: AdmittedSession,
     binding: &rules::PurchaseStoreOffer,
     request: PurchaseRequest,
@@ -177,7 +177,7 @@ pub(super) async fn fulfil(
     answer: &RetainedAnswer,
     action: &StoreCharacterService,
 ) -> Option<Result<(), wire::StorePurchaseCode>> {
-    let platform = owner.store.as_ref()?;
+    let platform = owner.host.store()?;
     let [operation] = answer.operation_ids.as_slice() else {
         return None;
     };

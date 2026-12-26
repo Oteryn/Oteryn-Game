@@ -1,6 +1,6 @@
 //! The Store shows a character only the potions and kegs its vocation can drink
 //! (tibia.fandom.com/wiki/Store, Consumables). A purchase of a hidden offer is not refused.
-use super::{AdmittedSession, ComposedFreshAdmission, RuntimeCatalogue, TypedDefinitionRef, rules};
+use super::{AdmittedSession, Hosted, RuntimeCatalogue, StoreHost, TypedDefinitionRef, rules};
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::spell::Vocation;
 use oteryn_gameplay_items::remaining_consumables::dispensed_potion;
@@ -9,17 +9,11 @@ const ITEM_KEY: &str = "oteryn:item.tibia.i";
 
 /// The reader's vocation, `None` while the actor has no live spell state.
 pub(super) async fn reader(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &Hosted<'_, '_, '_, '_, impl StoreHost>,
     admitted: AdmittedSession,
 ) -> Option<Vocation> {
     let actor = admitted.runtime_actor?;
-    let (runtime, states) = owner.runtime_with_spell_states().await;
-    Some(
-        states
-            .get(&runtime, actor, admitted.game_session_id)?
-            .character_facts()
-            .vocation,
-    )
+    owner.host.vocation(actor, admitted.game_session_id).await
 }
 
 /// The potion behind an offer: the potion itself, or what its keg fills into a flask.
