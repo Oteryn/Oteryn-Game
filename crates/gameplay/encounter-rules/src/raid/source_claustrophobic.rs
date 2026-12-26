@@ -8,6 +8,7 @@ pub struct Position {
     pub y: i32,
     pub floor: i16,
 }
+#[cfg(test)]
 const fn p(x: i32, y: i32, floor: i16) -> Position {
     Position { x, y, floor }
 }
@@ -80,133 +81,47 @@ impl Spec {
     }
 }
 
-static FIRST: Spec = Spec {
-    raid: Raid::First,
-    zone: [p(33985, 31053, 9), p(34045, 31077, 9)],
-    sand: &[
-        p(34012, 31049, 9),
-        p(34013, 31049, 9),
-        p(34014, 31049, 9),
-        p(34015, 31049, 9),
-    ],
-    species: [
-        &[
-            p(33994, 31068, 9),
-            p(33998, 31062, 9),
-            p(34012, 31061, 9),
-            p(34006, 31075, 9),
-            p(34037, 31072, 9),
-            p(34026, 31063, 9),
-            p(34034, 31057, 9),
-            p(34019, 31067, 9),
-            p(34040, 31064, 9),
-        ],
-        &[p(33994, 31073, 9), p(34015, 31075, 9), p(34034, 31070, 9)],
-        &[
-            p(34018, 31058, 9),
-            p(33997, 31058, 9),
-            p(34008, 31066, 9),
-            p(34013, 31070, 9),
-            p(34037, 31060, 9),
-            p(34026, 31073, 9),
-            p(34006, 31058, 9),
-        ],
-    ],
-    exit: p(34009, 31083, 9),
-    unresolved_phantom: None,
-};
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RaidRow {
+    raid: Raid,
+    zone: [Position; 2],
+    sand: Vec<Position>,
+    species: [Vec<Position>; 3],
+    exit: Position,
+    unresolved_phantom: Option<u8>,
+}
 
-static SECOND: Spec = Spec {
-    raid: Raid::Second,
-    zone: [p(33988, 31042, 10), p(34043, 31068, 10)],
-    sand: &[
-        p(34012, 31075, 10),
-        p(34011, 31075, 10),
-        p(34010, 31075, 10),
-    ],
-    species: [
-        &[
-            p(33999, 31048, 10),
-            p(33996, 31053, 10),
-            p(33996, 31061, 10),
-            p(34006, 31056, 10),
-            p(34010, 31066, 10),
-            p(34019, 31068, 10),
-            p(34023, 31063, 10),
-            p(34013, 31046, 10),
-            p(34022, 31045, 10),
-            p(34036, 31063, 10),
-            p(34035, 31047, 10),
-        ],
-        &[
-            p(34017, 31040, 10),
-            p(34001, 31058, 10),
-            p(34016, 31056, 10),
-            p(34028, 31046, 10),
-            p(34030, 31058, 10),
-        ],
-        &[
-            p(33991, 31059, 10),
-            p(34005, 31045, 10),
-            p(34006, 31051, 10),
-            p(34020, 31051, 10),
-            p(34036, 31053, 10),
-            p(34020, 31072, 10),
-            p(34007, 31070, 10),
-        ],
-    ],
-    exit: p(34011, 31028, 10),
-    unresolved_phantom: Some(8),
-};
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalogue {
+    #[serde(rename = "source")]
+    _source: String,
+    species: [Species; 3],
+    raids: [RaidRow; 3],
+}
 
-static THIRD: Spec = Spec {
-    raid: Raid::Third,
-    zone: [p(33987, 31043, 11), p(34044, 31076, 11)],
-    sand: &[
-        p(34009, 31036, 11),
-        p(34010, 31036, 11),
-        p(34011, 31036, 11),
-        p(34012, 31036, 11),
-        p(34013, 31036, 11),
-        p(34014, 31036, 11),
-    ],
-    species: [
-        &[
-            p(34016, 31047, 11),
-            p(34007, 31047, 11),
-            p(33998, 31051, 11),
-            p(33993, 31057, 11),
-            p(33995, 31065, 11),
-            p(34006, 31069, 11),
-            p(34007, 31060, 11),
-            p(34020, 31060, 11),
-            p(34032, 31058, 11),
-            p(34032, 31067, 11),
-            p(34039, 31067, 11),
-        ],
-        &[
-            p(33998, 31061, 11),
-            p(34012, 31060, 11),
-            p(34030, 31063, 11),
-        ],
-        &[
-            p(34001, 31047, 11),
-            p(34013, 31064, 11),
-            p(34007, 31053, 11),
-            p(34023, 31054, 11),
-            p(34038, 31053, 11),
-        ],
-    ],
-    exit: p(34014, 31085, 11),
-    unresolved_phantom: None,
-};
+// Malformed embedded data is a build defect.
+#[allow(clippy::expect_used)]
+static DATA: std::sync::LazyLock<Catalogue> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../../content/encounters/raids/claustrophobic-inferno.json"
+    ))
+    .expect("invalid embedded claustrophobic-inferno")
+});
 
+static SPECS: std::sync::LazyLock<[Spec; 3]> = std::sync::LazyLock::new(|| {
+    DATA.raids.each_ref().map(|row| Spec {
+        raid: row.raid,
+        zone: row.zone,
+        sand: &row.sand,
+        species: row.species.each_ref().map(Vec::as_slice),
+        exit: row.exit,
+        unresolved_phantom: row.unresolved_phantom,
+    })
+});
 pub fn spec(raid: Raid) -> &'static Spec {
-    match raid {
-        Raid::First => &FIRST,
-        Raid::Second => &SECOND,
-        Raid::Third => &THIRD,
-    }
+    &SPECS[raid as usize]
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -274,13 +189,7 @@ impl PreparedEvent {
                 at,
             } => {
                 (1..=6).contains(&phase)
-                    && [
-                        Species::Brachiodemon,
-                        Species::InfernalDemon,
-                        Species::InfernalPhantom,
-                    ]
-                    .get(usize::from(entry))
-                        == Some(&species)
+                    && DATA.species.get(usize::from(entry)) == Some(&species)
                     && record
                         .species
                         .get(usize::from(entry))
@@ -430,15 +339,7 @@ impl Controller {
             });
             Ok(())
         };
-        for (entry, (species, points)) in [
-            Species::Brachiodemon,
-            Species::InfernalDemon,
-            Species::InfernalPhantom,
-        ]
-        .into_iter()
-        .zip(source.species)
-        .enumerate()
-        {
+        for (entry, (species, points)) in DATA.species.into_iter().zip(source.species).enumerate() {
             let entry = u16::try_from(entry).map_err(|_| Refusal::Overflow)?;
             for (index, &at) in points.iter().enumerate() {
                 let index = u16::try_from(index).map_err(|_| Refusal::Overflow)?;
@@ -549,6 +450,18 @@ mod tests {
     #[test]
     fn srx3_claustrophobic_literal_three_source_specs_preserve_unknown_and_outside_positions()
     -> Result<(), Refusal> {
+        assert_eq!(SPECS.each_ref().map(|row| row.raid), Raid::ALL);
+        assert_eq!(SPECS.each_ref().map(|row| row.sand.len()), [4, 3, 6]);
+        for row in SPECS.iter() {
+            for points in row.species.into_iter().chain([row.sand]) {
+                assert!(
+                    points
+                        .iter()
+                        .enumerate()
+                        .all(|(i, p)| !points[..i].contains(p))
+                );
+            }
+        }
         assert_eq!(
             spec(Raid::First).species.map(|points| points.len()),
             [9, 3, 7]
