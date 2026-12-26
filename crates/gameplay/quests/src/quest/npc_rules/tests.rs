@@ -1041,8 +1041,8 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
     // q115 train 2 adds the schema 2 Annual Autumn Vintage cellar programme.
     // The distinct quest set counts Gnomus once; its second source programme
     // and the separately checked authored programmes each add a runtime owner.
-    // Train 3 adds its three programmes.
-    assert_eq!(runtime.programs().len(), expected_programmes.len() + 9);
+    // Train 3 adds three programmes. Andrew Lyze shares Dream Courts with Stricken Soul.
+    assert_eq!(runtime.programs().len(), expected_programmes.len() + 10);
     assert_eq!(
         runtime
             .programs()
@@ -1139,9 +1139,10 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
     // Paradox adds three source-backed Riddler tracks, also starting absent at -1.
     // Dream Courts, Tamoril, Gnomus, Julius and Citizen scopes remain registered.
     // Oramond adds Doubleday's survey equipment epoch, starting at 0.
+    // Andrew adds one absent bait timer and two zero-initialized progress tracks.
     assert_eq!(
         defaults,
-        BTreeMap::from([(-1, 220 + 5 + 2), (0, 104 + 10 + 3)])
+        BTreeMap::from([(-1, 220 + 5 + 2 + 1), (0, 104 + 10 + 3 + 2)])
     );
     let postman = runtime
         .program("oteryn:quest.the_postman_missions_quest")
@@ -1479,6 +1480,10 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
         .collect();
     expected_programmes.extend([
         (
+            "oteryn:quest.the_dream_courts_quest",
+            Some("oteryn:quest-npc-program.dream-courts-unsafe-release"),
+        ),
+        (
             "oteryn:quest.kilmaresh_quest",
             Some("oteryn:quest-npc-program.kilmaresh-investigation"),
         ),
@@ -1567,9 +1572,10 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
         *defaults.entry(track.initial).or_insert(0usize) += 1;
     }
     // Oramond adds Doubleday's survey equipment epoch, starting at 0.
+    // Andrew adds one absent bait timer and two zero-initialized progress tracks.
     assert_eq!(
         defaults,
-        BTreeMap::from([(-1, 220 + 5 + 2), (0, 104 + 10 + 3)])
+        BTreeMap::from([(-1, 220 + 5 + 2 + 1), (0, 104 + 10 + 3 + 2)])
     );
     for program in NpcRuleCatalog::embedded()
         .map_err(|e| e.to_string())?
@@ -3191,5 +3197,132 @@ fn dangerous_depths_escort_turn_in_points_bonus_and_repeat_boundary() -> Result<
         .plan(&input)?
         .ok_or_else(|| NpcRuleError::Invalid("repeat offer".into()))?;
     assert_eq!(repeat.next_topic, 22);
+    Ok(())
+}
+
+#[test]
+fn unsafe_release_repairs_and_charges_the_compass_before_opening_port_hope()
+-> Result<(), Box<dyn std::error::Error>> {
+    const NPC: &str = "oteryn:npc.andrew_lyze";
+    const STAGE: &str =
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/questline";
+    const AXE: &str = "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/got_axe";
+    const BAIT: &str =
+        "oteryn:quest-progress/quest/u12_00/the_dream_courts/unsafe_release/has_bait";
+    let native = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|e| format!("{e:?}"))?;
+    let rules = NpcRuleCatalog::runtime()?
+        .admitted_for_npc(NPC, native.catalogue())?
+        .ok_or("Andrew missing")?;
+    for keyword in ["trade", "offers"] {
+        assert!(
+            rules
+                .plan_item_exchange(&Facts::empty().input(NPC, keyword, 0))?
+                .is_none()
+        );
+    }
+    let ward = crate::quest::world_callbacks::embedded_callbacks()?
+        .iter()
+        .find(|c| c.key.ends_with("/ward-port-hope"))
+        .ok_or("ward")?;
+    let transition = crate::quest::world_callbacks::primary_transition(ward)?;
+    let gate = transition
+        .effects
+        .iter()
+        .find(|e| e.track == STAGE)
+        .ok_or("stage gate")?;
+    let mut facts = Facts::empty();
+    let mut topic = 0;
+    let mut talk = |facts: &mut Facts, word: &str| -> Result<NpcRulePlan, NpcRuleError> {
+        let mut input = facts.input(NPC, word, topic);
+        if word == "hi" {
+            input.trigger = NpcRuleTrigger::Greet;
+        }
+        let plan = rules
+            .plan_item_exchange(&input)?
+            .ok_or_else(|| NpcRuleError::Invalid(word.into()))?;
+        topic = plan.next_topic;
+        for change in &plan.track_changes {
+            facts.tracks.insert(change.key.clone(), change.after);
+        }
+        facts.inventory = plan.inventory_after.clone();
+        Ok(plan)
+    };
+    let item = |id: u32| NpcItemKey {
+        item: format!("oteryn:item.tibia.i{id}"),
+        subtype: None,
+    };
+    for word in ["hi", "monument", "deep", "sarcophagus", "materials"] {
+        talk(&mut facts, word)?;
+    }
+    assert_eq!(facts.tracks[STAGE], 1);
+    let callbacks = crate::quest::reward_callbacks::offered_rows(native.catalogue())?;
+    let sale = callbacks
+        .iter()
+        .find(|c| c.npc == NPC && c.topic == 51 && c.matches_keyword("yes"))
+        .ok_or("compass sale")?;
+    let fee = sale.fee.as_ref().ok_or("price")?;
+    assert_eq!(
+        (fee.gold, fee.include_bank, sale.next_topic),
+        (10000, true, 10)
+    );
+    let gift = sale.give.as_ref().ok_or("broken compass")?;
+    facts.inventory.items.insert(
+        NpcItemKey {
+            item: gift.item.clone(),
+            subtype: None,
+        },
+        gift.count.into(),
+    );
+    talk(&mut facts, "materials")?;
+    assert_eq!(facts.inventory.items[&item(25746)], 1);
+    for (id, count) in [(29346, 15), (29345, 50), (29347, 4)] {
+        facts.inventory.items.insert(item(id), count);
+    }
+    let refusal = talk(&mut facts, "yes")?;
+    assert_eq!(refusal.inventory_before, refusal.inventory_after);
+    assert_eq!(facts.tracks[STAGE], 1);
+    facts.inventory.items.insert(item(29347), 5);
+    talk(&mut facts, "materials")?;
+    let repaired = talk(&mut facts, "yes")?;
+    assert_eq!(repaired.next_topic, 12);
+    assert!(!repaired.inventory_failure_reply.is_empty());
+    assert_eq!(facts.tracks[STAGE], 2);
+    assert!(!gate.from.holds(facts.tracks[STAGE], 0));
+    assert_eq!(facts.inventory.items[&item(29291)], 1);
+    for word in ["no", "hi", "axe"] {
+        talk(&mut facts, word)?;
+    }
+    assert!(!talk(&mut facts, "yes")?.inventory_failure_reply.is_empty());
+    for word in ["axe", "yes", "bait"] {
+        talk(&mut facts, word)?;
+    }
+    assert_eq!(facts.tracks[AXE], 1);
+    assert_eq!(facts.inventory.items[&item(29286)], 1);
+    assert_eq!(
+        facts.tracks[BAIT],
+        facts.input(NPC, "", 0).now_epoch_seconds + 180
+    );
+    assert!(talk(&mut facts, "bait")?.track_changes.is_empty());
+    let mut expired = facts.input(NPC, "bait", 0);
+    expired.now_epoch_seconds = facts.tracks[BAIT];
+    let renewed = rules.plan_item_exchange(&expired)?.ok_or("renewal")?;
+    assert_eq!(renewed.track_changes[0].after, facts.tracks[BAIT] + 180);
+    for (id, count) in [(29287, 5), (29288, 3), (29289, 1)] {
+        facts.inventory.items.insert(item(id), count);
+    }
+    let refusal = talk(&mut facts, "unleash")?;
+    assert_eq!(refusal.inventory_before, refusal.inventory_after);
+    assert_eq!(facts.tracks[STAGE], 2);
+    facts.inventory.items.insert(item(29348), 1);
+    assert!(
+        !talk(&mut facts, "unleash")?
+            .inventory_failure_reply
+            .is_empty()
+    );
+    assert_eq!(facts.tracks[STAGE], 3);
+    assert!(gate.from.holds(facts.tracks[STAGE], 0));
+    assert_eq!(facts.inventory.items[&item(29294)], 1);
+    assert_eq!(facts.inventory.items.values().sum::<u32>(), 2);
     Ok(())
 }

@@ -325,3 +325,143 @@ fn an_object_of_the_map_file_goes_away_and_the_ground_stays() -> TestResult {
     assert_eq!(looks().ok_or("tile")?, after);
     Ok(())
 }
+
+#[test]
+fn unsafe_release_bait_spawns_on_entry_and_rests_only_that_tile() -> TestResult {
+    let rows: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/mechanic-tables/r4_dream_courts_scripts.json"
+    ))?;
+    let key = "oteryn:quest-script/dream-courts/spider-ambush";
+    let row = rows["rows"]
+        .as_array()
+        .ok_or("rows")?
+        .iter()
+        .find(|r| r["key"] == key)
+        .ok_or("ambush")?;
+    let at: Position = serde_json::from_value(row["on"]["step"]["positions"][0].clone())?;
+    let (step, script) = quest_scripts::at_step(at)
+        .into_iter()
+        .find(|(_, s)| s.key == key)
+        .ok_or("missing step")?;
+    let creature = step.spawn.as_deref().ok_or("step spawn")?;
+    assert_eq!(creature, "oteryn:creature.lucifuga_aranea");
+    assert_eq!(step.positions.len(), 21);
+    for &tile in &step.positions {
+        assert_eq!(
+            quest_scripts::at_step(tile)
+                .iter()
+                .filter(|(_, s)| s.key == key)
+                .count(),
+            1
+        );
+    }
+    let world = door_world()?;
+    let mut id = [1; 16];
+    (id[6], id[8]) = (0x70, 0x80);
+    let room = crate::content::qualify_native_entry_room(WorldId::decode(&id)?)?;
+    let cells = world.movement_cells(room.movement_cells())?;
+    let NativeMovementCollisionIndex::Bundle(index) = cells.index() else {
+        return Err("bundle cells".into());
+    };
+    let (mut runtime, actor, session) = runtime_with_player(0x75);
+    runtime.initialize_pinned_test_position(actor, local(at))?;
+    let first = Turn {
+        actor,
+        session: Some(session),
+        at,
+        ..turn(0x75, 1)?
+    };
+    let other = Turn {
+        at,
+        ..turn(0x76, 1)?
+    };
+    let states = ChannelSpellStates::default();
+    let mut scripts = Scripts::default();
+    let holds = |runtime: &ChannelRuntimeV1,
+                 scripts: &Scripts,
+                 turn: &Turn,
+                 conditions: &[Condition],
+                 expiry: i64,
+                 now_us: u64| {
+        let look = Look {
+            map: index.map(),
+            runtime,
+            states: &states,
+            scripts,
+            track: &|key| key.ends_with("/unsafe_release/has_bait").then_some(expiry),
+            clock_s: Some(1000),
+            now_us,
+            waits: &BossWaits::new(),
+            worn: &|| None,
+            room: None,
+        };
+        failing(&look, turn, conditions).is_none()
+    };
+    for expiry in [-1, 1, 1000] {
+        assert!(!holds(
+            &runtime,
+            &scripts,
+            &first,
+            &script.require,
+            expiry,
+            0
+        ));
+    }
+    assert!(holds(&runtime, &scripts, &first, &script.require, 1001, 0));
+    assert!(spawn_on_entry(&mut runtime, &first, creature).is_none());
+    assert!(holds(&runtime, &scripts, &other, &script.require, 1001, 0));
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content");
+    let policies = crate::content::native_gameplay::callback_source_native_test_policies(
+        &std::fs::read(root.join("creatures/definitions/spell-native-profiles.json"))?,
+        &std::fs::read(root.join("presentations/definitions/spell-native-profiles.json"))?,
+        runtime.content_pin().server_artifact_digest(),
+    )
+    .map_err(|e| format!("{e:?}"))?;
+    runtime.install_companion_policies(policies)?;
+    let spider = spawn_on_entry(&mut runtime, &first, creature).ok_or("no spider")?;
+    assert_eq!(
+        runtime
+            .creature_spell_target_atom(spider)
+            .map_err(|e| format!("{e:?}"))?,
+        creature
+    );
+    assert_eq!(place_of(&runtime, spider), Some(at));
+    for part in &script.then {
+        if holds(&runtime, &scripts, &first, &part.only_if, 1001, 0) {
+            for action in &part.actions {
+                let Action::Lock {
+                    lock,
+                    scope,
+                    for_ms,
+                } = action
+                else {
+                    return Err("unexpected extra action".into());
+                };
+                scripts.lock(lock_key(lock, *scope, &first), *for_ms, 0);
+            }
+        }
+    }
+    let rest = u64::from(roll(&runtime, &first, (0, 10)).ok_or("rest roll")?) * 60 * SECOND_US;
+    assert!(!holds(
+        &runtime,
+        &scripts,
+        &other,
+        &script.require,
+        1001,
+        rest - 1
+    ));
+    assert!(holds(
+        &runtime,
+        &scripts,
+        &other,
+        &script.require,
+        1001,
+        rest
+    ));
+    let away = Turn {
+        at: step.positions[1],
+        ..other
+    };
+    assert!(holds(&runtime, &scripts, &away, &script.require, 1001, 0));
+    Ok(())
+}
