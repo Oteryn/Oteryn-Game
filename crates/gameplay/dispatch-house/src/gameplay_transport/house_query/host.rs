@@ -27,7 +27,7 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::chat_intent::ChatRunt
 #[cfg(any(test, feature = "test-support"))]
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::test_use_writer;
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::command_write::{
-    PendingCommand, ReceiptReadFailure, current_write, database_unreadable, record_committed,
+    PendingCommand, ReceiptReadFailure, WriteState, current_write, database_unreadable, record_committed,
     record_definitive_refusal, record_prewrite_read_error, record_read_failed, record_unresolved,
     record_use_error,
 };
@@ -46,7 +46,6 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::novelty_item_use::{
     carries_lantern_key, is_watch, lantern_feedback,
 };
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::npc_trade_command::derived;
-pub use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::WriteState;
 pub use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_use::{
     ItemMutationReceipt, RotationReply, UseReceipt,
 };
