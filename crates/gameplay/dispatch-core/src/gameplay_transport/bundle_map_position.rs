@@ -2,6 +2,7 @@
 
 use crate::content::NativeEntryMovementCells;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
+use crate::map::boot::BundleCollisionIndexExt;
 use oteryn_protocol_oteryn::world_spatial::ActorPosition;
 
 /// What domain 17 needs from the Channel runtime: the bundle map, the actor's native position
